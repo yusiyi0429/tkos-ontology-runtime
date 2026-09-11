@@ -1,0 +1,17 @@
+{
+  "profile_core_schema_version": "tkos.method-profile/0.1",
+  "profile_id": "urn:tkos:method:m1a-m1b",
+  "revision": "0.1.0",
+  "display_name": "M1A L4 r21 + M1B L5 r837",
+  "record_origin": "synthetic",
+  "experimental": true,
+  "corporate_approved": false,
+  "m1a_source_revision": 21,
+  "m1b_source_revision": 837,
+  "action_contract_ref": {
+    "contract_id": "tkos.method",
+    "revision": "0.1",
+    "content_sha256": "b40b5be345ed56256ab5f13e330a091261d1b783f09beadb20e81ac969d44d4b"
+  },
+  "canonical_hash": "a642307530a441f5cd210418be4810d5a8d6c03a4d23304de691caa48af5afae"
+}

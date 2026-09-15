@@ -1,0 +1,17 @@
+{
+  "profile_core_schema_version": "tkos.method-profile/0.2",
+  "profile_id": "urn:tkos:method:m1a-m1b",
+  "revision": "0.2.0",
+  "display_name": "Lifecycle alignment 2026-09-15",
+  "record_origin": "synthetic",
+  "experimental": true,
+  "corporate_approved": false,
+  "m1a_source_revision": 21,
+  "m1b_source_revision": 837,
+  "action_contract_ref": {
+    "contract_id": "tkos.method",
+    "revision": "0.2",
+    "content_sha256": "b5d476a80fb46937e20402e1ab1f1ba9a077ed8eec5d31a843391447051ff5b8"
+  },
+  "canonical_hash": "c5af30bd3d1e33f75c68cb3528a2a417ad9dd0692bbb10eb4aa216970459bf51"
+}

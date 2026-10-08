@@ -106,6 +106,15 @@ install-policy、set-registry、freeze_writes（kill switch，保留 can_read）
 register-sentinel（ProtocolSentinel，无业务语义）、backfill-legacy（单 scope 只补无绑定对象）、status
 （另报取上下文留痕的行数与占用，ADR-0007）。
 
+freeze-writes 按契约版本冻结（#102）：
+
+- 写门按版本取支持登记（`tkos.method`、`tkos.world` 每个契约版本各取最新一行），冻结就是给该版本追加一行 can_create/can_write/evidence_upload 全关、其余照抄的登记。读不受影响。
+- `--contract-version tkos.world/0.2` 只冻这一版，另一版照常写；该版本在本 scope 没有登记时报 `PROTOCOL_NOT_SUPPORTED`。
+- 不带 `--contract-version` 时冻结该协议在本 scope 登记过的全部版本。`tkos.method` 一直如此；`tkos.world` 原先只冻 registry_seq 最大的那一版，现在与 `tkos.method` 一致。其余协议不按版本登记，不带版本时行为不变；带版本时必须等于当前登记的版本。
+- 每冻一个版本记一条 `freeze_writes` 控制事件，`detail.contract_version` 是被冻的版本；指定了版本的另记 `requested_contract_version`。
+- 解冻用 `set-registry --contract-version <版本>` 追加一行可写的登记，也只动这一版。
+- `status` 的 `write_switches` 列出每个协议、每个版本当前生效的 can_create/can_write/evidence_upload；`recent_control_events` 带上事件里的 contract_version。
+
 #32 追加的命令：
 
 - **evidence-orphans**：只读列出对象存储里没有修订引用的证据版本，以及被引用却缺失的版本（ADR-0006）。

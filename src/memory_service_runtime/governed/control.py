@@ -324,20 +324,31 @@ def set_registry(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str
 def freeze_writes(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     """Kill switch: append a registry entry disabling create/write/evidence upload.
 
-    Reads and historical receipt replay are unaffected.
+    Reads and historical receipt replay are unaffected.  For the per-version
+    protocols (tkos.method, tkos.world) --contract-version freezes that one
+    version only; without it every registered version of the protocol is frozen.
     """
     scope_id = args.scope_id
+    contract_version = args.contract_version
     _begin(conn, scope_id)
     _require_scope(conn, scope_id)
     current = protocol.current_registry(conn, scope_id, args.protocol_id)
     if current is None:
         _fail("PROTOCOL_NOT_SUPPORTED", "No registry entry exists for this protocol in the scope.")
-    # A protocol-wide kill switch must freeze every installed Method version.
+    # A protocol-wide kill switch must freeze every installed version of a
+    # per-version protocol (the gates read the latest row per contract_version).
     # Append revocations; never let the per-version reader revive an older row.
-    if args.protocol_id == "tkos.method":
-        versions = conn.execute("""SELECT DISTINCT ON (contract_version) * FROM gov_protocol_support_registry
-            WHERE scope_id=%s AND protocol_id=%s ORDER BY contract_version,registry_seq DESC""",
-            (scope_id, args.protocol_id)).fetchall()
+    if args.protocol_id in ("tkos.method", "tkos.world"):
+        if contract_version is None:
+            versions = conn.execute("""SELECT DISTINCT ON (contract_version) * FROM gov_protocol_support_registry
+                WHERE scope_id=%s AND protocol_id=%s ORDER BY contract_version,registry_seq DESC""",
+                (scope_id, args.protocol_id)).fetchall()
+        else:
+            target = protocol.current_registry(conn, scope_id, args.protocol_id, contract_version)
+            if target is None:
+                _fail("PROTOCOL_NOT_SUPPORTED", "No registry entry exists for this contract version in the scope.")
+            versions = [target]
+        # registry_seq is unique per (scope, protocol), so continue from the protocol-wide latest row.
         seq = int(current["registry_seq"])
         for row in versions:
             seq += 1
@@ -347,11 +358,16 @@ def freeze_writes(conn: psycopg.Connection, args: argparse.Namespace) -> dict[st
             conn.execute("""INSERT INTO gov_protocol_support_registry
                 (scope_id,protocol_id,contract_version,registry_seq,content,recorded_by) VALUES(%s,%s,%s,%s,%s,%s)""",
                 (scope_id,args.protocol_id,row["contract_version"],seq,Jsonb(validated.model_dump(mode="json")),args.actor))
-            _audit(conn, scope_id, "freeze_writes", {"protocol_id": args.protocol_id,
-                "contract_version": row["contract_version"], "registry_seq": seq, "reason": args.reason}, args.actor)
+            detail = {"protocol_id": args.protocol_id, "contract_version": row["contract_version"],
+                      "registry_seq": seq, "reason": args.reason}
+            if contract_version is not None:
+                detail["requested_contract_version"] = contract_version
+            _audit(conn, scope_id, "freeze_writes", detail, args.actor)
         return {"frozen": True, "scope_id": scope_id, "protocol_id": args.protocol_id,
-                "contract_version": current["contract_version"], "registry_seq": seq,
+                "contract_version": contract_version or current["contract_version"], "registry_seq": seq,
                 "versions": [r["contract_version"] for r in versions]}
+    if contract_version is not None and contract_version != current["contract_version"]:
+        _fail("PROTOCOL_NOT_SUPPORTED", "The protocol's current registry entry is for another contract version.")
     content = dict(current["content"])
     content.update({"can_write": False, "can_create": False, "evidence_upload": False,
                     "notes": f"Writes frozen by control plane: {args.reason}"})
@@ -512,6 +528,18 @@ def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]
            FROM gov_protocol_support_registry WHERE scope_id=%s
            ORDER BY protocol_id, registry_seq""", (scope_id,),
     ).fetchall()
+    # 各契约版本当前生效的写开关：按版本登记的协议每版取最新一行，其余协议整体取最新一行（同 protocol.current_registry）。
+    write_switches = conn.execute(
+        """SELECT DISTINCT ON (protocol_id, CASE WHEN protocol_id IN ('tkos.method','tkos.world')
+                                                 THEN contract_version END)
+                  protocol_id, contract_version, registry_seq,
+                  (content->>'can_create')::boolean AS can_create,
+                  (content->>'can_write')::boolean AS can_write,
+                  (content->>'evidence_upload')::boolean AS evidence_upload
+           FROM gov_protocol_support_registry WHERE scope_id=%s
+           ORDER BY protocol_id, CASE WHEN protocol_id IN ('tkos.method','tkos.world') THEN contract_version END,
+                    registry_seq DESC""", (scope_id,),
+    ).fetchall()
     bindings = conn.execute(
         """SELECT protocol_id, contract_version, count(*) AS objects
            FROM gov_object_protocol_bindings WHERE scope_id=%s
@@ -523,7 +551,8 @@ def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]
                WHERE b.scope_id=o.scope_id AND b.object_id=o.object_id)""", (scope_id,),
     ).fetchone()
     events = conn.execute(
-        """SELECT event_type, actor, recorded_at FROM gov_protocol_control_events
+        """SELECT event_type, detail->>'contract_version' AS contract_version, actor, recorded_at
+           FROM gov_protocol_control_events
            WHERE scope_id=%s ORDER BY recorded_at DESC, event_id DESC LIMIT 20""", (scope_id,),
     ).fetchall()
     # 取上下文的留痕只增不删（ADR-0007）：报出行数与占用，供运维按量监控。
@@ -534,7 +563,7 @@ def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]
     ).fetchone()
     return jsonable({
         "scope_id": scope_id, "profiles": profiles, "policies": policies,
-        "registries": registries, "bindings": bindings,
+        "registries": registries, "write_switches": write_switches, "bindings": bindings,
         "unbound_object_count": unbound["n"], "recent_control_events": events,
         "context_packs": dict(packs),
     })
@@ -772,6 +801,8 @@ def main() -> None:
     p = base("freeze-writes")
     p.add_argument("--scope-id", required=True)
     p.add_argument("--protocol-id", required=True)
+    p.add_argument("--contract-version", default=None,
+                   help="Freeze only this contract version; omitted freezes every registered version.")
     p.add_argument("--reason", required=True)
 
     p = base("register-sentinel")

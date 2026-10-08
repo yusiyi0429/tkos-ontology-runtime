@@ -375,5 +375,11 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-onl
 - 实验 scope 的 `--probe-only` 经域名通过；冒烟 scope 完整冒烟经域名 83 项、本机 `--mcp-cli` 92 项全过；`examples.py` 经域名 129 项全过，重新生成 `docs/world-v02-tianshu-examples.md`（构建提交 d4ed957）。
 - world-lab 全程 200。tkos-secrets 的 `compose.env` 同步为新镜像标签。
 
-未验证：并发写下的外部引用唯一性；大数据量下列对象的性能；天枢凭这三条委托实际代记；第 12 节的 `add-principals.sh` 没在真 compose 或主机上跑过：`add_principals.py` 在隔离栈上过了 `tests/test_world_02_add_principals.py`；脚本本身只在本机用假 `docker`（把挂载映射回本机路径、对隔离库跑同样的入口）走过两遍，第一遍加主体并只给它签凭证、新凭证认证为只在公司域持 AGENT 的 Agent，第二遍全部跳过。
+2026-10-08，按第 12 节给实验 scope 加主体（#115），没有重建、没有换镜像：三份文件拷进 `releases/v0.6.1/deploy/world-02/`（与仓库 95d0dd2 逐字节一致，`provision.py` 也一致），追加 `ceo-codex`（CEO 的 Codex，只在公司域持 AGENT）并签 90 天凭证。改前的 `ids.json` 备份为 `$LAB/ids.json.bak-20261008`，输出目录的属主跑完还原。
+
+- `ids.json` 由 6 个主体变为 7 个，原有主体与凭证不变。
+- `--probe-only` 本机口 7 枚凭证全过；用新凭证列对象 200，读到实验 scope 的 9 个对象。
+- 归档：tkos-secrets ca3a8e7（新的 `ids.json`、`add-20261008.json`、`ceo-codex.token`）。
+
+未验证：并发写下的外部引用唯一性；大数据量下列对象的性能；天枢凭这三条委托实际代记。
 

@@ -143,7 +143,7 @@
     },
     {
       "path": "workbench/dashboard/src/__tests__/setup.ts",
-      "sha256": "527ef8f9fa2abc01777330be213bfcd86ca75ce3fcd528439e4f5e15ac916187"
+      "sha256": "9a979f3b7d502c36d9464b7eb0bbe6f77f7d267d48907f353f46b22e95d92c03"
     },
     {
       "path": "workbench/dashboard/src/__tests__/urlState.test.ts",

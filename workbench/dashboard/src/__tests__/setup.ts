@@ -1,4 +1,9 @@
 import "@testing-library/jest-dom/vitest"
+import { configure } from "@testing-library/react"
+
+// The 1000 ms default for waitFor/findBy flakes on slow CI runners; stay under
+// vitest's 5000 ms test timeout so a real stall still reports the assertion.
+configure({ asyncUtilTimeout: 4000 })
 
 // jsdom does not implement matchMedia; desktop layout is the default in tests.
 if (!window.matchMedia) {

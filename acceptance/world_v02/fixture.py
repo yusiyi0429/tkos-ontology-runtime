@@ -48,14 +48,15 @@ def install_activation_policies(h, source, scopes):
                 '--content-json', str(path), '--reason', 'Synthetic world 0.2 actions'], expected_exit=0)
 
 
-def register_world_v02(h, source, scope_id, *, registry=REGISTRY, expected_exit=0, expected_error_code=None):
-    """经真实维护 CLI 安装 world 0.2 profile（同时核对契约与登记字节）；成功时再装 scope 默认策略（默认契约 0.2）
-    与 0.2 支持登记。"""
+def register_world_v02(h, source, scope_id, *, contract=CONTRACT, registry=REGISTRY, expected_exit=0,
+                       expected_error_code=None):
+    """经真实维护 CLI 安装 world 0.2 profile（同时核对契约与登记字节，contract、registry 给出要交上去的文件）；
+    成功时再装 scope 默认策略（默认契约 0.2）与 0.2 支持登记。"""
     tag = uid()[:8]
     adapter = ControlAdapter(h, source, 'memory_service_runtime.governed.control')
     common = ['--scope-id', scope_id, '--reason', 'Synthetic world 0.2 independent API acceptance']
     adapter.cli('world-v02-profile-' + tag, [
-        'install-profile', *common, '--profile-json', str(PROFILE_PATH), '--contract-file', str(CONTRACT),
+        'install-profile', *common, '--profile-json', str(PROFILE_PATH), '--contract-file', str(contract),
         '--world-registry-file', str(registry),
     ], expected_exit=expected_exit, expected_error_code=expected_error_code)
     if expected_exit != 0:

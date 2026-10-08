@@ -4,8 +4,8 @@
 API 进程同一份。工具清单是 0.2 Agent 面的五读八写（列对象随 #63 加入，它在真 API 上的行为由 listing 场景直接
 打 HTTP 驱动；提出问题、路由问题、退回形成随 #61 加入，它们在真 API 上的行为由 issues 场景直接打 HTTP 驱动）；四读到真 API，取对象分三组，取上下文只交出四项；五写
 经 prepare 再 commit，记录者是 Agent，事件与回执都是 0.2；Activity 由 Agent 开始、交付，Mission 由 Owner 的 Agent
-开始。缺声明的写入由 HTTP 面拒绝，错误体与直接打 HTTP 的逐字相同；面外的工具与代记在发请求之前就拒绝；拒绝都不改
-库。运行日志记下组件与事件引用、不含凭证。对象都新建，不动前面场景的主干。
+开始。缺声明的写入由 HTTP 面拒绝，错误体与直接打 HTTP 的逐字相同（#103 起三个写工具缺声明或缺三项之一各一条）；
+面外的工具与代记在发请求之前就拒绝；拒绝都不改库。运行日志记下组件与事件引用、不含凭证。对象都新建，不动前面场景的主干。
 """
 from __future__ import annotations
 
@@ -69,6 +69,16 @@ def mcp_end_to_end(book, h, f, flow, trunk, url, source):
     moment = (datetime.now(timezone.utc) - timedelta(seconds=30)).strftime('%Y-%m-%dT%H:%M:%SZ')
     undeclared = {'category': 'other', 'subject_refs': [activity['ref']], 'occurred_at': moment,
                   'content': {'text': '没带声明'}}
+    # 三个写工具缺声明或缺三项之一（#103 补 0.1 的 W12-04）：外部事件缺 scene、trigger、human_acceptance 各一条，
+    # 写快照与修订不带声明各一条；都由 HTTP 面拒绝，经 MCP 拿到的错误体与直接打 HTTP 的逐字相同。
+    partial = [('world_record_event', {**undeclared, 'declaration': {
+        key: value for key, value in declared.items() if key != missing}})
+        for missing in ('scene', 'trigger', 'human_acceptance')]
+    partial += [('world_refresh_state', {'payload': {
+        'title': 'x', 'subject_ref': activity['ref'], 'as_of': moment, 'payload_type': 'execution_state',
+        'source_event_refs': [f"event:{flow.events('outsider', activity['object_id'])['events'][0]['event_id']}"]}}),
+        ('world_revise_object', {'target': {'object_id': activity['object_id'], 'revision_id': activity['revision_id'],
+                                            'expected_version': 1}, 'payload': {'title': 'x'}})]
     context_rows = len(flow.rows('SELECT 1 FROM gov_world_context_packs WHERE scope_id=%s', (f['scope_id'],)))
 
     async def session_run():
@@ -116,6 +126,7 @@ def mcp_end_to_end(book, h, f, flow, trunk, url, source):
             done['context'] = await call('world_get_context', {'object_id': activity['object_id'],
                                                                'question': '这条 Activity 做到哪一步了？'})
             before = h.snapshot(f)
+            partials = [await call(name, arguments) for name, arguments in partial]
             refused = await call('world_record_event', undeclared)
             outside = [await call(name, arguments) for name, arguments in [
                 ('world_deliver', {'target': mt, 'declaration': declared,
@@ -123,9 +134,9 @@ def mcp_end_to_end(book, h, f, flow, trunk, url, source):
                                                     'external_confirmed_at': moment}}),
                 ('world_accept', {'target': at}), ('world_assign', {'target': at, 'principal_id': actor_id['ic_a']}),
                 ('world_commit_mission', {'target': mt})]]
-            return names, done, refused, outside, before == h.snapshot(f)
+            return names, done, partials, refused, outside, before == h.snapshot(f)
 
-    names, done, refused, outside, unchanged = anyio.run(session_run)
+    names, done, partials, refused, outside, unchanged = anyio.run(session_run)
     source_event = f"event:{done['record'][1]['result']['event_id']}"
     check('the_0_2_mcp_server_lists_the_agent_face_five_reads_and_eight_writes', names == TOOLS)
 
@@ -179,6 +190,15 @@ def mcp_end_to_end(book, h, f, flow, trunk, url, source):
         expected=422)
     check('a_write_missing_its_declaration_is_refused_by_http_and_returned_verbatim',
           refused[0] and refused[1] == direct and 'must declare its scene' in refused[1]['error']['message'])
+    directs = [flow.clients['agent_a'].json('POST', '/v1/actions/prepare', {
+        'action_type': name, 'contract_version': V02, 'target': arguments.get('target'), 'expected_versions': [],
+        'idempotency_key': 'acceptance-direct-' + uid(), 'reason': 'Direct refusal probe',
+        'params': {key: value for key, value in arguments.items() if key != 'target'}}, expected=422)
+        for name, arguments in partial]
+    check('a_write_missing_its_declaration_or_any_of_its_three_items_is_refused_by_http_and_returned_verbatim',
+          unchanged and all(failed for failed, _ in partials) and [body for _, body in partials] == directs
+          and all(body['error']['code'] == 'INVALID_REQUEST' for body in directs)
+          and all('must declare its scene' in partials[i][1]['error']['message'] for i in (3, 4)))
     check('tools_outside_the_0_2_face_and_on_behalf_writes_are_refused_before_any_http_call_and_change_nothing',
           unchanged and all(failed and body['error']['code'] == 'INVALID_ARGUMENTS' for failed, body in outside))
 
@@ -192,7 +212,8 @@ def mcp_end_to_end(book, h, f, flow, trunk, url, source):
         by_tool['world_get_state'][0]
     task_version = packs[-1]['pack']['layers'][1]['object']['ref']
     check('every_mcp_call_is_in_the_run_log_with_component_and_event_references_and_no_credential',
-          len(lines) == 18 and [line['seq'] for line in lines] == list(range(1, 19)) and token not in text
+          len(lines) == 18 + len(partial) and [line['seq'] for line in lines] == list(range(1, 19 + len(partial)))
+          and token not in text
           and criterion in by_tool['world_get_object'][0]['refs']
           and criterion in events_line['refs'] and done['record'][1]['result']['event_id'] in events_line['read_event_ids']
           and source_event in state_line['refs']

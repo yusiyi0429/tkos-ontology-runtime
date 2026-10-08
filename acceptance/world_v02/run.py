@@ -139,16 +139,26 @@ class Flow(V01Flow):
                           (scope_id, scope_id, scope_id))[0]
 
 
-def migration(book, h, upgrade_evidence):
-    """0039 作为升级的一步应用、重复为空；它是最新的迁移；已有的 0.1 事件行（同库回归时）只被校验、不被改写。"""
+def migration(book, h, source, upgrade_evidence):
+    """0039 作为升级的一步应用、重复为空；它是最新的迁移；库里的 world 迁移逐个对得上这份源码（文件名与 SHA256）；
+    已有的 0.1 事件行（同库回归时）只被校验、不被改写。"""
     check = book.check
     upgraded = json.loads(upgrade_evidence.read_text())
     database = conninfo_to_dict(h.env.values['APP_DATABASE_URL'])['dbname']
     check('the_upgrade_applied_0039_to_this_database_and_repeating_it_applies_nothing',
           upgraded['database'] == database and MIGRATION in upgraded['applied'] and upgraded['repeat_applied'] == [])
     with h.app_connection() as conn:
-        applied = [row['name'] for row in conn.execute('SELECT name FROM schema_migrations ORDER BY name')]
+        recorded = {row['name']: row['sha256'] for row in conn.execute('SELECT name, sha256 FROM schema_migrations')}
+    applied = sorted(recorded)
     check('0039_is_the_newest_applied_migration', applied[-1] == MIGRATION)
+    # 应用的正是这份源码里的 world 迁移（#103 补 0.1 的 W01-02）：文件名与 SHA256 逐个对照库里的迁移记录；本次升级
+    # 应用的迁移按顺序就是源码里排在库原有迁移之后的那些。
+    files = sorted((source / 'memory_service_app/migrations').glob('*.sql'))
+    world = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files if '_world_' in path.name}
+    check('the_upgrade_applied_exactly_the_world_migrations_of_the_accepted_source',
+          MIGRATION in world and {name: recorded.get(name) for name in world} == world
+          and sorted(name for name in recorded if '_world_' in name) == sorted(world)
+          and upgraded['applied'] == [path.name for path in files][-len(upgraded['applied']):])
     with h.app_connection() as conn:
         columns = {row['column_name'] for row in conn.execute(
             "SELECT column_name FROM information_schema.columns WHERE table_name='gov_world_events'")}
@@ -167,7 +177,7 @@ def migration(book, h, upgrade_evidence):
 
 def control_plane(book, h, source, f):
     """控制面：0.2 scope 装 0.2 profile、默认策略（默认契约 0.2）、支持登记与激活策略；另一 scope 装 0.1 作对照。
-    登记字节与钉定不符时 profile 整体拒绝、什么都不留。"""
+    登记或契约字节与钉定不符时 profile 整体拒绝、什么都不留。"""
     check = book.check
     scope = f['scope_id']
     install_activation_policies(h, source, {scope: f['domains'], f['foreign_scope_id']: f['foreign_domains']})
@@ -182,6 +192,14 @@ def control_plane(book, h, source, f):
     other.write_bytes(REGISTRY.read_bytes() + b'\n')
     register_world_v02(h, source, scope, registry=other, expected_exit=2, expected_error_code='PROFILE_CONTENT_CONFLICT')
     check('a_0_2_profile_install_with_other_registry_bytes_is_refused_and_nothing_is_left_behind',
+          profiles() == []
+          and [r for r in rows('SELECT event_type FROM gov_protocol_control_events WHERE scope_id=%s')
+               if r['event_type'] == 'install_profile'] == [])
+    # 0.2 profile 同时钉契约与登记：契约字节不符同样整体拒绝（#103 补 0.1 的 W02-02）。
+    other = h.private / f'tkos-world-0.2-other-{uid()[:8]}.md'
+    other.write_bytes(CONTRACT.read_bytes() + b'\n')
+    register_world_v02(h, source, scope, contract=other, expected_exit=2, expected_error_code='PROFILE_CONTENT_CONFLICT')
+    check('a_profile_install_with_other_contract_bytes_is_refused_and_nothing_is_left_behind',
           profiles() == []
           and [r for r in rows('SELECT event_type FROM gov_protocol_control_events WHERE scope_id=%s')
                if r['event_type'] == 'install_profile'] == [])
@@ -1066,6 +1084,12 @@ def gates(book, h, f, flow, trunk):
     check('mission_draft_commit_to_committed_by_the_owner',
           life(mid) == {'status': 'committed', 'display_name': '已承诺', 'event_id': committed['event_id']}
           and committed['responsible_through'] == mid and event(committed['event_id'])['kind'] == 'commit')
+    # 撤回由原事件的同一个门动作记（#103 补 0.1 的 W05-06）：DRI 用确认动作撤回 Owner 的承诺被拒。
+    deny('a', 'world_confirm_mission', mid, {'INVALID_STATE'},
+         {'outcome': 'withdrawn', 'supersedes_event_id': committed['event_id']},
+         says='Only the gate or lifecycle event that produced the current state is withdrawn')
+    check('a_withdrawal_is_recorded_by_the_same_gate_action_as_the_event_it_withdraws',
+          life(mid)['event_id'] == committed['event_id'])
     withdrawn = withdraw('owner_a', 'world_commit_mission', mid, committed)
     check('mission_withdrawing_the_commitment_returns_to_draft',
           life(mid) == {'status': 'draft', 'display_name': '草稿', 'event_id': withdrawn['event_id']})
@@ -1214,6 +1238,54 @@ def references(book, h, f, flow, trunk, foreign):
     check('an_agent_does_not_create_objects')
     deny_task({'FORBIDDEN'}, actor='ic_a')
     check('creation_rights_stay_as_in_0_1')
+    # 建对象的判权同 0.1（#103 补 0.1 的 W03-17）：责任单元只由 Strategy 的责任人（CEO）建；判权先于放置错误，
+    # 别的单元的 DRI 挂到本单元的周期目标下，先被拒在责任人上，不暴露放置错误。
+    not_responsible = 'Only a responsible person up the spine'
+    unit_entry = blocks_of(flow.read('outsider', strategy['object_id'], version=1))['responsibility_structure']
+    new_unit = {'title': 'B', 'unit_kind': 'domain',
+                'architecture_ref': f"{strategy['ref']}#responsibility_structure/{unit_entry['components'][1]['id']}"}
+    flow.deny_create('a', 'ResponsibilityUnit', 'b', new_unit, codes={'FORBIDDEN'})
+    check('a_dri_cannot_create_in_a_domain_where_they_hold_no_role')
+    flow.deny_create('b', 'ResponsibilityUnit', 'b', new_unit, codes={'FORBIDDEN'}, says=not_responsible)
+    check('only_the_ceo_creates_a_responsibility_unit')
+    flow.deny_create('b', 'Mission', 'b', {'title': 'x', 'goal_ref': made['PeriodGoal']['ref']},
+                     codes={'FORBIDDEN'}, says=not_responsible)
+    check('a_dri_cannot_create_under_another_units_goal')
+    # 放置与目标类型的规则同 0.1（#103 补 0.1 的 W03-14、W03-15）：规则在服务里，逐条驱动一次。
+    misplaced, decomposes = 'not placed in the domain its spine parent requires', 'Only a unit-level goal decomposes'
+    company, unit, company_goal = made['Company'], made['ResponsibilityUnit'], made['LongTermGoal']
+    for label, actor, object_type, domain, payload, says in (
+            ('a_strategy_outside_the_company_domain', 'ceo', 'Strategy', 'a',
+             {'title': 'x', 'parent_ref': company['ref']}, misplaced),
+            ('a_unit_in_the_company_domain', 'ceo', 'ResponsibilityUnit', 'company', new_unit, misplaced),
+            ('a_mission_in_another_unit_than_its_period_goal', 'ceo', 'Mission', 'b',
+             {'title': 'x', 'goal_ref': made['PeriodGoal']['ref']}, misplaced),
+            ('a_company_goal_hanging_on_a_unit', 'ceo', 'LongTermGoal', 'a',
+             {'title': 'x', 'scope': 'company', 'horizon': 'x', 'parent_ref': unit['ref']},
+             'company-level goal hangs on the Company'),
+            ('a_company_goal_with_a_goal_ref', 'ceo', 'LongTermGoal', 'company',
+             {'title': 'x', 'scope': 'company', 'horizon': 'x', 'parent_ref': company['ref'],
+              'goal_ref': company_goal['ref']}, decomposes),
+            ('a_unit_goal_decomposing_a_unit_goal', 'a', 'LongTermGoal', 'a',
+             {'title': 'x', 'scope': 'unit', 'horizon': 'x', 'parent_ref': unit['ref'],
+              'goal_ref': made['LongTermGoal.unit']['ref']}, decomposes),
+            ('a_period_goal_advancing_a_company_goal', 'ceo', 'PeriodGoal', 'company',
+             {'title': 'x', 'period': '2026-10', 'goal_ref': company_goal['ref']}, 'long-term goal of its own unit'),
+            ('a_task_under_a_task', 'a', 'Task', 'a', {'title': 'x', 'parent_ref': task['ref']},
+             'parent_ref must point to one of Mission'),
+    ):
+        flow.deny_create(actor, object_type, domain, payload, codes={'INVALID_REQUEST'}, says=says)
+        check(f'{label}_is_refused')
+    # 人带的写入声明按 Agent 的规则校验（#103 补 0.1 的 W03-21）：需要人工验收时验收人是本 scope 内有效的人。
+    no_person = 'declared acceptor is an active person'
+    for label, acceptor in (('whose_acceptor_is_an_agent', f['actors']['agent']['principal_id']),
+                            ('whose_acceptor_holds_no_role_in_the_scope', f['bystander_principal_id']),
+                            ('whose_acceptor_is_unknown', '00000000-0000-4000-8000-000000000000')):
+        flow.deny_create('a', 'Task', 'a', {'title': 'x', 'parent_ref': mission['ref']},
+                         {'scene': mission['ref'], 'trigger': '会后整理',
+                          'human_acceptance': {'required': True, 'acceptor': acceptor}},
+                         codes={'INVALID_REQUEST'}, says=no_person)
+        check(f'a_declaration_{label}_is_refused')
     flow.deny_create('ceo', 'Task', 'b', {'title': 'T', 'parent_ref': mission['ref']}, codes={'INVALID_REQUEST'})
     check('domain_placement_stays_as_in_0_1')
     flow.deny_create('ceo', 'ResponsibilityUnit', 'a', {'title': 'A2', 'unit_kind': 'domain',
@@ -1507,6 +1579,74 @@ def revise_relate(book, h, f, flow, trunk):
     check('replaying_a_revision_returns_the_original_receipt_and_writes_nothing_more',
           replay['receipt_id'] == receipt['receipt_id'] and one_event_one_receipt(receipt, 'object.revised', []))
 
+    # #103 补 0.1 的 W03-33、W03-36、W03-38、W08-03、W09-03：Mission 的 depends_on 与 contributes_to。对象都新建，不动
+    # 主干的 Mission（取上下文核对它的 referenced_by 恰好是周期目标那一条）。CEO 按 Strategy 的第二个单元条目建单元 b，
+    # 单元 b 的 DRI 建单元长期目标；单元 a 的 DRI 在主干周期目标下建两条 Mission 与一条 Task。
+    entry = blocks_of(flow.read('outsider', made['Strategy']['object_id'], version=1))['responsibility_structure']
+    unit_b = flow.create('ceo', 'ResponsibilityUnit', 'b', {
+        'title': '战场 B', 'unit_kind': 'battlefield',
+        'architecture_ref': f"{made['Strategy']['ref']}#responsibility_structure/{entry['components'][1]['id']}"})['result']
+    goal_b = flow.create('b', 'LongTermGoal', 'b', {'title': '战场 B 长期目标', 'scope': 'unit', 'horizon': '2027',
+                                                    'parent_ref': unit_b['ref'],
+                                                    'goal_ref': made['LongTermGoal']['ref']})['result']
+    goal_now = flow.target(goal['object_id'])
+    goal_ref = f"{goal['object_id']}@{flow.read('a', goal['object_id'])['business']['version']}"
+    holder = flow.create('a', 'Mission', 'a', {'title': '建关系的 Mission（#103）', 'goal_ref': goal_ref})['result']
+    other = flow.create('a', 'Mission', 'a', {'title': '被依赖的 Mission（#103）', 'goal_ref': goal_ref})['result']
+    child = flow.create('a', 'Task', 'a', {'title': '挂在版本 1 上的 Task（#103）', 'parent_ref': holder['ref']})['result']
+    hid = holder['object_id']
+
+    def relates_of(oid):
+        return flow.rows("SELECT subject_refs FROM gov_world_events WHERE scope_id=%s AND kind='relate' "
+                         "AND subject_refs->0->>'object_id' = %s", (scope, oid))
+
+    first = flow.relate('a', hid, 'depends_on', [other['ref']])['result']
+    flow.relate('a', hid, 'contributes_to', [goal_b['ref']])
+    view = flow.read('outsider', hid)['business']
+    relations = {r['field']: r['value'] for r in view['relations']}
+    check('relations_read_back_pinned_on_the_object_that_holds_them_and_the_other_end_is_untouched',
+          first['version'] == 2 and view['version'] == 3
+          and relations['depends_on'] == [pinned(other['object_id'], 1, other['revision_id'])]
+          and relations['contributes_to'] == [pinned(goal_b['object_id'], 1, goal_b['revision_id'])]
+          and relations['goal_ref']['ref'] == goal_ref and goal_now['revision_id'] == relations['goal_ref']['revision_id']
+          and flow.read('outsider', other['object_id'])['business']['version'] == 1
+          and flow.read('outsider', goal_b['object_id'])['business']['version'] == 1
+          and view['formal'] == {'lifecycle_status': 'draft', 'effective_revision_id': None}
+          and len(relates_of(hid)) == 2)
+    body = flow.prepare('a', flow.targeted('world_relate', hid, {'field': 'depends_on', 'refs': []}))
+    emptied, replay = flow.commit('a', body), flow.commit('a', deepcopy(body))
+    relations = {r['field']: r['value'] for r in flow.read('outsider', hid)['business']['relations']}
+    check('a_relation_list_is_replaced_as_a_whole_so_it_can_be_emptied_and_a_replay_changes_nothing',
+          relations['depends_on'] == []
+          and relations['contributes_to'] == [pinned(goal_b['object_id'], 1, goal_b['revision_id'])]
+          and replay['receipt_id'] == emptied['receipt_id'] and emptied['result']['version'] == 4
+          and len(relates_of(hid)) == 3 and flow.read('outsider', other['object_id'])['business']['referenced_by'] == [])
+    deny_relate('a', hid, 'contributes_to', [goal_ref], {'INVALID_REQUEST'}, 'of another unit')
+    check('a_contribution_goes_to_another_units_goal')
+    deny_relate('a', hid, 'contributes_to', [made['LongTermGoal']['ref']], {'INVALID_REQUEST'}, 'of another unit')
+    check('a_contribution_does_not_go_to_a_company_level_goal')
+    # 建关系的错期望版本、目标不是最新修订、引用不存在的版本（同建对象与修订，补 META-02 的这一个动作）。
+    current = flow.target(hid)
+    flow.deny('a', flow.targeted('world_relate', hid, {'field': 'depends_on', 'refs': [other['ref']]},
+                                 {**current, 'expected_version': current['expected_version'] + 5}),
+              codes={'VERSION_CONFLICT'}, prepare=False)
+    check('a_relation_with_a_wrong_expected_version_is_refused')
+    flow.deny('a', flow.targeted('world_relate', hid, {'field': 'depends_on', 'refs': [other['ref']]},
+                                 {**current, 'revision_id': holder['revision_id']}),
+              codes={'STALE_DEPENDENCY'}, prepare=False)
+    check('a_relation_whose_target_is_not_the_latest_revision_is_refused')
+    deny_relate('a', hid, 'depends_on', [f"{other['object_id']}@9"], {'INVALID_REQUEST'})
+    check('a_relation_to_an_unknown_version_is_refused')
+
+    # 建对象时写的关系引用可以改钉到同一对象的新版本；按版本号取不存在的版本是 404。
+    flow.revise('a', child['object_id'], {'parent_ref': f'{hid}@4'})
+    relations = {r['field']: r['value'] for r in flow.read('outsider', child['object_id'])['business']['relations']}
+    check('a_creation_reference_can_follow_the_same_object_to_a_newer_version',
+          relations['parent_ref'] == pinned(hid, 4, emptied['result']['revision_id'])
+          and [c['object_id'] for c in flow.children('outsider', hid)['children']] == [child['object_id']])
+    flow.read('outsider', hid, version=99, expected=404)
+    check('a_version_that_does_not_exist_is_not_found')
+
 
 def utc(moment):
     """UTC 规范文本（同服务端的写法）。"""
@@ -1777,6 +1917,20 @@ def state_events(book, h, f, flow, trunk, foreign):
     deny_event('a', {'INVALID_REQUEST'}, subject_refs=[])
     check('an_external_event_without_a_subject_is_refused')
 
+    # 错期望版本与引用不存在的版本（#103 补 META-02 的这两个动作）：写快照与记外部事件没有目标，期望版本写在
+    # expected_versions 里，只在提交时核对；主体引用不存在的版本两个入口都拒。
+    unused = utc(datetime.now(timezone.utc) - timedelta(seconds=2))  # 这一时点还没有 Mission 的快照
+    for kind, params in (('world_refresh_state', {'payload': shell(mission, 'execution_state', unused)}),
+                         ('world_record_event', {'category': 'meeting', 'subject_refs': [mission['ref']],
+                                                 'occurred_at': t_sync, 'content': {'text': '会议'}})):
+        body = flow.prepare('a', flow.command(kind, params))
+        body['expected_versions'] = [{'object_id': mission['object_id'], 'expected_version': 99}]
+        flow.deny('a', body, codes={'VERSION_CONFLICT'}, prepare=False)
+    check('a_snapshot_or_an_external_event_with_a_wrong_expected_version_is_refused')
+    deny('a', shell({'ref': f"{mission['object_id']}@99"}, 'execution_state', unused), {'INVALID_REQUEST'})
+    deny_event('a', {'INVALID_REQUEST'}, subject_refs=[f"{mission['object_id']}@99"])
+    check('a_snapshot_or_an_external_event_citing_an_unknown_version_is_refused')
+
     # 快照里的组件可以作事件主体：以组件形式指向问题组件，同时钉住所在的快照。
     issue_ref = written['execution_state']['result']['ref'] + '#issues/iss-1'
     about = flow.record('a', {'category': 'review', 'subject_refs': [issue_ref, mission['ref']], 'occurred_at': t_late,
@@ -1882,6 +2036,14 @@ def context_packs(book, h, f, flow, trunk, foreign):
           and all(step['read'] == layers[index + 1]['object']['ref'] for index, step in enumerate(plan['walked']))
           and plan['walked'][0]['pinned'] == task['ref']
           and plan['walked'][5]['pinned'] == made['Strategy']['ref'] + '#responsibility_structure/unit-a')
+    # 每一块都钉到所读的版本，空块给标准句（#103 补 0.1 的 W09-08；0.2 的标准句是块显示名加「：暂无」）。
+    check('every_block_is_cited_to_the_version_read_and_an_empty_block_reads_the_standard_sentence',
+          all(b['ref'] == f"{layer['object']['ref']}#{b['id']}"
+              and b['pinned']['revision_id'] == layer['object']['pinned']['revision_id']
+              for layer in layers for b in layer['blocks'])
+          and all(b['text'] == f"{b['display_name']}：暂无" and b['text'] in markdown
+                  for layer in layers for b in layer['blocks'] if b['empty'])
+          and any(b['empty'] for layer in layers for b in layer['blocks']))
 
     task_layer = layers[1]
     acceptance = {block['id']: block for block in task_layer['blocks']}['definition']
@@ -2088,6 +2250,34 @@ def context_packs(book, h, f, flow, trunk, foreign):
           and all(layer['blocks'] == [] and layer['events'] == [] for layer in tiny['context_pack']['layers'][1:])
           # #79 起当前对象的贡献也答「为什么」：上层都裁掉以后，为什么只剩它。
           and tiny['coverage']['why']['evidence'] == [{'ref': f"{layers[0]['object']['ref']}#instruction/ctx-c1"}])
+
+    # 覆盖随裁剪变（#103 补 0.1 的 W09-14）：依据都是包里留下的引用，裁掉的不算；答不上的给缺口——10 字符时上层的事件
+    # 都裁了，「发生了什么」只剩当前对象的事件。
+    def held(value, found):
+        if isinstance(value, dict):
+            found.update([value['ref']] if isinstance(value.get('ref'), str) else [])
+            for item in value.values():
+                held(item, found)
+        elif isinstance(value, list):
+            for item in value:
+                held(item, found)
+        return found
+
+    def follows_the_trim(result):
+        trimmed = {entry['key'].split(':', 1)[1] for entry in result['plan']['trimmed']
+                   if entry['reason'] == 'over_budget' and entry['kind'] in {'block', 'snapshot', 'event'}}
+        trimmed |= {f'event:{key}' for key in trimmed}
+        evidence = {item['ref'] for answer in result['coverage'].values() for item in answer['evidence']}
+        kept = held(result['context_pack'], set())
+        return (trimmed and not trimmed & evidence and evidence <= kept
+                and all(answer['answered'] == bool(answer['evidence']) and (answer['gap'] is None) == answer['answered']
+                        for answer in result['coverage'].values()))
+
+    check('coverage_follows_what_survived_the_trim',
+          follows_the_trim(tight) and follows_the_trim(tiny)
+          and tiny['coverage']['happened']['evidence'] == [
+              {'ref': event['ref']} for event in tiny['context_pack']['layers'][0]['events']]
+          and len(tiny['coverage']['happened']['evidence']) < len(coverage['happened']['evidence']))
     # Why 链留到最后：预算只差一个字符时只裁上层不在 Why 链上的块，从最远层起，事件与 Why 链上的项都在（0.1 会先裁
     # 最旧的事件）；10 个字符时 Why 链上的项在其余一切之后才裁。Activity 的执行指令引了 Task 的一条计划条目，Task 的
     # 计划块（计划类）因此在 Why 链上，留到最后与 Task 的定义类块一起裁；没被引到的 Mission 执行计划（Task 全景）在第一
@@ -2733,6 +2923,17 @@ def delegation(book, h, f, flow, trunk):
     deny_revoke('ceo', uid(), {'INVALID_REQUEST'})
     deny_revoke('ceo', result['event_id'], {'INVALID_REQUEST'})
     check('only_the_grantor_revokes_a_grant_of_this_scope_once')
+    # 错期望版本与错引用（#103 补 META-02 的这两个动作）：登记与撤销没有目标，期望版本写在 expected_versions 里（主体是
+    # Company），只在提交时核对；撤销引用的登记事件不存在。登记本身不带引用，没有错引用这一类。
+    for actor, kind, params in (('ceo', 'world_grant_delegation', grant_params('tianshu', ['gate'], ['a'])),
+                                ('ic_a', 'world_revoke_delegation', {'delegation_event_id': ic_grant['event_id']})):
+        sent = flow.prepare(actor, flow.command(kind, params))
+        sent['expected_versions'] = [{'object_id': company['object_id'], 'expected_version': 99}]
+        flow.deny(actor, sent, codes={'VERSION_CONFLICT'}, prepare=False)
+    check('a_grant_or_a_revocation_with_a_wrong_expected_version_is_refused',
+          ic_grant['event_id'] in delegations(tid))
+    deny_revoke('ic_a', uid(), {'INVALID_REQUEST'})
+    check('a_revocation_citing_an_event_that_does_not_exist_is_refused')
 
     # ---------------------------------------------------------------- 代 Task 的责任人开始与交付（生命周期）
     started, _ = on_behalf('world_start', tid, 'ic_a')
@@ -2901,7 +3102,9 @@ def delegation(book, h, f, flow, trunk):
 def revocation(book, h, f, flow, trunk, command):
     """按属性解析的责任人撤了角色就不算责任人（#93，契约第 3.3 节同 0.1 第 4 节）：单元 a 的 DRI 建一条 Mission、指派给
     一位只为这里播种的 Owner，取对象列出他；撤掉他的 OWNER 指派后属性仍指向他，取对象与取上下文都没有责任人，「谁负责」
-    是缺口。之后撤掉 CEO 的公司域指派，原 0.2 命令不能重放成成功（重放按 0.2 回执的规则复核）。"""
+    是缺口。#103 补 0.1 的三条：改派 Task 后原责任人不能重放修订；撤了 OWNER 的人不能再建、不能重放建对象、验收被拒；
+    撤掉最后一条指派的人不能再记、不能重放、读 403。之后撤掉 CEO 的公司域指派，原 0.2 命令不能重放成成功（重放按 0.2
+    回执的规则复核）。"""
     check = book.check
     leaving = f['actors']['owner_leaving']
     mission = flow.create('a', 'Mission', 'a', {'title': '撤角色的 Mission（#93）',
@@ -2911,7 +3114,36 @@ def revocation(book, h, f, flow, trunk, command):
     check('a_responsible_by_attribute_is_listed_while_holding_the_role',
           before['business']['attributes']['responsible'] == leaving['principal_id']
           and [p['principal_id'] for p in before['identity']['responsible']['principals']] == [leaving['principal_id']])
+
+    # 改派与撤角色后的重放（#103 补 0.1 的 W03-61、W03-63）：他建一条 Task、指派给 ic_a，ic_a 修订、开始、交付；
+    # 改派给 owner_a 后，ic_a 不能把他凭 responsible 做过的修订重放成成功。
+    who = {name: actor['principal_id'] for name, actor in f['actors'].items()}
+    owner_body = flow.prepare('owner_leaving', flow.command('world_create_object', flow.create_params(
+        'Task', 'a', {'title': '撤角色前建的 Task（#103）', 'parent_ref': mission['ref']})))
+    task = flow.commit('owner_leaving', owner_body)['result']
+    flow.assign('owner_leaving', task['object_id'], who['ic_a'])
+    ic_body = flow.prepare('ic_a', flow.targeted('world_revise_object', task['object_id'], {'payload': {
+        'blocks': {'plan': {'text': 'ic_a 凭 responsible 写的计划'}}}}))
+    flow.commit('ic_a', ic_body)
+    for kind in ('world_start', 'world_deliver'):
+        flow.commit('ic_a', flow.prepare('ic_a', flow.targeted(kind, task['object_id'], {})))
+    flow.assign('owner_leaving', task['object_id'], who['owner_a'])
+    flow.deny('ic_a', deepcopy(ic_body), codes={'FORBIDDEN'}, prepare=False, says='has moved to someone else')
+    reassigned = flow.read('outsider', task['object_id'])
+    check('a_former_task_responsible_cannot_replay_a_revision_after_the_task_is_reassigned',
+          reassigned['business']['attributes']['responsible'] == who['owner_a']
+          and reassigned['records']['lifecycle']['status'] == 'delivered')
+
     revoke_assignment(h.env, f, leaving['assignment_id'])
+    # 撤掉 OWNER（他在单元 a 还有 IC）：Mission 上的 responsible 还在，但他不再是责任人，不能再建 Task，原来建 Task 的命令
+    # 也不能重放成成功；0.2 的验收是 world_accept，他记被拒（0.1 是记一条验收类外部事件、不关闭 Task）。
+    flow.deny_create('owner_leaving', 'Task', 'a', {'title': 'x', 'parent_ref': mission['ref']}, codes={'FORBIDDEN'},
+                     says='Only a responsible person up the spine')
+    flow.deny('owner_leaving', deepcopy(owner_body), codes={'FORBIDDEN'}, prepare=False)
+    check('an_owner_who_lost_the_owner_role_can_neither_create_nor_replay_a_creation')
+    flow.deny('owner_leaving', flow.targeted('world_accept', task['object_id'], {}), codes={'FORBIDDEN'})
+    check('an_acceptance_by_an_owner_without_the_owner_role_does_not_close_the_task',
+          flow.read('outsider', task['object_id'])['records']['lifecycle'] == reassigned['records']['lifecycle'])
     after = flow.read('outsider', mission['object_id'])
     check('after_the_role_is_revoked_the_attribute_still_names_him_but_he_is_not_responsible',
           after['business']['attributes']['responsible'] == leaving['principal_id']
@@ -2924,6 +3156,20 @@ def revocation(book, h, f, flow, trunk, command):
           and packed['coverage']['who'] == {'question': '谁负责', 'answered': False, 'evidence': [],
                                             'gap': '当前对象没有可解析的责任人'}
           and f"`{current['ref']}` 责任人（来自属性 responsible）：未指派" in packed['context_pack']['markdown'])
+
+    # 撤掉最后一条指派（#103 补 0.1 的 W11-04）：单元 a 的一位 IC 按 scope 规则记一条外部事件；撤掉他唯一的指派后，
+    # 他在 scope 内已没有生效指派：不能再记、不能把原命令重放成成功，取事件与取状态都是 403。
+    event = {'category': 'meeting', 'subject_refs': [mission['ref']], 'content': {'text': '撤指派前的一次碰头（#103）'},
+             'occurred_at': utc(datetime.now(timezone.utc) - timedelta(seconds=5))}
+    body = flow.prepare('lapsed', flow.command('world_record_event', event))
+    recorded, replay = flow.commit('lapsed', body), flow.commit('lapsed', deepcopy(body))
+    assert replay['receipt_id'] == recorded['receipt_id']
+    revoke_assignment(h.env, f, f['actors']['lapsed']['assignment_id'])
+    flow.deny('lapsed', flow.command('world_record_event', event), codes={'FORBIDDEN'})
+    flow.deny('lapsed', deepcopy(body), codes={'FORBIDDEN'}, prepare=False)
+    flow.events('lapsed', mission['object_id'], expected=403)
+    flow.state('lapsed', mission['object_id'], expected=403)
+    check('an_identity_without_a_current_assignment_in_the_scope_can_neither_record_replay_nor_read')
 
     ceo = f['actors']['ceo']
     revoke_assignment(h.env, f, ceo['assignment_id'])
@@ -2944,7 +3190,7 @@ def run(book, h, source, upgrade_evidence):
         book.save()
 
     with scenario('migration'):
-        migration(book, h, upgrade_evidence)
+        migration(book, h, source, upgrade_evidence)
     f = seed_world(h.env, h.private / 'identities.json', 'runtime-acceptance-world-v02')
     # 在公司域持 AGENT 的 Agent：为 Strategy 写快照（#52）。
     f['actors']['agent_company'] = _seed_actor(h.env, f, 'AGENT', f['domains']['company'], principal_type='agent')
@@ -2958,6 +3204,8 @@ def run(book, h, source, upgrade_evidence):
     f['actors']['leaver'] = _seed_actor(h.env, f, 'IC', f['domains']['a'])
     # 单元 a 里一位之后会被撤掉 OWNER 的人：按属性解析的责任人撤了角色就不算（#93）。
     f['actors']['owner_leaving'] = _seed_actor(h.env, f, 'OWNER', f['domains']['a'])
+    # 他在单元 a 另有 IC：撤掉 OWNER 后仍在 scope 里，只是不再是 Owner（#103，同 0.1 的 owner_a）。
+    _grant(h.env, f, f['actors']['owner_leaving']['principal_id'], 'IC', f['domains']['a'])
     with scenario('control_plane'):
         control_plane(book, h, source, f)
     process, url, _ = h.start_api(source)

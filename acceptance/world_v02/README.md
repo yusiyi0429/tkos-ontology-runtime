@@ -16,8 +16,8 @@
 
 ## 实际驱动的路径
 
-- 迁移：0039 作为升级的一步应用、重复为空，它是最新的迁移；事件表带上 0.2 的全部字段；库里已有的事件（同库回归时是 0.1 验收留下的）都是 0.1 行，且没有任何 0.2 字段。
-- 控制面：0.2 scope 的每个域装激活策略；0.2 profile 的登记字节与钉定不符时整体拒绝、什么都不留；装上的 profile 钉住契约与登记字节，scope 默认契约为 `tkos.world/0.2`，支持登记只列已实现的动作与类型。另一 scope 装 0.1 作对照。
+- 迁移：0039 作为升级的一步应用、重复为空，它是最新的迁移；库里的 world 迁移逐个对得上这份源码（文件名与 SHA256，取库的迁移记录），本次升级应用的就是源码里排在库原有迁移之后的那些（#103）；事件表带上 0.2 的全部字段；库里已有的事件（同库回归时是 0.1 验收留下的）都是 0.1 行，且没有任何 0.2 字段。
+- 控制面：0.2 scope 的每个域装激活策略；0.2 profile 的登记字节或契约字节（#103）与钉定不符时整体拒绝、什么都不留；装上的 profile 钉住契约与登记字节，scope 默认契约为 `tkos.world/0.2`，支持登记只列已实现的动作与类型。另一 scope 装 0.1 作对照。
 - #49 Company：
   - CEO 经 HTTP 以 0.2 建 Company，回执写明契约版本。
   - 取对象按 `business`、`identity`、`records` 三组读回：类别、块类别、「企业身份与长期意图」块里的组件（业务定义、愿景）与组件台账、外部引用、正式内容指针，没有投影项；责任人按角色 CEO 解析；Company 的记录层为空。解释状态为 `world_v0_2`。块与组件按方法侧 Content Pact（#79、#80，`docs/world-v02-content-pact-mapping.md`），Company 没有约束块，空块标准句在 #50 按登记逐块核对。
@@ -34,6 +34,7 @@
   - 投影项（#79，契约第 15.1 节）：Mission 在建 Task 之前读是空的，之后读到 Task 任务定义块里的工作结果与成功 / 验收标准（贡献不投影），组件引用钉到 Task 的修订；Mission 的版本不动，存下的修订里没有投影项；责任单元的「战役引用」同理列本域的 Mission（只有对象引用，没有组件）；其余类型为 null。
 - 拒绝（错误码与库快照）：IC 与 Agent 建 Company、授权先于协议错误、多余字段、空内容块、身份块不收的组件类型（#80 起业务对象里已没有不收组件的块，那一条挪到 #52 的快照块上）、缺 id 的外部引用、建对象写状态快照、0.2 还没实现的动作、第二个 Company、错期望版本、0.2 请求打到默认 0.1 的 scope。
 - #50 拒绝（放在 0.1 对照之后跑，要用到另一 scope 的对象与事件）：指向不存在的对象、版本、块、组件、事件，指向 scope 外的对象与事件；架构引用不指向责任单元条目；同一对象内组件 id 重复、块不允许的组件类型、计划条目的责任人不是本 scope 的主体、组件适用范围不是对象形式、周期目标的依据复盘指向 Company 而不是状态快照、场景不是对象形式；Agent 建对象；IC 建 Task；放错域；一个域第二个责任单元。
+  - #103 补 0.1 的同名检查：判权先于放置错误——单元 a 的 DRI 在单元 b 建责任单元、单元 b 的 DRI 建责任单元（只由 CEO 建）、单元 b 的 DRI 把 Mission 挂到单元 a 的周期目标下，都是 `FORBIDDEN`；放置——Strategy 不在公司域、责任单元在公司域、Mission 与它的周期目标不在同一单元；目标类型——公司级长期目标挂在责任单元上、公司级长期目标带 `goal_ref`、单元级长期目标分解单元级长期目标、周期目标推进公司级长期目标、Task 挂在 Task 下；人带的写入声明的验收人是 Agent、在 scope 里没有角色、不存在，都是 `INVALID_REQUEST`。
 - #51 修订与建关系（放在 #50 拒绝之后跑）：
   - 合并修订：Mission 改写战役定义里的验收标准与计划条目不换 id、未提到的字段与块（Mission 计划）保留，追加带 id 的计划条目；旧版本按版本号仍读回原样；有门草稿没有生效修订，无门对象的生效修订随修订移动。
   - 引用稳定：Task 里指向 Mission 版本 1 的组件引用仍钉在版本 1 的修订，新写的引用在版本 2 里按同一 id 找到。Task 出了新修订，Mission 的投影项跟到它的最新修订，Mission 自己不出修订。
@@ -43,12 +44,13 @@
   - 周期目标的 `depends_on` 指向周期目标与 Mission，`relate` 事件钉住新修订与列表里的对象，之后的修订保留这条关系。拒绝：指向自己、同一对象两次、指向 Task、周期目标没有 `contributes_to`。
   - 权限：非责任人修订与建关系、持 DRI 角色的 Agent 修订周期目标被拒；Agent 建关系不在 Agent 面上。改挂建对象时写的关系、写只由服务写的字段、错期望版本、目标不是最新修订，各一条拒绝。
   - Agent 修订的声明：不带声明被拒；触及正式块或正式属性而不要求人工验收，在判责任人之前就被拒；只触及活动块与活动属性、不要求人工验收的，过了声明规则，因为不是责任人被拒。
+  - Mission 的跨链关系（#103 补 0.1）：CEO 按 Strategy 的第二个单元条目建单元 b，单元 b 的 DRI 建单元长期目标；主干周期目标下新建两条 Mission 与一条 Task（不动主干 Mission）。`depends_on` 指向另一条 Mission、`contributes_to` 指向单元 b 的长期目标，读回钉在持有它的对象上，另一端不出修订；`depends_on` 整体替换为空、同键重放不变，另一端的 `referenced_by` 随之为空。拒绝：`contributes_to` 指向本单元的周期目标、指向公司级长期目标；建关系的错期望版本、目标不是最新修订、引用不存在的版本。Task 的 `parent_ref` 改钉到同一 Mission 的新版本；按版本号取不存在的版本是 404。
 - #52 状态快照、外部事件、迟记与更正（放在 #51 之后跑，时点都取在 Mission 已有事件之后）：
   - 先由单元里的 Agent 记一条外部事件作来源（带写入声明），再写五种 payload 各一条：Mission 的执行状态（进展条目带本期条目、问题组件）、周期目标的目标状态、责任单元的单元状态（均由单元 Agent 写，场景分别是周期目标与责任单元），Strategy 的战略状态（公司域的 Agent），Company 的公司复盘（CEO）；单元 DRI 为 Task 写快照不带声明。每条读回时点、payload 类型、来源事件、生成者（等于写入凭证的主体）并标明未经确认；每条恰好一条 `state.refreshed`，发生时刻等于 `as_of`，钉住快照与主体。
   - 新状态块（#79，都可缺省）：目标状态写上当前状态、关键偏差（`variance` 组件）与关键风险，公司复盘写上整体经营状态与问题（`issue` 组件），读回如写；其余快照不写新块。五种快照的块序同登记，没写的块（执行状态的当前状态，单元状态的当前状态与关键风险，战略状态的战略有效性、关键假设状态与关键战略风险，公司复盘的关键风险等）都是空块、标准句是登记的块显示名加「：暂无」；执行状态的阻塞块显示名是「关键风险与阻塞」。
   - 拒绝：payload 类型与主体不符、缺来源事件或为空、来源事件在 scope 外、`as_of` 在将来、请求里给生成者、问题组件缺核心判断问题（HTTP 上补验 #50）、Agent 不带声明、不在主干上的人、在主体所在域不持 AGENT 的 Agent、以快照为主体、不收组件的快照块（关键风险与阻塞、当前状态）里放组件、同一主体同一时刻换一种时区写法的第二条（`INVALID_STATE`）。同键重放返回原回执。
   - 补记：scope 里另一个域的人补记一条早一天的外部事件，单元 DRI 补写一条时点更早的快照；取事件按发生时刻升序，两条都标迟记，其余不标；按起始时间过滤；每条带类、记录者、产生它的动作与回执 id。取状态按时点返回对应那条，读投影 `records` 给按 `as_of` 最新的一条。
-  - 更正：更正外部事件，原事件行不变，读取给出被更正关系；更正建对象事件、状态刷新事件、另一 scope 的事件被拒。外部事件在将来、缺类别、Agent 不带声明、没有主体，各一条拒绝。快照里的问题组件以组件形式作事件主体。
+  - 更正：更正外部事件，原事件行不变，读取给出被更正关系；更正建对象事件、状态刷新事件、另一 scope 的事件被拒。外部事件在将来、缺类别、Agent 不带声明、没有主体，各一条拒绝。写快照与记外部事件的错期望版本（写在 `expected_versions` 里，提交时核对）与主体引用不存在的版本各一条拒绝（#103）。快照里的问题组件以组件形式作事件主体。
   - 库约束（owner 回滚事务探针）：外部事件的发生时刻晚于记录时刻被拒，补记的外部事件可以写入，其余种类补记被拒；本 scope 已写的全部 0.2 事件都满足这两条。
 - #53 指派与 Task、Activity 的生命周期（放在 #51、#52 之后跑，#51 的检查假定主干 Mission 还没被指派）：
   - 逐级指派：CEO 指派责任单元的 DRI（只记事件、不出修订，事件 `detail` 写被指派者）；周期目标的 DRI 指派 Mission 的 Owner（出新修订写 `responsible`，`identity` 注明责任人来自属性）；Mission 的 Owner 指派 Task；Task 的责任人指派 Activity（执行者是 Agent）。拒绝：越级（另一单元的 DRI、单元里的 IC、Mission 的 Owner 指派 Activity）是 `FORBIDDEN`；被指派者不持对应角色、不是本 scope 的身份是 `INVALID_REQUEST`；Agent 指派是 `FORBIDDEN`。
@@ -62,15 +64,16 @@
   - 一轮重走：有正式内容后正式块直接改被拒、不带候选的承诺被拒；带候选承诺开轮（目标定义里加一条实现逻辑组件），生命周期与推出它的事件不变，读投影 `business.round` 给开轮事件、所在段与候选；一轮未完再开被拒、开轮的承诺不能撤回；CEO 退回则本轮作废、什么都不写回；再开一轮（定位与承接整块写上，目标定义追加实现逻辑与时间边界）由 CEO 接受写回，原有组件与块文字不动，状态不变；此后撤回让它成为正式的那条确认被拒（登记 `formal_confirm_after_write_back`）；没有进行中的一轮时确认被拒。
   - 长期目标：CEO 退回（草稿自环，推出事件不变）；带候选接受写回并成为正式；撤回收回正式内容；草稿里修订后不带候选接受，正式内容是当时的最新修订；已确认时正式属性直接改被拒、外部引用照改（生效修订随之移动）；已确认时不带候选的确认与退回被拒；带候选的确认一步写回、状态不变；此后撤回让它成为正式的确认被拒。
   - Mission 立项：父周期目标未确认时 Owner 承诺被拒；承诺之后父目标的确认被撤回，DRI 接受被拒、退回照常。Owner 承诺、撤回、DRI 退回；带候选承诺后 Owner 改 Task 全景（执行计划），DRI 接受时写回 Mission 计划（原打法）、Task 全景取当前值。已成立后 Owner 与 Agent 直接改 Mission 计划被拒；Co-Agent（单元里持 AGENT 的 Agent）直接改 Task 全景、声明不要求人工验收；下级责任人（Mission 下 Task 的责任人）直接改 Task 全景，改 Mission 计划被拒。Owner 带候选开轮（Play 核心路径变化），状态不变，一轮未完再开被拒，重走期间 Owner 改 Task 全景，DRI 接受写回后 Mission 计划与战役定义里的验收标准按候选、Task 全景是写回时的当前值、Owner 不变；此后撤回立项确认被拒。
+  - 撤回由原事件的同一个门动作记（#103 补 0.1）：Mission 承诺之后，DRI 用确认动作撤回这条承诺是 `INVALID_STATE`，生命周期不变。
   - 判权：门只由人记——持 DRI 角色的 Agent 承诺周期目标、确认 Mission 都是 `FORBIDDEN`；周期目标、长期目标只由 CEO 确认，Mission 只由 DRI 确认，单元里另一位 OWNER 与 DRI 都不能承诺别人的 Mission。门不带写入声明、确认不带结果、候选含活动属性或挪动组件都是 `INVALID_REQUEST`。同键重放门命令返回原回执，一条门命令恰好一条事件。
   - 周期目标的形成锚定（#60 起生效）：主干的单元长期目标还是草稿时，挂在它上面的周期目标承诺被拒（`INVALID_STATE`，守卫 `formation_anchors`）；CEO 确认它之后放行。这时 scope 里还没有已确认的公司复盘，本场景与之后各场景的周期目标都不带 `review_ref`（第一个周期）。
 - #56 取上下文（放在 #54 之后跑）：在主干 Mission 下建一条 Task（任务定义里两条验收标准、Task 计划里一条执行上下文与约束、Activity 全景里一条计划条目）与它的 Activity（执行目的与要求引用 Task 的一条验收标准与那条计划条目，带贡献与时间边界两个组件），逐级指派，Agent 开始执行、记一次以 Task 的验收标准与 Activity 为主体的评审、写两条快照；Agent 从 Activity 出发取上下文。
-  - 沿主干取到 Company，每层读最新修订；责任单元的架构引用在检索计划里是组件形式；返回与包都写明契约版本 0.2；跨链关系（周期目标的 `depends_on`、Mission 被它引用）只列引用，不展开。
+  - 沿主干取到 Company，每层读最新修订；每一块都钉到所读的版本，空块的文字是登记的块显示名加「：暂无」、也写进 Markdown（#103 补 0.1）；责任单元的架构引用在检索计划里是组件形式；返回与包都写明契约版本 0.2；跨链关系（周期目标的 `depends_on`、Mission 被它引用）只列引用，不展开。
   - Task 的验收条件以组件引用返回，钉到所读的修订，正文与按版本读回的一致，Markdown 里逐条写出，是「凭什么」的依据；事件以事件引用返回，以多层对象为主体的只出现在最近的一层；表头的生命周期以事件引用指出推出它的事件。
   - 包里每一条钉定的引用（对象、块、组件、快照与事件）都能按版本读回，事件是本 scope 的 0.2 事件，各层的事件在取事件里都有。
   - 最新快照是外壳视图并标明未经确认；生命周期、正式内容与责任人（注明来源）逐层与 0.2 读投影一致；六问全部答上，依据都在包里。
   - 取上下文角色（#79，契约第 4、15.3 节）：「凭什么」沿主干逐层（不含多取的一跳）取带约束与验收角色的组件，精确到组件引用——Activity 的时间边界、Task 的两条验收标准与执行上下文与约束、Mission 的验收标准与关键约束与依赖、周期目标的验收标准与时间边界、责任单元的关键约束、Strategy 的战略约束，恰好这十条、按层与块的顺序；都计入覆盖，「凭什么」一节逐字等于验收按登记的 `context_role` 从包里自己拼出的清单，六问指引列出同一串引用。当前对象的贡献组件是「为什么」的第一条依据、指引以它开头，不计入「凭什么」；上层的贡献组件不进清单。
-  - 预算（#70，契约第 15.3 节、补 48 与决 18）：默认 100000 字符，每个对象 10 条事件、近 30 天同 0.1，Mission 超出的事件记为 `over_level_cap`。收紧到一半与 10 字符时按补 48 的四步裁：先由远及近裁上层不在 Why 链上的块，再裁最旧的事件，再由远及近裁跨链关系与上层的快照，Why 链上的项最后才裁；Why 链上的项由验收按包里读回的字段自己算（上层定义类块、多取的一跳、被层号更小的块值或组件引用钉到的上层块）。当前对象的块与最新快照不裁。
+  - 预算（#70，契约第 15.3 节、补 48 与决 18）：默认 100000 字符，每个对象 10 条事件、近 30 天同 0.1，Mission 超出的事件记为 `over_level_cap`。收紧到一半与 10 字符时按补 48 的四步裁：先由远及近裁上层不在 Why 链上的块，再裁最旧的事件，再由远及近裁跨链关系与上层的快照，Why 链上的项最后才裁；Why 链上的项由验收按包里读回的字段自己算（上层定义类块、多取的一跳、被层号更小的块值或组件引用钉到的上层块）。当前对象的块与最新快照不裁。覆盖随裁剪变（#103 补 0.1）：一半与 10 字符时，六问的依据都是包里留下的引用、没有裁掉的，答不上的给缺口；10 字符时「发生了什么」只剩当前对象的事件。
   - Why 链留到最后：预算只比整包少一个字符时，只裁上层不在 Why 链上的块、从最远层起，事件与 Why 链上的项都在（0.1 会先裁最旧的事件）；10 字符时 Why 链上的项在其余一切之后才裁，最后三条依次是 Task 的 Activity 全景、Task 计划与任务定义。Activity 的执行目的与要求引了 Task 的计划条目，Task 的 Activity 全景（计划类）因此在 Why 链上；没被引到的 Mission 的 Task 全景在第一步裁。#80 起约束不再单独成块、正式块都是定义类，上层不在 Why 链上的只剩没被引到的计划类块，「最远层」按它们算。10 字符时上层都裁掉，「为什么」只剩当前对象的贡献组件。
   - 每对象只留一条时，各层留最新的那条，当前对象另外留下最近一次指派（Task 的责任人指派给 Agent）与推出它当前生命周期的开始，这两条不计入上限；近 1 天的窗口只取窗口里的事件。
   - 每次调用恰好落一行，行里存的就是返回的包、计划、覆盖与预算；同一世界状态下两次调用（换一个 scope 里的读者）包、计划与覆盖相同；从较早的一条快照出发，状态取这条快照；owner 也改不了包的行。
@@ -89,7 +92,7 @@
   - 登记委托：CEO（门，单元 a）、Mission 的 Owner（指派，单元 a）、Task 的责任人（生命周期，单元 a）各给 `tianshu` 登记一条，单元里另一位 IC（之后被撤掉指派）也给 `tianshu` 登记一条生命周期委托，Task 的责任人另给单元里的 Agent 登记一条八秒后到期的。登记是一条以 Company 为主体的 `delegation.granted` 记录事件，钉住 Company 的当前修订，`detail` 写受托人、动作族、域与按 UTC 规范化的有效期，记录者是委托人本人。拒绝：Agent 登记（`FORBIDDEN`），受托人是人或不是本 scope 的主体、动作族含待决的建对象、域在 scope 外、有效期已过、登记本身带 `on_behalf_of`（`INVALID_REQUEST`）。
   - 读投影 `identity.delegations` 给委托范围覆盖对象所在域的当前有效委托（登记事件、事件引用、委托人、受托人、动作族、域、有效期、登记时刻）；公司域的长期目标没有覆盖它的委托，为空。
   - 代记通过：`tianshu` 代 CEO 确认周期目标（接受，生命周期与正式内容指针同 CEO 本人记，回执用到的指派是 CEO 在单元 a 的 CEO 指派）、代 CEO 标 Mission 为核心战役（#55 的关注标记）、代 Mission 的 Owner 指派 Task（回执经 Mission 的 `responsible` 属性成立，用到的是 Owner 的指派）、代 Task 的责任人开始与交付（不带写入声明）。事件行的记录者是 `tianshu`，`on_behalf_of`、外部记录 id 与外部确认时刻按请求写入，确认时刻不晚于记录时刻，发生时刻等于记录时刻；回执的记录者是 `tianshu`，结果里有被代记的人、外部确认记录与用到的那条委托；取事件给出记录者（Agent）、被代记的人与外部确认记录。同键重放代记命令返回原回执、只有一条事件。
-  - 撤销：Owner 撤销自己的委托，记一条引用登记事件的 `delegation.revoked`（主体同为 Company，不用 `supersedes_event_id`），读投影随即不再列它；此后代 Owner 再指派被拒，Owner 本人照样能再指派；原来的代记命令重放不成功（`FORBIDDEN`）。再撤一次是 `INVALID_STATE`；撤别人的委托、Agent 撤销是 `FORBIDDEN`；撤不存在的事件或不是登记的事件是 `INVALID_REQUEST`。
+  - 撤销：Owner 撤销自己的委托，记一条引用登记事件的 `delegation.revoked`（主体同为 Company，不用 `supersedes_event_id`），读投影随即不再列它；此后代 Owner 再指派被拒，Owner 本人照样能再指派；原来的代记命令重放不成功（`FORBIDDEN`）。再撤一次是 `INVALID_STATE`；撤别人的委托、Agent 撤销是 `FORBIDDEN`；撤不存在的事件或不是登记的事件是 `INVALID_REQUEST`。登记与撤销的错期望版本（主体 Company，写在 `expected_versions` 里）各一条拒绝，委托人本人撤不存在的事件被拒（#103）。
   - 代记拒绝（`FORBIDDEN`，库快照不变，并核对拒绝说明是委托不在还是记录者不符）：委托已过期（到期后读投影不再列它）、已撤销、动作族不在范围（CEO 只委托了门，代他指派责任单元）、域不在范围（代 CEO 确认公司域的长期目标）、委托人不再是 scope 内有效的人（撤掉他唯一的指派后读投影不再列它）、被代记的人自己无权（代 Task 的责任人验收 Task）；记录者是人、不是受托人的 Agent、代一位没有委托给它的人。代记带写入声明、外部确认时刻在将来、给不可代记的动作（修订）带 `on_behalf_of` 是 `INVALID_REQUEST`。
   - 本人撤回：Task 的责任人本人撤回代他记的交付，回到进行中，撤回事件的记录者是他、不带代记信息；之后再代记交付，Mission 的 Owner 本人验收关闭——生命周期按被代记的人算。
   - 议题族（#71，补 49）：单元 a 的 Co-Agent 在代记 Mission 的执行状态快照里提出一个问题、路由给 ic_a。ic_a 只委托了生命周期族时，天枢代他承接是 `FORBIDDEN`（委托不在，库快照不变）；天枢以自己的身份承接也是 `FORBIDDEN`（承接只由人记）。ic_a 给天枢登记单元 a 的议题族委托后，天枢代他承接（已路由到已承接）、退回形成（已承接到形成中）；再提出、路由后 ic_a 本人承接，天枢代他处置（本层处理，进入已处置）。三条代记事件的记录者是天枢，被代记的人、外部记录 id 与外部确认时刻按请求写入，发生时刻等于记录时刻；回执带被代记的人、外部确认记录与那条议题族委托，用到的是 ic_a 的指派；读投影 `records.open_issues` 给出每一步的状态、推出它的事件与承接人，处置后不再列出；取事件给出记录者与被代记的人。处置的同键重放返回原回执、只有一条事件。
@@ -97,7 +100,7 @@
   - 工具清单恰好是 0.2 Agent 面的五读八写（列对象随 #63 加入，提出问题、路由问题、退回形成随 #61 加入；下面的四读指取对象、取事件、取状态、取上下文，五写指经 MCP 驱动的五个）。
   - 四读：取对象分三组、写明契约版本 0.2；取事件列出经 MCP 记的开始、外部事件与交付；取状态返回经 MCP 写的快照及其来源事件；取上下文只交出包 id、Markdown、覆盖与预算四项，包按 id 在落表的那一行里核对（记录者是 Agent、契约版本 0.2、Markdown 逐字相同）。
   - 五写经 prepare 再 commit，每次写之前重新取对象、目标取 `business` 组：Agent 开始 Activity、记一条以 Activity 与 Task 验收条件（组件形式）为主体的外部事件、写一条以它为来源事件的执行状态快照（带问题组件）、修订 Activity 的执行指令（触及正式块，声明要求人工验收）、交付 Activity，再作为 Owner 的 Agent 开始 Mission。回执与事件的记录者都是 Agent、契约版本 0.2、事件种类逐条对上；Activity 读回已交付、Mission 读回进行中，推出它们的正是这两条事件。
-  - 拒绝：缺写入声明的外部事件由 HTTP 面拒绝，经 MCP 拿到的错误体与直接打 HTTP 的逐字相同；带 `on_behalf_of` 的交付、验收通过、指派与 Mission 承诺在发请求之前就返回 `INVALID_ARGUMENTS`；这些拒绝前后库快照不变。
+  - 拒绝：缺写入声明的外部事件由 HTTP 面拒绝，经 MCP 拿到的错误体与直接打 HTTP 的逐字相同；#103 补 0.1 的三个写工具：外部事件的声明缺 scene、trigger、human_acceptance 各一条，写快照与修订不带声明各一条，同样逐字相同；带 `on_behalf_of` 的交付、验收通过、指派与 Mission 承诺在发请求之前就返回 `INVALID_ARGUMENTS`；这些拒绝前后库快照不变。
   - 运行日志：每次调用一行、序号连续、不含凭证；组件引用整条记下（取对象、取事件的 `refs`，取状态与取上下文的 `read_refs` 里的问题组件与验收条件），事件引用 `event:<id>` 记下（取状态的来源事件、取上下文）；写入都带幂等键。
 - #63 列对象、外部引用与 0.1 对象的 0.2 视图（`listing.py`，放在 #57 之后跑，对象都新建）：先核对迁移 0039 建了外部引用的查找索引；单元 a 的 DRI 建两个周期（`2031-07`、`2031-08`）的周期目标，各挂 Mission，7 月的 Mission 下挂 Task 与 Activity、8 月的下挂 Task，两个 Mission 各有一条快照（带周期），7 月的周期目标与 Mission 带外部引用。
   - 每种筛选各一条，期望取独立的只读 SQL（本 scope 的对象按域、类型，按建立时刻与 id 排序）或本场景播种的对象：`period` 列出该周期的周期目标、它的 Mission、Task、Activity 与该周期的快照（Mission 按其周期目标的周期被筛到，另一周期的不在）；`unit_id` 列出单元所在域里的对象（含单元本身）；`domain_id`；`type`（含 StateSnapshot，类别是时间记录）；组合筛选；`external_system` 与 `external_id` 查回唯一对象，查不到为空；只给 `external_system` 列出带该系统引用的对象；Agent 读到的相同。
@@ -146,8 +149,9 @@
   - 进入：由「谁记」记下，读回状态与推出它的事件（自环不变；Issue 核对回执给出的状态与 `records.open_issues`，已处置的不在其中）；
   - 幂等：同键重放返回原回执、这张回执只有一条事件、状态不变；换键再记按登记推断——进入状态有同一动作的自环就照记且状态与推出事件不变，否则 `INVALID_STATE`（关注标记只标一次、同一人对同一内容只记一条 Agreement）。
   - 另补两格：Mission 的一轮被 DRI 退回即作废、什么都不写回；幂等键不同的同一条外部事件照记两条。
+  - 每个动作的错期望版本与错引用（#103 补 0.1 的 W03-67、W03-68 与 META-02）：状态表里的 25 个动作各在第一次出现的那一行、进入之前，由「谁记」在这一格本来就能记的那条命令上只改版本或引用：错期望版本 `VERSION_CONFLICT`（Issue 的五个动作没有目标，写在 `expected_versions` 里）；有目标的 20 个，目标写成别的修订 `STALE_DEPENDENCY`；带内容的 23 个（指派与指定本轮不带），内容引用不存在的版本 `INVALID_REQUEST`；状态与库快照都不变。
 - 并存：同名动作带 0.1 版本由 0.1 处理，0.1 对象读回仍是 0.1 形状，事件写成 0.1 行；0.1 请求打到默认 0.2 的 scope 被拒（`PROTOCOL_BINDING_CONFLICT`）。
-- 撤角色与撤指派（`revocation`，在实验 E 之前跑）：单元 a 的 DRI 建一条 Mission、指派给一位只为这里播种的 Owner，取对象的 `identity.responsible` 列出他；撤掉他的 OWNER 指派后，属性仍指向他，取对象的责任人为空、Mission 不出修订，取上下文当前对象的责任人为空、「谁负责」覆盖是缺口、表头写「未指派」（#93，契约第 3.3 节同 0.1 第 4 节）。之后撤掉 CEO 的指派，原 0.2 命令不能重放成成功。
+- 撤角色与撤指派（`revocation`，在实验 E 之前跑）：单元 a 的 DRI 建一条 Mission、指派给一位只为这里播种的 Owner，取对象的 `identity.responsible` 列出他；撤掉他的 OWNER 指派后，属性仍指向他，取对象的责任人为空、Mission 不出修订，取上下文当前对象的责任人为空、「谁负责」覆盖是缺口、表头写「未指派」（#93，契约第 3.3 节同 0.1 第 4 节）。#103 补 0.1 的三条：这位 Owner（在单元 a 另持 IC）在撤 OWNER 之前建一条 Task、指派给 `ic_a`，`ic_a` 修订、开始、交付，改派给 `owner_a` 后 `ic_a` 重放那次修订是 `FORBIDDEN`（责任已移交）；撤掉 OWNER 后他建 Task、重放原来建 Task 的命令都是 `FORBIDDEN`，他记验收（0.2 的 `world_accept`；0.1 是记一条验收类外部事件、不关闭 Task）是 `FORBIDDEN`、Task 仍是已交付；单元 a 一位 IC 记一条外部事件后撤掉他唯一的指派，再记、重放都是 `FORBIDDEN`，取事件与取状态是 403。之后撤掉 CEO 的指派，原 0.2 命令不能重放成成功。
 - #67 实验 E（`experiment_e.py`，在对照实验 B 之前跑）：在同一个库里新开一个随机 scope，不用前面场景的主干与身份。
   - 用 `experiments/world_v02` 的播种与回放：身份经 owner SQL 播种，控制面经维护 CLI 装，五个场景经 HTTP 播种。
   - 核对 scope 里的对象、事件与回执数：对象数等于清单的对象键数，事件与回执各一条一步，事件都是 0.2 的。清单不含凭据。
@@ -169,11 +173,49 @@
 
 #65 的状态表逐格：「拒绝」一格用记录者不符驱动；守卫不成立的拒绝只在各票自己的场景里驱动（Mission 立项的父周期目标已确认、周期目标的形成锚定、关注标记只标一次、复盘确认的快照以周期目标为主体），矩阵把它们也归到对应的格上。#64 第一段没有在 HTTP 上驱动的：从公司级长期目标出发（主干是它到 Company，不经 Strategy，也没有一跳）、从 Strategy 或 Company 出发的取上下文（从 Company 出发时空节与指引里的缺口由无库测试核对）。#64 的问题带入没有在 HTTP 上驱动的：从 Strategy 与长期目标出发、主受影响对象是此前周期目标的问题、责任单元上的问题不因别的单元的周期目标记门事件而失效（#69 只驱动了本单元周期目标记门事件后失效）、同时带入多条时的排序（从长期目标出发、排序、已关闭与还在处理的问题不带入由无库测试按假连接核对）。#64 形成时带入没有在 HTTP 上驱动的：scope 里还没有已确认公司复盘时的缺口句（前面的 goal_closure 已确认过复盘，由无库测试核对）。#57、#63、#61 没有驱动的：CLI 的 0.2 面（请求形状、白名单、列对象子命令与代记拒绝只在无库测试里打假 HTTP 核对）；MCP 的列对象工具与三个问题工具（同样只打假 HTTP，真 API 上的列对象由 #63、问题动作由 #61 直接打 HTTP 驱动）；#61 的状态表只以 Mission 为主受影响对象逐格驱动，长期目标与责任单元的问题只在 #64、#69 的形成时带入里驱动了提出到处置，周期目标与 Strategy 的问题（同一机制，快照的 `issues` 块）没有在 HTTP 上驱动；路由的最终复核（承接人在判权与提交之间失去全部指派，#69 起查 scope 内有效的人）没有驱动；MCP 的修订只驱动了无门的 Activity，有门对象活动块的 Agent 修订已由 #54 在 HTTP 上驱动。#69 没有在 HTTP 上驱动的：撤回重开回到已关闭时其间开的一轮作废、重开不恢复作废的一轮（纯函数测试覆盖）。#54 没有在 HTTP 上驱动的：留存的候选写回时已对不上此后的组件台账（`INVALID_STATE`，只在退回、草稿里直接修订、再撤回那条退回的路上出现，纯函数测试覆盖）。#53 的最终复核（被指派者的角色在判权与提交之间自然过期）没有在 HTTP 上驱动。#60 没有驱动的：代记撤回周期目标的复盘确认；复盘确认的最终复核（CEO 的指派在判权与提交之间过期）。#62 没有驱动的：最终复核里委托在判权与提交之间自然过期、被代记人的指派在其间过期；代记 Mission 的生命周期动作（机制同 Task，由无库测试核对可代记动作与登记的族一致）；代记撤回（服务主体代人撤回，规则同本人撤回）。#71 没有在 HTTP 上驱动的：承接人在另一单元时的代记（委托须覆盖问题所在的域，而不是承接人自己的单元）、委托不含议题族时代处置与代退回形成的拒绝、被代记的人不是承接人时的拒绝，都由无库测试换掉读库的几处、跑服务里的判权路径核对。#59 没有驱动的：代记指定本轮、确认生效与再确认（机制同其余代记，由无库测试核对它们在登记的族里）；指定本轮的最终复核（被指定的人在判权与提交之间失去全部指派）；一轮未结束时撤回让 Strategy 生效的那条确认（引擎收回正式内容并结束这一轮，本轮之前那一轮原样回来，纯函数测试覆盖）。#63 没有驱动的：同一 scope 里既有 0.1 又有 0.2 对象时的列对象（实验环境里 0.2 只在新 scope 启用，建不出这种 scope）；外部引用唯一性的并发写（靠认证时的 scope 栅栏串行化，同其余并发写一样没有驱动）；0.1 视图只驱动了长期目标与快照，0.1 的 Mission、Task、Activity 的三组视图由无库测试按纯函数核对；取事件、取上下文、取子对象没有 0.2 视图参数，对 0.1 对象仍是 0.1 形状。#50 里另有一处没有在 HTTP 上驱动：同 scope 内的非 world 对象（0.2 scope 里建不出来，以另一 scope 的 0.1 对象代替）。#66 对照实验 B 只在隔离库上用合成的冒烟脚本驱动：实例上的供给、播种与驱动没有跑，真实记录的转写与回放要等试用。#68 四种取法对照只跑准备与引用核对，不调模型：四组作答、指标、触发检查与报告只由无库测试按录好的运行核对。以下几项与 0.1 验收一样没有驱动：并发写、进程重启、故障注入、工作台与看板、证据上传、部署。
 
+## 与 0.1 验收的对照（#103）
+
+2026-10-03 的覆盖审计列出 0.1 验收逐条驱动过、0.2 代码里有但 0.2 验收没驱动的规则。#103 的第 1、2 组按下表补上，检查名沿用 0.1（0.1 按动作展开的名字在 0.2 里以 `world_<动作>_` 开头）：
+
+| 审计条目 | 0.2 的场景 | 检查 |
+|-|-|-|
+| W03-17 建对象的判权 | `references` | `a_dri_cannot_create_in_a_domain_where_they_hold_no_role`、`only_the_ceo_creates_a_responsibility_unit`、`a_dri_cannot_create_under_another_units_goal` |
+| W03-61 改派后不能重放 | `revocation` | `a_former_task_responsible_cannot_replay_a_revision_after_the_task_is_reassigned` |
+| W03-63 撤了 OWNER | `revocation` | `an_owner_who_lost_the_owner_role_can_neither_create_nor_replay_a_creation`、`an_acceptance_by_an_owner_without_the_owner_role_does_not_close_the_task`（0.2 的验收是 `world_accept`，被拒） |
+| W11-04 撤掉最后一条指派 | `revocation` | `an_identity_without_a_current_assignment_in_the_scope_can_neither_record_replay_nor_read` |
+| W03-14、W03-15 放置与目标类型 | `references` | 八条 `<情形>_is_refused` |
+| W03-21 声明的验收人 | `references` | `a_declaration_whose_acceptor_{is_an_agent,holds_no_role_in_the_scope,is_unknown}_is_refused` |
+| W03-33、W03-36、W03-38 Mission 的跨链关系 | `revise_relate` | `relations_read_back_pinned_on_the_object_that_holds_them_and_the_other_end_is_untouched`、`a_relation_list_is_replaced_as_a_whole_so_it_can_be_emptied_and_a_replay_changes_nothing`、`a_contribution_goes_to_another_units_goal`、`a_contribution_does_not_go_to_a_company_level_goal` |
+| W03-67、W03-68 门动作的错期望版本与错引用 | `state_cells` | 0.2 的 11 个门动作与关注标记各有 `world_<动作>_with_a_wrong_expected_version_is_refused`、`world_<动作>_citing_an_unknown_version_is_refused`，另有 `..._whose_target_is_not_the_latest_revision_is_refused` |
+| W05-06 撤回由同一个门动作记 | `gates` | `a_withdrawal_is_recorded_by_the_same_gate_action_as_the_event_it_withdraws` |
+| W08-03 改钉到同一对象的新版本 | `revise_relate` | `a_creation_reference_can_follow_the_same_object_to_a_newer_version` |
+| W09-03 不存在的版本 404 | `revise_relate` | `a_version_that_does_not_exist_is_not_found` |
+| W09-08、W09-14 取上下文 | `context_packs` | `every_block_is_cited_to_the_version_read_and_an_empty_block_reads_the_standard_sentence`、`coverage_follows_what_survived_the_trim` |
+| W12-04 MCP 的三个写工具 | `mcp_end_to_end` | `a_write_missing_its_declaration_or_any_of_its_three_items_is_refused_by_http_and_returned_verbatim` |
+| W01-02 升级应用的迁移 | `migration` | `the_upgrade_applied_exactly_the_world_migrations_of_the_accepted_source`（method_v05 的 `upgrade.json` 不记 SHA256，改对库的迁移记录） |
+| W02-02 契约字节不符 | `control_plane` | `a_profile_install_with_other_contract_bytes_is_refused_and_nothing_is_left_behind` |
+| META-02 每个动作的错期望版本与错引用 | 见下 | 状态表里的 25 个动作在 `state_cells` 逐个驱动（上面 W03-67、W03-68 那一行的写法）；其余 7 个：建对象（`a_wrong_expected_version_is_refused`、`a_reference_to_a_version_that_does_not_exist_is_refused`）、修订（`a_wrong_expected_version_is_refused_for_a_revision`、`a_target_that_is_not_the_latest_revision_is_refused`）、建关系（`revise_relate` 的三条）、写快照与记外部事件（`state_events` 的两条）、登记与撤销委托（`delegation` 的两条） |
+| META-04 账本守卫 | `tests/test_world_v02_acceptance_matrix.py` | 同名检查不能记两次、失败的检查记账即中止、失败的场景与运行错误不被通过的检查掩盖、矩阵外的检查让报告不通过 |
+| UT-01、UT-02 契约与登记 | `tests/test_world_v02_contract.py` | 期望值抄自契约正文里不由登记生成的部分；正文与登记的名字逐个对照 |
+| UT-05 写入声明 | `tests/test_world_v02_objects.py` | `test_a_declaration_missing_or_misstating_an_item_is_refused` |
+
+不另加检查的：
+
+- W09-02（旧版本按版本号读回、新版本 `supersedes` 指向它）：#93 已由 `an_older_version_still_reads_back_as_it_was` 与 `supersedes_pins_the_revision_the_read_one_replaced_and_the_first_revision_replaces_nothing` 驱动，审计（基于 96b1adb）早于 #93。
+- META-02 的矩阵不加格：0.2 的票面十项按设计每个动作只要求一条拒绝（#65），错期望版本与错引用不单列为格。上表的检查都记在各动作的「拒绝」格上；登记委托不带目标、参数里没有引用，没有「错引用」这一类。
+- UT-01：契约里的 13 张表（块清单、组件、payload、事件词表、动作、各状态表、处置）由登记生成，「不从登记推导」对它们做不到；它们与登记逐字一致由 `test_world_v02_contract_tables.py` 守着，块清单另按第 3.2 节抄了一遍。
+- UT-02：0.2 正文第 6 节写「沿用 0.1 第 6 节」，第 7 节只写中文名，关系的 id 与名字（`has`、`serves`、`decomposes_to`、`supersedes` 等 10 个）与类型名 `StateSnapshot` 不在 0.2 正文里、在 0.1 正文里；测试把这 11 个名字固定下来，别的名字缺了照样失败。
+
+没做的：
+
+- META-03（只有通过的报告才能生成公开摘要与冻结检查点）：0.2 没有 `summarize.py`，冻结检查点 `docs/world-v02-freeze-checkpoint.md` 的哈希与数字是人抄的。加这个工具超出 #103「只加检查」的范围，留待另开票。
+
 ## 前提
 
 - 隔离验收栈正在运行：`python3 acceptance/runtime/infra.py status`（项目 `tkos-ontology-runtime-acceptance`）。不连 54350/54351 的 Clark 联动栈。
 - 基础 env 为仅本人可读的 `.runtime-acceptance/env.json`。不要打印 env、DSN 或令牌，也不要提交 `.runtime-acceptance/`。
 - 分支 `world/0.2-pact` 上（#80）：实验 E、四种取法对照所用的场景与标准答案（#82）、对照实验 B 的两条线（#83）都已按新块改写；#83 的分支在隔离栈新库上整跑 871 项全过（2026-09-30）。矩阵要求库里事先只有 0.1 的事件行：跑过 `b_seed smoke`、`b_rehearse` 的库已有 0.2 事件，迁移组的检查会失败，矩阵另用新库。
+- #103 补齐 0.1 对照之后（分支 `test/world-02-acceptance-parity`，2026-10-08）：隔离栈新库上整跑 985 项全过（此前 880 项，权限四条加 7 项、其余加 98 项），矩阵仍是 449 格（覆盖 444、不适用 5）。
 - 0039 已随锁版冻结，不再改写（ADR-0009）。锁版前应用过旧 0039 的库再迁移会报「已应用的迁移文件被改动过」，要换新建的库；`infra.py up` 会把隔离栈的共享库 `tkos_runtime_acceptance` 迁移到当前检出的源码，它同样受这条限制。
 
 ## 建库并运行

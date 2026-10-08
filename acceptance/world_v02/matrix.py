@@ -202,7 +202,7 @@ def topic_cells(registry=REGISTRY):
     }
     cells['control_plane'] = {
         'control:profile_pinned': '0.2 profile 钉住契约与登记字节',
-        'control:profile_mismatch_refused': '登记字节与钉定不符时 profile 整体拒绝、什么都不留',
+        'control:profile_mismatch_refused': '登记或契约字节与钉定不符时 profile 整体拒绝、什么都不留',
         'control:default_policy': 'scope 默认契约为 0.2',
         'control:support_registry': '支持登记只列已实现的动作与类型',
         'control:activation_policies': '每个域装上开放 0.2 动作的激活策略',
@@ -301,6 +301,20 @@ def _walk_checks(object_type):
     return names
 
 
+def _stale_checks():
+    """state_cells 里每个动作第一次出现时补的拒绝（#103 补 0.1 的 W03-67、W03-68 与 META-02）：错期望版本；有目标的
+    动作（Issue 的五个没有目标）目标不是最新修订；带内容的动作（指派与指定本轮不带）内容引用不存在的版本。"""
+    untargeted = {row['action'] for row in tables()['Issue']['transitions']}
+    names = {}
+    for action in dict.fromkeys(row['action'] for _, row in rows()):
+        names[f'{action}_with_a_wrong_expected_version_is_refused'] = R(action)
+        if action not in untargeted:
+            names[f'{action}_whose_target_is_not_the_latest_revision_is_refused'] = R(action)
+        if action not in ('world_assign', 'world_assign_strategy_round'):
+            names[f'{action}_citing_an_unknown_version_is_refused'] = R(action) + ('refs:unresolvable_refused',)
+    return names
+
+
 def _mission_open_states():
     return ('draft', 'committed', 'established', 'in_progress', 'delivered', 'adjusting')
 
@@ -318,11 +332,14 @@ CHECKS = {
     'migration': {
         'the_upgrade_applied_0039_to_this_database_and_repeating_it_applies_nothing': (),
         '0039_is_the_newest_applied_migration': (),
+        'the_upgrade_applied_exactly_the_world_migrations_of_the_accepted_source': (),
         'the_event_log_carries_every_0_2_field': (),
         'existing_0_1_events_read_as_0_1_with_none_of_the_0_2_fields': (),
     },
     'control_plane': {
         'a_0_2_profile_install_with_other_registry_bytes_is_refused_and_nothing_is_left_behind':
+            ('control:profile_mismatch_refused',),
+        'a_profile_install_with_other_contract_bytes_is_refused_and_nothing_is_left_behind':
             ('control:profile_mismatch_refused',),
         'install_profile_records_the_0_2_profile_pinned_to_the_contract_and_registry_bytes': ('control:profile_pinned',),
         'the_new_scope_defaults_to_world_0_2': ('control:default_policy',),
@@ -424,6 +441,18 @@ CHECKS = {
         'a_declared_scene_is_an_object_reference': R('world_create_object'),
         'an_agent_does_not_create_objects': R('world_create_object'),
         'creation_rights_stay_as_in_0_1': R('world_create_object'),
+        # #103 补 0.1 的 W03-17：建对象的判权，判权先于放置错误。
+        'a_dri_cannot_create_in_a_domain_where_they_hold_no_role': R('world_create_object'),
+        'only_the_ceo_creates_a_responsibility_unit': R('world_create_object'),
+        'a_dri_cannot_create_under_another_units_goal': R('world_create_object'),
+        # #103 补 0.1 的 W03-14、W03-15、W03-21：放置、目标类型与人带写入声明的验收人。
+        **{f'{label}_is_refused': R('world_create_object') for label in (
+            'a_strategy_outside_the_company_domain', 'a_unit_in_the_company_domain',
+            'a_mission_in_another_unit_than_its_period_goal', 'a_company_goal_hanging_on_a_unit',
+            'a_company_goal_with_a_goal_ref', 'a_unit_goal_decomposing_a_unit_goal',
+            'a_period_goal_advancing_a_company_goal', 'a_task_under_a_task')},
+        **{f'a_declaration_{label}_is_refused': R('world_create_object') for label in (
+            'whose_acceptor_is_an_agent', 'whose_acceptor_holds_no_role_in_the_scope', 'whose_acceptor_is_unknown')},
         'domain_placement_stays_as_in_0_1': R('world_create_object'),
         'a_domain_has_exactly_one_responsibility_unit': R('world_create_object'),
     },
@@ -470,6 +499,18 @@ CHECKS = {
             ('read:business:referenced_by',),
         'replaying_a_revision_returns_the_original_receipt_and_writes_nothing_more':
             ('duplicates:same_key_same_request',),
+        # #103 补 0.1 的 W03-33、W03-36、W03-38、W08-03、W09-03，与建关系的错期望版本与错引用（META-02）。
+        'relations_read_back_pinned_on_the_object_that_holds_them_and_the_other_end_is_untouched': P('world_relate'),
+        'a_relation_list_is_replaced_as_a_whole_so_it_can_be_emptied_and_a_replay_changes_nothing':
+            P('world_relate') + ('duplicates:same_key_same_request', 'read:business:referenced_by'),
+        'a_contribution_goes_to_another_units_goal': R('world_relate'),
+        'a_contribution_does_not_go_to_a_company_level_goal': R('world_relate'),
+        'a_relation_with_a_wrong_expected_version_is_refused': R('world_relate'),
+        'a_relation_whose_target_is_not_the_latest_revision_is_refused': R('world_relate'),
+        'a_relation_to_an_unknown_version_is_refused': R('world_relate') + ('refs:unresolvable_refused',),
+        'a_creation_reference_can_follow_the_same_object_to_a_newer_version':
+            P('world_revise_object') + ('refs:stable_across_revisions',),
+        'a_version_that_does_not_exist_is_not_found': ('read:three_groups',),
     },
     'state_events': {
         'an_agent_records_an_external_event_under_0_2_with_its_category_and_past_occurrence':
@@ -518,6 +559,11 @@ CHECKS = {
         'an_external_event_without_a_category_is_refused': R('world_record_event'),
         'an_agent_external_event_without_a_declaration_is_refused': R('world_record_event'),
         'an_external_event_without_a_subject_is_refused': R('world_record_event'),
+        # #103 补 META-02：写快照与记外部事件的错期望版本与错引用。
+        'a_snapshot_or_an_external_event_with_a_wrong_expected_version_is_refused':
+            R('world_refresh_state', 'world_record_event'),
+        'a_snapshot_or_an_external_event_citing_an_unknown_version_is_refused':
+            R('world_refresh_state', 'world_record_event') + ('refs:unresolvable_refused',),
         'a_component_of_a_snapshot_can_be_the_subject_of_an_event': P('world_record_event') + ('refs:form:component',),
         'the_event_log_refuses_an_external_event_that_happens_after_it_is_recorded':
             ('late:occurred_not_after_recorded',),
@@ -558,6 +604,9 @@ CHECKS = {
             P('world_commit_period_goal') + L(PG, 'draft>committed:world_commit_period_goal', 'enter'),
         'period_goal_withdrawing_the_commitment_returns_to_draft_and_keeps_the_original':
             ('withdrawal:reverts_and_keeps_original',),
+        # #103 补 0.1 的 W05-06：撤回由原事件的同一个门动作记。
+        'a_withdrawal_is_recorded_by_the_same_gate_action_as_the_event_it_withdraws':
+            R('world_confirm_mission') + ('withdrawal:same_action_same_role',),
         'period_goal_committed_confirm_returned_to_draft_with_the_reason_in_the_event':
             P('world_confirm_period_goal') + L(PG, PG_RETURN, 'enter'),
         'period_goal_a_commitment_keeps_its_candidate_in_the_event_with_ids_for_new_components':
@@ -634,6 +683,7 @@ CHECKS = {
     },
     'context_packs': {name: () for name in (
         'the_0_2_context_walks_the_spine_from_the_activity_up_to_the_company_reading_each_latest_version',
+        'every_block_is_cited_to_the_version_read_and_an_empty_block_reads_the_standard_sentence',  # #103，W09-08
         'acceptance_criteria_come_back_as_component_references_pinned_to_the_version_read',
         'events_come_back_as_event_references_once_at_the_nearest_level',
         'cross_chain_relations_are_listed_as_references_and_not_followed',
@@ -648,6 +698,7 @@ CHECKS = {
         'the_per_object_event_cap_keeps_the_newest_ten_events_and_records_the_rest',
         'a_tight_budget_trims_blocks_off_the_why_chain_then_old_events_then_the_rest_and_records_why',
         'the_current_object_keeps_its_blocks_and_latest_snapshot_under_any_budget',
+        'coverage_follows_what_survived_the_trim',  # #103，W09-14
         'a_tight_budget_keeps_the_why_chain_until_everything_else_is_trimmed',
         'a_cap_of_one_keeps_each_levels_newest_event_plus_the_current_objects_assignment_and_lifecycle_events',
         'recent_events_start_at_the_requested_window',
@@ -771,6 +822,10 @@ CHECKS = {
         'a_command_recorded_on_behalf_cannot_be_replayed_into_success_once_the_delegation_is_revoked':
             ('delegation:refused:revoked',),
         'only_the_grantor_revokes_a_grant_of_this_scope_once': R('world_revoke_delegation') + ('delegation:revoke',),
+        # #103 补 META-02：登记与撤销委托的错期望版本，撤销的错引用。
+        'a_grant_or_a_revocation_with_a_wrong_expected_version_is_refused':
+            R('world_grant_delegation', 'world_revoke_delegation'),
+        'a_revocation_citing_an_event_that_does_not_exist_is_refused': R('world_revoke_delegation'),
         'the_service_principal_starts_and_delivers_a_task_on_behalf_of_its_responsible_without_a_declaration':
             P('world_start', 'world_deliver') + ('delegation:passes:lifecycle',),
         'a_write_on_behalf_of_a_person_who_may_not_record_it_himself_is_forbidden':
@@ -817,6 +872,9 @@ CHECKS = {
             + L('Activity', 'in_progress>delivered:world_deliver', 'enter')
             + L(M, 'established>in_progress:world_start', 'enter'),
         'a_write_missing_its_declaration_is_refused_by_http_and_returned_verbatim': R('world_record_event'),
+        # #103 补 0.1 的 W12-04：三个写工具缺声明或缺三项之一。
+        'a_write_missing_its_declaration_or_any_of_its_three_items_is_refused_by_http_and_returned_verbatim':
+            R('world_record_event', 'world_refresh_state', 'world_revise_object'),
         'tools_outside_the_0_2_face_and_on_behalf_writes_are_refused_before_any_http_call_and_change_nothing':
             ('delegation:refused:request_shape',),
         'every_mcp_call_is_in_the_run_log_with_component_and_event_references_and_no_credential': (),
@@ -1171,6 +1229,7 @@ CHECKS = {
     'state_cells': {
         **{cell_check(object_type, row, kind): (f'lifecycle:{row_key(object_type, row)}:{kind}',)
            for object_type, row in rows() for kind in ROW_KINDS},
+        **_stale_checks(),
         'mission_a_returned_round_is_void_and_nothing_is_written_back':
             P('world_confirm_mission') + ('round:Mission:returned_round_is_void',),
         'the_same_external_event_under_two_keys_is_recorded_twice':
@@ -1181,6 +1240,12 @@ CHECKS = {
         'after_the_role_is_revoked_the_attribute_still_names_him_but_he_is_not_responsible':
             ('read:identity:responsible_holds_role',),
         'the_context_reports_who_as_a_gap_once_the_responsible_lost_the_role': ('read:identity:responsible_holds_role',),
+        # #103 补 0.1 的 W03-61、W03-63、W11-04：改派与撤角色、撤指派之后的重放与读。
+        'a_former_task_responsible_cannot_replay_a_revision_after_the_task_is_reassigned': R('world_revise_object'),
+        'an_owner_who_lost_the_owner_role_can_neither_create_nor_replay_a_creation': R('world_create_object'),
+        'an_acceptance_by_an_owner_without_the_owner_role_does_not_close_the_task': R('world_accept'),
+        'an_identity_without_a_current_assignment_in_the_scope_can_neither_record_replay_nor_read':
+            R('world_record_event') + ('read:scope_rule',),
         'a_revoked_ceo_cannot_replay_the_0_2_creation_into_success': R('world_create_object'),
     },
     # 实验 E 的五个场景（#67）：新 scope 里播种与回放，不在票面十项里，检查照列、不证明格。
@@ -1230,7 +1295,7 @@ TITLES = {
     'mcp_end_to_end': 'MCP 端到端', 'list_objects': '列对象、外部引用与 0.1 视图', 'issues': 'Issue',
     'goal_closure': '长期目标与周期目标的收口', 'strategy_gates': 'Strategy 的门', 'context_fill': '取上下文补齐',
     'state_cells': '状态表逐格',
-    'revocation': '撤掉角色后不算责任人，撤掉指派后不能重放',
+    'revocation': '改派与撤掉角色后不算责任人，撤掉指派后不能重放、不能读',
     'experiment_e': '实验 E 的五个场景：播种与回放',
     'experiment_b': '对照实验 B 的两条线',
     'experiment_r': '四种取法对照：准备与引用核对',

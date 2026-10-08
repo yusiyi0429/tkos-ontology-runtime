@@ -6,6 +6,9 @@
 - 幂等：同键重放返回原回执、这张回执只有一条事件、状态不变；换键再记一次不再推进状态——进入状态有同一动作的自环
   就照记（状态与推出事件不变），否则 INVALID_STATE（关注标记只标一次、同一人对同一内容只记一条 Agreement）。
 
+每个动作第一次出现的那一行，进入之前另由「谁记」在同一条命令上只改版本或引用：错期望版本、目标不是最新修订、内容
+引用不存在的版本各被拒一次（#103 补 0.1 的 W03-67、W03-68，并按动作补 META-02 的这两类）。
+
 放在最后几个场景之后、撤销 CEO 指派之前跑，对象都新建，不动前面场景的对象：先记一条外部事件、写一条公司复盘并由
 CEO 确认，建一条单元长期目标并确认；周期目标带 review_ref 指向这条复盘（形成锚定），Mission 挂在已确认的周期目标
 下。另补矩阵里现有场景没覆盖的两格：Mission 的一轮被 DRI 退回即作废、什么都不写回；幂等键不同的同一条外部事件
@@ -120,8 +123,35 @@ def state_cells(book, h, f, flow, trunk):
                              'expected_version': header['object_version']}
         return written
 
-    def run_row(object_type, row, body, read, entered=lambda receipt: True):
-        """一行的三条检查。body(actor) 给出这条命令（每次新的幂等键），read() 读回 {status, event_id}。"""
+    driven = set()
+
+    def stale_or_unresolved(actor, kind, body, cited, read, before):
+        """一个动作第一次出现时（#103 补 0.1 的 W03-67、W03-68 与 META-02），由「谁记」在这一格本来就能记的那条命令
+        上只改版本或引用：错期望版本 VERSION_CONFLICT、目标不是最新修订 STALE_DEPENDENCY、内容引用不存在的版本
+        INVALID_REQUEST，库快照与状态都不变。没有目标的动作（Issue）把期望版本写在 expected_versions 里；指派与指定
+        本轮不带内容。"""
+        prepared = flow.prepare(actor, body(actor))
+        if prepared.get('target'):  # 换一份 target：复盘确认的 target 是各次命令共用的那一份
+            prepared['target'] = {**prepared['target'], 'expected_version': prepared['target']['expected_version'] + 5}
+        else:
+            prepared['expected_versions'] = [{'object_id': cited, 'expected_version': 99}]
+        flow.deny(actor, prepared, codes={'VERSION_CONFLICT'}, prepare=False)
+        check(f'{kind}_with_a_wrong_expected_version_is_refused', read() == before)
+        sent = body(actor)
+        if sent.get('target'):  # 目标修订写成主干 Strategy 的版本 1（不是这个对象的最新修订），期望版本照旧
+            sent['target'] = {**sent['target'], 'revision_id': made['Strategy']['revision_id']}
+            flow.deny(actor, sent, codes={'STALE_DEPENDENCY'}, prepare=False)
+            check(f'{kind}_whose_target_is_not_the_latest_revision_is_refused', read() == before)
+        if kind not in ('world_assign', 'world_assign_strategy_round'):
+            sent = body(actor)
+            content = sent['params'].get('content') or {'text': '依据见引用（#103）。'}
+            sent['params']['content'] = {**content, 'refs': [f'{cited}@99']}
+            flow.deny(actor, sent, codes={'INVALID_REQUEST'})
+            check(f'{kind}_citing_an_unknown_version_is_refused', read() == before)
+
+    def run_row(object_type, row, body, read, entered=lambda receipt: True, cited=None):
+        """一行的三条检查。body(actor) 给出这条命令（每次新的幂等键），read() 读回 {status, event_id}；cited 是
+        引用不存在的版本时用的对象。"""
         right, wrong = RIGHT[object_type][row['action']], WRONG[object_type][row['action']]
         if object_type == 'Issue' and row['action'] == 'world_return_issue' and row['from'] == 'owned':
             right = 'owner_a'  # 已承接时由承接人本人退回，已路由时由路由者（Co-Agent）退回
@@ -130,6 +160,9 @@ def state_cells(book, h, f, flow, trunk):
         assert before['status'] == row['from'], (object_type, row, before)
         flow.deny(wrong, body(wrong), codes={'FORBIDDEN'})
         check(name('refused'), read() == before)
+        if row['action'] not in driven:
+            driven.add(row['action'])
+            stale_or_unresolved(right, row['action'], body, cited, read, before)
 
         prepared = flow.prepare(right, body(right))
         receipt = flow.commit(right, prepared)
@@ -168,7 +201,7 @@ def state_cells(book, h, f, flow, trunk):
                 extra = declared(actor, f'{oid}@1') if row['action'] != 'world_assign' else {}
                 return flow.targeted(row['action'], subject, {**params(row), **extra}, target)
 
-            run_row(object_type, row, body, lambda oid=oid: life(oid))
+            run_row(object_type, row, body, lambda oid=oid: life(oid), cited=oid)
 
     # ================================================================ 公共的锚定对象
     company, unit = made['Company'], made['ResponsibilityUnit']
@@ -305,7 +338,7 @@ def state_cells(book, h, f, flow, trunk):
                 lambda actor, kind=row['action'], issue_ref=issue_ref, params=params:
                     issue_command(actor, kind, issue_ref, params),
                 lambda cid=cid, raised=raised: issue_life(cid, raised),
-                lambda receipt, row=row: receipt['result']['issue']['status'] == row['to'])
+                lambda receipt, row=row: receipt['result']['issue']['status'] == row['to'], cited=carrier)
 
     # ================================================================ 矩阵里另补的两格
     rerun = mission('逐格 Mission 的一轮退回')

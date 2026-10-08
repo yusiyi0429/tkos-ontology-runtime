@@ -5,6 +5,8 @@ import ast
 import json
 from pathlib import Path
 
+import pytest
+
 from acceptance.world_v02 import matrix
 from acceptance.world_v02.matrix import (ACTION_KINDS, CELLS, CHECKS, ITEMS, NOT_APPLICABLE, ROW_KINDS, TITLES,
                                          cell_check, cell_checks, evaluate, render_markdown, row_key, rows,
@@ -229,6 +231,52 @@ def test_the_report_fails_with_a_missing_check_a_changed_source_or_an_empty_run(
     assert run_through(Book(tmp_path / 'b')).save(source_unchanged=False)['passed'] is False
     empty = Book(tmp_path / 'c').save()
     assert empty['passed'] is False and empty['matrix']['covered'] == 0
+
+
+# ------------------------------------------------------------------ 账本自身的守卫（#103 补 0.1 的 META-04）
+def test_a_check_cannot_be_recorded_twice(tmp_path):
+    book = Book(tmp_path)
+    book.metadata['scenarios'] = {'company': {'status': 'running'}}
+    book.check('the_ceo_creates_the_company_over_http_under_world_0_2')
+    with pytest.raises(ValueError):
+        book.check('the_ceo_creates_the_company_over_http_under_world_0_2')
+    assert book.checks == {'the_ceo_creates_the_company_over_http_under_world_0_2': True}
+
+
+def test_a_failed_check_is_recorded_and_stops_the_run(tmp_path):
+    book = Book(tmp_path)
+    book.metadata['scenarios'] = {'company': {'status': 'running'}}
+    with pytest.raises(AssertionError, match='^the_ceo_creates_the_company_over_http_under_world_0_2$'):
+        book.check('the_ceo_creates_the_company_over_http_under_world_0_2', False)
+    saved = json.loads((tmp_path / 'report.json').read_text())
+    assert saved['checks'] == {'the_ceo_creates_the_company_over_http_under_world_0_2': False}
+    assert saved['checks_failed'] == 1 and saved['passed'] is False
+    assert saved['check_scenarios'] == {'the_ceo_creates_the_company_over_http_under_world_0_2': 'company'}
+
+
+def test_passing_checks_mask_neither_a_failed_scenario_nor_a_run_error(tmp_path):
+    failed = run_through(Book(tmp_path / 'scenario'))
+    failed.metadata['scenarios']['state_cells'] = {'status': 'failed', 'exception_type': 'AssertionError'}
+    report = failed.save(source_unchanged=True, source_commit='c' * 40)
+    assert report['checks_failed'] == 0 and report['matrix_passed'] is True
+    assert report['all_scenarios_completed'] is False and report['passed'] is False
+    assert report['world_v02_accepted'] is False
+    errored = run_through(Book(tmp_path / 'error')).save(
+        source_unchanged=True, source_commit='c' * 40, run_error={'exception_type': 'RuntimeError', 'frames': []})
+    assert errored['all_scenarios_completed'] is True and errored['matrix_passed'] is True
+    assert errored['passed'] is False and errored['world_v02_accepted'] is False
+    assert '运行错误：`RuntimeError`' in render_markdown(errored)
+
+
+def test_a_check_outside_the_matrix_recorded_by_the_book_fails_the_report(tmp_path):
+    book = run_through(Book(tmp_path))
+    book.metadata['scenarios']['revocation'] = {'status': 'running'}
+    book.check('a_check_nobody_listed')
+    book.metadata['scenarios']['revocation'] = {'status': 'completed'}
+    report = book.save(source_unchanged=True, source_commit='c' * 40)
+    assert report['checks_failed'] == 0 and report['all_scenarios_completed'] is True
+    assert report['unlisted_checks'] == ['a_check_nobody_listed']
+    assert report['matrix_passed'] is False and report['passed'] is False and report['world_v02_accepted'] is False
 
 
 def test_the_walker_has_a_recorder_and_a_wrong_recorder_for_every_row():

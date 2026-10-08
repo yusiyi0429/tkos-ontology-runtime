@@ -227,6 +227,35 @@ def test_a_declared_scene_is_any_object_but_only_in_object_form():
                 {**params, "declaration": {**declaration, "scene": scene}})
 
 
+DECLARATION = {"scene": f"{OID}@1", "trigger": "周会整理结论", "human_acceptance": {"required": True, "acceptor": RID}}
+
+
+def test_a_write_declaration_names_its_scene_trigger_and_human_acceptance():
+    params = {"domain_id": OID, "object_type": "Task", "payload": MINIMAL["Task"]}
+    unattended = {**DECLARATION, "human_acceptance": {"required": False}}
+    for declaration in (DECLARATION, unattended):
+        parsed = models.WorldV02CreateObjectParams.model_validate({**params, "declaration": declaration})
+        assert parsed.model_dump(mode="json", exclude_none=True)["declaration"] == declaration
+    assert "declaration" not in models.WorldV02CreateObjectParams.model_validate(params).model_dump(exclude_none=True)
+
+
+# #103 补 0.1 的 UT-05：缺三项之一、触发事件空白、需要人工验收却没有验收人、不要验收却给了验收人、多余的键都被拒。
+@pytest.mark.parametrize("declaration", [
+    {key: value for key, value in DECLARATION.items() if key != "scene"},
+    {key: value for key, value in DECLARATION.items() if key != "trigger"},
+    {key: value for key, value in DECLARATION.items() if key != "human_acceptance"},
+    {**DECLARATION, "trigger": "  "},
+    {**DECLARATION, "human_acceptance": {"required": True}},
+    {**DECLARATION, "human_acceptance": {"required": False, "acceptor": RID}},
+    {**DECLARATION, "human_acceptance": {"acceptor": RID}},
+    {**DECLARATION, "note": "x"},
+])
+def test_a_declaration_missing_or_misstating_an_item_is_refused(declaration):
+    params = {"domain_id": OID, "object_type": "Task", "payload": MINIMAL["Task"], "declaration": declaration}
+    with pytest.raises(ValueError):
+        models.WorldV02CreateObjectParams.model_validate(params)
+
+
 # ------------------------------------------------------------------ read projection
 def test_a_mission_view_gives_blocks_components_ledger_relations_and_attribute_responsibility():
     from memory_service_runtime.governed import world_v02_readers as readers

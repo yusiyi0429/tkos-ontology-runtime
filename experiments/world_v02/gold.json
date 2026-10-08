@@ -587,8 +587,8 @@
     "外部事件与状态快照的时刻取播种那一步的数据库时刻：场景写的是十月的事，在十月之前播种也照此写，不写具体日期。"
   ],
   "approval": {
-    "approved_by": null,
-    "approved_at": null,
-    "content_sha256": null
+    "approved_by": "E&O DRI",
+    "approved_at": "2026-10-08T02:33:53.072611+00:00",
+    "content_sha256": "f639d5c283afd99417f9f130019afed258c9141f2d5c567d41cc65c0a07be678"
   }
 }

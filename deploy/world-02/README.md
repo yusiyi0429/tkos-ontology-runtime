@@ -6,7 +6,7 @@
 
 下文 `C=<短提交>`（构建提交的前 7 位，本机 `C=$(git rev-parse origin/world/0.2 | cut -c1-7)`）、`APP=/srv/app/apps/tkos-world-02`、`SRC=$APP/releases/world-02-$C`（源码）、`LAB=$APP/world-02`（env 与输出）、`B=world-02-$C-amd64`（构建产物目录名）。
 
-本目录的文件：`build_images.py`（本机构建两个镜像并打包）、`world-02.env.example`（env 模板）、`spec.example.json`（冒烟 scope 的域、主体与角色）、`spec.eo.example.json`（实验 scope 的名单，第 11 节）、`provision.py`（建 scope、域、主体、角色并生成 0.2 策略文件）、`provision-and-install.sh`（第 4–5 步整段，每个 scope 跑一遍，可重跑）、`smoke.py`（第 7 步：实验 scope 只探活，冒烟 scope 跑整条链，可重跑）、`examples.py`（第 7.5 节：在冒烟 scope 上实跑、生成给天枢的请求与返回示例）、`seed-eo-2026-10.json` 与 `seed_eo.py`（第 11 节：实验 scope 的 E&O 十月起点，按人分段播种）、`nginx/world-02.conf`。
+本目录的文件：`build_images.py`（本机构建两个镜像并打包）、`world-02.env.example`（env 模板）、`spec.example.json`（冒烟 scope 的域、主体与角色）、`spec.eo.example.json`（实验 scope 的名单，第 11 节）、`provision.py`（建 scope、域、主体、角色并生成 0.2 策略文件）、`provision-and-install.sh`（第 4–5 步整段，每个 scope 跑一遍，可重跑）、`smoke.py`（第 7 步：实验 scope 只探活，冒烟 scope 跑整条链，可重跑）、`examples.py`（第 7.5 节：在冒烟 scope 上实跑、生成给天枢的请求与返回示例）、`seed-eo-2026-10.json` 与 `seed_eo.py`（第 11 节：实验 scope 的 E&O 十月起点，按人分段播种）、`add_principals.py`、`add-principals.sh` 与 `principals-add.example.json`（第 12 节：给已在运行的 scope 加主体）、`nginx/world-02.conf`。
 
 ## 与 world-lab 的隔离
 
@@ -302,6 +302,32 @@ rm -rf /tmp/tkos-secrets
 
 真名与代录说明里的姓名只出现在主机（库里的主体与事件）与 tkos-secrets 的数据里，不进仓库、文档与聊天。
 
+## 12. 给已在运行的 scope 加主体
+
+`provision.py` 只在建 scope 时供给一次，控制面只给已有主体签发、轮换、吊销凭证。已在运行的 scope 要加人（例如给某人的 Codex 建一个 Agent 身份），用 `add-principals.sh`：它在 `migrate` 容器里跑 `add_principals.py`，在一个事务里建主体与角色指派，提交前把 `ids.json` 原子换成追加后的版本（没提交成就换回原样）；再给清单里还没有凭证文件的主体签 90 天凭证。不重装 profile 与策略，不动已有主体。
+
+追加清单的写法同 spec 的 `principals`，域键必须是 `ids.json` 里已有的域，校验与供给同一套（Agent 只持 AGENT，人不持 AGENT）。按键幂等：已加过、类型、显示名与角色都一致的键跳过，不一致就整份拒绝，改已有主体不在这里做。`ids.json` 指的 scope 不在这个库里就拒绝，防止连错库或拿错输出目录。
+
+样例 `principals-add.example.json` 给 CEO 的 Codex 建一个只在公司域持 AGENT 的 Agent。它能读整个 scope（读只看 scope 内有没有生效指派）；记外部事件与更正不分域；写快照、修订、提出与路由问题只能落在公司层对象上；E&O 对象的快照、修订、开始与交付都做不了。门、指派、建对象与代记照旧不在 Agent 面上。
+
+主机上的 `$SRC` 是建实例时的源码。没有这三份文件就从本机仓库拷过去：脚本挂进 `migrate` 容器跑，不用重建镜像。
+
+```bash
+scp deploy/world-02/{add_principals.py,add-principals.sh,principals-add.example.json} prod-host:$SRC/deploy/world-02/
+```
+
+主机上：
+
+```bash
+cp $SRC/deploy/world-02/principals-add.example.json $LAB/add-<日期>.json    # 按要加的人改；display_name 在主机上写真名
+sudo chown 10001 $LAB/out                                                   # 一次性容器以 uid 10001 运行，要能写 ids.json 与凭证文件
+SRC=$SRC LAB=$LAB ADD=$LAB/add-<日期>.json bash $SRC/deploy/world-02/add-principals.sh
+sudo chown -R "$USER:$USER" $LAB/out
+python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-only   # 不写库；新主体也要能认证
+```
+
+之后照第 10 节把新的 `ids.json`、追加清单与新凭证拷进 tkos-secrets（只拷这几份，不整目录替换）；凭证照第 8 节给运行它的人，走安全渠道，不进文档与聊天。
+
 ## 已核与未验证
 
 已核（2026-09-28 本机）：用 `build_images.py` 对 49abd15 构建 amd64 与 arm64、对 7c58d9e（合入 #57）构建 arm64，镜像内 0.2 安装材料与提交源码一致、协议支持集合含 0.2，镜像包 `docker load` 可加载。本机预演（项目 `tkos-world-02-rehearsal`、端口 8051、7c58d9e 的 arm64 镜像、同一份 compose 与本目录的脚本，`spec-smoke.json` 用第 2 步那行命令生成）：第 3 步；第 4–5 步两个 scope 各两遍（第一遍各装 profile、策略、登记与三个域的激活策略、签 9 枚凭证；第二遍供给与凭证跳过、profile 报已安装）；实验 scope 的 `--probe-only` 13 项全过，对它跑完整冒烟在建任何对象之前 FAIL；冒烟 scope 的完整冒烟两遍（94 项、92 项全过），第二遍沿用骨架并带 `--mcp-cli`（CLI 三项、MCP 四项与两条事件的 HTTP 读回全过）。收尾时库里两个 scope，实验 scope 的对象、事件、回执都是 0，冒烟 scope 18 个对象、62 条事件、62 张回执。预演栈已 `down -v`。
@@ -349,5 +375,5 @@ rm -rf /tmp/tkos-secrets
 - 实验 scope 的 `--probe-only` 经域名通过；冒烟 scope 完整冒烟经域名 83 项、本机 `--mcp-cli` 92 项全过；`examples.py` 经域名 129 项全过，重新生成 `docs/world-v02-tianshu-examples.md`（构建提交 d4ed957）。
 - world-lab 全程 200。tkos-secrets 的 `compose.env` 同步为新镜像标签。
 
-未验证：并发写下的外部引用唯一性；大数据量下列对象的性能；天枢凭这三条委托实际代记。
+未验证：并发写下的外部引用唯一性；大数据量下列对象的性能；天枢凭这三条委托实际代记；第 12 节的 `add-principals.sh` 没在真 compose 或主机上跑过：`add_principals.py` 在隔离栈上过了 `tests/test_world_02_add_principals.py`；脚本本身只在本机用假 `docker`（把挂载映射回本机路径、对隔离库跑同样的入口）走过两遍，第一遍加主体并只给它签凭证、新凭证认证为只在公司域持 AGENT 的 Agent，第二遍全部跳过。
 

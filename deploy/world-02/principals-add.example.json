@@ -1,0 +1,5 @@
+{
+ "principals": {
+  "ceo-codex": {"type": "agent", "display_name": "CEO 的 Codex", "roles": {"company": ["AGENT"]}}
+ }
+}

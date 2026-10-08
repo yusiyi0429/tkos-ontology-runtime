@@ -85,3 +85,21 @@ it("refresh distinguishes network staleness from an authority denial", async () 
   act(() => window.dispatchEvent(new Event("focus")))
   await waitFor(() => expect(props.onAccessDenied).toHaveBeenCalledOnce())
 })
+it("returning to the tab right after an expansion commits still refreshes", async () => {
+  // waitFor resolves on a DOM mutation, i.e. before React flushes passive
+  // effects; a native focus in that window must see the committed node states.
+  read.mockResolvedValue(root())
+  let calls = -1
+  const observer = new MutationObserver(() => {
+    if (calls >= 0 || screen.queryByTestId("graph-expand-m1-m1-r2")?.textContent !== "已展开") return
+    calls = read.mock.calls.length
+    read.mockRejectedValue(new Error("offline"))
+    window.dispatchEvent(new Event("focus"))
+  })
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true })
+  render(<BusinessGraph {...props} />)
+  await waitFor(() => expect(calls).toBe(1))
+  observer.disconnect()
+  await screen.findByTestId("graph-stale")
+  expect(read).toHaveBeenCalledTimes(2)
+})

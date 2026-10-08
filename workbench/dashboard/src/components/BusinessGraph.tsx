@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -190,7 +190,10 @@ export function BusinessGraph({ strategyId, entryFocus, entryKey, active, select
   const controllers = useRef(new Map<string, AbortController>())
   const generationRef = useRef(0)
 
-  useEffect(() => {
+  // Synced in the commit itself, not in a passive effect: native listeners
+  // (window focus/visibilitychange) can fire between the DOM commit and the
+  // passive-effect flush, and must not see the pre-commit node states.
+  useLayoutEffect(() => {
     nodesRef.current = nodes
   }, [nodes])
 

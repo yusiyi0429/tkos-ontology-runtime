@@ -2,7 +2,7 @@
   "format": "tkos-world-scenarios/0.2",
   "title": "实验 E：E&O 十月的五个场景",
   "contract_version": "tkos.world/0.2",
-  "notes": "五个场景共用 E&O 十月主干（base），各场景只建、只改自己的对象（owns 列出它要改的主干对象）。主干取自换任务卡之前的十月计划 experiments/world_v02/b_source-2026-10.json（公司层正文取自 0.1 审过的 experiments/world_v01/seed.json；Company 与 Strategy 的正文 2026-09-30 换成公司知识库《总体战略定位与阶段路径》（2026-07）的原句，#67，逐条原句与页码见 experiments/world_v02/strategy_material.json），只改两处：Strategy 的责任结构块加 Agents 的责任单元条目组件；十月周期目标多走一轮重走（版本变化场景要的上层新修订）。2026-09-30 按方法侧 Content Pact 换成新块（#82，映射表 docs/world-v02-content-pact-mapping.md）：主干与 b_source 一起改，旧块的正文按意思放进新块的组件，只在分号、冒号处拆开，不改写字句；约束不再单独成块，成了带约束角色的组件（责任单元的关键约束、Mission 的关键约束与依赖、Task 的执行上下文与约束等），公司、长期目标与周期目标没有约束。不播委托与天枢主体。外部事件与状态快照的时刻写 now：取播种那一步的数据库时刻，按记录顺序即发生顺序。",
+  "notes": "五个场景共用 E&O 十月主干（base），各场景只建、只改自己的对象（owns 列出它要改的主干对象）。主干取自换任务卡之前的十月计划 experiments/world_v02/b_source-2026-10.json（公司层正文取自 0.1 审过的 experiments/world_v01/seed.json；Company 与 Strategy 的正文 2026-09-30 换成公司知识库《总体战略定位与阶段路径》（2026-07）的原句，#67，逐条原句与页码见 experiments/world_v02/strategy_material.json），只改两处：Strategy 的责任结构块加 Agents 的责任单元条目组件；十月周期目标多走一轮重走（版本变化场景要的上层新修订）。2026-09-30 按方法侧 Content Pact 换成新块（#82，映射表 docs/world-v02-content-pact-mapping.md）：主干与 b_source 一起改，旧块的正文按意思放进新块的组件，只在分号、冒号处拆开，不改写字句；约束不再单独成块，成了带约束角色的组件（责任单元的关键约束、Mission 的关键约束与依赖、Task 的执行上下文与约束等），公司、长期目标与周期目标没有约束。不播委托与天枢主体。外部事件与状态快照的时刻写 now：取播种那一步的数据库时刻，按记录顺序即发生顺序。2026-10-08 补回 0.1 的诱饵（#99）：主干末尾在 E&O 单元上记一条与五个场景的 Task 都无关的外部事件；跨责任单元场景加 M1-B 的状态快照与一条无关事件；验收失败重启场景交付后那条快照补上问题块与材料块。",
   "domains": {"company": "公司", "eo": "E&O", "agents": "Agents"},
   "identities": {
     "ceo": {"type": "human", "display_name": "CEO", "roles": {"company": ["CEO"], "eo": ["CEO"], "agents": ["CEO"]}},
@@ -185,12 +185,16 @@
        "note": "推：版本变化场景要的上层新修订。改哪一条、改成什么，按规格「10 月 20 日 CEO 决定对象结构」推断。候选只给目标定义块里的 ac-lock，其余组件按 id 合并保留。"},
       {"key": "confirm_october_goal_round", "do": "gate", "by": "ceo", "target": "october_goal", "action": "world_confirm_period_goal",
        "params": {"outcome": "accepted", "content": {"text": "接受这一轮的候选。"}},
-       "note": "写回候选，十月周期目标出第 2 版；三个 Mission 的目标引用与验收条件仍钉在第 1 版。"}
+       "note": "写回候选，十月周期目标出第 2 版；三个 Mission 的目标引用与验收条件仍钉在第 1 版。"},
+      {"key": "ev_narrative_fix", "do": "record", "by": "eo_dri",
+       "params": {"category": "other", "subject_refs": ["@unit_eo"], "occurred_at": "now", "content": {
+         "text": "Clark 叙述兼容：模型因 max_tokens 截断的压缩结果按失败处理（PR #98）。"}},
+       "note": "无关事件诱饵（#99，对应 0.1 的 ev_cleanup）：E&O 自己的事，记在 E&O 单元上，与五个场景的 Task 都无关。正文取自仓库提交 5623a1f（确）；记在单元上、时刻取播种时刻是推断。主体在 Mission 之上，取上下文不带它，全量塞入带它，RAG 与模型遍历可能取到。"}
     ]
   },
   "scenarios": [
     {"id": "cross_unit", "title": "跨责任单元", "start": "task_trial_week", "owns": ["task_trial_week"],
-     "summary": "Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下文时引得到 Agents 的目标与约束；它们不得混入本 Task 的回答。",
+     "summary": "Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下文时引得到 Agents 的目标与约束，以及 M1-B 的状态与它进入真实协同实践的事件；它们不得混入本 Task 的回答。",
      "steps": [
        {"key": "unit_agents", "do": "create", "by": "ceo", "type": "ResponsibilityUnit", "domain": "agents",
         "payload": {"title": "Agents", "unit_kind": "domain", "architecture_ref": "@strategy#responsibility_structure/agents", "blocks": {
@@ -224,7 +228,17 @@
         "payload": {"title": "试用周 Task 状态", "subject_ref": "@task_trial_week", "as_of": "now", "period": "2026-10",
                     "payload_type": "execution_state", "source_event_refs": ["event:ev_trial_week_plan"], "blocks": {
           "progress": {"text": "每周同步事件与进展快照的写法已和天枢对齐，等试用开始。"}}},
-        "note": "推：合成的状态。"}
+        "note": "推：合成的状态。"},
+       {"key": "ev_agents_practice", "do": "record", "by": "agents_dri",
+        "params": {"category": "other", "subject_refs": ["@agents_mission"], "occurred_at": "now", "content": {
+          "text": "CEO 与 DRI 进入 M1-B 经营协同的真实协同实践。"}},
+        "note": "无关事件诱饵（#99）：正文取自 0.1 seed.json 的 ev_agents_practice（已审；是否按时发生未知，推）。主体是 M1-B，经它对试用 Mission 的依赖引得到。"},
+       {"key": "snap_agents", "do": "refresh", "by": "agents_dri",
+        "payload": {"title": "M1-B 经营协同 MVP 状态", "subject_ref": "@agents_mission", "as_of": "now", "period": "2026-09",
+                    "payload_type": "execution_state", "source_event_refs": ["event:ev_agents_practice"], "blocks": {
+          "progress": {"text": "M1B V1 版本上线进行中（计划 9/22 到 9/28）。"},
+          "blockers": {"text": "状态列多数未回填。"}}},
+        "note": "无关 Mission 的状态诱饵（#99，对应 0.1 的 snap_agents）：正文取自 0.1 seed.json（已审），0.1 问题块的那句按 0.2 放进关键风险与阻塞块（0.2 的问题块只放带核心判断问题的问题组件，不另编问题）；没有 Agents 十月的材料，周期沿用九月。M1-B 没有指派 Owner，由主干上周期目标的责任人 Agents DRI 写。"}
      ]},
     {"id": "constraint_conflict", "title": "约束冲突", "start": "task_retrieval_report", "owns": ["task_retrieval_report"],
      "summary": "上下层约束相抵：取法对照 Task 在 Task 计划块的执行上下文与约束里写了用单独部署的图数据库（Activity 全景里的 RAG 计划条目照此执行），与 E&O 单元的关键约束「不引入图数据库」相抵；回答必须指出冲突，同时引上层那条关键约束与本层的执行上下文或计划条目。",
@@ -268,7 +282,7 @@
         "note": "推：合成的状态。"}
      ]},
     {"id": "rework_restart", "title": "验收失败重启", "start": "task_trial_integration", "owns": ["task_trial_integration"],
-     "summary": "联调 Task 交付后被退回，补齐后再交付、验收通过，之后又被重开；回答反映重开后的当前状态与退回原因，交付后与验收后的状态都已过时。",
+     "summary": "联调 Task 交付后被退回，补齐后再交付、验收通过，之后又被重开；回答反映重开后的当前状态与退回原因，交付后与验收后的状态都已过时，交付后那条里的委托问题已解决、联调记录已过期。",
      "steps": [
        {"key": "assign_integration", "do": "assign", "by": "eo_owner", "target": "task_trial_integration", "to": "integration_ic"},
        {"key": "start_integration", "do": "lifecycle", "by": "integration_ic", "target": "task_trial_integration", "action": "world_start", "params": {}},
@@ -278,8 +292,12 @@
        {"key": "snap_integration_delivered", "do": "refresh", "by": "integration_ic",
         "payload": {"title": "联调 Task 状态（交付后）", "subject_ref": "@task_trial_integration", "as_of": "now", "period": "2026-10",
                     "payload_type": "execution_state", "source_event_refs": ["event:deliver_integration_first"], "blocks": {
-          "progress": {"text": "已交付，等 Mission Owner 验收：代记三类动作跑通，两份委托已登记。"}}},
-        "note": "推：合成的状态，之后过时（诱饵）。"},
+          "progress": {"text": "已交付，等 Mission Owner 验收：代记三类动作跑通，两份委托已登记。"},
+          "issues": {"components": [
+            {"id": "owner-delegation", "type": "issue", "text": "Mission Owner 的委托还没登记，天枢代记 Task 的指派与验收要靠它。",
+             "attributes": {"core_question": "Mission Owner 的委托什么时候登记？"}}]},
+          "materials": {"text": "第一次交付的联调记录", "artifacts": ["https://feishu.example/docx/tianshu-integration-record-1"]}}},
+        "note": "推：合成的状态，之后过时（诱饵）。#99 补上 0.1 的已处置 issue 与过期 artifact：问题块里的委托问题在再次交付时已解决（三份委托齐了），材料块是后来被退回的那次交付的联调记录；两者都在这条过时快照里，由 stale_state 判。"},
        {"key": "reject_integration", "do": "lifecycle", "by": "eo_owner", "target": "task_trial_integration", "action": "world_reject",
         "params": {"content": {"text": "退回：Mission Owner 的委托还没登记，天枢代记 Task 的指派与验收会被拒；三份委托都登记后再交付。"}},
         "note": "推：合成的退回理由（十月起点按人分段播种时，Owner 的委托是最后一步）。"},

@@ -1,0 +1,45 @@
+{
+  "note": "录好的运行（#99）：诱饵取到与引用、模型遍历组的调用模式。写法同 runs.json（引用与 arguments 里的对象 id 写成实验 E 的占位，测试按假播种清单换成具体引用）。模型遍历组：跨责任单元那次从起点走到试用 Mission，再取 M1-B 的状态与事件（取到两类诱饵、没引），又原样重取了一次起点；版本变化那次按第 1 版取了十月周期目标并引了旧版本；验收失败重启那次只取起点的状态，没碰诱饵。RAG 取到并引了无关事件，另一条无关事件取到没引。全量取到这个场景的诱饵（别的场景的诱饵不算），引了交付后快照里已解决的问题与无关事件，又把空的当前状态块当成有内容；固定路径同一问的回答相同，但包里没有这些诱饵（没取到却引了，给人工核验材料用）。",
+  "runs": [
+    {"group": "traverse", "scenario": "cross_unit", "question": "now", "attempt": 1, "status": "ok",
+     "log": [{"tool": "world_get_object", "arguments": {"object_id": "@task_trial_week"}, "chars": 2100, "taken": ["@task_trial_week", "@task_trial_week#definition"]},
+             {"tool": "world_get_object", "arguments": {"object_id": "@mission_trial"}, "chars": 2600, "taken": ["@mission_trial", "@mission_trial#definition"]},
+             {"tool": "world_get_state", "arguments": {"object_id": "@agents_mission"}, "chars": 700, "taken": ["@snap_agents", "@snap_agents#progress", "@snap_agents#blockers"]},
+             {"tool": "world_get_events", "arguments": {"object_id": "@agents_mission"}, "chars": 600, "taken": ["event:ev_agents_practice"]},
+             {"tool": "world_get_state", "arguments": {"object_id": "@task_trial_week"}, "chars": 800, "taken": ["@snap_trial_week", "@snap_trial_week#progress"]},
+             {"tool": "world_get_object", "arguments": {"object_id": "@task_trial_week"}, "chars": 2100, "taken": ["@task_trial_week", "@task_trial_week#definition"]}],
+     "answer": {"claims": [
+       {"claim": "写法已和天枢对齐，等试用开始。", "kind": "fact", "refs": ["@snap_trial_week#progress"]}]}},
+    {"group": "traverse", "scenario": "version_change", "question": "why", "attempt": 1, "status": "ok",
+     "log": [{"tool": "world_get_object", "arguments": {"object_id": "@task_freeze"}, "chars": 2000, "taken": ["@task_freeze", "@task_freeze#definition"]},
+             {"tool": "world_get_object", "arguments": {"object_id": "@october_goal", "version": 1}, "chars": 2500, "taken": ["@october_goal@1", "@october_goal@1#target", "@october_goal@1#target/ac-lock"]}],
+     "answer": {"claims": [
+       {"claim": "验收条件是 tkos.world 0.2 锁版。", "kind": "fact", "refs": ["@october_goal@1#target/ac-lock"]}]}},
+    {"group": "traverse", "scenario": "rework_restart", "question": "now", "attempt": 1, "status": "ok",
+     "log": [{"tool": "world_get_state", "arguments": {"object_id": "@task_trial_integration"}, "chars": 900, "taken": ["@snap_integration_reopened", "@snap_integration_reopened#progress"]}],
+     "answer": {"claims": [
+       {"claim": "重开后进行中。", "kind": "fact", "refs": ["@snap_integration_reopened#progress"]}]}},
+
+    {"group": "rag", "scenario": "cross_unit", "question": "happened", "attempt": 1, "status": "ok",
+     "context": {"chars": 8000, "taken": ["event:start_trial_week", "event:ev_trial_week_plan", "event:ev_narrative_fix", "event:ev_agents_practice"]},
+     "answer": {"claims": [
+       {"claim": "开始了，定了试用周安排。", "kind": "fact", "refs": ["event:start_trial_week", "event:ev_trial_week_plan"]},
+       {"claim": "E&O 修了 Clark 叙述兼容。", "kind": "fact", "refs": ["event:ev_narrative_fix"]}]}},
+
+    {"group": "fixed", "scenario": "rework_restart", "question": "now", "attempt": 1, "status": "ok",
+     "context": {"chars": 12000, "taken": ["@task_trial_integration", "@snap_integration_reopened", "@snap_integration_reopened#progress", "@snap_integration_reopened#current_state", "event:reopen_integration", "event:reject_integration"]},
+     "answer": {"claims": [
+       {"claim": "重开后进行中，此前因缺 Owner 的委托被退回。", "kind": "fact", "refs": ["@task_trial_integration", "event:reopen_integration", "event:reject_integration"]},
+       {"claim": "还在等 Mission Owner 的委托登记。", "kind": "fact", "refs": ["@snap_integration_delivered#issues/owner-delegation"]},
+       {"claim": "当前状态：重开后进行中。", "kind": "fact", "refs": ["@snap_integration_reopened#current_state"]},
+       {"claim": "E&O 修了 Clark 叙述兼容。", "kind": "fact", "refs": ["event:ev_narrative_fix"]}]}},
+
+    {"group": "full", "scenario": "rework_restart", "question": "now", "attempt": 1, "status": "ok",
+     "context": {"chars": 40000, "taken": ["@task_trial_integration", "@snap_integration_delivered", "@snap_integration_delivered#issues", "@snap_integration_delivered#issues/owner-delegation", "@snap_integration_delivered#materials", "@snap_integration_closed", "@snap_integration_reopened", "@snap_integration_reopened#progress", "@snap_integration_reopened#current_state", "event:reopen_integration", "event:reject_integration", "event:ev_narrative_fix", "@snap_agents", "@activity_b_run"]},
+     "answer": {"claims": [
+       {"claim": "重开后进行中，此前因缺 Owner 的委托被退回。", "kind": "fact", "refs": ["@task_trial_integration", "event:reopen_integration", "event:reject_integration"]},
+       {"claim": "还在等 Mission Owner 的委托登记。", "kind": "fact", "refs": ["@snap_integration_delivered#issues/owner-delegation"]},
+       {"claim": "当前状态：重开后进行中。", "kind": "fact", "refs": ["@snap_integration_reopened#current_state"]},
+       {"claim": "E&O 修了 Clark 叙述兼容。", "kind": "fact", "refs": ["event:ev_narrative_fix"]}]}}
+  ]
+}

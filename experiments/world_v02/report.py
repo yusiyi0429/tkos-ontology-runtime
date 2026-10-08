@@ -21,6 +21,8 @@ WRITINGS = {'plan_item': '改计划条目', 'task_subject': '以 Task 为主体�
             'activity': 'Activity', 'task': 'Task', 'mission': 'Mission', 'issue': '问题'}
 EXPRESSIONS = {'native': '原生', 'coarse': '粗粒度', 'inexpressible': '表达不了', None: '—'}
 ACTIVITY = {'object': 'Activity 留作对象', 'component': 'Activity 降为组件'}
+TOOLS = {'world_get_object': '取对象', 'world_get_events': '取事件', 'world_get_state': '取状态',
+         'world_list_objects': '列对象'}  # 模型遍历组的读工具（experiment.TOOL_NAMES）
 REHEARSAL = ('> **彩排（票 #74），结果不作数**：标准答案未经 E&O DRI 批准，Company 与 Strategy 仍是占位材料；'
              '这次运行只用来检验跑器、量耗时与成本。')
 
@@ -113,7 +115,8 @@ def _basis(summary: dict) -> list[str]:
     lines += [f"- **{label}**：{basis[key]}。" for key, label in (
         ('recall', '召回'), ('traceability', '可追溯'), ('projection', '投影项'), ('determinism', '确定性'),
         ('counterexamples', '反例'), ('determinism_cited', '所引集合一致率'), ('answer_coverage', '回答覆盖'),
-        ('cost', '成本')) if key in basis]  # #84 之前的 summary.json 没有 projection
+        ('cost', '成本'), ('decoys_taken', '取到的诱饵'), ('calls', '调用模式'))
+        if key in basis]  # #84 之前的 summary.json 没有 projection，#99 之前的没有取到的诱饵与调用模式
     return lines + ['']
 
 
@@ -127,7 +130,7 @@ def _scenarios(summary: dict) -> list[str]:
                          _ratio(found['traceability'], found['traceability_counts']), _ratio(found['determinism']),
                          str(sum(found['counterexamples'].values())),
                          '通过' if found['verdict']['passed'] else '不通过'])
-    lines = ['## 四、逐场景', '']
+    lines = ['## 四、逐场景、诱饵与调用模式', '']
     lines += _table(['场景', '组', '召回', '可追溯', '确定性', '反例', '四项门'], rows)
     lines += ['', '反例按类别（每次运行每问每类出现记一次）：', '']
     categories = sorted({category for item in summary['groups'].values() for scenario in item['scenarios'].values()
@@ -136,6 +139,53 @@ def _scenarios(summary: dict) -> list[str]:
                                                             for scenario in item['scenarios'].values()))
                                                     for item in summary['groups'].values()] for category in categories]
     lines += _table(['类别'] + list(names['groups'].values()), rows) if rows else ['（没有有效运行，没有判过反例）']
+    return lines + [''] + _decoys(summary, categories) + _legacy(summary) + _calls(summary)
+
+
+def _decoys(summary: dict, categories: list[str]) -> list[str]:
+    """诱饵：每组每类取到几次、引了几次（#99）。#99 之前的 summary.json 没有 decoys_taken，不写这一段。"""
+    names, groups = summary['names'], summary['groups']
+    if not categories or any('decoys_taken' not in item for item in groups.values()):
+        return []
+    decoys = set(names.get('decoys', ()))
+    rows = [[names['counterexamples'][category]]
+            + [f"{item['decoys_taken'].get(category, 0) if category in decoys else '—'} / "
+               f"{item['counterexamples'].get(category, 0)}" for item in groups.values()] for category in categories]
+    lines = ['诱饵：取到 / 引用（每次运行每问每类记一次；取到按各组取到的集合，判法同反例。只有引了就错的类别算取到，'
+             '冲突的本层一侧、有内容的块与空块取到不算错，记「—」）：', '']
+    lines += _table(['类别'] + list(names['groups'].values()), rows)
+    return lines + ['', '全量塞入按构造取到 scope 里的全部诱饵；全量、固定路径、RAG 三组每问三次取到的相同。取到而没引，'
+                        '说明取法把诱饵交给了模型、模型没用；没取到却引了，说明引用不是从交给它的材料里来的（可追溯也不过）。', '']
+
+
+def _legacy(summary: dict) -> list[str]:
+    """0.1 实验的八类反例在 0.2 的对应（#99）。"""
+    legacy = summary.get('legacy')
+    if not legacy:
+        return []
+    names = summary['names']['counterexamples']
+    rows = [[f"{item['name']}（`{key}`）",
+             f"{names[item['category']]}（`{item['category']}`）" if item['category'] else '不另播种', item['note']]
+            for key, item in legacy.items()]
+    return ['0.1 实验的八类反例在 0.2 的对应：', ''] + _table(['0.1', '0.2', '关系或理由'], rows) + ['']
+
+
+def _calls(summary: dict) -> list[str]:
+    """模型遍历组的调用模式（#99，同 0.1 的 calls）：只有带运行日志的组有。"""
+    groups, names = summary['groups'], summary['names']['groups']
+    if any('calls' not in item for item in groups.values()):
+        return []
+    found = {name: item['calls'] for name, item in groups.items() if item['calls']}
+    lines = ['模型遍历组的调用模式（有效运行合计；只有带 MCP 运行日志的组有）：', '']
+    if not found:
+        return lines + ['（没有带运行日志的有效运行）', '']
+    tools = sorted({tool for item in found.values() for tool in item['tools']})
+    rows = [[names[name], str(item['runs']), f"{item['calls_per_run']:.1f}"]
+            + [f"{item['tools_per_run'].get(tool, 0):.1f}" for tool in tools]
+            + [str(item['repeated']), f"{item['objects_per_run']:.1f}", f"{item['left_start']} / {item['runs']}"]
+            for name, item in found.items()]
+    lines += _table(['组', '有效运行', '每次调用'] + [f'每次{TOOLS.get(tool, tool)}' for tool in tools]
+                    + ['重复调用（工具与参数都相同）', '每次请求的对象', '离开起点的运行'], rows)
     return lines + ['']
 
 
@@ -261,7 +311,9 @@ def _runs(summary: dict) -> list[str]:
     lines += ['', '**跳过**', '']
     lines += [f'- {names[name]}：没有运行。' for name in groups if name not in ran] or ['- 无。']
     lines += ['', '**未验证**', '',
-              '- 对照实验 B 与试用期的数据：见第七节。']
+              '- 对照实验 B 与试用期的数据：见第七节。',
+              '- 回答内容是否正确：各项指标只看引用。关键回答的人工核验材料由 `python -m experiments.world_v02.review` '
+              '从这次的输出生成（固定路径与模型遍历两组，每问取第 1 次有效的运行），交 E&O DRI 核验，结果另行补记。']
     return lines + ['']
 
 

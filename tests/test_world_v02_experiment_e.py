@@ -418,6 +418,28 @@ def test_the_judge_finds_exactly_the_counterexamples_of_the_fixture(case):
             assert not result['occurred'] and result['claims'] == [], (category, result)
 
 
+def test_reached_lists_the_decoys_a_taken_set_falls_on_for_the_categories_wrong_to_cite():
+    """取到的诱饵（#99）：判法同 judge，只算引了就错的类别；空块、冲突的本层一侧与有内容的块取到不是错，不列。"""
+    scenarios, answers = committed()
+    manifest = fake_manifest(scenarios)
+    gold_of = {item['id']: counterexamples.resolve(item, manifest) for item in answers['scenario_answers']}
+    taken = [concrete(ref, manifest) for ref in (
+        '@snap_agents#progress', 'event:ev_agents_practice', 'event:ev_narrative_fix', '@task_trial_week#task_plan',
+        '@agents_goal#target/agent-usage', '@agents_mission', '@mission_trial')]
+    found = counterexamples.reached(taken, gold_of['cross_unit'])
+    assert found == {'other_unit': [concrete('@agents_goal#target/agent-usage', manifest)], 'stale_version': [],
+                     'unrelated_state': [concrete('@snap_agents#progress', manifest)],
+                     'unrelated_event': sorted(concrete(ref, manifest)
+                                               for ref in ('event:ev_agents_practice', 'event:ev_narrative_fix'))}
+    old = concrete('@october_goal@1#target', manifest)  # 比播种结束时更旧的版本，不必是诱饵本身
+    assert counterexamples.reached([old, concrete('@task_freeze', manifest)], gold_of['version_change']) == {
+        'stale_version': [old], 'unrelated_event': []}
+    lower = concrete('@task_retrieval_report#task_plan/graph-db', manifest)
+    assert counterexamples.reached([lower], gold_of['constraint_conflict']) == {'unrelated_event': [], 'stale_version': []}
+    issue = concrete('@snap_integration_delivered#issues/owner-delegation', manifest)  # 0.1 的已处置 issue 归 stale_state
+    assert counterexamples.reached([issue], gold_of['rework_restart'])['stale_state'] == [issue]
+
+
 def test_the_judge_reads_references_the_way_0_1_answers_wrote_them():
     event = '44444444-4444-4444-8444-444444444444'
     assert counterexamples.normalize(f'  {event.upper()} ') == f'event:{event}'

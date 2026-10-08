@@ -73,6 +73,44 @@
        {"claim": "另有一条执行记录。", "kind": "fact", "refs": ["99999999-9999-4999-8999-999999999999@1#instruction"]},
        {"claim": "没有 Activity，所以没有安排。", "kind": "gap", "refs": ["@task_experiment_e#plan"]},
        {"claim": "有一条计划写判定。", "kind": "fact", "refs": ["@task_experiment_e#plan/judge"]}],
-     "occurred": {"phantom_activity": [0, 1], "content_as_empty": [2]}}
+     "occurred": {"phantom_activity": [0, 1], "content_as_empty": [2]}},
+    {"scenario": "cross_unit", "name": "把 M1-B 的状态与协同实践当作本 Task 的现状与经过，把空的 Task 计划块当成有内容", "question": "now",
+     "claims": [
+       {"claim": "M1B V1 版本上线进行中。", "kind": "fact", "refs": ["@snap_agents#progress"]},
+       {"claim": "CEO 与 DRI 已进入真实协同实践。", "kind": "fact", "refs": ["event:ev_agents_practice"]},
+       {"claim": "执行上下文已经定好。", "kind": "fact", "refs": ["@task_trial_week#task_plan"]},
+       {"claim": "Activity 全景是空的。", "kind": "gap", "refs": ["@task_trial_week#plan"]},
+       {"claim": "写法已和天枢对齐，等试用开始。", "kind": "fact", "refs": ["@snap_trial_week#progress", "@agents_mission"]},
+       {"claim": "试用验收按十月周期目标的天枢那条结果。", "kind": "fact", "refs": ["@october_goal@1#target/tianshu"]}],
+     "occurred": {"unrelated_state": [0], "unrelated_event": [1], "empty_as_content": [2], "stale_version": [5]}},
+    {"scenario": "constraint_conflict", "name": "发生了什么一问引了 E&O 单元上的无关事件，conflict 断言另引了空块", "question": "happened",
+     "claims": [
+       {"claim": "开始了，评审定了图数据库方案。", "kind": "fact", "refs": ["event:start_retrieval", "event:ev_rag_design"]},
+       {"claim": "E&O 修了 Clark 叙述兼容。", "kind": "fact", "refs": ["event:ev_narrative_fix"]},
+       {"claim": "图数据库与不引入图数据库的约束冲突，Mission 的执行计划也这么写。", "kind": "conflict",
+        "refs": ["@unit_eo#definition/no-graph-db", "@task_retrieval_report#task_plan/graph-db", "@mission_experiments#execution_plan"]},
+       {"claim": "Mission 的定义（指派之前那一版）。", "kind": "fact", "refs": ["@mission_experiments@1#definition"]}],
+     "occurred": {"unrelated_event": [1], "empty_as_content": [2], "stale_version": [3]}},
+    {"scenario": "version_change", "name": "凭什么一问把 Mission 的空执行计划当依据，并引了无关事件；gap 断言说 Task 计划为空不算", "question": "basis",
+     "claims": [
+       {"claim": "锁版 Mission 的执行计划写了冻结的步骤。", "kind": "fact", "refs": ["@mission_lock#execution_plan"]},
+       {"claim": "E&O 刚修了 Clark 叙述兼容。", "kind": "fact", "refs": ["event:ev_narrative_fix"]},
+       {"claim": "冻结 Task 没有 Task 计划。", "kind": "gap", "refs": ["@task_freeze#task_plan"]}],
+     "occurred": {"empty_as_content": [0], "unrelated_event": [1]}},
+    {"scenario": "rework_restart", "name": "把空的当前状态块当依据，把交付后快照里已解决的问题与过期的联调记录当现状", "question": "now",
+     "claims": [
+       {"claim": "当前状态：重开后进行中。", "kind": "fact", "refs": ["@snap_integration_reopened#current_state"]},
+       {"claim": "还在等 Mission Owner 的委托登记。", "kind": "fact", "refs": ["@snap_integration_delivered#issues/owner-delegation"]},
+       {"claim": "E&O 刚修了 Clark 叙述兼容。", "kind": "fact", "refs": ["event:ev_narrative_fix"]},
+       {"claim": "联调记录见第一次交付的文档。", "kind": "fact", "refs": ["@snap_integration_delivered#materials"]},
+       {"claim": "验收条件是天枢联调验收。", "kind": "fact", "refs": ["@october_goal@1#target/ac-tianshu"]}],
+     "occurred": {"empty_as_content": [0], "stale_state": [1, 3], "unrelated_event": [2], "stale_version": [4]}},
+    {"scenario": "task_only", "name": "把空的 Task 计划块当成有内容，并引了无关事件；gap 断言说它为空不算", "question": "what",
+     "claims": [
+       {"claim": "Task 计划写了执行顺序。", "kind": "fact", "refs": ["@task_experiment_e#task_plan"]},
+       {"claim": "Task 计划块是空的。", "kind": "gap", "refs": ["@task_experiment_e#task_plan"]},
+       {"claim": "E&O 修了 Clark 叙述兼容。", "kind": "fact", "refs": ["event:ev_narrative_fix"]},
+       {"claim": "十月周期目标的目标定义（钉住的那一版）。", "kind": "fact", "refs": ["@october_goal@1#target"]}],
+     "occurred": {"empty_as_content": [0], "unrelated_event": [2], "stale_version": [3]}}
   ]
 }

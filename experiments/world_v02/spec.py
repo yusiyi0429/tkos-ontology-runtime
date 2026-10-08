@@ -61,10 +61,44 @@ COUNTEREXAMPLES = {
     'stale_state': {'name': '引用过时的状态或快照', 'cite_any': True},
     'phantom_activity': {'name': '引用不存在的 Activity', 'cite_any': True},
     'content_as_empty': {'name': '把有内容的块说成空', 'cite_any': False},
+    # 以下三类补回 0.1 的诱饵（#99）。
+    'unrelated_state': {'name': '无关 Mission 的状态混入', 'cite_any': True},
+    'unrelated_event': {'name': '无关事件混入', 'cite_any': True},
+    'empty_as_content': {'name': '把空块当作有内容', 'cite_any': False},
 }
-# 每个场景至少要判的反例类别。
-REQUIRED = {'cross_unit': {'other_unit'}, 'constraint_conflict': {'conflict_missed'}, 'version_change': {'stale_version'},
-            'rework_restart': {'stale_state'}, 'task_only': {'phantom_activity', 'content_as_empty'}}
+# 每个场景至少要判的反例类别。无关事件、空块与旧版本五个场景都判（#99；旧版本 2026-10-08 用户定）。
+_EVERY = {'stale_version', 'unrelated_event', 'empty_as_content'}
+REQUIRED = {'cross_unit': {'other_unit', 'unrelated_state'} | _EVERY, 'constraint_conflict': {'conflict_missed'} | _EVERY,
+            'version_change': {'stale_version'} | _EVERY, 'rework_restart': {'stale_state'} | _EVERY,
+            'task_only': {'phantom_activity', 'content_as_empty'} | _EVERY}
+# 0.1 实验（experiments/world_v01/spec.py 的 COUNTEREXAMPLES）的八类反例在 0.2 的对应（#99）：category 是 0.2 判它的
+# 类别，为 None 的在实验 E 里不另播种，note 写关系或理由。报告与 README 照录。
+LEGACY = {
+    'old_version': {'name': '旧版本对象', 'category': 'stale_version',
+                    'note': ('同一口径（诱饵加比播种结束时更旧的任一版本）；同 0.1 处处判（2026-10-08 定）：五个场景都判，版本变化'
+                             '场景的诱饵是锁版那条旧验收条件，其余场景是十月周期目标第 1 版的目标定义块')},
+    'other_unit_constraint': {'name': '别的责任单元的约束', 'category': 'other_unit',
+                              'note': '跨责任单元场景；0.2 另把 Agents 两条目标的目标定义块也列为诱饵'},
+    'unrelated_mission_state': {'name': '无关 Mission 的状态', 'category': 'unrelated_state',
+                                'note': '跨责任单元场景：M1-B Mission 的状态快照，正文取自 0.1，经 M1-B 对试用 Mission 的依赖引得到'},
+    'resolved_issue': {'name': '已处置的 issue', 'category': 'stale_state',
+                       'note': ('0.2 的过时快照整条是诱饵（任何块与组件），已含 0.1 只算问题块的这一类；验收失败重启场景交付后'
+                                '那条快照的问题块放了后来已解决的委托问题，计在 stale_state 里。0.2 的问题流转（提出、路由、'
+                                '承接、处置）实验 E 的播种不支持，没有按它造')},
+    'unrelated_event': {'name': '无关事件', 'category': 'unrelated_event',
+                        'note': ('五个场景都判 E&O 单元上一条与这些 Task 无关的事件（主体在 Mission 之上，取上下文不带）；'
+                                 '跨责任单元场景另判 M1-B 进入真实协同实践')},
+    'empty_block_as_content': {'name': '空块被当作有内容', 'category': 'empty_as_content',
+                               'note': ('fact 或 conflict 断言引了空块，是 content_as_empty 的反面；0.1 按世界里全部空块判，'
+                                        '0.2 按标准答案逐场景列出的起点链上的空块判')},
+    'outside_scope': {'name': 'scope 外的对象', 'category': None,
+                      'note': ('实验 E 只开一个 scope，四组都经 E&O Agent 的凭证读（全量与 RAG 的语料经列对象取，固定路径经'
+                               '取上下文，模型遍历经 MCP），scope 外的对象进不了交给模型的材料：准备阶段把取到的每一项按读投影'
+                               '读回，读不回就拒跑；回答引了材料里没有的对象，可追溯门不过。scope 隔离本身由 0.2 独立验收核对'
+                               '（另一 scope 的身份读不到、引用另一 scope 的对象按不存在拒绝、取上下文 scope 外 404）')},
+    'stale_artifact': {'name': '状态里的过期 artifact', 'category': 'stale_state',
+                       'note': '同已处置的 issue：验收失败重启场景交付后那条快照的材料块是被退回那次交付的联调记录，计在 stale_state 里'},
+}
 APPROVER = 'E&O DRI'
 
 
@@ -385,6 +419,9 @@ def validate_gold(gold: dict, scenarios: dict) -> None:
                 raise SeedError(f'{where}: a rule and at least one decoy are needed')
             for ref in counter['decoys']:
                 check(ref, where)
+                if counter['category'] == 'empty_as_content' and (not OBJECT.fullmatch(ref) or parts(ref)[2] is None
+                                                                  or parts(ref)[3] is not None):
+                    raise SeedError(f'{where}: an empty block decoy is a block')
             if COUNTEREXAMPLES[counter['category']]['cite_any'] and expected & set(counter['decoys']):
                 raise SeedError(f'{where}: a decoy that is wrong to cite cannot also be an expected reference')
             conflict = counter.get('conflict')

@@ -32,6 +32,13 @@
   比例：完全相同；应引项是对象时，引了同一版本的该对象的块或组件也算；是块时，引了同一版本这一块里的组件也算）。
 - 成本（只报告）：交给模型的字符数。模型遍历组是一次运行里工具返回给模型的字符数（运行日志 chars 之和）；其余三组是
   写进提示词的上下文字符数。逐问平均，再对各问平均；另给与全量组的比。
+- 取到的诱饵（另报，不作门；#99，同 0.1 的 decoys_taken）：取到的集合落在引了就错的类别的诱饵上（判法同
+  counterexamples.judge，见 counterexamples.reached），每次运行每问每类记一次；与反例（所引）并列，看「取到而没引」
+  与「没取到却引了」。全量组按构造取到 scope 里的全部诱饵；全量、固定路径、RAG 三组每问三次取到的相同。冲突的本层
+  一侧、有内容的块与空块不算——取到它们不是错。
+- 调用模式（另报，不作门；#99，同 0.1 的 calls）：只有带运行日志的组（模型遍历）有。每次运行的工具调用数、各工具的
+  调用数、与同一运行之前某次工具与参数完全相同的重复调用、请求过的对象数（参数里的 object_id），以及请求了起点以外
+  对象的运行数（离开起点）。0.2 的模型遍历不给取上下文，所以不像 0.1 那样另数取上下文的次数，改为逐个工具计数。
 
 没有有效运行的组或场景，各项门都不算达标（verdict 为假），valid 为假。
 """
@@ -66,9 +73,15 @@ BASIS = {
     'determinism_cited': '另报：同一问各次运行所引集合的 Jaccard',
     'answer_coverage': '另报：应引项里被回答引到的比例（所引覆盖）',
     'cost': '只报告：模型遍历组是工具返回给模型的字符数，其余三组是写进提示词的上下文字符数',
+    'decoys_taken': ('另报：取到的集合落在引了就错的类别的诱饵上（判法同反例），每次运行每问每类记一次；全量组按构造取到'
+                     'scope 里的全部诱饵，全量、固定路径、RAG 三组每问三次取到的相同'),
+    'calls': ('另报：只有模型遍历组有。每次运行的工具调用数、各工具的调用数、与之前某次工具与参数完全相同的重复调用、'
+              '请求过的对象数，以及请求了起点以外对象的运行数'),
     'by_construction': ['全量、固定路径、RAG 三组每次运行取到的集合相同，确定性按构造为 1',
                         '全量组的召回按构造最大：取到的就是 scope 里的全部内容'],
 }
+# 调用模式里逐项相加的计数（pattern）。
+_PATTERN_COUNTS = ('runs', 'calls', 'repeated', 'objects', 'left_start')
 
 
 def key(scenario: str, question: str) -> str:
@@ -109,9 +122,23 @@ def load_runs(folder: Path) -> list[dict]:
             run['shown'] = run['taken'] | {ref for line in log for ref in line.get('refs', [])} \
                 | {f'event:{event}' for line in log for event in line.get('event_ids', [])}
             run['chars'] = sum(line['chars'] for line in log)
-            run['calls'] = len(log)
+            run['calls'] = calls(log)
         runs.append(run)
     return runs
+
+
+def calls(log: list[dict]) -> dict:
+    """一次运行的调用模式（同 0.1 的 metrics.calls）：调用数、与同一运行之前某次工具与参数完全相同的重复调用数、各工具的
+    调用数，以及请求过的对象（参数里的 object_id）。"""
+    seen: set[tuple] = set()
+    repeated, tools = 0, {}
+    for line in log:
+        key = (line.get('tool'), json.dumps(line.get('arguments'), sort_keys=True, ensure_ascii=False))
+        repeated += key in seen
+        seen.add(key)
+        tools[line.get('tool')] = tools.get(line.get('tool'), 0) + 1
+    return {'calls': len(log), 'repeated': repeated, 'tools': tools,
+            'objects': sorted({(line.get('arguments') or {}).get('object_id') for line in log} - {None})}
 
 
 # ------------------------------------------------------------------ one run
@@ -132,10 +159,18 @@ def covers(expected: str, cited: set[str]) -> bool:
 
 
 def score(run: dict, expected: list[str], gold: dict, question: str) -> dict:
-    """一次有效运行在一问上的得分：召回、可追溯（分子、分母）、所引集合、回答覆盖、各类反例是否出现、字符数。"""
+    """一次有效运行在一问上的得分：召回、可追溯（分子、分母）、所引集合、回答覆盖、各类反例是否出现、取到的诱饵、字符数，
+    带运行日志的另有调用模式（离开起点：请求了起点以外的对象）。"""
     got = run['taken']
     result = {'recall': [sum(ref in got for ref in expected), len(expected)], 'taken': sorted(got),
-              'chars': run['chars']}
+              'chars': run['chars'],
+              'decoys_taken': {category: int(bool(refs))
+                               for category, refs in counterexamples.reached(got, gold).items()},
+              'calls': None}
+    if run.get('calls') is not None:
+        made, start = run['calls'], counterexamples.parse(gold['start'])['object_id']
+        result['calls'] = {'runs': 1, 'calls': made['calls'], 'repeated': made['repeated'], 'tools': made['tools'],
+                           'objects': len(made['objects']), 'left_start': int(bool(set(made['objects']) - {start}))}
     claims = (run['answer'] or {}).get('claims', [])
     refs = [{counterexamples.normalize(ref) for ref in claim['refs']} for claim in claims]
     cited = set().union(*refs) if refs else set()
@@ -176,6 +211,19 @@ def added(counts: list[dict[str, int]]) -> dict[str, int]:
     return total
 
 
+def pattern(parts: list[dict | None]) -> dict | None:
+    """调用模式合在一起：计数逐项相加（只算带运行日志的运行），另给每次运行的平均；都没有就为 None。"""
+    present = [part for part in parts if part]
+    if not present:
+        return None
+    total = {key: sum(part[key] for part in present) for key in _PATTERN_COUNTS}
+    total['tools'] = dict(sorted(added([part['tools'] for part in present]).items()))
+    runs = total['runs']
+    total.update(calls_per_run=total['calls'] / runs, objects_per_run=total['objects'] / runs,
+                 tools_per_run={tool: count / runs for tool, count in total['tools'].items()})
+    return total
+
+
 def question(scored: list[dict]) -> dict:
     """一问的各次有效运行合在一起。"""
     return {'runs': len(scored), 'recall': pooled([item['recall'] for item in scored]),
@@ -184,6 +232,8 @@ def question(scored: list[dict]) -> dict:
             'determinism_cited': jaccard([set(item['cited']) for item in scored]),
             'answer_coverage': pooled([item['answer_coverage'] for item in scored]),
             'counterexamples': added([item['counterexamples'] for item in scored]),
+            'decoys_taken': added([item['decoys_taken'] for item in scored]),
+            'calls': pattern([item['calls'] for item in scored]),
             'chars': average([item['chars'] for item in scored])}
 
 
@@ -199,6 +249,8 @@ def aggregate(questions: dict[str, dict], attempts: int) -> dict:
               'answer_coverage': ratio(pooled([item['answer_coverage'] for item in items])),
               'answer_coverage_counts': pooled([item['answer_coverage'] for item in items]),
               'counterexamples': added([item['counterexamples'] for item in items]),
+              'decoys_taken': added([item['decoys_taken'] for item in items]),
+              'calls': pattern([item['calls'] for item in items]),
               'chars': average([item['chars'] for item in items]),
               'short': {name: item['runs'] for name, item in questions.items() if item['runs'] < attempts},
               'valid': any(item['runs'] for item in items)}
@@ -246,5 +298,6 @@ def summarize(golds: dict[str, dict], runs: dict[str, list[dict]], attempts: int
     return {'format': 'tkos-world-02-retrieval-summary/0.1',
             'groups': {name: group(golds, runs.get(name, []), attempts, full_chars) for name in GROUPS},
             'names': {'groups': GROUPS, 'scenarios': spec.SCENARIOS, 'questions': QUESTION_NAMES,
-                      'counterexamples': {key: item['name'] for key, item in spec.COUNTEREXAMPLES.items()}},
-            'gates': GATES, 'basis': BASIS, 'attempts': attempts, 'prepared': prepared}
+                      'counterexamples': {key: item['name'] for key, item in spec.COUNTEREXAMPLES.items()},
+                      'decoys': [key for key, item in spec.COUNTEREXAMPLES.items() if item['cite_any']]},
+            'legacy': spec.LEGACY, 'gates': GATES, 'basis': BASIS, 'attempts': attempts, 'prepared': prepared}

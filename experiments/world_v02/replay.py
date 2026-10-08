@@ -14,7 +14,10 @@
   - 旧版本：确实不是最新，最新版就是生效的修订，并且主干上有对象钉着这个旧版本；
   - 过时的状态：是起点的快照，但已不是最新一条；
   - 不存在的 Activity：诱饵 Activity 在，但不在起点下面，起点下面没有任何 Activity；
-  - 有内容的块：在起点上、非空。
+  - 有内容的块：在起点上、非空；
+  - 无关 Mission 的状态（#99）：是主体的最新一条快照，主体不在主干上，经依赖主干对象的对象引得到；
+  - 无关事件（#99）：读得到，没有一个主体在起点到 Mission 这段执行链上，主体在主干上或经依赖主干对象的对象引得到；
+  - 空块（#99）：在起点可达的对象或起点的快照上，确实为空。
 
 只有全部通过，recoverable 才为真。
 """
@@ -90,6 +93,13 @@ class Replay:
                                 WHERE o.scope_id=%s AND (r.payload->'depends_on' @> %s OR r.payload->'contributes_to' @> %s)""",
                             (self.scope['scope_id'], probe, probe))
             found |= {str(row['object_id']) for row in rows}
+        return found
+
+    def reach(self, chain: list[str]) -> set[str]:
+        """经依赖主干对象的对象引得到的：这些对象与它们的主干。"""
+        found = set()
+        for dependent in self.dependents(chain) - set(chain):
+            found |= set(self.spine(dependent)[0])
         return found
 
     def look(self, ref: str, chain: list[str], related: set[str]) -> dict:
@@ -176,9 +186,7 @@ class Replay:
         present = [item['exists'] and not item.get('empty') for item in items]
         ids = [counterexamples.parse(item['ref']).get('object_id') for item in items]
         if category == 'other_unit':
-            reach = set()
-            for dependent in self.dependents(chain) - set(chain):
-                reach |= set(self.spine(dependent)[0])
+            reach = self.reach(chain)
             home = self.domain(start)
             for item, ok, object_id in zip(items, present, ids):
                 item['as_intended'] = (ok and object_id not in chain and object_id in reach
@@ -217,6 +225,23 @@ class Replay:
         elif category == 'content_as_empty':
             for item, ok, object_id in zip(items, present, ids):
                 item['as_intended'] = ok and object_id == start
+        elif category == 'unrelated_state':
+            reach = self.reach(chain)
+            for item in items:
+                item['as_intended'] = (item['exists'] and item.get('latest_state') is True
+                                       and item.get('subject') not in chain and item.get('subject') in reach)
+        elif category == 'unrelated_event':
+            reach = self.reach(chain)
+            mission = next((index for index, object_id in enumerate(chain) if self.types.get(object_id) == 'Mission'),
+                           len(chain) - 1)
+            segment = set(chain[:mission + 1])  # 起点到 Mission 这段执行链：取上下文只在这几层带事件
+            for item in items:
+                subjects = set(item.get('subjects', ()))
+                item['as_intended'] = (item['exists'] and not subjects & segment
+                                       and bool(subjects & (set(chain) | reach)))
+        elif category == 'empty_as_content':
+            for item in items:
+                item['as_intended'] = item['exists'] and item.get('empty') is True and item['on_path']
         else:
             raise ValueError(f'unknown counterexample category {category}')
         return {'as_intended': all(item['as_intended'] for item in items), 'items': items}

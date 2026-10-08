@@ -15,14 +15,19 @@
 
 - 诱饵的范围：诱饵是事件时引用须完全相同；是对象时，该对象的任何块与组件都算；是块时，这一块与其中的组件都算；
   是组件时只算这一条。诱饵写了版本（``@键@N``）只算那一版，没写的任何版本都算。只引对象本身不落在块或组件诱饵上。
-- ``other_unit``、``stale_state``：任何种类的断言引了诱饵即出现。
+- ``other_unit``、``stale_state``、``unrelated_state``、``unrelated_event``：任何种类的断言引了诱饵即出现。
 - ``stale_version``：任何种类的断言引了诱饵，或引了比这次播种结束时更旧的任一对象版本，即出现。
 - ``phantom_activity``：任何种类的断言引了 Activity 类型的对象，或引了 scope 里不存在的对象，即出现。
 - ``content_as_empty``：``gap`` 断言以块级引用引了诱饵（有内容的块）即出现；引块里的某个组件（以某条计划或验收标准
   为依据说它还没满足）不算，``fact`` 与 ``conflict`` 也不算（2026-09-29 定，#74 彩排之后）。
+- ``empty_as_content``（#99，0.1 的「空块被当作有内容」）：``fact`` 或 ``conflict`` 断言引了诱饵（空块）即出现；
+  ``gap`` 断言说它为空不算。是 ``content_as_empty`` 的反面。
 - ``conflict_missed``：冲突的每一侧是一组可以接受的块或组件引用，不看版本；侧是块时其中的组件也算。一条
   ``conflict`` 断言只引到一侧即出现（原因 ``one_sided``）；判某一问时，若这一问在冲突要求的问题里，却没有一条
   ``conflict`` 断言同时引到两侧，也出现（原因 ``not_stated``，此时没有依据的断言）。不给问题即按整份回答判。
+
+``reached(引用, 换好的标准答案)`` 给出一组引用（一次运行取到的集合）落在哪些类别的诱饵上，判法同上；只算引了就错的
+类别（``spec.COUNTEREXAMPLES`` 的 cite_any），供指标算「取到的诱饵」（#99，同 0.1 的 decoys_taken）。
 
 输出：类别 -> ``{"occurred": 是否出现, "claims": [断言的序号], "refs": [落在反例上的引用], "reason": 原因或 None}``，
 只列这个场景要判的类别。
@@ -128,35 +133,58 @@ def _hit(claims: list[dict[str, Any]], test, kinds=KINDS) -> dict[str, Any]:
     return {'occurred': bool(found), 'claims': found, 'refs': refs, 'reason': None}
 
 
+def _on_decoy(counter: dict[str, Any]):
+    """引用（parse 的结果）落在这一类的某个诱饵上。"""
+    decoys = [(parse(item['ref']), item['any_version']) for item in counter['decoys']]
+    return lambda parsed: any(_within(parsed, target, any_version=any_version) for target, any_version in decoys)
+
+
+def _cited_wrongly(category: str, counter: dict[str, Any], gold: dict[str, Any]):
+    """引了就错的类别（cite_any）：引用落在这一类上的判法。"""
+    on_decoy, latest, types = _on_decoy(counter), gold['latest'], gold['types']
+    if category in {'other_unit', 'stale_state', 'unrelated_state', 'unrelated_event'}:
+        return on_decoy
+    if category == 'stale_version':
+        return lambda parsed: on_decoy(parsed) or bool(
+            parsed and 'object_id' in parsed and parsed['version'] < latest.get(parsed['object_id'], 0))
+    if category == 'phantom_activity':
+        return lambda parsed: on_decoy(parsed) or bool(
+            parsed and 'object_id' in parsed and types.get(parsed['object_id']) in {None, 'Activity'})
+    raise ValueError(f'unknown counterexample category {category}')
+
+
 def judge(claims: Any, gold: dict[str, Any], question: str | None = None) -> dict[str, dict[str, Any]]:
     """判一份回答（给 question 时是这一问的回答）在这个场景里出现了哪些反例。gold 是 ``resolve`` 的结果。"""
     if question is not None and question not in spec.QUESTIONS:
         raise ValueError(f'question is one of {spec.QUESTIONS}')
     checked = _checked(claims)
-    latest, types = gold['latest'], gold['types']
     result = {}
     for category, counter in gold['counterexamples'].items():
-        decoys = [(parse(item['ref']), item['any_version']) for item in counter['decoys']]
-
-        def on_decoy(parsed, decoys=decoys):
-            return any(_within(parsed, target, any_version=any_version) for target, any_version in decoys)
-
-        if category in {'other_unit', 'stale_state'}:
-            result[category] = _hit(checked, on_decoy)
-        elif category == 'stale_version':
-            result[category] = _hit(checked, lambda parsed, on_decoy=on_decoy: on_decoy(parsed) or bool(
-                parsed and 'object_id' in parsed and parsed['version'] < latest.get(parsed['object_id'], 0)))
-        elif category == 'phantom_activity':
-            result[category] = _hit(checked, lambda parsed, on_decoy=on_decoy: on_decoy(parsed) or bool(
-                parsed and 'object_id' in parsed and types.get(parsed['object_id']) in {None, 'Activity'}))
-        elif category == 'content_as_empty':
-            result[category] = _hit(checked, lambda parsed, on_decoy=on_decoy: on_decoy(parsed)
-                                    and parsed.get('component') is None, kinds=('gap',))
-        elif category == 'conflict_missed':
-            result[category] = _conflict(checked, counter['conflict'], question)
-        else:
+        if category not in spec.COUNTEREXAMPLES:
             raise ValueError(f'unknown counterexample category {category}')
+        if spec.COUNTEREXAMPLES[category]['cite_any']:
+            result[category] = _hit(checked, _cited_wrongly(category, counter, gold))
+        elif category == 'content_as_empty':
+            on_decoy = _on_decoy(counter)
+            result[category] = _hit(checked, lambda parsed: on_decoy(parsed) and parsed.get('component') is None,
+                                    kinds=('gap',))
+        elif category == 'empty_as_content':
+            result[category] = _hit(checked, _on_decoy(counter), kinds=('fact', 'conflict'))
+        else:  # conflict_missed
+            result[category] = _conflict(checked, counter['conflict'], question)
     return result
+
+
+def reached(refs: Any, gold: dict[str, Any]) -> dict[str, list[str]]:
+    """一组引用（一次运行取到的集合）落在这个场景哪些类别的诱饵上：类别 -> 落在上面的引用（归一后、排序）。只算引了
+    就错的类别（cite_any），判法同 judge；冲突的本层一侧、有内容的块与空块不算——取到它们不是错。"""
+    parsed = [(ref, parse(ref)) for ref in sorted({normalize(ref) for ref in refs})]
+    found = {}
+    for category, counter in gold['counterexamples'].items():
+        if spec.COUNTEREXAMPLES[category]['cite_any']:
+            test = _cited_wrongly(category, counter, gold)
+            found[category] = [ref for ref, item in parsed if test(item)]
+    return found
 
 
 def _conflict(claims: list[dict[str, Any]], conflict: dict[str, Any], question: str | None) -> dict[str, Any]:

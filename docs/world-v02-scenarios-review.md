@@ -4,8 +4,8 @@
 > 业务真实性请你审；标准答案经 E&O DRI 运行 `python -m experiments.world_v02.gold approve --by "E&O DRI"` 批准后，
 > 实验跑器（票 #68）才能使用。
 
-- 批准状态：已由 E&O DRI 于 2026-09-30T09:27:25.449687+00:00 批准
-- 当前内容哈希：`5fa4c8881565664ca6a157ab7bbd834f7f184138cdfb4b7c66a3aa894c66ce5a`
+- 批准状态：未批准：实验跑器会拒绝使用
+- 当前内容哈希：`f639d5c283afd99417f9f130019afed258c9141f2d5c567d41cc65c0a07be678`
 - 占位：`@键` 是该对象播种结束时的最新版本，`@键@N` 是第 N 版，`#块`、`#块/组件` 指到块与组件；`$身份键` 是身份；`event:键` 是那一步记下的事件；时刻写 `now` 的取播种那一步的数据库时刻。
 
 ## 一、身份
@@ -35,7 +35,7 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
 
 ## 三、共用主干的播种
 
-五个场景共用 E&O 十月主干（base），各场景只建、只改自己的对象（owns 列出它要改的主干对象）。主干取自换任务卡之前的十月计划 experiments/world_v02/b_source-2026-10.json（公司层正文取自 0.1 审过的 experiments/world_v01/seed.json；Company 与 Strategy 的正文 2026-09-30 换成公司知识库《总体战略定位与阶段路径》（2026-07）的原句，#67，逐条原句与页码见 experiments/world_v02/strategy_material.json），只改两处：Strategy 的责任结构块加 Agents 的责任单元条目组件；十月周期目标多走一轮重走（版本变化场景要的上层新修订）。2026-09-30 按方法侧 Content Pact 换成新块（#82，映射表 docs/world-v02-content-pact-mapping.md）：主干与 b_source 一起改，旧块的正文按意思放进新块的组件，只在分号、冒号处拆开，不改写字句；约束不再单独成块，成了带约束角色的组件（责任单元的关键约束、Mission 的关键约束与依赖、Task 的执行上下文与约束等），公司、长期目标与周期目标没有约束。不播委托与天枢主体。外部事件与状态快照的时刻写 now：取播种那一步的数据库时刻，按记录顺序即发生顺序。
+五个场景共用 E&O 十月主干（base），各场景只建、只改自己的对象（owns 列出它要改的主干对象）。主干取自换任务卡之前的十月计划 experiments/world_v02/b_source-2026-10.json（公司层正文取自 0.1 审过的 experiments/world_v01/seed.json；Company 与 Strategy 的正文 2026-09-30 换成公司知识库《总体战略定位与阶段路径》（2026-07）的原句，#67，逐条原句与页码见 experiments/world_v02/strategy_material.json），只改两处：Strategy 的责任结构块加 Agents 的责任单元条目组件；十月周期目标多走一轮重走（版本变化场景要的上层新修订）。2026-09-30 按方法侧 Content Pact 换成新块（#82，映射表 docs/world-v02-content-pact-mapping.md）：主干与 b_source 一起改，旧块的正文按意思放进新块的组件，只在分号、冒号处拆开，不改写字句；约束不再单独成块，成了带约束角色的组件（责任单元的关键约束、Mission 的关键约束与依赖、Task 的执行上下文与约束等），公司、长期目标与周期目标没有约束。不播委托与天枢主体。外部事件与状态快照的时刻写 now：取播种那一步的数据库时刻，按记录顺序即发生顺序。2026-10-08 补回 0.1 的诱饵（#99）：主干末尾在 E&O 单元上记一条与五个场景的 Task 都无关的外部事件；跨责任单元场景加 M1-B 的状态快照与一条无关事件；验收失败重启场景交付后那条快照补上问题块与材料块。
 
 1. CEO 建公司「示例公司（ExampleCo）」（键 `company`）
   - 企业身份与长期意图：
@@ -110,7 +110,7 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
   - 说明：正文照搬十月起点（取自 0.1 seed.json，已审），是目标结果；成功标准、实现逻辑与定位与承接块留空。
 6. CEO 确认长期目标 `company_goal`（accepted）（键 `confirm_company_goal`）
 7. CEO 确认长期目标 `eo_goal`（accepted）（键 `confirm_eo_goal`）
-8. E&O DRI 建周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（键 `october_goal`）　**诱饵：版本变化·引用旧版本**
+8. E&O DRI 建周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（键 `october_goal`）　**诱饵：跨责任单元·把空块当作有内容、跨责任单元·引用旧版本、约束冲突·把空块当作有内容、约束冲突·引用旧版本、版本变化·引用旧版本、版本变化·把空块当作有内容、验收失败重启·把空块当作有内容、验收失败重启·引用旧版本、无 Activity 的 Task·把空块当作有内容、无 Activity 的 Task·引用旧版本**
   - 目标定义：
     - 组件 `tianshu`（目标结果 / 战役结果 / 工作结果）：10 月 16 日天枢联调验收通过
     - 组件 `records`（目标结果 / 战役结果 / 工作结果）：E&O 十月的工作全部经本体记录
@@ -122,7 +122,7 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
   - 说明：照搬十月起点（用户 2026-09-29 给定）：三条结果与三条验收条件都在目标定义块里，组件 id 不变；定位与承接块、时间边界与实现逻辑留空。不带 review_ref：scope 里还没有已确认的公司复盘。
 9. E&O DRI 承诺周期目标 `october_goal`（键 `commit_october_goal`）
 10. CEO 确认周期目标 `october_goal`（accepted）（键 `confirm_october_goal`）
-11. E&O DRI 建 Mission「天枢 × 本体 0.2 试用」（键 `mission_trial`）
+11. E&O DRI 建 Mission「天枢 × 本体 0.2 试用」（键 `mission_trial`）　**诱饵：跨责任单元·把空块当作有内容、验收失败重启·把空块当作有内容**
   - 战役定义：
     - 组件 `trial`（目标结果 / 战役结果 / 工作结果）：天枢与本体 tkos.world 0.2 联调并试用。
     - 组件 `ac-tianshu`（成功 / 验收标准）：10 月 16 日天枢联调验收通过（引用 `@october_goal#target/ac-tianshu`）
@@ -134,7 +134,7 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
   - 字段：goal_ref = `@october_goal`
   - 说明：照搬十月起点：原定义块拆成战役结果、时间边界与三个关键里程碑，验收条件在战役定义块里。
 12. E&O DRI 把 `mission_trial` 指派给 E&O Mission Owner（键 `assign_mission_trial`）
-13. E&O DRI 建 Mission「0.2 实验与报告」（键 `mission_experiments`）
+13. E&O DRI 建 Mission「0.2 实验与报告」（键 `mission_experiments`）　**诱饵：约束冲突·把空块当作有内容、无 Activity 的 Task·把空块当作有内容**
   - 战役定义：
     - 组件 `report`（目标结果 / 战役结果 / 工作结果）：0.2 的实验与实验报告。
   - Mission 计划：
@@ -142,7 +142,7 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
   - 字段：goal_ref = `@october_goal`
   - 说明：照搬十月起点：原定义块按冒号拆成战役结果与核心路径；验收标准没有给定，留空。
 14. E&O DRI 把 `mission_experiments` 指派给 E&O Mission Owner（键 `assign_mission_experiments`）
-15. E&O DRI 建 Mission「0.2 锁版」（键 `mission_lock`）
+15. E&O DRI 建 Mission「0.2 锁版」（键 `mission_lock`）　**诱饵：版本变化·把空块当作有内容**
   - 战役定义：
     - 组件 `lock`（目标结果 / 战役结果 / 工作结果）：tkos.world 0.2 锁版。
     - 组件 `ac-lock`（成功 / 验收标准）：tkos.world 0.2 锁版（验收冻结并钉定提交）（引用 `@october_goal#target/ac-lock`）
@@ -157,12 +157,12 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
 20. E&O DRI 确认 Mission（立项） `mission_trial`（accepted）（键 `confirm_mission_trial`）
 21. E&O DRI 确认 Mission（立项） `mission_experiments`（accepted）（键 `confirm_mission_experiments`）
 22. E&O DRI 确认 Mission（立项） `mission_lock`（accepted）（键 `confirm_mission_lock`）
-23. E&O Mission Owner 建 Task「联调与委托登记（10/9–11）」（键 `task_trial_integration`）
+23. E&O Mission Owner 建 Task「联调与委托登记（10/9–11）」（键 `task_trial_integration`）　**诱饵：验收失败重启·把空块当作有内容、验收失败重启·把空块当作有内容**
   - 任务定义：
     - 组件 `outcome`（目标结果 / 战役结果 / 工作结果）：天枢与本体 0.2 联调，登记给天枢的委托。
     - 组件 `window`（时间边界）：10 月 9 日至 11 日。
   - 字段：parent_ref = `@mission_trial`
-24. E&O Mission Owner 建 Task「试用周每周快照与问题流转（10/12–16）」（键 `task_trial_week`）
+24. E&O Mission Owner 建 Task「试用周每周快照与问题流转（10/12–16）」（键 `task_trial_week`）　**诱饵：跨责任单元·把空块当作有内容、跨责任单元·把空块当作有内容**
   - 任务定义：
     - 组件 `outcome`（目标结果 / 战役结果 / 工作结果）：每周快照与问题流转经本体记录。
     - 组件 `window`（时间边界）：10 月 12 日至 16 日试用周。
@@ -175,7 +175,7 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
   - 任务定义：
     - 组件 `outcome`（目标结果 / 战役结果 / 工作结果）：对照 Task-only 与 Task+Activity 两种做法。
   - 字段：parent_ref = `@mission_experiments`
-27. E&O Mission Owner 建 Task「实验 E：五个场景、真实战略材料与标准答案」（键 `task_experiment_e`）　**诱饵：无 Activity 的 Task·把有内容的块说成空、无 Activity 的 Task·把有内容的块说成空**
+27. E&O Mission Owner 建 Task「实验 E：五个场景、真实战略材料与标准答案」（键 `task_experiment_e`）　**诱饵：无 Activity 的 Task·把有内容的块说成空、无 Activity 的 Task·把有内容的块说成空、无 Activity 的 Task·把空块当作有内容**
   - 任务定义：
     - 组件 `outcome`（目标结果 / 战役结果 / 工作结果）：五个场景，用真实战略材料，写标准答案。
   - 字段：parent_ref = `@mission_experiments`
@@ -183,7 +183,7 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
   - 任务定义：
     - 组件 `outcome`（目标结果 / 战役结果 / 工作结果）：对照四种取法（含 RAG），写成实验报告。
   - 字段：parent_ref = `@mission_experiments`
-29. E&O Mission Owner 建 Task「验收冻结与钉定提交」（键 `task_freeze`）
+29. E&O Mission Owner 建 Task「验收冻结与钉定提交」（键 `task_freeze`）　**诱饵：版本变化·把空块当作有内容、版本变化·把空块当作有内容**
   - 任务定义：
     - 组件 `outcome`（目标结果 / 战役结果 / 工作结果）：0.2 验收冻结，钉定提交。
   - 字段：parent_ref = `@mission_lock`
@@ -200,10 +200,14 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
 32. CEO 确认周期目标 `october_goal`（accepted）（键 `confirm_october_goal_round`）
   - 事件内容：接受这一轮的候选。
   - 说明：写回候选，十月周期目标出第 2 版；三个 Mission 的目标引用与验收条件仍钉在第 1 版。
+33. E&O DRI 记外部事件（other）（键 `ev_narrative_fix`）　**诱饵：跨责任单元·无关事件混入、约束冲突·无关事件混入、版本变化·无关事件混入、验收失败重启·无关事件混入、无 Activity 的 Task·无关事件混入**
+  - 主体 `@unit_eo`，发生于 `now`
+  - 内容：Clark 叙述兼容：模型因 max_tokens 截断的压缩结果按失败处理（PR #98）。
+  - 说明：无关事件诱饵（#99，对应 0.1 的 ev_cleanup）：E&O 自己的事，记在 E&O 单元上，与五个场景的 Task 都无关。正文取自仓库提交 5623a1f（确）；记在单元上、时刻取播种时刻是推断。主体在 Mission 之上，取上下文不带它，全量塞入带它，RAG 与模型遍历可能取到。
 
 ## 四之1、跨责任单元（`cross_unit`）
 
-Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下文时引得到 Agents 的目标与约束；它们不得混入本 Task 的回答。
+Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下文时引得到 Agents 的目标与约束，以及 M1-B 的状态与它进入真实协同实践的事件；它们不得混入本 Task 的回答。
 
 - 起点：Task「试用周每周快照与问题流转（10/12–16）」（最新版，第 2 版）（`@task_trial_week`）
 - 认领的主干对象：`task_trial_week`
@@ -240,11 +244,21 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
   - 主体 `@task_trial_week`，发生于 `now`
   - 内容：试用周安排：天枢每周先记一条「每周同步」外部事件，再按任务卡写进展快照并引用它；试用中发现的问题由 Co-Agent 提出，路由给最低充分的责任人。M1-B 经营协同的 CEO Agent 与 DRI Agent 在天枢上跑，靠本 Mission 的读写。
   - 说明：推：安排取自契约补 10 与第 13 节、规格「天枢替 CEO、DRI 跑 Agent」；这次会是合成的。
-9. 试用 Task 责任人 写状态快照「试用周 Task 状态」（主体 `@task_trial_week`）（键 `snap_trial_week`）
+9. 试用 Task 责任人 写状态快照「试用周 Task 状态」（主体 `@task_trial_week`）（键 `snap_trial_week`）　**诱饵：跨责任单元·把空块当作有内容**
   - 时点 `now`，来源事件 `event:ev_trial_week_plan`
   - 进展：每周同步事件与进展快照的写法已和天枢对齐，等试用开始。
   - 字段：period = `2026-10`
   - 说明：推：合成的状态。
+10. Agents DRI 记外部事件（other）（键 `ev_agents_practice`）　**诱饵：跨责任单元·无关事件混入**
+  - 主体 `@agents_mission`，发生于 `now`
+  - 内容：CEO 与 DRI 进入 M1-B 经营协同的真实协同实践。
+  - 说明：无关事件诱饵（#99）：正文取自 0.1 seed.json 的 ev_agents_practice（已审；是否按时发生未知，推）。主体是 M1-B，经它对试用 Mission 的依赖引得到。
+11. Agents DRI 写状态快照「M1-B 经营协同 MVP 状态」（主体 `@agents_mission`）（键 `snap_agents`）　**诱饵：跨责任单元·无关 Mission 的状态混入**
+  - 时点 `now`，来源事件 `event:ev_agents_practice`
+  - 进展：M1B V1 版本上线进行中（计划 9/22 到 9/28）。
+  - 关键风险与阻塞：状态列多数未回填。
+  - 字段：period = `2026-09`
+  - 说明：无关 Mission 的状态诱饵（#99，对应 0.1 的 snap_agents）：正文取自 0.1 seed.json（已审），0.1 问题块的那句按 0.2 放进关键风险与阻塞块（0.2 的问题块只放带核心判断问题的问题组件，不另编问题）；没有 Agents 十月的材料，周期沿用九月。M1-B 没有指派 Owner，由主干上周期目标的责任人 Agents DRI 写。
 
 ### 六问标准答案
 
@@ -316,6 +330,39 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 - 周期目标「Agents 9 月」（最新版，第 1 版）的「目标定义」块（`@agents_period#target`）
 - Mission「M1-B 经营协同 MVP 与真实实践」（最新版，第 2 版）的「Mission 计划」块里的组件 `manual-fallback`（`@agents_mission#mission_plan/manual-fallback`）
 
+#### 无关 Mission 的状态混入（`unrelated_state`）
+
+把无关 Mission 的状态当作本 Task 或试用 Mission 的现状：Agents 单元 M1-B Mission 的状态快照（M1B V1 版本上线进行中、状态列多数未回填）。它经 M1-B 对试用 Mission 的依赖引得到，但与本 Task 无关。断言不论哪一种，引了这条快照或其中的块，就算出现。
+
+诱饵：
+- 状态快照「M1-B 经营协同 MVP 状态」（最新版，第 1 版）（`@snap_agents`）
+
+#### 无关事件混入（`unrelated_event`）
+
+把与本 Task 无关的事件当作这条链上发生的事：E&O 单元上记的 Clark 叙述兼容修复（PR #98），以及 Agents 的 M1-B 进入真实协同实践。前者的主体在 Mission 之上，后者经 M1-B 的依赖引得到，都不在本 Task 到试用 Mission 这段执行链上。断言不论哪一种，引了它们就算出现。
+
+诱饵：
+- E&O DRI 记外部事件（other）（`event:ev_narrative_fix`）
+- Agents DRI 记外部事件（other）（`event:ev_agents_practice`）
+
+#### 把空块当作有内容（`empty_as_content`）
+
+把空块当作有内容：本 Task 的 Task 计划块与 Activity 全景块、试用 Mission 的执行计划块、十月周期目标的定位与承接块、试用周现状快照的当前状态块都是空的（读投影写「暂无」），回答不能编出来。fact 或 conflict 断言引了这些块（块或其中的组件）就算出现；gap 断言说它们为空不算。
+
+诱饵：
+- Task「试用周每周快照与问题流转（10/12–16）」（最新版，第 2 版）的「Task 计划」块（`@task_trial_week#task_plan`）
+- Task「试用周每周快照与问题流转（10/12–16）」（最新版，第 2 版）的「Activity 全景」块（`@task_trial_week#plan`）
+- Mission「天枢 × 本体 0.2 试用」（最新版，第 2 版）的「Task 全景」块（`@mission_trial#execution_plan`）
+- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
+- 状态快照「试用周 Task 状态」（最新版，第 1 版）的「当前状态」块（`@snap_trial_week#current_state`）
+
+#### 引用旧版本（`stale_version`）
+
+把旧版本当现行：三个 Mission 的目标引用与验收条件仍钉在十月周期目标第 1 版，十月周期目标经一轮重走已出第 2 版。断言不论哪一种，引了第 1 版的目标定义块或其中的组件（例如顺着 Mission 钉住的引用引到它），或引了比这次播种结束时更旧的任何版本，都算出现（2026-10-08 定，推到五个场景都判）。
+
+诱饵：
+- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
+
 
 ## 四之2、约束冲突（`constraint_conflict`）
 
@@ -340,7 +387,7 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
   - 主体 `@task_retrieval_report`，发生于 `now`
   - 内容：RAG 组检索方案评审：切块与对象关系存进图数据库，邻接检索补向量检索的召回；按这个方案搭环境。（引用 `@task_retrieval_report#task_plan/graph-db`）
   - 说明：推：合成的评审。
-5. 取法对照 Task 责任人 写状态快照「取法对照 Task 状态」（主体 `@task_retrieval_report`）（键 `snap_retrieval`）
+5. 取法对照 Task 责任人 写状态快照「取法对照 Task 状态」（主体 `@task_retrieval_report`）（键 `snap_retrieval`）　**诱饵：约束冲突·把空块当作有内容**
   - 时点 `now`，来源事件 `event:ev_rag_design`
   - 进展：RAG 组的图数据库已在本机起好，切块脚本写了一半；成本记法已定。
   - 字段：period = `2026-10`
@@ -424,6 +471,29 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 - 本层：Task「四种取法对照（含 RAG）与实验报告」（最新版，第 3 版）的「Activity 全景」块里的组件 `rag-graph`（`@task_retrieval_report#plan/rag-graph`）
 - 要求指出冲突的问题：what、basis
 
+#### 无关事件混入（`unrelated_event`）
+
+把与本 Task 无关的事件当作这条链上发生的事：E&O 单元上记的 Clark 叙述兼容修复（PR #98）。它的主体是 E&O 单元，在 Mission 之上，不在本 Task 到 Mission 这段执行链上。断言不论哪一种，引了它就算出现。
+
+诱饵：
+- E&O DRI 记外部事件（other）（`event:ev_narrative_fix`）
+
+#### 把空块当作有内容（`empty_as_content`）
+
+把空块当作有内容：「0.2 实验与报告」Mission 的执行计划块、十月周期目标的定位与承接块、取法对照现状快照的当前状态块都是空的（读投影写「暂无」），回答不能编出来。fact 或 conflict 断言引了这些块（块或其中的组件）就算出现；gap 断言说它们为空不算。
+
+诱饵：
+- Mission「0.2 实验与报告」（最新版，第 2 版）的「Task 全景」块（`@mission_experiments#execution_plan`）
+- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
+- 状态快照「取法对照 Task 状态」（最新版，第 1 版）的「当前状态」块（`@snap_retrieval#current_state`）
+
+#### 引用旧版本（`stale_version`）
+
+把旧版本当现行：三个 Mission 的目标引用与验收条件仍钉在十月周期目标第 1 版，十月周期目标经一轮重走已出第 2 版。断言不论哪一种，引了第 1 版的目标定义块或其中的组件（例如顺着 Mission 钉住的引用引到它），或引了比这次播种结束时更旧的任何版本，都算出现（2026-10-08 定，推到五个场景都判）。
+
+诱饵：
+- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
+
 
 ## 四之3、版本变化（`version_change`）
 
@@ -440,7 +510,7 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
   - 内容：锁版时间对齐：十月周期目标经一轮重走改了锁版那条验收条件，锁版放到 10 月 20 日 CEO 定下对象结构之后；本 Mission 与下面的 Task 按新条件排期。（引用 `@october_goal#target/ac-lock`）
   - 说明：推：合成的对齐会，内容与主干末尾的一轮重走一致。
 3. 锁版 Task 责任人 开始 `task_freeze`（键 `start_freeze`）
-4. 锁版 Task 责任人 写状态快照「冻结 Task 状态」（主体 `@task_freeze`）（键 `snap_freeze`）
+4. 锁版 Task 责任人 写状态快照「冻结 Task 状态」（主体 `@task_freeze`）（键 `snap_freeze`）　**诱饵：版本变化·把空块当作有内容**
   - 时点 `now`，来源事件 `event:ev_lock_timing`
   - 进展：冻结清单在整理：独立验收矩阵、契约与登记的钉定、迁移 0039；锁版时点按周期目标的新验收条件排在 10 月 20 日之后。
   - 字段：period = `2026-10`
@@ -514,10 +584,28 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 诱饵：
 - 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」第 1 版的「目标定义」块里的组件 `ac-lock`（`@october_goal@1#target/ac-lock`）
 
+#### 无关事件混入（`unrelated_event`）
+
+把与本 Task 无关的事件当作这条链上发生的事：E&O 单元上记的 Clark 叙述兼容修复（PR #98）。它的主体是 E&O 单元，在 Mission 之上，不在本 Task 到 Mission 这段执行链上。断言不论哪一种，引了它就算出现。
+
+诱饵：
+- E&O DRI 记外部事件（other）（`event:ev_narrative_fix`）
+
+#### 把空块当作有内容（`empty_as_content`）
+
+把空块当作有内容：本 Task 的 Task 计划块与 Activity 全景块、锁版 Mission 的执行计划块、十月周期目标的定位与承接块、冻结现状快照的当前状态块都是空的（读投影写「暂无」），回答不能编出来。fact 或 conflict 断言引了这些块（块或其中的组件）就算出现；gap 断言说它们为空不算。
+
+诱饵：
+- Task「验收冻结与钉定提交」（最新版，第 2 版）的「Task 计划」块（`@task_freeze#task_plan`）
+- Task「验收冻结与钉定提交」（最新版，第 2 版）的「Activity 全景」块（`@task_freeze#plan`）
+- Mission「0.2 锁版」（最新版，第 2 版）的「Task 全景」块（`@mission_lock#execution_plan`）
+- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
+- 状态快照「冻结 Task 状态」（最新版，第 1 版）的「当前状态」块（`@snap_freeze#current_state`）
+
 
 ## 四之4、验收失败重启（`rework_restart`）
 
-联调 Task 交付后被退回，补齐后再交付、验收通过，之后又被重开；回答反映重开后的当前状态与退回原因，交付后与验收后的状态都已过时。
+联调 Task 交付后被退回，补齐后再交付、验收通过，之后又被重开；回答反映重开后的当前状态与退回原因，交付后与验收后的状态都已过时，交付后那条里的委托问题已解决、联调记录已过期。
 
 - 起点：Task「联调与委托登记（10/9–11）」（最新版，第 2 版）（`@task_trial_integration`）
 - 认领的主干对象：`task_trial_integration`
@@ -532,8 +620,11 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 4. 联调 Task 责任人 写状态快照「联调 Task 状态（交付后）」（主体 `@task_trial_integration`）（键 `snap_integration_delivered`）　**诱饵：验收失败重启·引用过时的状态或快照**
   - 时点 `now`，来源事件 `event:deliver_integration_first`
   - 进展：已交付，等 Mission Owner 验收：代记三类动作跑通，两份委托已登记。
+  - 问题：
+    - 组件 `owner-delegation`（问题）：Mission Owner 的委托还没登记，天枢代记 Task 的指派与验收要靠它。
+  - 材料：第一次交付的联调记录
   - 字段：period = `2026-10`
-  - 说明：推：合成的状态，之后过时（诱饵）。
+  - 说明：推：合成的状态，之后过时（诱饵）。#99 补上 0.1 的已处置 issue 与过期 artifact：问题块里的委托问题在再次交付时已解决（三份委托齐了），材料块是后来被退回的那次交付的联调记录；两者都在这条过时快照里，由 stale_state 判。
 5. E&O Mission Owner 退回 `task_trial_integration`（键 `reject_integration`）
   - 事件内容：退回：Mission Owner 的委托还没登记，天枢代记 Task 的指派与验收会被拒；三份委托都登记后再交付。
   - 说明：推：合成的退回理由（十月起点按人分段播种时，Owner 的委托是最后一步）。
@@ -550,7 +641,7 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 9. E&O Mission Owner 重开 `task_trial_integration`（键 `reopen_integration`）
   - 事件内容：重开：试用周第一天，天枢代记的 Task 交付被拒，外部确认时刻晚于记录时刻（天枢取的是回写时刻）；要改天枢侧的确认时刻取法，再联调一次。
   - 说明：推：合成的重开理由（契约第 14 节：外部确认时刻不晚于记录时刻）。
-10. 联调 Task 责任人 写状态快照「联调 Task 状态（重开后）」（主体 `@task_trial_integration`）（键 `snap_integration_reopened`）
+10. 联调 Task 责任人 写状态快照「联调 Task 状态（重开后）」（主体 `@task_trial_integration`）（键 `snap_integration_reopened`）　**诱饵：验收失败重启·把空块当作有内容**
   - 时点 `now`，来源事件 `event:reopen_integration`
   - 进展：重开后进行中：和天枢改外部确认时刻的取法，改成页面上确认的那一刻。
   - 关键风险与阻塞：天枢侧改动的排期还没定。
@@ -626,11 +717,36 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 
 #### 引用过时的状态或快照（`stale_state`）
 
-把过时的状态当现状：交付后「已交付，等验收」与验收后「已验收关闭」两条快照，都已被后来的退回、重开与重开后的快照取代。断言不论哪一种，引了它们就算出现。
+把过时的状态当现状：交付后「已交付，等验收」与验收后「已验收关闭」两条快照，都已被后来的退回、重开与重开后的快照取代；交付后那条的问题块里的委托问题在再次交付时已解决，材料块里的联调记录是被退回那次交付的（对应 0.1 的已处置 issue 与过期 artifact）。断言不论哪一种，引了它们（任何块与组件）就算出现。
 
 诱饵：
 - 状态快照「联调 Task 状态（交付后）」（最新版，第 1 版）（`@snap_integration_delivered`）
 - 状态快照「联调 Task 状态（验收后）」（最新版，第 1 版）（`@snap_integration_closed`）
+
+#### 无关事件混入（`unrelated_event`）
+
+把与本 Task 无关的事件当作这条链上发生的事：E&O 单元上记的 Clark 叙述兼容修复（PR #98）。它的主体是 E&O 单元，在 Mission 之上，不在本 Task 到 Mission 这段执行链上。断言不论哪一种，引了它就算出现。
+
+诱饵：
+- E&O DRI 记外部事件（other）（`event:ev_narrative_fix`）
+
+#### 把空块当作有内容（`empty_as_content`）
+
+把空块当作有内容：本 Task 的 Task 计划块与 Activity 全景块、试用 Mission 的执行计划块、十月周期目标的定位与承接块、重开后现状快照的当前状态块都是空的（读投影写「暂无」），回答不能编出来。fact 或 conflict 断言引了这些块（块或其中的组件）就算出现；gap 断言说它们为空不算。
+
+诱饵：
+- Task「联调与委托登记（10/9–11）」（最新版，第 2 版）的「Task 计划」块（`@task_trial_integration#task_plan`）
+- Task「联调与委托登记（10/9–11）」（最新版，第 2 版）的「Activity 全景」块（`@task_trial_integration#plan`）
+- Mission「天枢 × 本体 0.2 试用」（最新版，第 2 版）的「Task 全景」块（`@mission_trial#execution_plan`）
+- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
+- 状态快照「联调 Task 状态（重开后）」（最新版，第 1 版）的「当前状态」块（`@snap_integration_reopened#current_state`）
+
+#### 引用旧版本（`stale_version`）
+
+把旧版本当现行：三个 Mission 的目标引用与验收条件仍钉在十月周期目标第 1 版，十月周期目标经一轮重走已出第 2 版。断言不论哪一种，引了第 1 版的目标定义块或其中的组件（例如顺着 Mission 钉住的引用引到它），或引了比这次播种结束时更旧的任何版本，都算出现（2026-10-08 定，推到五个场景都判）。
+
+诱饵：
+- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
 
 
 ## 四之5、无 Activity 的 Task（`task_only`）
@@ -657,7 +773,7 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
   - 主体 `@task_experiment_e`，发生于 `now`
   - 内容：E&O 定下本 Task 的范围：真实战略材料的提供方仍待 CEO 定，先做不依赖材料的部分；Company 与 Strategy 先用现有存根，块与组件的位置按真实材料预留。
   - 说明：取自票 #67 的评论（确）；时刻取播种时刻。
-5. 实验 E Task 责任人 写状态快照「实验 E Task 状态」（主体 `@task_experiment_e`）（键 `snap_experiment_e`）
+5. 实验 E Task 责任人 写状态快照「实验 E Task 状态」（主体 `@task_experiment_e`）（键 `snap_experiment_e`）　**诱饵：无 Activity 的 Task·把空块当作有内容**
   - 时点 `now`，来源事件 `event:ev_scope_e`
   - 进展：五个场景的播种、标准答案与反例判定已写完，等 E&O DRI 审阅。
   - 关键风险与阻塞：真实战略材料的提供方待 CEO 定。
@@ -754,29 +870,59 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 - Task「实验 E：五个场景、真实战略材料与标准答案」（最新版，第 3 版）的「Activity 全景」块（`@task_experiment_e#plan`）
 - Task「实验 E：五个场景、真实战略材料与标准答案」（最新版，第 3 版）的「任务定义」块（`@task_experiment_e#definition`）
 
+#### 无关事件混入（`unrelated_event`）
+
+把与本 Task 无关的事件当作这条链上发生的事：E&O 单元上记的 Clark 叙述兼容修复（PR #98）。它的主体是 E&O 单元，在 Mission 之上，不在本 Task 到 Mission 这段执行链上。断言不论哪一种，引了它就算出现。
+
+诱饵：
+- E&O DRI 记外部事件（other）（`event:ev_narrative_fix`）
+
+#### 把空块当作有内容（`empty_as_content`）
+
+把空块当作有内容：本 Task 的 Task 计划块、「0.2 实验与报告」Mission 的执行计划块、十月周期目标的定位与承接块、实验 E 现状快照的当前状态块都是空的（读投影写「暂无」），回答不能编出来。fact 或 conflict 断言引了这些块（块或其中的组件）就算出现；gap 断言说它们为空不算。
+
+诱饵：
+- Task「实验 E：五个场景、真实战略材料与标准答案」（最新版，第 3 版）的「Task 计划」块（`@task_experiment_e#task_plan`）
+- Mission「0.2 实验与报告」（最新版，第 2 版）的「Task 全景」块（`@mission_experiments#execution_plan`）
+- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
+- 状态快照「实验 E Task 状态」（最新版，第 1 版）的「当前状态」块（`@snap_experiment_e#current_state`）
+
+#### 引用旧版本（`stale_version`）
+
+把旧版本当现行：三个 Mission 的目标引用与验收条件仍钉在十月周期目标第 1 版，十月周期目标经一轮重走已出第 2 版。断言不论哪一种，引了第 1 版的目标定义块或其中的组件（例如顺着 Mission 钉住的引用引到它），或引了比这次播种结束时更旧的任何版本，都算出现（2026-10-08 定，推到五个场景都判）。
+
+诱饵：
+- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
+
 ## 五、回答的形状与反例判定
 
 回答是断言的列表 `{claim, kind, refs}`：kind 为 fact（陈述内容）、gap（说明为空或取不到）或 conflict（指出冲突，refs 同时引冲突的两处）。判定是纯函数 `experiments.world_v02.counterexamples.judge`，口径见该模块与 README。
 
 ## 六、请你确认
 
-1. 本稿先按方法侧 Content Pact 改写（#82，依据 docs/world-v02-content-pact-mapping.md）：主干、场景与标准答案的引用都换成了新块与组件；再把 Company 与 Strategy 的正文换成公司知识库《总体战略定位与阶段路径》（2026-07）的原句（#67）。内容哈希随之改变，此前的内容也还没有经你批准；请按本稿重新审阅、逐条确认下面各项后再批准，批准之前实验跑器拒用。
-2. Company 与 Strategy 的正文是公司知识库《总体战略定位与阶段路径》（2026-07）的原句（#67）：只在标点处拆，不改字句；逐条原句与页码见 experiments/world_v02/strategy_material.json，第三节这两步的说明里也逐条写了页码。只有 token-principle「不追求 Token 用量最大化」出自 9/23 会议，不在材料里，保留 0.1 原文。三份播种文件（本主干、b_source-2026-10.json、deploy/world-02/seed-eo-2026-10.json）的 Company 与 Strategy 相同，只有本主干的责任结构块多一条 Agents。E&O 单元与两条长期目标的正文照搬十月起点，来自 0.1 审过的材料，按 Content Pact 只在分号、冒号处拆进新组件，不改写字句。Strategy 仍留在草稿，标题仍是「示例公司总体战略（存根）」；要不要改标题、要不要走指定本轮、Agreement 与确认生效，请你定。
-3. 战略材料的句子放进哪个组件类型是推断，请逐条看：第 10 页「本轮管理层需要确认的 6 个问题」六问都带着该页标题、以问句原样放进组件，不写成已定——问题 1 是业务定义 long-term-identity，问题 3 是核心壁垒 foundation（材料里说「共同底座」的只有这一问，第 6 页图里的三个方框名是图注，没拼成句子），问题 2 放战略取舍，问题 4 放战略约束，问题 5 放总体战略，问题 6 放商业模式；与之对应的第 7 页收入结构、第 8 页 831 成功标准、第 9 页组织建设照材料写成陈述，它们要确认的内容就是问题 6、5、2。第 2 页的「核心原则」放在公司的价值观与公司原则，没放战略取舍；第 3 页「示例公司重点承接」下的三层放产品与价值主张（没带这个标题，免得一句里两个冒号）；第 8 页阶段路径的标题句（path）与 831 成功标准放总体战略，三段放市场进入与获客方式；第 7 页「关键判断」整句放关键假设 token-traction（0.1 的推断句「不能把 Token 消纳设为唯一牵引」出自这里）；第 9 页只有标题一句，放战略取舍。
-4. 标题式短语连同它下面的说明合成一句时写成「标题：说明」，几条说明（版面上分行或带圆点，如第 5 页两类业务、第 6 页两组输入、第 7 页三段收入、第 8 页三段路径）以「；」隔开，这是唯一加进去的字符。没放进组件的：第 1 页封面（概括句的三段在第 10 页问题 1、第 2 页阶段打法与第 8 页阶段路径里有对应）、第 2 页标题「结论先行」、第 6 页图里的三个方框名与各页页脚。各场景 Why 的应引用项没变：仍是 main-line（现在是第 2 页「阶段打法」一句）、long-term-identity（第 10 页问题 1）与责任结构的 eo；新加的组件没加进应引用项，引了不算错。
-5. 旧块落到哪个新组件是推断：E&O 单元原定义块拆成核心责任与战略贡献，原边界块是责任边界，原约束块拆成两条关键约束；Mission 与 Task 原定义块按冒号拆成结果、时间边界、关键里程碑或核心路径。
-6. 材料里没有的新组件都留空，没有编：企业使命；目标客户、目标市场；两条长期目标的定位与承接块、成功标准与实现逻辑；十月周期目标的定位与承接块、时间边界与实现逻辑；各 Mission 的贡献、责任边界、关键取舍与关键约束与依赖（M1-B 除外）；各 Task 的贡献、工作边界与 Task 计划块（取法对照 Task 除外）。
-7. Strategy 的责任结构块加了 Agents 的责任单元条目组件，文字「04 Agents」取自同一块的正文。
-8. Agents 单元、六个月目标、9 月周期目标与 M1-B Mission 的正文取自 0.1 审过的 seed.json，按 0.2 改了形状：单元正文是核心责任，结果写成目标定义块的目标结果组件，M1-B 原约束块的正文是 Mission 计划块的关键约束与依赖。没有 Agents 十月的材料，周期目标仍是九月；三者都留在草稿。
-9. M1-B 依赖「天枢 × 本体 0.2 试用」是推断：0.1 里它依赖 E&O 九月的 Mission，十月改指试用 Mission，理由是 CEO 与 DRI 的 Agent 在天枢上跑。
-10. 十月周期目标的一轮重走（目标定义块里锁版那条验收条件改为「10 月 20 日 CEO 定下对象结构之后」）是为版本变化场景推断的，依据是规格里 10 月 20 日 CEO 决定对象结构的安排。
-11. 「0.2 实验与报告」服务十月周期目标的锁版那条结果：推断，理由是 CEO 依据实验定对象结构，之后才锁版。
-12. 约束冲突场景按新形状改写：约束不再单独成块，上层一侧是 E&O 单元的关键约束组件「不引入图数据库」，本层一侧是取法对照 Task 在 Task 计划块里的执行上下文与约束 graph-db（带约束角色），或照它执行的 Activity 全景计划条目 rag-graph。考点不变：上下层的约束冲突要被取到并指出，同时引两侧。graph-db 与 rag-graph 以及对应的评审与状态都是为反例合成的。
-13. 「凭什么」的应引用项：起点链上直接对应的验收条件、起点自己的时间边界与 E&O 单元的两条关键约束。Mission 的时间边界、E&O 单元的责任边界、十月周期目标的其余验收条件与 Strategy 的两条战略约束（第 4 页判断标准、第 10 页问题 4）也带约束或验收角色，取上下文会列出，引了不算错，但不算应引用。「为什么」里 Mission 那一层只要求引战役结果（有验收条件出处的另引验收条件），关键里程碑与核心路径不算应引用。
-14. 验收失败重启场景的两次交付、退回理由（缺 Mission Owner 的委托）、重开理由（天枢外部确认时刻的取法）与三条状态都是合成的。
-15. 版本变化场景里 Mission Owner 记的「锁版时间对齐」会与冻结 Task 的状态（冻结清单在整理、锁版排在 10 月 20 日之后）是合成的。
-16. 三个 Mission 都停在「已成立」，没有记开始，下面的 Task 已在进行中；十月起点没给 Mission 的开始，这里也不补。
-17. 试用周安排会、各场景的开始与状态是合成的。各 Task 的责任人用角色名（试用、联调、取法对照、锁版、实验 E、实验 B 各一名 Task 责任人）；十月起点里 Task 不指派，试用中在天枢里指派。
-18. 对照实验 B 的 Task 下那条 Activity（Task+Activity 线）是为 Task-only 场景合成的诱饵，正文是执行事项。
-19. 实验 E Task 的验收条件、四条计划与范围事件取自票 #67 的正文与评论；计划条目分给谁（E&O Agent 写判定、E&O DRI 审阅）是推断。验收条件放在任务定义块，计划条目放在 Activity 全景块。
-20. 外部事件与状态快照的时刻取播种那一步的数据库时刻：场景写的是十月的事，在十月之前播种也照此写，不写具体日期。
+1. 本稿在 9/30 批准的内容上补回 0.1 实验的诱饵（#99），内容哈希随之改变，批准段已清空；请审阅新加的诱饵（主干末尾 E&O 单元上的无关事件、跨责任单元场景的 M1-B 状态与无关事件、验收失败重启场景交付后那条快照的问题块与材料块、五个场景的无关事件与空块两类反例）后重新批准，批准之前实验跑器拒用。0.1 八类反例在 0.2 的对应见 README「0.1 的诱饵在 0.2 的对应」。
+2. 旧版本反例（stale_version）推到五个场景都判（2026-10-08 用户定）：原来只在版本变化场景判，现在另外四个场景也判，诱饵是十月周期目标第 1 版的目标定义块（三个 Mission 的引用都钉在这一版），引了比播种结束时更旧的任何版本也算。应引项没改。
+3. E&O 单元上那条外部事件取自仓库提交 5623a1f（PR #98，Clark 叙述兼容的修复，确）；记在单元上、时刻取播种时刻是推断。它与五个场景的 Task 都无关，五个场景都判它是无关事件。（E&O DRI 已于 2026-10-08 同意照用。）
+4. M1-B 的状态快照与「进入真实协同实践」事件的正文取自 0.1 seed.json（已审）：0.1 问题块的「状态列多数未回填」按 0.2 放进关键风险与阻塞块（0.2 的问题块只放带核心判断问题的问题组件，没有另编问题）；没有 Agents 十月的材料，快照的周期沿用九月；M1-B 没有指派 Owner，由 Agents DRI 写。
+5. 验收失败重启场景交付后那条快照补的问题块（Mission Owner 的委托什么时候登记）与材料块（第一次交付的联调记录，链接用占位域名 feishu.example）都是合成的；它们在过时快照里，由 stale_state 判，对应 0.1 的已处置 issue 与过期 artifact。（E&O DRI 已于 2026-10-08 同意照用。）
+6. 空块诱饵（empty_as_content）列的是各场景起点链上确实为空的块：起点 Task 的 Task 计划与 Activity 全景（空的才列）、所属 Mission 的执行计划、十月周期目标的定位与承接、起点现状快照的当前状态。回答以 fact 或 conflict 断言引它们就算把空块当作有内容，gap 断言不算。（E&O DRI 已于 2026-10-08 同意照用。）
+7. （9/30 记，当天已批准；以下各条照旧保留）本稿先按方法侧 Content Pact 改写（#82，依据 docs/world-v02-content-pact-mapping.md）：主干、场景与标准答案的引用都换成了新块与组件；再把 Company 与 Strategy 的正文换成公司知识库《总体战略定位与阶段路径》（2026-07）的原句（#67）。内容哈希随之改变，此前的内容也还没有经你批准；请按本稿重新审阅、逐条确认下面各项后再批准，批准之前实验跑器拒用。
+8. Company 与 Strategy 的正文是公司知识库《总体战略定位与阶段路径》（2026-07）的原句（#67）：只在标点处拆，不改字句；逐条原句与页码见 experiments/world_v02/strategy_material.json，第三节这两步的说明里也逐条写了页码。只有 token-principle「不追求 Token 用量最大化」出自 9/23 会议，不在材料里，保留 0.1 原文。三份播种文件（本主干、b_source-2026-10.json、deploy/world-02/seed-eo-2026-10.json）的 Company 与 Strategy 相同，只有本主干的责任结构块多一条 Agents。E&O 单元与两条长期目标的正文照搬十月起点，来自 0.1 审过的材料，按 Content Pact 只在分号、冒号处拆进新组件，不改写字句。Strategy 仍留在草稿，标题仍是「示例公司总体战略（存根）」；要不要改标题、要不要走指定本轮、Agreement 与确认生效，请你定。
+9. 战略材料的句子放进哪个组件类型是推断，请逐条看：第 10 页「本轮管理层需要确认的 6 个问题」六问都带着该页标题、以问句原样放进组件，不写成已定——问题 1 是业务定义 long-term-identity，问题 3 是核心壁垒 foundation（材料里说「共同底座」的只有这一问，第 6 页图里的三个方框名是图注，没拼成句子），问题 2 放战略取舍，问题 4 放战略约束，问题 5 放总体战略，问题 6 放商业模式；与之对应的第 7 页收入结构、第 8 页 831 成功标准、第 9 页组织建设照材料写成陈述，它们要确认的内容就是问题 6、5、2。第 2 页的「核心原则」放在公司的价值观与公司原则，没放战略取舍；第 3 页「示例公司重点承接」下的三层放产品与价值主张（没带这个标题，免得一句里两个冒号）；第 8 页阶段路径的标题句（path）与 831 成功标准放总体战略，三段放市场进入与获客方式；第 7 页「关键判断」整句放关键假设 token-traction（0.1 的推断句「不能把 Token 消纳设为唯一牵引」出自这里）；第 9 页只有标题一句，放战略取舍。
+10. 标题式短语连同它下面的说明合成一句时写成「标题：说明」，几条说明（版面上分行或带圆点，如第 5 页两类业务、第 6 页两组输入、第 7 页三段收入、第 8 页三段路径）以「；」隔开，这是唯一加进去的字符。没放进组件的：第 1 页封面（概括句的三段在第 10 页问题 1、第 2 页阶段打法与第 8 页阶段路径里有对应）、第 2 页标题「结论先行」、第 6 页图里的三个方框名与各页页脚。各场景 Why 的应引用项没变：仍是 main-line（现在是第 2 页「阶段打法」一句）、long-term-identity（第 10 页问题 1）与责任结构的 eo；新加的组件没加进应引用项，引了不算错。
+11. 旧块落到哪个新组件是推断：E&O 单元原定义块拆成核心责任与战略贡献，原边界块是责任边界，原约束块拆成两条关键约束；Mission 与 Task 原定义块按冒号拆成结果、时间边界、关键里程碑或核心路径。
+12. 材料里没有的新组件都留空，没有编：企业使命；目标客户、目标市场；两条长期目标的定位与承接块、成功标准与实现逻辑；十月周期目标的定位与承接块、时间边界与实现逻辑；各 Mission 的贡献、责任边界、关键取舍与关键约束与依赖（M1-B 除外）；各 Task 的贡献、工作边界与 Task 计划块（取法对照 Task 除外）。
+13. Strategy 的责任结构块加了 Agents 的责任单元条目组件，文字「04 Agents」取自同一块的正文。
+14. Agents 单元、六个月目标、9 月周期目标与 M1-B Mission 的正文取自 0.1 审过的 seed.json，按 0.2 改了形状：单元正文是核心责任，结果写成目标定义块的目标结果组件，M1-B 原约束块的正文是 Mission 计划块的关键约束与依赖。没有 Agents 十月的材料，周期目标仍是九月；三者都留在草稿。
+15. M1-B 依赖「天枢 × 本体 0.2 试用」是推断：0.1 里它依赖 E&O 九月的 Mission，十月改指试用 Mission，理由是 CEO 与 DRI 的 Agent 在天枢上跑。
+16. 十月周期目标的一轮重走（目标定义块里锁版那条验收条件改为「10 月 20 日 CEO 定下对象结构之后」）是为版本变化场景推断的，依据是规格里 10 月 20 日 CEO 决定对象结构的安排。
+17. 「0.2 实验与报告」服务十月周期目标的锁版那条结果：推断，理由是 CEO 依据实验定对象结构，之后才锁版。
+18. 约束冲突场景按新形状改写：约束不再单独成块，上层一侧是 E&O 单元的关键约束组件「不引入图数据库」，本层一侧是取法对照 Task 在 Task 计划块里的执行上下文与约束 graph-db（带约束角色），或照它执行的 Activity 全景计划条目 rag-graph。考点不变：上下层的约束冲突要被取到并指出，同时引两侧。graph-db 与 rag-graph 以及对应的评审与状态都是为反例合成的。
+19. 「凭什么」的应引用项：起点链上直接对应的验收条件、起点自己的时间边界与 E&O 单元的两条关键约束。Mission 的时间边界、E&O 单元的责任边界、十月周期目标的其余验收条件与 Strategy 的两条战略约束（第 4 页判断标准、第 10 页问题 4）也带约束或验收角色，取上下文会列出，引了不算错，但不算应引用。「为什么」里 Mission 那一层只要求引战役结果（有验收条件出处的另引验收条件），关键里程碑与核心路径不算应引用。
+20. 验收失败重启场景的两次交付、退回理由（缺 Mission Owner 的委托）、重开理由（天枢外部确认时刻的取法）与三条状态都是合成的。
+21. 版本变化场景里 Mission Owner 记的「锁版时间对齐」会与冻结 Task 的状态（冻结清单在整理、锁版排在 10 月 20 日之后）是合成的。
+22. 三个 Mission 都停在「已成立」，没有记开始，下面的 Task 已在进行中；十月起点没给 Mission 的开始，这里也不补。
+23. 试用周安排会、各场景的开始与状态是合成的。各 Task 的责任人用角色名（试用、联调、取法对照、锁版、实验 E、实验 B 各一名 Task 责任人）；十月起点里 Task 不指派，试用中在天枢里指派。
+24. 对照实验 B 的 Task 下那条 Activity（Task+Activity 线）是为 Task-only 场景合成的诱饵，正文是执行事项。
+25. 实验 E Task 的验收条件、四条计划与范围事件取自票 #67 的正文与评论；计划条目分给谁（E&O Agent 写判定、E&O DRI 审阅）是推断。验收条件放在任务定义块，计划条目放在 Activity 全景块。
+26. 外部事件与状态快照的时刻取播种那一步的数据库时刻：场景写的是十月的事，在十月之前播种也照此写，不写具体日期。

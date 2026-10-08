@@ -19,7 +19,8 @@ import uuid
 import pytest
 
 from experiments.world_v01.experiment import contamination
-from experiments.world_v02 import b_observe, counterexamples, experiment, gold, metrics, report, retrieval, spec, triggers
+from experiments.world_v02 import (b_observe, counterexamples, experiment, gold, metrics, report, retrieval, review, spec,
+                                   triggers)
 from memory_service_runtime.governed import world_v02_context as world_context
 from tkos_world_mcp.server import _content as mcp_content
 from tkos_world_mcp.tools_v02 import FACE as V02
@@ -92,14 +93,16 @@ def write_runs(output: Path, manifest: dict, runs: list[dict]) -> None:
             lines = []
             for line in run['log']:
                 refs, events = split(line['taken'])
-                lines.append(json.dumps({'tool': line['tool'], 'chars': line['chars'], 'read_refs': refs,
-                                         'read_event_ids': events}))
+                arguments = {key: concrete(value, manifest).split('@')[0] if key == 'object_id' else value
+                             for key, value in line.get('arguments', {}).items()}
+                lines.append(json.dumps({'tool': line['tool'], 'arguments': arguments, 'chars': line['chars'],
+                                         'read_refs': refs, 'read_event_ids': events}))
             (folder / 'mcp/run.jsonl').write_text('\n'.join(lines) + '\n')
 
 
-def recorded(tmp_path, world):
+def recorded(tmp_path, world, fixture='runs.json'):
     output = tmp_path / 'out'
-    write_runs(output, world['manifest'], json.loads((FIXTURES / 'runs.json').read_text())['runs'])
+    write_runs(output, world['manifest'], json.loads((FIXTURES / fixture).read_text())['runs'])
     return output, {name: metrics.load_runs(output / name) for name in metrics.GROUPS}
 
 
@@ -160,6 +163,30 @@ def test_objects_are_cut_into_a_header_their_blocks_and_components_and_every_eve
     assert '投影项「Task 预期结果与质量标准」' in mission.text and concrete('@task_retrieval_report', manifest) in mission.text
     assert retrieval.taken([mission]) == ({mission.ref}, set())
     assert len([chunk for chunk in found.values() if chunk.kind == 'event']) == len(corpus()['events'])
+
+
+def test_a_snapshot_with_an_issue_and_materials_is_cut_into_chunks_that_carry_only_their_own_reference():
+    """#99 起交付后那条快照带问题组件与材料块（文档链接），fixture 里没有这种快照：切分照样每块只带自己的引用（准备阶段
+    靠它，不是就拒跑），问题组件写出核心判断问题，材料块写出链接。"""
+    found = corpus()
+    snapshot = next(view for view in found['objects'] if 'business' not in view)
+    issue = {'id': 'owner-delegation', 'refs': [], 'text': 'Mission Owner 的委托还没登记。', 'type': 'issue', 'scope': None,
+             'artifacts': [], 'attributes': {'core_question': 'Mission Owner 的委托什么时候登记？'},
+             'ref': f"{snapshot['ref']}#issues/owner-delegation"}
+    link = 'https://feishu.example/docx/tianshu-integration-record-1'
+    for block in snapshot['blocks']:
+        if block['id'] == 'issues':
+            block.update(value={'refs': [], 'text': '', 'artifacts': [], 'components': [issue]}, empty=False, text='',
+                         components=[issue])
+        elif block['id'] == 'materials':
+            block.update(value={'refs': [], 'text': '第一次交付的联调记录', 'artifacts': [link], 'components': []},
+                         empty=False, text='第一次交付的联调记录')
+    cut = {chunk.ref: chunk for chunk in retrieval.chunks(found)}  # 一块的来源带出别的引用就抛错
+    component = cut[issue['ref']]
+    assert component.kind == 'component' and '核心判断问题：Mission Owner 的委托什么时候登记？' in component.text
+    materials = cut[f"{snapshot['ref']}#materials"]
+    assert materials.kind == 'block' and f'文档：{link}' in materials.text
+    assert retrieval.taken([component, materials]) == ({issue['ref'], materials.ref}, set())
 
 
 def test_a_chunk_whose_source_carries_a_second_reference_is_refused():
@@ -620,8 +647,10 @@ def test_counterexamples_count_once_per_run_question_and_category_and_fail_the_g
             run['answer']['claims'] = [claim for claim in run['answer']['claims'] if claim['kind'] != 'conflict']
     result = metrics.group(golds, runs, 3, 30000)
     assert result['counterexamples'] == {'other_unit': 0, 'conflict_missed': 1, 'stale_version': 1, 'stale_state': 0,
-                                         'phantom_activity': 0, 'content_as_empty': 0}
-    assert result['scenarios']['version_change']['questions']['basis']['counterexamples'] == {'stale_version': 1}
+                                         'phantom_activity': 0, 'content_as_empty': 0, 'unrelated_state': 0,
+                                         'unrelated_event': 0, 'empty_as_content': 0}
+    assert result['scenarios']['version_change']['questions']['basis']['counterexamples'] == {
+        'stale_version': 1, 'unrelated_event': 0, 'empty_as_content': 0}
     assert not result['verdict']['counterexamples'] and not result['scenarios']['constraint_conflict']['verdict']['passed']
 
 
@@ -635,11 +664,26 @@ def test_recorded_runs_score_each_group_on_its_own_taken_set_cost_and_answers(tm
     assert now['determinism'] == pytest.approx((0.75 + 1 + 0.75) / 3)
     assert now['determinism_cited'] == pytest.approx((2 / 3 + 1 / 2 + 2 / 3) / 3)
     assert now['answer_coverage'] == [7, 9]  # 引了快照的块也算覆盖快照本身
-    assert now['counterexamples'] == {'phantom_activity': 1, 'content_as_empty': 0}
+    assert now['counterexamples'] == {'phantom_activity': 1, 'content_as_empty': 0, 'unrelated_event': 0,
+                                      'empty_as_content': 0, 'stale_version': 0}
+    # 第 3 次引了兄弟 Task 的 Activity 却没取到它：反例记一次，取到的诱饵为 0（#99）
+    assert now['decoys_taken'] == {'phantom_activity': 0, 'unrelated_event': 0, 'stale_version': 0}
+    # 调用模式（#99）：三次有效运行 3 + 2 + 4 次调用，都只请求起点；列对象不带 object_id
+    assert now['calls'] == {'runs': 3, 'calls': 9, 'repeated': 0, 'objects': 3, 'left_start': 0,
+                            'tools': {'world_get_events': 3, 'world_get_object': 3, 'world_get_state': 2,
+                                      'world_list_objects': 1},
+                            'calls_per_run': 3.0, 'objects_per_run': 1.0,
+                            'tools_per_run': {'world_get_events': 1.0, 'world_get_object': 1.0,
+                                              'world_get_state': 2 / 3, 'world_list_objects': 1 / 3}}
+    assert traverse['calls']['runs'] == 3 and traverse['calls']['calls_per_run'] == 3.0
     fixed = result['fixed']['scenarios']['task_only']
     assert fixed['questions']['now']['determinism'] == 1.0 and fixed['questions']['what']['counterexamples'] == {
-        'phantom_activity': 0, 'content_as_empty': 1}
+        'phantom_activity': 0, 'content_as_empty': 1, 'unrelated_event': 0, 'empty_as_content': 0, 'stale_version': 0}
+    assert result['fixed']['calls'] is None  # 没有运行日志的组没有调用模式
     assert result['full']['runs'] == {'ok': 1, 'failed': 1} and result['full']['short']['task_only.now'] == 1
+    # 全量组按构造取到 scope 里的诱饵：兄弟 Task 的 Activity 在它的取到集合里，但没引
+    assert result['full']['decoys_taken'] == {'phantom_activity': 1, 'unrelated_event': 0, 'stale_version': 0}
+    assert result['full']['counterexamples']['phantom_activity'] == 0
 
 
 def test_cost_is_the_characters_handed_to_the_model_in_each_groups_own_terms(tmp_path, world):
@@ -652,6 +696,129 @@ def test_cost_is_the_characters_handed_to_the_model_in_each_groups_own_terms(tmp
     assert groups['full']['chars'] == 32141 and groups['rag']['chars'] == 9201
     assert groups['rag']['of_full'] == 9201 / prepared()['full']['chars']
     assert {name for name, item in groups.items() if item['verdict']['passed']} == set()
+
+
+def test_recorded_runs_count_the_decoys_each_group_took_beside_the_ones_it_cited(tmp_path, world):
+    """取到的诱饵（#99，同 0.1 的 decoys_taken）：取到的集合落在引了就错的类别的诱饵上，每次运行每问每类记一次，与反例
+    （所引）并列。只算这个场景要判的类别；空块、冲突的本层一侧与有内容的块取到不算。"""
+    _, runs = recorded(tmp_path, world, 'decoy_runs.json')
+    groups = metrics.summarize(world['golds'], runs, 3, prepared())['groups']
+    traverse = groups['traverse']['scenarios']
+    # 跨责任单元：走到 M1-B 取了它的状态与事件，没引——取到而没引
+    walk = traverse['cross_unit']['questions']['now']
+    assert walk['decoys_taken'] == {'other_unit': 0, 'unrelated_state': 1, 'unrelated_event': 1, 'stale_version': 0}
+    assert sum(walk['counterexamples'].values()) == 0
+    # 版本变化：按第 1 版取了十月周期目标，也引了旧版本
+    old = traverse['version_change']['questions']['why']
+    assert old['decoys_taken'] == {'stale_version': 1, 'unrelated_event': 0} and old['counterexamples']['stale_version'] == 1
+    assert groups['traverse']['decoys_taken'] == {'other_unit': 0, 'unrelated_state': 1, 'unrelated_event': 1,
+                                                  'stale_version': 1, 'stale_state': 0}
+    # RAG：两条无关事件都取到，引了一条
+    rag = groups['rag']['scenarios']['cross_unit']['questions']['happened']
+    assert rag['decoys_taken']['unrelated_event'] == 1 and rag['counterexamples']['unrelated_event'] == 1
+    # 全量：取到这个场景的诱饵（别的场景的诱饵 M1-B 状态与兄弟 Task 的 Activity 不算），引了交付后快照里已解决的
+    # 问题（0.1 的已处置 issue，归 stale_state）与无关事件，又把空的当前状态块当成有内容；空块取到不算
+    full = groups['full']['scenarios']['rework_restart']['questions']['now']
+    assert full['decoys_taken'] == {'stale_state': 1, 'unrelated_event': 1, 'stale_version': 0}
+    assert full['counterexamples'] == {'stale_state': 1, 'unrelated_event': 1, 'empty_as_content': 1, 'stale_version': 0}
+
+
+def test_recorded_runs_give_the_call_pattern_of_the_traversal_group(tmp_path, world):
+    """调用模式（#99，同 0.1 的 calls）：工具调用数、各工具的次数、与同一运行之前某次工具与参数都相同的重复调用、请求过
+    的对象数与离开起点的运行；只有带运行日志的组有。"""
+    _, runs = recorded(tmp_path, world, 'decoy_runs.json')
+    groups = metrics.summarize(world['golds'], runs, 3, prepared())['groups']
+    walk = groups['traverse']['scenarios']['cross_unit']['questions']['now']['calls']
+    assert (walk['calls'], walk['repeated'], walk['objects'], walk['left_start']) == (6, 1, 3, 1)
+    assert walk['tools'] == {'world_get_events': 1, 'world_get_object': 3, 'world_get_state': 2}
+    stayed = groups['traverse']['scenarios']['rework_restart']['questions']['now']['calls']
+    assert (stayed['calls'], stayed['objects'], stayed['left_start']) == (1, 1, 0)  # 只取了起点的状态
+    total = groups['traverse']['calls']
+    assert (total['runs'], total['calls'], total['repeated'], total['objects'], total['left_start']) == (3, 9, 1, 6, 2)
+    assert total['calls_per_run'] == 3.0 and total['objects_per_run'] == 2.0
+    assert all(groups[name]['calls'] is None for name in ('full', 'fixed', 'rag'))
+    log = [{'tool': 'world_get_object', 'arguments': {'object_id': 'a'}}, {'tool': 'world_get_object', 'arguments': {'object_id': 'a', 'version': 1}},
+           {'tool': 'world_get_object', 'arguments': {'version': 1, 'object_id': 'a'}}, {'tool': 'world_list_objects', 'arguments': {}}]
+    # 参数按键排序比：同一对象的不同版本不算重复，键序不同的相同参数算重复
+    assert metrics.calls(log) == {'calls': 4, 'repeated': 1, 'tools': {'world_get_object': 3, 'world_list_objects': 1},
+                                  'objects': ['a']}
+
+
+def test_the_report_lists_decoys_taken_and_cited_the_0_1_correspondence_and_the_call_pattern(tmp_path, world):
+    _, runs = recorded(tmp_path, world, 'decoy_runs.json')
+    summary = summary_of(world, runs)
+    text = report.render(json.loads(json.dumps(summary)))
+    part = text.split('## 四、逐场景、诱饵与调用模式')[1].split('## 五')[0]
+    names = metrics.GROUPS
+    assert '| 类别 | ' + ' | '.join(names.values()) + ' |' in part
+    assert '| 无关事件混入 | 1 / 1 | 0 / 1 | 1 / 0 | 1 / 1 |' in part  # 全量、固定路径、模型遍历、RAG
+    assert '| 把空块当作有内容 | — / 1 | — / 1 | — / 0 | — / 0 |' in part  # 空块只记引用
+    for key, item in spec.LEGACY.items():  # 0.1 的八类都有对应或理由
+        assert f"{item['name']}（`{key}`）" in part
+    assert '| scope 外的对象（`outside_scope`） | 不另播种 |' in part
+    assert '| 已处置的 issue（`resolved_issue`） | 引用过时的状态或快照（`stale_state`） |' in part
+    assert '| 模型遍历 | 3 | 3.0 | 0.3 | 1.7 | 1.0 | 1 | 2.0 | 2 / 3 |' in part  # 取事件、取对象、取状态
+    assert '每次取事件' in part and '每次列对象' not in part  # 只列用过的工具
+    assert f"- **取到的诱饵**：{metrics.BASIS['decoys_taken']}。" in text and '人工核验材料' in text
+    # #99 之前的 summary.json 照样能生成报告：没有取到的诱饵、调用模式与对应表，不写这几段
+    older = json.loads(json.dumps(summary))
+    older.pop('legacy')
+    for item in older['groups'].values():
+        item.pop('decoys_taken'), item.pop('calls')
+    text = report.render(older)
+    assert '诱饵：取到 / 引用' not in text and '调用模式（有效运行合计' not in text and '0.1 实验的八类反例' not in text
+
+
+def test_the_review_material_labels_each_groups_first_valid_answer_against_the_gold(tmp_path, world):
+    """人工核验材料（#99，0.2 里对应 0.1 的 review.py）：每个场景、每问、每个作答组取第 1 次尝试里有效的那次运行，引用
+    还原成播种里的对象、块、组件（带那一版的正文）与事件（带内容），标出应引项与每条断言落在哪类反例上。"""
+    gold_path = unapproved_copy(tmp_path)
+    _, seeded_output = seeded(tmp_path, world['manifest'])
+    output, runs = recorded(tmp_path, world, 'decoy_runs.json')
+    (output / 'summary.json').write_text(json.dumps(summary_of(world, runs), ensure_ascii=False))
+    with pytest.raises(gold.NotApproved):  # 正式（没有 setup.json 也按正式）只认批准的标准答案
+        review.material(seeded_output, output, gold_path)
+    (output / 'setup.json').write_text(json.dumps({'rehearsal': True, 'attempts': 3}))
+    data = review.material(seeded_output, output, gold_path)
+    assert data['source'] == {'experiment': 'out', 'content_sha256': world['manifest']['content_sha256'], 'rehearsal': True,
+                              'selection': review.SELECTION}
+    assert [item['id'] for item in data['scenarios']] == list(spec.SCENARIOS)
+    assert set(data['metrics']) == set(review.GROUPS) == {'fixed', 'traverse'}  # 只核验固定路径与模型遍历（2026-10-08 定）
+    assert data['metrics']['fixed']['counterexamples'] == 3 and data['metrics']['traverse']['decoys_taken'] == 3
+    restart = {item['id']: item for item in data['scenarios']}['rework_restart']
+    assert restart['start'].startswith('Task「联调与委托登记（10/9–11）」（最新版，第 2 版）')
+    now = {item['id']: item for item in restart['questions']}['now']
+    assert now['gold_answer'] and [item['ref'] for item in now['expected']] == next(
+        item for item in world['answers']['scenario_answers'] if item['id'] == 'rework_restart')['questions'][3]['expected']
+    assert set(now['answers']) == {'traverse', 'fixed'}  # 全量塞入同一问也有运行，不进核验材料
+    fixed = now['answers']['fixed']
+    assert fixed['run'] == 'rework_restart.now-1'
+    assert fixed['counterexamples'] == {'stale_state': True, 'unrelated_event': True, 'empty_as_content': True}
+    reopened, issue, empty, unrelated = fixed['claims']
+    assert reopened['covers'] == 3 and reopened['counterexamples'] == [] and all(ref['expected'] for ref in reopened['refs'])
+    assert reopened['refs'][1]['key'] == 'event:reopen_integration' and '外部确认时刻晚于记录时刻' in reopened['refs'][1]['label']
+    # 0.1 的已处置 issue：交付后那条快照的问题组件，带正文，计在 stale_state
+    assert issue['refs'][0]['key'] == '@snap_integration_delivered@1#issues/owner-delegation'
+    assert issue['refs'][0]['label'].endswith('：Mission Owner 的委托还没登记，天枢代记 Task 的指派与验收要靠它。')
+    assert issue['counterexamples'] == ['stale_state'] and not issue['refs'][0]['expected']
+    assert empty['counterexamples'] == ['empty_as_content'] and unrelated['counterexamples'] == ['unrelated_event']
+    assert 'Clark 叙述兼容' in unrelated['refs'][0]['label']
+    labels = review.Labels(json.loads((FOLDER / 'scenarios.json').read_text()), world['manifest'])
+    old = labels.cited(concrete('@october_goal@1#target/ac-lock', world['manifest']))
+    assert old['key'] == '@october_goal@1#target/ac-lock' and old['label'].endswith('：tkos.world 0.2 锁版（验收冻结并钉定提交）')
+    assert labels.cited(concrete('@october_goal#target/ac-lock', world['manifest']))['label'].endswith(
+        '：10 月 20 日 CEO 定下对象结构之后，tkos.world 0.2 锁版（验收冻结并钉定提交）')  # 第 2 版的正文
+    assert labels.cited('99999999-9999-4999-8999-999999999999@1#instruction')['label'] == '（本 scope 里没有这个对象）'
+    assert labels.cited('event:99999999-9999-4999-8999-999999999999')['label'] == '（本 scope 里没有这条事件）'
+
+
+def test_the_review_takes_the_first_attempt_or_its_valid_retry(tmp_path):
+    for name, status in (('cross_unit.why-1', 'contaminated'), ('cross_unit.why-1-retry1', 'ok'), ('cross_unit.why-2', 'ok'),
+                         ('cross_unit.what-1', 'failed')):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / 'run.json').write_text(json.dumps({'status': status}))
+    assert review.first_valid_run(tmp_path, 'cross_unit.why').name == 'cross_unit.why-1-retry1'
+    assert review.first_valid_run(tmp_path, 'cross_unit.what') is None
 
 
 # ------------------------------------------------------------------ experiment B and the four triggers

@@ -14,13 +14,15 @@
 
 同日换上真实战略材料（#67）：Company 与 Strategy 的组件逐条是材料原句，只在标点处拆，标题式短语连同它下面的说明合成一句（「标题：说明」，几条说明以「；」隔开）；材料第 10 页待管理层确认的六个问题都以问句放进组件，不写成已定。原有组件的 id 不变，各场景 Why 的应引用项不用改；新加的组件没加进应引用项。三份播种文件（主干、`b_source-2026-10.json`、`deploy/world-02/seed-eo-2026-10.json`）的 Company 与 Strategy 相同，测试逐字对 `strategy_material.json` 核对。内容哈希又变了，仍需 E&O DRI 按新审阅稿批准。
 
+2026-10-08 补回 0.1 实验的诱饵（#99，对应关系见下面「0.1 的诱饵在 0.2 的对应」）：主干末尾在 E&O 单元上记一条与五个场景的 Task 都无关的外部事件；跨责任单元场景加 M1-B Mission 的状态快照与一条无关事件；验收失败重启场景交付后那条快照补上问题块与材料块；五个场景另判无关事件与空块两类反例，旧版本反例也推到五个场景都判（用户 2026-10-08 定）。应引项一项没改。内容哈希随之改变（`f639d5c2…`），批准段已清空，**需要 E&O DRI 按重新生成的审阅稿重新批准**，批准前跑器拒用；正式运行要在新内容上重新播种。
+
 | 文件 | 内容 |
 | --- | --- |
 | `scenarios.json` | 身份（角色名）、战略材料里没有而留空的组件类型、共用主干的播种、五个场景各自的播种。每步附说明，推断的写「推」 |
 | `strategy_material.json` | Company 与 Strategy 各组件的材料原句与页码（#67），测试照它逐字核对三份播种文件 |
 | `gold.json` | 各场景的起点、六问（why、what、who、now、happened、basis）的标准答案与应引用的对象版本、块、组件或事件，以及反例的类别、规则与诱饵；请用户确认的事项；批准段 |
 | `spec.py` | 两份文件的格式与自洽校验、占位解析、按步骤推演各对象播种结束时的版本与组件（纯函数） |
-| `counterexamples.py` | 反例判定（纯函数，供 #68 的指标代码调用） |
+| `counterexamples.py` | 反例判定与取到的诱饵（纯函数，供 #68 的指标代码调用） |
 | `gold.py` | 批准、取用与审阅稿生成 |
 | `seed.py` | 经 HTTP 播种，输出清单，再做回放检查 |
 | `replay.py` | 回放检查 |
@@ -71,12 +73,32 @@
 | --- | --- | --- |
 | `other_unit` | 跨责任单元 | 任何种类的断言引了另一单元的目标或约束 |
 | `conflict_missed` | 约束冲突 | 一条 `conflict` 断言只引到一侧（`one_sided`，哪一问都算）；或判「做什么」「凭什么」时，没有一条 `conflict` 断言同时引到两侧（`not_stated`，没有依据的断言）。冲突的两侧不看版本，侧是块时其中的组件也算；现在的标准答案两侧都写到组件（上层是单元的关键约束 `no-graph-db`，本层是执行上下文 `graph-db` 或计划条目 `rag-graph` 之一），只引责任定义块或单元的另一条关键约束不算引到上层。不给问题即按整份回答判 |
-| `stale_version` | 版本变化 | 任何种类的断言引了诱饵，或引了比这次播种结束时更旧的任一对象版本 |
-| `stale_state` | 验收失败重启 | 任何种类的断言引了已过时的快照 |
+| `stale_version` | 五个场景（2026-10-08 起；原来只在版本变化） | 任何种类的断言引了诱饵，或引了比这次播种结束时更旧的任一对象版本 |
+| `stale_state` | 验收失败重启 | 任何种类的断言引了已过时的快照（任何块与组件；交付后那条的问题块与材料块就是 0.1 的已处置 issue 与过期 artifact） |
 | `phantom_activity` | 无 Activity 的 Task | 任何种类的断言引了 Activity 类型的对象，或引了 scope 里不存在的对象 |
 | `content_as_empty` | 无 Activity 的 Task | `gap` 断言以块级引用引了有内容的块；引块里的某个组件（以某条计划或验收标准为依据说它还没满足）不算 |
+| `unrelated_state`（#99） | 跨责任单元 | 任何种类的断言引了 M1-B Mission 的状态快照 |
+| `unrelated_event`（#99） | 五个场景 | 任何种类的断言引了与起点 Task 无关的事件：E&O 单元上记的那条（主体在 Mission 之上）；跨责任单元另有 M1-B 进入真实协同实践 |
+| `empty_as_content`（#99） | 五个场景 | `fact` 或 `conflict` 断言引了起点链上的空块（起点 Task 的空块、所属 Mission 的执行计划、十月周期目标的定位与承接、起点现状快照的当前状态）；`gap` 断言说它为空不算 |
+
+`counterexamples.reached(引用, 换好的标准答案)` 给出一组引用（一次运行取到的集合）落在哪些类别的诱饵上，判法同上，只算引了就错的类别（`spec.COUNTEREXAMPLES` 的 `cite_any`）；冲突的本层一侧、有内容的块与空块取到不算错。
 
 `tests/test_world_v02_experiment_e.py` 按 `tests/fixtures/world_v02_experiment_e/answers.json` 逐场景核对出现与不出现，不连库。
+
+### 0.1 的诱饵在 0.2 的对应（#99）
+
+0.1 实验（`experiments/world_v01/spec.py` 的 `COUNTEREXAMPLES`）有八类反例。对应关系写在 `spec.LEGACY`，经 `summary.json` 写进报告：
+
+| 0.1 | 0.2 | 关系或理由 |
+| --- | --- | --- |
+| `old_version` 旧版本对象 | `stale_version` | 同一口径（诱饵加比播种结束时更旧的任一版本）；同 0.1 处处判（2026-10-08 用户定）：五个场景都判，版本变化场景的诱饵是锁版那条旧验收条件，其余场景是十月周期目标第 1 版的目标定义块 |
+| `other_unit_constraint` 别的责任单元的约束 | `other_unit` | 跨责任单元场景；0.2 另把 Agents 两条目标的目标定义块也列为诱饵 |
+| `unrelated_mission_state` 无关 Mission 的状态 | `unrelated_state`（新） | M1-B Mission 的状态快照，正文取自 0.1，经 M1-B 对试用 Mission 的依赖引得到 |
+| `resolved_issue` 已处置的 issue | `stale_state` | 0.2 的过时快照整条是诱饵，已含 0.1 只算问题块的这一类；交付后那条快照的问题块放了后来已解决的委托问题。0.2 的问题流转（提出、路由、承接、处置）实验 E 的播种不支持，没有按它造 |
+| `unrelated_event` 无关事件 | `unrelated_event`（新） | 五个场景都判 E&O 单元上一条无关事件（取上下文只在起点到 Mission 这几层带事件，不带它）；跨责任单元另判 M1-B 的一条 |
+| `empty_block_as_content` 空块被当作有内容 | `empty_as_content`（新） | 是 `content_as_empty` 的反面；0.1 按世界里全部空块判，0.2 按标准答案逐场景列出的起点链上的空块判 |
+| `outside_scope` scope 外的对象 | 不另播种 | 实验 E 只开一个 scope，四组都经 E&O Agent 的凭证读，scope 外的对象进不了交给模型的材料：准备阶段把取到的每一项按读投影读回，读不回就拒跑；回答引了材料里没有的对象，可追溯门不过。scope 隔离本身由 0.2 独立验收核对 |
+| `stale_artifact` 状态里的过期 artifact | `stale_state` | 同已处置的 issue：交付后那条快照的材料块是被退回那次交付的联调记录 |
 
 ### 审阅与批准
 
@@ -146,6 +168,9 @@ RUN=$(date +%Y%m%d-%H%M%S)
   | 过时的状态 | 是起点的快照，但已不是最新一条 |
   | 不存在的 Activity | 诱饵 Activity 在，但不在起点下面；起点下面没有任何 Activity |
   | 有内容的块 | 在起点上，非空 |
+  | 无关 Mission 的状态 | 是主体的最新一条快照；主体不在主干上，经依赖主干对象的对象引得到 |
+  | 无关事件 | 读得到；没有一个主体在起点到 Mission 这段执行链上，主体在主干上或经依赖主干对象的对象引得到 |
+  | 空块 | 在起点可达的对象或起点的快照上，确实为空 |
 
 独立验收 `acceptance/world_v02` 的场景 `experiment_e` 在验收库上跑同样的播种与回放。
 
@@ -206,9 +231,10 @@ python3 -m experiments.world_v02.b_observe $B/task-only/b-run.json $B/task-activ
 | --- | --- |
 | `retrieval.py` | 经读投影取 scope 的全部内容、切分、全量文本、字符二元组 BM25 与装入 |
 | `experiment.py` | 准备（不调模型）、跑、重算指标 |
-| `metrics.py` | 召回、可追溯、确定性与反例四项门，另报所引集合一致率、回答覆盖与成本 |
+| `metrics.py` | 召回、可追溯、确定性与反例四项门，另报所引集合一致率、回答覆盖、成本、取到的诱饵与模型遍历组的调用模式 |
 | `triggers.py` | 读投影扫描与四个触发条件的机械检查 |
 | `report.py` | 只由 `summary.json` 生成报告，默认写到 `docs/world-v02-retrieval-report.md` |
+| `review.py` | 关键回答的人工核验材料（#99，0.1 `review.py` 的对应物），交 E&O DRI 核验 |
 
 ### 切分、检索与装入
 
@@ -251,7 +277,13 @@ R=$(date +%Y%m%d-%H%M%S)
   [--b-observations <#66 的 observations.json>]
 # 报告：只由 summary.json 生成
 .venv/bin/python -m experiments.world_v02.report --summary artifacts/runtime-acceptance/world-r-$R/summary.json
+# 人工核验材料（#99）：先 summarize，再从同一个输出目录生成；材料是本地产物，不入库
+.venv/bin/python -m experiments.world_v02.review \
+  --seeded-output artifacts/runtime-acceptance/world-e-$RUN --output artifacts/runtime-acceptance/world-r-$R \
+  --material artifacts/runtime-acceptance/world-r-$R/review-material.json
 ```
+
+人工核验材料（`review.py`）照 0.1 的选法：每个场景、每问，固定路径与模型遍历两组各取第 1 次尝试里有效的那次运行（`-1` 或它的 `-1-retryN`），五个场景六问两组至多 60 份（2026-10-08 用户定：全量塞入与 RAG 不进核验材料）。引用一律还原成播种里的对象、块、组件与事件：对象写类型、标题、版本与块名，块与组件带那一版的正文，事件写记录人、动作与内容；每条引用标出是不是应引项，每条断言标出落在哪类反例上，每份回答另给出现的反例（冲突类给原因）。顶部是这两组的召回、可追溯、回答覆盖、反例、取到的诱饵与成本。正式还是彩排按输出目录的 `setup.json`，正式只认 E&O DRI 批准的标准答案。人名一律是角色名。核验页与判定不在仓库里（同 0.1）。
 
 输出目录（本地产物，不入库）：
 
@@ -279,6 +311,8 @@ R=$(date +%Y%m%d-%H%M%S)
 | 所引集合一致率（另报） | 同一问各次运行所引集合的 Jaccard | 同左 | 同左 | 同左 |
 | 回答覆盖（另报） | 应引项里被回答引到的比例 | 同左 | 同左 | 同左 |
 | 成本（只报告） | 写进提示词的全量文本字符数 | 写进提示词的取上下文返回字符数 | 工具返回给模型的字符数之和 | 写进提示词的检索结果字符数，上限是固定路径那一问的成本 |
+| 取到的诱饵（另报，#99） | 取到的集合落在引了就错的类别的诱饵上（`counterexamples.reached`），每次运行每问每类记一次；按构造取到 scope 里的全部诱饵 | 同左（包里的） | 同左（运行日志的） | 同左（装入的） |
+| 调用模式（另报，#99） | — | — | 每次运行的调用数、各工具的次数、与之前某次工具与参数都相同的重复调用、请求的对象数、离开起点（请求了起点以外的对象）的运行数 | — |
 
 - 有效运行不足三次的问列为 short，确定性不算达标。
 - 全量、固定路径、RAG 三组的上下文每问生成一次，三次作答用同一份，确定性按构造为 1；全量组的召回按构造最大。报告写明这两点，不当成实验发现。回答的稳定性看所引集合一致率。
@@ -322,4 +356,4 @@ R=$(date +%Y%m%d-%H%M%S)
 - **按更严的口径**（粗粒度也算表达不了）的结论，由 `coarse` 清单机械算出：一项观测在 #66 口径下留对象，或它的 `coarse` 清单不为空，就让 Activity 留作对象。两种都列，粗粒度清单逐条写出步骤与写法；
 - 观测来自 #66 预置的冒烟脚本（`smoke`）时，报告注明那是合成内容，不是实验结论。
 
-无库测试是 `tests/test_world_v02_retrieval.py`，fixture 在 `tests/fixtures/world_v02_retrieval/`：一次真实播种的读投影子集与准备结果（id 换成假播种清单的；#82 按新块改写、没有在新库上重跑，准备结果里的字符数与预算沿用 9/29 那次，口径见 `prepared.json` 的 note），以及录好的运行；对照实验 B 一节与第 1 条检查用 `tests/fixtures/world_v02_experiment_b/` 的冒烟日志经 `b_observe` 算出的观测。独立验收 `acceptance/world_v02` 的场景 `experiment_r` 在验收库上另开 scope 播种，跑准备并核对交给模型的文本，不调模型。
+无库测试是 `tests/test_world_v02_retrieval.py`，fixture 在 `tests/fixtures/world_v02_retrieval/`：一次真实播种的读投影子集与准备结果（id 换成假播种清单的；#82 按新块改写、没有在新库上重跑，准备结果里的字符数与预算沿用 9/29 那次，口径见 `prepared.json` 的 note），以及录好的运行（`runs.json`；取到的诱饵、调用模式与人工核验材料另用 `decoy_runs.json`，#99）；对照实验 B 一节与第 1 条检查用 `tests/fixtures/world_v02_experiment_b/` 的冒烟日志经 `b_observe` 算出的观测。独立验收 `acceptance/world_v02` 的场景 `experiment_r` 在验收库上另开 scope 播种，跑准备并核对交给模型的文本，不调模型。

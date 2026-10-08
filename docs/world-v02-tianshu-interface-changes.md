@@ -52,6 +52,7 @@
 
 - 写入一律用字符串；读回同时给字符串与钉定后的结构。引用钉在版本上，对象出新版本后不漂移；组件 id 稳定，在新版本里用同一个 id 找到同一条。
 - 快照的 `subject_ref` 与写入声明的 `scene` 用对象形式；事件的 `subject_refs` 可以用对象形式或组件形式。
+- 事件主体不能是整块：0.1 可以把事件钉到 `对象@版本#块`；0.2 只认对象形式与组件形式，没有组件的块（只有文字的块、空块）不能作事件主体，只能退到对象级。这是有意的限制（第 5 节），不是缺失（2026-10-08 补记）。
 
 ## 四、状态快照：统一外壳 + payload 类型 + 来源事件
 
@@ -76,6 +77,8 @@
 | `unit_state` | 责任单元 | `progress`、`issues`、`materials` |
 | `strategy_state` | Strategy | `issues`、`materials` |
 | `company_review` | Company | `results`、`gaps`、`causes`、`key_changes`、`implications`、`materials` |
+
+Company 与 Strategy 的快照没有 `progress` 块：0.1 能给这两类写进展，0.2 按主体类型分 payload，进展改写到责任单元或目标的快照上，或写在 `materials` 的文字里。这是有意的收窄，不是缺失（2026-10-08 补记）。
 
 **天枢每周进展快照的改法**：
 

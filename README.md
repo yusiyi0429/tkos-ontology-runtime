@@ -73,7 +73,7 @@ Runtime 提供 Clark 现有月度核对、周进展和会议工作面的 Runtime
 | 运行与恢复基线（`acceptance/runtime_baseline/`） | 阈值 T1–T8 先定后测，改动后 **8/8**，见[容量基线](docs/runtime-capacity-baseline.md) |
 | 交付候选的干净环境安装（`acceptance/delivery_candidate/`） | **10/10**（`cf5edb6`）。从干净检出构建 wheel 与镜像；全新离线栈空库迁移到 0038；只用镜像里的材料经控制面装好 Method 0.4、0.5 与 world 0.1，并经 HTTP 办真实动作；v0.4.0 的迁移文件逐字节未变，旧库升级到迁移头。见[交付清单](docs/acceptance/delivery-candidate-cf5edb6.json) |
 | 独立验收重跑 | Method 0.5 **27/27**、Method 0.4 **68/68**、world 复验 **248/248**（`d261eb9`）；v0.2 运行时 **20/20**（`a6d1efa`） |
-| 尚待人或目标环境完成 | 登录后的浏览器复核；第二轮实验关键回答的人工核验；企业身份与正式 profile 的裁决（[ADR-0008](docs/adr/0008-enterprise-identity-and-formal-profile-path.md)）；目标环境的部署与恢复演练 |
+| 尚待人或目标环境完成 | 登录后的浏览器复核；第二轮实验关键回答的人工核验；正式数据的切换窗口、回退条件与放行签字（[ADR-0008](docs/adr/0008-enterprise-identity-and-formal-profile-path.md) 第 3 节；其余已于 2026-10-08 裁决，实现按票推进）；目标环境的部署与恢复演练 |
 
 ## Runtime 经营看板：`tkos.dashboard/0.1`
 

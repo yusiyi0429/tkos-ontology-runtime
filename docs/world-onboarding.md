@@ -1,0 +1,126 @@
+# 接入 tkos-world：同事用 MCP 与 CLI 读写业务世界
+
+给要从自己电脑上读写业务世界的同事。服务是 tkos.world 0.2 的试用实例 `https://world-02.example.com`，里面是试用中的真实经营记录。装一次、拿到凭证，就能让 Codex 或 Claude Code 经 MCP 用 `tkos-world-mcp` 取上下文、读写对象，或在命令行里用 `tkos-world`。两者都只是 HTTP 面的薄壳：不连数据库，你能读什么、写什么由凭证的身份在服务端判定。命令与工具的完整说明见 [MCP 说明](world-mcp-codex.md) 与 [CLI 说明](world-cli.md)，本页只讲怎么接上。
+
+## 一、先向管理员要凭证
+
+| 凭证 | 用在哪 |
+|-|-|
+| Agent 身份的凭证 | MCP（Codex、Claude Code 里的 Agent）。写入以这个 Agent 的身份记下 |
+| 你本人身份的凭证 | 命令行。只给 Agent 用可以不要 |
+
+- 凭证是 Bearer token，有有效期，只在发给你的那个 scope 里有效，看不到别的 scope 的对象。
+- 写进去的就是真实记录：Agent 的写入要带写入声明（所属场景、触发事件、是否人工验收），需要人工验收的由声明里的验收人确认；承诺、确认等门不经 MCP 与命令行，由本人经 HTTP 记，或由天枢在委托范围内代记。
+- 凭证只放在自己电脑上：不贴群、不写进配置文件、不提交到任何仓库。过期或怀疑泄漏时找管理员重发。
+
+## 二、安装（一次）
+
+需要 Python 3.12 或更高。装进单独的虚拟环境，不碰系统 Python：
+
+```sh
+mkdir -p ~/.tkos-world && cd ~/.tkos-world
+curl -LO https://github.com/yusiyi0429/tkos-ontology-runtime/releases/download/v0.6.1/tkos_memory_service-0.6.1-py3-none-any.whl
+python3 -m venv venv
+venv/bin/pip install './tkos_memory_service-0.6.1-py3-none-any.whl[mcp]'
+venv/bin/tkos-world --help
+```
+
+`[mcp]` 带上 MCP 依赖；只用命令行可以省掉。包里还有服务端组件（API、Worker 等），装上但用不到，忽略即可。升级时换成新 Release 的 wheel 重装。
+
+## 三、放好凭证
+
+把凭证存成只有自己可读的文件，用时从文件读进环境变量：
+
+```sh
+umask 077
+pbpaste > ~/.tkos-world/agent.token    # Agent 凭证；本人凭证另存 token
+```
+
+在 `~/.zshrc`（或你用的 shell 配置）里加：
+
+```sh
+export PATH="$HOME/.tkos-world/venv/bin:$PATH"
+export TKOS_WORLD_API_URL="https://world-02.example.com"
+export TKOS_WORLD_CONTRACT_VERSION="tkos.world/0.2"
+export TKOS_WORLD_AGENT_TOKEN="$(cat ~/.tkos-world/agent.token)"   # MCP 用
+export TKOS_WORLD_TOKEN="$(cat ~/.tkos-world/token)"               # 命令行用，没有本人凭证就删掉这行
+```
+
+`TKOS_WORLD_CONTRACT_VERSION` 必须是 `tkos.world/0.2`：不设时默认 0.1，取回的形状对不上。
+
+## 四、接到 Agent
+
+### Codex
+
+在 `~/.codex/config.toml` 里加（把 `<你>` 换成你的用户名）：
+
+```toml
+[mcp_servers.tkos-world]
+command = "/Users/<你>/.tkos-world/venv/bin/tkos-world-mcp"
+env_vars = ["TKOS_WORLD_AGENT_TOKEN"]   # 从启动 Codex 的 shell 透传，凭证不写进文件
+tool_timeout_sec = 150                  # 写入是 prepare 加 commit 两次请求
+
+[mcp_servers.tkos-world.env]
+TKOS_WORLD_API_URL = "https://world-02.example.com"
+TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"
+TKOS_WORLD_MCP_LOG_DIR = "/Users/<你>/.tkos-world/logs"
+```
+
+- 要在已经 export 了 `TKOS_WORLD_AGENT_TOKEN` 的终端里启动 `codex`。
+- Codex 调用工具前可能先请你批准。想让它不问，在 `[mcp_servers.tkos-world]` 下加 `default_tools_approval_mode = "approve"`；这样写入工具也会不问就执行。
+- `TKOS_WORLD_MCP_LOG_DIR` 给绝对路径，否则运行日志会写进你启动 Codex 时所在目录的 `artifacts/` 下。
+
+### Claude Code
+
+```sh
+claude mcp add -s user tkos-world \
+  -e TKOS_WORLD_API_URL="https://world-02.example.com" \
+  -e TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2 \
+  -e 'TKOS_WORLD_AGENT_TOKEN=${TKOS_WORLD_AGENT_TOKEN:-}' \
+  -e TKOS_WORLD_MCP_LOG_DIR="$HOME/.tkos-world/logs" \
+  -- "$HOME/.tkos-world/venv/bin/tkos-world-mcp"
+```
+
+- 凭证那一行要用**单引号**，原样写 `${TKOS_WORLD_AGENT_TOKEN:-}`：配置里存的是这个占位，Claude Code 启动 server 时才从你的 shell 环境取值，凭证本身不落进 `~/.claude.json`。所以要在已经 export 了该变量的终端里启动 `claude`。末尾的 `:-` 不能省：省掉时变量没设，Claude Code 会把占位原样当凭证发出去，表现为连接正常、每次调用都 401；带上则直接启动失败，一眼能看出来。
+- `-s user` 对你所有项目生效；只想在某个项目里用，去掉它（默认只对当前目录生效）。
+- 接上后在 Claude Code 里输入 `/mcp`，应能看到 `tkos-world` 和 13 个 `world_*` 工具。
+
+### 接上之后怎么问
+
+直接用自然语言让 Agent 调工具，例如：
+
+- 「用 tkos-world 列出本月的 Mission，挑一个取上下文，说说它为什么做、现在进展到哪、谁负责。」
+- 「这个 Task 最近一周发生了什么？按事件列出来，带出处。」
+
+Agent 通常会先用 `world_list_objects` 找对象，再用 `world_get_context` 取上下文。上下文里的每条内容都带引用（对象、块、组件的版本，或 `event:<事件 id>`），回答里可以要求它标出处，方便核对。
+
+## 五、命令行（可选）
+
+```sh
+tkos-world list --type Mission --period 2026-10          # 列对象，返回 items 与 next_cursor
+tkos-world get <对象 id>                                  # 取对象
+tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq -r .context_pack.markdown
+```
+
+能列出对象就说明地址、凭证、版本都对了。写入（`tkos-world act …`）先 prepare 再 commit，用法见 [CLI 说明的写入一节](world-cli.md#写入)。
+
+## 六、能做与不能做
+
+能做（0.2 的 Agent 面）：取对象、取上下文、取事件、取状态、列对象；记事件、写状态快照、修订对象、开始与交付、问题的提出、路由、退回形成。具体某一项你能不能做，看凭证身份在对应域里的角色，服务端会拒绝越权的写入。
+
+不在这里：门动作（承诺、确认等）、指派、建对象、建关系、关注标记、问题的承接与处置、代记——这些只走 HTTP（本人记，或经委托代记）。本机治理工作台目前只办理 Method 的人工动作，不含 world。
+
+## 七、出了问题
+
+| 现象 | 多半是 |
+|-|-|
+| 退出码 2，提示缺 `TKOS_WORLD_API_URL` 或凭证 | 当前终端没加载第三节的环境变量；新开终端或 `source ~/.zshrc` |
+| 提示 `TKOS_WORLD_CONTRACT_VERSION must be …` | 版本写错，只认 `tkos.world/0.1` 与 `tkos.world/0.2` 两个完整写法 |
+| 标准错误打出 `HTTP 401` 或 `HTTP 403` | 凭证无效、过期，或这个身份在该 scope 没有角色；找管理员 |
+| `HTTP 404` | 对象不存在，或你的身份看不到它（两种情况服务端不区分） |
+| 写入返回 `HTTP 409`、`VERSION_CONFLICT` | 对象在你读之后被改过；重新取对象拿新版本再写 |
+| MCP 返回 `HTTP_UNAVAILABLE`，命令行连不上 | 网络不通或服务没开；若发生在写入，结果里带着幂等键，服务恢复后用同一个幂等键重放，不会重复写 |
+| Codex 里 tkos-world 的工具不可用，或 Claude Code 的 `/mcp` 显示 tkos-world 连接失败 | 启动它的终端里没有 `TKOS_WORLD_AGENT_TOKEN`；或 `command` 路径不对 |
+| Claude Code 里连接正常，但每次调用都 `HTTP 401` | 凭证过期；或配置里的占位漏了 `:-` 而变量又没设，见第四节 |
+
+还解决不了，把命令、退出码和报错那一行（**去掉凭证**）发给管理员。

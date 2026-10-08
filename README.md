@@ -1,8 +1,20 @@
 # TKOS Ontology Runtime
 
-TKOS 企业本体与记忆系统的治理运行内核。PostgreSQL 保存权威状态与审计记录，版本化 S3/MinIO 保存原始证据，API 接收有权限、带版本和幂等键的动作，Worker 执行已授权的外部效果。
+TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入同一个地方，人和 Agent 按权限取到带出处的上下文，改动经有权的人确认后带版本写回，供下一次使用。
 
-当前支持 M1A 战略研究与更新、M1B 经营目标核对与定稿，并保留 Contract-A 的协议治理、公司组合与 DRI–IC 执行交接，以及既有 v0.2 交付能力。不同协议分别保留对象含义、角色和生效规则。
+当前主线是 `tkos.world/0.2`（业务世界模型，2026-09-30 锁版）：
+
+- **写入**：人、系统与 Agent 在运行中记事件、写状态快照、修订对象、开始与交付、提出和流转问题；承诺、确认等门由有权的人记，或经委托代记并留下代记标注。
+- **读取**：取对象、状态、事件与列对象；取上下文沿主干组装成带引用的上下文包，每次都留存。
+- **接入**：都经 HTTP 面。天枢（即 Clark）直接调 HTTP；Agent 用 `tkos-world-mcp`，人和脚本用 `tkos-world`，见[接入说明](docs/world-onboarding.md)。
+
+底下是同一个治理内核：PostgreSQL 保存权威状态与审计记录，版本化 S3/MinIO 保存原始证据，API 只接受有权限、带版本和幂等键的动作，Worker 执行已授权的外部效果。
+
+现状：0.2 试用实例已上线，供天枢联调与首批业务试用；正式 profile 尚未放开（[ADR-0008](docs/adr/0008-enterprise-identity-and-formal-profile-path.md)），未做生产部署。
+
+其余协议按原语义保留，留作兼容与回归，不是当前主线：
+
+支持 M1A 战略研究与更新、M1B 经营目标核对与定稿，并保留 Contract-A 的协议治理、公司组合与 DRI–IC 执行交接，以及既有 v0.2 交付能力。不同协议分别保留对象含义、角色和生效规则。
 
 Runtime 提供 Clark 现有月度核对、周进展和会议工作面的 Runtime 场景接口：当前身份、聚合读取、字段定位、本人核对与确认、来源材料、会议发布及分流记录。新增 `tkos.workspace/0.1` 保持 Method 正式生效规则不变。见 [伙伴接入契约](docs/clark-workspace-integration.md)、[场景 OpenAPI](docs/runtime-workspace-openapi.json) 和 [本地验收报告](docs/runtime-workspace-acceptance.md)。Runtime 接口已通过本地验收；Clark 由伙伴维护，接线、浏览器与真实模型验收分别待完成，本扩展纳入 v0.3.0。
 
@@ -10,7 +22,7 @@ Runtime 提供 Clark 现有月度核对、周进展和会议工作面的 Runtime
 
 已合并的 `tkos.method/0.4` 把 CEO Agent 立项、Agreement 全体精确确认与多 PCO 候选整组激活纳入正式链，并新增 `tkos.workspace/0.2` 独立来源场景（无业务锚点的会议／文档／本人选定对话、来源版本与更正、精确分享、默认私有）。同期新增本机**治理工作台**：有权本人以个人会话办理白名单动作，Runtime 只负责权限、版本、正式效力与回执。该增量纳入 v0.4.0，迁移头到 0028；0.1/0.2/0.3 对象保留原协议绑定与原生效规则。
 
-已合并的 `tkos.world/0.1`（[PR #30](https://github.com/yusiyi0429/tkos-ontology-runtime/pull/30)）是独立的业务世界模型协议，按 CEO《企业业务世界建模框架》把公司表达为九类一级对象、内容块、少量关系，以及所有对象共有的状态快照与事件；同时提供按主干组装上下文的 Context Runtime 和给 Agent 的 MCP 入口。它与 `tkos.method` 并存，语义互不改写。迁移头到 0036；0037 是随后追加的授权修复，收回只读角色在三张只增表上的写权。该协议已纳入 v0.5.0；Clark 尚未接线，未做生产部署。
+已合并的 `tkos.world/0.1`（[PR #30](https://github.com/yusiyi0429/tkos-ontology-runtime/pull/30)）是独立的业务世界模型协议，按 CEO《企业业务世界建模框架》把公司表达为九类一级对象、内容块、少量关系，以及所有对象共有的状态快照与事件；同时提供按主干组装上下文的 Context Runtime 和给 Agent 的 MCP 入口。它与 `tkos.method` 并存，语义互不改写。迁移头到 0036；0037 是随后追加的授权修复，收回只读角色在三张只增表上的写权。该协议已纳入 v0.5.0，未做生产部署；天枢（即 Clark）在联调实例上接过 0.1 的读取，现已转到 0.2。
 
 ## 当前交付状态
 
@@ -32,7 +44,7 @@ Runtime 提供 Clark 现有月度核对、周进展和会议工作面的 Runtime
 
 ## World 0.1：业务世界模型与 Context Runtime
 
-`tkos.world/0.1` 已纳入 v0.5.0；Clark 尚未接线，未做生产部署。给 Agent 侧联调的独立实例按 [deploy/world-lab/](deploy/world-lab/README.md) 部署，不计作生产部署。
+`tkos.world/0.1` 已纳入 v0.5.0，未做生产部署。给 Agent 侧联调的独立实例按 [deploy/world-lab/](deploy/world-lab/README.md) 部署，不计作生产部署；该实例 2026-10-08 起停用（数据保留），天枢联调已转到 0.2 实例。
 
 - **对象**：九类一级对象。
   - 公司、战略、责任单元、长期目标、周期目标、Mission、Task、Activity、状态快照。

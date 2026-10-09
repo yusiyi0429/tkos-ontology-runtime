@@ -456,3 +456,5 @@ sudo chown -R "$USER:$USER" $LAB/out
 
 未验证：并发写下的外部引用唯一性；大数据量下列对象的性能；天枢凭这三条委托实际代记；换 DRI 后天枢按新 DRI 的委托代记门（第 14 节，推断）。
 
+
+2026-10-09 下午，按第 12 节再加 1 个 Agent：E&O DRI 的 Claude Code，只在 E&O 域持 AGENT，签 90 天凭证，给每日进展 skill（`skills/tkos-world-daily`）写本人的日进展用。主机上的三份工具与仓库逐字节一致；改前的 `ids.json` 备份为 `$LAB/ids.json.bak-20261009b`，输出目录的属主跑完还原；`--probe-only` 本机口 15 个主体全过。归档：tkos-secrets b476bf9（新的 `ids.json`、追加清单与新凭证）。

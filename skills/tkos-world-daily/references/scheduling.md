@@ -1,0 +1,92 @@
+# 设每天的定时任务
+
+定时运行时没人在电脑前：不会有人点「批准」，桌面应用也不读 `~/.zshrc`。所以要先做三件事，再建任务。
+
+## 先做三件事
+
+1. **装 skill。** 把整个 `tkos-world-daily` 文件夹放到：
+   - Codex：`~/.agents/skills/tkos-world-daily/`（Windows：`%USERPROFILE%\.agents\skills\tkos-world-daily\`）
+   - Claude Code：`~/.claude/skills/tkos-world-daily/`
+
+   放好后重启应用。
+2. **凭证改成桌面应用也能读到。**
+   - macOS：让 tkos-world 启动时自己从 `~/.tkos-world/agent.token` 读，见下面各自的配置。凭证不进配置文件，也不进 `.zshrc`。
+   - Windows：按 Windows 版接入说明存成用户环境变量的，不用改。
+3. **先手动跑通一次。** 在 Codex 里说 `$tkos-world-daily`，在 Claude Code 里输入 `/tkos-world-daily`。第一次会帮你建 `~/.tkos-world/daily.json`；看到汇报里有事件 id 和快照 id，才算通了。
+
+## Codex 桌面版（ChatGPT 桌面应用里的 Codex）
+
+**配置**（`~/.codex/config.toml`，macOS；改之前先备份）：
+
+```toml
+[mcp_servers.tkos-world]
+command = "/bin/sh"
+args = ["-c", 'TKOS_WORLD_AGENT_TOKEN="$(cat "$HOME/.tkos-world/agent.token")" exec "$HOME/.tkos-world/venv/bin/tkos-world-mcp"']
+tool_timeout_sec = 150
+
+[mcp_servers.tkos-world.env]
+TKOS_WORLD_API_URL = "https://world-02.example.com"
+TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"
+TKOS_WORLD_MCP_LOG_DIR = "/Users/<你>/.tkos-world/logs"
+
+# 定时运行要用到的工具预先放行；其余写入工具照旧先问你
+[mcp_servers.tkos-world.tools.world_list_objects]
+approval_mode = "approve"
+[mcp_servers.tkos-world.tools.world_get_object]
+approval_mode = "approve"
+[mcp_servers.tkos-world.tools.world_get_events]
+approval_mode = "approve"
+[mcp_servers.tkos-world.tools.world_get_state]
+approval_mode = "approve"
+[mcp_servers.tkos-world.tools.world_record_event]
+approval_mode = "approve"
+[mcp_servers.tkos-world.tools.world_refresh_state]
+approval_mode = "approve"
+```
+
+- `args` 那一行外层是单引号，照抄；`<你>` 换成你的用户名。原来的 `env_vars = [...]` 那行删掉。
+- Windows：保留接入说明里的配置，只在后面加上「预先放行」那六段。
+- 改完彻底退出 Codex 再打开。
+
+**建任务**：侧栏 **Scheduled** 里新建：
+
+- 提示词：`$tkos-world-daily 定时运行`
+- 项目：新建一个空文件夹，例如 `~/tkos-daily`，选它。不要选 `~/.tkos-world`，那里有凭证文件。
+- 时间：每个工作日 20:30。自定义规则写 `RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=20;BYMINUTE=30`。
+
+也可以直接在 Codex 对话里说「建一个每个工作日 20:30 运行 `$tkos-world-daily 定时运行` 的定时任务，项目用 ~/tkos-daily」。
+
+- 到点时电脑要开着、应用要在运行；结果在 **Scheduled** 里看。
+- 定时任务按你的默认沙箱运行。读本机会话不受影响；读飞书要联网，在沙箱里多半会失败，skill 会跳过飞书。
+- 第一次定时运行后看一眼结果。tkos-world 的调用若被拦（没有事件 id），把 Scheduled 里那次运行的报错截图发给管理员。
+
+## Claude Code 桌面版
+
+**配置**（macOS；已按接入说明加过 tkos-world 的，先删掉旧的）：
+
+```sh
+claude mcp remove -s user tkos-world
+claude mcp add -s user tkos-world \
+  -e TKOS_WORLD_API_URL="https://world-02.example.com" \
+  -e TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2 \
+  -e TKOS_WORLD_MCP_LOG_DIR="$HOME/.tkos-world/logs" \
+  -- /bin/sh -c 'TKOS_WORLD_AGENT_TOKEN="$(cat "$HOME/.tkos-world/agent.token")" exec "$HOME/.tkos-world/venv/bin/tkos-world-mcp"'
+```
+
+**建任务**：**Code** 页侧栏 **Routines** → **New routine** → **Local**：
+
+- 名称：`tkos-world-daily`
+- 指令：`/tkos-world-daily 定时运行`
+- 文件夹：一个空文件夹，例如 `~/tkos-daily`
+- 时间：**Weekdays**，20:30
+
+建好后点 **Run now** 跑一次，出现权限提示时对 tkos-world 的六个工具（列对象、取对象、取事件、取状态、记外部事件、写状态快照）和收集会话那条 Python 命令都选「always allow」。以后的定时运行就不会卡在批准上。
+
+- 到点时电脑要醒着、应用要开着。睡过了点，醒来后只补跑最近一次。
+- 也可以在任一 Claude Code 桌面会话里说「每个工作日 20:30 跑一次 `/tkos-world-daily 定时运行`，文件夹用 ~/tkos-daily」让它建。
+
+## 补跑与时间
+
+- 中午 12:00 前运行、昨天的日进展还没写时，skill 先补写昨天。晚上错过了点、第二天早上开机补跑，就是这种情况。
+- 想补写某一天，直接说「补写 10 月 8 日的进展」：收集会话时加 `--date 2026-10-08`，事件与快照的时刻取那天 21:00。
+- 20:30 之后做的事，当天那次运行收不到，第二天的运行也只收第二天的会话。想写全，睡前手动说一次「写今天的进展」，skill 会以「补充」再写一组。

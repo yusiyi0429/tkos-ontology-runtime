@@ -1,0 +1,91 @@
+---
+name: tkos-world-daily
+description: 把今天的工作进展写进 tkos.world 本体（world-02）。从本机 Codex、Claude Code 今天的会话（可选飞书）整理出今天做了什么，按你负责的 Mission 或目标，各记一条外部事件，再写一条引用它的状态快照。用于每日定时任务，或用户说「写今天的进展」「把日进展写进本体」「同步今天的进展」「设一个每天写进展的定时任务」时。需要已接好 tkos-world MCP（tkos.world/0.2）。
+---
+
+# 每日进展写进本体（tkos-world-daily）
+
+一次运行：收集今天的进展 → 对每个今天有进展的目标对象，先记一条外部事件，再写一条引用它的状态快照 → 汇报写了什么。写入只用 tkos-world MCP 的 `world_*` 工具，记在你的 Agent 名下，读侧标为未经确认。
+
+载荷模板在 [references/payloads.md](references/payloads.md)，写入前先读它。设定时任务看 [references/scheduling.md](references/scheduling.md)。
+
+## 不做的事
+
+- 不碰凭证。凭证只由 MCP 的配置提供：不读取、不打印、不复制 `agent.token`；事件与快照里不出现任何凭证、密码、token。
+- 只记外部事件、写状态快照。不做承诺、确认这些门，不指派、不建对象、不修订对象、不记开始与交付、不提出问题。
+- 只写配置里列出的目标对象，只写工作事实。和工作无关的内容不写；不整段照抄会话或聊天原文，长内容给链接；不写别人的私事。
+- 不编造。会话和资料里没有的进展不写；拿不准归哪个目标的，不写。
+
+## 配置
+
+`~/.tkos-world/daily.json`（Windows 是 `%USERPROFILE%\.tkos-world\daily.json`）：
+
+```json
+{
+  "person": {"name": "张三", "principal_id": "<本人的 principal id>"},
+  "targets": [
+    {"object_id": "<Mission 或目标的对象 id>", "title": "<标题，方便人看>"}
+  ],
+  "feishu_open_id": "<可选：本人的飞书 open_id，读飞书时用>",
+  "extra_sources": ["<可选：别的本地来源，例如「读 ~/日报/今天.md」>"]
+}
+```
+
+提示里写了「定时运行」就是定时任务在跑，没人可问；否则当作本人在场。
+
+没有这个文件时先建，要和本人确认；定时运行时什么都不写，汇报「缺 ~/.tkos-world/daily.json，请先手动运行一次」。
+
+1. `world_list_objects`（`type` 为 `Mission`，`period` 为本月 `YYYY-MM`）列出本月的 Mission；对候选逐个 `world_get_object`，看 `identity` 里的责任人。
+2. 请本人确认哪几个是他的。还没有自己 Mission 的，用他所在单元本月的周期目标（`type` 为 `PeriodGoal`），再没有就用责任单元本身。
+3. `person.principal_id` 取责任人里本人的 principal id，`person.name` 用本人的名字。
+4. 写好文件，给本人看一眼内容。
+
+## 每次运行
+
+### 0. 定下写哪一天
+
+- 本人指定了日期（「补写 10 月 8 日的进展」），就写那天。
+- 否则写今天。但现在早于 12:00 时，先查昨天写过没有（对第一个目标 `world_get_events`，`since` 为昨天 00:00，找 `【日进展】<姓名> <昨天日期>`）：没写过，就写昨天。这多半是定时任务错过了昨晚、今早补跑。
+- 下文的「今天」都指这一天。写的不是今天时：收集会话加 `--date <那天>`，`world_get_state` 带 `as_of` 为那天 21:00，事件与快照的时刻也取那天 21:00。
+
+### 1. 收集今天的进展
+
+- 本机会话（必做）：运行本 skill 目录下的 `scripts/collect_sessions.py`，用 tkos-world 自带的 Python：
+  - macOS：`~/.tkos-world/venv/bin/python <skill 目录>/scripts/collect_sessions.py`
+  - Windows（PowerShell）：`& "$env:USERPROFILE\.tkos-world\venv\Scripts\python.exe" <skill 目录>\scripts\collect_sessions.py --out "$env:TEMP\tkos-daily.md"`，再读这个文件（直接打印中文可能乱码）。
+
+  `<skill 目录>` 是本 skill 所在的文件夹。输出是这一天（本机时区）每个 Codex、Claude Code 会话的工作目录、你的请求与每轮最后的答复，已截断、疑似密钥已隐去；日进展任务自己的运行（包括这一次）已略去，同一会话里前后的工作照列。
+- 配置里的 `extra_sources`。
+- 飞书（可选）：本机有 `lark-cli` 并已以用户身份登录、配置里有 `feishu_open_id` 时，读今天你自己发的消息：`lark-cli im +messages-search --as user --sender <feishu_open_id> --start <今天 00:00，带时区> --end <现在，带时区> --page-all --format json --no-reactions`。只取和目标对象有关的事实与文档链接。读不了就跳过，不要为此申请授权或改权限。
+- 有人当面让你写时，最后问一句「还有没在会话里的进展吗？」；定时运行不问。
+
+### 2. 按目标对象整理
+
+对每个目标对象，挑出今天和它有关的事实，写成 1 到 8 条，每条一句话，能确定时间的带 `HH:MM`，有链接的带上。和哪个目标都对不上的事实不写。所有目标今天都没有进展时，什么都不写，直接汇报「今天没有可写的进展」。
+
+本人在场时，先把每个目标要写的事实和当前状态的一句话列给他看，他说可以再写，他改了就按改的写；定时运行直接写。
+
+### 3. 写入：每个有进展的目标对象依次做
+
+1. `world_get_object`：记下 `business` 组的 `object_id`、`object_version` 与对象类型。引用写成 `<object_id>@<object_version>`。对象已关闭或已取消时跳过它，在汇报里提醒本人更新配置。
+2. `world_get_events`（`since` 为今天 00:00，带时区）：如果已有内容以 `【日进展】<姓名> <今天日期>`（日期写成 `YYYY-MM-DD`）开头的外部事件，说明今天写过了。没有新事实就跳过这个对象；有新事实就照常再写一组，事件第一行改成 `【日进展·补充】<姓名> <日期>`。
+3. `world_get_state`：读最新快照，作为新快照的底稿（没有就从空白开始）。
+4. `world_record_event`：按模板第 1 节。记下返回的 `event_id`。
+5. `world_refresh_state`：按对象类型选模板，Mission、Task、Activity 用第 2 节 `execution_state`，周期目标与长期目标用第 3 节 `goal_state`，责任单元用第 4 节 `unit_state`。`source_event_refs` 放上一步的 `event:<event_id>`。新快照按第 5 节由上一条合成：别人的组件和问题组件原样带上，只换你自己的进展条目 `daily:<principal_id 前 8 位>`。
+6. 记下快照的 `object_id`。
+
+写今天时，`occurred_at` 与 `as_of` 都取现在减一分钟、带本机时区，例如 `2026-10-09T20:29:00+08:00`；补写过去某天按第 0 步取那天 21:00。`period` 取这一天所在的月份 `YYYY-MM`。
+
+### 4. 汇报
+
+逐个目标列出：写了几条事实、事件 id、快照 id；跳过的写明原因（今天已写过且没有新内容、没有进展、对象已关闭、出错）。配置里的目标都不是本月的时，提醒本人更新配置。定时运行时这就是这次运行的结果。
+
+## 出错怎么办
+
+- `HTTP_UNAVAILABLE`：返回里带着 `idempotency_key`，用同一个键原样重放一次；还不行就停下汇报，不要换新键再写。
+- 422 `INVALID_REQUEST`：按报错改载荷，再试一次。常见原因：空块写成了 `{"text": ""}`（应省掉这个块）；照抄的组件多了 `ref` 字段，或 `refs`、`scope` 还是读回的结构而不是字符串；时刻比写入时刻晚。
+- 403：这个 Agent 在该对象所在的域没有 AGENT，快照写不了。事件写成了就保留，在汇报里说明，请本人找管理员。
+- 404：对象 id 不对或看不到。汇报，请本人检查配置。
+- 409 `VERSION_CONFLICT` 或引用被拒：对象刚出了新版本，重新 `world_get_object` 取版本号再写。
+- 事件写成、快照失败：不要再记一条事件，修好快照后引用同一个 `event_id` 重写快照。
+- 工具不可用、`tkos-world` 连不上或报缺凭证：停下，汇报「tkos-world MCP 不可用」，不要改 MCP 配置。

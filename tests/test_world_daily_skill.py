@@ -1,0 +1,208 @@
+"""skills/tkos-world-daily：每日进展写进本体的 skill。
+
+两件事不连数据库也能钉住：一是 references/payloads.md 里给 Agent 照抄的写入模板，逐段过 MCP 工具的参数 schema
+与 0.2 的写入模型（外部事件、状态快照、写入声明），skill 与契约不会悄悄走样；二是 scripts/collect_sessions.py
+从本机 Codex 与 Claude Code 会话里取当天请求与答复：按时区切日、跨日延续的会话、子 Agent 与旁支不算、
+日进展任务自己的运行（三种调起法）只略去那几轮而同一会话里前后的工作照列、疑似密钥隐去而链接与 UUID 保留、长句截断。真实写入在 world-02 上由本人的 Agent 做。
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+import jsonschema
+import pytest
+
+from memory_service_runtime.governed.world_v02_models import (Declaration, WorldV02RecordEventParams,
+                                                              validate_snapshot)
+
+SKILL = Path(__file__).resolve().parents[1] / "skills" / "tkos-world-daily"
+_TEMPLATE = re.compile(r"<!-- validate: (\w+) -->\s*```json\n(.*?)\n```", re.S)
+TZ = timezone(timedelta(hours=8))
+DAY = date(2026, 10, 9)
+
+
+def _templates() -> list[tuple[str, dict]]:
+    text = (SKILL / "references" / "payloads.md").read_text(encoding="utf-8")
+    return [(kind, json.loads(body)) for kind, body in _TEMPLATE.findall(text)]
+
+
+def test_skill_frontmatter_names_the_skill():
+    head = (SKILL / "SKILL.md").read_text(encoding="utf-8").split("---")[1]
+    assert re.search(r"^name: tkos-world-daily$", head, re.M)
+    assert re.search(r"^description: \S.{40,}$", head, re.M)
+
+
+def test_payload_templates_are_valid_agent_writes():
+    pytest.importorskip("mcp")
+    from tkos_world_mcp.tools_v02 import TOOLS
+
+    templates = _templates()
+    assert [kind for kind, _ in templates] == ["record_event", "refresh_state", "refresh_state", "refresh_state"]
+    for kind, arguments in templates:
+        assert "idempotency_key" not in arguments  # 由工具生成，只在重放时才给
+        jsonschema.validate(arguments, TOOLS[f"world_{kind}"][1])
+        declaration = Declaration.model_validate(arguments["declaration"])
+        assert declaration.human_acceptance.required is False
+        if kind == "record_event":
+            params = WorldV02RecordEventParams.model_validate(arguments)
+            assert params.category == "other" and params.content.text.startswith("【日进展】")
+            continue
+        written = validate_snapshot(arguments["payload"])
+        assert written["subject_ref"] == declaration.scene
+        assert written["source_event_refs"] and written["source_event_refs"][0].startswith("event:")
+
+
+def test_execution_template_keeps_its_own_daily_item_and_carries_the_rest():
+    _, arguments = next(item for item in _templates()
+                        if item[1].get("payload", {}).get("payload_type") == "execution_state")
+    blocks = arguments["payload"]["blocks"]
+    items = {item["id"]: item for item in blocks["progress"]["components"]}
+    own = items["daily:ed04d5f1"]
+    assert own["attributes"]["principal_id"].startswith("ed04d5f1")
+    assert "todo:7f3a2c" in items and blocks["issues"]["components"][0]["type"] == "issue"
+    assert all("ref" not in item for item in blocks["progress"]["components"])  # 照抄时去掉读回才有的 ref
+
+
+# ---------------------------------------------------------------------------------------- collect_sessions
+
+
+def _collector():
+    spec = importlib.util.spec_from_file_location("tkos_daily_collect_sessions",
+                                                  SKILL / "scripts" / "collect_sessions.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclass 解析注解要在 sys.modules 里找到模块
+    spec.loader.exec_module(module)
+    return module
+
+
+def _write(path: Path, lines: list[dict], when: datetime) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
+    os.utime(path, (when.timestamp(), when.timestamp()))
+
+
+def _codex(at: str, kind: str, payload: dict) -> dict:
+    return {"timestamp": at, "type": kind, "payload": payload}
+
+
+def _item(at: str, item: dict) -> dict:
+    return _codex(at, "event_msg", {"type": "item_completed", "item": item})
+
+
+def _claude(at: str, kind: str, content, **extra) -> dict:
+    return {"timestamp": at, "type": kind, "sessionId": "22222222-2222-4222-8222-222222222222", "cwd": "/work/beta",
+            "isSidechain": False, "message": {"role": kind, "content": content}, **extra}
+
+
+@pytest.fixture
+def homes(tmp_path: Path) -> tuple[Path, Path]:
+    codex, claude = tmp_path / "codex", tmp_path / "claude"
+    noon = datetime(2026, 10, 9, 12, tzinfo=TZ)
+    meta = {"id": "11111111-1111-4111-8111-111111111111", "cwd": "/work/alpha", "source": "vscode",
+            "thread_source": "user"}
+    final = "已发给王五，token=SuperSecretValue123456 读回一致"
+    _write(codex / "sessions/2026/10/09/rollout-a.jsonl", [
+        _codex("2026-10-09T01:00:00.000Z", "session_meta", meta),
+        _codex("2026-10-09T01:00:01.000Z", "response_item", {"type": "message", "role": "user", "content": [
+            {"type": "input_text", "text": "# AGENTS.md instructions\n<INSTRUCTIONS>…</INSTRUCTIONS>"}]}),
+        _item("2026-10-09T01:01:00.000Z", {"type": "UserMessage", "content": [{"type": "text", "text": "把接入说明发给王五"}]}),
+        _item("2026-10-09T01:02:00.000Z", {"type": "AgentMessage", "phase": "commentary",
+                                           "content": [{"type": "Text", "text": "我先读一下她的消息"}]}),
+        _item("2026-10-09T01:05:00.000Z", {"type": "AgentMessage", "phase": "final_answer",
+                                           "content": [{"type": "Text", "text": final}]}),
+        _codex("2026-10-09T01:05:01.000Z", "event_msg", {"type": "task_complete", "last_agent_message": final}),
+        _item("2026-10-09T16:30:00.000Z", {"type": "UserMessage", "content": [{"type": "text", "text": "第二天凌晨的事"}]}),
+    ], noon)
+    _write(codex / "sessions/2026/10/08/rollout-b.jsonl", [  # 昨天开的会话，过了零点还在用
+        _codex("2026-10-08T15:00:00.000Z", "session_meta", {**meta, "id": "33333333-3333-4333-8333-333333333333"}),
+        _item("2026-10-08T15:00:00.000Z", {"type": "UserMessage", "content": [{"type": "text", "text": "昨天的事"}]}),
+        _item("2026-10-08T16:30:00.000Z", {"type": "UserMessage", "content": [{"type": "text", "text": "过了零点接着改"}]}),
+    ], noon)
+    _write(codex / "sessions/2026/10/09/rollout-sub.jsonl", [
+        _codex("2026-10-09T02:00:00.000Z", "session_meta", {**meta, "id": "44444444-4444-4444-8444-444444444444",
+                                                            "thread_source": "subagent"}),
+        _item("2026-10-09T02:00:00.000Z", {"type": "UserMessage", "content": [{"type": "text", "text": "子 Agent 的活"}]}),
+    ], noon)
+    _write(codex / "sessions/2026/10/09/rollout-daily.jsonl", [  # 定时任务：整个会话只有这一次运行
+        _codex("2026-10-09T12:30:00.000Z", "session_meta", {**meta, "id": "55555555-5555-4555-8555-555555555555"}),
+        _item("2026-10-09T12:30:00.000Z", {"type": "UserMessage", "content": [
+            {"type": "text", "text": "$tkos-world-daily 定时运行"}]}),
+        _item("2026-10-09T12:35:00.000Z", {"type": "AgentMessage", "phase": "final_answer",
+                                           "content": [{"type": "Text", "text": "已写入：昨天写过的进展"}]}),
+    ], noon)
+    _write(codex / "sessions/2026/10/09/rollout-ask.jsonl", [  # 用自然语言让 Codex 写：看它写了日进展事件
+        _codex("2026-10-09T05:00:00.000Z", "session_meta", {**meta, "id": "66666666-6666-4666-8666-666666666666"}),
+        _item("2026-10-09T05:00:00.000Z", {"type": "UserMessage", "content": [{"type": "text", "text": "写今天的进展"}]}),
+        _item("2026-10-09T05:02:00.000Z", {"type": "McpToolCall", "server": "tkos-world", "tool": "world_record_event",
+                                           "arguments": {"content": {"text": "【日进展】张三 2026-10-09"}}}),
+        _item("2026-10-09T05:03:00.000Z", {"type": "AgentMessage", "phase": "final_answer",
+                                           "content": [{"type": "Text", "text": "Codex 已写入事件与快照"}]}),
+        _item("2026-10-09T06:00:00.000Z", {"type": "UserMessage", "content": [{"type": "text", "text": "再看看 CI"}]}),
+        _item("2026-10-09T06:05:00.000Z", {"type": "AgentMessage", "phase": "final_answer",
+                                           "content": [{"type": "Text", "text": "CI 全绿"}]}),
+    ], noon)
+    _write(claude / "projects/-work-beta/s.jsonl", [
+        _claude("2026-10-09T02:00:00.000Z", "user",
+                "改一下 README，对象 0c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06，密钥 AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"),
+        _claude("2026-10-09T02:00:10.000Z", "assistant", [{"type": "text", "text": "先看一下"}]),
+        _claude("2026-10-09T02:00:20.000Z", "user", [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]),
+        _claude("2026-10-09T02:01:00.000Z", "assistant", [
+            {"type": "text", "text": "README 已改好，见 https://github.com/x/y/pull/1 ，Bearer abcdefghijklmnop"}]),
+        _claude("2026-10-09T02:02:00.000Z", "user", "<command-name>/model</command-name>"),
+        _claude("2026-10-09T02:03:00.000Z", "user", "子任务", isSidechain=True),
+        _claude("2026-10-09T03:00:00.000Z", "user", "再提交" + "，" * 400),
+        _claude("2026-10-09T03:01:00.000Z", "assistant", [{"type": "text", "text": "已提交"}]),
+        # 同一会话里手动 /tkos-world-daily：命令回显、载入 skill 的注入、写事件的工具调用与汇报都不列
+        _claude("2026-10-09T12:00:00.000Z", "user", "<command-name>/tkos-world-daily</command-name>"),
+        _claude("2026-10-09T12:00:01.000Z", "user", [{"type": "text", "text":
+                "Base directory for this skill: /h/.claude/skills/tkos-world-daily\n\n# 每日进展写进本体"}], isMeta=True),
+        _claude("2026-10-09T12:02:00.000Z", "assistant", [
+            {"type": "tool_use", "id": "t2", "name": "mcp__tkos-world__world_record_event",
+             "input": {"content": {"text": "【日进展】张三 2026-10-09"}}}]),
+        _claude("2026-10-09T12:03:00.000Z", "assistant", [{"type": "text", "text": "已写入事件 e1、快照 s1"}]),
+        _claude("2026-10-09T13:00:00.000Z", "user", "接着改 CLI"),
+        _claude("2026-10-09T13:05:00.000Z", "assistant", [{"type": "text", "text": "CLI 改好了"}]),
+    ], noon)
+    return codex, claude
+
+
+def test_collect_sessions_digest_for_one_day(homes):
+    codex, claude = homes
+    module = _collector()
+    sessions = module.collect(DAY, TZ, codex, claude)
+    text = module.render(sessions, DAY, TZ, max_chars=60, max_messages=12)
+
+    for wanted in ("/work/alpha", "把接入说明发给王五", "00:30 过了零点接着改", "/work/beta", "改一下 README",
+                   "0c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06", "README 已改好", "https://github.com/x/y/pull/1",
+                   "再提交", "已提交", "写今天的进展", "再看看 CI", "CI 全绿", "接着改 CLI", "CLI 改好了",
+                   "日进展任务自己的运行 3 次"):
+        assert wanted in text, wanted
+    for unwanted in ("AGENTS.md", "我先读一下", "昨天的事", "第二天凌晨", "子 Agent", "/model", "子任务", "先看一下",
+                     "SuperSecretValue123456", "abcdefghijklmnop", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+                     "昨天写过的进展", "Codex 已写入事件", "已写入事件 e1", "Base directory", "定时运行"):
+        assert unwanted not in text, unwanted
+    assert text.count("已发给王五") == 1  # 同一段最终答复在两处都有，只列一次
+    assert "token=[已隐去]" in text and "Bearer [已隐去]" in text
+    assert re.search(r"11:00 再提交，+…", text)  # 按 +08:00 显示时刻；长句截断
+
+
+def test_collect_sessions_cli_writes_utf8_file(homes, tmp_path):
+    codex, claude = homes
+    out = tmp_path / "digest.md"
+    module = _collector()
+    assert module.main(["--date", "2026-10-09", "--tz", "+08:00", "--codex-home", str(codex),
+                        "--claude-home", str(claude), "--out", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert text.startswith("# 本机会话 2026-10-09（UTC+08:00）") and "把接入说明发给王五" in text
+
+
+def test_collect_sessions_without_any_history(tmp_path):
+    module = _collector()
+    text = module.render(module.collect(DAY, TZ, tmp_path / "none", tmp_path / "none"), DAY, TZ, 300, 12)
+    assert "今天没有会话记录" in text

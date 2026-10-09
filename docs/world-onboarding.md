@@ -133,3 +133,7 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 - 先手动跑一次：Codex 里说 `$tkos-world-daily`，Claude Code 里输入 `/tkos-world-daily`。第一次它会帮你建 `~/.tkos-world/daily.json`（你的名字、principal id、要写的对象），你确认后才写，最后汇报事件与快照的 id。
 - 定时：每个工作日 20:30 跑一次，Codex 桌面版在 **Scheduled** 里建，Claude Code 桌面版在 **Routines** 里建。定时运行没人点批准，桌面应用也不读 `~/.zshrc`，所以先要把凭证改成从文件读、把用到的六个工具预先放行，步骤见 [`references/scheduling.md`](../skills/tkos-world-daily/references/scheduling.md)。
 - 写什么：只写工作事实，长内容给链接；不碰凭证，不做承诺、确认、指派与建对象。快照写了不能改，写错了用新快照更正。
+
+## 九、在对话框里直接用本体：`/tkos-world`（可选）
+
+[`skills/tkos-world/`](../skills/tkos-world/SKILL.md) 是一个通用入口：装好后，在 Claude Code 里输入 `/tkos-world` 加一句话，Codex 里输入 `/tkos-world` 或 `$tkos-world` 加一句话，例如「/tkos-world 我负责的 Mission 现在怎样」「/tkos-world E&O 10 月目标为什么定成这样」「/tkos-world 记一下：今天和王五对齐了验收口径」。它用上面接好的 MCP 找对象、取上下文，回答时标出处，本体里没有的直接说没有；要记一件事时先把草稿给你看，同意后记一条外部事件。承诺、确认、指派与建对象照旧不在这里做。装法同第八节：把 `tkos-world` 文件夹放进 `~/.agents/skills/` 或 `~/.claude/skills/`，重启。

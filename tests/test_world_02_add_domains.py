@@ -1,8 +1,9 @@
 """deploy/world-02/add_domains.py：往已供给的 scope 里追加域，并给已有主体加新域里的角色。
 
-前半是纯逻辑（校验与按键幂等），不连库；后半标 db 与 owner：先用 provision.py 供给一个随机 tenant 的 scope，
-再追加域，核对库里的域与角色、策略文件与待装清单、装上策略之前新域里什么都不放行、之后放行，重跑不变，
-新域能接着用 add_principals.py 加主体，写不成时库与 ids.json 都不变。
+前半不连库：纯逻辑（校验与按键幂等），以及提交之后的文件换名写入；后半标 db 与 owner：先用 provision.py 供给
+一个随机 tenant 的 scope，再追加域，核对库里的域与角色、策略文件与待装清单、装上策略之前新域里什么都不放行、
+之后放行，重跑不变（上一次留下的文件写不进去也一样），新域能接着用 add_principals.py 加主体，写不成时库与
+ids.json 都不变。
 """
 from __future__ import annotations
 
@@ -87,6 +88,27 @@ def test_a_domain_already_added_without_the_listed_roles_is_refused() -> None:
 def test_an_addition_that_does_not_hold_is_refused_before_anything_is_written(additions, says) -> None:
     with pytest.raises(ValueError, match=says):
         add_domains.plan(ids_for(EO_EXAMPLE), additions)
+
+
+def test_a_file_the_last_run_left_is_replaced_even_when_it_cannot_be_written(tmp_path) -> None:
+    """2026-10-09 主机上：输出目录跑完 chown 回部署用户，一次性容器（uid 10001）覆盖不了上一次留下的
+    activation-pending.txt，在提交之后失败、新域的策略没装。只读文件对属主也写不进去，不用 root 就能复现；
+    上一次中断留下的临时文件也一样。"""
+    if os.geteuid() == 0:
+        pytest.skip("root 不受只读权限限制，复现不了")
+    fresh = tmp_path / "fresh.txt"
+    fresh.write_text("", encoding="utf-8")
+    for name in ("activation-pending.txt", f"activation-{uuid4()}.json"):
+        path, staged = tmp_path / name, tmp_path / f"{name}.tmp"
+        for left in (path, staged):
+            left.write_text("上一次\n", encoding="utf-8")
+            left.chmod(0o444)
+        with pytest.raises(PermissionError):
+            path.write_text("这一次\n", encoding="utf-8")
+        add_domains._replace(path, "这一次\n")
+        assert path.read_text(encoding="utf-8") == "这一次\n" and not staged.exists()
+        # 权限与直接写出的一样：add-domains.sh 在主机上以部署用户读待装清单，那时文件还属 10001。
+        assert path.stat().st_mode == fresh.stat().st_mode
 
 
 # ---- 连库：迁移所有者那一轮跑（CI 的 -m owner） ----
@@ -202,6 +224,20 @@ def test_added_domains_get_their_roles_and_open_only_once_their_policy_is_instal
     add_principals.main()
     added = json.loads((provisioned / "ids.json").read_text(encoding="utf-8"))["principals"]["agents-codex"]
     assert [(row["domain"], row["role"]) for row in added["assignments"]] == [("agents", "AGENT")]
+
+
+@pytest.mark.db
+@pytest.mark.owner
+def test_a_rerun_replaces_the_files_the_last_run_left_even_when_it_cannot_write_them(provisioned, monkeypatch) -> None:
+    """2026-10-09 主机上的情形：上一次运行留下的文件跑完已 chown 回部署用户（这里用只读模拟）。策略还没装时重跑，
+    两个新域的策略文件与待装清单照样换成同样的内容。"""
+    _add(provisioned, DEPLOY / "domains-add.example.json", monkeypatch)
+    left = {path: path.read_bytes() for path in provisioned.glob("activation-*")}
+    for path in left:
+        path.chmod(0o444)
+    _add(provisioned, DEPLOY / "domains-add.example.json", monkeypatch)
+    assert {path: path.read_bytes() for path in provisioned.glob("activation-*")} == left
+    assert len((provisioned / "activation-pending.txt").read_text(encoding="utf-8").split()) == 2
 
 
 @pytest.mark.db

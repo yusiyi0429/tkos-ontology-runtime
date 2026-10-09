@@ -306,7 +306,7 @@ rm -rf /tmp/tkos-secrets
 
 `provision.py` 只在建 scope 时供给一次，控制面只给已有主体签发、轮换、吊销凭证。已在运行的 scope 要加人（例如给某人的 Codex 建一个 Agent 身份），用 `add-principals.sh`：它在 `migrate` 容器里跑 `add_principals.py`，在一个事务里建主体与角色指派，提交前把 `ids.json` 原子换成追加后的版本（没提交成就换回原样）；再给清单里还没有凭证文件的主体签 90 天凭证。不重装 profile 与策略，不动已有主体。
 
-追加清单的写法同 spec 的 `principals`，域键必须是 `ids.json` 里已有的域，校验与供给同一套（Agent 只持 AGENT，人不持 AGENT）。按键幂等：已加过、类型、显示名与角色都一致的键跳过，不一致就整份拒绝，改已有主体不在这里做。`ids.json` 指的 scope 不在这个库里就拒绝，防止连错库或拿错输出目录。
+追加清单的写法同 spec 的 `principals`，域键必须是 `ids.json` 里已有的域，校验与供给同一套（Agent 只持 AGENT，人不持 AGENT）。按键幂等：已加过、类型、显示名与角色都一致的键跳过，不一致就整份拒绝，改已有主体不在这里做。`ids.json` 指的 scope 不在这个库里就拒绝，防止连错库或拿错输出目录。上一次留下的文件已 `chown` 回部署用户也能重跑：`ids.json` 是写临时文件再换名，凭证只写新文件、已有的跳过。
 
 样例 `principals-add.example.json` 给 CEO 的 Codex 建一个只在公司域持 AGENT 的 Agent。它能读整个 scope（读只看 scope 内有没有生效指派）；记外部事件与更正不分域；写快照、修订、提出与路由问题只能落在公司层对象上；E&O 对象的快照、修订、开始与交付都做不了。门、指派、建对象与代记照旧不在 Agent 面上。
 
@@ -333,6 +333,8 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-onl
 0.2 里一个域只能有一个责任单元，能力域与战场各占一个域。`provision.py` 只在建 scope 时建域，第 12 节只往已有的域里加人。已在运行的 scope 要多一个能力域，用 `add-domains.sh`：它在 `migrate` 容器里跑 `add_domains.py`，在一个事务里建域、给清单列的已有主体加新域里的角色，提交前把 `ids.json` 原子换成追加后的版本（没提交成就换回原样）；再给库里还没有激活策略的域装策略（`tkos-governed-control install-activation-policy`，策略与供给时同一规则）。装上之前，新域里的动作一律被拒。不重装 profile，不动已有的域与已有域里的角色。
 
 追加清单：`domains` 是域键到域名；`grants` 是已有主体在新域里的角色，例如 CEO 要在新域持 CEO 才能建单元、确认目标，天枢要持 AGENT 才能在新域写与代记。`grants` 只能落在这份清单列的域上，已有域里改角色不在这里做；角色规则同 spec。按键幂等：`ids.json` 里已有的域跳过，但库里的域名要与清单一致、清单给它的角色要都已在 `ids.json` 里，否则整份拒绝；重跑只给还没有策略的域装策略。新域里的新主体（DRI、Mission Owner 与他们的 Agent）之后照第 12 节加。
+
+策略文件与待装清单在提交之后写，也是先写临时文件再换名：换名只要输出目录属 10001（下面的 `sudo chown 10001 $LAB/out`），上一次留下、已 `chown` 回部署用户的同名文件挡不住重跑，不必先删。旧版 `add_domains.py` 原地覆盖写，遇到这种文件会在提交之后报 PermissionError、新域的策略没装（2026-10-09 主机上遇到过），主机上的副本要按下面的 `scp` 换成新的。
 
 样例 `domains-add.example.json` 加 Agents 与 Method 两个能力域，给 CEO 与天枢新域里的角色。
 

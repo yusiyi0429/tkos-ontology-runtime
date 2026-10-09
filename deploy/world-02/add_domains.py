@@ -11,7 +11,8 @@ provision.py 只在建 scope 时建域；add_principals.py 只往已有的域里
 这份清单列的域上（已有域里改角色不在这里做），角色规则同 spec（Agent 只持 AGENT，人不持 AGENT）。按键幂等：ids.json
 里已有的域键跳过，但库里的域名必须与清单一致、清单给它的角色必须都已在 ids.json 里，否则整份拒绝；其余的域与角色在
 一个事务里建。ids.json 在提交之前原子替换为追加后的版本，事务没提交成就换回原来的内容。
-另写到输出目录：库里还没有激活策略的每个域一份 activation-<域id>.json，以及 activation-pending.txt（每行一个域 id）。
+提交之后另写到输出目录（也是先写临时文件再换名）：库里还没有激活策略的每个域一份 activation-<域id>.json，以及
+activation-pending.txt（每行一个域 id）。
 """
 from __future__ import annotations
 
@@ -111,6 +112,16 @@ def add(conn, ids: dict, listed: dict, new_domains: dict, new_grants: dict) -> t
     return updated, [domain_id for domain_id in updated["domains"].values() if domain_id not in installed]
 
 
+def _replace(path: Path, text: str) -> None:
+    """先写同目录的临时文件再换名，不原地覆盖：输出目录跑完会 chown 回部署用户，上一次留下的文件一次性容器
+    （uid 10001）写不进去，换名与删除只要目录可写。上一次中断留下的临时文件先删掉。不用 tempfile：它建的是 0600，
+    add-domains.sh 在主机上以部署用户读待装清单时文件还属 10001。"""
+    staged = path.with_name(path.name + ".tmp")
+    staged.unlink(missing_ok=True)
+    staged.write_text(text, encoding="utf-8")
+    os.replace(staged, path)
+
+
 def main() -> None:
     additions = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     out = Path(sys.argv[2])
@@ -137,14 +148,13 @@ def main() -> None:
             path.write_text(before, encoding="utf-8")
         staged.unlink(missing_ok=True)
         raise
-    # 策略文件在提交之后写：写不成就重跑，已建的域跳过，没装策略的域照样列出来。
+    # 策略文件在提交之后写：写不成就重跑，已建的域跳过，没装策略的域照样列出来，上一次留下的文件照样换掉。
     keys = {domain_id: key for key, domain_id in updated["domains"].items()}
     for domain_id in pending:
         policy = provision.activation_policy(registry, support, f"world-02 {keys[domain_id]}：0.2 已实现的动作，"
                                                                 "门动作按登记门表，其余对全部 world 角色开放")
-        (out / f"activation-{domain_id}.json").write_text(json.dumps(policy, ensure_ascii=False, indent=1),
-                                                         encoding="utf-8")
-    (out / "activation-pending.txt").write_text("".join(f"{domain_id}\n" for domain_id in pending), encoding="utf-8")
+        _replace(out / f"activation-{domain_id}.json", json.dumps(policy, ensure_ascii=False, indent=1))
+    _replace(out / "activation-pending.txt", "".join(f"{domain_id}\n" for domain_id in pending))
     print(json.dumps({"scope_id": ids["scope_id"], "added": {key: updated["domains"][key] for key in new_domains},
                       "granted": new_grants, "skipped": skipped, "activation_pending": pending},
                      ensure_ascii=False, indent=1))

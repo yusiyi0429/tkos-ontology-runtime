@@ -15,11 +15,11 @@
 
 ## 二、安装（一次）
 
-需要 Python 3.12 或更高。装进单独的虚拟环境，不碰系统 Python：
+需要 Python 3.12 或更高，以及能看到 ExampleOrg 组织私有仓库的 GitHub 账号（先 `gh auth login`）。装进单独的虚拟环境，不碰系统 Python：
 
 ```sh
 mkdir -p ~/.tkos-world && cd ~/.tkos-world
-curl -LO https://github.com/yusiyi0429/tkos-ontology-runtime/releases/download/v0.6.1/tkos_memory_service-0.6.1-py3-none-any.whl
+gh release download v0.6.1 -R example-org/tkos-ontology-runtime -p tkos_memory_service-0.6.1-py3-none-any.whl
 python3 -m venv venv
 venv/bin/pip install './tkos_memory_service-0.6.1-py3-none-any.whl[mcp]'
 venv/bin/tkos-world --help

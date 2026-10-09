@@ -22,11 +22,11 @@ Runtime 提供 Clark 现有月度核对、周进展和会议工作面的 Runtime
 
 已合并的 `tkos.method/0.4` 把 CEO Agent 立项、Agreement 全体精确确认与多 PCO 候选整组激活纳入正式链，并新增 `tkos.workspace/0.2` 独立来源场景（无业务锚点的会议／文档／本人选定对话、来源版本与更正、精确分享、默认私有）。同期新增本机**治理工作台**：有权本人以个人会话办理白名单动作，Runtime 只负责权限、版本、正式效力与回执。该增量纳入 v0.4.0，迁移头到 0028；0.1/0.2/0.3 对象保留原协议绑定与原生效规则。
 
-已合并的 `tkos.world/0.1`（[PR #30](https://github.com/yusiyi0429/tkos-ontology-runtime/pull/30)）是独立的业务世界模型协议，按 CEO《企业业务世界建模框架》把公司表达为九类一级对象、内容块、少量关系，以及所有对象共有的状态快照与事件；同时提供按主干组装上下文的 Context Runtime 和给 Agent 的 MCP 入口。它与 `tkos.method` 并存，语义互不改写。迁移头到 0036；0037 是随后追加的授权修复，收回只读角色在三张只增表上的写权。该协议已纳入 v0.5.0，未做生产部署；天枢（即 Clark）在联调实例上接过 0.1 的读取，现已转到 0.2。
+已合并的 `tkos.world/0.1`（[PR #30](https://github.com/example-org/tkos-ontology-runtime/pull/30)）是独立的业务世界模型协议，按 CEO《企业业务世界建模框架》把公司表达为九类一级对象、内容块、少量关系，以及所有对象共有的状态快照与事件；同时提供按主干组装上下文的 Context Runtime 和给 Agent 的 MCP 入口。它与 `tkos.method` 并存，语义互不改写。迁移头到 0036；0037 是随后追加的授权修复，收回只读角色在三张只增表上的写权。该协议已纳入 v0.5.0，未做生产部署；天枢（即 Clark）在联调实例上接过 0.1 的读取，现已转到 0.2。
 
 ## 当前交付状态
 
-当前功能 Release 为 **[v0.6.1](https://github.com/yusiyi0429/tkos-ontology-runtime/releases/tag/v0.6.1)**，是 v0.6.0 的补丁版本：`tkos.world/0.2` 的读面补齐与 0.1 的等价（#94）——0.2 对象可取子对象，取对象的 `business` 带 `referenced_by` 与 `supersedes`，按属性解析的责任人须当前持角色。契约、登记、profile 钉定与迁移都没变，迁移头仍是 0039。v0.6.0 在 v0.5.0 之上纳入 2026-09-30 锁版的 `tkos.world/0.2`（块与组件按方法侧 Content Pact 首版替换，Activity 转为正式类型，只在新建 scope 启用；钉定哈希见[锁版检查点](docs/world-v02-freeze-checkpoint.md)），`tkos-world-mcp` 与 `tkos-world` 命令行都可选 0.2。
+当前功能 Release 为 **[v0.6.1](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.6.1)**，是 v0.6.0 的补丁版本：`tkos.world/0.2` 的读面补齐与 0.1 的等价（#94）——0.2 对象可取子对象，取对象的 `business` 带 `referenced_by` 与 `supersedes`，按属性解析的责任人须当前持角色。契约、登记、profile 钉定与迁移都没变，迁移头仍是 0039。v0.6.0 在 v0.5.0 之上纳入 2026-09-30 锁版的 `tkos.world/0.2`（块与组件按方法侧 Content Pact 首版替换，Activity 转为正式类型，只在新建 scope 启用；钉定哈希见[锁版检查点](docs/world-v02-freeze-checkpoint.md)），`tkos-world-mcp` 与 `tkos-world` 命令行都可选 0.2。
 
 本次交付 wheel、源码包、**amd64/arm64 完整五镜像离线包**及 SHA256 校验和，详见[发布说明](docs/releases/v0.6.1.md)与[离线验收](docs/releases/v0.6.1-offline-acceptance.md)。tag、包版本、离线包文件名与镜像标签统一用同一个版本号（`v0.6.1`，镜像为 `<仓库>:v0.6.1-<架构>`）。v0.6.0 的[发布说明](docs/releases/v0.6.0.md)与[离线验收](docs/releases/v0.6.0-offline-acceptance.md)作为上一版证据保留。
 
@@ -40,7 +40,7 @@ Runtime 提供 Clark 现有月度核对、周进展和会议工作面的 Runtime
 
 验收使用隔离数据库、独立合成身份和受控 Agent 输入。详见 [0.3 验收报告](docs/runtime-anchors-v03-acceptance.md)、[机器检查清单](docs/acceptance/anchors-v03-summary.json) 和 [复跑入口](acceptance/anchors_v03/README.md)。企业身份、历史对象跨版本接续、生产迁移与部署另行安排。
 
-原 Method 0.1 的 [PR #3](https://github.com/yusiyi0429/tkos-ontology-runtime/pull/3) 验收作为历史基线保留：98/98 项、8/8 环境门槛及旧协议兼容，见 [原验收报告](docs/runtime-method-acceptance-report.md)。历史验收结果不计作本轮重新执行。
+原 Method 0.1 的 [PR #3](https://github.com/example-org/tkos-ontology-runtime/pull/3) 验收作为历史基线保留：98/98 项、8/8 环境门槛及旧协议兼容，见 [原验收报告](docs/runtime-method-acceptance-report.md)。历史验收结果不计作本轮重新执行。
 
 ## World 0.1：业务世界模型与 Context Runtime
 
@@ -77,7 +77,7 @@ Runtime 提供 Clark 现有月度核对、周进展和会议工作面的 Runtime
 
 ## 评估整改（#32）
 
-2026-09-24 的两份外部评估（外部专家、Codex）逐条核实后，按批次 A–E 整改，追踪票 [#32](https://github.com/yusiyi0429/tkos-ontology-runtime/issues/32)。已纳入 v0.5.0；未做生产部署。
+2026-09-24 的两份外部评估（外部专家、Codex）逐条核实后，按批次 A–E 整改，追踪票 [#32](https://github.com/example-org/tkos-ontology-runtime/issues/32)。已纳入 v0.5.0；未做生产部署。
 
 | 验证范围 | 结果 |
 | --- | --- |

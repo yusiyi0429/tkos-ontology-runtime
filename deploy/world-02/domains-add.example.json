@@ -1,0 +1,10 @@
+{
+ "domains": {
+  "agents": "Agents（能力域 04）",
+  "method": "Method（能力域 03）"
+ },
+ "grants": {
+  "ceo": {"agents": ["CEO"], "method": ["CEO"]},
+  "tianshu": {"agents": ["AGENT"], "method": ["AGENT"]}
+ }
+}

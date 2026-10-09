@@ -1,0 +1,246 @@
+"""deploy/world-02/add_domains.py：往已供给的 scope 里追加域，并给已有主体加新域里的角色。
+
+前半是纯逻辑（校验与按键幂等），不连库；后半标 db 与 owner：先用 provision.py 供给一个随机 tenant 的 scope，
+再追加域，核对库里的域与角色、策略文件与待装清单、装上策略之前新域里什么都不放行、之后放行，重跑不变，
+新域能接着用 add_principals.py 加主体，写不成时库与 ids.json 都不变。
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPLOY = ROOT / "deploy" / "world-02"
+
+
+def load(name: str):
+    spec = importlib.util.spec_from_file_location(f"world_02_{name}", DEPLOY / f"{name}.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+provision, add_domains, add_principals = load("provision"), load("add_domains"), load("add_principals")
+EO_EXAMPLE = json.loads((DEPLOY / "spec.eo.example.json").read_text(encoding="utf-8"))
+ADD_EXAMPLE = json.loads((DEPLOY / "domains-add.example.json").read_text(encoding="utf-8"))
+
+
+def ids_for(spec: dict) -> dict:
+    """provision.py 写出的 ids.json 的形状，id 随机。"""
+    return {"scope_id": str(uuid4()), "tenant_id": spec["tenant_id"], "company_id": str(uuid4()),
+            "contract_version": "tkos.world/0.2", "domains": {key: str(uuid4()) for key in spec["domains"]},
+            "principals": {key: {"principal_id": str(uuid4()), "type": p["type"], "display_name": p["display_name"],
+                                 "assignments": [{"domain": domain, "role": role, "assignment_id": str(uuid4())}
+                                                 for domain, roles in p["roles"].items() for role in roles]}
+                           for key, p in spec["principals"].items()}}
+
+
+def test_the_example_adds_two_domains_and_gives_the_ceo_and_tianshu_roles_there() -> None:
+    new_domains, grants, skipped = add_domains.plan(ids_for(EO_EXAMPLE), ADD_EXAMPLE)
+    assert new_domains == {"agents": "Agents（能力域 04）", "method": "Method（能力域 03）"}
+    assert grants == {"ceo": {"agents": ["CEO"], "method": ["CEO"]},
+                      "tianshu": {"agents": ["AGENT"], "method": ["AGENT"]}}
+    assert skipped == []
+
+
+def test_a_domain_already_added_with_its_roles_held_is_skipped() -> None:
+    spec = deepcopy(EO_EXAMPLE)
+    spec["domains"]["agents"] = "Agents（能力域 04）"
+    spec["principals"]["ceo"]["roles"]["agents"] = ["CEO"]
+    spec["principals"]["tianshu"]["roles"]["agents"] = ["AGENT"]
+    ids = ids_for(spec)
+    new_domains, grants, skipped = add_domains.plan(ids, ADD_EXAMPLE)
+    assert new_domains == {"method": "Method（能力域 03）"}
+    assert grants == {"ceo": {"method": ["CEO"]}, "tianshu": {"method": ["AGENT"]}}
+    assert skipped == ["agents"]
+
+
+def test_a_domain_already_added_without_the_listed_roles_is_refused() -> None:
+    spec = deepcopy(EO_EXAMPLE)
+    spec["domains"]["agents"] = "Agents（能力域 04）"
+    spec["principals"]["ceo"]["roles"]["agents"] = ["CEO"]
+    with pytest.raises(ValueError, match="tianshu 在 agents 的 AGENT"):
+        add_domains.plan(ids_for(spec), ADD_EXAMPLE)
+
+
+@pytest.mark.parametrize(("additions", "says"), [
+    ({"grants": {}}, "domains 必须有"),
+    ({"domains": {"agents": "Agents"}, "notes": "x"}, "只能有 domains 与 grants"),
+    ({"domains": {}}, "domains 不能为空"),
+    ({"domains": {"Agents": "Agents"}}, "键为小写字母"),
+    ({"domains": {"agents": " "}}, "名称非空"),
+    ({"domains": {"agents": "Agents"}, "grants": {"nobody": {"agents": ["CEO"]}}}, "add-principals.sh"),
+    ({"domains": {"agents": "Agents"}, "grants": {"ceo": {"eo": ["DOMAIN_DRI"]}}}, "已有域里改角色"),
+    ({"domains": {"agents": "Agents"}, "grants": {"tianshu": {"agents": ["OWNER"]}}}, "Agent 只持 AGENT"),
+    ({"domains": {"agents": "Agents"}, "grants": {"ceo": {"agents": ["CEO", "AGENT"]}}}, "人不持 AGENT"),
+    ({"domains": {"agents": "Agents"}, "grants": {"ceo": {"agents": ["BOSS"]}}}, "world 角色"),
+])
+def test_an_addition_that_does_not_hold_is_refused_before_anything_is_written(additions, says) -> None:
+    with pytest.raises(ValueError, match=says):
+        add_domains.plan(ids_for(EO_EXAMPLE), additions)
+
+
+# ---- 连库：迁移所有者那一轮跑（CI 的 -m owner） ----
+
+@pytest.fixture
+def provisioned(tmp_path, monkeypatch) -> Path:
+    """用 provision.py 供给一个随机 tenant 的 scope（实验 scope 的名单），并像 provision-and-install.sh 那样给它的域
+    装上激活策略，返回输出目录。"""
+    from memory_service_runtime.governed import control
+
+    spec = deepcopy(EO_EXAMPLE) | {"tenant_id": f"runtime-acceptance-world-02-dom-{uuid4().hex[:12]}"}
+    (tmp_path / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(provision, "DOCS", ROOT / "docs")
+    monkeypatch.setattr(add_domains.provision, "DOCS", ROOT / "docs")
+    monkeypatch.setattr(sys, "argv", ["provision.py", str(tmp_path / "spec.json"), str(tmp_path / "out")])
+    provision.main()
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", os.environ["DATABASE_URL"])
+    ids = json.loads((tmp_path / "out" / "ids.json").read_text(encoding="utf-8"))
+    for domain_id in ids["domains"].values():
+        with control._connect() as conn:
+            control.install_activation_policy(conn, SimpleNamespace(
+                actor="test", reason="world-02 add domain test", scope_id=ids["scope_id"], domain_id=domain_id,
+                content_json=str(tmp_path / "out" / f"activation-{domain_id}.json")))
+    return tmp_path / "out"
+
+
+def _add(out: Path, additions: Path, monkeypatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["add_domains.py", str(additions), str(out)])
+    add_domains.main()
+
+
+def _rows(scope_id: str) -> tuple[list[dict], list[dict], list[dict]]:
+    from memory_service_runtime.governed import control
+
+    with control._connect() as conn:
+        control._begin(conn, scope_id)
+        domains = conn.execute("SELECT domain_id::text, name FROM gov_domains WHERE scope_id=%s ORDER BY name",
+                               (scope_id,)).fetchall()
+        assignments = conn.execute("SELECT principal_id::text, domain_id::text, role FROM gov_role_assignments"
+                                   " WHERE scope_id=%s ORDER BY assignment_id", (scope_id,)).fetchall()
+        policies = conn.execute("SELECT domain_id::text, policy_seq FROM gov_activation_policies WHERE scope_id=%s"
+                                " ORDER BY domain_id, policy_seq", (scope_id,)).fetchall()
+    return domains, assignments, policies
+
+
+def _install(out: Path, ids: dict) -> None:
+    """add-domains.sh 第二段：照 activation-pending.txt 用控制面装策略。"""
+    from memory_service_runtime.governed import control
+
+    for domain_id in (out / "activation-pending.txt").read_text(encoding="utf-8").split():
+        with control._connect() as conn:
+            control.install_activation_policy(conn, SimpleNamespace(
+                actor="test", reason="world-02 add domain test", scope_id=ids["scope_id"], domain_id=domain_id,
+                content_json=str(out / f"activation-{domain_id}.json")))
+
+
+@pytest.mark.db
+@pytest.mark.owner
+def test_added_domains_get_their_roles_and_open_only_once_their_policy_is_installed(
+        provisioned, tmp_path, monkeypatch) -> None:
+    from memory_service_runtime.governed import control, db
+    from memory_service_runtime.governed.errors import GovernedError
+
+    _add(provisioned, DEPLOY / "domains-add.example.json", monkeypatch)
+    ids = json.loads((provisioned / "ids.json").read_text(encoding="utf-8"))
+    assert list(ids["domains"]) == ["company", "eo", "agents", "method"]
+    new = {key: ids["domains"][key] for key in ("agents", "method")}
+    for key, roles in {"ceo": ["CEO"], "tianshu": ["AGENT"]}.items():
+        assert [(row["domain"], row["role"]) for row in ids["principals"][key]["assignments"]][-2:] == [
+            ("agents", roles[0]), ("method", roles[0])]
+
+    domains, assignments, policies = _rows(ids["scope_id"])
+    assert {row["domain_id"]: row["name"] for row in domains}[new["agents"]] == "Agents（能力域 04）"
+    assert {(row["principal_id"], row["domain_id"], row["role"]) for row in assignments} >= {
+        (ids["principals"]["ceo"]["principal_id"], new["agents"], "CEO"),
+        (ids["principals"]["tianshu"]["principal_id"], new["method"], "AGENT")}
+    assert {row["domain_id"] for row in policies} == {ids["domains"]["company"], ids["domains"]["eo"]}
+    # 待装清单正好是两个新域，策略与供给时给 E&O 的一样（只有 notes 写域键）。
+    assert (provisioned / "activation-pending.txt").read_text(encoding="utf-8").split() == [new["agents"], new["method"]]
+    eo_policy = json.loads((provisioned / f"activation-{ids['domains']['eo']}.json").read_text(encoding="utf-8"))
+    agents_policy = json.loads((provisioned / f"activation-{new['agents']}.json").read_text(encoding="utf-8"))
+    assert agents_policy["action_roles"] == eo_policy["action_roles"]
+
+    db._close_pool()
+    try:
+        with control._connect() as conn:
+            control.issue_credential(conn, SimpleNamespace(
+                actor="test", reason="world-02 add domain test", scope_id=ids["scope_id"],
+                principal_id=ids["principals"]["ceo"]["principal_id"], label="ceo",
+                token_file=str(tmp_path / "ceo.token"), expires_in_days=1))
+        token = (tmp_path / "ceo.token").read_text().strip()
+        with pytest.raises(GovernedError) as refused:
+            with db.transaction(token) as (conn, ctx):
+                db.authorize_domain(conn, ctx, new["agents"], "world_create_object")
+        assert refused.value.code == "FORBIDDEN"
+        _install(provisioned, ids)
+        with db.transaction(token) as (conn, ctx):
+            assert [row["role"] for row in db.authorize_domain(conn, ctx, new["agents"], "world_create_object")] == ["CEO"]
+    finally:
+        db._close_pool()
+
+    # 重跑：域跳过、库与 ids.json 不变，策略都装了，待装清单为空。
+    ids_bytes, rows = (provisioned / "ids.json").read_bytes(), _rows(ids["scope_id"])
+    _add(provisioned, DEPLOY / "domains-add.example.json", monkeypatch)
+    assert (provisioned / "ids.json").read_bytes() == ids_bytes and _rows(ids["scope_id"]) == rows
+    assert (provisioned / "activation-pending.txt").read_text(encoding="utf-8") == ""
+
+    # 新域里的新主体接着用 add_principals.py 加。
+    person = tmp_path / "person.json"
+    person.write_text(json.dumps({"principals": {"agents-codex": {
+        "type": "agent", "display_name": "Agents 成员的 Codex", "roles": {"agents": ["AGENT"]}}}}), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["add_principals.py", str(person), str(provisioned)])
+    add_principals.main()
+    added = json.loads((provisioned / "ids.json").read_text(encoding="utf-8"))["principals"]["agents-codex"]
+    assert [(row["domain"], row["role"]) for row in added["assignments"]] == [("agents", "AGENT")]
+
+
+@pytest.mark.db
+@pytest.mark.owner
+def test_a_listed_domain_whose_name_differs_from_the_database_is_refused(provisioned, tmp_path, monkeypatch) -> None:
+    _add(provisioned, DEPLOY / "domains-add.example.json", monkeypatch)
+    before = (provisioned / "ids.json").read_bytes()
+    renamed = deepcopy(ADD_EXAMPLE)
+    renamed["domains"]["agents"] = "Agents"
+    (tmp_path / "renamed.json").write_text(json.dumps(renamed, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="名称与清单不同"):
+        _add(provisioned, tmp_path / "renamed.json", monkeypatch)
+    assert (provisioned / "ids.json").read_bytes() == before
+
+
+@pytest.mark.db
+@pytest.mark.owner
+def test_when_ids_json_cannot_be_replaced_the_database_rolls_back(provisioned, monkeypatch) -> None:
+    before = (provisioned / "ids.json").read_bytes()
+    scope_id = json.loads(before)["scope_id"]
+    rows_before = _rows(scope_id)
+
+    def refuse(*_args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(add_domains.os, "replace", refuse)
+    with pytest.raises(OSError, match="disk full"):
+        _add(provisioned, DEPLOY / "domains-add.example.json", monkeypatch)
+    assert (provisioned / "ids.json").read_bytes() == before and not (provisioned / "ids.json.tmp").exists()
+    assert _rows(scope_id) == rows_before
+
+
+@pytest.mark.db
+@pytest.mark.owner
+def test_an_ids_json_for_a_scope_this_database_does_not_have_is_refused(provisioned, monkeypatch) -> None:
+    ids = json.loads((provisioned / "ids.json").read_text(encoding="utf-8"))
+    (provisioned / "ids.json").write_text(json.dumps(ids | {"scope_id": str(uuid4())}, ensure_ascii=False, indent=1),
+                                          encoding="utf-8")
+    before = (provisioned / "ids.json").read_bytes()
+    with pytest.raises(ValueError, match="连错了库"):
+        _add(provisioned, DEPLOY / "domains-add.example.json", monkeypatch)
+    assert (provisioned / "ids.json").read_bytes() == before

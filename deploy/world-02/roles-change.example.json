@@ -1,0 +1,4 @@
+{
+ "grant": {"eo-owner": {"eo": ["DOMAIN_DRI"]}},
+ "revoke": {"eo-dri": {"eo": ["DOMAIN_DRI"]}}
+}

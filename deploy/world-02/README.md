@@ -6,7 +6,7 @@
 
 下文 `C=<短提交>`（构建提交的前 7 位，本机 `C=$(git rev-parse origin/world/0.2 | cut -c1-7)`）、`APP=/srv/app/apps/tkos-world-02`、`SRC=$APP/releases/world-02-$C`（源码）、`LAB=$APP/world-02`（env 与输出）、`B=world-02-$C-amd64`（构建产物目录名）。
 
-本目录的文件：`build_images.py`（本机构建两个镜像并打包）、`world-02.env.example`（env 模板）、`spec.example.json`（冒烟 scope 的域、主体与角色）、`spec.eo.example.json`（实验 scope 的名单，第 11 节）、`provision.py`（建 scope、域、主体、角色并生成 0.2 策略文件）、`provision-and-install.sh`（第 4–5 步整段，每个 scope 跑一遍，可重跑）、`smoke.py`（第 7 步：实验 scope 只探活，冒烟 scope 跑整条链，可重跑）、`examples.py`（第 7.5 节：在冒烟 scope 上实跑、生成给天枢的请求与返回示例）、`seed-eo-2026-10.json` 与 `seed_eo.py`（第 11 节：实验 scope 的 E&O 十月起点，按人分段播种）、`add_principals.py`、`add-principals.sh` 与 `principals-add.example.json`（第 12 节：给已在运行的 scope 加主体）、`nginx/world-02.conf`。
+本目录的文件：`build_images.py`（本机构建两个镜像并打包）、`world-02.env.example`（env 模板）、`spec.example.json`（冒烟 scope 的域、主体与角色）、`spec.eo.example.json`（实验 scope 的名单，第 11 节）、`provision.py`（建 scope、域、主体、角色并生成 0.2 策略文件）、`provision-and-install.sh`（第 4–5 步整段，每个 scope 跑一遍，可重跑）、`smoke.py`（第 7 步：实验 scope 只探活，冒烟 scope 跑整条链，可重跑）、`examples.py`（第 7.5 节：在冒烟 scope 上实跑、生成给天枢的请求与返回示例）、`seed-eo-2026-10.json` 与 `seed_eo.py`（第 11 节：实验 scope 的 E&O 十月起点，按人分段播种）、`add_principals.py`、`add-principals.sh` 与 `principals-add.example.json`（第 12 节：给已在运行的 scope 加主体）、`add_domains.py`、`add-domains.sh` 与 `domains-add.example.json`（第 13 节：给已在运行的 scope 加域）、`change_roles.py`、`change-roles.sh` 与 `roles-change.example.json`（第 14 节：调整已有主体的角色）、`nginx/world-02.conf`。
 
 ## 与 world-lab 的隔离
 
@@ -328,6 +328,65 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-onl
 
 之后照第 10 节把新的 `ids.json`、追加清单与新凭证拷进 tkos-secrets（只拷这几份，不整目录替换）；凭证照第 8 节给运行它的人，走安全渠道，不进文档与聊天。
 
+## 13. 给已在运行的 scope 加域
+
+0.2 里一个域只能有一个责任单元，能力域与战场各占一个域。`provision.py` 只在建 scope 时建域，第 12 节只往已有的域里加人。已在运行的 scope 要多一个能力域，用 `add-domains.sh`：它在 `migrate` 容器里跑 `add_domains.py`，在一个事务里建域、给清单列的已有主体加新域里的角色，提交前把 `ids.json` 原子换成追加后的版本（没提交成就换回原样）；再给库里还没有激活策略的域装策略（`tkos-governed-control install-activation-policy`，策略与供给时同一规则）。装上之前，新域里的动作一律被拒。不重装 profile，不动已有的域与已有域里的角色。
+
+追加清单：`domains` 是域键到域名；`grants` 是已有主体在新域里的角色，例如 CEO 要在新域持 CEO 才能建单元、确认目标，天枢要持 AGENT 才能在新域写与代记。`grants` 只能落在这份清单列的域上，已有域里改角色不在这里做；角色规则同 spec。按键幂等：`ids.json` 里已有的域跳过，但库里的域名要与清单一致、清单给它的角色要都已在 `ids.json` 里，否则整份拒绝；重跑只给还没有策略的域装策略。新域里的新主体（DRI、Mission Owner 与他们的 Agent）之后照第 12 节加。
+
+样例 `domains-add.example.json` 加 Agents 与 Method 两个能力域，给 CEO 与天枢新域里的角色。
+
+```bash
+scp deploy/world-02/{add_domains.py,add-domains.sh,domains-add.example.json} prod-host:$SRC/deploy/world-02/
+```
+
+主机上：
+
+```bash
+cp $SRC/deploy/world-02/domains-add.example.json $LAB/domains-<日期>.json   # 按要加的域与角色改
+sudo chown 10001 $LAB/out
+SRC=$SRC LAB=$LAB ADD=$LAB/domains-<日期>.json bash $SRC/deploy/world-02/add-domains.sh
+sudo chown -R "$USER:$USER" $LAB/out
+python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-only   # 不写库
+```
+
+之后照第 10 节把新的 `ids.json` 与追加清单拷进 tkos-secrets。
+
+域加好以后还不能记业务：新域里先要有责任单元与它的目标。下面几步经 HTTP 由本人做（或经同意代录），Agent 做不了：
+
+1. CEO 修订 Strategy 的责任结构块，加上新单元的责任单元条目组件（Strategy 在公司域）。
+2. CEO 在新域建责任单元，`architecture_ref` 以组件引用指到那个条目。
+3. DRI 建单元的长期目标，CEO 确认；DRI 建周期目标与 Mission、把 Mission 指派给 Owner。周期目标由 DRI 承诺、CEO 确认，Mission 由 Owner 承诺、DRI 确认。
+4. 要天枢代记的人，各自登记委托：委托只由本人登记，已有的委托不覆盖新域。
+
+## 14. 调整已有主体的角色
+
+已有域里换人持某个角色（例如一个域的 DOMAIN_DRI 换人），用 `change-roles.sh`：它在 `migrate` 容器里跑 `change_roles.py`，在一个事务里停用要撤的指派（`active=false`，`valid_to` 记为此刻，不删）、建要加的指派，并推进 scope 的 `auth_epoch`（同控制面吊销，与在途的已授权事务串行）；提交前把 `ids.json` 原子换成调整后的版本。不签凭证，不动策略与主体本身。
+
+调整清单：`grant` 与 `revoke` 都是 `{主体键: {域键: [角色…]}}`，主体与域必须已在 `ids.json` 里；加的角色按 spec 的规则校验，同一个主体、域、角色不能既加又撤。按内容幂等：已持有的不再加，`ids.json` 里已经没有的不再撤，跳过的项都打印出来；要撤的指派在库里已经不生效（`ids.json` 与库不一致）就整份拒绝。
+
+样例 `roles-change.example.json` 把 E&O 的 DOMAIN_DRI 从 `eo-dri` 换到 `eo-owner`，两人原有的 OWNER 与 IC 不动。主体键是供给时起的名字，换角色后键与凭证文件名都不改。
+
+换角色只改此后的判权，已记的事件与回执不变：
+
+- 域的 DRI（责任单元的 DRI、周期目标的责任人与承诺人、Mission 的确认人）随即换成新持有人。
+- 天枢代记时按被代记的人当前的角色判权（按代记规则推断，未实测）：新 DRI 已登记、覆盖门的委托直接可用；代旧 DRI 记 DRI 的门会被拒。
+
+```bash
+scp deploy/world-02/{change_roles.py,change-roles.sh,roles-change.example.json} prod-host:$SRC/deploy/world-02/
+```
+
+主机上：
+
+```bash
+cp $SRC/deploy/world-02/roles-change.example.json $LAB/roles-<日期>.json   # 按要调的角色改
+sudo chown 10001 $LAB/out
+SRC=$SRC LAB=$LAB CHANGE=$LAB/roles-<日期>.json bash $SRC/deploy/world-02/change-roles.sh
+sudo chown -R "$USER:$USER" $LAB/out
+```
+
+之后把主机上 `spec.json` 里的角色照改（重建时按它供给），连同新的 `ids.json` 与调整清单照第 10 节拷进 tkos-secrets。
+
 ## 已核与未验证
 
 已核（2026-09-28 本机）：用 `build_images.py` 对 49abd15 构建 amd64 与 arm64、对 7c58d9e（合入 #57）构建 arm64，镜像内 0.2 安装材料与提交源码一致、协议支持集合含 0.2，镜像包 `docker load` 可加载。本机预演（项目 `tkos-world-02-rehearsal`、端口 8051、7c58d9e 的 arm64 镜像、同一份 compose 与本目录的脚本，`spec-smoke.json` 用第 2 步那行命令生成）：第 3 步；第 4–5 步两个 scope 各两遍（第一遍各装 profile、策略、登记与三个域的激活策略、签 9 枚凭证；第二遍供给与凭证跳过、profile 报已安装）；实验 scope 的 `--probe-only` 13 项全过，对它跑完整冒烟在建任何对象之前 FAIL；冒烟 scope 的完整冒烟两遍（94 项、92 项全过），第二遍沿用骨架并带 `--mcp-cli`（CLI 三项、MCP 四项与两条事件的 HTTP 读回全过）。收尾时库里两个 scope，实验 scope 的对象、事件、回执都是 0，冒烟 scope 18 个对象、62 条事件、62 张回执。预演栈已 `down -v`。
@@ -380,6 +439,10 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-onl
 - `ids.json` 由 6 个主体变为 7 个，原有主体与凭证不变。
 - `--probe-only` 本机口 7 枚凭证全过；用新凭证列对象 200，读到实验 scope 的 9 个对象。
 - 归档：tkos-secrets ca3a8e7（新的 `ids.json`、`add-20261008.json`、`ceo-codex.token`）。
+
+第 13 节，2026-10-08 本机隔离验收栈（`tests/test_world_02_add_domains.py`）：供给一个随机 scope、给它的两个域装好策略，再按样例加 Agents 与 Method。域与角色入库，`ids.json` 追加，待装清单正好是两个新域，策略与 E&O 的相同；装策略之前 CEO 在新域建对象被拒（FORBIDDEN），装上之后放行；重跑库与 `ids.json` 不变、待装清单为空；新域接着用 `add_principals.py` 加主体可行。`add-domains.sh` 本身没在容器里跑过，主机未跑。
+
+第 14 节，2026-10-09 本机隔离验收栈（`tests/test_world_02_change_roles.py`）：供给一个随机 scope 并装好策略，按样例换 E&O 的 DOMAIN_DRI。换之前 `eo-dri` 能承诺周期目标、`eo-owner` 不能，换之后反过来；旧指派停用并记了结束时间、没有删，只多一条新指派，`auth_epoch` 前进 1；重跑库、`auth_epoch` 与 `ids.json` 都不变；`ids.json` 记的指派在库里已停用时整份拒绝。`change-roles.sh` 本身没在容器里跑过，主机未跑。
 
 未验证：并发写下的外部引用唯一性；大数据量下列对象的性能；天枢凭这三条委托实际代记。
 

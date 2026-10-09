@@ -216,7 +216,7 @@ rm -rf /tmp/tkos-secrets
 
 ## 11. 实验 scope 的名单与十月起点播种
 
-实验 scope 只建公司域 `company` 与 E&O 域 `eo`（Agents 单元这次不参与），名单按 `spec.eo.example.json`：
+实验 scope 建时只有公司域 `company` 与 E&O 域 `eo`，名单按 `spec.eo.example.json`（2026-10-09 起另有 Agents、Method 两个域与追加的主体，E&O 的 DOMAIN_DRI 两人都持，见文末记录）：
 
 | 键 | 是谁 | 角色 |
 |-|-|-|
@@ -440,9 +440,19 @@ sudo chown -R "$USER:$USER" $LAB/out
 - `--probe-only` 本机口 7 枚凭证全过；用新凭证列对象 200，读到实验 scope 的 9 个对象。
 - 归档：tkos-secrets ca3a8e7（新的 `ids.json`、`add-20261008.json`、`ceo-codex.token`）。
 
-第 13 节，2026-10-08 本机隔离验收栈（`tests/test_world_02_add_domains.py`）：供给一个随机 scope、给它的两个域装好策略，再按样例加 Agents 与 Method。域与角色入库，`ids.json` 追加，待装清单正好是两个新域，策略与 E&O 的相同；装策略之前 CEO 在新域建对象被拒（FORBIDDEN），装上之后放行；重跑库与 `ids.json` 不变、待装清单为空；新域接着用 `add_principals.py` 加主体可行。`add-domains.sh` 本身没在容器里跑过，主机未跑。
+第 13 节，2026-10-08 本机隔离验收栈（`tests/test_world_02_add_domains.py`）：供给一个随机 scope、给它的两个域装好策略，再按样例加 Agents 与 Method。域与角色入库，`ids.json` 追加，待装清单正好是两个新域，策略与 E&O 的相同；装策略之前 CEO 在新域建对象被拒（FORBIDDEN），装上之后放行；重跑库与 `ids.json` 不变、待装清单为空；新域接着用 `add_principals.py` 加主体可行。主机上的运行见下文 2026-10-09 记录。
 
-第 14 节，2026-10-09 本机隔离验收栈（`tests/test_world_02_change_roles.py`）：供给一个随机 scope 并装好策略，按样例换 E&O 的 DOMAIN_DRI。换之前 `eo-dri` 能承诺周期目标、`eo-owner` 不能，换之后反过来；旧指派停用并记了结束时间、没有删，只多一条新指派，`auth_epoch` 前进 1；重跑库、`auth_epoch` 与 `ids.json` 都不变；`ids.json` 记的指派在库里已停用时整份拒绝。`change-roles.sh` 本身没在容器里跑过，主机未跑。
+第 14 节，2026-10-09 本机隔离验收栈（`tests/test_world_02_change_roles.py`）：供给一个随机 scope 并装好策略，按样例换 E&O 的 DOMAIN_DRI。换之前 `eo-dri` 能承诺周期目标、`eo-owner` 不能，换之后反过来；旧指派停用并记了结束时间、没有删，只多一条新指派，`auth_epoch` 前进 1；重跑库、`auth_epoch` 与 `ids.json` 都不变；`ids.json` 记的指派在库里已停用时整份拒绝。主机上的运行见下文 2026-10-09 记录。
 
-未验证：并发写下的外部引用唯一性；大数据量下列对象的性能；天枢凭这三条委托实际代记。
+2026-10-09，按第 14、13、12 节在实验 scope 上依次跑了 `change-roles.sh`、`add-domains.sh`、`add-principals.sh`（#117 的工具，ec9c7bd），没有重建、没有换镜像：六份新文件拷进 `releases/v0.6.1/deploy/world-02/`（与仓库逐字节一致，`provision.py` 也一致）；改前的 `ids.json` 与 `spec.json` 备份为 `*.bak-20261009`，输出目录的属主跑完还原。
+
+- 角色：`eo-owner` 在 E&O 加 DOMAIN_DRI，不撤 `eo-dri` 的，两人都持 DOMAIN_DRI、OWNER、IC；主机的 `spec.json` 照改。
+- 加域：`agents`、`method` 两个能力域，激活策略各装一版；CEO 在两域持 CEO、在 `agents` 另持 DOMAIN_DRI，天枢两域持 AGENT。
+- 加主体：7 个（Method 的 DRI、Agents 的两位 Mission Owner，以及 4 个各在本域持 AGENT 的 Agent），各签 90 天凭证。
+- 两个新工具重跑都没有改动、待装策略为空；`--probe-only` 本机口 14 个主体全过。
+- 归档：tkos-secrets 3aaa898。
+
+之后经 HTTP 照 10 月战场图录入两个新域的结构：Strategy 责任结构加两个条目、两个责任单元、两个六个月目标并确认、两个 10 月目标（草稿），由 E&O DRI 代 CEO 录入并记代录说明。一次性脚本与状态文件含内部材料，只归档在 tkos-secrets（cc80d52），不进仓库。
+
+未验证：并发写下的外部引用唯一性；大数据量下列对象的性能；天枢凭这三条委托实际代记；换 DRI 后天枢按新 DRI 的委托代记门（第 14 节，推断）。
 

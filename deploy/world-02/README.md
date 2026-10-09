@@ -458,3 +458,10 @@ sudo chown -R "$USER:$USER" $LAB/out
 
 
 2026-10-09 下午，按第 12 节再加 1 个 Agent：E&O DRI 的 Claude Code，只在 E&O 域持 AGENT，签 90 天凭证，给每日进展 skill（`skills/tkos-world-daily`）写本人的日进展用。主机上的三份工具与仓库逐字节一致；改前的 `ids.json` 备份为 `$LAB/ids.json.bak-20261009b`，输出目录的属主跑完还原；`--probe-only` 本机口 15 个主体全过。归档：tkos-secrets b476bf9（新的 `ids.json`、追加清单与新凭证）。
+
+2026-10-09 傍晚，按第 13、12 节再加三个能力域与 6 个主体，没有重建、没有换镜像：ModelHub（07）、Talent & Organization（08）、Finance, Compliance & Operations（09），CEO 三域持 CEO、天枢三域持 AGENT；三位域 DRI 各在本域持 DOMAIN_DRI、OWNER、IC，另有 3 个各在本域持 AGENT 的 Agent，各签 90 天凭证。主机上的工具与仓库逐字节一致；改前的 `ids.json` 备份为 `$LAB/ids.json.bak-20261009c`，输出目录的属主跑完还原。
+
+- 第一次跑 `add-domains.sh` 在提交之后失败：`add_domains.py` 写 `activation-pending.txt` 时，上一次运行留下的同名文件属部署用户，一次性容器（uid 10001）覆盖不了。域与角色已提交、`ids.json` 已换，三个新域的激活策略没装。删掉那个空的旧文件后重跑：域跳过，只装了三份策略。以后在这台主机上重跑第 12、13 节的脚本，先 `sudo chown -R 10001 $LAB/out`。
+- `--probe-only` 本机口 21 个主体全过；三个新 Agent 写快照只能落在本域的周期目标上（只 prepare：本域 200，别的域 403）。
+- 之后经 HTTP 照 10 月战场图录入三个域的结构：Strategy 责任结构加三个条目、三个责任单元（带天枢的能力域编码 07、08、09）、三个六个月目标与三个 10 月目标，都是草稿，由 E&O DRI 代 CEO 录入并记代录说明。门不代做：六个月目标待 CEO 确认，10 月目标待各域 DRI 承诺。一次性脚本与状态文件只归档在 tkos-secrets。
+- 归档：tkos-secrets 2740b04（新的 `ids.json`、两份追加清单、6 枚新凭证、录入脚本与状态文件）。

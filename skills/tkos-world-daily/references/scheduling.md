@@ -56,6 +56,8 @@ approval_mode = "approve"
 
 也可以直接在 Codex 对话里说「建一个每个工作日 20:30 运行 `$tkos-world-daily 定时运行` 的定时任务，项目用 ~/tkos-daily」。
 
+粘贴时 Codex 会把 `$tkos-world-daily` 弹成选 skill 的框，选上之后把后半句补全即可。建好后在 **Scheduled** 里点开这个任务核对：提示里要有 tkos-world-daily 和「定时运行」四个字，缺了它会当成本人在场、一直等确认。
+
 - 到点时电脑要开着、应用要在运行；结果在 **Scheduled** 里看。
 - 定时任务按你的默认沙箱运行。读本机会话不受影响；读飞书要联网，在沙箱里多半会失败，skill 会跳过飞书。
 - 第一次定时运行后看一眼结果。tkos-world 的调用若被拦（没有事件 id），把 Scheduled 里那次运行的报错截图发给管理员。

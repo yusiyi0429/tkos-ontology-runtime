@@ -29,12 +29,15 @@ venv/bin/tkos-world --help
 
 ## 三、放好凭证
 
-把凭证存成只有自己可读的文件，用时从文件读进环境变量：
+把凭证存成只有自己可读的文件，用时从文件读进环境变量。先把下面这段粘进终端回车，它会停下来等你；再去复制凭证，回到终端粘贴、回车（输入不显示）。不要先复制凭证再复制命令：复制命令会把剪贴板里的凭证冲掉，文件里存下的就是命令本身。
 
 ```sh
 umask 077
-pbpaste > ~/.tkos-world/agent.token    # Agent 凭证；本人凭证另存 token
+read -rs 'T?粘贴 Agent 凭证后回车（不显示）: ' && printf '%s' "$T" > ~/.tkos-world/agent.token && unset T && echo
+grep -q pbpaste ~/.tkos-world/agent.token && echo "❌ 存成了命令文字，重来" || echo "✅ 已存好"
 ```
+
+这是 zsh 的写法（macOS 默认 shell）；bash 写成 `read -rsp '粘贴 Agent 凭证后回车（不显示）: ' T`。本人凭证照样另存为 `~/.tkos-world/token`。
 
 在 `~/.zshrc`（或你用的 shell 配置）里加：
 

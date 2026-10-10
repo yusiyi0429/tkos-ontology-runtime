@@ -1,8 +1,9 @@
-"""交付候选：只用镜像里 /opt/tkos/docs 的材料，经控制面四步把 Method 0.4、0.5 与 world 0.1 各装进一个合成 scope。
+"""交付候选：只用镜像里 /opt/tkos/docs 的材料，经控制面四步把 Method 0.4、0.5 与 world 0.1、0.2 各装进一个合成 scope。
 
 在候选镜像里以迁移所有者身份运行（DATABASE_URL 与 MIGRATION_DATABASE_URL 都是 owner）。四步是 install-profile
-（核对契约、本体登记或 world 登记的字节）、install-policy（scope 默认协议）、set-registry（支持登记）与
-install-activation-policy（在该域现有的激活策略上开放本协议的动作；门动作的角色取 world 登记的门表）。
+（核对契约、本体登记或 world 登记的字节；world 的 profile 同时钉契约与登记）、install-policy（scope 默认协议）、
+set-registry（支持登记）与 install-activation-policy（在该域现有的激活策略上开放本协议的动作；门动作的角色取
+world 登记的门表）。world 0.2 的激活策略同 deploy/world-02/provision.py 的手工安装。
 只打印一行 JSON：每步的退出码与 ok、各 scope 的 id 与域、CEO 的凭证。凭证由调用方取走，不进交付清单。
 """
 from __future__ import annotations
@@ -20,6 +21,7 @@ from memory_service_runtime.governed import bootstrap
 
 DOCS = os.environ.get("TKOS_DOCS", "/opt/tkos/docs")
 ROLES = ["AGENT", "CEO", "DOMAIN_DRI", "IC", "MISSION_DRI"]
+WORLD_V02_ROLES = [*ROLES, "OWNER", "VERIFIER"]  # 同 deploy/world-02/provision.py 的 WORLD_ROLES
 PROTOCOLS = {
     "method-0.4": {"protocol": "tkos.method", "version": "tkos.method/0.4",
                    "profile": "contracts/method-profile-0.4.json", "registry": "runtime-method-registry-0.4.json",
@@ -32,6 +34,10 @@ PROTOCOLS = {
                   "profile": "contracts/world-profile-0.1.json", "registry": "runtime-world-support-0.1.json",
                   "files": ["--contract-file", "contracts/tkos-world-0.1.md",
                             "--world-registry-file", "contracts/world-registry-0.1.json"]},
+    "world-0.2": {"protocol": "tkos.world", "version": "tkos.world/0.2",
+                  "profile": "contracts/world-profile-0.2.json", "registry": "runtime-world-support-0.2.json",
+                  "files": ["--contract-file", "contracts/tkos-world-0.2.md",
+                            "--world-registry-file", "contracts/world-registry-0.2.json"]},
 }
 
 
@@ -52,13 +58,17 @@ def control(*args: str) -> dict:
 
 
 def activation_roles(name: str, spec: dict) -> dict[str, list[str]]:
-    """本协议的全部动作；world 的门动作只给登记的门角色，其余交给服务代码的责任人规则。"""
+    """本协议的全部动作；world 的门动作只给登记的门角色，其余交给服务代码的责任人规则。
+    world 0.2 的其余动作对全部 0.2 world 角色开放（多 OWNER、VERIFIER），同 deploy/world-02/provision.py。"""
     actions = load(spec["registry"])["actions"]
-    gates = {}
-    if name == "world-0.1":
-        gates = {item["action"]: item["gate_roles"] for item in load("contracts/world-registry-0.1.json")["actions"]
+    gates, roles = {}, ROLES
+    if name in ("world-0.1", "world-0.2"):
+        registry = f"contracts/world-registry-{name.removeprefix('world-')}.json"
+        gates = {item["action"]: item["gate_roles"] for item in load(registry)["actions"]
                  if item["gate_roles"] is not None}
-    return {action: gates.get(action, ROLES) for action in actions}
+    if name == "world-0.2":
+        roles = WORLD_V02_ROLES
+    return {action: gates.get(action, roles) for action in actions}
 
 
 def current_policy(scope_id: str, domain_id: str) -> dict:

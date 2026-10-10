@@ -10,8 +10,9 @@
 5. 在这套栈上核对：
    - 迁移清单与每个文件的 SHA256；
    - 只用镜像里 /opt/tkos/docs 的材料，经控制面四步（profile、scope 默认策略、支持登记、激活策略）
-     把 Method 0.4、0.5 与 world 0.1 各装进一个合成 scope（install_protocols.py，在候选镜像里运行）；
-   - 经 HTTP 办真实动作：0.5 由 CEO 登记并确认公司级约束、读回自己的回执；world 由 CEO 建 Company；
+     把 Method 0.4、0.5 与 world 0.1、0.2 各装进一个合成 scope（install_protocols.py，在候选镜像里运行）；
+   - 经 HTTP 办真实动作：0.5 由 CEO 登记并确认公司级约束、读回自己的回执；world 0.1 由 CEO 建 Company；
+     world 0.2 由 CEO 建 Company、读回类型与契约版本，再带写入声明三项修订它（场景钉 Company 第 1 版）；
      0.4 只核对分派（装了 0.4 的 scope 由 0.4 规则答复，没装的在协议层拒绝），成功路径由 Method 0.4 验收覆盖。
 6. 升级路径：已发布的 v0.4.0 镜像里的迁移文件与候选的同名文件逐字节一致；用 v0.4.0 镜像把一个新库迁到它的
    迁移头，再用候选镜像升级，核对只补上之后的迁移、旧行回填的摘要就是 v0.4.0 文件的摘要。
@@ -108,7 +109,8 @@ def _target(base: str, token: str, object_id: str) -> dict:
 
 def exercise_protocols(base: str, installed: dict) -> dict:
     """装好之后经 HTTP 核对：0.4 的请求进了 0.4 的业务规则；0.5 由 CEO 登记并确认公司级约束（0.5 独有动作），
-    再读回自己的回执；world 由 CEO 建 Company。只返回状态码、错误与对象上的协议与阶段，不带凭证。"""
+    再读回自己的回执；world 0.1 由 CEO 建 Company；world 0.2 由 CEO 建 Company，再带写入声明修订它。
+    只返回状态码、错误与对象上的协议与阶段，不带凭证。"""
     now = datetime.now(timezone.utc).replace(microsecond=0)
     period = {"start": (now - timedelta(days=30)).isoformat(), "end": (now + timedelta(days=335)).isoformat()}
     report = {}
@@ -154,18 +156,52 @@ def exercise_protocols(base: str, installed: dict) -> dict:
     view = (http(base, "GET", f"/v1/world/objects/{receipt['result']['object_id']}", world["ceo_token"])[1]
             if status == 200 else {})
     report["world-0.1"] = {"create_company": _outcome(status, receipt), "object_type": view.get("object_type")}
+    report["world-0.2"] = exercise_world_v02(base, installed["world-0.2"])
     return report
+
+
+def exercise_world_v02(base: str, world: dict) -> dict:
+    """world 0.2：CEO 建 Company，读回类型与契约版本；再由 CEO 带写入声明三项修订这个 Company。
+    声明的场景须是本 scope 已有的 0.2 业务对象（契约第 9.3 节），新 scope 里建第一个对象时没有可引用的场景；
+    人建对象不强制声明（只对 Agent 强制），所以声明放在第二个写入上，场景钉 Company 第 1 版；回执里的场景是
+    钉定结构，另带业务形式 ref，ref 应就是交上去的场景。"""
+    status, receipt = act(base, world["ceo_token"], "tkos.world/0.2", "world_create_object",
+                          {"domain_id": world["domain_id"], "object_type": "Company",
+                           "payload": {"title": "Candidate company", "blocks": {}}})
+    result = {"create_company": _outcome(status, receipt)}
+    if status != 200:
+        return result
+    company, scene = receipt["result"]["object_id"], receipt["result"]["ref"]
+    view = http(base, "GET", f"/v1/world/objects/{company}", world["ceo_token"])[1]
+    business = view.get("business") or {}
+    result.update(object_type=business.get("object_type"),
+                  contract_version=(view.get("protocol") or {}).get("contract_version"))
+    declaration = {"scene": scene, "trigger": "Delivery candidate check", "human_acceptance": {"required": False}}
+    status, receipt = act(base, world["ceo_token"], "tkos.world/0.2", "world_revise_object",
+                          {"payload": {"blocks": {"identity": {"text": "Delivery candidate check."}}},
+                           "declaration": declaration},
+                          {"object_id": company, "revision_id": business.get("revision_id"),
+                           "expected_version": business.get("object_version")})
+    result["declared_revision"] = _outcome(status, receipt)
+    if status == 200:
+        pinned = (receipt["result"].get("declaration") or {}).get("scene") or {}
+        result["declared_scene_pinned"] = pinned.get("ref") == scene
+    return result
 
 
 def protocols_work(report: dict) -> bool:
     m04, m05, world = report["method-0.4"], report["method-0.5"], report["world-0.1"]
+    w02 = report["world-0.2"]
     return (m04["installed_scope"]["status"] == 403 and m04["installed_scope"]["error"].get("code") == "FORBIDDEN"
             and m04["scope_without_0_4"]["status"] == 409
             and str(m04["scope_without_0_4"]["error"].get("code")).startswith("PROTOCOL_")
             and m05["record_constraint"]["status"] == 200 and m05.get("confirm_constraint", {}).get("status") == 200
             and m05.get("read_own_receipt") == 200
             and m05.get("contract_version") == "tkos.method/0.5" and m05.get("phase") == "confirmed"
-            and world["create_company"]["status"] == 200 and world["object_type"] == "Company")
+            and world["create_company"]["status"] == 200 and world["object_type"] == "Company"
+            and w02["create_company"]["status"] == 200 and w02.get("object_type") == "Company"
+            and w02.get("contract_version") == "tkos.world/0.2"
+            and w02.get("declared_revision", {}).get("status") == 200 and w02.get("declared_scene_pinned") is True)
 
 
 def free_port() -> int:
@@ -334,7 +370,7 @@ class Candidate:
         steps = {name: [{key: step[key] for key in ("command", "rc", "ok")} for step in item["steps"]]
                  for name, item in installed.items()}
         self.manifest["protocol_installs"] = steps
-        self.check("method_0_4_0_5_and_world_0_1_install_from_the_image_materials",
+        self.check("method_0_4_0_5_and_world_0_1_0_2_install_from_the_image_materials",
                    all(step["rc"] == 0 and step["ok"] for items in steps.values() for step in items), steps=steps)
         report = exercise_protocols(f"http://127.0.0.1:{self.port}", installed)
         self.manifest["protocol_actions"] = report

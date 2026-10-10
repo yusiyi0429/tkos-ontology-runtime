@@ -53,6 +53,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 | `workbench/dashboard/` | 看板前端，构建产物随仓库提交 |
 | `acceptance/` | 各协议的独立验收矩阵，每个目录有自己的 README |
 | `experiments/` | world 0.1、0.2 的播种与实验 |
+| `skills/` | 给 Codex、Claude Code 装的 skill：`tkos-world` 通用入口，`tkos-world-daily` 把每日进展写进本体 |
 | `deploy/` | 离线发布与 world-02 等实例 |
 | `docs/` | 契约、ADR、发布说明与验收报告 |
 

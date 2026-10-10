@@ -45,7 +45,7 @@ Task 之上的对象在两条线上同形（验收逐块核对）；两条线只
 
 五段都没有写分工。
 
-身份一律是角色键（`b_spec.json`，`deploy/world-02/provision.py` 的格式）：`ceo`（公司域与 E&O 域的 CEO）、`eo-dri`（DOMAIN_DRI、OWNER、IC；OWNER 是试用回放的 Mission 要的，同 world-02 实例的名单，冒烟的结果不因此变）、`eo-owner`（Mission Owner：OWNER、IC）、`eo-ic`（IC）、`eo-coagent`（E&O 的 Co-Agent，AGENT）、`exec-agent`（执行 Agent，AGENT）。显示名也是角色名，仓库里不出现真名与真实账号。
+身份一律是角色键（`b_spec.json`，`deploy/world-02/provision.py` 的格式）：`ceo`（公司域与 E&O 域的 CEO）、`eo-dri`（DOMAIN_DRI、OWNER、IC；OWNER 是试用回放的 Mission 要的，同 world-02 实例的名单，冒烟的结果不因此变）、`eo-owner`（Mission Owner：DOMAIN_DRI、OWNER、IC；DOMAIN_DRI 同 world-02 实例 2026-10-09 起的名单，试用期这条 Mission 由它确认，回放才记得下）、`eo-ic`（IC）、`eo-coagent`（E&O 的 Co-Agent，AGENT）、`exec-agent`（执行 Agent，AGENT）。显示名也是角色名，仓库里不出现真名与真实账号。
 
 ## 2. 执行脚本
 
@@ -275,4 +275,5 @@ python3 -m experiments.world_v02.b_drive status $B/task-only           # 只看�
   - 隔离库预演（2026-09-29，本票分支）：`b_rehearse` 全过：转写出执行脚本 38 步、Task 3 个（初始段 2 段，脚本里划段 2 步）、未转写 4 条；Task+Activity 线 40 步全部原生；Task-only 线原生 33、粗粒度 6、被拒 1（执行 Agent 交付自己那一段，`FORBIDDEN`）；两条线的 Mission、Task、Activity 的生命周期与仿真实 scope 一致。这是预演的合成记录，不是实验结论。
   - 加了 eo-dri 的 OWNER 之后在同一个库上重跑冒烟，结果不变（Task-only 线原生 20、粗粒度 21、被拒 8，结论同第 7 节）。
   - 按 Content Pact 的新块（#83，2026-09-30，分支 `world/0.2-pact-83`，隔离栈新库 `tkos_a1_method_f8bb68e5e02b46a8`）：`b_rehearse` 全过，四项判定（播种读回、Mission 关闭、Task+Activity 线无被拒、生命周期与仿真实 scope 一致）都为真；转写出执行脚本 38 步、Task 3 个（初始段 2 段，脚本里划段 2 步）、未转写 4 条、请审 0 条；Task+Activity 线 40 步全部原生；Task-only 线原生 33、粗粒度 6、被拒 1，与改块前相同。段带的属性在两条线上都落下了（初始段 `task_1.s1` 的执行主体由显示名换成 `eo-owner`，`task_1.s2` 带齐四项；Activity 划出的段带预期产出与质量标准）。同一个库上冒烟也重跑并重录（第 7 节）。这仍是预演的合成记录，不是实验结论。
+  - eo-owner 加 DOMAIN_DRI 之后（2026-10-10，隔离栈新库 `tkos_a1_method_36e9d73f5a264b0e`）：冒烟重跑，结果不变（Task+Activity 线 49 步全部原生；Task-only 线原生 20、粗粒度 21、被拒 8；五项观测与结论同第 7 节）。另按 10/10 从实验 scope 只读试转写出的 lines，加上三道门（CEO 确认周期目标、eo-dri 承诺这条 Mission、eo-owner 确认这条 Mission）在同一个库上播种：改之前 eo-owner 的确认在 prepare 阶段被拒（`FORBIDDEN`），改之后两条线都记下、读回核对无问题。
 - 未验证：真实记录的转写与回放，要等 10/16 之后；实例上的对照表、读凭证与 Mission id 由转写时填。

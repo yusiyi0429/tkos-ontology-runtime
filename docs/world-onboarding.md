@@ -133,7 +133,7 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 仓库里的 [`skills/tkos-world-daily/`](../skills/tkos-world-daily/SKILL.md) 是一个 skill：每天从你本机 Codex、Claude Code 的会话里整理出当天的工作进展，按你负责的 Mission 或目标写进业务世界——先记一条外部事件，再写一条引用它的状态快照，都记在你的 Agent 名下、读侧标为未经确认。它只用上面接好的 MCP，不需要另外的凭证。
 
 - 装：把整个 `tkos-world-daily` 文件夹（管理员会发压缩包，也可以从仓库的 `skills/` 目录取）放进 `~/.agents/skills/`（Codex）或 `~/.claude/skills/`（Claude Code），重启。
-- 先手动跑一次：Codex 里说 `$tkos-world-daily`，Claude Code 里输入 `/tkos-world-daily`。第一次它会帮你建 `~/.tkos-world/daily.json`（你的名字、principal id、要写的对象），你确认后才写，最后汇报事件与快照的 id。
+- 先手动跑一次：Codex 里说 `$tkos-world-daily`，Claude Code 里输入 `/tkos-world-daily`。第一次它会先问你是谁，再按名字找你负责的 Mission 或目标，帮你建 `~/.tkos-world/daily.json`（你的名字、principal id、要写的对象），你确认后才写，最后汇报事件与快照的 id。你名下还没有对象时（例如你是单元成员），它会请你给出要写的对象 id 和你的 principal id，这两个找管理员要。
 - 定时：每个工作日 20:30 跑一次，Codex 桌面版在 **Scheduled** 里建，Claude Code 桌面版在 **Routines** 里建。定时运行没人点批准，桌面应用也不读 `~/.zshrc`，所以先要把凭证改成从文件读、把用到的六个工具预先放行，步骤见 [`references/scheduling.md`](../skills/tkos-world-daily/references/scheduling.md)。
 - 写什么：只写工作事实，长内容给链接；不碰凭证，不做承诺、确认、指派与建对象。快照写了不能改，写错了用新快照更正。
 

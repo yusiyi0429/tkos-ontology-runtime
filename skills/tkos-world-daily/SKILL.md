@@ -33,12 +33,13 @@ description: 把今天的工作进展写进 tkos.world 本体（world-02）。�
 
 提示里写了「定时运行」就是定时任务在跑，没人可问；否则当作本人在场。
 
-没有这个文件时先建，要和本人确认；定时运行时什么都不写，汇报「缺 ~/.tkos-world/daily.json，请先手动运行一次」。
+没有这个文件时先建，要和本人确认；定时运行时什么都不写，汇报「缺 ~/.tkos-world/daily.json，请先手动运行一次」。工具读不出「我是谁」：凭证只代表你的 Agent，不说明是哪个人，所以先问。
 
-1. `world_list_objects`（`type` 为 `Mission`，`period` 为本月 `YYYY-MM`）列出本月的 Mission；对候选逐个 `world_get_object`，看 `identity` 里的责任人。
-2. 请本人确认哪几个是他的。还没有自己 Mission 的，用他所在单元本月的周期目标（`type` 为 `PeriodGoal`），再没有就用责任单元本身。
-3. `person.principal_id` 取责任人里本人的 principal id，`person.name` 用本人的名字。
-4. 写好文件，给本人看一眼内容。
+1. 问一次本人的名字。提示里已经给了名字、要写的对象 id 或 principal id 的，直接用，不再问。
+2. 按名字找本人负责的对象，依次找：本月的 Mission（`world_list_objects`，`type` 为 `Mission`，`period` 为本月 `YYYY-MM`），没有就找本月的周期目标（`type` 为 `PeriodGoal`），再没有就找责任单元（`type` 为 `ResponsibilityUnit`）。对候选逐个 `world_get_object`，看 `identity` 里的责任人是不是本人；找到的列给本人，确认写哪几个。
+3. 找不到本人负责的对象（例如本人是单元成员、责任人是别人）：直说没找到，请本人给出要写的对象 id 和自己的 principal id（管理员那里有）。不要按会话内容把别人负责的对象推荐给本人。
+4. 本人给的对象 id 先 `world_get_object` 核对存在。`person.principal_id` 取责任人里本人的 principal id，本人给了就用给的；`person.name` 用本人的名字。
+5. 写好文件，给本人看一眼内容。
 
 ## 每次运行
 

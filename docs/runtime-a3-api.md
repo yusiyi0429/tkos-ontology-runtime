@@ -6,7 +6,7 @@
 
 需要迁移 `0020_execution_handover.sql`，并通过既有控制面为目标 scope 追加 [A3 support registry](runtime-a3-registry.json)。Profile、创建策略、对象绑定仍由 A1 控制面治理，A3 不自动迁移或改绑旧对象。旧 A1 只读 registry、A2 registry 和 legacy 绑定保持原语义。
 
-新增对象为 ExecutionPlan；ExecutionCommitment、WorkItem、Deliverable 按服务端协议绑定选择 A3 或旧语义。客户端必须显式携带 `contract_version: "tkos.contract-a/0.1"`。缺失声明不能降级执行。更新后的 [OpenAPI](../contracts/openapi.json) 对应当前应用生成结果；服务自身也提供 `/openapi.json`。
+新增对象为 ExecutionPlan；ExecutionCommitment、WorkItem、Deliverable 按服务端协议绑定选择 A3 或旧语义。客户端必须显式携带 `contract_version: "tkos.contract-a/0.1"`。缺失声明不能降级执行。[OpenAPI 快照](../contracts/openapi.json) 含 A3 的请求形状（`ExecutionPlan` 等），但它是 v0.2.1 时导出的，之后加的接口不在里面；当前代码生成的 OpenAPI 由运行中的服务在 `/openapi.json` 给出。
 
 所有业务命令仍为 `POST /v1/actions/prepare` 与 `POST /v1/actions`，使用调用者自己的 Bearer 身份。共同字段为 `action_type`、`target`、`expected_versions`、`idempotency_key`、`reason`、`params`、`contract_version`。创建时 target=null；其他动作 target 包含 object_id、revision_id、expected_version。
 

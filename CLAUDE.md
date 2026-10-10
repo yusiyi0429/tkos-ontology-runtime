@@ -97,7 +97,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 - 之后的 Method 版本用按版本命名的目录，例如 `acceptance/method_v04/`、`acceptance/method_v05/`（0.5 实际驱动了哪些路径见其 README）。
 - `acceptance/composition_a2_independent/`、`acceptance/execution_a3_independent/`、`acceptance/protocol_a1_independent/`——各协议独立矩阵。
 - `acceptance/runtime/`——v0.2 的 HTTP/DB/S3/故障与恢复验收（`infra.py up` 后跑 `run.py`）。
-- `acceptance/narrative/`、`acceptance/clark_v02/`、`acceptance/clark_method/`——叙述兼容与 Clark 联调；`acceptance/workbench/`——工作台读取接口的独立 QA（见其 `INDEPENDENT.md`）。
+- `acceptance/narrative/`、`acceptance/clark_v02/`——叙述兼容与 Clark 联调；`acceptance/workbench/`——工作台读取接口的独立 QA（见其 `INDEPENDENT.md`）。
 
 汇报结果时，已执行的检查、跳过项、未验证的部署边界要分开写；合并或本地通过不等于已部署。
 

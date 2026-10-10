@@ -8,9 +8,13 @@ This repository owns the TKOS governance Runtime; Clark is maintained separately
 - `src/memory_service_runtime/`: persistent task queue and Worker.
 - `src/memory_service_app/`: FastAPI entry point, configuration, and append-only SQL migrations in `migrations/`.
 - `src/memory_service/` and `src/adapter/`: memory core and Clark compatibility interfaces.
+- `src/tkos_world_mcp/` and `src/tkos_world_cli/`: the `tkos-world-mcp` server and the `tkos-world` CLI for tkos.world clients.
 - `workbench/dashboard/`: the dashboard, a Vite + React + TypeScript app whose build output is committed under `src/memory_service_app/dashboard_dist/`.
 - `tests/`: Python regressions; `acceptance/`: independent HTTP/database/storage scenarios.
+- `experiments/`: world 0.1 and 0.2 seeding and experiment runners.
+- `skills/`: agent skills for Codex and Claude Code (`tkos-world`, `tkos-world-daily`).
 - `docs/`, `contracts/`, and `deploy/`: specifications, API snapshots, and environment-specific deployment tools.
+- `scripts/`: export and check tools (OpenAPI and registry exports, world 0.2 contract tables, dashboard asset verification).
 
 ## Build, Test, and Development Commands
 

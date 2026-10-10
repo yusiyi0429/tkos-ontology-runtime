@@ -2,6 +2,17 @@
 
 本目录由 Codex 编写，Kimi 不修改。2026-09-10，root 已在冻结的 100 个源文件上完成 `independent-r3`：A1-01～14 全部通过，92 个必需子检查完整，0 failed / 0 not_complete。见 [最终验收记录](../../docs/acceptance/runtime-a1-20260910.md) 与 [同轮机器报告](../../artifacts/a1-acceptance/independent-r3/report.json)。A2/A3 尚未实现，未提交、推送、发布或部署。
 
+注意：完整 runner 固定在 2026-09-10 的 `independent-r3` 那次运行，HEAD 上不能原样重跑。它的 history 阶段要回读当轮保留的 preupgrade 一次性库，那个库建在当时的 54350 实例上，现在 54350 是 Clark 联动栈，不能连接；在隔离栈上重建这段历史之后也走不下去，`database.py upgrade` 断言只应用 `0018_method_protocol.sql`，而 HEAD 源码会一次应用 0018 之后的全部迁移。其余输入也是那一轮的产物：导出的旧源码 `/tmp/tkos-a1-legacy-3cd9109d`（已不在）、root worker-r2 切换报告、带 P1 的 0.2.0 wheel，以及仓外契约包里的 `--profile`/`--contract-file`。下文的 preupgrade、upgrade、history 与完整 runner 命令保留为当时的执行记录。
+
+之后在 HEAD 上验证 A1，用这几项能原样跑的部分（2026-10-10 在 `0f3be03` 上分别为 35/35、34/34、12/12、71 passed）：
+
+- `golden check`：35 个旧请求序列化向量，不访问数据库；
+- `harness_selfcheck`（34 项）与 `cli_adapter_selfcheck`（12 项）：验收器自身的安全与接口解析自检，不是 Runtime A1 通过的证据；
+- `uv run pytest tests/protocol_a1 -q`：模型、规范化、迁移 SQL、协议矩阵与旧请求序列化回归；
+- A2、A3 独立矩阵（见 `../composition_a2_independent/README.md`、`../execution_a3_independent/README.md`）：在 `acceptance/method_v05/database.py` 新建并升级到 HEAD 的库上，经真实 HTTP 与控制面 CLI 驱动协议绑定、写能力围栏与不可变历史，并逐表核对应用角色权限与发布规则一致。
+
+这几项合起来也不等于 A1 通过：旧历史升级后保留（A1-02）、旧 API／Worker 切换（A1-13）与旧历史库上的迁移重放、打包产物（A1-14）只有完整 runner 覆盖。
+
 当前实际证据：root 已运行 `preupgrade-r1`，旧 API 完成 20 个命令、9 个对象、10 个 revision、22 个 receipt，SQL 覆盖 17 表，保留 2 个原始证据版本。Codex 对公开捕获结果进行 16 项只读完备性复核，全部通过，见 `preupgrade-capture-readonly-review.json`。这证明旧基线真实存在；其后的正式迁移和 `independent-r3/history` 已进一步验证升级后的原记录、版本、哈希、证据与旧请求重放。实际三项状态为交付通过、Outcome 未评估、MF 仍 investigating。
 
 不导入被测 Profile/协议校验函数来生成正确答案。现有 `acceptance/runtime` 仅复用 HTTP recorder、只读 SQL oracle 和仅故障注入的控制器。新 A2/A3 业务不实现、不种入成功记录。

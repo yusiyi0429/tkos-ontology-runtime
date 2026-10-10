@@ -9,6 +9,7 @@ import uuid
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from acceptance.composition_a2_independent import storage
+from acceptance.method_v05.database import DATABASE
 from acceptance.protocol_a1_independent import golden
 from acceptance.protocol_a1_independent.support import (
     private_json, public_json, safe_traceback_frames, source_manifest,
@@ -51,7 +52,7 @@ def execute(args):
     if args.output.exists() and any(args.output.iterdir()):
         raise ValueError('fresh output required; earlier evidence is immutable')
     h = A3Harness(args.env_file, args.output, args.private)
-    assert conninfo_to_dict(h.env.values['APP_DATABASE_URL'])['dbname'].startswith('tkos_a1_a2_a3_')
+    assert DATABASE.fullmatch(conninfo_to_dict(h.env.values['APP_DATABASE_URL'])['dbname'])
     source = args.source.resolve()
     initial = source_manifest(source)
     public_json(args.output / 'source-before.json', initial)

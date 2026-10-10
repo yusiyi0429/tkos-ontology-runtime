@@ -8,10 +8,14 @@ from __future__ import annotations
 import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
-from .database import MUTABLE_A1,CONTROL
+from acceptance.execution_a3_independent.database import PRIVILEGE_VERBS, release_rules
 
 
 def catalog(h, *, new_tables: set[str], mutable_tables: set[str]):
+    """Every governed table's application-role privileges must equal the release
+    grant rules (deploy/offline-release/db_admin.py) for the current migrations;
+    the suite's own tables must exist and be UPDATE-able exactly when declared mutable."""
+    release=release_rules()
     with h.app_connection() as conn:
         conn.execute('SET TRANSACTION READ ONLY')
         identity=conn.execute('''SELECT current_user,session_user,rolsuper,rolbypassrls,rolcreatedb,
@@ -23,7 +27,8 @@ def catalog(h, *, new_tables: set[str], mutable_tables: set[str]):
             has_table_privilege(current_user,c.oid,'SELECT') AS can_select,
             has_table_privilege(current_user,c.oid,'INSERT') AS can_insert,
             has_table_privilege(current_user,c.oid,'UPDATE') AS can_update,
-            has_table_privilege(current_user,c.oid,'DELETE') AS can_delete
+            has_table_privilege(current_user,c.oid,'DELETE') AS can_delete,
+            has_table_privilege(current_user,c.oid,'TRUNCATE') AS can_truncate
             FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='public' AND c.relkind='r' AND left(c.relname,4)='gov_'
             ORDER BY c.relname''').fetchall()
@@ -32,8 +37,10 @@ def catalog(h, *, new_tables: set[str], mutable_tables: set[str]):
         for row in rows:
             assert not row['app_owns'] and row['relrowsecurity'] and row['relforcerowsecurity']
             assert row['can_select'] and not row['can_delete']
-            assert row['can_update']==(row['name'] in MUTABLE_A1|mutable_tables), 'unexpected UPDATE grant: '+row['name']
-            assert row['can_insert']==(row['name'] not in CONTROL), 'unexpected INSERT grant: '+row['name']
+            granted={verb for verb in PRIVILEGE_VERBS if row['can_'+verb.lower()]}
+            assert granted==release.expected_privileges(row['name']), 'privileges diverge from the release: '+row['name']
+            if row['name'] in new_tables|mutable_tables:
+                assert row['can_update']==(row['name'] in mutable_tables), 'unexpected UPDATE grant: '+row['name']
         return {'identity':dict(identity),'tables':[dict(r) for r in rows],'new_tables':sorted(new_tables)}
 
 

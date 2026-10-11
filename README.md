@@ -14,7 +14,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 
 ## 当前版本
 
-当前 Release 为 [v0.6.1](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.6.1)，是 v0.6.0（`tkos.world/0.2` 锁版）的补丁：补齐 0.2 的读面，契约、登记、profile 钉定与迁移都没变，迁移头仍是 0039。交付 wheel、源码包、amd64/arm64 五镜像离线包与 SHA256 校验和，见[发布说明](docs/releases/v0.6.1.md)与[离线验收](docs/releases/v0.6.1-offline-acceptance.md)。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
+当前 Release 为 [v0.6.2](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.6.2)，是 v0.6.0（`tkos.world/0.2` 锁版）之后的第二个补丁：控制面 `freeze-writes` 可按契约版本冻结写入，离线包的 PostgreSQL 健康检查改走 TCP，另带 world-02 加主体、加域、调角色的脚本与两个接入 skill。契约、登记、profile 钉定与迁移都没变，迁移头仍是 0039。交付 wheel、源码包、amd64/arm64 五镜像离线包与 SHA256 校验和，见[发布说明](docs/releases/v0.6.2.md)与[离线验收](docs/releases/v0.6.2-offline-acceptance.md)。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
 
 ## World 0.2
 

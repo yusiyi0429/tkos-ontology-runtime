@@ -13,6 +13,7 @@
 写：act <动作> 先 prepare 再 commit，同一条命令、同一个幂等键；--prepare-only 只做 prepare。参数与目标按契约
 原样给 JSON（字面量、@文件或 - 读标准输入）。target 取自 get 返回的 object_id、revision_id 与 object_version
 （作 expected_version；0.2 在 business 组里），不在写入时替调用方重新取：那样会绕过版本检查。
+update 从 HTTP 面取它正在跑的这个包与两个 skill 装到本机（见 update.py）。
 
 退出码：0 成功；1 HTTP 面拒绝或不可达；2 用法或环境变量不对（含不认识的契约版本）。
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_TOKEN（Bearer 凭证，不从命令行参数读）、
@@ -112,6 +113,7 @@ def _parser(version: str = CONTRACT_VERSION) -> argparse.ArgumentParser:
     act.add_argument("--reason", required=True, help="写入理由，进审计")
     act.add_argument("--idempotency-key", help="幂等键，不给则生成；重放同一条命令时带上原来的键")
     act.add_argument("--prepare-only", action="store_true", help="只做 prepare，不提交")
+    commands.add_parser("update", help="从 HTTP 面取它正在跑的 tkos-world（命令行、MCP 与两个 skill）装到本机")
     return parser
 
 
@@ -145,6 +147,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     parser = _parser(version)
     args = parser.parse_args(argv)
+    if args.command == "update":  # 凭证另有来处（见 update.py），不要求 TKOS_WORLD_TOKEN
+        from . import update
+        url, credential = os.environ.get("TKOS_WORLD_API_URL", "").strip(), update.token()
+        if not url or not credential:
+            print("tkos-world update：要有 TKOS_WORLD_API_URL 与凭证（TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN "
+                  "或 ~/.tkos-world/agent.token）。", file=sys.stderr)
+            return 2
+        return update.run(url, credential)
     # 代记只走 HTTP、不属于 Agent 面（契约第 9.3、14 节）：0.2 的开始、交付虽可代记，这里也不发请求。
     params = args.params if args.command == "act" and isinstance(args.params, dict) else {}
     if version == CONTRACT_V02 and "on_behalf_of" in params:

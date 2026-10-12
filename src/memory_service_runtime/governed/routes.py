@@ -9,7 +9,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_validator, model_validator
 from typing import Literal
 from psycopg.types.json import Jsonb
@@ -182,6 +182,29 @@ def world_object_children(object_id: uuid.UUID, token: Annotated[str, Depends(be
         if world_v02_readers.bound_contract(conn, ctx, str(object_id)) == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.children(conn, ctx, str(object_id))
         return world_v01_readers.children(conn, ctx, str(object_id))
+
+
+@router.get("/world/client")
+def world_client_manifest(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
+    """tkos-world 客户端的版本、wheel 文件名与 sha256（world_client）：scope 内有生效指派的主体可取。"""
+    from . import world_client
+    workbench.strict_query(request.query_params, set())
+    with db.transaction(token) as (conn, ctx):
+        db._assignments(conn, ctx)
+    response.headers["Cache-Control"] = "no-store"
+    return world_client.manifest(world_client.wheel_path())
+
+
+@router.get("/world/client/wheel")
+def world_client_wheel(request: Request, token: Annotated[str, Depends(bearer)]):
+    """下载那个 wheel：判权同上，文件在事务之外读。"""
+    from . import world_client
+    workbench.strict_query(request.query_params, set())
+    with db.transaction(token) as (conn, ctx):
+        db._assignments(conn, ctx)
+    path = world_client.wheel_path()
+    return FileResponse(path, media_type="application/octet-stream", filename=path.name,
+                        headers={"Cache-Control": "no-store"})
 
 
 @router.get("/objects/{object_id}/revisions/{revision_id}")

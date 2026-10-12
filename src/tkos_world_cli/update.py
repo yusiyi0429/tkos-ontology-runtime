@@ -1,0 +1,144 @@
+"""tkos-world update：从所连的 HTTP 面取它正在跑的 tkos-world 客户端（一个 wheel：命令行、MCP 与两个 skill），
+本机版本不同就装进当前的 Python 环境，再把 wheel 里的 skill 换进本机 Claude Code 与 Codex 的 skill 目录。
+
+- 凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，只用来认证这两次读，不打印。
+- skill 从下载的 wheel 里取，不从已装的包里取：pip 装完之后，本进程里跑的还是旧代码。包没装成就不换 skill，
+  免得 skill 和包对不上。
+- skill 目录：有 ~/.claude 就装进 ~/.claude/skills；有 ~/.codex 或 ~/.agents 就装进 ~/.agents/skills（接入说明
+  第八节）。只换 wheel 里有的 skill，别的不动；是链接的（例如链到仓库检出）跳过，不替人改成副本。
+
+退出码：0 成功；1 HTTP 面拒绝或不可达、wheel 与清单对不上、pip 没装成；2 缺地址、凭证，或要换版本时缺 pip
+（uv 建的环境不带 pip；版本相同只同步 skill，用不到它）。
+"""
+from __future__ import annotations
+
+import hashlib
+from importlib import metadata, util
+import os
+from pathlib import Path, PurePosixPath
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+import zipfile
+
+import httpx
+
+DISTRIBUTION = "tkos-memory-service"
+SKILLS = "tkos_world_cli/skills/"
+
+
+def token() -> str:
+    for name in ("TKOS_WORLD_TOKEN", "TKOS_WORLD_AGENT_TOKEN"):
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    try:
+        return (Path.home() / ".tkos-world" / "agent.token").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def installed() -> str:
+    return metadata.version(DISTRIBUTION)
+
+
+def has_pip() -> bool:
+    return util.find_spec("pip") is not None
+
+
+def pip_install(argv: list[str]) -> int:
+    """pip 的输出直接给人看。"""
+    return subprocess.run(argv).returncode
+
+
+def skill_files(wheel: Path) -> dict[str, dict[str, bytes]]:
+    """wheel 里的 skill：名字 -> {skill 目录里的相对路径: 内容}。"""
+    skills: dict[str, dict[str, bytes]] = {}
+    with zipfile.ZipFile(wheel) as archive:
+        for name in archive.namelist():
+            if not name.startswith(SKILLS) or name.endswith("/"):
+                continue
+            parts = PurePosixPath(name[len(SKILLS):]).parts
+            if len(parts) < 2 or any(part in ("", ".", "..") or "\\" in part for part in parts):
+                raise ValueError(f"unexpected path in the wheel: {name}")
+            skills.setdefault(parts[0], {})["/".join(parts[1:])] = archive.read(name)
+    return skills
+
+
+def skill_dirs(home: Path) -> list[Path]:
+    dirs = []
+    if (home / ".claude").is_dir():
+        dirs.append(home / ".claude" / "skills")
+    if (home / ".codex").is_dir() or (home / ".agents").is_dir():
+        dirs.append(home / ".agents" / "skills")
+    return dirs
+
+
+def replace(folder: Path, name: str, files: dict[str, bytes]) -> None:
+    """先写进同目录的隐藏临时目录，再换下旧的：中途失败时旧的还在。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    fresh = folder / f".{name}.new-{uuid.uuid4().hex[:8]}"
+    for relative, content in files.items():
+        target = fresh / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+    current, old = folder / name, folder / f".{name}.old-{uuid.uuid4().hex[:8]}"
+    if current.exists():
+        current.rename(old)
+    fresh.rename(current)
+    shutil.rmtree(old, ignore_errors=True)
+
+
+def run(url: str, credential: str) -> int:
+    try:
+        with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {credential}"},
+                          timeout=120) as http, tempfile.TemporaryDirectory(prefix="tkos-world-update-") as temporary:
+            response = http.get("/v1/world/client")
+            if response.status_code != 200:
+                reason = "这个服务还没提供客户端更新" if response.status_code == 404 else response.text[:300]
+                print(f"tkos-world update：HTTP {response.status_code}，{reason}", file=sys.stderr)
+                return 1
+            manifest = response.json()
+            name = str(manifest["wheel"])
+            if Path(name).name != name or not name.endswith(".whl"):
+                print(f"tkos-world update：清单里的文件名不对：{name[:80]!r}", file=sys.stderr)
+                return 1
+            response = http.get("/v1/world/client/wheel")
+            if response.status_code != 200 or hashlib.sha256(response.content).hexdigest() != manifest["sha256"]:
+                print(f"tkos-world update：下载的 wheel 与清单对不上（HTTP {response.status_code}），什么都没装。",
+                      file=sys.stderr)
+                return 1
+            wheel = Path(temporary) / name
+            wheel.write_bytes(response.content)
+            skills = skill_files(wheel)
+            before, after = installed(), str(manifest["version"])
+            if after != before:
+                if not has_pip():
+                    print("tkos-world update：这个 Python 环境里没有 pip，装不了新版本，什么都没换。", file=sys.stderr)
+                    return 2
+                extras = "[mcp]" if util.find_spec("mcp") else ""
+                if pip_install([sys.executable, "-m", "pip", "install", "--upgrade", f"{wheel}{extras}"]) != 0:
+                    print("tkos-world update：pip 没装成，skill 也没换。Windows 上先关掉 Codex 与 Claude Code 再跑一次。",
+                          file=sys.stderr)
+                    return 1
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        print(f"tkos-world update：HTTP 面不可达（{exc.__class__.__name__}）。", file=sys.stderr)
+        return 1
+    except (ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
+        print(f"tkos-world update：清单或 wheel 不成形（{exc.__class__.__name__}），什么都没装。", file=sys.stderr)
+        return 1
+    print(f"tkos-world：{before} → {after}" if after != before else f"tkos-world：已是 {after}")
+    folders = skill_dirs(Path.home())
+    if not folders:
+        print("没找到 Claude Code（~/.claude）或 Codex（~/.codex、~/.agents），skill 没装。")
+    for folder in folders:
+        for name, files in sorted(skills.items()):
+            if (folder / name).is_symlink():
+                print(f"跳过 {folder / name}：是链接，不替你改成副本。")
+                continue
+            replace(folder, name, files)
+            print(f"已更新 {folder / name}")
+    print("重启 Codex / Claude Code 后生效。")
+    return 0

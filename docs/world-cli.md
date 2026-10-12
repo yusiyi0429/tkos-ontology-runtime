@@ -24,6 +24,7 @@
 | `children <id>` | `GET …/children` | |
 | `context <id>` | `POST …/context` | `--question`（必填，只做记录）、`--max-chars`、`--max-events-per-object`、`--recent-days` |
 | `act <动作>` | `POST /v1/actions/prepare`，再 `POST /v1/actions` | 动作只限 `world_record_event`、`world_refresh_state`、`world_revise_object`；`--params`、`--reason`（必填）、`--target`、`--idempotency-key`、`--prepare-only` |
+| `update` | `GET /v1/world/client`，再 `GET /v1/world/client/wheel` | 无；见[更新本机](#更新本机update) |
 
 对象 id 必须是 UUID，否则不发请求。取上下文每次调用都在 HTTP 面落一行上下文包。
 
@@ -69,6 +70,16 @@ TARGET=$(tkos-world get <activity id> | jq -c '.business | {object_id, revision_
 # start.json：{"declaration": {"scene": "<Task id>@<版本>", "trigger": "…", "human_acceptance": {"required": false}}}
 tkos-world act world_start --target "$TARGET" --params @start.json --reason "开始执行"
 ```
+
+## 更新本机：update
+
+`tkos-world update` 从 HTTP 面取它正在跑的这个包（命令行、MCP 与两个 skill 同在一个 wheel 里），两个选版本都有：
+
+- 凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用于这两次读；scope 内有任一生效指派的主体都能取，没有凭证 401，没有生效指派 403。服务端没放 wheel 时 404。
+- 先取清单（`version`、`wheel` 文件名、`sha256`、`size`），再下载并按 sha256 核对；本机版本不同就用当前 Python 的 pip 装上（已装 `mcp` 的带上 `[mcp]`），相同就不调 pip。
+- 再把 wheel 里的 skill 换进 `~/.claude/skills/`（有 `~/.claude` 时）与 `~/.agents/skills/`（有 `~/.codex` 或 `~/.agents` 时）：只换包里有的，别的不动，是链接的跳过。包没装成就不换 skill。
+- 服务端只发与自己同版本的 wheel：镜像在 `/opt/tkos-world-client/` 留着构建时装的那个，`TKOS_WORLD_CLIENT_DIR` 指向它。
+- 退出码同上：1 是 HTTP 面拒绝、不可达、wheel 与清单对不上或 pip 没装成；2 是缺地址或凭证，或要换版本时当前 Python 里没有 pip。
 
 ## 例子
 

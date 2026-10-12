@@ -25,7 +25,7 @@ venv/bin/pip install './tkos_memory_service-0.6.2-py3-none-any.whl[mcp]'
 venv/bin/tkos-world --help
 ```
 
-`[mcp]` 带上 MCP 依赖；只用命令行可以省掉。包里还有服务端组件（API、Worker 等），装上但用不到，忽略即可。升级时换成新 Release 的 wheel 重装。
+`[mcp]` 带上 MCP 依赖；只用命令行可以省掉。包里还有服务端组件（API、Worker 等），装上但用不到，忽略即可。装好、接上（第三、四节）以后，升级不用再下 wheel，跑 `tkos-world update`（第十节）。
 
 ## 三、放好凭证
 
@@ -132,11 +132,33 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 
 仓库里的 [`skills/tkos-world-daily/`](../skills/tkos-world-daily/SKILL.md) 是一个 skill：每天从你本机 Codex、Claude Code 的会话里整理出当天的工作进展，按你负责的 Mission 或目标写进业务世界——先记一条外部事件，再写一条引用它的状态快照，都记在你的 Agent 名下、读侧标为未经确认。它只用上面接好的 MCP，不需要另外的凭证。
 
-- 装：把整个 `tkos-world-daily` 文件夹（管理员会发压缩包，也可以从仓库的 `skills/` 目录取）放进 `~/.agents/skills/`（Codex）或 `~/.claude/skills/`（Claude Code），重启。
+- 装：跑一次 `tkos-world update`（第十节），它把这个 skill 装进 `~/.agents/skills/`（Codex）与 `~/.claude/skills/`（Claude Code），重启。
 - 先手动跑一次：Codex 里说 `$tkos-world-daily`，Claude Code 里输入 `/tkos-world-daily`。第一次它会先问你是谁，再按名字找你负责的 Mission 或目标，帮你建 `~/.tkos-world/daily.json`（你的名字、principal id、要写的对象），你确认后才写，最后汇报事件与快照的 id。你名下还没有对象时（例如你是单元成员），它会请你给出要写的对象 id 和你的 principal id，这两个找管理员要。
 - 定时：每个工作日 20:30 跑一次，Codex 桌面版在 **Scheduled** 里建，Claude Code 桌面版在 **Routines** 里建。定时运行没人点批准，桌面应用也不读 `~/.zshrc`，所以先要把凭证改成从文件读、把用到的六个工具预先放行，步骤见 [`references/scheduling.md`](../skills/tkos-world-daily/references/scheduling.md)。
 - 写什么：只写工作事实，长内容给链接；不碰凭证，不做承诺、确认、指派与建对象。快照写了不能改，写错了用新快照更正。
 
 ## 九、在对话框里直接用本体：`/tkos-world`（可选）
 
-[`skills/tkos-world/`](../skills/tkos-world/SKILL.md) 是一个通用入口：装好后，在 Claude Code 里输入 `/tkos-world` 加一句话，Codex 里输入 `/tkos-world` 或 `$tkos-world` 加一句话，例如「/tkos-world 我负责的 Mission 现在怎样」「/tkos-world E&O 10 月目标为什么定成这样」「/tkos-world 记一下：今天和王五对齐了验收口径」。它用上面接好的 MCP 找对象、取上下文，回答时标出处，本体里没有的直接说没有；要记一件事时先把草稿给你看，同意后记一条外部事件。承诺、确认、指派与建对象照旧不在这里做。装法同第八节：把 `tkos-world` 文件夹放进 `~/.agents/skills/` 或 `~/.claude/skills/`，重启。
+[`skills/tkos-world/`](../skills/tkos-world/SKILL.md) 是一个通用入口：装好后，在 Claude Code 里输入 `/tkos-world` 加一句话，Codex 里输入 `/tkos-world` 或 `$tkos-world` 加一句话，例如「/tkos-world 我负责的 Mission 现在怎样」「/tkos-world E&O 10 月目标为什么定成这样」「/tkos-world 记一下：今天和王五对齐了验收口径」。它用上面接好的 MCP 找对象、取上下文，回答时标出处，本体里没有的直接说没有；要记一件事时先把草稿给你看，同意后记一条外部事件。承诺、确认、指派与建对象照旧不在这里做。装法同第八节：`tkos-world update` 一起装上，重启。
+
+## 十、更新：`tkos-world update`
+
+命令行、MCP 与两个 skill（第八、九节）一起更新，从你连的 world 服务取它正在跑的那个版本：
+
+```sh
+~/.tkos-world/venv/bin/tkos-world update
+```
+
+- 地址取 `TKOS_WORLD_API_URL`；凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用来下载，不打印。
+- 本机版本和服务端不同，就装进 `~/.tkos-world/venv`（原来装了 `[mcp]` 的照旧带上）；相同就只同步 skill。
+- 两个 skill 换进 `~/.claude/skills/`（有 Claude Code 时）与 `~/.agents/skills/`（有 Codex 时）；别的 skill 不动，是链接的跳过。
+- 跑完重启 Codex 与 Claude Code 才生效。Windows 上先把它们关掉再跑：MCP 正在用的文件换不掉时 pip 会失败，这时什么都不换，关掉再跑一次即可。
+- Windows（PowerShell）：`& "$env:USERPROFILE\.tkos-world\venv\Scripts\tkos-world.exe" update`。
+
+0.6.2 及以前的版本还没有 `update`，第一次用下面这行升级（凭证从文件读，不出现在命令行上），之后就用上面那条：
+
+```sh
+~/.tkos-world/venv/bin/python -c "import os,pathlib,subprocess,sys,httpx; h=pathlib.Path.home()/'.tkos-world'; c=httpx.Client(base_url=os.environ['TKOS_WORLD_API_URL'].rstrip('/'),headers={'Authorization':'Bearer '+(h/'agent.token').read_text().strip()},timeout=120); m=c.get('/v1/world/client').raise_for_status().json(); w=h/m['wheel']; w.write_bytes(c.get('/v1/world/client/wheel').raise_for_status().content); subprocess.run([sys.executable,'-m','pip','install',f'{w}[mcp]'],check=True); subprocess.run([sys.executable,'-m','tkos_world_cli.cli','update'],check=True)"
+```
+
+Windows 把开头换成 `& "$env:USERPROFILE\.tkos-world\venv\Scripts\python.exe"`，引号里的部分不变（还没在 Windows 上实际跑过）。

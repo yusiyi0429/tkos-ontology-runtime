@@ -68,7 +68,7 @@ description: 把今天的工作进展写进 tkos.world 本体（world-02）。�
 
 ### 3. 写入：每个有进展的目标对象依次做
 
-1. `world_get_object`：记下 `business` 组的 `object_id`、`object_version` 与对象类型。引用写成 `<object_id>@<object_version>`。对象已关闭或已取消时跳过它，在汇报里提醒本人更新配置。
+1. `world_get_object`：记下 `business` 组的 `object_id`、`version` 与对象类型。引用写成 `<object_id>@<version>`：`version` 是修订序号；同组的 `object_version` 是并发版本，和它不必相等，不能写进引用。对象已关闭或已取消时跳过它，在汇报里提醒本人更新配置。
 2. `world_get_events`（`since` 为今天 00:00，带时区）：如果已有内容以 `【日进展】<姓名> <今天日期>`（日期写成 `YYYY-MM-DD`）开头的外部事件，说明今天写过了。没有新事实就跳过这个对象；有新事实就照常再写一组，事件第一行改成 `【日进展·补充】<姓名> <日期>`。
 3. `world_get_state`：读最新快照，作为新快照的底稿（没有就从空白开始）。
 4. `world_record_event`：按模板第 1 节。记下返回的 `event_id`。

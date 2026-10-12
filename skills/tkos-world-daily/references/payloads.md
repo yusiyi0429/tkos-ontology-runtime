@@ -4,7 +4,7 @@
 
 通用规则：
 
-- 引用一律写字符串：对象 `<对象 id>@<版本>`，组件 `<对象 id>@<版本>#<块>/<组件 id>`，事件 `event:<事件 id>`。版本取 `world_get_object` 返回 `business` 组里的 `object_version`。
+- 引用一律写字符串：对象 `<对象 id>@<版本>`，组件 `<对象 id>@<版本>#<块>/<组件 id>`，事件 `event:<事件 id>`。版本取 `world_get_object` 返回 `business` 组里的 `version`（修订序号）；同组的 `object_version` 是并发版本，和它不必相等，不能写进引用。
 - 时刻带时区，例如 `2026-10-09T20:29:00+08:00`。`occurred_at` 与 `as_of` 都不能晚于写入时刻：取「现在减一分钟」。
 - 空块不要写成 `{"text": ""}`，整个块省掉。
 - `artifacts` 与条目的 `url` 只能是 `http://` 或 `https://` 链接。

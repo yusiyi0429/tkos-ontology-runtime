@@ -1,7 +1,7 @@
 """skills/tkos-world-daily：每日进展写进本体的 skill。
 
 两件事不连数据库也能钉住：一是 references/payloads.md 里给 Agent 照抄的写入模板，逐段过 MCP 工具的参数 schema
-与 0.2 的写入模型（外部事件、状态快照、写入声明），skill 与契约不会悄悄走样；二是 scripts/collect_sessions.py
+与 0.2 的写入模型（外部事件、状态快照、写入声明），连同写引用时版本取修订序号，skill 与契约不会悄悄走样；二是 scripts/collect_sessions.py
 从本机 Codex 与 Claude Code 会话里取当天请求与答复：按时区切日、跨日延续的会话、子 Agent 与旁支不算、
 日进展任务自己的运行（三种调起法）只略去那几轮而同一会话里前后的工作照列、疑似密钥隐去而链接与 UUID 保留、长句截断。真实写入在 world-02 上由本人的 Agent 做。
 """
@@ -20,6 +20,7 @@ import pytest
 
 from memory_service_runtime.governed.world_v02_models import (Declaration, WorldV02RecordEventParams,
                                                               validate_snapshot)
+from memory_service_runtime.governed.world_v02_readers import object_view
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "tkos-world-daily"
 _TEMPLATE = re.compile(r"<!-- validate: (\w+) -->\s*```json\n(.*?)\n```", re.S)
@@ -67,6 +68,25 @@ def test_execution_template_keeps_its_own_daily_item_and_carries_the_rest():
     assert own["attributes"]["principal_id"].startswith("ed04d5f1")
     assert "todo:7f3a2c" in items and blocks["issues"]["components"][0]["type"] == "issue"
     assert all("ref" not in item for item in blocks["progress"]["components"])  # 照抄时去掉读回才有的 ref
+
+
+def test_refs_take_the_revision_number_not_the_concurrency_version():
+    """引用 `<对象 id>@<版本>` 按修订序号钉定（契约第 5 节），取对象把它给在 business.version；同组的 object_version
+    是对象行的并发版本，门、开始这类动作不出修订也让它加一。在修订 2 上承诺的周期目标，并发版本是 3，拿 3 写的
+    引用钉不住。写引用的句子都要取 version。"""
+    object_id = "0f1e2d3c-4b5a-4968-8776-655443322110"
+    head = {"object_id": object_id, "object_type": "PeriodGoal", "object_version": 3,
+            "lifecycle_status": "committed", "effective_revision_id": None}
+    revision = {"object_version": 2, "revision_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+                "payload": {"title": "10 月目标", "blocks": {}}}
+    business = object_view(head, revision, {}, responsible=[])["business"]
+    assert (business["version"], business["object_version"]) == (2, 3)
+    assert business["blocks"][0]["ref"].startswith(f"{object_id}@2#")  # 读投影自己给的引用也钉在修订序号上
+    for doc in (SKILL / "SKILL.md", SKILL / "references" / "payloads.md"):
+        text = doc.read_text(encoding="utf-8")
+        lines = [line for line in text.splitlines() if "引用写成" in line or "版本取" in line]
+        assert lines and all("@<version>" in line or "`version`" in line for line in lines), doc.name
+        assert "@<object_version>" not in text, doc.name
 
 
 # ---------------------------------------------------------------------------------------- collect_sessions

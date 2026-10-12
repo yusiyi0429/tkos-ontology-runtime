@@ -43,7 +43,7 @@ description: 用 tkos.world 本体（world-02 业务世界）回答经营问题�
 
 只用 `world_record_event`，一次记一件事：
 
-1. 先确定主体：事情关于哪个或哪几个对象，逐个 `world_get_object`，引用写成 `<object_id>@<object_version>`。
+1. 先确定主体：事情关于哪个或哪几个对象，逐个 `world_get_object`，引用写成 `<object_id>@<version>`：`version` 是 `business` 组里的修订序号；同组的 `object_version` 是并发版本，和它不必相等，不能写进引用。
 2. 起草给用户看：类别、发生时刻、内容、主体。用户说可以再写，用户改了就按改的写。
 3. 写入。参数照下面的模板：
 

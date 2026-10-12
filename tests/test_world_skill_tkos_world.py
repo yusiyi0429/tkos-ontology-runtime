@@ -1,6 +1,6 @@
 """skills/tkos-world：在对话框里输入 /tkos-world 加一句话、经 MCP 用本体回答与记一件事的 skill。
 
-不连数据库：钉住 skill 的名字与触发说明，以及 SKILL.md 里给 Agent 照抄的外部事件模板（记一件事与更正）
+不连数据库：钉住 skill 的名字与触发说明、写引用时版本取修订序号，以及 SKILL.md 里给 Agent 照抄的外部事件模板（记一件事与更正）
 逐段过 MCP 工具的参数 schema、0.2 的写入模型与写入声明，skill 与契约不会悄悄走样。
 """
 from __future__ import annotations
@@ -39,3 +39,12 @@ def test_record_event_templates_are_valid_agent_writes():
         assert declaration.human_acceptance.required is False and declaration.scene in arguments["subject_refs"]
         categories.append((params.category, params.supersedes_event_id is not None))
     assert categories == [("meeting", False), ("correction", True)]
+
+
+def test_ref_sentence_takes_the_revision_number():
+    """引用的版本取 business.version（修订序号），不取并发版本 object_version；两者为什么会不等、读投影怎样给，
+    见 test_world_daily_skill.py 的 test_refs_take_the_revision_number_not_the_concurrency_version。"""
+    text = SKILL.read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines() if "引用写成" in line]
+    assert lines and all("@<version>" in line for line in lines)
+    assert "@<object_version>" not in text

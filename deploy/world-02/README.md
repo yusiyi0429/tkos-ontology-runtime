@@ -389,6 +389,31 @@ sudo chown -R "$USER:$USER" $LAB/out
 
 之后把主机上 `spec.json` 里的角色照改（重建时按它供给），连同新的 `ids.json` 与调整清单照第 10 节拷进 tkos-secrets。
 
+## 15. 给人用的门脚本
+
+人记门（承诺、确认）没有工作台路径，以前每次都要手写请求。`gate.py`（#145，E&O-2 T2）用本人凭证做三件事，只支持 Mission 与周期目标（两者承诺、确认的参数形状相同；长期目标与 Strategy 的门不在这里）：
+
+```sh
+python3 gate.py https://world-02.example.com show <对象 id>
+python3 gate.py https://world-02.example.com commit <对象 id> --from-snapshot     # 或 --candidate-file <补丁.json>
+python3 gate.py https://world-02.example.com confirm <对象 id> --accept          # 或 --return --note <理由>
+```
+
+- **凭证**：运行时粘贴（不回显），或 `--token-file <文件>`（权限必须是 600）。不进命令行参数，不打印。谁有权记哪道门由服务端判。
+- **候选的写法**：Agent 写快照时放进材料块的 text（契约第 7 节；材料块不收组件）。
+  - 一行 `候选修订：<对象 id>@<版本号>`，写明候选针对的版本；
+  - 紧跟一个 json 代码块：修订的合并补丁，同 `world_revise_object` 的 `payload`，只含正式块与正式属性（第 12 节）；
+  - 一条快照只放一份候选。
+- **show**：列出对象、进行中的一轮和最新快照里的候选，按字段与组件给出「当前 / 候选」。合并规则以服务端为准，这里只列补丁提到的内容。
+- **commit**：带候选承诺。对象已有正式内容就是开一轮，草稿就是带候选的承诺。
+  - `--from-snapshot` 用最新快照里的候选；候选的版本号不是当前版本就本地拒绝（过期），不发请求。
+  - `--candidate-file` 是本人改过候选之后的路径。
+  - 最新快照里有本对象的候选时，承诺事件的 `content.refs` 引用 `<快照 id>@<版本号>#materials`，能追到 Agent 的那一稿。
+- **confirm**：接受或退回。一轮里接受，候选写回为新修订；退回，本轮作废、什么都不写回。
+- **提交前**：每次先 prepare，打印要提交的内容，本人输入 y 才提交。
+- **状态文件**：默认当前目录的 `world-02-gate-state.json`（600），记下待提交的请求、回执与实际提交的请求体，不含凭证。中断后重跑原样重发；重发被拒（4xx）就丢掉重新 prepare，服务端错误（5xx）留着稍后重跑。幂等键由动作、对象、修订 id、对象版本（与补丁摘要）生成，同一修订上第二轮是新请求。
+- **服务端的两个实测行为**：prepare 不拒旧目标，它按当前最新修订给出目标；过期在提交入口拒（`STALE_DEPENDENCY` / `VERSION_CONFLICT`）。幂等键也在提交入口查，prepare 先判状态。
+
 ## 已核与未验证
 
 已核（2026-09-28 本机）：用 `build_images.py` 对 49abd15 构建 amd64 与 arm64、对 7c58d9e（合入 #57）构建 arm64，镜像内 0.2 安装材料与提交源码一致、协议支持集合含 0.2，镜像包 `docker load` 可加载。本机预演（项目 `tkos-world-02-rehearsal`、端口 8051、7c58d9e 的 arm64 镜像、同一份 compose 与本目录的脚本，`spec-smoke.json` 用第 2 步那行命令生成）：第 3 步；第 4–5 步两个 scope 各两遍（第一遍各装 profile、策略、登记与三个域的激活策略、签 9 枚凭证；第二遍供给与凭证跳过、profile 报已安装）；实验 scope 的 `--probe-only` 13 项全过，对它跑完整冒烟在建任何对象之前 FAIL；冒烟 scope 的完整冒烟两遍（94 项、92 项全过），第二遍沿用骨架并带 `--mcp-cli`（CLI 三项、MCP 四项与两条事件的 HTTP 读回全过）。收尾时库里两个 scope，实验 scope 的对象、事件、回执都是 0，冒烟 scope 18 个对象、62 条事件、62 张回执。预演栈已 `down -v`。
@@ -467,3 +492,17 @@ sudo chown -R "$USER:$USER" $LAB/out
 - `--probe-only` 本机口 21 个主体全过；三个新 Agent 写快照只能落在本域的周期目标上（只 prepare：本域 200，别的域 403）。
 - 之后经 HTTP 照 10 月战场图录入三个域的结构：Strategy 责任结构加三个条目、三个责任单元（带天枢的能力域编码 07、08、09）、三个六个月目标与三个 10 月目标，都是草稿，由 E&O DRI 代 CEO 录入并记代录说明。门不代做：六个月目标待 CEO 确认，10 月目标待各域 DRI 承诺。一次性脚本与状态文件只归档在 tkos-secrets。
 - 归档：tkos-secrets 2740b04（新的 `ids.json`、两份追加清单、6 枚新凭证、录入脚本与状态文件）。
+
+第 15 节，2026-10-12 本机隔离验收栈（#145）：`acceptance/method_v05/database.py` 新建一个库并升级到本分支源码，用 0.2 验收夹具供给 scope 与合成身份（CEO、单元 DRI、Mission Owner、Agent、IC）、装 0.2，起真 API。按 `seed-eo-2026-10.json` 建出与 world-02 同形的 E&O 主干，周期目标承诺、确认后，Mission 承诺、确认，进入已成立。然后 Agent 写一条带候选的快照（改一条验收标准），`gate.py show` 列出「当前 / 候选」，Mission Owner 用 `gate.py commit --from-snapshot` 开轮，RU DRI 用 `gate.py confirm --accept` 接受，Agent 读到新版本，并能对照旧版本说出改了哪个组件。22 项全过：
+
+- 开轮后正式内容和版本不变、`business.round` 带着候选；快照读回标明未经确认。
+- 写回后版本加一，`supersedes` 指向旧修订，生效指针移到新修订；事件依次是 Agent 快照、本人承诺（`content.refs` 指向快照材料块）、RU DRI 确认；取上下文读到新文字。
+- 父目标未确认时承诺 Mission，被拒（`INVALID_STATE`）。
+- Agent 调门动作、IC 来确认，被拒（`FORBIDDEN`）。
+- 一轮没结束又开一轮，被拒（`INVALID_STATE`）。
+- 同一幂等键原样重发，拿回原回执、事件不多；换内容重发，被拒（`IDEMPOTENCY_CONFLICT`）。
+- 候选针对旧版本，门脚本本地拒绝；旧目标在提交入口被拒（`STALE_DEPENDENCY` / `VERSION_CONFLICT`）。
+- 候选带活动块，被拒（`INVALID_REQUEST`）。
+- 第二轮由 RU DRI 退回：本轮作废，正式内容不变。
+
+未验证：在 world-02 上真跑（要等 E&O 10 月目标确认、Mission 成立）；Windows 上运行。

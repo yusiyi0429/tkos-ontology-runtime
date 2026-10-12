@@ -506,3 +506,14 @@ python3 gate.py https://world-02.example.com confirm <对象 id> --accept       
 - 第二轮由 RU DRI 退回：本轮作废，正式内容不变。
 
 未验证：在 world-02 上真跑（要等 E&O 10 月目标确认、Mission 成立）；Windows 上运行。
+
+2026-10-12 晚，按 v0.6.3（#150 `tkos-world update`、#148 看板拆除、#149 两个 world skill 写引用取修订序号）**原地换镜像**，没有重建：v0.6.3 没有新迁移，做法同 2026-10-03——离线包解在 `$LAB`、`verify_bundle.py --load`，源码解到 `releases/v0.6.3`，`.env` 五个镜像标签改为 `v0.6.3-amd64`（改前备份 `.env.bak-20261012`），`private/` 以部署用户 `mkdir -m 700` 建好后用 `sudo cp -a` 从 `releases/v0.6.1` 复制，再用新目录的 `start-offline.sh`（19:04:15 开始，19:04:38 四个容器都 healthy）。数据卷、四个 scope、凭证与 `ids.json` 都不变。
+
+- 换前备份 `backups/world-02-20261012T110322Z`（导出前后指纹一致，79 张表），本机另存一份。
+- 换前换后用天枢凭证列出实验 scope 的全部 51 个对象，逐个读取对象与事件取摘要：完全一致。
+- 实验、冒烟、演示、测试四个 scope 的 `--probe-only` 本机口全过。
+- `GET /v1/world/client` 本机口（天枢凭证）与经域名（E&O DRI 的 Claude Code 凭证）都给出 0.6.3 的 wheel，sha256 与 Release 附件一致，wheel 里带两个 skill；不带凭证 401。`/v1/health` 经域名 200。
+- 离线包、解包目录与 Release 的 `SHA256SUMS` 留在 `$LAB`；确认不回退后再删它们、`releases/v0.6.1` 与五个 `v0.6.1-amd64` 镜像。回滚：`.env.bak-20261012` 拷回 `.env`，再用 `releases/v0.6.1` 的 `start-offline.sh`（没有迁移，库不用回退）。
+- 归档：tkos-secrets 71572b6（`compose.env` 五个镜像标签，与主机 `.env` 逐字节一致；README 的当前版本）。
+
+未验证：同事机器上的第一次升级（`docs/world-onboarding.md` 第十节那一行；Mac 的写法只对本地服务端到端跑过，Windows 没跑过）。

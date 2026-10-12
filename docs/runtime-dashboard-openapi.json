@@ -14229,7 +14229,7 @@
     }
   },
   "info": {
-    "description": "GET-only business reads over the governed runtime.  Requires the current Bearer identity on /v1/dashboard; the local /dashboard/api facade calls the same readers with the server-configured viewer identity.",
+    "description": "GET-only business reads over the governed runtime.  Requires the current Bearer identity on /v1/dashboard.",
     "title": "TKOS Runtime dashboard read contract",
     "version": "tkos.dashboard/0.1"
   },

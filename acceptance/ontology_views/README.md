@@ -1,5 +1,7 @@
 # 本体视图独立验收
 
+本目录的观察器（`run.py`）已删除：它的读取全部经本地 `/dashboard/api` facade，facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。下文保留为执行记录。
+
 先按 `acceptance/dashboard_0_3/README.md` 在新隔离库中通过合法动作准备数据。
 启动本轮源码 API，使用该隔离 fixture 的 CEO 身份配置仅限本机的看板 facade。
 不要使用生产身份、生产库或较早版本的镜像冒充本轮代码。

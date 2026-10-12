@@ -1,5 +1,7 @@
 # Kimi Code 前端实现任务（与另一 Kimi 会话分工）
 
+> 历史记录：看板前端与本机工作台 facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。
+
 用户已确认 docs/runtime-ontology-views-design.md 并要求 Kimi Code 开发。请在当前工作区实际完成图形组件与页面接线，不重新访谈、不派探索代理、不停在计划。
 
 ## 文件分工（避免冲突）

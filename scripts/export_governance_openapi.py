@@ -1,16 +1,15 @@
-"""Export only schemas reachable from the local governance-workbench routes."""
+"""Export only schemas reachable from the /v1/governance routes."""
 import json
 import os
 from pathlib import Path
 
-os.environ['TKOS_DASHBOARD_ENABLED'] = '1'
 os.environ.setdefault('MEMORY_TENANT', 'openapi-export')
 os.environ.setdefault('MEMORY_ORG', 'openapi-export')
 os.environ.setdefault('DATABASE_URL', 'postgresql://unused')
 from memory_service_app.main import app
 
 spec = app.openapi()
-paths = {p: v for p, v in spec['paths'].items() if p.startswith(('/v1/governance', '/dashboard/api/v1/commands', '/dashboard/api/v1/governance')) or p == '/dashboard/api/v1/session'}
+paths = {p: v for p, v in spec['paths'].items() if p.startswith('/v1/governance')}
 schemas = {}
 
 def collect(value):

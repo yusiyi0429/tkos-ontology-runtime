@@ -1,5 +1,7 @@
 # Runtime 本体视图：后端与规则文案自测报告（Kimi 会话）
 
+> 历史记录：看板前端与本机工作台 facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。
+
 日期：2026-09-16。范围：Python 后端（`src/memory_service_runtime/governed/dashboard.py`、`dashboard_routes.py`、`src/memory_service_app/dashboard.py`）、`tests/dashboard`、`workbench/dashboard/src/lib/ontology.ts` 及其专属语义测试。其余前端组件、App 接线、统一构建、真实 HTTP 与浏览器验收由另一会话与 Codex 负责，本报告不覆盖。
 
 ## 执行的验证

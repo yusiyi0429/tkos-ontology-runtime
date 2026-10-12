@@ -254,13 +254,10 @@ def test_read_method_map_requires_a_current_read_assignment(monkeypatch):
     assert error.value.code == "FORBIDDEN"
 
 
-def test_map_endpoint_is_registered_on_both_surfaces():
+def test_map_endpoint_is_registered_on_the_bearer_surface():
     paths = {route.path for route in dashboard_routes.router.routes}
     assert "/v1/dashboard/ontology/method-map" in paths
     assert "read_method_map" in dashboard_routes.__all__
-    from memory_service_app import dashboard as facade
-    facade_paths = {route.path for route in facade.api.routes}
-    assert "/dashboard/api/v1/ontology/method-map" in facade_paths
 
 
 def test_catalog_lists_only_compiled_registries(map_env):
@@ -291,8 +288,6 @@ def test_http_boundary_requires_a_bearer_identity():
     response = get(service_app, "/v1/dashboard/ontology/method-map")
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "UNAUTHENTICATED"
-    facade = get(service_app, "/dashboard/api/v1/ontology/method-map")
-    assert facade.status_code in {403, 404}
 
 
 def test_partially_visible_does_not_claim_unreadable_types(map_env, monkeypatch):

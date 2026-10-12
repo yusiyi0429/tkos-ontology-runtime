@@ -20,15 +20,11 @@ uv build                                         # sdist + wheel
 ```bash
 uv run pytest tests -q -m "not db"                                             # 全部无库用例，无需 DATABASE_URL
 uv run pytest tests/test_method_m1b_models.py -q -k original_source            # 按名字挑用例
-(cd workbench/dashboard && npm test && npm run typecheck)                      # 看板（Vite + React + TypeScript），无需 DB
-(cd workbench/dashboard && npm run build)                                      # 重建随仓库提交的 src/memory_service_app/dashboard_dist
 python3 acceptance/runtime/infra.py up                                         # 隔离 PG+MinIO
 python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytest tests/test_migrations.py -q
 ```
 
 `infra.py run` 只注入应用角色；`--migration` 才切到 owner DSN 并注入 `TEST_ADMIN_DATABASE_URL`（`test_migrations.py` 需要它建临时库）。角色分离不是可选项：API/Worker 与迁移所有者必须是不同的数据库身份。
-
-改了 `workbench/dashboard/` 的源码要重新 `npm run build`：构建产物 `src/memory_service_app/dashboard_dist/` 随仓库提交，其中 `asset-manifest.json` 记录全部前端输入的哈希；`tests/dashboard/test_dashboard_assets.py` 与打包钩子都经 `scripts/verify_dashboard_assets.py` 校验，产物没重建就会失败。
 
 ## 架构
 
@@ -38,7 +34,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 - `routes_native`（`/v1/health`）——进程自身健康；
 - `memory_service_runtime.governed.routes`（`/v1/actions`、`/v1/objects`、`/v1/context-packs`、`/v1/evidence-assets`、`/v1/method/*`）——治理内核，Bearer 身份；
-- 同目录的 `governance`（`/v1/governance/*`，治理工作台）、`dashboard_routes`（`/v1/dashboard/*`）、`workspace_routes`（Workspace 场景）——工作台与看板用的 API；`memory_service_app.dashboard.mount_dashboard` 另外挂载构建好的看板静态包（`/dashboard/`）；
+- 同目录的 `governance`（`/v1/governance/*`，治理工作台）、`dashboard_routes`（`/v1/dashboard/*`）、`workspace_routes`（Workspace 场景）——工作台与看板的 Bearer API（看板前端与本机 facade 已随 #147 拆除）；
 - `memory_service_app.narrative`（`/v1/context-graph/narrative`）——Clark 叙述兼容，`TKOS_NARRATIVE_ENABLED` 默认关闭，只读、不产生业务记录或回执；
 - `adapter.routes_*`——保留的 Clark GraphKnowledge 只读 façade，统一挂 `require_clark_auth`（`ADAPTER_AUTH`）。
 
@@ -90,7 +86,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 ## 验收与测试的分工
 
-`tests/` 的 pytest 和看板的 vitest 都不能代替独立验收矩阵，主要有：
+`tests/` 的 pytest 不能代替独立验收矩阵，主要有：
 
 - `acceptance/method_independent/`——M1A+M1B，18 组 98 项检查 + 8 个环境门槛，只有全通过才写 `method_api_accepted: true`。它固定在 2026-09-11 那次运行（只升级 0021），HEAD 上不能原样复跑，其 README 保留为执行记录；该目录的常量与 `method_grants` 仍被后续版本复用。
 - 新建隔离验收库统一用 `acceptance/method_v05/database.py`（`create` 再 `upgrade` 到当前源码）：它只接受 `infra.py` 起的隔离验收栈，不连 54350/54351 的 Clark 联动栈；应用角色权限取自发布规则 `deploy/offline-release/db_admin.py`。

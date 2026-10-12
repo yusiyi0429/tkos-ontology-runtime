@@ -1,5 +1,7 @@
 # Kimi Code 开发任务：Runtime 本体地图与业务关系图
 
+> 历史记录：看板前端与本机工作台 facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。
+
 用户已确认 docs/runtime-ontology-views-design.md 的全部设计并明确要求由 Kimi Code 开发。请实际完成实现及自测，不停在计划。Codex 负责独立验收。
 
 ## 工作区与边界

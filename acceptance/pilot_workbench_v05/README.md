@@ -1,5 +1,7 @@
 # 试点链「Method 0.5 × 治理工作台」独立验收
 
+本目录的 `run.py` 已删除：人的步骤全部经工作台个人会话（`/dashboard/api/v1`），facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。下文保留为执行记录。
+
 真实 API 进程、真实 PostgreSQL、工作台个人会话的 HTTP 验收（#32 批次 B）。每次运行新建隔离库（升级到 HEAD）与新随机 scope：Agent 一侧用 Agent 凭证走 `/v1/actions`（复用 `acceptance/method_v05` 的 `Flow`）；人的步骤一律经工作台个人会话走 `/dashboard/api/v1/commands/prepare` + `/commands/{id}/commit`，信封与浏览器 `methodEnvelope` 同形，动作、契约版本与目标取自服务端给本人的动作投影。SQL 只用于身份播种与独立断言。不证明真实模型行为，不代替浏览器复核。
 
 链路：M1A（CEO 指定参与人、三人各自确认 Agreement、CEO 最终确认）→ CEO 确认两份 LTCO → Co-agent 开 0.5 复核窗口，DRI 发表意见 → Co-agent 关窗收拢 → 两位范围 DRI 承诺 → CEO 整组激活（正式回执）→ Co-agent 生成复盘、CEO 确认 → API 重启恢复 → 会话面边界 → 0.5 独有的 Constraint 人工门。

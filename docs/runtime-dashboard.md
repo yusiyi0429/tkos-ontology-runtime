@@ -1,5 +1,7 @@
 # Runtime 经营看板（tkos.dashboard/0.1）
 
+> 历史记录：看板前端与本机工作台 facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。
+
 面向已理解 Strategy／Architecture／LTCO／PCO／Mission 的业务读者：看板把 Runtime
 的真实状态、依据、责任人、正式效力与证据用可读界面呈现，替代直接阅读 API/JSON。
 本页记录只读契约、严格语义、边界与验收状态。

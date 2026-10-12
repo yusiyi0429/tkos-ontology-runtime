@@ -9,22 +9,20 @@ This repository owns the TKOS governance Runtime; Clark is maintained separately
 - `src/memory_service_app/`: FastAPI entry point, configuration, and append-only SQL migrations in `migrations/`.
 - `src/memory_service/` and `src/adapter/`: memory core and Clark compatibility interfaces.
 - `src/tkos_world_mcp/` and `src/tkos_world_cli/`: the `tkos-world-mcp` server and the `tkos-world` CLI for tkos.world clients.
-- `workbench/dashboard/`: the dashboard, a Vite + React + TypeScript app whose build output is committed under `src/memory_service_app/dashboard_dist/`.
 - `tests/`: Python regressions; `acceptance/`: independent HTTP/database/storage scenarios.
 - `experiments/`: world 0.1 and 0.2 seeding and experiment runners.
 - `skills/`: agent skills for Codex and Claude Code (`tkos-world`, `tkos-world-daily`).
 - `docs/`, `contracts/`, and `deploy/`: specifications, API snapshots, and environment-specific deployment tools.
-- `scripts/`: export and check tools (OpenAPI and registry exports, world 0.2 contract tables, dashboard asset verification).
+- `scripts/`: export and check tools (OpenAPI and registry exports, world 0.2 contract tables).
 
 ## Build, Test, and Development Commands
 
-Use Python 3.12+, uv, and Node.js for the dashboard. Configure an isolated PostgreSQL/MinIO environment first; see `acceptance/runtime/README.md` for bootstrap and role-aware command execution. `tests/conftest.py` requires `DATABASE_URL` only for tests marked `db` (they fail without it rather than fall back to a local default); `uv run pytest tests -q -m "not db"` runs everything else without a database.
+Use Python 3.12+ and uv. Configure an isolated PostgreSQL/MinIO environment first; see `acceptance/runtime/README.md` for bootstrap and role-aware command execution. `tests/conftest.py` requires `DATABASE_URL` only for tests marked `db` (they fail without it rather than fall back to a local default); `uv run pytest tests -q -m "not db"` runs everything else without a database.
 
 - `uv sync --frozen --extra s3`: install locked dependencies and development tools.
 - `uv run uvicorn memory_service_app.main:app --host 127.0.0.1 --port 8010`: start the configured API locally.
 - `uv run tkos-memory-worker`: start the configured Worker.
 - `uv run pytest tests -q -m "not db"`: run all database-free regressions; `uv run pytest tests/test_method_m1b_models.py -q` runs one file.
-- `npm test`, `npm run typecheck`, `npm run build` in `workbench/dashboard/`: test, type-check, and rebuild the dashboard. Rebuild after any dashboard source change; `tests/dashboard/test_dashboard_assets.py` fails when the committed build is stale.
 - `uv build`: build the source distribution and wheel.
 
 ## Coding Style & Naming Conventions
@@ -39,7 +37,7 @@ For Method changes, run the independent acceptance for the affected version in i
 
 ## Commit & Pull Request Guidelines
 
-Follow recent conventions: `feat(method): ...`, `feat(runtime): ...`, `test(clark): ...`, or `docs: ...`. Keep changes focused and preserve unrelated worktree edits. PRs should describe business behavior, contract/migration changes, validation results, and limitations. Link relevant issues; include screenshots for workbench changes.
+Follow recent conventions: `feat(method): ...`, `feat(runtime): ...`, `test(clark): ...`, or `docs: ...`. Keep changes focused and preserve unrelated worktree edits. PRs should describe business behavior, contract/migration changes, validation results, and limitations. Link relevant issues.
 
 ## Security & Governance
 

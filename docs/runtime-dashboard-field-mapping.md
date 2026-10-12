@@ -1,5 +1,7 @@
 # 看板字段 → 来源映射（tkos.dashboard/0.1）
 
+> 历史记录：看板前端与本机工作台 facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。
+
 本表固定每个展示字段的数据来源与语义。实现位于
 `src/memory_service_runtime/governed/dashboard.py`；所有字段都在当前身份、当前权限的
 `db.transaction` 内读取，历史读取仍用当前权限。

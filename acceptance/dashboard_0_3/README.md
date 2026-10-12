@@ -1,5 +1,7 @@
 # 看板 0.3 隔离验收（tkos.dashboard/0.1）
 
+本目录的 runner（`run.py`）已删除：它在同一轮里既验 `/v1/dashboard` Bearer 读取，也验本地 `/dashboard/api` facade；facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。下文保留为执行记录，`/v1/dashboard` 读面本身不变。
+
 在全新隔离数据库中，用合法 Method 0.3 动作建立完整链路，再以真实 HTTP/PG/MinIO
 验证看板读取契约与本地 facade。运行位置为 Runtime 工作区；需要 Python 3.12+、uv
 （`--extra s3`）、Docker Desktop（`desktop-linux`）与正在运行的隔离验收栈。

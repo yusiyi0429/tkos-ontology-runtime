@@ -10,7 +10,6 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from memory_service_app import governance_commands as journal
 from memory_service_runtime.governed import governance, method_v04, method_v05
 from memory_service_runtime.governed.errors import GovernedError
 
@@ -179,8 +178,7 @@ def test_a_recorded_0_5_state_offers_the_dispute_path_to_its_responsible_person(
 
 
 def test_constraint_record_and_revise_are_not_browser_actions_in_0_5(monkeypatch):
-    """计划 D7：0.5 的 Constraint 登记 / 修订走 API 或 Agent，不做浏览器表单。工作台不提供，
-    会话门面也不接受（与 Agent 专属动作一样是 FORBIDDEN，而不是到 prepare 才报错）。"""
+    """计划 D7：0.5 的 Constraint 登记 / 修订走 API 或 Agent，不做浏览器表单。工作台不提供。"""
     constraint = _object(str(uuid4()), 'Constraint', V05, 'draft',
                          {'title': 'Cash', 'applies_to': {'kind': 'company'}})
     monkeypatch.setattr(method_v05, 'constraint_assignment_static',
@@ -192,27 +190,12 @@ def test_constraint_record_and_revise_are_not_browser_actions_in_0_5(monkeypatch
     assert [item['action_type'] for item in
             governance.method_object_actions(None, _human(roles=('CEO',)), constraint)['items']] == \
         ['m1b_confirm_constraint']                            # 仍只列确认（此时按阶段不可用），不列修订
-
-    def body(action, params, target=True):
-        envelope = {'action_type': action, 'contract_version': V05, 'expected_versions': [],
-                    'idempotency_key': 'x' * 32, 'reason': 'Human decision recorded', 'params': params}
-        if target:
-            envelope['target'] = {'object_id': str(uuid4()), 'revision_id': str(uuid4()), 'expected_version': 1}
-        return envelope
-
-    for action, target in (('m1b_record_constraint', False), ('m1b_revise_constraint', True)):
-        with pytest.raises(GovernedError) as error:
-            journal.parse(body(action, {}, target))
-        assert error.value.code == 'FORBIDDEN', action
-    for action in ('m1b_confirm_constraint', 'm1b_confirm_review'):
-        model, kind = journal.parse(body(action, {'statement': 'Personally confirmed.'}))
-        assert kind == 'method' and model.action_type == action and model.contract_version == V05
-    # 两处允许清单一致：浏览器可用的 0.5 人工动作就是模型的人工动作去掉 D7 的两个。
+    # 浏览器可用的 0.5 人工动作就是模型的人工动作去掉 D7 的两个。
     from memory_service_runtime.governed.method_v05_models import HUMAN_ACTIONS as V05_HUMAN
     expected = V05_HUMAN - {'m1b_record_constraint', 'm1b_revise_constraint'}
-    assert governance.human_actions_for(V05) == journal.human_actions_for(V05) == expected
+    assert governance.human_actions_for(V05) == expected
     from memory_service_runtime.governed.method_v04_models import HUMAN_ACTIONS as V04_HUMAN
-    assert governance.human_actions_for(V04) == journal.human_actions_for(V04) == V04_HUMAN
+    assert governance.human_actions_for(V04) == V04_HUMAN
     for action in expected:
         assert governance.HUMAN_ACTION_LABELS.get(action) and governance.FORMAL_EFFECT.get(action), action
 

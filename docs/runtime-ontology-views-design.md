@@ -1,5 +1,7 @@
 # Runtime 本体可视化设计对齐记录
 
+> 历史记录：看板前端与本机工作台 facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。
+
 状态：已由 Kimi Code 开发，Codex 完成审查修复、本地接口与浏览器验收；详见[验收报告](runtime-ontology-views-acceptance.md)。尚未部署新版容器。
 
 ## 已确认的决定

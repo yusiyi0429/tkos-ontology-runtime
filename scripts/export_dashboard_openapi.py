@@ -25,8 +25,7 @@ def main() -> None:
             "version": "tkos.dashboard/0.1",
             "description": (
                 "GET-only business reads over the governed runtime.  Requires the current "
-                "Bearer identity on /v1/dashboard; the local /dashboard/api facade calls the "
-                "same readers with the server-configured viewer identity."
+                "Bearer identity on /v1/dashboard."
             ),
         },
         "paths": paths,

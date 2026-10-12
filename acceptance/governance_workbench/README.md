@@ -1,5 +1,7 @@
 # 本机 M1B 治理工作台独立验收
 
+本目录的验收脚本（bootstrap、serve、check_http、consolidate、container、browser_login）已删除：facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。下文保留为执行记录。
+
 此入口只修改 Runtime。Clark 接线、真实模型、远程部署和企业 SSO 不在此次验收内。
 使用全新数据库及 scope，真实 API、真实 PostgreSQL、独立个人浏览器会话。Agent 驱动只使用受控输出，不提供人类代行 Agent 的接口。
 

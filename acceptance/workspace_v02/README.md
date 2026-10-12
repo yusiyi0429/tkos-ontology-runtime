@@ -40,6 +40,8 @@ uv run python -m acceptance.workspace_v02.facade_sessions \
   --private .runtime-acceptance/pi-method-04/facade-scenario-N
 ```
 
+第 4 步已不可运行：facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`；`facade_bootstrap.py`、`facade_sessions.py` 与第 4 步用到的 `acceptance/governance_workbench/serve.py` 已一并删除。第 4 步与下面两段保留为执行记录，其余步骤不受影响。
+
 facade runner 不修改生产代码：发现写入私有 `facade-findings.md`（含缺失 facade 读取 URL 与 `context_v02` journal 500 的可复现步骤）；不把 core `/v1` 当作 facade 替代。
 
 独立证据：`qa-facade02` = **47/47 passed**（含 commit/retry/get 撤权后不恢复正文与自由文本）；`qa-final-workspace` = **64**；root final Python **920 total（919+1 迁移 replay）/16 skip**，UI 165/21；UI 事件到接口/结果/恢复的映射见 [docs/partner-ui-event-mapping.md](../../docs/partner-ui-event-mapping.md)；同一案例本地受控全链（评论/收拢/4 承诺/CEO 激活/正式 Mission）与来源 2 会话 Context withheld 已由 root 独立验证；迁移 replay PASS、source frozen（`index-CvwLgGIZ.js`）。

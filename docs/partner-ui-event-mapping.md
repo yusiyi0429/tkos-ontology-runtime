@@ -1,5 +1,7 @@
 # 伙伴接线：UI 事件 → Runtime 接口 → 结果与恢复
 
+> 历史记录：看板前端与本机工作台 facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。
+
 范围：本机 Runtime 的浏览器会话 facade 与受控核心接口。浏览器不持有 Agent 凭据，不提供 Agent 身份选择器。示例值均为合成占位符；不含私有会议样本或凭据。
 
 ## 0. 会话与传输

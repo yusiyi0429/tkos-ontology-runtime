@@ -1,5 +1,7 @@
 # Runtime 本体视图前端自测报告（Kimi 前端范围）
 
+> 历史记录：看板前端与本机工作台 facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。
+
 日期：2026-09-16。范围：仅 `workbench/dashboard/` 前端。未改动 Python 后端、`src/lib/ontology.ts`、`tests/dashboard` 或 Codex 验收脚本。最终整合与浏览器验收归 Codex，本报告只记录我实际完成与实测的内容。
 
 ## 已完成的实现

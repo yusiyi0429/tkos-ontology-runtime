@@ -1,92 +1,18 @@
-"""B5: version-specific human allowlists in the governance session facade.
+"""B5: version-specific human allowlists in the governance projections.
 
-The facade may only accept the human actions the implemented contract names;
-Agent-only drafting, scene Agent runs and unlisted versions stay out.  Core
-prepare/commit still re-validates authority, so this layer narrows, never widens.
+The ``/v1/governance`` action projection may only offer the human actions the
+implemented contract names; Agent-only drafting and unlisted versions stay out.
+Core prepare/commit still re-validates authority, so this layer narrows, never widens.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
-from memory_service_app import governance_commands as journal
 from memory_service_runtime.governed import governance
-from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.method_v04_models import HUMAN_ACTIONS as V04_HUMAN
-from memory_service_runtime.governed.workspace_v02_models import SourceSceneCommand
-
-
-def method_body(action, contract='tkos.method/0.4', params=None, target=True):
-    body = {'action_type': action, 'contract_version': contract,
-            'expected_versions': [], 'idempotency_key': 'x' * 32,
-            'reason': 'Human decision recorded'}
-    if target:
-        body['target'] = {'object_id': str(uuid4()), 'revision_id': str(uuid4()),
-                          'expected_version': 1}
-    body['params'] = params if params is not None else {}
-    return body
-
-
-def test_v04_human_actions_are_accepted_only_with_the_04_contract():
-    model, kind = journal.parse(method_body('m1a_confirm_agreement',
-                                            params={'statement': 'Agreed'}))
-    assert kind == 'method' and model.contract_version == 'tkos.method/0.4'
-    # The same action under 0.3 is not a 0.3 human action.
-    with pytest.raises(GovernedError) as error:
-        journal.parse(method_body('m1a_confirm_agreement',
-                                  contract='tkos.method/0.3', params={'statement': 'Agreed'}))
-    assert error.value.code == 'FORBIDDEN'
-
-
-def test_agent_only_v04_actions_are_rejected_by_the_facade():
-    for action, params in [('m1a_draft_agreement', {}),
-                           ('m1a_propose_update', {}),
-                           ('m1b_draft_mission', {})]:
-        assert action not in V04_HUMAN
-        with pytest.raises(GovernedError) as error:
-            journal.parse(method_body(action, params=params))
-        assert error.value.code == 'FORBIDDEN'
-
-
-def test_03_human_actions_are_not_reinterpreted_as_04():
-    # m1b_confirm_candidates is a 0.3 window action; method_v04 has a different
-    # activation action, so the facade must not accept the old name as 0.4.
-    assert 'm1b_confirm_candidates' not in V04_HUMAN
-    with pytest.raises(GovernedError) as error:
-        journal.parse(method_body('m1b_confirm_candidates', params={'reason': 'Confirm'}))
-    assert error.value.code == 'FORBIDDEN'
-
-
-def test_v02_human_events_accepted_and_agent_run_rejected():
-    scene_id = str(uuid4())
-    command = {'contract_version': 'tkos.workspace/0.2', 'scene_id': scene_id,
-               'expected_version': 0, 'idempotency_key': 'y' * 32,
-               'event': {'kind': 'scene_create', 'scene_type': 'meeting',
-                         'external_id': 'meeting-1', 'title': 'Standalone meeting',
-                         'owner_principal_id': str(uuid4()),
-                         'participant_principal_ids': [], 'agent_bindings': []}}
-    model, kind = journal.parse(command)
-    assert kind == 'scene_v02' and isinstance(model, SourceSceneCommand)
-
-    run = {**command, 'expected_version': 1,
-           'event': {'kind': 'agent_run', 'agent_principal_id': str(uuid4()),
-                     'purpose': 'Summarize', 'model': {'model_id': 'x', 'revision': '1'},
-                     'input_refs': [{'source_id': str(uuid4()), 'version_event_id': str(uuid4()),
-                                     'payload_hash': 'a' * 64}],
-                     'context_id': str(uuid4()), 'status': 'unknown',
-                     'started_at': '2026-09-17T00:00:00Z'}}
-    with pytest.raises(GovernedError) as error:
-        journal.parse(run)
-    assert error.value.code == 'FORBIDDEN'
-
-
-def test_unknown_versions_and_shapes_fail_closed():
-    with pytest.raises(GovernedError) as error:
-        journal.parse({'contract_version': 'tkos.method/9.9', 'action_type': 'anything'})
-    assert error.value.code in {'FORBIDDEN', 'INVALID_REQUEST'}
 
 
 @pytest.fixture
@@ -191,19 +117,6 @@ def test_tasks_projection_handles_04_windows_without_monthly(monkeypatch):
     assert result['items'][0]['label'] == '0.4 人工确认事项'
 
 
-def test_v02_context_snapshot_is_a_typed_journal_command():
-    from memory_service_runtime.governed.workspace_v02_models import SourceContextCreate
-    body = {'contract_version': 'tkos.workspace/0.2', 'scene_id': str(uuid4()),
-            'idempotency_key': 'z' * 32, 'purpose': 'Prepare follow-up',
-            'items': [{'source_id': str(uuid4()), 'version_event_id': str(uuid4()),
-                       'payload_hash': 'c' * 64}]}
-    model, kind = journal.parse(body)
-    assert kind == 'context_v02' and isinstance(model, SourceContextCreate)
-    with pytest.raises(GovernedError) as error:
-        journal.parse({**body, 'items': []})
-    assert error.value.code == 'INVALID_REQUEST'
-
-
 def test_source_read_routes_are_registered():
     from memory_service_runtime.governed.governance import router
     paths = {route.path for route in router.routes}
@@ -300,68 +213,10 @@ def test_operating_state_offers_targetless_problem_open(v04_projection):
         for item in governance.method_object_actions(None, human, closed)['items']}
 
 
-def test_session_facade_registers_every_frontend_source_route():
-    from memory_service_app import governance as facade
-    paths = {route.path for route in facade.router.routes}
-    for path in ('/dashboard/api/v1/governance/method/tasks',
-                 '/dashboard/api/v1/governance/method-tasks',
-                 '/dashboard/api/v1/governance/sources',
-                 '/dashboard/api/v1/governance/sources/{scene_id}',
-                 '/dashboard/api/v1/governance/sources/contexts/{context_id}',
-                 '/dashboard/api/v1/governance/objects/{object_id}/actions'):
-        assert path in paths, path
-
-
-def test_get_uncommitted_scene_create_rechecks_identity_without_scene_read(tmp_path, monkeypatch):
-    """Double-click/list of an uncommitted create must not need the scene row."""
-    monkeypatch.setattr(journal, 'get_settings',
-                        lambda: SimpleNamespace(tkos_governance_commands_dir=str(tmp_path)))
-    from memory_service_runtime.governed import workspace_v02_service as v02
-    calls = []
-    monkeypatch.setattr(v02, 'validate_create', lambda conn, ctx, history, event: calls.append(event))
-
-    def not_persisted(*_a, **_k):
-        # The scene does not exist yet: only then may validate_create run.
-        raise GovernedError('NOT_FOUND')
-    monkeypatch.setattr(journal, '_scene_reader', not_persisted)
-
-    @contextmanager
-    def transaction(_token):
-        yield object(), SimpleNamespace(scope_id='s', principal_id='p')
-    monkeypatch.setattr(journal.db, 'transaction', transaction)
-    identity = {'scope_id': 's', 'principal_id': 'p'}
-    command_id = str(uuid4())
-    data = {'command_id': command_id, 'scope_id': 's', 'principal_id': 'p', 'input_hash': 'x',
-            'kind': 'scene_v02', 'anchor_id': 'a',
-            'envelope': {'contract_version': 'tkos.workspace/0.2', 'scene_id': str(uuid4()),
-                         'expected_version': 0, 'idempotency_key': 'k' * 16,
-                         'event': {'kind': 'scene_create', 'scene_type': 'meeting'}},
-            'scene_id': 'a', 'status': 'prepared', 'receipt': None, 'error': None,
-            'preview': {'members': []}}
-    journal.write(journal.root() / (command_id + '.json'), data)
-    loaded = journal.get(command_id, identity, 'token')
-    assert loaded['command_id'] == command_id
-    assert calls and calls[0]['kind'] == 'scene_create'
-    # A persisted/committed scene goes through scene authorization instead and
-    # must not re-run create validation (external_id uniqueness is not reimposed).
-    calls.clear()
-    monkeypatch.setattr(journal, '_scene_reader',
-                        lambda *_a, **_k: ([{'event_id': 'e'}], 'reader', {}))
-    data['receipt'] = {'receipt_id': str(uuid4())}
-    journal.write(journal.root() / (command_id + '.json'), data)
-    import memory_service_runtime.governed.readers as core_readers
-    monkeypatch.setattr(core_readers, 'action_receipt', lambda *_a, **_k: {'receipt_id': 'r'})
-    loaded = journal.get(command_id, identity, 'token')
-    assert loaded['receipt'] == {'receipt_id': 'r'} and not calls
-    with pytest.raises(GovernedError) as error:
-        journal.get(command_id, {**identity, 'principal_id': 'other'}, 'token')
-    assert error.value.code == 'NOT_FOUND'
-
-
 # ---------------------------------------------------------------- UI envelope
-# The browser builds its envelope in MethodActions.methodEnvelope; this table
-# mirrors that exact wire shape so the real ActionRequest schema (extra=forbid)
-# verifies it instead of only mirroring the TS helper.
+# The removed browser (tag dashboard-frontend-last) built its envelope in
+# MethodActions.methodEnvelope; this table keeps that exact wire shape so the
+# real ActionRequest schema (extra=forbid) still verifies it.
 def _ui_exact_ref():
     return {'object_id': str(uuid4()), 'revision_id': str(uuid4()), 'payload_hash': 'a' * 64}
 

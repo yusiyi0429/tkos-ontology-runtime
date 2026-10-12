@@ -38,7 +38,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 | Contract-A（A1–A3） | 协议治理、公司组合、DRI–IC 执行交接 | 实验 profile | [A2 API](docs/runtime-a2-api.md)、[A3 API](docs/runtime-a3-api.md)、[A3 验收](docs/runtime-a3-acceptance-report.md) |
 | legacy v0.2 | DRI 交付闭环：派单、v1、退回、v2、验收 | Clark 本地联调已通过 | [契约](docs/runtime-v0.2-dri-delivery-contract.md)、[联调报告](docs/clark-v0.2-acceptance-report.md) |
 
-另有三个默认关闭的本机入口：[治理工作台](docs/runtime-governance-workbench.md)（有权本人以个人会话办理 Method 与 workspace 的白名单动作，不办理 world 的动作）、[经营看板](docs/runtime-dashboard.md)（`/dashboard/` 只读）、[叙述兼容](docs/narrative-convergence-contract.md)（`POST /v1/context-graph/narrative`，`TKOS_NARRATIVE_ENABLED`）。
+另有一个默认关闭的本机入口：[叙述兼容](docs/narrative-convergence-contract.md)（`POST /v1/context-graph/narrative`，`TKOS_NARRATIVE_ENABLED`）。
 
 ## 代码结构
 
@@ -50,7 +50,6 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 | `src/memory_service/` | 更早的 Memory 核心 |
 | `src/adapter/` | 保留的 Clark 只读兼容接口 |
 | `src/tkos_world_mcp/`、`src/tkos_world_cli/` | `tkos-world-mcp` 与 `tkos-world` |
-| `workbench/dashboard/` | 看板前端，构建产物随仓库提交 |
 | `acceptance/` | 各协议的独立验收矩阵，每个目录有自己的 README |
 | `experiments/` | world 0.1、0.2 的播种与实验 |
 | `skills/` | 给 Codex、Claude Code 装的 skill：`tkos-world` 通用入口，`tkos-world-daily` 把每日进展写进本体 |
@@ -66,11 +65,10 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 ```bash
 uv sync --frozen --extra s3
 uv run pytest tests -q -m "not db"          # 无库测试，不需要 DATABASE_URL
-uvx ruff@0.16.7 check --select E9,F63,F7,F82 src tests acceptance scripts deploy experiments hatch_build.py
+uvx ruff@0.16.7 check --select E9,F63,F7,F82 src tests acceptance scripts deploy experiments
 python3 acceptance/runtime/infra.py up       # 本机隔离 PostgreSQL＋MinIO；CI 用 attach 接一次性服务容器
 python3 acceptance/runtime/infra.py run -- .venv/bin/python -m pytest tests -q -m "db and not owner"
 python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytest tests -q -m owner
-(cd workbench/dashboard && npm ci && npm run typecheck && npm test) && python3 scripts/verify_dashboard_assets.py
 uv build
 ```
 

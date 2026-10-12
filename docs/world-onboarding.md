@@ -19,9 +19,9 @@
 
 ```sh
 mkdir -p ~/.tkos-world && cd ~/.tkos-world
-gh release download v0.6.2 -R example-org/tkos-ontology-runtime -p tkos_memory_service-0.6.2-py3-none-any.whl
+gh release download v0.6.3 -R example-org/tkos-ontology-runtime -p tkos_memory_service-0.6.3-py3-none-any.whl
 python3 -m venv venv
-venv/bin/pip install './tkos_memory_service-0.6.2-py3-none-any.whl[mcp]'
+venv/bin/pip install './tkos_memory_service-0.6.3-py3-none-any.whl[mcp]'
 venv/bin/tkos-world --help
 ```
 

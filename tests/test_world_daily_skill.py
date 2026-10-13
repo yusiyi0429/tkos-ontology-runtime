@@ -59,6 +59,24 @@ def test_payload_templates_are_valid_agent_writes():
         assert written["source_event_refs"] and written["source_event_refs"][0].startswith("event:")
 
 
+def test_meeting_template_is_a_valid_meeting_event():
+    """references/meetings.md：一场会一条 meeting 事件，首行 `【会议】` 用来查重，scene 在主体里，妙记链接放 artifacts。"""
+    pytest.importorskip("mcp")
+    from tkos_world_mcp.tools_v02 import TOOLS
+
+    text = (SKILL / "references" / "meetings.md").read_text(encoding="utf-8")
+    templates = [(kind, json.loads(body)) for kind, body in _TEMPLATE.findall(text)]
+    assert [kind for kind, _ in templates] == ["record_event"]
+    arguments = templates[0][1]
+    assert "idempotency_key" not in arguments
+    jsonschema.validate(arguments, TOOLS["world_record_event"][1])
+    params = WorldV02RecordEventParams.model_validate(arguments)
+    declaration = Declaration.model_validate(arguments["declaration"])
+    assert params.category == "meeting" and params.content.text.startswith("【会议】")
+    assert declaration.human_acceptance.required is False and declaration.scene in arguments["subject_refs"]
+    assert params.content.artifacts and all(str(url).startswith("https://") for url in params.content.artifacts)
+
+
 def test_execution_template_keeps_its_own_daily_item_and_carries_the_rest():
     _, arguments = next(item for item in _templates()
                         if item[1].get("payload", {}).get("payload_type") == "execution_state")
@@ -82,7 +100,7 @@ def test_refs_take_the_revision_number_not_the_concurrency_version():
     business = object_view(head, revision, {}, responsible=[])["business"]
     assert (business["version"], business["object_version"]) == (2, 3)
     assert business["blocks"][0]["ref"].startswith(f"{object_id}@2#")  # 读投影自己给的引用也钉在修订序号上
-    for doc in (SKILL / "SKILL.md", SKILL / "references" / "payloads.md"):
+    for doc in (SKILL / "SKILL.md", SKILL / "references" / "payloads.md", SKILL / "references" / "meetings.md"):
         text = doc.read_text(encoding="utf-8")
         lines = [line for line in text.splitlines() if "引用写成" in line or "版本取" in line]
         assert lines and all("@<version>" in line or "`version`" in line for line in lines), doc.name

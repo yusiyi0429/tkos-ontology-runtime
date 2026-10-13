@@ -135,6 +135,7 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 - 装：跑一次 `tkos-world update`（第十节），它把这个 skill 装进 `~/.agents/skills/`（Codex）与 `~/.claude/skills/`（Claude Code），重启。
 - 先手动跑一次：Codex 里说 `$tkos-world-daily`，Claude Code 里输入 `/tkos-world-daily`。第一次它会先问你是谁，再按名字找你负责的 Mission 或目标，帮你建 `~/.tkos-world/daily.json`（你的名字、principal id、要写的对象），你确认后才写，最后汇报事件与快照的 id。你名下还没有对象时（例如你是单元成员），它会请你给出要写的对象 id 和你的 principal id，这两个找管理员要。
 - 定时：每个工作日 20:30 跑一次，Codex 桌面版在 **Scheduled** 里建，Claude Code 桌面版在 **Routines** 里建。定时运行没人点批准，桌面应用也不读 `~/.zshrc`，所以先要把凭证改成从文件读、把用到的六个工具预先放行，步骤见 [`references/scheduling.md`](../skills/tkos-world-daily/references/scheduling.md)。
+- 会议：本机有 `lark-cli` 并以用户身份登录时，手动跑它会把当天开过的会从妙记起草成会议事件——一场会一条，写定了什么、谁负责、下一道门，妙记给链接——你确认后挂到你负责的对象上；定时运行不记会议，只在日进展里列出参加过的会。会上的决定在本体里没有对象可挂的，它会单列出来，那就是还没建进本体的东西。
 - 写什么：只写工作事实，长内容给链接；不碰凭证，不做承诺、确认、指派与建对象。快照写了不能改，写错了用新快照更正。
 
 ## 九、在对话框里直接用本体：`/tkos-world`（可选）

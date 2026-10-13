@@ -416,26 +416,34 @@ python3 gate.py https://world-02.example.com confirm <对象 id> --accept       
 
 ## 16. 给协调员用的代录脚本
 
-同事名下的内容（建对象、修订、指派）按本人的书面要求代为录入，由协调员会话做（#156）。`proxy.py` 用写入人的凭证写（现为 ceo，主干上的责任人），写完以代录人的凭证自动补一条代录说明（写法同第 11 节）。门不在这里：门只能本人记（第 15 节），或天枢按委托代记。
+同事名下的内容（建对象、修订、指派）按本人的书面要求代为录入，由协调员会话做（#156）。`proxy.py` 用写入人（`--as`）的凭证写，写完以代录人（`--operator`）的凭证自动补一条代录说明（写法同第 11 节），写明替谁录（`--for`）。门不在这里：门只能本人记（第 15 节），或天枢按委托代记。
+
+**写入身份**：用一个专用的代录身份，不用任何人的个人凭证（用 CEO 本人的凭证写，记录上就像 CEO 本人做的）。
+- 0.2 里建对象、改正式内容要是主干上的责任人；每条主干都走到公司域的 Strategy，所以代录身份只在**公司域持 CEO**，就能在所有单元建对象、修订。
+- 非门动作还要求在目标分区持有某个角色，所以在要代录的单元分区各给一个 **VERIFIER**：0.2 的登记里没有任何规则用到它，只为过这一道。
+- 这样它做不了指派（Mission Owner 只有周期目标的 DRI 能指派，Task、Activity 只有 Mission Owner 能指派），也做不了单元层的门（确认周期目标、单元长期目标，标记核心战役），因为单元分区里没有 CEO。
+- 服务端拦不住的是公司域的 CEO 门（确认、再确认 Strategy 和公司级长期目标，确认复盘），靠规矩不做；脚本里也没有门的动词。「谁负责」会在 Company、Strategy、公司级长期目标上多列这个身份。
+- 代录人本人是 DRI 的单元（例如 E&O 之于 E&O DRI），写入人可以就用代录人本人（`--as` 与 `--operator` 相同）。不要在代录人任 DRI 的分区再给 CEO：服务端没有「同一人不能既承诺又确认」的检查，一个人就能承诺并确认那个单元的周期目标。
+- 加这个身份：按第 12 节加主体，调整角色按第 14 节。
 
 在仓库检出里用项目的 `.venv` 跑（本地校验要导入 0.2 参数模型）：
 
 ```sh
-P=".venv/bin/python deploy/world-02/proxy.py https://world-02.example.com --ids <ids.json> --as ceo --token-file <ceo.token> --operator eo-dri --note-token-file <eo-dri.token>"
+P=".venv/bin/python deploy/world-02/proxy.py https://world-02.example.com --ids <ids.json> --as <代录身份> --token-file <代录身份.token> --operator eo-dri --note-token-file <eo-dri.token>"
 $P version <对象 id>                                                        # 只读：给出该写的引用 <id>@<business.version>
-$P create Mission --domain <域键> --payload <载荷.json> --source "<谁 几号几点 哪条飞书消息>"
-$P revise <对象 id> --base <版本号> --payload <补丁.json> --source "…"
-$P assign <对象 id> --base <版本号> --to <主体键> --source "…"
+$P create Mission --domain <域键> --payload <载荷.json> --source "<谁 几号几点 哪条飞书消息>" --for <同事>
+$P revise <对象 id> --base <版本号> --payload <补丁.json> --source "…" --for <同事>
+$P assign <对象 id> --base <版本号> --to <主体键> --source "…" --for <同事>
 ```
 
-- **凭证**只走文件，两份都必须是 600，不进命令行参数，不打印。`--as` 必须是人。域、主体按 `ids.json` 的键解析，也可以直接给 id。
+- **凭证**只走文件，两份都必须是 600，不进命令行参数，不打印（写入人就是代录人时，两项给同一个文件）。`--as` 必须是人。`--for` 是提出要求、要本人复核的同事：必须是人，不能是写入人或代录人本人。域、主体按 `ids.json` 的键解析，也可以直接给 id。
 - **每次**：本地校验 → prepare → 摘要 → 本人输入 y → 提交 → 自动补代录说明，不再问。
   - 本地校验：过 0.2 参数模型，建对象另按类型严格校验；本机包的版本要和 world-02 的 `/openapi.json` 里的 `info.version` 一致，不一致就停。`--no-local-check` 跳过本地校验，只靠服务端 prepare。
-  - 摘要列出动作、对象、块与组件（修订列「当前 / 改成」）、引用及其版本、记在谁名下、代录人、来源和代录说明全文。
+  - 摘要列出动作、对象、块与组件（修订列「当前 / 改成」）、引用及其版本、记在谁名下、代录人、替谁录、来源和代录说明全文。
 - **针对哪一版**：`revise`、`assign` 的 `--base` 是载荷针对的 `business.version`；对象现在不是这一版就本地拒绝，不发请求。指派也会让 Mission、Task 出新版本。引用一律写 `business.version`，不写 `object_version`（#149）；钉在旧版本的引用只提示。
-- **代录说明**：category `other`，主体是本次的对象（钉到写入后的版本）。正文「以下<本人>名下的记录由<operator>于 <日期> 代为录入，待本人复核：」，逐条列事件 id 与动作，另起一行「来源：<--source>」；`content.refs` 是这些事件；发生时刻取回执的记录时刻。`<本人>` 按回执里实际的记录者写，和 `--as` 不符会提示。
+- **代录说明**：category `other`，主体是本次的对象（钉到写入后的版本）。正文第一行「以下<写入人>名下的记录由<代录人>按<同事>的书面要求于 <日期> 代为录入，待<同事>本人复核：」；写入人就是代录人时写「以下记录由<代录人>按<同事>的书面要求于 <日期> 代为录入，待<同事>本人复核：」。然后逐条列事件 id 与动作，另起一行「来源：<--source>」；`content.refs` 是这些事件；发生时刻取回执的记录时刻。`<写入人>` 按回执里实际的记录者写，和 `--as` 不符会提示。
 - **幂等与状态**：幂等键由动作、对象与 `--base`（建对象是类型与域）和参数摘要生成。重跑同一条命令拿回原回执，接着补代录说明，不会重复写。状态文件默认当前目录的 `world-02-proxy-state.json`（600）：提交前先记下请求，中断后原样重发；重发被拒（4xx）就重新校验、重新 prepare，服务端错误（5xx）留着稍后重跑。状态文件记下 scope，另一个 scope 的不认。
-- **Mission Owner**：只有所属周期目标的 DRI（在该域持 DOMAIN_DRI 的人）能指派。`assign` 一个 Mission 时，脚本先读周期目标的责任人：写入人不在其中，摘要提示会被拒（world-02 上 ceo 在 Method 这类域只持 CEO，10/12 实测 403）；在其中（ceo 本人是该单元 DRI 的域），摘要提示这是他本人作为 DRI 的事，要有他的书面要求。服务端拒绝时说明原因。
+- **Mission Owner**：只有所属周期目标的 DRI（在该域持 DOMAIN_DRI 的人）能指派。`assign` 一个 Mission 时，脚本先读周期目标的责任人：写入人不在其中，摘要提示会被拒（10/12 实测，只持 CEO、不是该单元 DRI 的人在 Method 域被拒 403）；在其中，摘要提示这是本人作为 DRI 的事，要有本人的书面要求。服务端拒绝时说明原因。
 - **模板**在 `proxy-templates/`：Mission 建对象、周期目标改组件和标题、Mission 改挂 `goal_ref`、Task 全景、长期目标改版。每份写明块、组件 id 规则和建完以后本人还要做的门；占位写成 `<填：…>`，没换掉就拒绝。
 
 ## 已核与未验证

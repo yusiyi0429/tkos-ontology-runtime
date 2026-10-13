@@ -1,5 +1,5 @@
 """deploy/world-02 的代录脚本（#156）：请求按 0.2 的模型成立、模板按类型校验、占位与过期版本本地拒绝、放弃不提交、
-中断后重发、重跑只补代录说明、代录说明的正文与主体、凭证文件权限、没有门动词。用假服务，不连库、不起服务；真实写入在
+中断后重发、重跑只补代录说明、代录说明的正文（替谁录、待谁复核）与主体、凭证文件权限、没有门动词。用假服务，不连库、不起服务；真实写入在
 隔离栈上走（见票 #156）。"""
 from __future__ import annotations
 
@@ -146,8 +146,9 @@ def test_the_requests_parse_under_the_0_2_parameter_models():
     models.ACTION_PARAMS["world_revise_object"].model_validate(revise["params"])
     assign = proxy.assign_request(business, 3, DRI, "代录")
     assert models.ACTION_PARAMS["world_assign"].model_validate(assign["params"]).principal_id == DRI
-    note = proxy.note_request("k", "CEO", "E&O DRI", "human", "2026-10-13", [("world_revise_object", event(1), "改")],
-                              f"{MISSION}@4", "2026-10-13T08:30:00.123456+00:00", SOURCE)
+    note = proxy.note_request("k", "CEO", "E&O DRI", "Method DRI", "human", "2026-10-13",
+                              [("world_revise_object", event(1), "改")], f"{MISSION}@4",
+                              "2026-10-13T08:30:00.123456+00:00", SOURCE)
     params = models.ACTION_PARAMS["world_record_event"].model_validate(note["params"])
     assert params.category == "other" and params.declaration is None
 
@@ -209,21 +210,21 @@ def test_a_revision_is_shown_prepared_committed_after_a_yes_and_noted(tmp_path):
     service = Service({MISSION: mission_view(), GOAL: goal_view()})
     service.version_after = 4
     p, said = make(tmp_path, service)
-    p.revise(MISSION, 3, PATCH, SOURCE)
+    p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     prepared, sent = service.posts("/v1/actions/prepare", "writer"), service.posts("/v1/actions", "writer")
     assert len(prepared) == 1 and len(sent) == 1
     assert sent[0]["target"]["expected_version"] == 5 and sent[0]["params"] == {"payload": PATCH}
     assert sent[0]["expected_versions"] == [{"object_id": MISSION, "expected_version": 5}]
     text = "\n".join(said)
     assert "当前：旧的 T01" in text and "改成：T01｜完成方法升级" in text
-    assert "记在 CEO（ceo）名下" in text and SOURCE in text
+    assert "记在 CEO（ceo）名下" in text and "替 Method DRI 录" in text and SOURCE in text
     note = service.posts("/v1/actions", "operator")[0]
     assert note["action_type"] == "world_record_event"
     assert note["params"]["subject_refs"] == [f"{MISSION}@4"]  # 钉到写入后的版本
     assert note["params"]["occurred_at"] == "2026-10-13T08:30:00.123456+00:00"
     assert note["params"]["content"]["refs"] == [f"event:{event(1)}"]
     lines = note["params"]["content"]["text"].split("\n")
-    assert lines[0] == "以下CEO名下的记录由E&O DRI于 2026-10-13 代为录入，待本人复核："
+    assert lines[0] == "以下CEO名下的记录由E&O DRI按Method DRI的书面要求于 2026-10-13 代为录入，待Method DRI本人复核："
     assert lines[1].startswith(f"1. world_revise_object event:{event(1)}（修订Mission「完成方法升级」第 3 版：execution_plan/t01")
     assert lines[2] == f"来源：{SOURCE}"
     assert "declaration" not in note["params"]
@@ -236,7 +237,7 @@ def test_a_stale_base_is_refused_before_anything_is_prepared(tmp_path):
     service = Service({MISSION: mission_view(version=4)})
     p, _ = make(tmp_path, service)
     with pytest.raises(proxy.ProxyError, match="第 3 版.*现在是第 4 版"):
-        p.revise(MISSION, 3, PATCH, SOURCE)
+        p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     assert service.posts("/v1/actions/prepare") == [] and not (tmp_path / "proxy-state.json").exists()
 
 
@@ -244,7 +245,7 @@ def test_without_a_yes_nothing_is_committed_or_remembered(tmp_path):
     service = Service({MISSION: mission_view(), GOAL: goal_view()})
     p, _ = make(tmp_path, service, answer="n")
     with pytest.raises(proxy.ProxyError, match="没有提交"):
-        p.revise(MISSION, 3, PATCH, SOURCE)
+        p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     assert service.posts("/v1/actions") == [] and not (tmp_path / "proxy-state.json").exists()
 
 
@@ -252,12 +253,12 @@ def test_a_write_whose_answer_was_lost_is_resent_as_is(tmp_path):
     service = Service({MISSION: mission_view(), GOAL: goal_view()}, answers=[(502, "bad gateway")])
     p, _ = make(tmp_path, service)
     with pytest.raises(proxy.ProxyError, match="提交被拒"):
-        p.revise(MISSION, 3, PATCH, SOURCE)
+        p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     remembered = json.loads((tmp_path / "proxy-state.json").read_text(encoding="utf-8"))["pending"]
     assert len(remembered) == 1
     service.views[MISSION] = mission_view(version=4)  # 其实已经写进去了：对象动了，但重发不再校验版本
     p2, said = make(tmp_path, service)
-    p2.revise(MISSION, 3, PATCH, SOURCE)
+    p2.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     sent = service.posts("/v1/actions", "writer")
     assert len(sent) == 2 and sent[0] == sent[1] and len(service.posts("/v1/actions/prepare", "writer")) == 1
 
@@ -267,9 +268,9 @@ def test_a_resend_the_service_refuses_is_checked_and_prepared_again(tmp_path):
                       answers=[(502, "bad gateway"), (409, {"error": {"code": "VERSION_CONFLICT"}})])
     p, _ = make(tmp_path, service)
     with pytest.raises(proxy.ProxyError):
-        p.revise(MISSION, 3, PATCH, SOURCE)
+        p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     p2, said = make(tmp_path, service)
-    p2.revise(MISSION, 3, PATCH, SOURCE)
+    p2.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     assert any("重新校验、重新 prepare" in line for line in said)
     assert len(service.posts("/v1/actions/prepare", "writer")) == 2 and len(service.posts("/v1/actions", "writer")) == 3
 
@@ -296,10 +297,10 @@ def test_a_rerun_after_a_missing_note_writes_only_the_note(tmp_path):
 
     p.operator = failing_note("operator")
     with pytest.raises(proxy.ProxyError, match="主写入已提交"):
-        p.revise(MISSION, 3, PATCH, SOURCE)
+        p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     service.views[MISSION] = mission_view(version=4)  # 写进去以后对象是第 4 版，同一条命令仍认得
     p2, said = make(tmp_path, service)
-    p2.revise(MISSION, 3, PATCH, SOURCE)
+    p2.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     assert len(service.posts("/v1/actions", "writer")) == 1  # 没有重复写
     assert any("已经提交过" in line for line in said) and any("已记代录说明" in line for line in said)
     assert json.loads((tmp_path / "proxy-state.json").read_text(encoding="utf-8"))["notes"]
@@ -309,7 +310,7 @@ def test_a_create_lists_the_payload_and_its_refs(tmp_path):
     service = Service({MISSION: mission_view(), GOAL: goal_view(version=3)})
     p, said = make(tmp_path, service)
     payload = template("mission-create.json")
-    p.create("Mission", "method", payload, SOURCE)
+    p.create("Mission", "method", payload, SOURCE, "method-dri")
     text = "\n".join(said)
     assert "放在域 method" in text and "definition/outcome（outcome）" in text
     assert "注意：钉在第 2 版，对象现在是第 3 版" in text  # 钉旧版只提示
@@ -321,7 +322,7 @@ def test_a_ref_to_a_version_that_does_not_exist_is_refused(tmp_path):
     service = Service({GOAL: goal_view(version=1)})
     p, _ = make(tmp_path, service)
     with pytest.raises(proxy.ProxyError, match="还不存在"):
-        p.create("Mission", "method", template("mission-create.json"), SOURCE)
+        p.create("Mission", "method", template("mission-create.json"), SOURCE, "method-dri")
     assert service.posts("/v1/actions/prepare") == []
 
 
@@ -339,7 +340,7 @@ def test_assigning_a_mission_warns_first_and_explains_a_refusal(tmp_path):
 
     p.writer = Forbidding()
     with pytest.raises(proxy.ProxyError, match="FORBIDDEN[\\s\\S]*Mission 的 Owner 由所属周期目标的 DRI 指派"):
-        p.assign(MISSION, 3, "method-dri", SOURCE)
+        p.assign(MISSION, 3, "method-dri", SOURCE, "method-dri")
     assert any("只能由所属周期目标「Method 10 月」的 DRI（Method DRI）指派" in line and "会被拒（FORBIDDEN）" in line
                for line in said)
     assert service.posts("/v1/actions") == []
@@ -348,7 +349,7 @@ def test_assigning_a_mission_warns_first_and_explains_a_refusal(tmp_path):
 def test_assigning_where_the_writer_is_the_goals_dri_says_so(tmp_path):
     service = Service({MISSION: mission_view(), GOAL: goal_view(dri=CEO)})
     p, said = make(tmp_path, service)
-    p.assign(MISSION, 3, "method-dri", SOURCE)
+    p.assign(MISSION, 3, "method-dri", SOURCE, "method-dri")
     assert any("CEO 是所属周期目标「Method 10 月」的 DRI，可以指派" in line for line in said)
     assert service.posts("/v1/actions", "writer")[0]["params"] == {"principal_id": DRI}
 
@@ -356,16 +357,43 @@ def test_assigning_where_the_writer_is_the_goals_dri_says_so(tmp_path):
 def test_the_note_names_who_actually_wrote_and_warns_when_it_is_not_as(tmp_path):
     service = Service({MISSION: mission_view(), GOAL: goal_view()}, actor=AGENT)
     p, said = make(tmp_path, service)
-    p.revise(MISSION, 3, PATCH, SOURCE)
+    p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     note = service.posts("/v1/actions", "operator")[0]
     assert note["params"]["content"]["text"].startswith("以下天枢服务主体名下的记录")
     assert any("不是 --as ceo" in line for line in said)
 
 
+def test_when_the_writer_is_the_operator_the_note_names_them_once(tmp_path):
+    service = Service({MISSION: mission_view(), GOAL: goal_view()}, actor=OPERATOR)
+    p, said = make(tmp_path, service, writer="eo-dri")
+    p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
+    header = "以下记录由E&O DRI按Method DRI的书面要求于 2026-10-13 代为录入，待Method DRI本人复核："
+    note = service.posts("/v1/actions", "operator")[0]
+    assert note["params"]["content"]["text"].split("\n")[0] == header
+    assert f"  | {header}" in said  # 提交前的摘要里就是这句
+
+
+@pytest.mark.parametrize("for_key, why", [("nobody", "没有主体"), ("tianshu", "Agent"), ("ceo", "本人"),
+                                          ("eo-dri", "本人")])
+def test_for_names_a_colleague_who_is_neither_the_writer_nor_the_operator(tmp_path, for_key, why):
+    service = Service({MISSION: mission_view(), GOAL: goal_view()})
+    p, _ = make(tmp_path, service)
+    with pytest.raises(proxy.ProxyError, match=why):
+        p.revise(MISSION, 3, PATCH, SOURCE, for_key)
+    assert service.calls == []  # 读对象、prepare 之前就停
+
+
+def test_the_write_verbs_require_for(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        proxy.main(["https://example.invalid", "--ids", "ids.json", "--as", "ceo", "--operator", "eo-dri",
+                    "revise", MISSION, "--base", "3", "--payload", "patch.json", "--source", SOURCE])
+    assert stopped.value.code == 2 and "--for" in capsys.readouterr().err
+
+
 def test_an_agent_operator_writes_the_note_with_a_declaration(tmp_path):
     service = Service({MISSION: mission_view(), GOAL: goal_view()})
     p, _ = make(tmp_path, service, operator="tianshu")
-    p.revise(MISSION, 3, PATCH, SOURCE)
+    p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
     note = service.posts("/v1/actions", "operator")[0]
     assert note["params"]["declaration"]["scene"] == note["params"]["subject_refs"][0]
 

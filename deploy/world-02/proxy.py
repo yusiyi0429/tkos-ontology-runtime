@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """world-02：给协调员用的代录脚本（#156）。同事名下的内容按本人的书面要求代为录入：建对象、修订、指派用写入人
-（--as，现为 ceo）的凭证写，写完以代录人（--operator，现为 E&O DRI 的人身份 eo-dri）的凭证自动补一条代录说明
-（README 第 11 节）。门不在这里：门只能本人记（gate.py），或天枢按委托代记。
+（--as）的凭证写，写完以代录人（--operator，E&O DRI 的人身份 eo-dri）的凭证自动补一条代录说明（README 第 11 节），
+写明替谁录（--for）、依据哪条消息。写入人用专用的代录身份：人身份，只在公司域持 CEO，要代录的单元分区各持 VERIFIER
+（README 第 16 节）；在代录人本人是 DRI 的单元，写入人可以就是代录人（--as 与 --operator 相同）。门不在这里：门只能
+本人记（gate.py），或天枢按委托代记。
 
 用法（在仓库检出里用项目的 .venv 跑：本地校验要导入 0.2 参数模型）：
-  P="python3 proxy.py https://world-02.example.com --ids ids.json --as ceo --token-file ceo.token
+  P="python3 proxy.py https://world-02.example.com --ids ids.json --as <代录身份> --token-file proxy.token
      --operator eo-dri --note-token-file eo-dri.token"
   $P version <对象 id>                                                   只读：当前 business.version，填引用用
-  $P create <对象类型> --domain <域键> --payload <文件> --source <来源>
-  $P revise <对象 id> --base <版本号> --payload <补丁文件> --source <来源>
-  $P assign <对象 id> --base <版本号> --to <主体键> --source <来源>
+  $P create <对象类型> --domain <域键> --payload <文件> --source <来源> --for <同事>
+  $P revise <对象 id> --base <版本号> --payload <补丁文件> --source <来源> --for <同事>
+  $P assign <对象 id> --base <版本号> --to <主体键> --source <来源> --for <同事>
 共同选项：--state <文件>（默认当前目录的 world-02-proxy-state.json，600）；--no-local-check（跳过本地校验，只靠服务端
-prepare）。--source 写谁在几号几点的哪条飞书消息里要求的，进代录说明。
+prepare）。--source 写谁在几号几点的哪条飞书消息里要求的；--for 写提出要求、要本人复核的同事（ids.json 的主体键）。
+两项都进代录说明。
 
-- 凭证只走文件，两份都必须是 600；不进命令行参数，不打印。--as 必须是人。域、主体按 ids.json 的键解析，也可以直接给 id。
+- 凭证只走文件，两份都必须是 600；不进命令行参数，不打印。--as 必须是人；--for 必须是人，且不是写入人或代录人本人。
+  域、主体按 ids.json 的键解析，也可以直接给 id。
 - 每次先本地校验（0.2 参数模型，建对象另按类型严格校验；本机包的版本须与 world-02 的 /openapi.json 一致），再 prepare，
   打印摘要（动作、对象、块与组件、引用及其版本、记在谁名下、代录说明全文），本人输入 y 才提交；提交后自动补代录说明。
 - revise、assign 的 --base 是载荷针对的 business.version（修订序号）：对象现在不是这一版就本地拒绝。引用一律写
@@ -39,7 +43,8 @@ import urllib.request
 V02 = "tkos.world/0.2"
 KEY_PREFIX = "world-02-proxy:"
 CHINA = timezone(timedelta(hours=8))
-NOTE_HEADER = "以下{person}名下的记录由{operator}于 {date} 代为录入，待本人复核："
+NOTE_HEADER = "以下{writer}名下的记录由{operator}按{person}的书面要求于 {date} 代为录入，待{person}本人复核："
+NOTE_HEADER_SELF = "以下记录由{operator}按{person}的书面要求于 {date} 代为录入，待{person}本人复核："
 PLACEHOLDER = re.compile(r"<填[：:]")
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 REF = re.compile(rf"^({UUID})@([1-9][0-9]*)(?:#[a-z][a-z0-9_]*(?:/[A-Za-z0-9][A-Za-z0-9_.:-]{{0,127}})?)?$")
@@ -135,11 +140,19 @@ def assign_request(business: dict, base: int, principal_id: str, reason: str) ->
                        reason, {"principal_id": principal_id})
 
 
-def note_request(key: str, person: str, operator: str, operator_type: str, date: str,
+def note_header(writer: str | None, operator: str, person: str, date: str) -> str:
+    """代录说明的第一行：写明替谁录、待谁复核。写入人就是代录人本人时（writer 为 None），不重复写「名下」。"""
+    if writer is None:
+        return NOTE_HEADER_SELF.format(operator=operator, person=person, date=date)
+    return NOTE_HEADER.format(writer=writer, operator=operator, person=person, date=date)
+
+
+def note_request(key: str, writer: str | None, operator: str, person: str, operator_type: str, date: str,
                  entries: list[tuple[str, str, str]], subject_ref: str, occurred_at: str, source: str) -> dict:
-    """代录说明（README 第 11 节）：一条 other 外部事件，主体是本次的对象，正文逐条列出代录写下的事件与动作，另起一行
-    写来源；refs 是这些事件；发生时刻取回执的记录时刻。operator 是人时不带写入声明（写入声明只对 Agent 强制）。"""
-    lines = [NOTE_HEADER.format(person=person, operator=operator, date=date)]
+    """代录说明（README 第 11 节）：一条 other 外部事件，主体是本次的对象，第一行写替谁录（note_header），正文逐条列出
+    代录写下的事件与动作，另起一行写来源；refs 是这些事件；发生时刻取回执的记录时刻。operator 是人时不带写入声明
+    （写入声明只对 Agent 强制）。"""
+    lines = [note_header(writer, operator, person, date)]
     lines += [f"{n}. {action} event:{event_id}（{what}）" for n, (action, event_id, what) in enumerate(entries, 1)]
     lines.append(f"来源：{source}")
     params = {"category": "other", "subject_refs": [subject_ref], "occurred_at": occurred_at,
@@ -319,6 +332,23 @@ class Proxy:
             fail(f"ids.json 里没有主体 {key_or_id}")
         return self.ids["principals"][key_or_id]["principal_id"]
 
+    def colleague(self, key_or_id: str) -> str:
+        """--for：提出要求、要本人复核的同事。须是 ids.json 里的人，不是写入人或代录人本人；返回显示名。"""
+        principal = self.principal_id(key_or_id)
+        person = next((entry for entry in self.ids["principals"].values() if entry["principal_id"] == principal), None)
+        if person is None:
+            fail(f"ids.json 里没有主体 {key_or_id}")
+        if person["type"] != "human":
+            fail(f"--for {key_or_id} 是 Agent：代录是替同事本人录")
+        if principal in (self.ids["principals"][self.writer_key]["principal_id"],
+                         self.ids["principals"][self.operator_key]["principal_id"]):
+            fail(f"--for {key_or_id} 是写入人或代录人本人：本人的内容不走代录")
+        return person["display_name"]
+
+    def writer_is_operator(self) -> bool:
+        people = self.ids["principals"]
+        return people[self.writer_key]["principal_id"] == people[self.operator_key]["principal_id"]
+
     def domain_id(self, key_or_id: str) -> str:
         if re.fullmatch(UUID, key_or_id):
             return key_or_id
@@ -354,12 +384,12 @@ class Proxy:
         return lines
 
     def preview(self, key: str, action: str, header: str, rows: list[str], payload: dict | None, what: str,
-                source: str, warnings: list[str]) -> None:
+                source: str, person: str, warnings: list[str]) -> None:
         """打印摘要与代录说明全文；这一条的说明文字记进状态文件，重跑补代录说明时照用。"""
         self.state["labels"][key] = what
         self.say(header)
         self.say(f"记在 {self.name(self.writer_key)}（{self.writer_key}）名下；代录人 {self.name(self.operator_key)}"
-                 f"（{self.operator_key}）；来源：{source}")
+                 f"（{self.operator_key}）；替 {person} 录；来源：{source}")
         if rows:
             self.say("内容：")
             for line in rows:
@@ -373,8 +403,9 @@ class Proxy:
             self.say(f"注意：{line}")
         date = datetime.now(CHINA).date().isoformat()
         self.say(f"提交后以 {self.name(self.operator_key)} 的身份补一条代录说明：")
-        for line in [NOTE_HEADER.format(person=self.name(self.writer_key), operator=self.name(self.operator_key),
-                                        date=date), f"1. {action} event:<提交后填>（{what}）", f"来源：{source}"]:
+        writer = None if self.writer_is_operator() else self.name(self.writer_key)
+        for line in [note_header(writer, self.name(self.operator_key), person, date),
+                     f"1. {action} event:<提交后填>（{what}）", f"来源：{source}"]:
             self.say(f"  | {line}")
 
     # ---------------------------------------------------------- 写
@@ -419,7 +450,7 @@ class Proxy:
         self.save()
         return receipt
 
-    def write_note(self, key: str, receipt: dict, what: str, source: str) -> dict:
+    def write_note(self, key: str, receipt: dict, what: str, source: str, person: str) -> dict:
         """以代录人的凭证补代录说明：主体钉到写入后的版本，<本人> 取回执里实际的记录者。prepare 通过就提交，不再问。"""
         if key in self.state["notes"]:
             self.say(f"代录说明已记：event:{self.state['notes'][key]['event_id']}")
@@ -433,7 +464,8 @@ class Proxy:
         operator = self.ids["principals"][self.operator_key]
         recorded = datetime.fromisoformat(receipt["recorded_at"].replace("Z", "+00:00"))
         nkey = note_key(key)
-        body = note_request(nkey, self.names.get(actor, str(actor)), operator["display_name"], operator["type"],
+        writer = None if actor == operator["principal_id"] else self.names.get(actor, str(actor))
+        body = note_request(nkey, writer, operator["display_name"], person, operator["type"],
                             recorded.astimezone(CHINA).date().isoformat(),
                             [(receipt["action_type"], result["event_id"], what)], subject, receipt["recorded_at"],
                             source)
@@ -467,16 +499,17 @@ class Proxy:
         self.say(f"已记代录说明：event:{answer['result']['event_id']}（{operator['display_name']} 名下，主体 {subject}）")
         return self.state["notes"][key]
 
-    def finish(self, key: str, receipt: dict, source: str) -> dict:
+    def finish(self, key: str, receipt: dict, source: str, person: str) -> dict:
         result = receipt["result"]
         self.say(f"已提交：{receipt['action_type']} → {result.get('ref') or result.get('object_id')}，"
                  f"事件 {result['event_id']}，回执 {receipt['receipt_id']}")
         what = self.state["labels"].get(key) or receipt["action_type"]
-        self.write_note(key, receipt, what, source)
+        self.write_note(key, receipt, what, source, person)
         return receipt
 
     # ---------------------------------------------------------- 三个动词
-    def create(self, object_type: str, domain: str, payload: dict, source: str) -> dict:
+    def create(self, object_type: str, domain: str, payload: dict, source: str, for_key: str) -> dict:
+        person = self.colleague(for_key)
         domain_id = self.domain_id(domain)
         key = create_key(object_type, domain_id, payload)
 
@@ -484,12 +517,13 @@ class Proxy:
             what = f"建{TYPE_NAMES.get(object_type, object_type)}「{payload.get('title', '')}」"
             self.preview(key, "world_create_object",
                          f"建对象：{TYPE_NAMES.get(object_type, object_type)}，放在域 {domain}（{domain_id}）",
-                         payload_rows(payload), payload, what, source, [])
+                         payload_rows(payload), payload, what, source, person, [])
             return create_request(object_type, domain_id, payload, f"代录：{source}")
 
-        return self.finish(key, self.submit(key, build), source)
+        return self.finish(key, self.submit(key, build), source, person)
 
-    def revise(self, object_id: str, base: int, payload: dict, source: str) -> dict:
+    def revise(self, object_id: str, base: int, payload: dict, source: str, for_key: str) -> dict:
+        person = self.colleague(for_key)
         key = revise_key(object_id, base, payload)
 
         def build() -> dict:
@@ -505,12 +539,13 @@ class Proxy:
                        if not (given or {}).get("components")]
             what = f"修订{business['type_display_name']}「{business['title']}」第 {base} 版：{'、'.join(fields)}"
             self.preview(key, "world_revise_object", f"修订：{self.describe(business, view['records'])}",
-                         patch_rows(business, payload), payload, what, source, [])
+                         patch_rows(business, payload), payload, what, source, person, [])
             return revise_request(business, base, payload, f"代录：{source}")
 
-        return self.finish(key, self.submit(key, build), source)
+        return self.finish(key, self.submit(key, build), source, person)
 
-    def assign(self, object_id: str, base: int, to: str, source: str) -> dict:
+    def assign(self, object_id: str, base: int, to: str, source: str, for_key: str) -> dict:
+        person = self.colleague(for_key)
         principal = self.principal_id(to)
         key = assign_key(object_id, base, principal)
 
@@ -524,14 +559,14 @@ class Proxy:
             warnings = self.owner_warnings(business) if business["object_type"] == "Mission" else []
             self.preview(key, "world_assign", f"指派：{self.describe(business, view['records'])}",
                          [f"  · 指派给 {self.names.get(principal, principal)}（{principal}）"], None, what, source,
-                         warnings)
+                         person, warnings)
             return assign_request(business, base, principal, f"代录：{source}")
 
-        return self.finish(key, self.submit(key, build), source)
+        return self.finish(key, self.submit(key, build), source, person)
 
     def owner_warnings(self, mission: dict) -> list[str]:
         """Mission 的 Owner 只能由所属周期目标的责任人（在该域持 DOMAIN_DRI 的人）指派。读周期目标的 identity.responsible
-        看写入人是不是其中之一：是就提示这是他本人作为 DRI 的事；不是就提示会被拒（10/12 Method 域实测 403）。"""
+        看写入人是不是其中之一：是就提示这是本人作为 DRI 的事；不是就提示会被拒（10/12 Method 域实测 403）。"""
         goal = next((relation["value"] for relation in mission.get("relations", []) if relation["field"] == "goal_ref"), None)
         if not goal:
             return ["读不到所属周期目标：Mission 的 Owner 只能由周期目标的 DRI 指派"]
@@ -541,7 +576,7 @@ class Proxy:
         names = "、".join(self.names.get(person["principal_id"], person["display_name"]) for person in people) or "没有人"
         if writer in [person["principal_id"] for person in people]:
             return [f"{self.name(self.writer_key)} 是所属周期目标「{view['business']['title']}」的 DRI，可以指派；"
-                    "这是他本人作为 DRI 的事，要有他的书面要求"]
+                    "这是本人作为 DRI 的事，要有本人的书面要求"]
         return [f"Mission 的 Owner 只能由所属周期目标「{view['business']['title']}」的 DRI（{names}）指派；"
                 f"用 {self.name(self.writer_key)} 的凭证会被拒（FORBIDDEN），请 DRI 本人指派"]
 
@@ -571,16 +606,19 @@ def main(argv=None) -> int:
     create.add_argument("--domain", required=True)
     create.add_argument("--payload", type=Path, required=True)
     create.add_argument("--source", required=True)
+    create.add_argument("--for", dest="for_key", required=True)
     revise = sub.add_parser("revise")
     revise.add_argument("object_id")
     revise.add_argument("--base", type=int, required=True)
     revise.add_argument("--payload", type=Path, required=True)
     revise.add_argument("--source", required=True)
+    revise.add_argument("--for", dest="for_key", required=True)
     assign = sub.add_parser("assign")
     assign.add_argument("object_id")
     assign.add_argument("--base", type=int, required=True)
     assign.add_argument("--to", required=True)
     assign.add_argument("--source", required=True)
+    assign.add_argument("--for", dest="for_key", required=True)
     args = parser.parse_args(argv)
     try:
         ids = json.loads(args.ids.read_text(encoding="utf-8"))
@@ -594,11 +632,11 @@ def main(argv=None) -> int:
         if args.verb == "version":
             proxy.version(args.object_id)
         elif args.verb == "create":
-            proxy.create(args.object_type, args.domain, load_payload(args.payload), args.source)
+            proxy.create(args.object_type, args.domain, load_payload(args.payload), args.source, args.for_key)
         elif args.verb == "revise":
-            proxy.revise(args.object_id, args.base, load_payload(args.payload), args.source)
+            proxy.revise(args.object_id, args.base, load_payload(args.payload), args.source, args.for_key)
         else:
-            proxy.assign(args.object_id, args.base, args.to, args.source)
+            proxy.assign(args.object_id, args.base, args.to, args.source, args.for_key)
     except ProxyError as exc:
         print(f"FAIL {exc}", file=sys.stderr)
         return 1

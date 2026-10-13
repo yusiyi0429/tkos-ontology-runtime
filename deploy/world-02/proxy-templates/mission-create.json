@@ -1,0 +1,20 @@
+{
+ "title": "<填：Mission 标题，照本人原文>",
+ "goal_ref": "<填：所属周期目标 id>@<填：business.version>",
+ "blocks": {
+  "definition": {"components": [
+   {"id": "contribution", "type": "contribution", "text": "<填：对周期目标的贡献>"},
+   {"id": "outcome", "type": "outcome", "text": "<填：战役结果>"},
+   {"id": "ac-1", "type": "acceptance_criterion", "text": "<填：验收标准 1>"},
+   {"id": "ac-2", "type": "acceptance_criterion", "text": "<填：验收标准 2>"},
+   {"id": "time-boundary", "type": "time_boundary", "text": "<填：时间边界>"},
+   {"id": "scope-boundary", "type": "scope_boundary", "text": "<填：范围边界>"}
+  ]},
+  "mission_plan": {"components": [
+   {"id": "core-path", "type": "core_path", "text": "<填：核心路径>"},
+   {"id": "trade-off-1", "type": "key_trade_off", "text": "<填：关键取舍 1>"},
+   {"id": "dependency-1", "type": "constraint_dependency", "text": "<填：约束与依赖 1>"},
+   {"id": "milestone-1", "type": "milestone", "text": "<填：里程碑 1>"}
+  ]}
+ }
+}

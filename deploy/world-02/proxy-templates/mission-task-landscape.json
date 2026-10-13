@@ -1,0 +1,10 @@
+{
+ "blocks": {
+  "execution_plan": {"components": [
+   {"id": "t01", "type": "plan_item", "text": "<填：T01｜Task 名称与要做的事，照本人原文>",
+    "attributes": {"responsible": "<填：Task DRI 的主体 id>", "expected_output": "<填：预期产出>", "quality_standard": "<填：质量标准>"}},
+   {"id": "t02", "type": "plan_item", "text": "<填：T02｜Task 名称与要做的事，照本人原文>",
+    "attributes": {"responsible": "<填：Task DRI 的主体 id>", "expected_output": "<填：预期产出>", "quality_standard": "<填：质量标准>"}}
+  ]}
+ }
+}

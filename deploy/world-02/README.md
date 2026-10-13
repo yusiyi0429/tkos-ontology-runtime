@@ -414,6 +414,30 @@ python3 gate.py https://world-02.example.com confirm <对象 id> --accept       
 - **状态文件**：默认当前目录的 `world-02-gate-state.json`（600），记下待提交的请求、回执与实际提交的请求体，不含凭证。中断后重跑原样重发；重发被拒（4xx）就丢掉重新 prepare，服务端错误（5xx）留着稍后重跑。幂等键由动作、对象、修订 id、对象版本（与补丁摘要）生成，同一修订上第二轮是新请求。
 - **服务端的两个实测行为**：prepare 不拒旧目标，它按当前最新修订给出目标；过期在提交入口拒（`STALE_DEPENDENCY` / `VERSION_CONFLICT`）。幂等键也在提交入口查，prepare 先判状态。
 
+## 16. 给协调员用的代录脚本
+
+同事名下的内容（建对象、修订、指派）按本人的书面要求代为录入，由协调员会话做（#156）。`proxy.py` 用写入人的凭证写（现为 ceo，主干上的责任人），写完以代录人的凭证自动补一条代录说明（写法同第 11 节）。门不在这里：门只能本人记（第 15 节），或天枢按委托代记。
+
+在仓库检出里用项目的 `.venv` 跑（本地校验要导入 0.2 参数模型）：
+
+```sh
+P=".venv/bin/python deploy/world-02/proxy.py https://world-02.example.com --ids <ids.json> --as ceo --token-file <ceo.token> --operator eo-dri --note-token-file <eo-dri.token>"
+$P version <对象 id>                                                        # 只读：给出该写的引用 <id>@<business.version>
+$P create Mission --domain <域键> --payload <载荷.json> --source "<谁 几号几点 哪条飞书消息>"
+$P revise <对象 id> --base <版本号> --payload <补丁.json> --source "…"
+$P assign <对象 id> --base <版本号> --to <主体键> --source "…"
+```
+
+- **凭证**只走文件，两份都必须是 600，不进命令行参数，不打印。`--as` 必须是人。域、主体按 `ids.json` 的键解析，也可以直接给 id。
+- **每次**：本地校验 → prepare → 摘要 → 本人输入 y → 提交 → 自动补代录说明，不再问。
+  - 本地校验：过 0.2 参数模型，建对象另按类型严格校验；本机包的版本要和 world-02 的 `/openapi.json` 里的 `info.version` 一致，不一致就停。`--no-local-check` 跳过本地校验，只靠服务端 prepare。
+  - 摘要列出动作、对象、块与组件（修订列「当前 / 改成」）、引用及其版本、记在谁名下、代录人、来源和代录说明全文。
+- **针对哪一版**：`revise`、`assign` 的 `--base` 是载荷针对的 `business.version`；对象现在不是这一版就本地拒绝，不发请求。指派也会让 Mission、Task 出新版本。引用一律写 `business.version`，不写 `object_version`（#149）；钉在旧版本的引用只提示。
+- **代录说明**：category `other`，主体是本次的对象（钉到写入后的版本）。正文「以下<本人>名下的记录由<operator>于 <日期> 代为录入，待本人复核：」，逐条列事件 id 与动作，另起一行「来源：<--source>」；`content.refs` 是这些事件；发生时刻取回执的记录时刻。`<本人>` 按回执里实际的记录者写，和 `--as` 不符会提示。
+- **幂等与状态**：幂等键由动作、对象与 `--base`（建对象是类型与域）和参数摘要生成。重跑同一条命令拿回原回执，接着补代录说明，不会重复写。状态文件默认当前目录的 `world-02-proxy-state.json`（600）：提交前先记下请求，中断后原样重发；重发被拒（4xx）就重新校验、重新 prepare，服务端错误（5xx）留着稍后重跑。状态文件记下 scope，另一个 scope 的不认。
+- **Mission Owner**：只有所属周期目标的 DRI（在该域持 DOMAIN_DRI 的人）能指派。`assign` 一个 Mission 时，脚本先读周期目标的责任人：写入人不在其中，摘要提示会被拒（world-02 上 ceo 在 Method 这类域只持 CEO，10/12 实测 403）；在其中（ceo 本人是该单元 DRI 的域），摘要提示这是他本人作为 DRI 的事，要有他的书面要求。服务端拒绝时说明原因。
+- **模板**在 `proxy-templates/`：Mission 建对象、周期目标改组件和标题、Mission 改挂 `goal_ref`、Task 全景、长期目标改版。每份写明块、组件 id 规则和建完以后本人还要做的门；占位写成 `<填：…>`，没换掉就拒绝。
+
 ## 已核与未验证
 
 已核（2026-09-28 本机）：用 `build_images.py` 对 49abd15 构建 amd64 与 arm64、对 7c58d9e（合入 #57）构建 arm64，镜像内 0.2 安装材料与提交源码一致、协议支持集合含 0.2，镜像包 `docker load` 可加载。本机预演（项目 `tkos-world-02-rehearsal`、端口 8051、7c58d9e 的 arm64 镜像、同一份 compose 与本目录的脚本，`spec-smoke.json` 用第 2 步那行命令生成）：第 3 步；第 4–5 步两个 scope 各两遍（第一遍各装 profile、策略、登记与三个域的激活策略、签 9 枚凭证；第二遍供给与凭证跳过、profile 报已安装）；实验 scope 的 `--probe-only` 13 项全过，对它跑完整冒烟在建任何对象之前 FAIL；冒烟 scope 的完整冒烟两遍（94 项、92 项全过），第二遍沿用骨架并带 `--mcp-cli`（CLI 三项、MCP 四项与两条事件的 HTTP 读回全过）。收尾时库里两个 scope，实验 scope 的对象、事件、回执都是 0，冒烟 scope 18 个对象、62 条事件、62 张回执。预演栈已 `down -v`。

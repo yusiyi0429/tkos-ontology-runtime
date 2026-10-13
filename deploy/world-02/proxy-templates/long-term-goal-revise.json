@@ -1,0 +1,7 @@
+{
+ "blocks": {
+  "target": {"components": [
+   {"id": "outcome", "type": "outcome", "text": "<填：新的目标结果，照本人原文>"}
+  ]}
+ }
+}

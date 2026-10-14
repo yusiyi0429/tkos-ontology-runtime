@@ -118,7 +118,8 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 | 现象 | 多半是 |
 |-|-|
 | 退出码 2，提示缺 `TKOS_WORLD_API_URL` 或凭证 | 当前终端没加载第三节的环境变量；新开终端或 `source ~/.zshrc` |
-| 提示 `TKOS_WORLD_CONTRACT_VERSION must be …` | 版本写错，只认 `tkos.world/0.1` 与 `tkos.world/0.2` 两个完整写法 |
+| 提示 `TKOS_WORLD_CONTRACT_VERSION must be …` | 版本写错，只认 `tkos.world/0.1` 与 `tkos.world/0.2` 两个完整写法；支持 0.3 的版本另认 `tkos.world/0.3` 与 `auto` |
+| 写入返回 `PROTOCOL_BINDING_CONFLICT`、`PROTOCOL_NOT_SUPPORTED` 或 `PROTOCOL_WRITE_DISABLED` | scope 已经升级到 0.3，而 MCP 或命令行还按 0.2 写；见第十节末「scope 升级到 0.3」 |
 | 标准错误打出 `HTTP 401` 或 `HTTP 403` | 凭证无效、过期，或这个身份在该 scope 没有角色；找管理员 |
 | `HTTP 404` | 对象不存在，或你的身份看不到它（两种情况服务端不区分） |
 | 写入返回 `HTTP 409`、`VERSION_CONFLICT` | 对象在你读之后被改过；重新取对象拿新版本再写 |
@@ -163,3 +164,13 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 ```
 
 Windows 把开头换成 `& "$env:USERPROFILE\.tkos-world\venv\Scripts\python.exe"`，引号里的部分不变（还没在 Windows 上实际跑过）。
+
+### scope 升级到 0.3
+
+你连的 scope 会在约好的时间原地升级到 tkos.world/0.3：对象、id 与历史都不变，但从那一刻起写入一律要带 0.3，还按 0.2 写的会被拒。为此 MCP 与命令行多认一个取值 `TKOS_WORLD_CONTRACT_VERSION=auto`：按 scope 里对象绑定的版本声明，升级前是 0.2，升级后是 0.3（MCP 在启动时认一次，命令行每次写入前认一次）。
+
+1. 升级之前（管理员通知后）：跑 `tkos-world update` 装上支持 0.3 的版本，再把第三节 `~/.zshrc` 与第四节 MCP 配置里的 `TKOS_WORLD_CONTRACT_VERSION` 都改成 `auto`（定时任务的配置见 `scheduling.md`），彻底重启 Codex 与 Claude Code。旧版本不认 `auto`，所以一定先 `update`。
+2. 升级那天：不用改配置，升级前就开着的会话重启一次。
+3. 没改成 `auto` 的：升级之后写入报 `PROTOCOL_…`，照第 1 步改成 `auto` 再重启。
+
+0.3 里你会看到的变化：Task、Mission 由负责人本人确认完成，Activity 交付即关闭，没有「已交付」「调整中」；升级时停在这两个状态的对象，生命周期会带 `upgraded_from` 写明升级前的状态。两个 skill 都认得这些，说明见 [MCP 说明的「选 0.3」](world-mcp-codex.md#选-03)。

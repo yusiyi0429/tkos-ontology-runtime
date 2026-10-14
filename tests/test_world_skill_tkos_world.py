@@ -1,7 +1,9 @@
 """skills/tkos-world：在对话框里输入 /tkos-world 加一句话、经 MCP 用本体回答与记一件事的 skill。
 
 不连数据库：钉住 skill 的名字与触发说明、写引用时版本取修订序号，以及 SKILL.md 里给 Agent 照抄的外部事件模板（记一件事与更正）
-逐段过 MCP 工具的参数 schema、0.2 的写入模型与写入声明，skill 与契约不会悄悄走样。
+逐段过 MCP 工具的参数 schema、写入模型与写入声明，skill 与契约不会悄悄走样。skill 随 wheel 在 scope 升级之前就装到
+同事机器上（契约 0.3 第 1.6 节），所以模板两版（0.2、0.3）都要过；0.3 的状态清单与升级时的对照（upgraded_from 怎样
+向人说明）按 0.3 登记与对照表逐条核对（#175）。
 """
 from __future__ import annotations
 
@@ -12,30 +14,44 @@ import re
 import jsonschema
 import pytest
 
-from memory_service_runtime.governed.world_v02_models import Declaration, WorldV02RecordEventParams
+from memory_service_runtime.governed import world_v02_models, world_v03_models
+from memory_service_runtime.governed.world_v03_lifecycle import STATE_MAP
 
-SKILL = Path(__file__).resolve().parents[1] / "skills" / "tkos-world" / "SKILL.md"
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT / "skills" / "tkos-world" / "SKILL.md"
 _TEMPLATE = re.compile(r"<!-- validate: (\w+) -->\s*```json\n(.*?)\n```", re.S)
+REGISTRIES = {version: json.loads((ROOT / f"docs/contracts/world-registry-{version}.json").read_text())
+              for version in ("0.2", "0.3")}
+
+
+def _names(version: str, object_type: str) -> list[str]:
+    return [state["display_name"] for state in REGISTRIES[version]["lifecycles"][object_type]["states"]]
 
 
 def test_skill_frontmatter_names_the_skill():
     head = SKILL.read_text(encoding="utf-8").split("---")[1]
     assert re.search(r"^name: tkos-world$", head, re.M)
     assert re.search(r"^description: \S.{40,}$", head, re.M) and "/tkos-world" in head
+    assert "tkos.world/0.2 或 0.3" in head
 
 
-def test_record_event_templates_are_valid_agent_writes():
+@pytest.mark.parametrize("version", ["0.2", "0.3"])
+def test_record_event_templates_are_valid_agent_writes(version):
     pytest.importorskip("mcp")
-    from tkos_world_mcp.tools_v02 import TOOLS
+    from tkos_world_mcp import tools_v02, tools_v03
 
+    tools = {"0.2": tools_v02, "0.3": tools_v03}[version].TOOLS
+    models = {"0.2": world_v02_models, "0.3": world_v03_models}[version]
+    params_model = {"0.2": world_v02_models.WorldV02RecordEventParams,
+                    "0.3": world_v03_models.WorldV03RecordEventParams}[version]
     templates = [(kind, json.loads(body)) for kind, body in _TEMPLATE.findall(SKILL.read_text(encoding="utf-8"))]
     assert [kind for kind, _ in templates] == ["record_event", "record_event"]
     categories = []
     for _, arguments in templates:
         assert "idempotency_key" not in arguments  # 由工具生成，只在重放时才给
-        jsonschema.validate(arguments, TOOLS["world_record_event"][1])
-        params = WorldV02RecordEventParams.model_validate(arguments)
-        declaration = Declaration.model_validate(arguments["declaration"])
+        jsonschema.validate(arguments, tools["world_record_event"][1])
+        params = params_model.model_validate(arguments)
+        declaration = models.Declaration.model_validate(arguments["declaration"])
         assert declaration.human_acceptance.required is False and declaration.scene in arguments["subject_refs"]
         categories.append((params.category, params.supersedes_event_id is not None))
     assert categories == [("meeting", False), ("correction", True)]
@@ -48,3 +64,30 @@ def test_ref_sentence_takes_the_revision_number():
     lines = [line for line in text.splitlines() if "引用写成" in line]
     assert lines and all("@<version>" in line for line in lines)
     assert "@<object_version>" not in text
+
+
+def test_skill_names_the_0_3_states_and_explains_each_mapped_state():
+    """0.3 的状态清单照 0.3 登记（没有已交付、调整中）；对照表（契约 0.3 第 1.3 节）改了的每一格，upgraded_from 的
+    说明里都有一行写明类型与「0.2 状态 → 0.3 状态」；版本从读回的哪里看，确认完成不在 Agent 面上。"""
+    text = SKILL.read_text(encoding="utf-8")
+    for object_type in ("Mission", "Task", "Activity"):
+        names = _names("0.3", object_type)
+        assert "、".join(names) in text and not {"已交付", "调整中"} & set(names)
+    explained = [line for line in text.splitlines() if "→" in line]
+    for (object_type, before), after in STATE_MAP.items():
+        before_name = dict(zip((s["id"] for s in REGISTRIES["0.2"]["lifecycles"][object_type]["states"]),
+                               _names("0.2", object_type)))[before]
+        after_name = dict(zip((s["id"] for s in REGISTRIES["0.3"]["lifecycles"][object_type]["states"]),
+                              _names("0.3", object_type)))[after]
+        assert any(object_type in line and f"{before_name} → {after_name}" in line for line in explained), (
+            object_type, before, after)
+    assert "`upgraded_from`" in text and "`protocol.contract_version`" in text and "event:<upgraded_from.event_id>" in text
+    assert "**确认完成**（0.3）" in text
+
+
+def test_skill_tells_what_a_contract_version_mismatch_means():
+    """升级之后还按 0.2 声明的写入被拒（契约 0.3 第 1.2、1.6 节）：skill 不重试，告诉用户重启或改成 auto。"""
+    text = SKILL.read_text(encoding="utf-8")
+    line, = [line for line in text.splitlines() if "PROTOCOL_WRITE_DISABLED" in line]
+    assert all(code in line for code in ("PROTOCOL_BINDING_CONFLICT", "PROTOCOL_NOT_SUPPORTED"))
+    assert "不要重试" in line and "`auto`" in line and "重启" in line

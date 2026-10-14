@@ -417,7 +417,7 @@ def test_an_unset_empty_or_explicit_0_1_keeps_the_0_1_face(api, tmp_path, versio
     assert {r["body"]["contract_version"] for r in api.requests} == {V01} and not results[0].is_error
 
 
-@pytest.mark.parametrize("version", ["tkos.world/0.3", "0.2", "tkos.method/0.5", "TKOS.WORLD/0.2"])
+@pytest.mark.parametrize("version", ["tkos.world/0.4", "0.2", "tkos.method/0.5", "TKOS.WORLD/0.2"])
 def test_an_unknown_contract_version_stops_the_server_at_start(version, tmp_path):
     run = subprocess.run([sys.executable, "-m", "tkos_world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
                          timeout=60, env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin",

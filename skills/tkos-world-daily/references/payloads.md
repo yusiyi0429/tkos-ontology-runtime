@@ -1,6 +1,6 @@
-# 写入模板（tkos.world/0.2）
+# 写入模板（tkos.world/0.2 与 0.3 通用）
 
-下面每段 JSON 都是 MCP 工具的参数，照着改值即可。示例里的 id 都是编的：换成你从 `world_get_object`、`world_get_state` 和上一步返回里拿到的真实值。仓库的测试会按契约逐段校验这些模板（`tests/test_world_daily_skill.py`）。
+下面每段 JSON 都是 MCP 工具的参数，照着改值即可。示例里的 id 都是编的：换成你从 `world_get_object`、`world_get_state` 和上一步返回里拿到的真实值。记外部事件与写快照的参数在 0.2、0.3 里相同，同一段模板两版都能用；仓库的测试会按两版契约逐段校验这些模板（`tests/test_world_daily_skill.py`）。
 
 通用规则：
 
@@ -32,7 +32,8 @@
 }
 ```
 
-- `category` 用 `other`。当天有开会、评审、交付、验收这类单独的事实，想单独记也可以分别用 `meeting`、`review`、`delivery`、`acceptance` 各记一条，快照的 `source_event_refs` 都列上。
+- `category` 用 `other`。当天有开会、评审、交付这类单独的事实，想单独记也可以分别用 `meeting`、`review`、`delivery` 各记一条，快照的 `source_event_refs` 都列上。
+- 不记验收，也不记确认完成：0.3 里 Task、Mission 的完成只由对象 DRI 本人确认，Activity 交付即关闭。交付了什么照实写进事实，例如「交付了 xx，待 DRI 确认完成」。
 - 返回里的 `event_id` 下一步要用。
 
 ## 2. Mission、Task、Activity 的快照：execution_state

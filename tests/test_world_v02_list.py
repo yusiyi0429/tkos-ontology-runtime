@@ -64,7 +64,7 @@ class Calls:
 def api(monkeypatch):
     """路由挂在假事务上：进入事务就记一次；列对象、取对象、取状态的实现换成记下参数的假函数。"""
     from memory_service_runtime.governed import (db, routes, world_v01_readers, world_v02_legacy, world_v02_list,
-                                                 world_v02_readers)
+                                                 world_v02_readers, world_v03_list)
     calls = Calls()
     bound = {uid(1): V01, uid(2): V02}
 
@@ -90,6 +90,7 @@ def api(monkeypatch):
     monkeypatch.setattr(db, "transaction", transaction)
     monkeypatch.setattr(world_v02_readers, "bound_contract", bound_contract)
     monkeypatch.setattr(world_v02_list, "list_objects", listed)
+    monkeypatch.setattr(world_v03_list, "applies", lambda conn, ctx: False)  # 这个 scope 没有绑定在 0.3 的对象
     for module, name in ((world_v01_readers, "0.1"), (world_v02_readers, "0.2"), (world_v02_legacy, "0.2 view of 0.1")):
         monkeypatch.setattr(module, "read_object", reader(name))
         monkeypatch.setattr(module, "state", reader(name))

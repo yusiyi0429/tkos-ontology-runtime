@@ -1,6 +1,6 @@
 ---
 name: tkos-world
-description: 用 tkos.world 本体（world-02 业务世界）回答经营问题、查对象、记一件事。用户输入 /tkos-world（Codex 里也可以 $tkos-world）加一句话时使用；也用于问到公司战略、长期目标、本月目标、Mission、Task、谁负责、进展到哪、最近发生了什么、为什么做，或者说「在本体里记一下」时。需要已接好 tkos-world MCP（tkos.world/0.2）。
+description: 用 tkos.world 本体（world-02 业务世界）回答经营问题、查对象、记一件事。用户输入 /tkos-world（Codex 里也可以 $tkos-world）加一句话时使用；也用于问到公司战略、长期目标、本月目标、Mission、Task、谁负责、进展到哪、最近发生了什么、为什么做，或者说「在本体里记一下」时。需要已接好 tkos-world MCP（tkos.world/0.2 或 0.3）。
 ---
 
 # 用本体回答与记录（tkos-world）
@@ -15,7 +15,7 @@ description: 用 tkos.world 本体（world-02 业务世界）回答经营问题�
 | 最近发生了什么 | `world_get_events`（`since` 带时区） |
 | 记一件事：开会定了什么、评审、交付、验收 | 起草外部事件 → 给用户看 → `world_record_event` |
 | 写今天的进展 | 交给 `tkos-world-daily` |
-| 承诺、确认、指派、建对象、改正式内容、代记 | 做不了，说明谁能做（见最后一节） |
+| 承诺、确认、确认完成、指派、建对象、改正式内容、代记 | 做不了，说明谁能做（见最后一节） |
 
 只有一句「/tkos-world」没带问题时，列出本月的目标和 Mission（标题、所在域、生命周期），问用户想看哪个。
 
@@ -38,6 +38,22 @@ description: 用 tkos.world 本体（world-02 业务世界）回答经营问题�
    - 状态快照：只代表写它的人或 Agent 在 `as_of` 那个时刻的说法，读侧标为未经确认。
 5. 时刻换成本地时区（例如 `10/9 16:28`）。
 6. 只问一个对象「现在怎样」时，取上下文就够；要列多个对象的状态，逐个 `world_get_object` 看生命周期与 `records.latest_state`。
+7. 对象是 0.3 的，状态与 `upgraded_from` 按下一节说。
+
+## 0.2 与 0.3
+
+一个 scope 原地升级到 tkos.world/0.3 之前全是 0.2，之后全是 0.3。对象是哪一版，看 `world_get_object` 返回的 `protocol.contract_version`，或列对象每一项的 `contract_version`。0.3 的对象回答时注意：
+
+- **状态**：0.3 没有「已交付」「调整中」，也就没有「待验收」。Task、Activity 是未指派、已指派、进行中、已关闭、已取消；Mission 是草稿、已承诺、已成立、进行中、已关闭、已取消。已关闭就是完成了：Task、Mission 由对象 DRI 本人带证据确认完成，Activity 交付即关闭。有人问哪些在等验收，照这一条说明。
+- **`upgraded_from`**：生命周期里它不为 `null`，说明升级时对象停在 0.2 的「已交付」或「调整中」，按对照表换成了现在的状态，之后还没有新的进展。回答时两个状态都说，出处写 `event:<upgraded_from.event_id>`：
+  - Task、Mission，已交付 → 进行中：「升级前已交付，等 DRI 确认完成」；
+  - Task、Mission，调整中 → 进行中：「升级前被退回在改，改完由 DRI 确认完成」；
+  - Activity，已交付 → 已关闭：「升级前已交付；0.3 里交付即完成」；
+  - Activity，调整中 → 进行中：「升级前被退回在改，再交付即关闭」。
+
+  取上下文的 Markdown 在「现在怎样」里已经写出升级前的状态，可以照引。
+- **计划变了什么**：`world_get_object` 的 `business` 里，Mission 的 `baseline` 是基线（最近一次立项确认、再确认或一轮写回钉住的版本），`changes` 是 Mission 计划与 Task 全景相对它新增、删除、改写的组件；Task 的 `plan_confirmation` 说 Task 计划是草稿还是已确认，`changes` 是相对确认版的变化；Task 的 `pending_change` 不为 `null`，说明工作结果或验收标准改过、还在等 Mission DRI 确认，这时 Task 还不能确认完成。`changes` 只列组件，块的文字改了不列。
+- **事件**：升级过的对象，事件跨两个版本。升级前记的照 0.2 的种类给出（交付 `deliver`、验收通过 `accept`、退回 `reject`），那是升级前的历史，照实说，不要说成现在还在等验收。
 
 ## 记一件事
 
@@ -65,7 +81,7 @@ description: 用 tkos.world 本体（world-02 业务世界）回答经营问题�
 }
 ```
 
-- `category`：`meeting` 会议、`review` 评审、`delivery` 交付、`acceptance` 验收，别的用 `other`。交付与验收类外部事件只作记录，不推动生命周期。
+- `category`：`meeting` 会议、`review` 评审、`delivery` 交付、`acceptance` 验收，别的用 `other`。交付与验收类外部事件只作记录，不推动生命周期；在 0.3 里也不等于确认完成（见下一节）。
 - `occurred_at` 是事情发生的时刻，可以是过去，不能晚于现在；带时区。
 - `content` 写事实与结论，不整段照抄聊天；长内容放链接（`artifacts` 只能是 `http://` 或 `https://` 链接）。
 - 写入声明三项不能少：`scene` 是主要对象的引用；`trigger` 写谁要求记的；`human_acceptance` 写 `{"required": false}`。
@@ -93,12 +109,14 @@ description: 用 tkos.world 本体（world-02 业务世界）回答经营问题�
 
 这个入口用的是 Agent 身份。下面这些 Agent 做不了，不要尝试，也不要换别的凭证去做：
 
-- **承诺、确认**（门）：只能本人经 HTTP 记，或由天枢按本人登记过的委托代记。
+- **承诺、确认**（门）：只能本人经 HTTP 记，或由天枢按本人登记过的委托代记。0.3 新加的门（确认 Task 计划、确认治理点变更、确认 Task 改动、再确认 Mission）也一样。
+- **确认完成**（0.3）：Task、Mission 的完成只由对象 DRI 本人确认，或由天枢按委托代记。用户说「记一下这个 Task 做完了」，可以记一条外部事件作为事实，但要说清这不是确认完成，请 DRI 本人确认。重开、取消也由人记。
 - **指派、建对象、建关系**：由主干上的责任人经 HTTP 做。只想把对象建起来的，可以把草稿交给本体管理员代录。
-- **改有门对象的正式内容**：要重新过门。Agent 只能改无门对象，以及有门对象的活动块。
+- **改有门对象的正式内容**：要重新过门。Agent 只能改无门对象，以及有门对象的活动块；0.3 的 Mission 计划成立后只有 Mission DRI 本人能改。0.3 的 Task 计划确认之后，删掉治理点或改它的判断人，要先由 DRI 本人确认治理点变更（门，不在 Agent 面上），没确认就修订会被拒（409）。
 - **写状态快照、日进展**：快照只能写到这个 Agent 有 AGENT 角色的域里。写每天的进展用 `tkos-world-daily`。
 
-另外两条：
+另外三条：
 
 - 不碰凭证。凭证由 MCP 配置提供，不读取、不打印 `agent.token`，回答与写入里都不出现任何凭证。
 - 工具报 401、403、404 时如实告诉用户。401 是凭证无效或过期；403 是这个身份没有权限；404 是对象不存在或看不到。不要换身份重试。
+- 写入返回 `PROTOCOL_BINDING_CONFLICT`、`PROTOCOL_NOT_SUPPORTED` 或 `PROTOCOL_WRITE_DISABLED`：MCP 声明的契约版本和这个 scope 的对不上，多半是 scope 刚升级到 0.3。不要重试，告诉用户：MCP 配置里 `TKOS_WORLD_CONTRACT_VERSION` 是 `auto` 的，重启 Codex 或 Claude Code；写死成 `tkos.world/0.2` 的，改成 `auto` 再重启。

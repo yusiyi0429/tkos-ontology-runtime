@@ -155,7 +155,7 @@ def test_on_behalf_recording_is_refused_before_any_http_call(api, capsys, action
     assert api.requests == []
 
 
-@pytest.mark.parametrize("value", ["tkos.world/0.3", "0.2", "tkos.method/0.5", "TKOS.WORLD/0.2"])
+@pytest.mark.parametrize("value", ["tkos.world/0.4", "0.2", "tkos.method/0.5", "TKOS.WORLD/0.2"])
 def test_an_unknown_contract_version_is_a_usage_error_before_any_http_call(api, capsys, monkeypatch, value):
     monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", value)
     assert main(["get", OBJ]) == 2

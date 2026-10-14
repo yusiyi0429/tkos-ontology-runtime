@@ -7,6 +7,7 @@ therefore commit together, or roll back together on any exception.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
@@ -982,8 +983,10 @@ def _execution_factory(conn: Any, ctx: Any, request: ActionRequest) -> ActionExe
     ActionExecution.  The a2_service module is imported lazily so this module's
     import graph does not depend on Contract-A support being installed.
     """
-    # world 0.2 按请求声明的契约版本先认领；0.1 只认动作名，同名动作轮到它时已排除了 0.2。
-    from . import world_v02
+    # world 0.3、0.2 按请求声明的契约版本先认领；0.1 只认动作名，同名动作轮到它时已排除了 0.3 与 0.2。
+    from . import world_v02, world_v03
+    if world_v03.claims(request):
+        return world_v03.execution(conn, ctx, request)
     if world_v02.WorldExecution.handles_request(conn, ctx, request):
         return world_v02.WorldExecution(conn, ctx, request)
     from .world_v01 import WorldExecution
@@ -1051,16 +1054,23 @@ def _replay(conn: Any, ctx: Any, request: ActionRequest, digest: str) -> dict[st
     if row is None:
         return None
     row = db.jsonable(row)
+    # 按回执里的契约版本判权（world 0.3 契约第 1.5 节，ADR-0011 决定 4）：各版本读侧复核当前权限时，激活策略取写给
+    # 这个版本的那一版（db.authorize_domain）。升级前提交的 0.2 动作升级后重试照样拿到原回执，冻结的读侧一行不改。
+    judged = replace(ctx, replay_contract_version=row["result"].get("contract_version"))
     # A2 source create/propose receipts are also A2, so replay must dispatch
     # based on real target/object IDs + binding, not only the six action names.
     from . import a3_readers
-    from . import method_readers, world_v01_readers, world_v02_readers
-    if world_v02_readers.is_receipt(row):
-        world_v02_readers.authorize_receipt(conn, ctx, row, replay=True)
+    from . import method_readers, world_v01_readers, world_v02_readers, world_v03_readers
+    if world_v03_readers.is_receipt(row):
+        world_v03_readers.authorize_receipt(conn, judged, row, replay=True)
+    elif world_v02_readers.is_receipt(row):
+        world_v02_readers.authorize_receipt(conn, judged, row, replay=True)
+        # 冻结的 0.2 读侧看不见升级后 0.3 的撤销：代记用到的委托被它撤了，重放同样拒绝
+        world_v03_readers.refuse_replay_if_revoked_after_upgrade(conn, judged, row)
     elif world_v01_readers.is_receipt(row):
-        world_v01_readers.authorize_receipt(conn, ctx, row, replay=True)
+        world_v01_readers.authorize_receipt(conn, judged, row, replay=True)
     elif method_readers.is_receipt(row):
-        method_readers.authorize_receipt(conn, ctx, row, replay=True)
+        method_readers.authorize_receipt(conn, judged, row, replay=True)
     elif a3_readers.is_a3_receipt(conn, ctx, row):
         a3_readers.authorize_receipt(conn, ctx, row)
     elif _is_a2_receipt(conn, ctx, row):

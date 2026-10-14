@@ -1,6 +1,6 @@
 ---
 name: tkos-world-daily
-description: 把今天的工作进展写进 tkos.world 本体（world-02）。从本机 Codex、Claude Code 今天的会话（可选飞书）整理出今天做了什么，按你负责的 Mission 或目标，各记一条外部事件，再写一条引用它的状态快照；本人在场时还把今天开过的会从妙记起草成会议事件，确认后一场会记一条。用于每日定时任务，或用户说「写今天的进展」「把日进展写进本体」「同步今天的进展」「记今天的会」「设一个每天写进展的定时任务」时。需要已接好 tkos-world MCP（tkos.world/0.2）。
+description: 把今天的工作进展写进 tkos.world 本体（world-02）。从本机 Codex、Claude Code 今天的会话（可选飞书）整理出今天做了什么，按你负责的 Mission 或目标，各记一条外部事件，再写一条引用它的状态快照；本人在场时还把今天开过的会从妙记起草成会议事件，确认后一场会记一条。用于每日定时任务，或用户说「写今天的进展」「把日进展写进本体」「同步今天的进展」「记今天的会」「设一个每天写进展的定时任务」时。需要已接好 tkos-world MCP（tkos.world/0.2 或 0.3）。
 ---
 
 # 每日进展写进本体（tkos-world-daily）
@@ -13,6 +13,7 @@ description: 把今天的工作进展写进 tkos.world 本体（world-02）。�
 
 - 不碰凭证。凭证只由 MCP 的配置提供：不读取、不打印、不复制 `agent.token`；事件与快照里不出现任何凭证、密码、token。
 - 只记外部事件、写状态快照。不做承诺、确认这些门，不指派、不建对象、不修订对象、不记开始与交付、不提出问题。
+- 不记确认完成、重开，也不记验收，写进展时也不建议本人去补记这些。scope 升级到 tkos.world/0.3 以后，Task、Mission 的完成只由对象 DRI 本人确认，Activity 交付即关闭，没有「待验收」；进展里照实写事实，例如「交付了什么，待 DRI 确认完成」。
 - 日进展只写配置里列出的目标对象；会议事件还可以挂到本人负责的其他对象上（见 meetings.md）。只写工作事实。和工作无关的内容不写；不整段照抄会话或聊天原文，长内容给链接；不写别人的私事。
 - 不编造。会话和资料里没有的进展不写；拿不准归哪个目标的，不写。
 
@@ -71,7 +72,7 @@ description: 把今天的工作进展写进 tkos.world 本体（world-02）。�
 
 本人在场时，先按 [references/meetings.md](references/meetings.md) 第 3 到 5 节把今天的会写成会议事件（一场会一条，本人看过草稿再写），记下各自的 `event_id`；定时运行不记会议事件，只把参加过的会作为事实写进日进展。然后每个有进展的目标对象依次做：
 
-1. `world_get_object`：记下 `business` 组的 `object_id`、`version` 与对象类型。引用写成 `<object_id>@<version>`：`version` 是修订序号；同组的 `object_version` 是并发版本，和它不必相等，不能写进引用。对象已关闭或已取消时跳过它，在汇报里提醒本人更新配置。
+1. `world_get_object`：记下 `business` 组的 `object_id`、`version` 与对象类型。引用写成 `<object_id>@<version>`：`version` 是修订序号；同组的 `object_version` 是并发版本，和它不必相等，不能写进引用。对象已关闭或已取消时跳过它，在汇报里提醒本人更新配置。生命周期带 `upgraded_from`（不为 `null`）的，是 scope 升级到 0.3 时停在「已交付」或「调整中」的对象，快照的当前状态照实写，例如「升级前已交付，待 DRI 确认完成」「升级前被退回在改」。
 2. `world_get_events`（`since` 为今天 00:00，带时区）：如果已有内容以 `【日进展】<姓名> <今天日期>`（日期写成 `YYYY-MM-DD`）开头的外部事件，说明今天写过了。没有新事实就跳过这个对象；有新事实就照常再写一组，事件第一行改成 `【日进展·补充】<姓名> <日期>`。
 3. `world_get_state`：读最新快照，作为新快照的底稿（没有就从空白开始）。
 4. `world_record_event`：按模板第 1 节。记下返回的 `event_id`。
@@ -92,4 +93,5 @@ description: 把今天的工作进展写进 tkos.world 本体（world-02）。�
 - 404：对象 id 不对或看不到。汇报，请本人检查配置。
 - 409 `VERSION_CONFLICT` 或引用被拒：对象刚出了新版本，重新 `world_get_object` 取版本号再写。
 - 事件写成、快照失败：不要再记一条事件，修好快照后引用同一个 `event_id` 重写快照。
+- 409 `PROTOCOL_BINDING_CONFLICT`、`PROTOCOL_NOT_SUPPORTED` 或 `PROTOCOL_WRITE_DISABLED`：MCP 声明的契约版本和 scope 的对不上，多半是 scope 刚升级到 0.3。停下，不要重试，汇报「scope 的契约版本变了」：MCP 配置里 `TKOS_WORLD_CONTRACT_VERSION` 是 `auto` 的，请本人重启 Codex 或 Claude Code；写死成 `tkos.world/0.2` 的，请本人改成 `auto` 再重启（见 [references/scheduling.md](references/scheduling.md)）。
 - 工具不可用、`tkos-world` 连不上或报缺凭证：停下，汇报「tkos-world MCP 不可用」，不要改 MCP 配置。

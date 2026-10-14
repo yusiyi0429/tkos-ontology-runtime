@@ -26,7 +26,7 @@ tool_timeout_sec = 150
 
 [mcp_servers.tkos-world.env]
 TKOS_WORLD_API_URL = "https://world-02.example.com"
-TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"
+TKOS_WORLD_CONTRACT_VERSION = "auto"
 TKOS_WORLD_MCP_LOG_DIR = "/Users/<你>/.tkos-world/logs"
 
 # 定时运行要用到的工具预先放行；其余写入工具照旧先问你
@@ -45,7 +45,8 @@ approval_mode = "approve"
 ```
 
 - `args` 那一行外层是单引号，照抄；`<你>` 换成你的用户名。原来的 `env_vars = [...]` 那行删掉。
-- Windows：保留接入说明里的配置，只在后面加上「预先放行」那六段。
+- `TKOS_WORLD_CONTRACT_VERSION` 写 `auto`：跟随 scope 的契约版本，见最后一节。
+- Windows：保留接入说明里的配置，只在后面加上「预先放行」那六段；契约版本照最后一节改成 `auto`。
 - 改完彻底退出 Codex 再打开。
 
 **建任务**：侧栏 **Scheduled** 里新建：
@@ -70,7 +71,7 @@ approval_mode = "approve"
 claude mcp remove -s user tkos-world
 claude mcp add -s user tkos-world \
   -e TKOS_WORLD_API_URL="https://world-02.example.com" \
-  -e TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2 \
+  -e TKOS_WORLD_CONTRACT_VERSION=auto \
   -e TKOS_WORLD_MCP_LOG_DIR="$HOME/.tkos-world/logs" \
   -- /bin/sh -c 'TKOS_WORLD_AGENT_TOKEN="$(cat "$HOME/.tkos-world/agent.token")" exec "$HOME/.tkos-world/venv/bin/tkos-world-mcp"'
 ```
@@ -92,3 +93,12 @@ claude mcp add -s user tkos-world \
 - 中午 12:00 前运行、昨天的日进展还没写时，skill 先补写昨天。晚上错过了点、第二天早上开机补跑，就是这种情况。
 - 想补写某一天，直接说「补写 10 月 8 日的进展」：收集会话时加 `--date 2026-10-08`，事件与快照的时刻取那天 21:00。
 - 20:30 之后做的事，当天那次运行收不到，第二天的运行也只收第二天的会话。想写全，睡前手动说一次「写今天的进展」，skill 会以「补充」再写一组。
+
+## 契约版本：`auto` 与升级到 0.3
+
+`TKOS_WORLD_CONTRACT_VERSION` 写 `auto`，MCP 启动时列一个对象，按它绑定的契约版本工作：scope 没升级时是 tkos.world/0.2，原地升级到 tkos.world/0.3 以后是 0.3。升级在一个事务里把整个 scope 切过去，切换后这个 scope 的写入一律要带 0.3，还按 0.2 写的会被拒，什么都写不进去。
+
+- 先装支持 0.3 的版本：跑一次 `tkos-world update`（从服务端取它正在跑的版本，连同这两个 skill），再把契约版本改成 `auto`——Codex 的 `config.toml`、Claude Code 的 `claude mcp add`，`~/.zshrc` 里也设了的一起改——然后彻底重启应用。旧版本不认 `auto`，MCP 会起不来。
+- 升级那天不用改配置。升级前就开着的会话还按 0.2 写，写入会被拒（报 `PROTOCOL_…`），重启一次 Codex、Claude Code 就好。定时任务的每次运行通常会重新启动 MCP；拿不准就在升级之后重启一次应用。
+- 写死 `tkos.world/0.2` 也能用，但升级那天要改成 `auto`（或 `tkos.world/0.3`）再重启，否则从那天起每次写入都被拒。
+- MCP 起不来、提示 `TKOS_WORLD_CONTRACT_VERSION=auto could not tell…`：scope 里还没有对象，或者服务端太旧，`auto` 认不出版本。按管理员说的版本写死即可。

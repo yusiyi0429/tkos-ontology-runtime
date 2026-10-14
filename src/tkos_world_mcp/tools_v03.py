@@ -1,0 +1,84 @@
+"""tkos-world-mcp 的 tkos.world/0.3 Agent 面（票 #175，契约 0.3 第 9.3 节、登记 agent_face）。
+
+TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3 时启用（auto 在已升级的 scope 里也选它）。0.3 的 Agent 面与 0.2 相同：
+两版登记的 agent_face 与引用的四种业务形式逐字相等，所以五读八写的名字、参数 schema、读端点与运行日志识别引用的
+形式都取 tools_v02，只是写入的 contract_version 为 0.3。确认完成、确认 Task 计划、确认治理点变更、确认 Task 改动、
+再确认 Mission 与重开、取消都不在 Agent 面上（登记里 agent_face 为否），同门、指派、建对象一样在发请求之前就拒绝；
+代记只走 HTTP，写工具的参数里没有 on_behalf_of。
+
+改的只有说明，即契约 0.3 与 0.2 不同的地方：取对象的生命周期没有已交付、调整中，升级时被对照表改过状态的带
+upgraded_from（第 1.3 节）；取上下文的「现在怎样」写出升级前的状态；取事件跨两个版本、各按记录时的种类给出（第 1.2
+节）；列对象的生命周期同取对象；取对象另给基线、Task 计划确认与待确认的改动（第 15.1 节）；修订碰不到 DRI 维护
+块（第 9.3、12 节），Task 计划确认之后删改治理点要先有人确认（第 10.5 节）；开始改用 Mission DRI 的叫法（第 1 节）；
+交付即关闭，不再由人验收（第 9.3、10.6 节）。其余工具的说明与 0.2 相同。
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from .server import Face
+from .tools_v02 import COMPONENT, READS, REF, TOOLS as TOOLS_V02
+
+CONTRACT_VERSION = "tkos.world/0.3"
+
+# 0.3 改了说明的工具；没列的说明与 0.2 相同。
+DESCRIPTIONS = {
+    "world_get_object":
+        "取对象（GET /v1/world/objects/{object_id}）：0.3 对象分三组——business（类型、版本与修订 id、object_version、"
+        "属性、关系、块与组件、组件台账、正式内容指针、进行中的一轮；0.3 另有三项，不适用的类型为 null：Mission 的 "
+        "baseline 是基线——最近一次立项确认、再确认或一轮写回钉住的版本，与 Mission 计划、Task 全景相对它改了的组件；Task 的 "
+        "plan_confirmation 是 Task 计划草稿还是已确认，与相对确认版改了的组件；Task 的 pending_change 是工作结果、验收标准"
+        "待 Mission DRI 确认的改动，不为 null 时 Task 还不能确认完成）、identity（责任人、当前有效的委托）、records"
+        "（生命周期与推出它的事件、最新状态快照、open_issues 即主受影响对象是它且还没处置的问题，各带 issue_ref 与"
+        "状态）；protocol.contract_version 是对象绑定的契约版本。0.3 的生命周期没有已交付、调整中：Task、Mission 由"
+        "对象 DRI 确认完成进入已关闭，Activity 交付即关闭。scope 升级到 0.3 时处在已交付、调整中、此后还没有新状态的"
+        "对象，生命周期另带 upgraded_from（升级前的契约版本、0.2 状态与中文名、推出它的事件），否则为 null。状态快照"
+        "读回快照视图。version 取指定修订。写入的 target 取 business 组里的 object_id、revision_id 与 object_version"
+        "（作 expected_version）。",
+    "world_get_context":
+        "取上下文（POST /v1/world/objects/{object_id}/context）：从该对象沿主干向上组装上下文，返回上下文包 id、"
+        "Markdown（开头的六问指引按问题给出处；从有门对象出发时其后是「形成时带入」：待带入的问题，周期目标另有最近"
+        "的已确认公司复盘与本单元有效的长期目标，不被预算裁剪；下文以六问为节：为什么（上层的定义类块，单元长期目标"
+        "多取一跳到公司级长期目标，直到 Strategy 与 Company）、做什么、谁负责、现在怎样（生命周期与最新状态快照；"
+        "升级时被对照表改过状态的写出升级前的状态）、发生了什么（近期事件，写出记录者、被代记的人与被指派者）、凭什么"
+        "（约束）；引用细到组件 `对象@版本#块/组件`，事件写成 `event:<事件 id>`）、六问覆盖与预算裁剪摘要，每次调用落"
+        "一行。question 只做记录，不改变返回的内容：同一问题取一次即可；budget.trimmed 为空说明没裁，调大预算也不会"
+        "多出内容。",
+    "world_get_events":
+        "取事件（GET /v1/world/objects/{object_id}/events）：subject_refs 含该对象或其组件、occurred_at 不早于 since "
+        "的事件，按发生时刻升序，带迟记、被更正与被撤回关系、代记信息与产生它的动作。升级过的对象，事件跨两个版本："
+        "升级前记的按 0.2 的种类给出（例如交付 deliver、验收通过 accept、退回 reject，那是历史），之后的按 0.3（例如"
+        "确认完成 complete、Task 计划确认 plan.confirmed）。",
+    "world_list_objects":
+        "列对象（GET /v1/world/objects）：按 unit_id（责任单元的对象 id，即它所在的域）或 domain_id、type（对象类型，"
+        "含 StateSnapshot）、period（YYYY-MM：周期目标按自己的，Mission 按其周期目标，Task、Activity 按其 Mission，"
+        "快照按自己的）、external_system 与 external_id（外部引用；在 scope 内唯一，两者都给时至多一项）筛选，条件可以"
+        "组合、都按最新修订。返回 items（对象头：object_id、object_type、category、title、version、revision_id、"
+        "object_version、lifecycle（0.3 对象另带 upgraded_from，同取对象）、domain_id、external_refs、contract_version）"
+        "与 next_cursor；limit 每页条数（默认 50，最多 100），next_cursor 不为空时原样作 cursor 取下一页。要块与组件时"
+        "再取对象。",
+    "world_revise_object":
+        "修订对象（动作 world_revise_object）：合并补丁 payload（块按字段合并；components 按 id 合并，{id, removed: true} "
+        "删除）；target 取自取对象的 business 组。Agent 可以修订无门对象；有门对象只能修订活动块与活动属性，正式块与 "
+        "DRI 维护块（Mission 计划，成立后只有 Mission DRI 本人能改）都不能。触及正式块或正式属性时，声明必须要求人工"
+        "验收并给出验收人。Task 计划确认之后，删掉治理点或改它的判断人（judge）要先有 DRI 记过确认治理点变更，一条确认"
+        "放行一次删改，否则 409；确认不在 Agent 面上，要请人记。改了 Task 的工作结果、验收标准，要 Mission DRI 确认改动之后 "
+        "Task 才能确认完成。",
+    "world_start":
+        "开始（动作 world_start）：target 是已成立的 Mission（作为 Mission DRI 的 Agent，须在它所在的域持 AGENT）或已"
+        "指派给自己的 Activity，取自取对象的 business 组；可选 content 写进事件。撤回自己记的开始带 outcome withdrawn "
+        "与 supersedes_event_id。",
+    "world_deliver":
+        "交付（动作 world_deliver）：target 是自己负责、进行中的 Activity，取自取对象的 business 组；可选 content 写进"
+        "事件（例如交付说明与文档链接）。0.3 里交付即完成：Activity 直接进入已关闭，不再由人验收；人工把关靠计划内的"
+        "治理点，Task DRI 要纠正就提问题或重开。Task、Mission 的完成由对象 DRI 本人确认，不在 Agent 面上。撤回自己记的"
+        "交付带 outcome withdrawn 与 supersedes_event_id，Activity 回到进行中。",
+}
+# 工具名 -> (说明, 参数 schema)：名字与参数逐个同 0.2（契约 0.3 第 9.3 节），说明按 0.3。
+TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
+    name: (DESCRIPTIONS.get(name, description), schema) for name, (description, schema) in TOOLS_V02.items()}
+
+FACE = Face(CONTRACT_VERSION, TOOLS, READS, REF, COMPONENT,
+            "tkos.world/0.3 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
+            "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明。Activity 交付即关闭；确认完成与各道门只由人记，"
+            "不在这里。")

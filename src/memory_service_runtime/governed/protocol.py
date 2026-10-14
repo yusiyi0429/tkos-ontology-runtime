@@ -50,6 +50,7 @@ SUPPORTED_PROTOCOL_CONTRACTS = frozenset(
         ("tkos.method", "tkos.method/0.5"),
         ("tkos.world", "tkos.world/0.1"),
         ("tkos.world", "tkos.world/0.2"),
+        ("tkos.world", "tkos.world/0.3"),
         (profile.CONTRACT_A_PROTOCOL_ID, profile.CONTRACT_A_CONTRACT_VERSION),
     }
 )
@@ -187,12 +188,18 @@ def _check_registry(conn: Any, scope_id: str, protocol_id: str,
 
 
 def world_models(contract_version: str) -> Any:
-    """world 各版本的请求模型模块：动作参数与目标表按版本取，0.1 与 0.2 同名动作互不借用。"""
+    """world 各版本的请求模型模块：动作参数与目标表按版本取，各版本的同名动作互不借用。每个版本都写明，
+    不认识的版本拒绝，不落到 0.1。"""
+    if contract_version == "tkos.world/0.3":
+        from . import world_v03_models
+        return world_v03_models
     if contract_version == "tkos.world/0.2":
         from . import world_v02_models
         return world_v02_models
-    from . import world_v01_models
-    return world_v01_models
+    if contract_version == "tkos.world/0.1":
+        from . import world_v01_models
+        return world_v01_models
+    _fail("PROTOCOL_NOT_SUPPORTED")
 
 
 def gate_world_action(conn: Any, scope_id: str, action_type: str, contract_version: str | None = None) -> str:
@@ -418,12 +425,13 @@ def resolve_creation(conn: Any, scope_id: str, domain_id: str, object_type: str,
         registry = _check_registry(conn, scope_id, policy.default_protocol, policy.default_contract_version)
         if not registry.can_write or not registry.can_create:
             _fail("PROTOCOL_WRITE_DISABLED")
-        if policy.default_contract_version == "tkos.world/0.2":
-            # 0.2 按票逐类开放，可建类型是编译进来的集合，支持登记只能在这之内收窄；0.1 冻结，仍取它的登记。
-            creatable = world.CREATABLE
-        else:
+        if policy.default_contract_version == "tkos.world/0.1":
+            # 0.1 冻结，仍取它的登记。
             from .world_v01_registry import object_types
             creatable = object_types()
+        else:
+            # 0.2、0.3 按票逐类开放，可建类型是编译进来的集合，支持登记只能在这之内收窄。
+            creatable = world.CREATABLE
         if object_type not in creatable or object_type not in registry.object_types:
             _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
         if action_type not in world.ACTION_PARAMS or action_type not in registry.actions:
@@ -524,16 +532,17 @@ def resolve_creation(conn: Any, scope_id: str, domain_id: str, object_type: str,
 
 def insert_binding(conn: Any, scope_id: str, object_id: str, fields: dict[str, Any],
                    *, registered_by: str, receipt_id: str | None = None,
-                   detail: dict[str, Any] | None = None) -> str:
-    """Append the initial (version 1) binding for a newly created object."""
+                   detail: dict[str, Any] | None = None, binding_version: int = 1) -> str:
+    """Append a binding: version 1 for a newly created object; a later version only through the control
+    plane, where the database gate admits the world 0.2 -> 0.3 rebinding alone (migration 0041)."""
     row = conn.execute(
         """INSERT INTO gov_object_protocol_bindings
            (scope_id, object_id, binding_version, protocol_id, contract_version,
             profile_id, profile_revision, profile_canonical_hash, record_origin,
             run_id, registered_by, receipt_id, detail)
-           VALUES (%s,%s,1,%s,%s,%s,%s,%s,%s,NULL,%s,%s,%s)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,NULL,%s,%s,%s)
            RETURNING binding_id""",
-        (scope_id, object_id, fields["protocol_id"], fields["contract_version"],
+        (scope_id, object_id, binding_version, fields["protocol_id"], fields["contract_version"],
          fields["profile_id"], fields["profile_revision"], fields["profile_canonical_hash"],
          fields["record_origin"], registered_by, receipt_id, Jsonb(detail or {})),
     ).fetchone()
@@ -630,10 +639,13 @@ def _binding_interpretation(installed: dict[str, Any] | None,
     if not read_supported:
         return "read_unsupported", ("The current support registry does not grant read interpretation "
                                     "for this protocol/contract version; no legacy meaning is attached.")
+    if binding["protocol_id"] == "tkos.world" and binding["contract_version"] == "tkos.world/0.3":
+        return "world_v0_3", ("World 0.3 draft; 0.2 read in three groups, events interpreted under the contract "
+                              "version they were recorded with, lifecycle replayed across an in-place upgrade.")
     if binding["protocol_id"] == "tkos.world" and binding["contract_version"] == "tkos.world/0.2":
         return "world_v0_2", ("World 0.2 draft; objects read in three groups (business objects, identity "
                               "projection, time records) with an append-only event log.")
-    if binding["protocol_id"] == "tkos.world":
+    if binding["protocol_id"] == "tkos.world" and binding["contract_version"] == "tkos.world/0.1":
         return "world_v0_1", ("World 0.1; business world objects with content blocks, pinned references, "
                               "an append-only event log and lifecycle derived from events.")
     if binding["protocol_id"] == "tkos.method":

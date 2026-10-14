@@ -73,12 +73,12 @@ def _require_scope(conn: psycopg.Connection, scope_id: str) -> None:
 
 
 def _audit(conn: psycopg.Connection, scope_id: str, event_type: str, detail: dict[str, Any],
-           actor: str) -> None:
-    conn.execute(
+           actor: str) -> str:
+    return str(conn.execute(
         "INSERT INTO gov_protocol_control_events (scope_id, event_type, detail, actor)"
-        " VALUES (%s,%s,%s,%s)",
+        " VALUES (%s,%s,%s,%s) RETURNING event_id",
         (scope_id, event_type, Jsonb(detail), actor),
-    )
+    ).fetchone()["event_id"])
 
 
 def _load_strict_json(path: str) -> Any:
@@ -90,6 +90,41 @@ def _load_strict_json(path: str) -> Any:
         return canon.load_json_strict(text)
     except ValueError as exc:
         _fail("INVALID_REQUEST", f"{path}: {exc}")
+
+
+def _claim_profile(conn: psycopg.Connection, scope_id: str, core: Any) -> bool:
+    """Refuse a profile identity already installed anywhere with other content; True if this scope already has it.
+    Needs control-plane visibility across scopes."""
+    # Serialize concurrent installs of the same profile identity across scopes:
+    # two owner transactions must not both read "absent" and commit different
+    # content for one (profile_id, revision).
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s)::bigint)",
+                 (f"{core.profile_id}@{core.revision}",))
+    existing = conn.execute(
+        "SELECT scope_id, canonical_hash FROM gov_method_profile_revisions"
+        " WHERE profile_id=%s AND revision=%s",
+        (core.profile_id, core.revision),
+    ).fetchall()
+    for row in existing:
+        if row["canonical_hash"] != core.canonical_hash:
+            _fail("PROFILE_CONTENT_CONFLICT",
+                  f"(profile_id, revision) already installed in scope {row['scope_id']} "
+                  "with different content; a revision is immutable once installed.")
+    return any(str(row["scope_id"]) == scope_id for row in existing)
+
+
+def _insert_profile(conn: psycopg.Connection, scope_id: str, core: Any, actor: str, reason: str) -> None:
+    conn.execute(
+        """INSERT INTO gov_method_profile_revisions
+           (scope_id, profile_id, revision, schema_version, canonical_hash,
+            action_contract_ref, record_origin, experimental, content,
+            installed_by, install_reason)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (scope_id, core.profile_id, core.revision, core.profile_core_schema_version,
+         core.canonical_hash, Jsonb(core.action_contract_ref.model_dump(mode="json")),
+         core.record_origin, core.experimental,
+         Jsonb(core.model_dump(mode="json")), actor, reason),
+    )
 
 
 # ------------------------------------------------------------------ commands
@@ -115,9 +150,10 @@ def install_profile(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
         _fail("PROFILE_CONTENT_CONFLICT",
               "action_contract_ref.content_sha256 does not match the supplied contract file bytes.")
     from . import method_profile, method_v02_profile, method_v03_profile, method_v04_profile, method_v05_profile
-    from . import world_v01_profile, world_v02_profile
+    from . import world_v01_profile, world_v02_profile, world_v03_profile
     world_profile = {world_v01_profile.SCHEMA_VERSION: world_v01_profile,
-                     world_v02_profile.SCHEMA_VERSION: world_v02_profile}.get(core.profile_core_schema_version)
+                     world_v02_profile.SCHEMA_VERSION: world_v02_profile,
+                     world_v03_profile.SCHEMA_VERSION: world_v03_profile}.get(core.profile_core_schema_version)
     pinned_sha = (world_profile.CONTRACT_SHA256 if world_profile is not None
                   else method_v05_profile.CONTRACT_SHA256 if core.profile_core_schema_version == method_v05_profile.SCHEMA_VERSION
                   else method_v04_profile.CONTRACT_SHA256 if core.profile_core_schema_version == method_v04_profile.SCHEMA_VERSION
@@ -147,41 +183,17 @@ def install_profile(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
                   "ontology_registry_ref.content_sha256 does not match the supplied registry bytes or the compiled pin.")
     scope_id = args.scope_id
     _begin(conn)  # cross-scope conflict check needs control-plane visibility
-    # Serialize concurrent installs of the same profile identity across scopes:
-    # two owner transactions must not both read "absent" and commit different
-    # content for one (profile_id, revision).
-    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s)::bigint)",
-                 (f"{core.profile_id}@{core.revision}",))
-    existing = conn.execute(
-        "SELECT scope_id, canonical_hash FROM gov_method_profile_revisions"
-        " WHERE profile_id=%s AND revision=%s",
-        (core.profile_id, core.revision),
-    ).fetchall()
-    for row in existing:
-        if row["canonical_hash"] != core.canonical_hash:
-            _fail("PROFILE_CONTENT_CONFLICT",
-                  f"(profile_id, revision) already installed in scope {row['scope_id']} "
-                  "with different content; a revision is immutable once installed.")
+    present = _claim_profile(conn, scope_id, core)
     conn.execute("SELECT set_config('app.governed_scope_id', %s, true)", (scope_id,))
     _require_scope(conn, scope_id)
-    if any(str(row["scope_id"]) == scope_id for row in existing):
+    if present:
         _audit(conn, scope_id, "install_profile_noop", {
             "profile_id": core.profile_id, "revision": core.revision,
             "canonical_hash": core.canonical_hash, "reason": "identical content already installed",
         }, args.actor)
         return {"installed": False, "already_installed": True, "profile_id": core.profile_id,
                 "revision": core.revision, "canonical_hash": core.canonical_hash}
-    conn.execute(
-        """INSERT INTO gov_method_profile_revisions
-           (scope_id, profile_id, revision, schema_version, canonical_hash,
-            action_contract_ref, record_origin, experimental, content,
-            installed_by, install_reason)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-        (scope_id, core.profile_id, core.revision, core.profile_core_schema_version,
-         core.canonical_hash, Jsonb(core.action_contract_ref.model_dump(mode="json")),
-         core.record_origin, core.experimental,
-         Jsonb(core.model_dump(mode="json")), args.actor, args.reason),
-    )
+    _insert_profile(conn, scope_id, core, args.actor, args.reason)
     _audit(conn, scope_id, "install_profile", {
         "profile_id": core.profile_id, "revision": core.revision,
         "canonical_hash": core.canonical_hash,
@@ -189,6 +201,40 @@ def install_profile(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
     }, args.actor)
     return {"installed": True, "profile_id": core.profile_id, "revision": core.revision,
             "canonical_hash": core.canonical_hash}
+
+
+def _append_policy(conn: psycopg.Connection, scope_id: str, domain_id: str | None,
+                   content: protocol.PolicyContent, actor: str, reason: str) -> int:
+    """Append the next creation policy for the scope (domain_id None) or a domain; returns its policy_seq."""
+    installed = protocol.installed_profile(conn, scope_id, content.default_profile_ref.profile_id,
+                                           content.default_profile_ref.revision)
+    if installed is None:
+        _fail("METHOD_PROFILE_UNSUPPORTED",
+              "default_profile_ref must name a profile revision already installed in this scope.")
+    implied = profile.implied_protocol(installed["schema_version"], installed["content"])
+    if implied != (content.default_protocol, content.default_contract_version):
+        _fail("PROFILE_CONTENT_CONFLICT",
+              "default_profile_ref does not semantically belong to the policy's protocol/version.")
+    if (content.default_protocol, content.default_contract_version) not in protocol.SUPPORTED_PROTOCOL_CONTRACTS:
+        _fail("PROTOCOL_NOT_SUPPORTED",
+              "The policy names a protocol/contract version this runtime does not implement.")
+    if domain_id is None:
+        row = conn.execute(
+            "SELECT COALESCE(MAX(policy_seq), 0) + 1 AS seq FROM gov_protocol_policies"
+            " WHERE scope_id=%s AND domain_id IS NULL", (scope_id,),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT COALESCE(MAX(policy_seq), 0) + 1 AS seq FROM gov_protocol_policies"
+            " WHERE scope_id=%s AND domain_id=%s", (scope_id, domain_id),
+        ).fetchone()
+    seq = row["seq"]
+    conn.execute(
+        "INSERT INTO gov_protocol_policies (scope_id, domain_id, policy_seq, content, recorded_by, reason)"
+        " VALUES (%s,%s,%s,%s,%s,%s)",
+        (scope_id, domain_id, seq, Jsonb(content.model_dump(mode="json")), actor, reason),
+    )
+    return seq
 
 
 def install_policy(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
@@ -206,34 +252,7 @@ def install_policy(conn: psycopg.Connection, args: argparse.Namespace) -> dict[s
         ).fetchone()
         if row is None:
             _fail("DOMAIN_NOT_FOUND", "The named domain does not exist in this scope.")
-    installed = protocol.installed_profile(conn, scope_id, content.default_profile_ref.profile_id,
-                                           content.default_profile_ref.revision)
-    if installed is None:
-        _fail("METHOD_PROFILE_UNSUPPORTED",
-              "default_profile_ref must name a profile revision already installed in this scope.")
-    implied = profile.implied_protocol(installed["schema_version"], installed["content"])
-    if implied != (content.default_protocol, content.default_contract_version):
-        _fail("PROFILE_CONTENT_CONFLICT",
-              "default_profile_ref does not semantically belong to the policy's protocol/version.")
-    if (content.default_protocol, content.default_contract_version) not in protocol.SUPPORTED_PROTOCOL_CONTRACTS:
-        _fail("PROTOCOL_NOT_SUPPORTED",
-              "The policy names a protocol/contract version this runtime does not implement.")
-    if args.domain_id is None:
-        row = conn.execute(
-            "SELECT COALESCE(MAX(policy_seq), 0) + 1 AS seq FROM gov_protocol_policies"
-            " WHERE scope_id=%s AND domain_id IS NULL", (scope_id,),
-        ).fetchone()
-    else:
-        row = conn.execute(
-            "SELECT COALESCE(MAX(policy_seq), 0) + 1 AS seq FROM gov_protocol_policies"
-            " WHERE scope_id=%s AND domain_id=%s", (scope_id, args.domain_id),
-        ).fetchone()
-    seq = row["seq"]
-    conn.execute(
-        "INSERT INTO gov_protocol_policies (scope_id, domain_id, policy_seq, content, recorded_by, reason)"
-        " VALUES (%s,%s,%s,%s,%s,%s)",
-        (scope_id, args.domain_id, seq, Jsonb(content.model_dump(mode="json")), args.actor, args.reason),
-    )
+    seq = _append_policy(conn, scope_id, args.domain_id, content, args.actor, args.reason)
     _audit(conn, scope_id, "install_policy", {
         "domain_id": args.domain_id, "policy_seq": seq,
         "default_protocol": content.default_protocol,
@@ -241,6 +260,33 @@ def install_policy(conn: psycopg.Connection, args: argparse.Namespace) -> dict[s
         "reason": args.reason,
     }, args.actor)
     return {"installed": True, "scope_id": scope_id, "domain_id": args.domain_id, "policy_seq": seq}
+
+
+def _check_action_roles(conn: psycopg.Connection, action_roles: dict[str, Any]) -> None:
+    # The roles an assignment may carry are the database's own role constraint.
+    definition = conn.execute(
+        "SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint"
+        " WHERE conrelid='gov_role_assignments'::regclass AND conname='ck_gov_assignment_role'").fetchone()["d"]
+    known = set(re.findall(r"'([A-Z_]+)'", definition))
+    for action, roles in action_roles.items():
+        if (not action or not isinstance(roles, list) or not roles
+                or any(not isinstance(role, str) or role not in known for role in roles)
+                or len(set(roles)) != len(roles)):
+            _fail("INVALID_REQUEST", f"action {action!r} needs a non-empty list of distinct known roles.")
+
+
+def _append_activation_policy(conn: psycopg.Connection, scope_id: str, domain_id: str,
+                              content: dict[str, Any]) -> tuple[Any, int]:
+    """Append the domain's next activation policy revision; returns (policy_id, policy_seq)."""
+    current = conn.execute(
+        "SELECT policy_id, policy_seq FROM gov_activation_policies WHERE scope_id=%s AND domain_id=%s"
+        " ORDER BY policy_seq DESC LIMIT 1", (scope_id, domain_id)).fetchone()
+    policy_id = current["policy_id"] if current else uuid4()
+    seq = current["policy_seq"] + 1 if current else 1
+    conn.execute(
+        "INSERT INTO gov_activation_policies (scope_id, domain_id, policy_id, policy_seq, content)"
+        " VALUES (%s,%s,%s,%s,%s)", (scope_id, domain_id, policy_id, seq, Jsonb(content)))
+    return policy_id, seq
 
 
 def install_activation_policy(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
@@ -261,32 +307,33 @@ def install_activation_policy(conn: psycopg.Connection, args: argparse.Namespace
     if conn.execute("SELECT 1 FROM gov_domains WHERE scope_id=%s AND domain_id=%s",
                     (scope_id, args.domain_id)).fetchone() is None:
         _fail("DOMAIN_NOT_FOUND", "The named domain does not exist in this scope.")
-    # The roles an assignment may carry are the database's own role constraint.
-    definition = conn.execute(
-        "SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint"
-        " WHERE conrelid='gov_role_assignments'::regclass AND conname='ck_gov_assignment_role'").fetchone()["d"]
-    known = set(re.findall(r"'([A-Z_]+)'", definition))
-    for action, roles in action_roles.items():
-        if (not action or not isinstance(roles, list) or not roles
-                or any(not isinstance(role, str) or role not in known for role in roles)
-                or len(set(roles)) != len(roles)):
-            _fail("INVALID_REQUEST", f"action {action!r} needs a non-empty list of distinct known roles.")
+    _check_action_roles(conn, action_roles)
     epoch = conn.execute("UPDATE gov_scopes SET auth_epoch=auth_epoch+1 WHERE scope_id=%s RETURNING auth_epoch",
                          (scope_id,)).fetchone()["auth_epoch"]
-    current = conn.execute(
-        "SELECT policy_id, policy_seq FROM gov_activation_policies WHERE scope_id=%s AND domain_id=%s"
-        " ORDER BY policy_seq DESC LIMIT 1", (scope_id, args.domain_id)).fetchone()
-    policy_id = current["policy_id"] if current else uuid4()
-    seq = current["policy_seq"] + 1 if current else 1
-    conn.execute(
-        "INSERT INTO gov_activation_policies (scope_id, domain_id, policy_id, policy_seq, content)"
-        " VALUES (%s,%s,%s,%s,%s)", (scope_id, args.domain_id, policy_id, seq, Jsonb(content)))
+    policy_id, seq = _append_activation_policy(conn, scope_id, args.domain_id, content)
     _audit(conn, scope_id, "install_activation_policy", {
         "domain_id": args.domain_id, "policy_id": str(policy_id), "policy_seq": seq, "auth_epoch": epoch,
         "content_sha256": canon.digest(content), "actions": sorted(action_roles), "reason": args.reason,
     }, args.actor)
     return {"installed": True, "scope_id": scope_id, "domain_id": args.domain_id, "policy_id": policy_id,
             "policy_seq": seq, "auth_epoch": epoch}
+
+
+def _append_registry(conn: psycopg.Connection, scope_id: str, protocol_id: str, contract_version: str,
+                     content: protocol.RegistryContent, actor: str) -> int:
+    """Append the protocol's next support registry entry; registry_seq runs per protocol. Returns it."""
+    row = conn.execute(
+        "SELECT COALESCE(MAX(registry_seq), 0) + 1 AS seq FROM gov_protocol_support_registry"
+        " WHERE scope_id=%s AND protocol_id=%s", (scope_id, protocol_id),
+    ).fetchone()
+    seq = row["seq"]
+    conn.execute(
+        """INSERT INTO gov_protocol_support_registry
+           (scope_id, protocol_id, contract_version, registry_seq, content, recorded_by)
+           VALUES (%s,%s,%s,%s,%s,%s)""",
+        (scope_id, protocol_id, contract_version, seq, Jsonb(content.model_dump(mode="json")), actor),
+    )
+    return seq
 
 
 def set_registry(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
@@ -297,18 +344,7 @@ def set_registry(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str
     scope_id = args.scope_id
     _begin(conn, scope_id)
     _require_scope(conn, scope_id)
-    row = conn.execute(
-        "SELECT COALESCE(MAX(registry_seq), 0) + 1 AS seq FROM gov_protocol_support_registry"
-        " WHERE scope_id=%s AND protocol_id=%s", (scope_id, args.protocol_id),
-    ).fetchone()
-    seq = row["seq"]
-    conn.execute(
-        """INSERT INTO gov_protocol_support_registry
-           (scope_id, protocol_id, contract_version, registry_seq, content, recorded_by)
-           VALUES (%s,%s,%s,%s,%s,%s)""",
-        (scope_id, args.protocol_id, args.contract_version, seq,
-         Jsonb(content.model_dump(mode="json")), args.actor),
-    )
+    seq = _append_registry(conn, scope_id, args.protocol_id, args.contract_version, content, args.actor)
     compiled = (args.protocol_id, args.contract_version) in protocol.SUPPORTED_PROTOCOL_CONTRACTS
     _audit(conn, scope_id, "set_registry", {
         "protocol_id": args.protocol_id, "contract_version": args.contract_version,
@@ -506,6 +542,91 @@ def backfill_legacy(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
         "reason": args.reason,
     }, args.actor)
     return {"backfilled": len(unbound), "scope_id": scope_id}
+
+
+def upgrade_world(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """把一个 tkos.world/0.2 的 scope 原地升级到 0.3（契约 0.3 第 1.1 节、第 19.2 节决 0.3-7，ADR-0011 决定 2）。
+
+    一个事务：先推进 auth_epoch 锁住 scope，与在途的已授权事务串行，盘点之后到提交之前没有新写入；任何一步失败全部回滚。
+    1. 装 0.3 的 profile（核随包登记的字节与钉定）与 0.3 的支持登记，材料都随包（world_v03_upgrade），不带文件参数；
+    2. 已有的创建策略（scope 级与各域级）默认契约改成 0.3；有激活策略的域换上 0.3 的一版；
+    3. 每个绑定在 0.2 的 world 对象追加绑定到 0.3（binding_version 加一）；已在 0.3 的跳过，0.1 的不动，只计数；
+    4. 0.2 的支持登记照旧列出动作，只关掉写开关；
+    5. 记一条控制面事件 upgrade_world，内容即输出（计数与各步装了什么）。
+    只升级 0.2 的 scope：创建策略须都默认 tkos.world/0.2，0.2 的支持登记须在；升级过的（有 upgrade_world 事件）拒绝，
+    WORLD_ALREADY_UPGRADED。--dry-run 做同样的检查与计算、不写库，另列每个对象会映射成什么。
+    """
+    from . import world_v03_profile, world_v03_registry, world_v03_upgrade as upgrade
+    v02, v03 = upgrade.V02, upgrade.V03
+    if args.to != v03:
+        _fail("PROTOCOL_NOT_SUPPORTED", f"upgrade-world upgrades a scope to {v03} only.")
+    scope_id = args.scope_id
+    _begin(conn, scope_id)
+    _require_scope(conn, scope_id)
+    done = conn.execute(
+        """SELECT event_id, recorded_at FROM gov_protocol_control_events
+            WHERE scope_id=%s AND event_type='upgrade_world' AND detail->>'to'=%s
+            ORDER BY recorded_at LIMIT 1""", (scope_id, v03)).fetchone()
+    if done is not None:
+        _fail("WORLD_ALREADY_UPGRADED", f"The scope was upgraded to {v03} by control event {done['event_id']} at "
+                                        f"{done['recorded_at'].isoformat()}; an upgrade is not repeated.")
+    # 已有的创建策略：scope 级与各域级各取最新一条（同 protocol.creation_policy 的取法）。
+    policies = conn.execute(
+        """SELECT DISTINCT ON (domain_id) domain_id, content FROM gov_protocol_policies WHERE scope_id=%s
+            ORDER BY domain_id NULLS FIRST, policy_seq DESC, recorded_at DESC, policy_row_id DESC""",
+        (scope_id,)).fetchall()
+    defaults = sorted({f"{row['content'].get('default_protocol')} {row['content'].get('default_contract_version')}"
+                       for row in policies})
+    if defaults != [f"tkos.world {v02}"]:
+        _fail("PROTOCOL_NOT_SUPPORTED", f"upgrade-world upgrades a {v02} scope; every creation policy must default "
+                                        f"to {v02} (found: {', '.join(defaults) or 'none'}).")
+    support_02 = protocol.current_registry(conn, scope_id, "tkos.world", v02)
+    if support_02 is None:
+        _fail("PROTOCOL_NOT_SUPPORTED", f"The scope has no {v02} support registry entry.")
+    try:
+        world_v03_registry.registry_bytes()  # 随包登记的字节与钉定一致，profile 钉的就是它
+    except RuntimeError as exc:
+        _fail("PROFILE_CONTENT_CONFLICT", str(exc))
+    core = profile.validate_profile_core(world_v03_profile.content())
+    present = _claim_profile(conn, scope_id, core)
+    support_03 = protocol.RegistryContent.model_validate(upgrade.support_content())
+    activation = upgrade.activation_policy()
+    _check_action_roles(conn, activation["action_roles"])
+    epoch = None if args.dry_run else _advance_epoch(conn, scope_id)
+    surveyed = upgrade.survey(conn, scope_id)
+    objects = surveyed["objects"]
+    activated = [str(row["domain_id"]) for row in conn.execute(
+        "SELECT DISTINCT domain_id FROM gov_activation_policies WHERE scope_id=%s ORDER BY domain_id",
+        (scope_id,)).fetchall()]
+    report = {"scope_id": scope_id, "from": v02, "to": v03, **upgrade.summary(objects),
+              "not_rebound": surveyed["not_rebound"],
+              "profile": {"profile_id": core.profile_id, "revision": core.revision,
+                          "canonical_hash": core.canonical_hash, "already_installed": present},
+              "creation_policies": [{"domain_id": jsonable(row["domain_id"]), "policy_seq": None}
+                                    for row in policies],
+              "activation_policies": [{"domain_id": domain_id, "policy_seq": None} for domain_id in activated],
+              "registries": {v03: None, v02: None}, "auth_epoch": epoch}
+    if args.dry_run:
+        return {**report, "dry_run": True, "control_event_id": None, "mapping": upgrade.mapping(objects)}
+    if not present:
+        _insert_profile(conn, scope_id, core, args.actor, upgrade.REASON)
+    report["registries"][v03] = _append_registry(conn, scope_id, "tkos.world", v03, support_03, args.actor)
+    for item, row in zip(report["creation_policies"], policies):
+        content = protocol.PolicyContent.model_validate(upgrade.creation_policy(row["content"]))
+        item["policy_seq"] = _append_policy(conn, scope_id, item["domain_id"], content, args.actor, upgrade.REASON)
+    for item in report["activation_policies"]:
+        item["policy_seq"] = _append_activation_policy(conn, scope_id, item["domain_id"], activation)[1]
+    fields = {"protocol_id": "tkos.world", "contract_version": v03, "profile_id": core.profile_id,
+              "profile_revision": core.revision, "profile_canonical_hash": core.canonical_hash}
+    for item in objects:
+        protocol.insert_binding(conn, scope_id, item["object_id"], {**fields, "record_origin": item["record_origin"]},
+                                registered_by=args.actor, detail={"registration": "upgrade_world", "from": v02},
+                                binding_version=item["binding_version"] + 1)
+    frozen = protocol.RegistryContent.model_validate({**support_02["content"], "can_write": False})
+    report["registries"][v02] = _append_registry(conn, scope_id, "tkos.world", v02, frozen, args.actor)
+    event_id = _audit(conn, scope_id, "upgrade_world", {**report, "contract_version": v03, "reason": upgrade.REASON},
+                      args.actor)
+    return {**report, "dry_run": False, "control_event_id": event_id}
 
 
 def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
@@ -823,6 +944,11 @@ def main() -> None:
     p.add_argument("--scope-id", required=True)
     p.add_argument("--reason", required=True)
 
+    p = base("upgrade-world", help="把一个 tkos.world/0.2 的 scope 原地升级到 0.3，一个事务；--dry-run 只算不写")
+    p.add_argument("--scope", dest="scope_id", required=True)
+    p.add_argument("--to", required=True, help="目标契约版本，只能是 tkos.world/0.3")
+    p.add_argument("--dry-run", action="store_true", help="同样的检查与计算，不写库，另列每个对象会映射成什么")
+
     p = base("status")
     p.add_argument("--scope-id", required=True)
 
@@ -865,6 +991,7 @@ def main() -> None:
         "freeze-writes": freeze_writes,
         "register-sentinel": register_sentinel,
         "backfill-legacy": backfill_legacy,
+        "upgrade-world": upgrade_world,
         "status": status,
         "evidence-orphans": evidence_orphans,
         "issue-credential": issue_credential,

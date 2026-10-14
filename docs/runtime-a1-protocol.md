@@ -127,6 +127,14 @@ freeze-writes 按契约版本冻结（#102）：
   - 轮换时，旧凭证在 `--grace-minutes` 之后过期；宽限为 0 就立即吊销。
   - 立即吊销（revoke-credential，或宽限为 0 的轮换）先推进 scope 的 `auth_epoch`，与撤角色一样锁住 scope 行：已过栅栏的在途事务先提交，吊销再生效，之后的请求一律认证不通过。审计事件记下推进后的 `auth_epoch`。
 
+#174 追加的命令（world/0.3 分支，随 0.3 锁版）：
+
+- **upgrade-world**：`upgrade-world --scope <scope_id> --to tkos.world/0.3 [--dry-run]`，把一个 tkos.world/0.2 的 scope 原地升级到 0.3（world 0.3 契约第 1.1 节、决 0.3-7，ADR-0011 决定 2）。
+  - 一个事务：先推进 `auth_epoch` 锁住 scope；装 0.3 的 profile 与支持登记（材料随包，不带文件参数）；已有的创建策略默认契约改成 0.3；有激活策略的域换上 0.3 的一版（已实现的动作，门动作按登记的门表，其余对全部 world 角色开放，内容写明 `contract_version: tkos.world/0.3`）；绑定在 0.2 的 world 对象追加绑定到 0.3（已在 0.3 的跳过、0.1 的不动，只计数）；0.2 的支持登记照旧列出动作、只关写开关；记一条 `upgrade_world` 控制事件，内容即输出。
+  - 输出：`objects`、`states`（每个类型、0.2 状态、0.3 状态的个数，没有生命周期的类型状态为 null）、`open_rounds`、`formation_candidates`、`not_rebound`，以及装了什么（profile、各策略与登记的序号、`auth_epoch`）和 `control_event_id`。`--dry-run` 做同样的检查与计算、不写库，序号与事件 id 为 null，另列 `mapping`（每个对象会映射成什么）。
+  - 拒绝：`--to` 不是 0.3 或 scope 的创建策略不都默认 tkos.world/0.2、没有 0.2 的支持登记，是 `PROTOCOL_NOT_SUPPORTED`；已经升级过（有 `upgrade_world` 事件）的是 `WORLD_ALREADY_UPGRADED`，干跑也一样。
+  - 重放回执按回执里的契约版本判权：重放时 `db.authorize_domain` 取写明这个版本、或没写版本的最新一版激活策略，所以升级前提交的 0.2 命令升级后重试照样拿到原回执，0.3 的策略里已经没有的验收通过、退回也是；不是重放的判权照旧取最新一版。升级之后手工装激活策略要写明 `contract_version: tkos.world/0.3`，否则 0.2 回执的重放会按它判。
+
 应用角色即使被历史脚本宽泛 GRANT，也只能 SELECT 控制面 4 表（acceptance/runtime/infra.py
 REVOKE INSERT + 断言）；`WITH CHECK gov_control_plane_on()` 使非 owner 写入仍被拒。
 

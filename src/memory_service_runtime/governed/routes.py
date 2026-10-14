@@ -121,13 +121,15 @@ def world_object_list(request: Request, response: Response, token: Annotated[str
                       external_id: Annotated[str | None, Query(min_length=1, max_length=256, pattern=r"\S")] = None,
                       limit: Annotated[int, Query(ge=1, le=100)] = 50,
                       cursor: Annotated[str | None, Query(max_length=workbench.MAX_CURSOR_LENGTH)] = None):
-    """列对象与按外部引用查找（票 #63，契约第 15.2 节）：筛选与分页见 world_v02_list。"""
-    from . import world_v02_list
+    """列对象与按外部引用查找（票 #63，契约第 15.2 节）：筛选与分页见 world_v02_list；有对象绑定在 0.3 的 scope
+    按 world_v03_list 列（ADR-0011 决定 1），筛选照 0.2 校验。"""
+    from . import world_v02_list, world_v03_list
     workbench.strict_query(request.query_params, world_v02_list.QUERY)
     given = world_v02_list.filters(unit_id=unit_id, domain_id=domain_id, object_type=object_type, period=period,
                                    external_system=external_system, external_id=external_id)
     with db.transaction(token) as (conn, ctx):
-        result = world_v02_list.list_objects(conn, ctx, given, limit, cursor)
+        lister = world_v03_list if world_v03_list.applies(conn, ctx) else world_v02_list
+        result = lister.list_objects(conn, ctx, given, limit, cursor)
     response.headers["Cache-Control"] = "no-store"
     return result
 
@@ -140,9 +142,12 @@ WorldView = Annotated[Literal["tkos.world/0.2"] | None, Query()]
 def world_object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)],
                      version: Annotated[int | None, Query(ge=1)] = None, view: WorldView = None):
     """取对象：按对象绑定的契约版本出形状，0.1 对象仍是 0.1 形状；带 view=tkos.world/0.2 时 0.1 对象按 0.2 的三组读。"""
-    from . import world_v01_readers, world_v02_legacy, world_v02_readers
+    from . import world_v01_readers, world_v02_legacy, world_v02_readers, world_v03_readers
     with db.transaction(token) as (conn, ctx):
-        if world_v02_readers.bound_contract(conn, ctx, str(object_id)) == world_v02_readers.CONTRACT_VERSION:
+        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+        if contract == world_v03_readers.CONTRACT_VERSION:
+            return world_v03_readers.read_object(conn, ctx, str(object_id), version)
+        if contract == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.read_object(conn, ctx, str(object_id), version)
         if view is not None:
             return world_v02_legacy.read_object(conn, ctx, str(object_id), version)
@@ -152,9 +157,12 @@ def world_object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)
 @router.get("/world/objects/{object_id}/state")
 def world_object_state(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)],
                        as_of: Annotated[AwareDatetime | None, Query()] = None, view: WorldView = None):
-    from . import world_v01_readers, world_v02_legacy, world_v02_readers
+    from . import world_v01_readers, world_v02_legacy, world_v02_readers, world_v03_readers
     with db.transaction(token) as (conn, ctx):
-        if world_v02_readers.bound_contract(conn, ctx, str(object_id)) == world_v02_readers.CONTRACT_VERSION:
+        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+        if contract == world_v03_readers.CONTRACT_VERSION:
+            return world_v03_readers.state(conn, ctx, str(object_id), as_of)
+        if contract == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.state(conn, ctx, str(object_id), as_of)
         if view is not None:
             return world_v02_legacy.state(conn, ctx, str(object_id), as_of)
@@ -164,9 +172,12 @@ def world_object_state(object_id: uuid.UUID, token: Annotated[str, Depends(beare
 @router.get("/world/objects/{object_id}/events")
 def world_object_events(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)],
                         since: Annotated[AwareDatetime | None, Query()] = None):
-    from . import world_v01_readers, world_v02_readers
+    from . import world_v01_readers, world_v02_readers, world_v03_readers
     with db.transaction(token) as (conn, ctx):
-        if world_v02_readers.bound_contract(conn, ctx, str(object_id)) == world_v02_readers.CONTRACT_VERSION:
+        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+        if contract == world_v03_readers.CONTRACT_VERSION:
+            return world_v03_readers.events(conn, ctx, str(object_id), since)
+        if contract == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.events(conn, ctx, str(object_id), since)
         return world_v01_readers.events(conn, ctx, str(object_id), since)
 
@@ -175,9 +186,12 @@ def world_object_events(object_id: uuid.UUID, token: Annotated[str, Depends(bear
 def world_object_context(object_id: uuid.UUID, body: WorldContextRequest, response: Response,
                          token: Annotated[str, Depends(bearer)]):
     """取上下文（票 #25、#56）：按对象绑定的契约版本分派，0.1 对象的输出不变；每次调用在同一事务里落一行上下文包。"""
-    from . import world_v01_context, world_v02_context, world_v02_readers
+    from . import world_v01_context, world_v02_context, world_v02_readers, world_v03_readers
     with db.transaction(token) as (conn, ctx):
-        if world_v02_readers.bound_contract(conn, ctx, str(object_id)) == world_v02_readers.CONTRACT_VERSION:
+        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+        if contract == world_v03_readers.CONTRACT_VERSION:
+            result = world_v03_readers.context(conn, ctx, str(object_id), body)
+        elif contract == world_v02_readers.CONTRACT_VERSION:
             result = world_v02_context.build(conn, ctx, str(object_id), body)
         else:
             result = world_v01_context.build(conn, ctx, str(object_id), body)
@@ -188,9 +202,12 @@ def world_object_context(object_id: uuid.UUID, body: WorldContextRequest, respon
 @router.get("/world/objects/{object_id}/children")
 def world_object_children(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     """取子对象：按对象绑定的契约版本分派（0.2 契约第 15.1 节「同 0.1」，票 #93），0.1 对象的输出不变。"""
-    from . import world_v01_readers, world_v02_readers
+    from . import world_v01_readers, world_v02_readers, world_v03_readers
     with db.transaction(token) as (conn, ctx):
-        if world_v02_readers.bound_contract(conn, ctx, str(object_id)) == world_v02_readers.CONTRACT_VERSION:
+        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+        if contract == world_v03_readers.CONTRACT_VERSION:
+            return world_v03_readers.children(conn, ctx, str(object_id))
+        if contract == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.children(conn, ctx, str(object_id))
         return world_v01_readers.children(conn, ctx, str(object_id))
 

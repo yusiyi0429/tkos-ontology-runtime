@@ -1,7 +1,8 @@
 """skills/tkos-world-daily：每日进展写进本体的 skill。
 
 两件事不连数据库也能钉住：一是 references/payloads.md 里给 Agent 照抄的写入模板，逐段过 MCP 工具的参数 schema
-与 0.2 的写入模型（外部事件、状态快照、写入声明），连同写引用时版本取修订序号，skill 与契约不会悄悄走样；二是 scripts/collect_sessions.py
+与 0.2、0.3 两版的写入模型（外部事件、状态快照、写入声明；skill 在 scope 升级之前就装上，契约 0.3 第 1.6 节），连同
+写引用时版本取修订序号、不建议 Agent 记确认完成或验收（#175），skill 与契约不会悄悄走样；二是 scripts/collect_sessions.py
 从本机 Codex 与 Claude Code 会话里取当天请求与答复：按时区切日、跨日延续的会话、子 Agent 与旁支不算、
 日进展任务自己的运行（三种调起法）只略去那几轮而同一会话里前后的工作照列、疑似密钥隐去而链接与 UUID 保留、长句截断。真实写入在 world-02 上由本人的 Agent 做。
 """
@@ -18,14 +19,16 @@ import sys
 import jsonschema
 import pytest
 
-from memory_service_runtime.governed.world_v02_models import (Declaration, WorldV02RecordEventParams,
-                                                              validate_snapshot)
+from memory_service_runtime.governed import world_v02_models, world_v03_models
 from memory_service_runtime.governed.world_v02_readers import object_view
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "tkos-world-daily"
 _TEMPLATE = re.compile(r"<!-- validate: (\w+) -->\s*```json\n(.*?)\n```", re.S)
 TZ = timezone(timedelta(hours=8))
 DAY = date(2026, 10, 9)
+# 版本 -> (写入模型模块, 记外部事件的参数模型)；工具 schema 按版本另取（要 mcp 依赖）。
+MODELS = {"0.2": (world_v02_models, world_v02_models.WorldV02RecordEventParams),
+          "0.3": (world_v03_models, world_v03_models.WorldV03RecordEventParams)}
 
 
 def _templates() -> list[tuple[str, dict]]:
@@ -33,48 +36,81 @@ def _templates() -> list[tuple[str, dict]]:
     return [(kind, json.loads(body)) for kind, body in _TEMPLATE.findall(text)]
 
 
+def _tools(version: str) -> dict:
+    pytest.importorskip("mcp")
+    from tkos_world_mcp import tools_v02, tools_v03
+    return {"0.2": tools_v02, "0.3": tools_v03}[version].TOOLS
+
+
 def test_skill_frontmatter_names_the_skill():
     head = (SKILL / "SKILL.md").read_text(encoding="utf-8").split("---")[1]
     assert re.search(r"^name: tkos-world-daily$", head, re.M)
     assert re.search(r"^description: \S.{40,}$", head, re.M)
+    assert "tkos.world/0.2 或 0.3" in head
 
 
-def test_payload_templates_are_valid_agent_writes():
-    pytest.importorskip("mcp")
-    from tkos_world_mcp.tools_v02 import TOOLS
-
+@pytest.mark.parametrize("version", list(MODELS))
+def test_payload_templates_are_valid_agent_writes(version):
+    tools, (models, record_params) = _tools(version), MODELS[version]
     templates = _templates()
     assert [kind for kind, _ in templates] == ["record_event", "refresh_state", "refresh_state", "refresh_state"]
     for kind, arguments in templates:
         assert "idempotency_key" not in arguments  # 由工具生成，只在重放时才给
-        jsonschema.validate(arguments, TOOLS[f"world_{kind}"][1])
-        declaration = Declaration.model_validate(arguments["declaration"])
+        jsonschema.validate(arguments, tools[f"world_{kind}"][1])
+        declaration = models.Declaration.model_validate(arguments["declaration"])
         assert declaration.human_acceptance.required is False
         if kind == "record_event":
-            params = WorldV02RecordEventParams.model_validate(arguments)
+            params = record_params.model_validate(arguments)
             assert params.category == "other" and params.content.text.startswith("【日进展】")
             continue
-        written = validate_snapshot(arguments["payload"])
+        written = models.validate_snapshot(arguments["payload"])
         assert written["subject_ref"] == declaration.scene
         assert written["source_event_refs"] and written["source_event_refs"][0].startswith("event:")
 
 
-def test_meeting_template_is_a_valid_meeting_event():
+@pytest.mark.parametrize("version", list(MODELS))
+def test_meeting_template_is_a_valid_meeting_event(version):
     """references/meetings.md：一场会一条 meeting 事件，首行 `【会议】` 用来查重，scene 在主体里，妙记链接放 artifacts。"""
-    pytest.importorskip("mcp")
-    from tkos_world_mcp.tools_v02 import TOOLS
-
+    tools, (models, record_params) = _tools(version), MODELS[version]
     text = (SKILL / "references" / "meetings.md").read_text(encoding="utf-8")
     templates = [(kind, json.loads(body)) for kind, body in _TEMPLATE.findall(text)]
     assert [kind for kind, _ in templates] == ["record_event"]
     arguments = templates[0][1]
     assert "idempotency_key" not in arguments
-    jsonschema.validate(arguments, TOOLS["world_record_event"][1])
-    params = WorldV02RecordEventParams.model_validate(arguments)
-    declaration = Declaration.model_validate(arguments["declaration"])
+    jsonschema.validate(arguments, tools["world_record_event"][1])
+    params = record_params.model_validate(arguments)
+    declaration = models.Declaration.model_validate(arguments["declaration"])
     assert params.category == "meeting" and params.content.text.startswith("【会议】")
     assert declaration.human_acceptance.required is False and declaration.scene in arguments["subject_refs"]
     assert params.content.artifacts and all(str(url).startswith("https://") for url in params.content.artifacts)
+
+
+def test_the_skill_does_not_suggest_recording_completion_or_acceptance():
+    """0.3 里 Task、Mission 的完成只由对象 DRI 本人确认（契约 0.3 第 9.2、10.5 节，不在 Agent 面上），Activity 交付即
+    关闭：日进展不记确认完成与验收，也不建议补记。外部事件的 acceptance 类别不再出现在建议里（写入声明的
+    human_acceptance 不算）；不做的事里写明确认完成。"""
+    docs = {path.name: path.read_text(encoding="utf-8")
+            for path in (SKILL / "SKILL.md", *sorted((SKILL / "references").glob("*.md")))}
+    for name, text in docs.items():
+        assert not re.search(r"\bacceptance\b", text), name
+        assert "world_confirm_completion" not in text and "world_accept" not in text, name
+    refusal, = [line for line in docs["SKILL.md"].splitlines() if line.startswith("- 不记确认完成")]
+    assert "也不记验收" in refusal and "不建议" in refusal
+    suggested, = [line for line in docs["payloads.md"].splitlines() if "想单独记" in line]
+    assert "`delivery`" in suggested and "验收" not in suggested
+
+
+def test_the_skill_says_what_to_do_when_the_scope_moves_to_0_3():
+    """升级之后还按 0.2 声明的写入被拒（契约 0.3 第 1.2、1.6 节）：停下汇报、不重试、不改配置；定时任务的配置写 auto，
+    切换当天要做的写在 scheduling.md。"""
+    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    line, = [line for line in skill.splitlines() if "PROTOCOL_WRITE_DISABLED" in line]
+    assert all(code in line for code in ("PROTOCOL_BINDING_CONFLICT", "PROTOCOL_NOT_SUPPORTED"))
+    assert "不要重试" in line and "`auto`" in line and "scheduling.md" in line
+    scheduling = (SKILL / "references" / "scheduling.md").read_text(encoding="utf-8")
+    assert 'TKOS_WORLD_CONTRACT_VERSION = "auto"' in scheduling and "TKOS_WORLD_CONTRACT_VERSION=auto" in scheduling
+    assert "tkos.world/0.2\"" not in scheduling and "VERSION=tkos.world/0.2" not in scheduling
+    assert "## 契约版本：`auto` 与升级到 0.3" in scheduling and "tkos-world update" in scheduling
 
 
 def test_execution_template_keeps_its_own_daily_item_and_carries_the_rest():

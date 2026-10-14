@@ -1,24 +1,30 @@
-"""tkos-world：在命令行里读写业务世界（tkos.world/0.1、0.2），HTTP 面的薄封装。
+"""tkos-world：在命令行里读写业务世界（tkos.world/0.1、0.2、0.3），HTTP 面的薄封装。
 
 持一枚凭证，把子命令转发到现有 HTTP 面，返回原样打到标准输出；不连数据库、不判权、不补目标、不重试。
 只做 Agent 面，与 MCP 选同一契约版本时暴露的操作相同，TKOS_WORLD_CONTRACT_VERSION 选版本，默认 tkos.world/0.1。
 0.1 是四读加三写（记外部事件、写状态快照、修订无门对象）；0.2 的写另有开始、交付与提出问题、路由问题、退回形成
-（契约第 9.3 节）。门动作、指派、建关系、建对象与问题的承接、处置不暴露，在发请求之前就拒绝（契约第 9 节，人经工作台
-或 HTTP 记）；0.2 的代记只走 HTTP，
+（契约第 9.3 节）；0.3 的 Agent 面与 0.2 相同，只是写入声明 0.3（契约 0.3 第 9.3 节：确认完成与新门都不在 Agent 面上）。
+门动作、指派、建关系、建对象与问题的承接、处置不暴露，在发请求之前就拒绝（契约第 9 节，人经工作台
+或 HTTP 记）；0.2、0.3 的代记只走 HTTP，
 --params 带 on_behalf_of 也在发请求之前拒绝。允许的动作之内能做什么仍由凭证的身份决定，由 HTTP 面判权；这里只把
 对象 id 校验成 UUID（要拼进路径），其余交给 HTTP 面校验。
 
+TKOS_WORLD_CONTRACT_VERSION=auto 跟随 scope：命令与 0.2、0.3 相同，act 在 prepare 之前列一个对象，按它绑定的契约
+版本声明（scope_contract，只认 0.2 与 0.3）。原地升级在一个事务里把 scope 的全部 world 对象切到 0.3，切换后这个
+scope 的写入一律要带 0.3（契约 0.3 第 1.1、1.6 节），所以 auto 在切换前后都声明对的版本，切换当天不用改配置；
+认不出时什么都不写。读不带契约版本（HTTP 面按对象绑定的版本出形状），不多发这一次请求。
+
 读：get、state、events（0.1 另有 children）对应 /v1/world/objects/{id} 的读投影，context 是取上下文（每次调用落一行）；
-0.2 另有 list，即列对象（GET /v1/world/objects，按单元或域、类型、周期与外部引用筛选，--cursor 取下一页）。
+0.2、0.3 另有 list，即列对象（GET /v1/world/objects，按单元或域、类型、周期与外部引用筛选，--cursor 取下一页）。
 写：act <动作> 先 prepare 再 commit，同一条命令、同一个幂等键；--prepare-only 只做 prepare。参数与目标按契约
 原样给 JSON（字面量、@文件或 - 读标准输入）。target 取自 get 返回的 object_id、revision_id 与 object_version
-（作 expected_version；0.2 在 business 组里），不在写入时替调用方重新取：那样会绕过版本检查。
+（作 expected_version；0.2、0.3 在 business 组里），不在写入时替调用方重新取：那样会绕过版本检查。
 update 从 HTTP 面取它正在跑的这个包与两个 skill 装到本机（见 update.py）。whoami 看这枚凭证是谁的（GET /v1/whoami，#161）：
 主体、访问级别与到期时间、scope、当前生效的角色指派，不含凭证本身。
 
-退出码：0 成功；1 HTTP 面拒绝或不可达；2 用法或环境变量不对（含不认识的契约版本）。
+退出码：0 成功；1 HTTP 面拒绝或不可达；2 用法或环境变量不对（含不认识的契约版本，以及 auto 在 scope 里认不出版本）。
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_TOKEN（Bearer 凭证，不从命令行参数读）、
-TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1 或 tkos.world/0.2，默认 0.1）。
+TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 0.1）。
 """
 from __future__ import annotations
 
@@ -34,6 +40,11 @@ import httpx
 
 CONTRACT_VERSION = "tkos.world/0.1"
 CONTRACT_V02 = "tkos.world/0.2"
+CONTRACT_V03 = "tkos.world/0.3"
+# 跟随 scope：写入时按 scope 里对象绑定的版本声明，只解析成这两版——原地升级一个事务切换整个 scope，这两版的写入
+# 各自覆盖整个 scope（契约 0.3 第 1.1 节）；0.1 对象、空 scope 认不出，不猜。
+AUTO = "auto"
+FOLLOWED = (CONTRACT_V02, CONTRACT_V03)
 # Agent 面的三个写动作，与 tkos-world-mcp 一致；其余动作不暴露。
 AGENT_ACTIONS = ("world_record_event", "world_refresh_state", "world_revise_object")
 # 0.2 Agent 面的写动作，与 tkos-world-mcp 选 0.2 时一致；提出问题、路由问题、退回形成随 #61 加入。
@@ -47,8 +58,24 @@ _LIST_QUERY = ("unit_id", "domain_id", "type", "period", "external_system", "ext
 # 0.2 没有取子对象：它不在契约第 9.3 节的 Agent 面上（登记 agent_face 不含它）；HTTP 面对 0.2 对象支持取子对象
 # （票 #93），要用直接打 HTTP。0.2 另有列对象，不带对象 id。
 _READS_V02 = {**{name: read for name, read in _READS.items() if name != "children"}, "list": (None, _LIST_QUERY)}
-# 契约版本 -> (act 接受的动作, 读子命令)。
-FACES = {CONTRACT_VERSION: (AGENT_ACTIONS, _READS), CONTRACT_V02: (AGENT_ACTIONS_V02, _READS_V02)}
+# 契约版本 -> (act 接受的动作, 读子命令)。0.3 的 Agent 面与 0.2 相同（契约 0.3 第 9.3 节、登记 agent_face）；auto
+# 在 0.2、0.3 之间选，命令也相同。
+FACES = {CONTRACT_VERSION: (AGENT_ACTIONS, _READS), CONTRACT_V02: (AGENT_ACTIONS_V02, _READS_V02),
+         CONTRACT_V03: (AGENT_ACTIONS_V02, _READS_V02), AUTO: (AGENT_ACTIONS_V02, _READS_V02)}
+
+
+def scope_contract(http: httpx.Client) -> tuple[str | None, httpx.Response]:
+    """auto 用：列一个对象（GET /v1/world/objects?limit=1），取它绑定的契约版本。原地升级在一个事务里把 scope 的
+    全部 world 对象追加绑定到 0.3（契约 0.3 第 1.1 节），所以任一对象的版本就是这个 scope 的。认不出（HTTP 面拒绝、
+    没有对象、不是 0.2 或 0.3、答复不成形）时版本为 None，连同答复交回，由调用方决定怎样报。tkos-world-mcp 也用它。"""
+    response = http.get("/v1/world/objects", params={"limit": 1})
+    try:
+        items = response.json().get("items") if response.status_code == 200 else None
+    except (ValueError, AttributeError):
+        items = None
+    first = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else {}
+    version = first.get("contract_version")
+    return (version if version in FOLLOWED else None), response
 
 
 def _object_id(value: str) -> str:
@@ -70,10 +97,12 @@ def _json(value: str) -> Any:
 
 def _parser(version: str = CONTRACT_VERSION) -> argparse.ArgumentParser:
     actions, reads = FACES[version]
+    title = "tkos.world（写入跟随 scope 的契约版本）" if version == AUTO else version
     parser = argparse.ArgumentParser(
-        prog="tkos-world", description=f"{version} 业务世界的命令行（HTTP 面的薄封装）。"
+        prog="tkos-world", description=f"{title} 业务世界的命令行（HTTP 面的薄封装）。"
         "环境变量 TKOS_WORLD_API_URL 给 HTTP 面的地址，TKOS_WORLD_TOKEN 给凭证，"
-        "TKOS_WORLD_CONTRACT_VERSION 选契约版本（tkos.world/0.1 或 tkos.world/0.2，默认 0.1）。")
+        "TKOS_WORLD_CONTRACT_VERSION 选契约版本（tkos.world/0.1、tkos.world/0.2、tkos.world/0.3，"
+        "或 auto 跟随 scope；默认 0.1）。")
     commands = parser.add_subparsers(dest="command", required=True, metavar="<command>")
     get = commands.add_parser("get", help="取对象：块、属性、关系引用、生命周期、最新状态快照")
     get.add_argument("object_id", type=_object_id)
@@ -143,6 +172,19 @@ def _print(response: httpx.Response) -> None:
         print(response.text)
 
 
+def _undetermined(response: httpx.Response) -> int:
+    """auto 认不出 scope 的契约版本：什么都不写。列对象被拒时原样打出（退出码 1）；答复里没有绑定在 0.2 或 0.3 的
+    对象时退出码 2，要显式选版本。"""
+    if response.status_code != 200:
+        _print(response)
+        print(f"tkos-world: HTTP {response.status_code} while telling this scope's contract version for "
+              "TKOS_WORLD_CONTRACT_VERSION=auto; nothing written.", file=sys.stderr)
+        return 1
+    print("tkos-world: TKOS_WORLD_CONTRACT_VERSION=auto found no object bound to tkos.world/0.2 or tkos.world/0.3 "
+          "in this scope; set the version explicitly. Nothing written.", file=sys.stderr)
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or CONTRACT_VERSION
     if version not in FACES:
@@ -159,9 +201,9 @@ def main(argv: list[str] | None = None) -> int:
                   "或 ~/.tkos-world/agent.token）。", file=sys.stderr)
             return 2
         return update.run(url, credential)
-    # 代记只走 HTTP、不属于 Agent 面（契约第 9.3、14 节）：0.2 的开始、交付虽可代记，这里也不发请求。
+    # 代记只走 HTTP、不属于 Agent 面（契约第 9.3、14 节）：0.2、0.3 的开始、交付虽可代记，这里也不发请求。
     params = args.params if args.command == "act" and isinstance(args.params, dict) else {}
-    if version == CONTRACT_V02 and "on_behalf_of" in params:
+    if version != CONTRACT_VERSION and "on_behalf_of" in params:
         parser.error("on_behalf_of: recording on someone's behalf goes through the HTTP API only, not the Agent face")
     url, token = os.environ.get("TKOS_WORLD_API_URL", "").strip(), os.environ.get("TKOS_WORLD_TOKEN", "").strip()
     if not url or not token:
@@ -173,7 +215,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.command != "act":
                 response = _read(http, args)
             else:
-                body = {"action_type": args.action_type, "contract_version": version, "target": args.target,
+                declared = version
+                if version == AUTO:
+                    declared, probe = scope_contract(http)
+                    if declared is None:
+                        return _undetermined(probe)
+                body = {"action_type": args.action_type, "contract_version": declared, "target": args.target,
                         "expected_versions": [], "idempotency_key": args.idempotency_key or f"world-cli-{uuid.uuid4()}",
                         "reason": args.reason, "params": args.params}
                 response = http.post("/v1/actions/prepare", json=body)

@@ -1,6 +1,6 @@
 # tkos-world-mcp：在 Codex CLI 里读写业务世界
 
-`tkos-world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 tkos.world/0.1，`TKOS_WORLD_CONTRACT_VERSION` 选 tkos.world/0.2（见[选 0.2](#选-02)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
+`tkos-world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 tkos.world/0.1，`TKOS_WORLD_CONTRACT_VERSION` 选 tkos.world/0.2 或 0.3，或 `auto` 跟随 scope（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
 
 ## 安装
 
@@ -21,7 +21,7 @@ pip install 'tkos-memory-service[mcp]'     # 从 wheel 安装
 |-|-|-|
 | `TKOS_WORLD_API_URL` | 是 | HTTP 面的地址，例如 `http://127.0.0.1:8010` |
 | `TKOS_WORLD_AGENT_TOKEN` | 是 | Agent 身份的 Bearer 凭证；该身份须在 scope 内有生效的角色指派，写快照还须在主体所在域持 AGENT 角色。启动时会核对它是谁的，见[启动自检](#启动自检) |
-| `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`tkos.world/0.1`（不设或为空时的默认）或 `tkos.world/0.2`，只认这两个完整写法；其余取值启动即退出（退出码 2） |
+| `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`tkos.world/0.1`（不设或为空时的默认）、`tkos.world/0.2`、`tkos.world/0.3`，或 `auto`（启动时跟随 scope，见 [auto](#auto跟随-scope)），只认这几个写法；其余取值启动即退出（退出码 2） |
 | `TKOS_WORLD_MCP_LOG_DIR` | 否 | 运行日志目录，默认 `artifacts/world-mcp-runs`（相对启动目录，本地产物，不入库） |
 
 ## 启动自检
@@ -33,7 +33,7 @@ pip install 'tkos-memory-service[mcp]'     # 从 wheel 安装
 - 凭证无效、过期或已吊销，主体没有生效的角色指派，HTTP 面连不上或答非所问：都拒绝启动；
 - 服务端早于 whoami（返回 404）：照常启动，只在 stderr 提示。
 
-这是防配错的护栏，不是安全边界。以前 HTTP 面连不上时也能启动，到调用时才报错；现在启动时就退出。
+这是防配错的护栏，不是安全边界。以前 HTTP 面连不上时也能启动，到调用时才报错；现在启动时就退出。选 `auto` 时，自检之后再列一个对象认 scope 的契约版本，最后才按凭证的访问级别收窄工具（见 [auto](#auto跟随-scope)）。
 
 ## Codex CLI 配置
 
@@ -51,7 +51,7 @@ TKOS_WORLD_API_URL = "http://127.0.0.1:8010"
 TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 ```
 
-直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export TKOS_WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.tkos-world.env]` 里另加 `TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"`；不写即 0.1。
+直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export TKOS_WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.tkos-world.env]` 里另加 `TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"`（0.3 写 `"tkos.world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 0.1。
 
 ## 工具
 
@@ -110,10 +110,38 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 - 取上下文照旧只交出 `context_pack_id`、`markdown`、`coverage`、`budget` 四项；Markdown 里的引用细到组件，事件写成 `event:<事件 id>`。
 - 运行日志字段不变，引用多识别组件与事件两种形式（见下节）。
 
+## 选 0.3
+
+`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，工具与选 0.2 完全相同：五读八写，名字与参数一个不差（契约 0.3 第 9.3 节，登记 `agent_face` 两版相同）；写入的 `contract_version` 是 `tkos.world/0.3`，几个工具的说明按 0.3 改了：
+
+- `world_deliver`：交付即完成，Activity 直接进入已关闭，不再由人验收；人工把关靠计划内的治理点，Task DRI 要纠正就提问题或重开。撤回自己记的交付，Activity 回到进行中。
+- `world_get_object`、`world_list_objects`：生命周期没有已交付、调整中；scope 升级时停在这两个状态、此后还没有新状态的对象，生命周期另带 `upgraded_from`（升级前的契约版本、0.2 状态与中文名、推出它的事件），否则为 `null`。`protocol.contract_version`、对象头的 `contract_version` 是对象绑定的版本。
+- `world_get_context`：「现在怎样」里，升级时被对照表改过状态的写出升级前的状态。
+- `world_get_events`：升级过的对象，事件跨两个版本，升级前的照 0.2 的种类给出（例如 `deliver`、`accept`、`reject`），之后的按 0.3（例如 `complete`、`plan.confirmed`）。
+- `world_revise_object`：Agent 碰不到有门对象的正式块与 DRI 维护块（Mission 计划成立后只有 Mission DRI 本人能改）。
+- `world_start`：Mission 作为 Mission DRI 的 Agent 开始（0.2 说明里叫 Owner），规则不变。
+
+不在面上的：确认完成（Task、Mission 的完成只由对象 DRI 本人确认，可按委托代记）、确认 Task 计划、确认治理点变更、确认 Task 改动、再确认 Mission、重开、取消，以及 0.2 才有的验收通过与退回；调用它们、或给写工具带 `on_behalf_of`，在发请求之前就返回 `INVALID_ARGUMENTS`。运行日志同 0.2。只有 scope 已升级到 0.3 时才选它；不想跟着切换改配置，用 `auto`。
+
+## auto：跟随 scope
+
+一个 scope 原地升级到 0.3 是一个事务：它的全部 world 对象一起切过去，切换后这个 scope 的写入一律要带 `tkos.world/0.3`，还声明 0.2 的写入被拒（契约 0.3 第 1.1、1.2、1.6 节）。`TKOS_WORLD_CONTRACT_VERSION=auto` 时：
+
+- 启动自检（whoami）通过后，`GET /v1/world/objects?limit=1`，取第一项的 `contract_version`：是 `tkos.world/0.2` 就暴露 0.2 的面，是 `tkos.world/0.3` 就暴露 0.3 的面，stderr 打一行选了哪版；然后照常按凭证的访问级别收窄（只读凭证只留读工具）。这一次探测用的是现有的列对象端点，不是新接口。
+- 认不出就拒绝启动（退出码 2），不猜、不回退：列对象被拒（例如服务端早于 0.2，没有这个端点）、scope 里还没有对象、第一项是 0.1 的。这时显式写 `tkos.world/0.2` 或 `tkos.world/0.3`。
+- 只在启动时选一次，不进运行日志。scope 在进程运行中途升级的，之前起的进程还按 0.2 声明，写入被 HTTP 面拒绝（`PROTOCOL_BINDING_CONFLICT`、`PROTOCOL_NOT_SUPPORTED`、`PROTOCOL_WRITE_DISABLED`，什么都不写），重启后就是 0.3 的面。`codex exec` 与定时任务每次运行通常起新进程。
+- 显式写了版本的不探测，照写的版本出面。
+
+scope 升级到 0.3 时同事要做的：
+
+1. 升级之前：`tkos-world update` 装上支持 0.3 的版本（旧版本不认 `auto`，MCP 会起不来），把 MCP 配置里的 `TKOS_WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里也设了的一起改），彻底重启 Codex 与 Claude Code。这时 scope 还在 0.2，`auto` 选的是 0.2 的面。
+2. 升级那天：不改配置；升级前就开着的会话重启一次。
+3. 没改成 `auto`、还写死 `tkos.world/0.2` 的：升级之后每次写入都被拒，改成 `auto`（或 `tkos.world/0.3`）再重启。
+
 ## 运行日志
 
 每个进程一个 JSONL 文件，每次工具调用一行：`at`（UTC）、`session`、`seq`、`tool`、`arguments`、`status`（HTTP 状态；没拿到 HTTP 答复为 null）、`error_code`、`refs`（返回里出现的引用 `<id>@<版本>[#块]`）、`event_ids`、`chars`（交给调用方的字符数；取上下文成功时是上面四项的紧凑 JSON）；写入另有 `idempotency_key`；取上下文另有 `context_pack_id` 与 `used_chars`（渲染后 Markdown 的字符数），其 `refs`、`event_ids` 与下面的 `read_refs`、`read_event_ids` 都按 HTTP 面返回的上下文包本身算：交出去的 Markdown 就是这个包渲染的，检索计划里裁掉的条目与主干上钉定的旧版本不计入。四个读工具另有 `read_refs` 与 `read_event_ids`：带着内容回来的对象版本、块与事件，也就是对象视图（取对象，连同它顺带返回的最新快照；取状态的快照；上下文包里一层的对象、状态与多取一跳的对象）、块视图（空块读到的是标准句）与事件视图；块内引用、关系、`referenced_by`、`supersedes`、生命周期里钉的事件只以引用形式出现，只进 `refs` 与 `event_ids`。凭证不进日志；日志写不进去只在 stderr 提示。
 
-选 0.2 时字段不变，引用按 0.2 的四种业务形式识别（契约第 5 节）：对象 `<id>@<版本>`、块 `<id>@<版本>#<块>`、组件 `<id>@<版本>#<块>/<组件>` 与事件 `event:<事件 id>`，组件引用整条记下，不截到块；`read_refs` 另含随块带着内容回来的组件（块内与组件里引用的组件只进 `refs`）；推出生命周期的事件、快照的来源事件与委托的登记事件只以引用形式出现：进 `event_ids`，写成 `event:<事件 id>` 的另进 `refs`，不进 `read_event_ids`。列对象返回的对象头不算读到内容：`read_refs`、`read_event_ids` 为空，对象头里推出生命周期的事件只进 `event_ids`。
+选 0.2、0.3 时字段不变，引用按 0.2 的四种业务形式识别（契约第 5 节，0.3 相同）：对象 `<id>@<版本>`、块 `<id>@<版本>#<块>`、组件 `<id>@<版本>#<块>/<组件>` 与事件 `event:<事件 id>`，组件引用整条记下，不截到块；`read_refs` 另含随块带着内容回来的组件（块内与组件里引用的组件只进 `refs`）；推出生命周期的事件、快照的来源事件与委托的登记事件只以引用形式出现：进 `event_ids`，写成 `event:<事件 id>` 的另进 `refs`，不进 `read_event_ids`。列对象返回的对象头不算读到内容：`read_refs`、`read_event_ids` 为空，对象头里推出生命周期的事件只进 `event_ids`。
 
 实验指标（召回、可追溯、预算、确定性）从这里算，「取到」按 `read_refs` 与 `read_event_ids`。`codex exec` 每次运行都会起一个新的 server 进程，所以一次运行对应一个日志文件和一个 `session`。

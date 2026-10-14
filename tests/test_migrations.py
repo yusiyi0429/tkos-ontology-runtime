@@ -70,6 +70,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0038_credential_lifecycle.sql",
             "0039_world_v02.sql",
             "0040_credential_access_level.sql",
+            "0041_world_v03.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []
@@ -282,6 +283,9 @@ def test_0040_gives_existing_credentials_full_access_and_accepts_only_full_or_re
     newest = copy / "0040_credential_access_level.sql"
     held = newest.read_bytes()
     newest.unlink()
+    later = {path: path.read_bytes() for path in copy.glob("*.sql") if path.name > newest.name}
+    for path in later:  # 0040 之后的迁移先拿开，按顺序补上
+        path.unlink()
     migrate(url)
     scope, principal = str(uuid.uuid4()), str(uuid.uuid4())
 
@@ -299,6 +303,9 @@ def test_0040_gives_existing_credentials_full_access_and_accepts_only_full_or_re
                         VALUES (%s, %s, %s, 'issued before 0040')""", (scope, principal, "a" * 64))
     newest.write_bytes(held)
     assert migrate(url) == ["0040_credential_access_level.sql"]
+    for path, data in later.items():
+        path.write_bytes(data)
+    assert migrate(url) == sorted(path.name for path in later)
     with psycopg.connect(url) as conn:
         control_plane(conn)
         assert conn.execute("SELECT access_level FROM gov_credentials WHERE scope_id=%s", (scope,)).fetchone() == ("full",)
@@ -307,6 +314,127 @@ def test_0040_gives_existing_credentials_full_access_and_accepts_only_full_or_re
         with pytest.raises(psycopg.errors.CheckViolation):
             conn.execute("""INSERT INTO gov_credentials(scope_id, principal_id, credential_digest, access_level)
                             VALUES (%s, %s, %s, 'admin')""", (scope, principal, "c" * 64))
+
+
+# 0041（#167）：world 0.3 的绑定门与事件约束。临时库里以控制面身份直接写行，profile 取 0.2、0.3 的正式内容。
+
+def _as_control_plane(conn, scope: str, *, plane: bool = True) -> None:
+    conn.execute("SELECT set_config('app.runtime_write_capability', 'tkos-runtime-a1', true)")
+    conn.execute("SELECT set_config('app.gov_control_plane', %s, true)", ("on" if plane else "off",))
+    conn.execute("SELECT set_config('app.governed_scope_id', %s, true)", (scope,))
+
+
+def _install_profile(conn, scope: str, content: dict) -> dict:
+    from psycopg.types.json import Jsonb
+    conn.execute("""INSERT INTO gov_method_profile_revisions
+                    (scope_id, profile_id, revision, schema_version, canonical_hash, action_contract_ref,
+                     record_origin, experimental, content, installed_by, install_reason)
+                    VALUES (%s,%s,%s,%s,%s,%s,'synthetic',true,%s,'test','0041 gate test')""",
+                 (scope, content["profile_id"], content["revision"], content["profile_core_schema_version"],
+                  content["canonical_hash"], Jsonb(content["action_contract_ref"]), Jsonb(content)))
+    return content
+
+
+def _bind(conn, scope: str, object_id: str, version: int, profile: dict) -> None:
+    conn.execute("""INSERT INTO gov_object_protocol_bindings
+                    (scope_id, object_id, binding_version, protocol_id, contract_version, profile_id,
+                     profile_revision, profile_canonical_hash, record_origin, registered_by)
+                    VALUES (%s,%s,%s,'tkos.world',%s,%s,%s,%s,'synthetic','test')""",
+                 (scope, object_id, version, "tkos.world/" + profile["action_contract_ref"]["revision"],
+                  profile["profile_id"], profile["revision"], profile["canonical_hash"]))
+
+
+def _world_scope(conn) -> tuple[str, str]:
+    scope, domain = str(uuid.uuid4()), str(uuid.uuid4())
+    _as_control_plane(conn, scope)
+    conn.execute("INSERT INTO gov_scopes(scope_id, tenant_id, company_id) VALUES (%s, %s, 'company')",
+                 (scope, f"tenant-{scope}"))
+    conn.execute("INSERT INTO gov_domains(domain_id, scope_id, name) VALUES (%s, %s, 'world')", (domain, scope))
+    return scope, domain
+
+
+def _world_object(conn, scope: str, domain: str, profile: dict) -> str:
+    object_id = str(uuid.uuid4())
+    conn.execute("""INSERT INTO gov_objects(object_id, scope_id, domain_id, object_type, lifecycle_status)
+                    VALUES (%s, %s, %s, 'Task', 'draft')""", (object_id, scope, domain))
+    _bind(conn, scope, object_id, 1, profile)
+    return object_id
+
+
+def test_0041_binds_world_0_3_and_rebinds_world_objects_only_from_0_2_to_0_3(scratch):
+    """ADR-0011 决定 2：控制面把 0.2 的对象追加绑定到 0.3，版本号连续；别的重绑、跳号、哈希不符、控制面关着都拒。"""
+    from memory_service_runtime.governed import world_v02_profile, world_v03_profile
+    _, url = scratch
+    migrate(url)
+    with psycopg.connect(url) as conn:
+        scope, domain = _world_scope(conn)
+        v02 = _install_profile(conn, scope, world_v02_profile.content())
+        v03 = _install_profile(conn, scope, world_v03_profile.content())
+        forged_ref = {**v03["action_contract_ref"], "content_sha256": "0" * 64}
+        forged = _install_profile(conn, scope, {**v03, "revision": "0.3.0-forged", "canonical_hash": "f" * 64,
+                                                "action_contract_ref": forged_ref})
+        upgraded = _world_object(conn, scope, domain, v02)  # 第 1 版 0.2 绑定照旧接受
+        native = _world_object(conn, scope, domain, v03)  # 升级后新建的对象直接绑 0.3
+        _bind(conn, scope, upgraded, 2, v03)
+        refused = {"back to 0.2": (upgraded, 3, v02), "same contract": (_world_object(conn, scope, domain, v02), 2, v02),
+                   "skipped version": (_world_object(conn, scope, domain, v02), 3, v03),
+                   "forged hash": (_world_object(conn, scope, domain, v02), 2, forged),
+                   "rebinding a 0.3 object": (native, 2, v03)}
+        for name, (object_id, version, profile) in refused.items():
+            with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+                _bind(conn, scope, object_id, version, profile)
+        with pytest.raises(psycopg.errors.CheckViolation, match="world 0.3 requires"), conn.transaction():
+            _world_object(conn, scope, domain, forged)
+        plain = _world_object(conn, scope, domain, v02)
+    with psycopg.connect(url) as conn:
+        _as_control_plane(conn, scope, plane=False)
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState, match="control plane"):
+            _bind(conn, scope, plain, 2, v03)
+    with psycopg.connect(url) as conn:
+        _as_control_plane(conn, scope)
+        rows = conn.execute("""SELECT object_id::text, binding_version, contract_version
+                                 FROM gov_object_protocol_bindings WHERE scope_id=%s AND object_id = ANY(%s)
+                                ORDER BY object_id, binding_version""",
+                            (scope, [upgraded, native, plain])).fetchall()
+    assert sorted(rows) == sorted([(upgraded, 1, "tkos.world/0.2"), (upgraded, 2, "tkos.world/0.3"),
+                                   (native, 1, "tkos.world/0.3"), (plain, 1, "tkos.world/0.2")])
+
+
+def test_0041_accepts_0_3_events_and_holds_0_2_rows_to_their_kinds(scratch):
+    """事件约束接受 0.3 的行与 0.3 的事件种类；0.2 的行不因共用的种类清单变宽而放宽（契约 0.3 第 8 节）。"""
+    _, url = scratch
+    migrate(url)
+    with psycopg.connect(url) as conn:
+        scope, _ = _world_scope(conn)
+        person, delegate = str(uuid.uuid4()), str(uuid.uuid4())
+        for principal, name in ((person, "Synthetic DRI"), (delegate, "Synthetic delegate")):
+            conn.execute("""INSERT INTO gov_principals(principal_id, scope_id, principal_type, display_name)
+                            VALUES (%s, %s, 'human', %s)""", (principal, scope, name))
+
+        def event(version, kind, *, outcome=None, supersedes=None, on_behalf=False):
+            return conn.execute(
+                """INSERT INTO gov_world_events(scope_id, kind, outcome, subject_refs, principal_id, occurred_at,
+                                                recorded_at, action_id, supersedes_event_id, contract_version,
+                                                on_behalf_of, external_record_id, external_confirmed_at)
+                   VALUES (%s,%s,%s,'["subject"]',%s,now(),now(),gen_random_uuid(),%s,%s,%s,%s,%s)
+                   RETURNING event_id""",
+                (scope, kind, outcome, person, supersedes, version, delegate if on_behalf else None,
+                 "external-1" if on_behalf else None, "2020-01-01T00:00:00Z" if on_behalf else None)).fetchone()[0]
+
+        done = event("tkos.world/0.3", "complete")
+        event("tkos.world/0.3", "complete", outcome="withdrawn", supersedes=done)
+        for kind in ("plan.confirmed", "checkpoint_change.confirmed", "task_change.confirmed", "reconfirm"):
+            event("tkos.world/0.3", kind)
+        event("tkos.world/0.3", "object.created", on_behalf=True)  # 0.3 加了「建对象」族
+        event("tkos.world/0.2", "accept")
+        refused = [("tkos.world/0.3", "accept", {}), ("tkos.world/0.3", "reject", {}),
+                   ("tkos.world/0.3", "plan.confirmed", {"outcome": "withdrawn", "supersedes": done}),
+                   ("tkos.world/0.2", "complete", {}), ("tkos.world/0.2", "object.created", {"on_behalf": True}),
+                   ("tkos.world/0.4", "complete", {})]
+        for version, kind, extra in refused:
+            with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+                event(version, kind, **extra)
+        conn.rollback()  # 回执外键在提交时才查，这里不提交
 
 
 def test_every_applied_migration_records_the_sha256_of_its_file(scratch):

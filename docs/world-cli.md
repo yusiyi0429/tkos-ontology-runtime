@@ -1,6 +1,6 @@
 # tkos-world：在命令行里读写业务世界
 
-`tkos-world` 是 tkos.world 的命令行，HTTP 面的薄封装，默认 tkos.world/0.1，`TKOS_WORLD_CONTRACT_VERSION` 选 tkos.world/0.2（见[选 0.2](#选-02)）。它持一枚凭证，把子命令转发到现有 HTTP 面，返回的 JSON 原样打到标准输出；不连数据库、不判权、不补目标、不重试。它在基础安装里，只依赖 httpx：仓库内 `uv sync --frozen --extra s3` 之后即有 `.venv/bin/tkos-world`，从 wheel 安装 `tkos-memory-service` 也带它。
+`tkos-world` 是 tkos.world 的命令行，HTTP 面的薄封装，默认 tkos.world/0.1，`TKOS_WORLD_CONTRACT_VERSION` 选 tkos.world/0.2 或 0.3，或 `auto` 跟随 scope（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一枚凭证，把子命令转发到现有 HTTP 面，返回的 JSON 原样打到标准输出；不连数据库、不判权、不补目标、不重试。它在基础安装里，只依赖 httpx：仓库内 `uv sync --frozen --extra s3` 之后即有 `.venv/bin/tkos-world`，从 wheel 安装 `tkos-memory-service` 也带它。
 
 只做 Agent 面，与选同一版本的 [`tkos-world-mcp`](world-mcp-codex.md) 暴露同样的操作。0.1 是七个：四读（取对象、取上下文、取事件、取状态，另有取子对象）加三写（记外部事件、写状态快照、修订无门对象）。门动作、指派、建关系与建对象不暴露：0.1 的 `act` 只接受 `world_record_event`、`world_refresh_state`、`world_revise_object`，其余动作名在发请求之前就以用法错误拒绝；人记门与指派只走 HTTP：本人用自己的凭证记，0.2 另可经委托代记；本机治理工作台目前不办理 world 的动作。允许的动作之内能做什么仍由凭证的身份决定，由 HTTP 面判权。与 MCP 的差别：CLI 给人和脚本用，不记运行日志，取上下文返回 HTTP 面的完整响应。
 
@@ -10,7 +10,7 @@
 |-|-|-|
 | `TKOS_WORLD_API_URL` | 是 | HTTP 面的地址，例如 `https://world-lab.example.com` |
 | `TKOS_WORLD_TOKEN` | 是 | Bearer 凭证。只从环境变量读，不作命令行参数，免得留在 shell 历史与进程列表里 |
-| `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`tkos.world/0.1`（不设或为空时的默认）或 `tkos.world/0.2`，只认这两个完整写法；其余取值退出码 2，什么都不发 |
+| `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`tkos.world/0.1`（不设或为空时的默认）、`tkos.world/0.2`、`tkos.world/0.3`，或 `auto`（写入时跟随 scope，见 [auto](#auto跟随-scope)），只认这几个写法；其余取值退出码 2，什么都不发 |
 
 ## 命令
 
@@ -44,8 +44,8 @@ HTTP 面的返回（包括拒绝）原样打到标准输出，JSON 缩进打印�
 | 退出码 | 含义 |
 |-|-|
 | 0 | 成功 |
-| 1 | HTTP 面拒绝，或不可达 |
-| 2 | 用法不对（缺参数、对象 id 不是 UUID、JSON 解析不了、动作或子命令不在所选版本的 Agent 面之内、0.2 下 `--params` 带 `on_behalf_of`），或缺环境变量、契约版本不认识 |
+| 1 | HTTP 面拒绝，或不可达（含 `auto` 列对象时被拒） |
+| 2 | 用法不对（缺参数、对象 id 不是 UUID、JSON 解析不了、动作或子命令不在所选版本的 Agent 面之内、0.2 与 0.3 下 `--params` 带 `on_behalf_of`），或缺环境变量、契约版本不认识、`auto` 在 scope 里认不出版本 |
 
 ## 选 0.2
 
@@ -72,6 +72,25 @@ TARGET=$(tkos-world get <activity id> | jq -c '.business | {object_id, revision_
 tkos-world act world_start --target "$TARGET" --params @start.json --reason "开始执行"
 ```
 
+## 选 0.3
+
+`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，命令与选 0.2 完全相同（契约 0.3 第 9.3 节：0.3 的 Agent 面与 0.2 相同），`act` 的 `contract_version` 为 `tkos.world/0.3`。差别都在 HTTP 面判的规则与读回的形状上：
+
+- 交付即关闭：Agent 记的 Activity 交付直接进入已关闭，不再由人验收；人工把关靠计划内的治理点，Task DRI 要纠正就提问题或重开。
+- Task、Mission 的完成由对象 DRI 本人确认完成（`world_confirm_completion`），只由人记、可按委托代记，不在 `act` 的动作里；确认 Task 计划、确认治理点变更、确认 Task 改动、再确认 Mission 是门，重开、取消也不在。0.2 的验收通过、退回在 0.3 里没有了。
+- 修订：Agent 碰不到有门对象的正式块与 DRI 维护块（Mission 计划成立后只有 Mission DRI 本人能改）。
+- 读：生命周期没有已交付、调整中；scope 升级时停在这两个状态、此后还没有新状态的对象，`records.lifecycle`（列对象是每项的 `lifecycle`）另带 `upgraded_from`：升级前的契约版本、0.2 状态与中文名、推出它的事件。升级过的对象，取事件里升级前的事件照 0.2 的种类给出。
+- 只有 scope 已升级到 0.3 时才选它：没升级的 scope 里声明 0.3 的写入会被拒。不想跟着切换改配置，用 `auto`。
+
+## auto：跟随 scope
+
+一个 scope 原地升级到 0.3 是一个事务：它的全部 world 对象一起切过去，切换后这个 scope 的写入一律要带 `tkos.world/0.3`，还声明 0.2 的写入被拒（契约 0.3 第 1.1、1.2、1.6 节）。`TKOS_WORLD_CONTRACT_VERSION=auto` 让命令行在切换前后都声明对的版本：
+
+- 命令与选 0.2、0.3 时相同。读不带契约版本（HTTP 面按对象绑定的版本出形状），照常发；`act`（包括 `--prepare-only`）在 prepare 之前先 `GET /v1/world/objects?limit=1`，取第一项的 `contract_version` 声明。
+- 只解析成 `tkos.world/0.2` 或 `tkos.world/0.3`：列对象被拒时原样打出、退出码 1；scope 里还没有对象，或第一项是 0.1 的，认不出，退出码 2；两种都什么都不写，这时显式写版本。
+- 这一次探测用的是现有的列对象端点，不是新接口；服务端没有「这个 scope 是哪一版」的专门接口。
+- 显式写了 `tkos.world/0.2` 或 `tkos.world/0.3` 的不探测，照写的声明。
+
 ## 更新本机：update
 
 `tkos-world update` 从 HTTP 面取它正在跑的这个包（命令行、MCP 与两个 skill 同在一个 wheel 里），两个选版本都有：
@@ -81,6 +100,7 @@ tkos-world act world_start --target "$TARGET" --params @start.json --reason "开
 - 再把 wheel 里的 skill 换进 `~/.claude/skills/`（有 `~/.claude` 时）与 `~/.agents/skills/`（有 `~/.codex` 或 `~/.agents` 时）：只换包里有的，别的不动，是链接的跳过。包没装成就不换 skill。
 - 服务端只发与自己同版本的 wheel：镜像在 `/opt/tkos-world-client/` 留着构建时装的那个，`TKOS_WORLD_CLIENT_DIR` 指向它。
 - 退出码同上：1 是 HTTP 面拒绝、不可达、wheel 与清单对不上或 pip 没装成；2 是缺地址或凭证，或要换版本时当前 Python 里没有 pip。
+- `update` 不改契约版本。装上支持 0.3 的版本以后，scope 升级之前就把 `TKOS_WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里一处，MCP 配置里一处，见 [MCP 说明](world-mcp-codex.md#auto跟随-scope)），重启 Codex 与 Claude Code；升级那天就不用改配置了，开着的会话重启一次即可。写死 `tkos.world/0.2` 的，升级那天要改成 `auto` 或 `tkos.world/0.3`，否则写入被拒。旧版本不认 `auto`，要先 `update`。
 
 ## 例子
 

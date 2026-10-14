@@ -468,16 +468,21 @@ from .world_v01_models import (ACTION_PARAMS as WORLD_V01_PARAMS, ACTION_TARGETS
                                CONTRACT_VERSION as WORLD_V01_CONTRACT)
 from .world_v02_models import (ACTION_PARAMS as WORLD_V02_PARAMS, ACTION_TARGETS as WORLD_V02_TARGETS,
                                CONTRACT_VERSION as WORLD_V02_CONTRACT)
+from .world_v03_models import (ACTION_PARAMS as WORLD_V03_PARAMS, ACTION_TARGETS as WORLD_V03_TARGETS,
+                               CONTRACT_VERSION as WORLD_V03_CONTRACT)
 # world 各版本的动作目标表：同名动作按请求声明的契约版本解析，互不借用。
-WORLD_TARGETS = {WORLD_V01_CONTRACT: WORLD_V01_TARGETS, WORLD_V02_CONTRACT: WORLD_V02_TARGETS}
+WORLD_TARGETS = {WORLD_V01_CONTRACT: WORLD_V01_TARGETS, WORLD_V02_CONTRACT: WORLD_V02_TARGETS,
+                 WORLD_V03_CONTRACT: WORLD_V03_TARGETS}
+# 0.3 的动作按票追加（world_v03_models），表还空着时不进下面的联合类型。
+_WORLD_V03_TYPES = (Literal[tuple(WORLD_V03_PARAMS)],) if WORLD_V03_PARAMS else ()
 ACTION_PARAMS.update(METHOD_ACTION_PARAMS)
-ActionType = Union[ActionType, MethodActionType, Literal[tuple(METHOD_V02_PARAMS)], Literal[tuple(METHOD_V03_PARAMS)],
-                   Literal[tuple(METHOD_V04_PARAMS)], Literal[tuple(METHOD_V05_PARAMS)],
-                   Literal[tuple(WORLD_V01_PARAMS)], Literal[tuple(WORLD_V02_PARAMS)]]
-ActionParams = Union[ActionParams, MethodActionParams, Union[tuple(METHOD_V02_PARAMS.values())],
-                     Union[tuple(METHOD_V03_PARAMS.values())], Union[tuple(METHOD_V04_PARAMS.values())],
-                     Union[tuple(METHOD_V05_PARAMS.values())], Union[tuple(WORLD_V01_PARAMS.values())],
-                     Union[tuple(WORLD_V02_PARAMS.values())]]
+ActionType = Union[(ActionType, MethodActionType, Literal[tuple(METHOD_V02_PARAMS)], Literal[tuple(METHOD_V03_PARAMS)],
+                    Literal[tuple(METHOD_V04_PARAMS)], Literal[tuple(METHOD_V05_PARAMS)],
+                    Literal[tuple(WORLD_V01_PARAMS)], Literal[tuple(WORLD_V02_PARAMS)], *_WORLD_V03_TYPES)]
+ActionParams = Union[(ActionParams, MethodActionParams, Union[tuple(METHOD_V02_PARAMS.values())],
+                      Union[tuple(METHOD_V03_PARAMS.values())], Union[tuple(METHOD_V04_PARAMS.values())],
+                      Union[tuple(METHOD_V05_PARAMS.values())], Union[tuple(WORLD_V01_PARAMS.values())],
+                      Union[tuple(WORLD_V02_PARAMS.values())], *WORLD_V03_PARAMS.values())]
 
 _PARAM_ADAPTERS: dict[str, "TypeAdapter[Any]"] = {}
 
@@ -519,7 +524,10 @@ class ActionRequest(StrictModel):
     def select_params(cls, data: Any) -> Any:
         if isinstance(data, dict) and isinstance(data.get("action_type"), str):
             action_type = data["action_type"]
-            if data.get("contract_version") == WORLD_V02_CONTRACT and action_type in WORLD_V02_PARAMS:
+            if data.get("contract_version") == WORLD_V03_CONTRACT and action_type in WORLD_V03_PARAMS:
+                data = dict(data)
+                data["params"] = WORLD_V03_PARAMS[action_type].model_validate(data.get("params"))
+            elif data.get("contract_version") == WORLD_V02_CONTRACT and action_type in WORLD_V02_PARAMS:
                 data = dict(data)
                 data["params"] = WORLD_V02_PARAMS[action_type].model_validate(data.get("params"))
             elif data.get("contract_version") == WORLD_V01_CONTRACT and action_type in WORLD_V01_PARAMS:
@@ -548,7 +556,7 @@ class ActionRequest(StrictModel):
         # A2 action names target an A2-bound object. None of them support
         # the legacy create_object / revoke_assignment null-target exception.
         if (self.contract_version in WORLD_TARGETS or self.action_type in WORLD_V01_TARGETS
-                or self.action_type in WORLD_V02_TARGETS):
+                or self.action_type in WORLD_V02_TARGETS or self.action_type in WORLD_V03_TARGETS):
             # world 动作只属于实现了它的 world 契约版本，world 契约下也只有该版本的 world 动作。
             targets = WORLD_TARGETS.get(self.contract_version, {})
             if self.action_type not in targets:

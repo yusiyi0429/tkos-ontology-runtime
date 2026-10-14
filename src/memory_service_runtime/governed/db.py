@@ -49,6 +49,8 @@ class AuthContext:
     # 本凭证的访问级别与到期时间（#161）：read 是只读凭证，每个写入口在判权与幂等重放之前拒绝它（require_write）。
     access_level: str = "full"
     credential_expires_at: datetime | None = None
+    # 重放回执时回执里的契约版本（service._replay 设，其余判权为 None）：authorize_domain 据此取写给这个版本的激活策略。
+    replay_contract_version: str | None = None
 
 
 def jsonable(value: Any) -> Any:
@@ -168,14 +170,21 @@ def require_write(ctx: AuthContext) -> None:
 
 def authorize_domain(conn: psycopg.Connection, ctx: AuthContext, domain_id: str,
                      action_type: str = "read") -> list[dict[str, Any]]:
-    """Return current assignments explicitly allowed by the current policy version."""
+    """Return current assignments explicitly allowed by the current policy version.
+
+    重放回执按回执里的契约版本判权（world 0.3 契约第 1.5 节，ADR-0011 决定 4）：激活策略可以写明它是给哪个契约版本
+    写的（content 的 contract_version，原地升级装的 0.3 策略带它），重放时取写给回执那个版本、或没写版本的最新一版，
+    所以升级前提交的 0.2 动作仍按升级前的策略判，0.3 的策略里已经没有的验收通过、退回也是。不是重放的判权一律取
+    最新一版。"""
     conn.row_factory = dict_row
     domain_id = _uuid(domain_id)
     current = _assignments(conn, ctx)
+    version = getattr(ctx, "replay_contract_version", None)
     policy = conn.execute(
         """SELECT policy_revision_id, content FROM gov_activation_policies
             WHERE scope_id=%s AND domain_id=%s
-            ORDER BY policy_seq DESC LIMIT 1""", (ctx.scope_id, domain_id),
+              AND (%s::text IS NULL OR content->>'contract_version' IS NULL OR content->>'contract_version' = %s)
+            ORDER BY policy_seq DESC LIMIT 1""", (ctx.scope_id, domain_id, version, version),
     ).fetchone()
     if policy is None or not isinstance(policy["content"], dict):
         raise GovernedError("FORBIDDEN")

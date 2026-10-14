@@ -3,8 +3,9 @@
 薄壳：持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务。
 工具即所选契约版本的 Agent 面（Face），TKOS_WORLD_CONTRACT_VERSION 选版本，默认 tkos.world/0.1，取值不认识时
 启动即退出（退出码 2）。0.1 是四读（取对象、取上下文、取事件、取状态）加三写（world_revise_object、
-world_refresh_state、world_record_event）；0.2 另加开始与交付两写，见 tools_v02。名称与参数和 HTTP 面一一对应；
-门动作、指派、建关系与建对象不暴露（契约第 9 节），面外的工具在发请求之前就拒绝。
+world_refresh_state、world_record_event）；0.2 另加开始与交付两写，见 tools_v02；0.3 的工具与 0.2 相同，说明按 0.3，
+见 tools_v03。取值 auto 跟随 scope：启动时列一个对象，按它绑定的契约版本（0.2 或 0.3）选面，认不出就退出（见 follow）。
+名称与参数和 HTTP 面一一对应；门动作、指派、建关系与建对象不暴露（契约第 9 节），面外的工具在发请求之前就拒绝。
 这里只校验工具参数的形状（未知参数、缺少的定位字段），写入内容与三项声明由 HTTP 面校验，
 HTTP 的拒绝原样返回。写入先 prepare 再 commit，同一条命令、同一个幂等键；不替调用方补目标、不重试。
 取上下文成功时只把上下文包 id、渲染后的 Markdown、六问覆盖与预算裁剪摘要交给调用方（实验报告建议 1）；
@@ -14,15 +15,16 @@ HTTP 的拒绝原样返回。写入先 prepare 再 commit，同一条命令、�
 与错误码、返回里的引用与事件 id、交给调用方的字符数；读工具另记带着内容回来的引用与事件 id（read_refs、
 read_event_ids，只以引用形式出现的不算）；写入另记幂等键，取上下文另记上下文包 id 与渲染后 Markdown 的
 字符数，且引用与读到的内容按 HTTP 面返回的上下文包本身算：交出去的 Markdown 就是这个包渲染的，检索计划里
-裁掉的条目与主干上钉定的旧版本不计入。引用按所选版本的业务形式识别：0.1 是对象与块，0.2 另有组件与事件两种。
+裁掉的条目与主干上钉定的旧版本不计入。引用按所选版本的业务形式识别：0.1 是对象与块，0.2、0.3 另有组件与事件两种。
 凭证不进日志；日志写不进去只在 stderr 提示，不影响已完成的调用。
 
 启动时先自检（#161 R3）：GET /v1/whoami 看凭证是谁的。人的凭证拒绝启动（退出码 2），提示换成 Agent 的凭证；
 只读凭证只暴露读工具；凭证无效、主体没有生效指派、HTTP 面连不上，都拒绝启动；服务端早于 whoami（404）照常启动，
-只在 stderr 提示。这是防配置错误的护栏，不是安全边界：拿人的凭证直接调 HTTP 面照样能写。
+只在 stderr 提示。这是防配置错误的护栏，不是安全边界：拿人的凭证直接调 HTTP 面照样能写。auto 在自检之后选面，
+只选一次：scope 在进程运行中途升级的，重启之后才换成 0.3 的面，在那之前的写入由 HTTP 面按版本拒绝，什么都不写。
 
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（Agent 身份的凭证）、
-TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1 或 tkos.world/0.2，默认 0.1）、
+TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 0.1）、
 TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）。
 """
 from __future__ import annotations
@@ -44,8 +46,10 @@ from mcp import types
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
 
+from tkos_world_cli.cli import AUTO, scope_contract
+
 CONTRACT_VERSION = "tkos.world/0.1"
-CONTRACT_VERSIONS = (CONTRACT_VERSION, "tkos.world/0.2")
+CONTRACT_VERSIONS = (CONTRACT_VERSION, "tkos.world/0.2", "tkos.world/0.3")
 REASON = "Agent write through tkos-world-mcp"
 _UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 # 引用的业务形式 `<对象 id>@<版本号>#<块路径>`（契约第 5 节）：运行日志按它从返回里取引用集合。
@@ -124,12 +128,15 @@ FACE = Face(CONTRACT_VERSION, TOOLS, _READS, _REF, None, "tkos.world/0.1 业务�
 
 
 def face_for(version: str) -> Face | None:
-    """按契约版本取 Agent 面：0.1 在本模块，0.2 在 tools_v02；不认识的版本为 None。"""
+    """按契约版本取 Agent 面：0.1 在本模块，0.2 在 tools_v02，0.3 在 tools_v03；不认识的版本（含 auto）为 None。"""
     if version == CONTRACT_VERSION:
         return FACE
     if version == "tkos.world/0.2":
         from .tools_v02 import FACE as v02
         return v02
+    if version == "tkos.world/0.3":
+        from .tools_v03 import FACE as v03
+        return v03
     return None
 
 
@@ -141,6 +148,12 @@ def _refuse(message: str) -> NoReturn:
 def self_check(http: httpx.Client, face: Face) -> Face:
     """启动自检（#161 R3）：按 GET /v1/whoami 的答复决定用哪个面，不该启动就退出（退出码 2）。
     人的凭证拒绝；只读凭证只留读工具；服务端没有 whoami（404，早于只读凭证那一版）照原样启动。"""
+    return narrowed(face, access_level(http))
+
+
+def access_level(http: httpx.Client) -> Any:
+    """自检的前一半：问 whoami，不该启动就退出，否则交回凭证的访问级别；服务端没有 whoami 时当作 full。auto 在这之后、
+    收窄之前选面（main）。"""
     try:
         response = http.get("/v1/whoami")
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
@@ -148,7 +161,7 @@ def self_check(http: httpx.Client, face: Face) -> Face:
     if response.status_code == 404:
         print("tkos-world-mcp: the server has no /v1/whoami (it predates read-only credentials); "
               "skipping the startup self-check.", file=sys.stderr)
-        return face
+        return "full"
     if response.status_code == 401:
         _refuse("the credential was refused: it is invalid, expired or revoked.")
     if response.status_code == 403:
@@ -162,11 +175,34 @@ def self_check(http: httpx.Client, face: Face) -> Face:
         _refuse(f"this credential belongs to {kind} principal ({str(principal.get('display_name'))[:80]}); "
                 "configure the Agent's own credential in TKOS_WORLD_AGENT_TOKEN.")
     credential = body.get("credential") if isinstance(body.get("credential"), dict) else {}
-    if credential.get("access_level") != "full":
+    return credential.get("access_level")
+
+
+def narrowed(face: Face, level: Any) -> Face:
+    """自检的后一半：完整权限的凭证照原样；只读（以及不认识的级别）只留读工具。"""
+    if level != "full":
         return replace(face, tools={name: face.tools[name] for name in face.tools if name in face.reads},
                        instructions=f"{face.contract_version} 业务世界，当前是只读凭证：只有读工具，"
                                     "要写入得换成完整权限的 Agent 凭证。")
     return face
+
+
+def follow(http: httpx.Client) -> Face:
+    """TKOS_WORLD_CONTRACT_VERSION=auto：按这个 scope 的契约版本选面（tkos_world_cli.cli.scope_contract：列一个对象，
+    只解析成 0.2 或 0.3；原地升级一个事务切换整个 scope，契约 0.3 第 1.1、1.6 节）。认不出——列对象被拒（早于 0.2 的
+    服务端没有这个端点）、scope 里还没有对象、对象是 0.1 的——就退出（退出码 2），不猜、不回退；选定的版本在 stderr
+    打一行。"""
+    try:
+        version, response = scope_contract(http)
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        _refuse(f"cannot reach TKOS_WORLD_API_URL to tell the scope's contract version ({exc.__class__.__name__}).")
+    if version is None:
+        why = (f"GET /v1/world/objects answered HTTP {response.status_code}" if response.status_code != 200
+               else "no object bound to tkos.world/0.2 or tkos.world/0.3 was listed")
+        _refuse(f"TKOS_WORLD_CONTRACT_VERSION=auto could not tell this scope's contract version ({why}); "
+                "set it to tkos.world/0.2 or tkos.world/0.3.")
+    print(f"tkos-world-mcp: TKOS_WORLD_CONTRACT_VERSION=auto: this scope is on {version}.", file=sys.stderr)
+    return face_for(version)
 
 
 def _is_object(response: httpx.Response) -> bool:
@@ -369,12 +405,13 @@ def main() -> None:
         raise SystemExit(2)
     version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or CONTRACT_VERSION
     selected = face_for(version)
-    if selected is None:
-        print(f"tkos-world-mcp: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join(CONTRACT_VERSIONS)}, "
+    if selected is None and version != AUTO:
+        print(f"tkos-world-mcp: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "
               f"not {version[:40]!r}.", file=sys.stderr)
         raise SystemExit(2)
     with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, timeout=30) as http:
-        selected = self_check(http, selected)
+        level = access_level(http)  # 先认凭证；auto 再认 scope 的版本；最后按访问级别收窄
+        selected = narrowed(follow(http) if version == AUTO else selected, level)
     log_dir = Path(os.environ.get("TKOS_WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
     try:
         log_dir.mkdir(parents=True, exist_ok=True)

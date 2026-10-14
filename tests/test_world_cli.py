@@ -62,6 +62,10 @@ class FakeApi:
         self.url = f"http://127.0.0.1:{self.http.server_address[1]}"
 
     def reply(self, path: str, body: dict | None) -> tuple[int, dict | str | None]:
+        if path == "/v1/whoami":
+            return 200, {"principal": {"principal_id": REV, "display_name": "测试的 Codex", "principal_type": "agent"},
+                         "credential": {"access_level": "read", "expires_at": "2026-10-31T09:34:00Z"},
+                         "scope": {"scope_id": OBJ, "tenant_id": "tenant", "company_id": "company"}, "assignments": []}
         if path.startswith("/v1/world/objects/"):
             return 200, {"path": path, "title": "改建模材料"}
         if path == "/v1/actions/prepare":
@@ -107,6 +111,14 @@ def test_reads_forward_to_the_http_endpoints_with_the_token(api, capsys):
         ("POST", base + "/context", {}, {"question": "为什么做？", "budget": {"max_chars": 2000}, "recent_days": 7}),
         ("POST", base + "/context", {}, {"question": "做什么？"})]
     assert {r["authorization"] for r in api.requests} == {f"Bearer {TOKEN}"}
+
+
+def test_whoami_shows_whose_credential_this_is_without_the_credential(api, capsys):
+    assert main(["whoami"]) == 0
+    shown = capsys.readouterr().out
+    assert json.loads(shown)["credential"]["access_level"] == "read" and TOKEN not in shown
+    assert [(r["method"], r["path"], r["authorization"]) for r in api.requests] == [
+        ("GET", "/v1/whoami", f"Bearer {TOKEN}")]
 
 
 def test_an_action_prepares_then_commits_the_same_command(api, capsys, tmp_path, monkeypatch):

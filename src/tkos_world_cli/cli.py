@@ -13,7 +13,8 @@
 写：act <动作> 先 prepare 再 commit，同一条命令、同一个幂等键；--prepare-only 只做 prepare。参数与目标按契约
 原样给 JSON（字面量、@文件或 - 读标准输入）。target 取自 get 返回的 object_id、revision_id 与 object_version
 （作 expected_version；0.2 在 business 组里），不在写入时替调用方重新取：那样会绕过版本检查。
-update 从 HTTP 面取它正在跑的这个包与两个 skill 装到本机（见 update.py）。
+update 从 HTTP 面取它正在跑的这个包与两个 skill 装到本机（见 update.py）。whoami 看这枚凭证是谁的（GET /v1/whoami，#161）：
+主体、访问级别与到期时间、scope、当前生效的角色指派，不含凭证本身。
 
 退出码：0 成功；1 HTTP 面拒绝或不可达；2 用法或环境变量不对（含不认识的契约版本）。
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_TOKEN（Bearer 凭证，不从命令行参数读）、
@@ -114,10 +115,13 @@ def _parser(version: str = CONTRACT_VERSION) -> argparse.ArgumentParser:
     act.add_argument("--idempotency-key", help="幂等键，不给则生成；重放同一条命令时带上原来的键")
     act.add_argument("--prepare-only", action="store_true", help="只做 prepare，不提交")
     commands.add_parser("update", help="从 HTTP 面取它正在跑的 tkos-world（命令行、MCP 与两个 skill）装到本机")
+    commands.add_parser("whoami", help="这枚凭证是谁的：主体、访问级别与到期时间、scope、当前生效的角色指派")
     return parser
 
 
 def _read(http: httpx.Client, args: argparse.Namespace) -> httpx.Response:
+    if args.command == "whoami":
+        return http.get("/v1/whoami")
     if args.command == "list":  # 列对象：不带对象 id，给了的筛选与分页原样作查询参数
         query = {name: getattr(args, name) for name in _LIST_QUERY if getattr(args, name) is not None}
         return http.get("/v1/world/objects", params=query or None)

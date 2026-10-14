@@ -78,6 +78,16 @@ def ids_with(ids: dict, key: str, principal: dict) -> dict:
         "assignments": rows}}}
 
 
+def test_a_new_reader_keeps_read_only_and_a_listed_key_whose_read_only_differs_is_refused() -> None:
+    reader = {"type": "agent", "display_name": "拆解产品（读取）", "roles": {"eo": ["AGENT"]}, "read_only": True}
+    assert add_principals.plan(ids_for(EO_EXAMPLE), {"principals": {"reader": reader}}) == ({"reader": reader}, [])
+    listed = ids_with(ids_for(EO_EXAMPLE), "reader", reader)
+    listed["principals"]["reader"]["read_only"] = True
+    assert add_principals.plan(listed, {"principals": {"reader": reader}}) == ({}, ["reader"])
+    with pytest.raises(ValueError, match="内容不同"):  # 已签的凭证改不了级别，这里也不改
+        add_principals.plan(listed, {"principals": {"reader": {k: v for k, v in reader.items() if k != "read_only"}}})
+
+
 def test_a_new_principal_keeps_the_expiry_of_its_roles() -> None:
     assert add_principals.plan(ids_for(EO_EXAMPLE), {"principals": {"proxy": PROXY}}) == ({"proxy": PROXY}, [])
 

@@ -1,0 +1,134 @@
+"""只读凭证（#161 R2）：判定在鉴权上下文里，每个写入口在判权与幂等重放之前拒绝，读与取上下文放行。
+
+不连库：db.transaction 换成直接给出鉴权上下文的假件，写入口背后的函数换成记账的桩，只看请求停在了哪一步。
+真实库上的拒绝、重放与业务表不变，见 test_read_only_credential_db.py。
+"""
+from __future__ import annotations
+
+import base64
+from contextlib import contextmanager
+from dataclasses import replace
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+import pytest
+
+from memory_service_runtime.governed import (db, evidence, method_readers, readers, routes, service,
+                                             workspace_service, workspace_v02_service, world_v02_readers)
+from memory_service_runtime.governed.errors import GovernedError
+from memory_service_runtime.governed.models import ActionRequest
+
+READ = db.AuthContext("scope", "tenant", "company", "principal", "agent", 1, [], "read", None)
+FULL = replace(READ, access_level="full")
+NOW = "2026-10-14T12:00:00+08:00"
+ACTION = {"action_type": "create_object", "target": None, "expected_versions": [],
+          "idempotency_key": "read-only-credential-test", "reason": "只读凭证不能写入",
+          "params": {"object_type": "CompanyOutcome", "domain_id": str(uuid4()), "payload": {"title": "目标"}}}
+EVIDENCE = {"domain_id": str(uuid4()), "title": "证据", "content_base64": base64.b64encode(b"bytes").decode(),
+            "media_type": "text/plain", "idempotency_key": "read-only-evidence-key"}
+SCENE = {"contract_version": "tkos.workspace/0.2", "scene_id": str(uuid4()), "expected_version": 1,
+         "idempotency_key": "read-only-scene-event-key",
+         "event": {"kind": "draft_decision", "draft_event_id": str(uuid4()), "item_index": 0, "decision": "noted"}}
+CONTEXT = {"object_ids": [str(uuid4())], "valid_at": NOW, "known_at": NOW}
+SOURCE_CONTEXT = {"contract_version": "tkos.workspace/0.2", "scene_id": str(uuid4()),
+                  "idempotency_key": "read-only-source-context", "purpose": "读",
+                  "items": [{"source_id": str(uuid4()), "version_event_id": str(uuid4()), "payload_hash": "0" * 64}]}
+RESEARCH = {**CONTEXT, "run_ref": {"object_id": str(uuid4()), "revision_id": str(uuid4()), "payload_hash": "0" * 64}}
+
+# 本应用全部非 GET 的操作，按 #161 分两类；新加一个写入口而不归类，下面的用例就失败。
+REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets", "/v1/workspace-scenes/events"}
+ALLOWED = {"/v1/world/objects/{object_id}/context", "/v1/context-packs", "/v1/method/research-context-packs",
+           "/v1/workspace-sources/contexts", "/v1/context-graph/narrative"}
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    """以只读凭证进来的请求：记下写入口背后的函数有没有被调用。"""
+    called: list[str] = []
+
+    @contextmanager
+    def transaction(token):
+        yield None, READ
+
+    def stub(name, result=None):
+        def run(*args, **kwargs):
+            called.append(name)
+            if result is None:
+                raise GovernedError("INVALID_STATE", f"reached {name}")
+            return result
+        return run
+
+    monkeypatch.setattr(db, "transaction", transaction)
+    for module, name in ((service, "_replay"), (service, "_execution_factory"), (routes, "_evidence_replay"),
+                         (evidence, "store_bytes"), (workspace_service, "execute"), (workspace_v02_service, "execute"),
+                         (world_v02_readers, "bound_contract"), (readers, "context_pack"),
+                         (method_readers, "context_pack"), (workspace_v02_service, "create_context")):
+        monkeypatch.setattr(module, name, stub(name))
+    monkeypatch.setattr(readers, "whoami", stub("whoami", {"credential": {"access_level": "read"}}))
+    return called
+
+
+@pytest.fixture
+def api(calls):
+    from memory_service_app.main import app
+    return TestClient(app, headers={"Authorization": "Bearer " + "x" * 40})
+
+
+def test_every_write_operation_of_the_app_is_classified_as_refused_or_allowed():
+    from memory_service_app.main import app
+    writes = {path for path, operations in app.openapi()["paths"].items()
+              for method in operations if method not in {"get", "head", "options"}}
+    assert writes == REFUSED | ALLOWED and not REFUSED & ALLOWED
+
+
+@pytest.mark.parametrize("path, body", [("/v1/actions", ACTION), ("/v1/actions/prepare", ACTION),
+                                        ("/v1/evidence-assets", EVIDENCE), ("/v1/workspace-scenes/events", SCENE)])
+def test_a_read_only_credential_is_refused_at_every_write_entry_before_anything_runs(api, calls, path, body):
+    response = api.post(path, json=body)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "READ_ONLY_CREDENTIAL" and "read-only" in response.json()["error"]["message"]
+    assert calls == []  # 没重放、没判权、没碰对象存储、没进场景服务
+
+
+@pytest.mark.parametrize("path, body, handler", [
+    (f"/v1/world/objects/{uuid4()}/context", {"question": "做什么"}, "bound_contract"),
+    ("/v1/context-packs", CONTEXT, "context_pack"),
+    ("/v1/method/research-context-packs", RESEARCH, "context_pack"),
+    ("/v1/workspace-sources/contexts", SOURCE_CONTEXT, "create_context"),
+])
+def test_a_read_only_credential_may_take_context_through_the_read_like_posts(api, calls, path, body, handler):
+    response = api.post(path, json=body)
+    assert (response.status_code, response.json()["error"]["message"]) == (409, f"reached {handler}")
+    assert calls == [handler]
+
+
+def test_a_read_only_credential_may_ask_whoami(api, calls):
+    response = api.get("/v1/whoami")
+    assert response.status_code == 200 and response.json() == {"credential": {"access_level": "read"}}
+    assert response.headers["Cache-Control"] == "no-store" and calls == ["whoami"]
+
+
+def test_the_check_lives_in_the_auth_context_and_refuses_any_level_but_full():
+    db.require_write(FULL)
+    for level in ("read", "", "admin"):
+        with pytest.raises(GovernedError) as refused:
+            db.require_write(replace(READ, access_level=level))
+        assert (refused.value.code, refused.value.status) == ("READ_ONLY_CREDENTIAL", 403)
+    # 只给前七项的老写法（effects 重新判权时就这样建）是完整权限，行为与以前一样。
+    assert db.AuthContext("s", "t", "c", "p", "agent", 1, []).access_level == "full"
+    assert GovernedError("READ_ONLY_CREDENTIAL").message != GovernedError("FORBIDDEN").message
+
+
+def test_execute_refuses_before_the_idempotent_replay_and_prepare_before_any_authorization(monkeypatch):
+    request = ActionRequest.model_validate(ACTION)
+    reached: list[str] = []
+    monkeypatch.setattr(service, "_replay", lambda *args: reached.append("replay"))
+    monkeypatch.setattr(service, "_execution_factory", lambda *args: reached.append("factory"))
+    for run in (service.execute_action, service.prepare_action):
+        with pytest.raises(GovernedError) as refused:
+            run(None, READ, request)
+        assert refused.value.code == "READ_ONLY_CREDENTIAL"
+    assert reached == []
+    with pytest.raises(AttributeError):  # 完整权限照旧走到重放（桩返回 None，再往下要真库）
+        service.execute_action(None, FULL, request)
+    assert reached == ["replay", "factory"]

@@ -10,6 +10,9 @@ activation-<域id>.json（与 0.2 验收一致：只开支持登记里已实现�
 
 角色条目是角色名，或 {"role": 角色名, "valid_to": 到期时间}：到期时间是带时区的 ISO 8601、晚于现在，写进这条指派的
 valid_to，到期后服务端判权与「谁负责」都不再算它，不用手动撤；ids.json 里这一行也记下 valid_to。不写就不到期。
+
+主体可另写 "read_only": true：给它签只读凭证（#161，要服务端支持只读凭证），能读、能取上下文，提交、prepare、
+证据上传一律 403。ids.json 里这个主体也记下 read_only，provision-and-install.sh 签发时据此加 --read-only。
 """
 from __future__ import annotations
 
@@ -110,9 +113,11 @@ def check_spec(spec: object, now: datetime | None = None) -> None:
         where = f"主体 {key!r}"
         if not KEY.match(key):
             problems.append(f"{where}：键为小写字母、数字与连字符（它也是凭证文件名）")
-        if not isinstance(principal, dict) or set(principal) != {"type", "display_name", "roles"}:
-            problems.append(f"{where}：只能且必须有 type、display_name、roles")
+        if not isinstance(principal, dict) or set(principal) - {"read_only"} != {"type", "display_name", "roles"}:
+            problems.append(f"{where}：只能且必须有 type、display_name、roles，另可写 read_only")
             continue
+        if not isinstance(principal.get("read_only", False), bool):
+            problems.append(f"{where}：read_only 是 true 或 false（true 就签只读凭证）")
         if principal["type"] not in ("human", "agent"):
             problems.append(f"{where}：type 是 human 或 agent")
         if not isinstance(principal["display_name"], str) or not principal["display_name"].strip():
@@ -135,6 +140,15 @@ def check_spec(spec: object, now: datetime | None = None) -> None:
                 problems.append(f"{where} 在 {domain!r}：Agent 只持 AGENT，人不持 AGENT")
     if problems:
         raise ValueError("；".join(problems))
+
+
+def principal_row(principal_id: str, principal: dict, assignments: list[dict]) -> dict:
+    """ids.json 里一个主体的行；要只读凭证的另记 read_only，签发那一步按它加 --read-only。"""
+    row = {"principal_id": principal_id, "type": principal["type"], "display_name": principal["display_name"],
+           "assignments": assignments}
+    if principal.get("read_only"):
+        row["read_only"] = True
+    return row
 
 
 def activation_policy(registry: dict, support: dict, note: str) -> dict:
@@ -194,8 +208,7 @@ def main() -> None:
                          (principal_id, ids["scope_id"], principal["type"], principal["display_name"]))
             assignments = [grant(conn, ids["scope_id"], principal_id, domain_key, ids["domains"][domain_key], entry)
                            for domain_key, entries in principal["roles"].items() for entry in entries]
-            ids["principals"][key] = {"principal_id": principal_id, "type": principal["type"],
-                                      "display_name": principal["display_name"], "assignments": assignments}
+            ids["principals"][key] = principal_row(principal_id, principal, assignments)
         # 文件在提交之前写：写不成就整个回滚，不留下没有 ids.json 的 scope。
         for key, domain_id in ids["domains"].items():
             (out / f"activation-{domain_id}.json").write_text(

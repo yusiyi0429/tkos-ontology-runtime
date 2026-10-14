@@ -7,8 +7,8 @@ provision.py 只在建 scope 时供给一次（输出目录里已有 ids.json �
 
 用法：python add_principals.py <追加清单.json> <输出目录>
 追加清单：{"principals": {<键>: {"type", "display_name", "roles": {<域键>: [角色…]}}}}，主体的写法同 spec（角色
-可带到期时间），域键必须是 ids.json 里已有的域。按键幂等：ids.json 里已有的键，类型、显示名与角色（含到期时间）都
-一致就跳过，不一致就整份拒绝（改已有主体不在这里做）；其余的键在一个事务里建主体与角色指派。ids.json 在提交之前
+可带到期时间，主体可写 read_only 要只读凭证），域键必须是 ids.json 里已有的域。按键幂等：ids.json 里已有的键，类型、
+显示名、角色（含到期时间）与 read_only 都一致就跳过，不一致就整份拒绝（改已有主体不在这里做）；其余的键在一个事务里建主体与角色指派。ids.json 在提交之前
 原子替换为追加后的版本，事务没提交成就换回原来的内容。
 """
 from __future__ import annotations
@@ -56,8 +56,9 @@ def plan(ids: dict, additions: object) -> tuple[dict, list[str]]:
         existing = ids["principals"].get(key)
         if existing is None:
             new[key] = principal
-        elif ((existing["type"], existing["display_name"], _held(existing))
-              == (principal["type"], principal["display_name"], _wanted(principal["roles"]))):
+        elif ((existing["type"], existing["display_name"], _held(existing), bool(existing.get("read_only")))
+              == (principal["type"], principal["display_name"], _wanted(principal["roles"]),
+                  bool(principal.get("read_only")))):
             skipped.append(key)
         else:
             conflicts.append(key)
@@ -86,8 +87,7 @@ def add(conn, ids: dict, new: dict) -> dict:
                      (principal_id, ids["scope_id"], principal["type"], principal["display_name"]))
         assignments = [provision.grant(conn, ids["scope_id"], principal_id, domain_key, ids["domains"][domain_key],
                                        entry) for domain_key, entries in principal["roles"].items() for entry in entries]
-        updated["principals"][key] = {"principal_id": principal_id, "type": principal["type"],
-                                      "display_name": principal["display_name"], "assignments": assignments}
+        updated["principals"][key] = provision.principal_row(principal_id, principal, assignments)
     return updated
 
 

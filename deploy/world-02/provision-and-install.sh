@@ -45,11 +45,12 @@ done
 ctl status --scope-id "$SCOPE"
 
 echo "== 5. issue credentials (90 天有效期，到期前用 rotate-credential 轮换)"
-ids "[print(k, p['principal_id']) for k, p in ids['principals'].items()]" |
-while read -r key pid; do
+# ids.json 里标了 read_only 的主体签只读凭证（#161）；没标的命令与以前完全一样，旧版控制面也认。
+ids "[print(k, p['principal_id'], 'read' if p.get('read_only') else '') for k, p in ids['principals'].items()]" |
+while read -r key pid ro; do
   [ -s "$OUT/$key.token" ] && { echo "$key.token 已存在，跳过"; continue; }
-  ctl issue-credential --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 \
-    --token-file "/ops/out/$key.token" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('credential_id','principal_id','label','expires_at','token_file')})"
+  ctl issue-credential --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 ${ro:+--read-only} \
+    --token-file "/ops/out/$key.token" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('credential_id','principal_id','label','access_level','expires_at','token_file')})"
 done
 ls -l "$OUT"/*.token
 echo "STEPS_4_5_DONE"

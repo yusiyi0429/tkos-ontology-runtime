@@ -191,6 +191,7 @@ def test_the_listing_shows_identities_and_dates_but_never_digests(seeded, tmp_pa
     _issue(seeded, tmp_path / "listed.token")
     listed = _run(control.list_credentials, scope_id=seeded["scope_id"], principal_id=None)
     assert listed["credentials"] and all(
-        set(item) == {"credential_id", "principal_id", "label", "created_at", "expires_at", "revoked_at"}
+        set(item) == {"credential_id", "principal_id", "label", "access_level", "created_at", "expires_at",
+                      "revoked_at"}
         for item in listed["credentials"])
     assert "digest" not in json.dumps(listed, default=str)

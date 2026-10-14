@@ -38,6 +38,24 @@ def _delegate_a2_reader(name: str, conn, ctx, *args, **kwargs):
     return func(conn, ctx, *args, **kwargs)
 
 
+def whoami(conn, ctx) -> dict:
+    """调用者是谁（#161 R3）：主体、本凭证的访问级别与到期时间、scope、当前生效的角色指派（分区、角色、到期时间）。
+    凭证本身与它的摘要都不返回；没有生效指派的主体照旧 403（_assignments）。"""
+    assignments = db._assignments(conn, ctx)
+    principal = conn.execute("SELECT display_name FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
+                             (ctx.scope_id, ctx.principal_id)).fetchone()
+    domains = {str(row["domain_id"]): row["name"] for row in conn.execute(
+        "SELECT domain_id, name FROM gov_domains WHERE scope_id=%s", (ctx.scope_id,)).fetchall()}
+    return db.jsonable({
+        "principal": {"principal_id": ctx.principal_id, "display_name": principal["display_name"],
+                      "principal_type": ctx.principal_type},
+        "credential": {"access_level": ctx.access_level, "expires_at": ctx.credential_expires_at},
+        "scope": {"scope_id": ctx.scope_id, "tenant_id": ctx.tenant_id, "company_id": ctx.company_id},
+        "assignments": [{"domain_id": item["domain_id"], "domain_name": domains.get(item["domain_id"]),
+                         "role": item["role"], "valid_to": item["valid_to"]} for item in assignments],
+    })
+
+
 def object_state(conn, ctx, object_id: str) -> dict:
     # A linked tkos.workspace/0.2 source artifact is private to its scene even
     # when a domain read grant exists for its EvidenceAsset domain. Unlinked

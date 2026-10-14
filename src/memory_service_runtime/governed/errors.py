@@ -3,6 +3,7 @@
 _STATUS = {
     "UNAUTHENTICATED": 401,
     "FORBIDDEN": 403,
+    "READ_ONLY_CREDENTIAL": 403,
     "NOT_FOUND": 404,
     "VERSION_CONFLICT": 409,
     "IDEMPOTENCY_CONFLICT": 409,
@@ -31,6 +32,7 @@ _STATUS = {
 _MESSAGES = {
     "UNAUTHENTICATED": "A valid bearer credential is required.",
     "FORBIDDEN": "Current authority does not permit this operation.",
+    "READ_ONLY_CREDENTIAL": "This credential is read-only; writing needs a full-access credential.",
     "NOT_FOUND": "The requested record is unavailable.",
     "VERSION_CONFLICT": "An object version has changed.",
     "IDEMPOTENCY_CONFLICT": "The idempotency key identifies a different request.",

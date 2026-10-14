@@ -29,11 +29,12 @@ ctl() { dcrun --rm --no-deps -e MIGRATION_DATABASE_URL="$OWNER" -v "$OUT:/ops/ou
 ids() { python3 -c "import json,sys; ids=json.load(open('$OUT/ids.json')); add=json.load(open('$ADD')); $1"; }
 SCOPE=$(ids "print(ids['scope_id'])")
 R="world-02（tkos.world/0.2）：$(ids "print(ids['tenant_id'])")：追加主体"
-ids "[print(k, ids['principals'][k]['principal_id']) for k in add['principals']]" |
-while read -r key pid; do
+# ids.json 里标了 read_only 的主体签只读凭证（#161）；没标的命令与以前完全一样，旧版控制面也认。
+ids "[print(k, ids['principals'][k]['principal_id'], 'read' if ids['principals'][k].get('read_only') else '') for k in add['principals']]" |
+while read -r key pid ro; do
   [ -s "$OUT/$key.token" ] && { echo "$key.token 已存在，跳过"; continue; }
-  ctl issue-credential --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 \
-    --token-file "/ops/out/$key.token" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('credential_id','principal_id','label','expires_at','token_file')})"
+  ctl issue-credential --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 ${ro:+--read-only} \
+    --token-file "/ops/out/$key.token" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('credential_id','principal_id','label','access_level','expires_at','token_file')})"
 done
 ls -l "$OUT"
 echo "ADD_PRINCIPALS_DONE"

@@ -69,6 +69,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0037_append_only_grant_repair.sql",
             "0038_credential_lifecycle.sql",
             "0039_world_v02.sql",
+            "0040_credential_access_level.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []
@@ -273,6 +274,39 @@ def scratch(tmp_path, monkeypatch):
         yield copy, make_conninfo(DATABASE_URL, dbname=database)
     finally:
         _drop(admin_url, database)
+
+
+def test_0040_gives_existing_credentials_full_access_and_accepts_only_full_or_read(scratch):
+    """#161：升级前签的凭证升级后都是完整权限，行为不变；访问级别只收 full 与 read。"""
+    copy, url = scratch
+    newest = copy / "0040_credential_access_level.sql"
+    held = newest.read_bytes()
+    newest.unlink()
+    migrate(url)
+    scope, principal = str(uuid.uuid4()), str(uuid.uuid4())
+
+    def control_plane(conn):
+        conn.execute("SELECT set_config('app.runtime_write_capability', 'tkos-runtime-a1', true)")
+        conn.execute("SELECT set_config('app.gov_control_plane', 'on', true)")
+        conn.execute("SELECT set_config('app.governed_scope_id', %s, true)", (scope,))
+
+    with psycopg.connect(url) as conn:
+        control_plane(conn)
+        conn.execute("INSERT INTO gov_scopes(scope_id, tenant_id, company_id) VALUES (%s, 'tenant', 'company')", (scope,))
+        conn.execute("""INSERT INTO gov_principals(principal_id, scope_id, principal_type, display_name)
+                        VALUES (%s, %s, 'agent', 'Synthetic agent')""", (principal, scope))
+        conn.execute("""INSERT INTO gov_credentials(scope_id, principal_id, credential_digest, label)
+                        VALUES (%s, %s, %s, 'issued before 0040')""", (scope, principal, "a" * 64))
+    newest.write_bytes(held)
+    assert migrate(url) == ["0040_credential_access_level.sql"]
+    with psycopg.connect(url) as conn:
+        control_plane(conn)
+        assert conn.execute("SELECT access_level FROM gov_credentials WHERE scope_id=%s", (scope,)).fetchone() == ("full",)
+        conn.execute("""INSERT INTO gov_credentials(scope_id, principal_id, credential_digest, access_level)
+                        VALUES (%s, %s, %s, 'read')""", (scope, principal, "b" * 64))
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute("""INSERT INTO gov_credentials(scope_id, principal_id, credential_digest, access_level)
+                            VALUES (%s, %s, %s, 'admin')""", (scope, principal, "c" * 64))
 
 
 def test_every_applied_migration_records_the_sha256_of_its_file(scratch):

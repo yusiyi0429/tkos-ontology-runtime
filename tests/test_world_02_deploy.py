@@ -110,6 +110,31 @@ def test_one_instant_written_in_two_time_zones_is_one_expiry() -> None:
         "company", "CEO", None)
 
 
+def test_a_principal_may_ask_for_a_read_only_credential_and_ids_json_records_it() -> None:
+    spec = deepcopy(EXAMPLE)
+    spec["principals"]["tianshu"]["read_only"] = True
+    spec["principals"]["ceo"]["read_only"] = False
+    provision.check_spec(spec, now=NOW)
+    reader = provision.principal_row("p1", spec["principals"]["tianshu"], [])
+    full = provision.principal_row("p2", spec["principals"]["ceo"], [])
+    assert reader["read_only"] is True and "read_only" not in full
+    assert set(full) == {"principal_id", "type", "display_name", "assignments"}  # 没写的行和以前一样
+
+
+@pytest.mark.parametrize("value", ["true", 1, None, ["read"]])
+def test_read_only_must_be_true_or_false(value) -> None:
+    spec = deepcopy(EXAMPLE)
+    spec["principals"]["tianshu"]["read_only"] = value
+    with pytest.raises(ValueError, match="read_only 是 true 或 false"):
+        provision.check_spec(spec, now=NOW)
+
+
+def test_the_issuance_scripts_add_read_only_only_for_principals_that_ask_for_it() -> None:
+    for script in ("provision-and-install.sh", "add-principals.sh"):
+        text = (DEPLOY / script).read_text(encoding="utf-8")
+        assert text.count("${ro:+--read-only}") == 1 and "'read' if " in text and "--read-only " not in text
+
+
 def test_the_activation_policy_is_the_one_the_0_2_acceptance_installs() -> None:
     from acceptance.world_v02.fixture import action_roles
     policy = provision.activation_policy(REGISTRY, SUPPORT, "note")

@@ -17,20 +17,24 @@ read_event_ids，只以引用形式出现的不算）；写入另记幂等键，
 裁掉的条目与主干上钉定的旧版本不计入。引用按所选版本的业务形式识别：0.1 是对象与块，0.2 另有组件与事件两种。
 凭证不进日志；日志写不进去只在 stderr 提示，不影响已完成的调用。
 
+启动时先自检（#161 R3）：GET /v1/whoami 看凭证是谁的。人的凭证拒绝启动（退出码 2），提示换成 Agent 的凭证；
+只读凭证只暴露读工具；凭证无效、主体没有生效指派、HTTP 面连不上，都拒绝启动；服务端早于 whoami（404）照常启动，
+只在 stderr 提示。这是防配置错误的护栏，不是安全边界：拿人的凭证直接调 HTTP 面照样能写。
+
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（Agent 身份的凭证）、
 TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1 或 tkos.world/0.2，默认 0.1）、
 TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）。
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
 import sys
-from typing import Any
+from typing import Any, NoReturn
 from uuid import uuid4
 
 import anyio
@@ -127,6 +131,42 @@ def face_for(version: str) -> Face | None:
         from .tools_v02 import FACE as v02
         return v02
     return None
+
+
+def _refuse(message: str) -> NoReturn:
+    print(f"tkos-world-mcp: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def self_check(http: httpx.Client, face: Face) -> Face:
+    """启动自检（#161 R3）：按 GET /v1/whoami 的答复决定用哪个面，不该启动就退出（退出码 2）。
+    人的凭证拒绝；只读凭证只留读工具；服务端没有 whoami（404，早于只读凭证那一版）照原样启动。"""
+    try:
+        response = http.get("/v1/whoami")
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        _refuse(f"cannot reach TKOS_WORLD_API_URL for the startup self-check ({exc.__class__.__name__}).")
+    if response.status_code == 404:
+        print("tkos-world-mcp: the server has no /v1/whoami (it predates read-only credentials); "
+              "skipping the startup self-check.", file=sys.stderr)
+        return face
+    if response.status_code == 401:
+        _refuse("the credential was refused: it is invalid, expired or revoked.")
+    if response.status_code == 403:
+        _refuse("the credential's principal has no current role assignment in its scope.")
+    body = response.json() if response.status_code == 200 and _is_object(response) else None
+    if body is None:
+        _refuse(f"the startup self-check got HTTP {response.status_code} instead of an identity.")
+    principal = body.get("principal") if isinstance(body.get("principal"), dict) else {}
+    if principal.get("principal_type") != "agent":
+        kind = "a human" if principal.get("principal_type") == "human" else "a non-Agent"
+        _refuse(f"this credential belongs to {kind} principal ({str(principal.get('display_name'))[:80]}); "
+                "configure the Agent's own credential in TKOS_WORLD_AGENT_TOKEN.")
+    credential = body.get("credential") if isinstance(body.get("credential"), dict) else {}
+    if credential.get("access_level") != "full":
+        return replace(face, tools={name: face.tools[name] for name in face.tools if name in face.reads},
+                       instructions=f"{face.contract_version} 业务世界，当前是只读凭证：只有读工具，"
+                                    "要写入得换成完整权限的 Agent 凭证。")
+    return face
 
 
 def _is_object(response: httpx.Response) -> bool:
@@ -333,6 +373,8 @@ def main() -> None:
         print(f"tkos-world-mcp: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join(CONTRACT_VERSIONS)}, "
               f"not {version[:40]!r}.", file=sys.stderr)
         raise SystemExit(2)
+    with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, timeout=30) as http:
+        selected = self_check(http, selected)
     log_dir = Path(os.environ.get("TKOS_WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
     try:
         log_dir.mkdir(parents=True, exist_ok=True)

@@ -1,7 +1,7 @@
 """tkos-world-mcp（票 #26）：用 mcp 客户端经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单、参数校验、对 HTTP 面的透传（路径、查询、请求体、凭证、prepare 再 commit）、取上下文只交出
-包 id、Markdown、覆盖与预算摘要（#32 D），以及运行日志。不连数据库，也不启动真 API；真 API 上的四读三写在
+包 id、Markdown、覆盖与预算摘要（#32 D）、运行日志，以及启动自检（#161：人的凭证不启动、只读凭证只给读工具）。不连数据库，也不启动真 API；真 API 上的四读三写在
 acceptance/world_v01 里跑。
 """
 from __future__ import annotations
@@ -9,11 +9,13 @@ from __future__ import annotations
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import subprocess
 import sys
 import threading
 from urllib.parse import parse_qs, urlsplit
 
 import anyio
+import httpx
 import pytest
 
 pytest.importorskip("mcp")
@@ -80,6 +82,12 @@ ACTIVITY_TRIMMED = [{"kind": "event", "level": 0, "key": f"event:{LIFECYCLE_EVEN
 REASON = "Agent write through tkos-world-mcp"
 TOOLS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state",
          "world_revise_object", "world_refresh_state", "world_record_event"}
+READS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state"}
+# GET /v1/whoami 的答复（#161 启动自检）：默认是完整权限的 Agent，用例按需换成人或只读凭证。
+IDENTITY = {"principal": {"principal_id": REV, "display_name": "测试的 Codex", "principal_type": "agent"},
+            "credential": {"access_level": "full", "expires_at": None},
+            "scope": {"scope_id": OBJ, "tenant_id": "tenant", "company_id": "company"},
+            "assignments": [{"domain_id": EVENT, "domain_name": "测试域", "role": "AGENT", "valid_to": None}]}
 
 
 class FakeApi:
@@ -87,6 +95,10 @@ class FakeApi:
 
     def __init__(self) -> None:
         self.requests: list[dict] = []
+        # 启动自检单独记（带的凭证头），不进 requests：各用例只核对工具调用发出去的请求。
+        self.whoami: list[str | None] = []
+        self.identity: tuple[int, dict | str] = (200, IDENTITY)
+        self.unreachable = False  # 自检之后 HTTP 面断开：不回任何答复就关连接
         api = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -97,9 +109,16 @@ class FakeApi:
                 url = urlsplit(self.path)
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length)) if length else None
-                api.requests.append({"method": method, "path": url.path, "query": parse_qs(url.query), "body": body,
-                                     "authorization": self.headers.get("Authorization")})
-                status, reply = api.reply(method, url.path, body)
+                if url.path == "/v1/whoami":
+                    api.whoami.append(self.headers.get("Authorization"))
+                    status, reply = api.identity
+                elif api.unreachable:
+                    self.close_connection = True
+                    return
+                else:
+                    api.requests.append({"method": method, "path": url.path, "query": parse_qs(url.query),
+                                         "body": body, "authorization": self.headers.get("Authorization")})
+                    status, reply = api.reply(method, url.path, body)
                 raw = (reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -307,9 +326,9 @@ def test_non_json_and_unexpected_http_answers_come_back_as_errors_and_are_logged
     assert [(line["status"], line["error_code"]) for line in lines] == [(502, None), (401, None), (200, "HTTP_UNEXPECTED")]
 
 
-def test_an_unreachable_http_face_returns_the_generated_key_so_the_write_can_be_replayed(api, tmp_path):
-    _, results = run_session(api, tmp_path, [("world_refresh_state", {"payload": {"title": "x"}, "declaration": DECLARATION})],
-                             url="http://127.0.0.1:9")
+def test_a_write_whose_http_call_breaks_returns_the_generated_key_so_it_can_be_replayed(api, tmp_path):
+    api.unreachable = True
+    _, results = run_session(api, tmp_path, [("world_refresh_state", {"payload": {"title": "x"}, "declaration": DECLARATION})])
     error = json.loads(text(results[0]))["error"]
     assert results[0].is_error and error["code"] == "HTTP_UNAVAILABLE" and len(error["idempotency_key"]) >= 16
 
@@ -377,3 +396,94 @@ def test_the_context_tool_says_its_question_is_only_recorded_and_one_call_per_qu
     tool = tools["world_get_context"]
     assert "只做记录" in tool.description and "同一问题取一次即可" in tool.description
     assert "只做记录" in tool.input_schema["properties"]["question"]["description"]
+
+
+# -- 启动自检（#161 R3）------------------------------------------------------------
+
+def _start(api_url: str, tmp_path: Path) -> subprocess.CompletedProcess:
+    """直接起命令入口：该拒绝启动的情形应当很快以退出码 2 结束，不进入 stdio 会话。"""
+    return subprocess.run([sys.executable, "-m", "tkos_world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
+                          timeout=60, stdin=subprocess.DEVNULL,
+                          env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "TKOS_WORLD_API_URL": api_url,
+                               "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path),
+                               "TKOS_WORLD_CONTRACT_VERSION": "tkos.world/0.2"})
+
+
+def test_the_server_asks_who_the_credential_belongs_to_before_offering_tools(api, tmp_path):
+    tools, _ = run_session(api, tmp_path, [])
+    assert set(tools) == TOOLS and api.whoami == [f"Bearer {TOKEN}"] and api.requests == []
+
+
+def test_a_read_only_credential_gets_only_the_read_tools_and_writes_never_reach_http(api, tmp_path):
+    api.identity = (200, {**IDENTITY, "credential": {"access_level": "read", "expires_at": "2026-10-31T09:34:00Z"}})
+    tools, results = run_session(api, tmp_path, [
+        ("world_get_object", {"object_id": OBJ}),
+        ("world_refresh_state", {"payload": {"title": "x"}, "declaration": DECLARATION})])
+    assert set(tools) == READS
+    assert not results[0].is_error and results[1].is_error
+    assert json.loads(text(results[1]))["error"]["code"] == "INVALID_ARGUMENTS"
+    assert [r["path"] for r in api.requests] == [f"/v1/world/objects/{OBJ}"]
+
+
+def test_a_human_credential_stops_the_server_at_start(api, tmp_path):
+    api.identity = (200, {**IDENTITY, "principal": {"principal_id": REV, "display_name": "某同事本人",
+                                                    "principal_type": "human"}})
+    run = _start(api.url, tmp_path)
+    assert run.returncode == 2, run.stderr[-500:]
+    assert "human principal" in run.stderr and "某同事本人" in run.stderr and "Agent" in run.stderr
+    assert "Traceback" not in run.stderr and TOKEN not in run.stderr and api.requests == []
+
+
+@pytest.mark.parametrize("identity, said", [
+    ((401, {"error": {"code": "UNAUTHENTICATED"}}), "invalid, expired or revoked"),
+    ((403, {"error": {"code": "FORBIDDEN"}}), "no current role assignment"),
+    ((502, "<html>bad gateway</html>"), "HTTP 502"),
+    ((200, "not json"), "HTTP 200"),
+])
+def test_a_refused_or_garbled_self_check_stops_the_server_at_start(api, tmp_path, identity, said):
+    api.identity = identity
+    run = _start(api.url, tmp_path)
+    assert run.returncode == 2 and said in run.stderr and "Traceback" not in run.stderr, run.stderr[-500:]
+
+
+def test_an_unreachable_http_face_stops_the_server_at_start(tmp_path):
+    run = _start("http://127.0.0.1:9", tmp_path)
+    assert run.returncode == 2 and "cannot reach TKOS_WORLD_API_URL" in run.stderr, run.stderr[-500:]
+    assert "Traceback" not in run.stderr and TOKEN not in run.stderr
+
+
+def test_a_server_older_than_whoami_keeps_the_full_face(api, tmp_path):
+    api.identity = (404, {"detail": "Not Found"})
+    tools, _ = run_session(api, tmp_path, [])
+    assert set(tools) == TOOLS
+
+
+def _checked(reply) -> tuple:
+    from tkos_world_mcp import server
+    with httpx.Client(base_url="http://world.test", transport=httpx.MockTransport(reply)) as http:
+        return server.self_check(http, server.FACE), server.FACE
+
+
+def test_self_check_narrows_a_read_only_face_and_leaves_a_full_one_alone(capsys):
+    full, face = _checked(lambda request: httpx.Response(200, json=IDENTITY))
+    assert full is face
+    read = {**IDENTITY, "credential": {"access_level": "read", "expires_at": None}}
+    narrowed, _ = _checked(lambda request: httpx.Response(200, json=read))
+    assert set(narrowed.tools) == READS == set(narrowed.reads) and "只读凭证" in narrowed.instructions
+    odd = {**IDENTITY, "credential": {"access_level": "admin", "expires_at": None}}
+    assert set(_checked(lambda request: httpx.Response(200, json=odd))[0].tools) == READS
+    kept, face = _checked(lambda request: httpx.Response(404, json={"detail": "Not Found"}))
+    assert kept is face and "skipping the startup self-check" in capsys.readouterr().err
+
+
+def test_self_check_refuses_humans_unknown_principals_and_connection_failures(capsys):
+    def broken(request):
+        raise httpx.ConnectError("refused", request=request)
+    for reply in (lambda request: httpx.Response(200, json={**IDENTITY, "principal": {"principal_type": "human"}}),
+                  lambda request: httpx.Response(200, json={**IDENTITY, "principal": {}}),
+                  lambda request: httpx.Response(200, json=[]),
+                  broken):
+        with pytest.raises(SystemExit) as stopped:
+            _checked(reply)
+        assert stopped.value.code == 2
+    assert capsys.readouterr().err.count("tkos-world-mcp:") == 4

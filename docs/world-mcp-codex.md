@@ -20,9 +20,20 @@ pip install 'tkos-memory-service[mcp]'     # 从 wheel 安装
 | 变量 | 必填 | 含义 |
 |-|-|-|
 | `TKOS_WORLD_API_URL` | 是 | HTTP 面的地址，例如 `http://127.0.0.1:8010` |
-| `TKOS_WORLD_AGENT_TOKEN` | 是 | Agent 身份的 Bearer 凭证；该身份须在 scope 内有生效的角色指派，写快照还须在主体所在域持 AGENT 角色 |
+| `TKOS_WORLD_AGENT_TOKEN` | 是 | Agent 身份的 Bearer 凭证；该身份须在 scope 内有生效的角色指派，写快照还须在主体所在域持 AGENT 角色。启动时会核对它是谁的，见[启动自检](#启动自检) |
 | `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`tkos.world/0.1`（不设或为空时的默认）或 `tkos.world/0.2`，只认这两个完整写法；其余取值启动即退出（退出码 2） |
 | `TKOS_WORLD_MCP_LOG_DIR` | 否 | 运行日志目录，默认 `artifacts/world-mcp-runs`（相对启动目录，本地产物，不入库） |
+
+## 启动自检
+
+启动时先调 `GET /v1/whoami`（ADR-0010），按答复处理：
+
+- 凭证属于人：拒绝启动（退出码 2），提示换成 Agent 自己的凭证；
+- 只读凭证：只暴露读工具；
+- 凭证无效、过期或已吊销，主体没有生效的角色指派，HTTP 面连不上或答非所问：都拒绝启动；
+- 服务端早于 whoami（返回 404）：照常启动，只在 stderr 提示。
+
+这是防配错的护栏，不是安全边界。以前 HTTP 面连不上时也能启动，到调用时才报错；现在启动时就退出。
 
 ## Codex CLI 配置
 

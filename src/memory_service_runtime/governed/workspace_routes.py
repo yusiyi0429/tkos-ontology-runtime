@@ -34,6 +34,7 @@ def identity(request: Request, response: Response, token: Token):
 @router.post("/workspace-scenes/events", response_model=SceneReceipt | SourceSceneReceipt)
 def write(command: WorkspaceCommandEnvelope, response: Response, token: Token):
     with db.transaction(token) as (conn, ctx):
+        db.require_write(ctx)  # 只读凭证不能记场景事件（#161），两个契约版本一样
         if command.contract_version == "tkos.workspace/0.2":
             result = workspace_v02_service.execute(conn, ctx, command)
         else:

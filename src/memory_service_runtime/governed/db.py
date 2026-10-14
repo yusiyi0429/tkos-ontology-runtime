@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 import atexit
@@ -46,6 +46,9 @@ class AuthContext:
     principal_type: str
     auth_epoch: int
     assignments: list[dict[str, Any]]
+    # 本凭证的访问级别与到期时间（#161）：read 是只读凭证，每个写入口在判权与幂等重放之前拒绝它（require_write）。
+    access_level: str = "full"
+    credential_expires_at: datetime | None = None
 
 
 def jsonable(value: Any) -> Any:
@@ -138,7 +141,7 @@ def authenticate(conn: psycopg.Connection, token: str) -> AuthContext:
         "scope_id": scope_id, "principal_id": principal_id, "auth_epoch": scope["auth_epoch"],
     })
     current = conn.execute(
-        """SELECT credential_id FROM gov_credentials
+        """SELECT credential_id, access_level, expires_at FROM gov_credentials
             WHERE credential_digest=%s AND scope_id=%s AND principal_id=%s
               AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > clock_timestamp())""",
         (digest, scope_id, principal_id),
@@ -152,9 +155,15 @@ def authenticate(conn: psycopg.Connection, token: str) -> AuthContext:
     if principal is None or not principal["active"]:
         raise GovernedError("FORBIDDEN")
     base = AuthContext(scope_id, scope["tenant_id"], scope["company_id"], principal_id,
-                       principal["principal_type"], int(scope["auth_epoch"]), [])
-    return AuthContext(base.scope_id, base.tenant_id, base.company_id, base.principal_id,
-                       base.principal_type, base.auth_epoch, _assignments(conn, base))
+                       principal["principal_type"], int(scope["auth_epoch"]), [],
+                       current["access_level"], current["expires_at"])
+    return replace(base, assignments=_assignments(conn, base))
+
+
+def require_write(ctx: AuthContext) -> None:
+    """写入口的第一步（#161）：只读凭证在这里被拒，早于判权、幂等重放与任何业务读写；不认识的级别同样按只读拒。"""
+    if ctx.access_level != "full":
+        raise GovernedError("READ_ONLY_CREDENTIAL")
 
 
 def authorize_domain(conn: psycopg.Connection, ctx: AuthContext, domain_id: str,

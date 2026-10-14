@@ -25,6 +25,7 @@
 | `context <id>` | `POST …/context` | `--question`（必填，只做记录）、`--max-chars`、`--max-events-per-object`、`--recent-days` |
 | `act <动作>` | `POST /v1/actions/prepare`，再 `POST /v1/actions` | 动作只限 `world_record_event`、`world_refresh_state`、`world_revise_object`；`--params`、`--reason`（必填）、`--target`、`--idempotency-key`、`--prepare-only` |
 | `update` | `GET /v1/world/client`，再 `GET /v1/world/client/wheel` | 无；见[更新本机](#更新本机update) |
+| `whoami` | `GET /v1/whoami` | 无；看这枚凭证是谁的：主体、访问级别与到期时间、scope、当前生效的角色指派（不含凭证本身） |
 
 对象 id 必须是 UUID，否则不发请求。取上下文每次调用都在 HTTP 面落一行上下文包。
 

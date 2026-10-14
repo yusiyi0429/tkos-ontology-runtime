@@ -120,6 +120,7 @@ freeze-writes 按契约版本冻结（#102）：
 - **evidence-orphans**：只读列出对象存储里没有修订引用的证据版本，以及被引用却缺失的版本（ADR-0006）。
 - **凭证生命周期**：issue-credential、rotate-credential、revoke-credential、list-credentials。
   - 迁移 0038 给凭证加了 `expires_at`，过期的凭证认证不通过。
+  - 迁移 0040 给凭证加了访问级别 `access_level`（`full` / `read`，#161）。`issue-credential --read-only` 签只读凭证，轮换沿用旧凭证的级别，列表显示级别。只读凭证在每个写入口、幂等重放之前被拒（403 `READ_ONLY_CREDENTIAL`），读与取上下文照常，见 ADR-0010。
   - 控制面会话（迁移所有者，加控制面设置）看得见全部 scope 的凭证，每条命令只处理 `--scope-id` 指定的那一个；运行时会话仍只看得见自己那一行，应用角色即使打开控制面设置也一样。
   - 签发与轮换必须写明有效期：`--expires-in-days N`，或显式声明 `--no-expiry`。
   - 新凭证只写进 `--token-file`：0600，不覆盖已有文件。路径先占住，事务提交之后才写入，命令失败就删掉占位，同一路径可以重试。命令输出与审计事件里都没有凭证本身，列表也不显示摘要。

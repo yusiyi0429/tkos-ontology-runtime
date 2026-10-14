@@ -405,6 +405,20 @@ sudo chown -R "$USER:$USER" $LAB/out
 - 打印：`provision.py` 与 `add_principals.py` 的执行输出多一项 `expiring`，列出带到期时间的指派；`add_domains.py` 与 `change_roles.py` 的 `granted` 照清单原样列出到期时间。
 - 只改了四个脚本，不改库、不改服务端、不用发版。主机上照第 12–14 节的 `scp` 换脚本，四个 `.py` 要一起换：另外三个都从同目录加载 `provision.py`，新旧混用会出错。
 
+## 14.6 只读凭证
+
+供给的 spec（第 4–5 节）和加主体的追加清单（第 12 节）里，主体可另写 `"read_only": true`，给它签只读凭证（#161、ADR-0010）。用于拆解产品、天枢读身份这类只读使用方：
+
+```json
+{"m2-product": {"type": "agent", "display_name": "拆解产品（读取）", "roles": {"m2-read": ["AGENT"]}, "read_only": true}}
+```
+
+- 只读凭证能读、能取上下文；提交、prepare、证据上传与场景事件一律 403 `READ_ONLY_CREDENTIAL`。同一主体用完整凭证提交过的幂等键，拿只读凭证也重放不了。角色照旧要给：能读哪些对象仍按角色指派判。
+- `ids.json` 里这个主体多一项 `read_only: true`；`provision-and-install.sh`、`add-principals.sh` 签发时据此加 `--read-only`，打印里多一项 `access_level`。没写的主体，签发命令和以前完全一样。
+- 要服务端带只读凭证的那一版（迁移 0040）。主机还在跑 v0.6.3 时别写 `read_only`：v0.6.3 的控制面不认 `--read-only`，签发那一步会失败。
+- 签出去的凭证改不了级别。已有身份要换成只读，就用控制面另签一枚（`tkos-governed-control issue-credential … --read-only`），交付以后吊销旧的；`ids.json` 不记这件事。在追加清单里给已有的键加 `read_only`，会按「内容不同」整份拒绝。
+- 用只读凭证启动 `tkos-world-mcp`，只会暴露读工具。
+
 ## 15. 给人用的门脚本
 
 人记门（承诺、确认）没有工作台路径，以前每次都要手写请求。`gate.py`（#145，E&O-2 T2）用本人凭证做三件事，只支持 Mission 与周期目标（两者承诺、确认的参数形状相同；长期目标与 Strategy 的门不在这里）：

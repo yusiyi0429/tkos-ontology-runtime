@@ -94,6 +94,17 @@ def prepare(body: ActionRequest, token: Annotated[str, Depends(bearer)]):
         return db.jsonable(service.prepare_action(conn, ctx, body))
 
 
+@router.get("/whoami")
+def whoami(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
+    """调用者是谁（#161 R3）：主体、本凭证的访问级别与到期时间、scope、当前生效的角色指派，不含凭证与摘要。
+    任何有效凭证都能取，只读凭证也能；没有生效指派照旧 403。不放在 /v1/world 下，不属于 0.2 契约的五读。"""
+    workbench.strict_query(request.query_params, set())
+    with db.transaction(token) as (conn, ctx):
+        result = readers.whoami(conn, ctx)
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @router.get("/objects/{object_id}")
 def object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
@@ -413,8 +424,9 @@ def evidence_create(body: EvidenceRequest, token: Annotated[str, Depends(bearer)
     # 命令本身的摘要，重放时比对；与存储版本无关。
     request_hash = canon.digest({"domain_id": domain, "title": body.title, "media_type": body.media_type,
                                  "sha256": hashlib.sha256(content).hexdigest(), "length": len(content)})
-    # 第一段：认证、判权与登记检查。被拒的上传不碰对象存储；重放直接返回原结果。
+    # 第一段：认证、判权与登记检查。被拒的上传不碰对象存储；重放直接返回原结果。只读凭证在重放之前就拒（#161）。
     with db.transaction(token) as (conn, ctx):
+        db.require_write(ctx)
         replayed = _evidence_replay(conn, ctx, body.idempotency_key, request_hash)
         if replayed is not None:
             return replayed
@@ -426,6 +438,7 @@ def evidence_create(body: EvidenceRequest, token: Annotated[str, Depends(bearer)
     payload = evidence.store_bytes(scope_id, domain, body.title, content, body.media_type)
     # 第二段：重新认证与判权后落库，授权以这一段提交为准。
     with db.transaction(token) as (conn, ctx):
+        db.require_write(ctx)
         if ctx.scope_id != scope_id:
             raise GovernedError("UNAUTHENTICATED")
         replayed = _evidence_replay(conn, ctx, body.idempotency_key, request_hash)

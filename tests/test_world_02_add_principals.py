@@ -1,16 +1,19 @@
 """deploy/world-02/add_principals.py：往已供给的 scope 里追加主体。
 
-前半是纯逻辑（校验与按键幂等），不连库；后半标 db 与 owner：先用 provision.py 供给一个随机 tenant 的 scope，
-再追加主体，核对库里的主体与角色、新凭证能认证、重跑不变、写不成时库与 ids.json 都不变。
+前半是纯逻辑（校验与按键幂等，角色可带到期时间），不连库；后半标 db 与 owner：先用 provision.py 供给一个随机 tenant
+的 scope，再追加主体，核对库里的主体与角色、新凭证能认证、带到期时间的角色到期即不再算（不用撤）、重跑不变、写不成时
+库与 ids.json 都不变。
 """
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 import importlib.util
 import json
 import os
 from pathlib import Path
 import sys
+import time
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -61,6 +64,39 @@ def test_a_key_already_listed_with_other_content_is_refused_with_everything_else
         add_principals.plan(ids_for(EO_EXAMPLE), {"principals": {"tianshu": narrower, **ADD_EXAMPLE["principals"]}})
 
 
+PROXY = {"type": "human", "display_name": "代录身份",
+         "roles": {"company": [{"role": "CEO", "valid_to": "2099-10-22T00:00:00+08:00"}], "eo": ["VERIFIER"]}}
+
+
+def ids_with(ids: dict, key: str, principal: dict) -> dict:
+    """ids.json 里已经有这个主体（照 add 写的形状：带到期时间的指派行多一个 valid_to）。"""
+    rows = [{"domain": domain, "role": provision.role_of(entry), "assignment_id": str(uuid4())}
+            | ({} if provision.valid_to_of(entry) is None else {"valid_to": provision.valid_to_of(entry)})
+            for domain, entries in principal["roles"].items() for entry in entries]
+    return ids | {"principals": ids["principals"] | {key: {
+        "principal_id": str(uuid4()), "type": principal["type"], "display_name": principal["display_name"],
+        "assignments": rows}}}
+
+
+def test_a_new_principal_keeps_the_expiry_of_its_roles() -> None:
+    assert add_principals.plan(ids_for(EO_EXAMPLE), {"principals": {"proxy": PROXY}}) == ({"proxy": PROXY}, [])
+
+
+def test_the_same_expiry_written_in_another_time_zone_is_skipped() -> None:
+    same = deepcopy(PROXY)
+    same["roles"]["company"] = [{"role": "CEO", "valid_to": "2099-10-21T16:00:00Z"}]
+    assert add_principals.plan(ids_with(ids_for(EO_EXAMPLE), "proxy", PROXY), {"principals": {"proxy": same}}) == (
+        {}, ["proxy"])
+
+
+@pytest.mark.parametrize("company", [["CEO"], [{"role": "CEO", "valid_to": "2099-10-23T00:00:00+08:00"}]])
+def test_a_listed_key_whose_expiry_differs_is_refused(company) -> None:
+    other = deepcopy(PROXY)
+    other["roles"]["company"] = company
+    with pytest.raises(ValueError, match="内容不同"):
+        add_principals.plan(ids_with(ids_for(EO_EXAMPLE), "proxy", PROXY), {"principals": {"proxy": other}})
+
+
 @pytest.mark.parametrize(("additions", "says"), [
     ({"principals": {"x-codex": {"type": "agent", "display_name": "X", "roles": {"agents": ["AGENT"]}}}}, "不在 domains"),
     ({"principals": {"x-codex": {"type": "agent", "display_name": "X", "roles": {"eo": ["OWNER"]}}}}, "Agent 只持 AGENT"),
@@ -70,6 +106,8 @@ def test_a_key_already_listed_with_other_content_is_refused_with_everything_else
      "只能且必须"),
     ({"principals": {}}, "principals 不能为空"),
     ({"principals": {}, "notes": "x"}, "只能且必须有 principals"),
+    ({"principals": {"x": {"type": "human", "display_name": "X",
+                           "roles": {"eo": [{"role": "IC", "valid_to": "2026-01-01T00:00:00+08:00"}]}}}}, "晚于现在"),
 ])
 def test_an_addition_that_does_not_hold_is_refused_before_anything_is_written(additions, says) -> None:
     with pytest.raises(ValueError, match=says):
@@ -149,6 +187,52 @@ def test_an_added_agent_holds_only_its_roles_and_its_credential_authenticates(pr
         with db.transaction(token) as (_, ctx):
             assert (ctx.principal_id, ctx.principal_type) == (added["principal_id"], "agent")
             assert {(str(row["domain_id"]), row["role"]) for row in ctx.assignments} == {(ids["domains"]["company"], "AGENT")}
+    finally:
+        db._close_pool()
+
+
+@pytest.mark.db
+@pytest.mark.owner
+def test_a_role_with_an_expiry_stops_counting_when_it_expires_without_being_revoked(
+        provisioned, tmp_path, monkeypatch, capsys) -> None:
+    from memory_service_runtime.governed import control, db
+
+    expires = datetime.now(timezone.utc) + timedelta(seconds=12)
+    valid_to = expires.astimezone(timezone(timedelta(hours=8))).isoformat()
+    proxy = deepcopy(PROXY) | {"roles": {"company": [{"role": "CEO", "valid_to": valid_to}], "eo": ["VERIFIER"]}}
+    (tmp_path / "add.json").write_text(json.dumps({"principals": {"proxy": proxy}}, ensure_ascii=False), encoding="utf-8")
+    _add(provisioned, tmp_path / "add.json", monkeypatch)
+    assert json.loads(capsys.readouterr().out)["expiring"] == {"proxy": [f"company CEO 到期 {valid_to}"]}
+    ids = json.loads((provisioned / "ids.json").read_text(encoding="utf-8"))
+    added = ids["principals"]["proxy"]
+    assert [(row["domain"], row["role"], row.get("valid_to")) for row in added["assignments"]] == [
+        ("company", "CEO", valid_to), ("eo", "VERIFIER", None)]
+    with control._connect() as conn:
+        control._begin(conn, ids["scope_id"])
+        stored = {row["role"]: row["valid_to"] for row in conn.execute(
+            "SELECT role, valid_to FROM gov_role_assignments WHERE scope_id=%s AND principal_id=%s",
+            (ids["scope_id"], added["principal_id"])).fetchall()}
+    assert stored == {"CEO": expires, "VERIFIER": None}
+
+    def held(token: str) -> set[tuple[str, str]]:
+        """鉴权时认的生效指派（db._assignments 按 valid_to 过滤）。"""
+        with db.transaction(token) as (_, ctx):
+            return {(str(row["domain_id"]), row["role"]) for row in ctx.assignments}
+
+    db._close_pool()
+    try:
+        with control._connect() as conn:
+            control.issue_credential(conn, SimpleNamespace(
+                actor="test", reason="world-02 add principal test", scope_id=ids["scope_id"],
+                principal_id=added["principal_id"], label="proxy",
+                token_file=str(tmp_path / "proxy.token"), expires_in_days=1))
+        token = (tmp_path / "proxy.token").read_text().strip()
+        before = held(token)
+        assert datetime.now(timezone.utc) < expires, "到期前的检查没在到期之前做完：窗口太短"
+        assert before == {(ids["domains"]["company"], "CEO"), (ids["domains"]["eo"], "VERIFIER")}
+        time.sleep(max(0.0, (expires - datetime.now(timezone.utc)).total_seconds()) + 1)
+        after = held(token)
+        assert after == {(ids["domains"]["eo"], "VERIFIER")}  # 没撤，CEO 到期就不再算；不到期的 VERIFIER 照旧在
     finally:
         db._close_pool()
 

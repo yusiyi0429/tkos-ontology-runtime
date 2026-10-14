@@ -7,9 +7,13 @@
 输出：ids.json（scope、域、主体 id）、scope-policy.json（默认契约 tkos.world/0.2）、每个域一份
 activation-<域id>.json（与 0.2 验收一致：只开支持登记里已实现的动作，门动作按登记的门表，其余对全部 world 角色
 开放，谁能做什么由服务代码的责任人规则拦下）。输出目录里已有 ids.json 就什么都不做：重跑会建出第二个 scope。
+
+角色条目是角色名，或 {"role": 角色名, "valid_to": 到期时间}：到期时间是带时区的 ISO 8601、晚于现在，写进这条指派的
+valid_to，到期后服务端判权与「谁负责」都不再算它，不用手动撤；ids.json 里这一行也记下 valid_to。不写就不到期。
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -22,8 +26,70 @@ WORLD_ROLES = ["AGENT", "CEO", "DOMAIN_DRI", "IC", "MISSION_DRI", "OWNER", "VERI
 KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")  # 主体键也是凭证文件名 out/<键>.token
 
 
-def check_spec(spec: object) -> None:
-    """spec 不成立就抛 ValueError，列出全部问题；什么都没写库之前调用。"""
+def role_of(entry: object) -> object:
+    """角色条目里的角色名：条目是角色名，或 {"role": 角色名, "valid_to": 到期时间}。"""
+    return entry.get("role") if isinstance(entry, dict) else entry
+
+
+def valid_to_of(entry: object) -> str | None:
+    """角色条目或 ids.json 指派行的到期时间原文；没写就是 None（不到期）。"""
+    return entry.get("valid_to") if isinstance(entry, dict) else None
+
+
+def until(text: str | None) -> str | None:
+    """到期时间的比较形式（UTC）：按内容幂等时，同一时刻的不同写法算同一个到期时间。"""
+    return None if text is None else datetime.fromisoformat(text).astimezone(timezone.utc).isoformat()
+
+
+def assignment_key(domain: str, entry: object) -> tuple[str, object, str | None]:
+    """一条指派的内容：域、角色、到期时间。主体、域、角色相同而到期时间不同，算两条指派。"""
+    return domain, role_of(entry), until(valid_to_of(entry))
+
+
+def _expiry_problem(entry: object, now: datetime) -> str | None:
+    """角色条目的形状与到期时间不成立时，返回问题；成立返回 None。"""
+    if not isinstance(entry, dict):
+        return None
+    if set(entry) != {"role", "valid_to"}:
+        return "带到期时间的角色写成 {\"role\": 角色名, \"valid_to\": 到期时间}"
+    try:
+        valid_to = datetime.fromisoformat(entry["valid_to"])
+    except (TypeError, ValueError):
+        return f"到期时间 {entry['valid_to']!r} 不是 ISO 8601"
+    if valid_to.utcoffset() is None:
+        return f"到期时间 {entry['valid_to']!r} 要带时区"
+    if valid_to <= now:
+        return f"到期时间 {entry['valid_to']!r} 要晚于现在"
+    return None
+
+
+def grant(conn, scope_id: str, principal_id: str, domain_key: str, domain_id: str, entry: object) -> dict:
+    """在调用方的事务里建一条角色指派，返回 ids.json 里记的那一行；条目带到期时间就写进 valid_to。"""
+    assignment_id, role, valid_to = str(uuid.uuid4()), role_of(entry), valid_to_of(entry)
+    conn.execute("INSERT INTO gov_role_assignments(assignment_id,scope_id,principal_id,domain_id,role,valid_to)"
+                 " VALUES (%s,%s,%s,%s,%s,%s)",
+                 (assignment_id, scope_id, principal_id, domain_id, role,
+                  None if valid_to is None else datetime.fromisoformat(valid_to)))
+    row = {"domain": domain_key, "role": role, "assignment_id": assignment_id}
+    return row if valid_to is None else row | {"valid_to": valid_to}
+
+
+def said(key: str, domain: str, entry: object) -> str:
+    """打印用：某主体在某域的一条角色，带到期时间就写上。"""
+    valid_to = valid_to_of(entry)
+    return f"{key} 在 {domain} 的 {role_of(entry)}" + ("" if valid_to is None else f"（到期 {valid_to}）")
+
+
+def expiring(principals: dict) -> dict[str, list[str]]:
+    """ids.json 里带到期时间的指派，按主体列出，打印给执行的人看；没有就是空。"""
+    found = {key: [f"{row['domain']} {row['role']} 到期 {row['valid_to']}" for row in principal["assignments"]
+                   if valid_to_of(row) is not None] for key, principal in principals.items()}
+    return {key: rows for key, rows in found.items() if rows}
+
+
+def check_spec(spec: object, now: datetime | None = None) -> None:
+    """spec 不成立就抛 ValueError，列出全部问题；什么都没写库之前调用。now 只给测试用，默认此刻。"""
+    now = now or datetime.now(timezone.utc)
     problems = []
     if not isinstance(spec, dict) or set(spec) - {"tenant_id", "domains", "principals", "notes"}:
         raise ValueError("spec 只能有 tenant_id、domains、principals、notes 四项")
@@ -55,11 +121,15 @@ def check_spec(spec: object) -> None:
         if not isinstance(roles, dict) or not roles:
             problems.append(f"{where}：roles 至少在一个域有角色")
             continue
-        for domain, names in roles.items():
+        for domain, entries in roles.items():
             if domain not in domains:
                 problems.append(f"{where}：域 {domain!r} 不在 domains 里")
-            if (not isinstance(names, list) or not names or len(set(names)) != len(names)
-                    or any(name not in WORLD_ROLES for name in names)):
+            entries = entries if isinstance(entries, list) else []
+            problems.extend(f"{where} 在 {domain!r}：{problem}" for entry in entries
+                            if (problem := _expiry_problem(entry, now)))
+            names = [role_of(entry) for entry in entries]
+            if (not names or any(not isinstance(name, str) or name not in WORLD_ROLES for name in names)
+                    or len(set(names)) != len(names)):
                 problems.append(f"{where} 在 {domain!r}：角色是不重复的 world 角色 {WORLD_ROLES}")
             elif names != ["AGENT"] if principal["type"] == "agent" else "AGENT" in names:
                 problems.append(f"{where} 在 {domain!r}：Agent 只持 AGENT，人不持 AGENT")
@@ -122,14 +192,8 @@ def main() -> None:
             principal_id = str(uuid.uuid4())
             conn.execute("INSERT INTO gov_principals(principal_id,scope_id,principal_type,display_name) VALUES (%s,%s,%s,%s)",
                          (principal_id, ids["scope_id"], principal["type"], principal["display_name"]))
-            assignments = []
-            for domain_key, roles in principal["roles"].items():
-                for role in roles:
-                    assignment_id = str(uuid.uuid4())
-                    conn.execute("INSERT INTO gov_role_assignments(assignment_id,scope_id,principal_id,domain_id,role)"
-                                 " VALUES (%s,%s,%s,%s,%s)",
-                                 (assignment_id, ids["scope_id"], principal_id, ids["domains"][domain_key], role))
-                    assignments.append({"domain": domain_key, "role": role, "assignment_id": assignment_id})
+            assignments = [grant(conn, ids["scope_id"], principal_id, domain_key, ids["domains"][domain_key], entry)
+                           for domain_key, entries in principal["roles"].items() for entry in entries]
             ids["principals"][key] = {"principal_id": principal_id, "type": principal["type"],
                                       "display_name": principal["display_name"], "assignments": assignments}
         # 文件在提交之前写：写不成就整个回滚，不留下没有 ids.json 的 scope。
@@ -138,9 +202,11 @@ def main() -> None:
                 json.dumps(activation[key], ensure_ascii=False, indent=1), encoding="utf-8")
         (out / "scope-policy.json").write_text(json.dumps(policy, ensure_ascii=False, indent=1), encoding="utf-8")
         (out / "ids.json").write_text(json.dumps(ids, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({"scope_id": ids["scope_id"], "domains": ids["domains"],
-                      "principals": {k: v["principal_id"] for k, v in ids["principals"].items()}},
-                     ensure_ascii=False, indent=1))
+    summary = {"scope_id": ids["scope_id"], "domains": ids["domains"],
+               "principals": {k: v["principal_id"] for k, v in ids["principals"].items()}}
+    if found := expiring(ids["principals"]):
+        summary["expiring"] = found
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

@@ -73,6 +73,29 @@ def test_a_domain_already_added_without_the_listed_roles_is_refused() -> None:
         add_domains.plan(ids_for(spec), ADD_EXAMPLE)
 
 
+LATER = {"role": "CEO", "valid_to": "2099-10-22T00:00:00+08:00"}
+
+
+def test_a_role_in_a_new_domain_may_carry_an_expiry() -> None:
+    additions = {"domains": {"agents": "Agents"}, "grants": {"ceo": {"agents": [LATER]}}}
+    assert add_domains.plan(ids_for(EO_EXAMPLE), additions) == ({"agents": "Agents"}, {"ceo": {"agents": [LATER]}}, [])
+
+
+def test_a_domain_already_added_is_checked_against_the_expiry_of_its_roles() -> None:
+    ids = ids_for(EO_EXAMPLE)
+    ids["domains"]["agents"] = str(uuid4())
+    ids["principals"]["ceo"]["assignments"].append({"domain": "agents", "role": "CEO", "assignment_id": str(uuid4()),
+                                                    "valid_to": LATER["valid_to"]})
+    same = {"domains": {"agents": "Agents"}, "grants": {"ceo": {"agents": [
+        {"role": "CEO", "valid_to": "2099-10-21T16:00:00Z"}]}}}
+    assert add_domains.plan(ids, same) == ({}, {}, ["agents"])
+    with pytest.raises(ValueError, match="ceo 在 agents 的 CEO（到期 2099-10-23T00:00:00\\+08:00）"):
+        add_domains.plan(ids, {"domains": {"agents": "Agents"}, "grants": {"ceo": {"agents": [
+            {"role": "CEO", "valid_to": "2099-10-23T00:00:00+08:00"}]}}})
+    with pytest.raises(ValueError, match="ceo 在 agents 的 CEO"):
+        add_domains.plan(ids, {"domains": {"agents": "Agents"}, "grants": {"ceo": {"agents": ["CEO"]}}})
+
+
 @pytest.mark.parametrize(("additions", "says"), [
     ({"grants": {}}, "domains 必须有"),
     ({"domains": {"agents": "Agents"}, "notes": "x"}, "只能有 domains 与 grants"),
@@ -84,6 +107,8 @@ def test_a_domain_already_added_without_the_listed_roles_is_refused() -> None:
     ({"domains": {"agents": "Agents"}, "grants": {"tianshu": {"agents": ["OWNER"]}}}, "Agent 只持 AGENT"),
     ({"domains": {"agents": "Agents"}, "grants": {"ceo": {"agents": ["CEO", "AGENT"]}}}, "人不持 AGENT"),
     ({"domains": {"agents": "Agents"}, "grants": {"ceo": {"agents": ["BOSS"]}}}, "world 角色"),
+    ({"domains": {"agents": "Agents"}, "grants": {"ceo": {"agents": [{"role": "CEO", "valid_to": "2099-10-22"}]}}},
+     "要带时区"),
 ])
 def test_an_addition_that_does_not_hold_is_refused_before_anything_is_written(additions, says) -> None:
     with pytest.raises(ValueError, match=says):

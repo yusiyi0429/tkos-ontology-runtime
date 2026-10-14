@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime
 from importlib.metadata import version
 import importlib.util
 import json
@@ -367,10 +368,11 @@ def test_when_the_writer_is_the_operator_the_note_names_them_once(tmp_path):
     service = Service({MISSION: mission_view(), GOAL: goal_view()}, actor=OPERATOR)
     p, said = make(tmp_path, service, writer="eo-dri")
     p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
-    header = "以下记录由E&O DRI按Method DRI的书面要求于 2026-10-13 代为录入，待Method DRI本人复核："
+    header = "以下记录由E&O DRI按Method DRI的书面要求于 {date} 代为录入，待Method DRI本人复核："
     note = service.posts("/v1/actions", "operator")[0]
-    assert note["params"]["content"]["text"].split("\n")[0] == header
-    assert f"  | {header}" in said  # 提交前的摘要里就是这句
+    assert note["params"]["content"]["text"].split("\n")[0] == header.format(date="2026-10-13")  # 回执记下的日子
+    today = datetime.now(proxy.CHINA).date().isoformat()
+    assert f"  | {header.format(date=today)}" in said  # 提交前的摘要里就是这句，日子按当天预告
 
 
 @pytest.mark.parametrize("for_key, why", [("nobody", "没有主体"), ("tianshu", "Agent"), ("ceo", "本人"),

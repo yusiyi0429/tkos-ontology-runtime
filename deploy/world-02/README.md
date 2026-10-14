@@ -96,7 +96,7 @@ ls -l $LAB/out $LAB/out-smoke
 
 脚本一次供给一个 scope：`SPEC` 默认 `$LAB/spec.json`、`OUT` 默认 `$LAB/out`，两遍各自按下面的幂等规则跑，下文的 `out/` 对冒烟那一遍就是 `out-smoke/`。
 
-1. `provision.py`（在 `migrate` 服务的容器里跑，`DATABASE_URL` 是 owner 连接串）先校验 spec，再在一个事务里建 scope、域、主体与角色指派，并写 `out/ids.json`（scope、域、主体 id 与角色）、`out/scope-policy.json`（默认协议 `tkos.world`、默认契约 `tkos.world/0.2`、钉 0.2 profile）、每个域一份 `out/activation-<域id>.json`。激活策略与 0.2 验收（`acceptance/world_v02/fixture.py`）同一规则：只开支持登记里已实现的动作，门动作按登记的门表（周期目标的承诺 DOMAIN_DRI、确认 CEO，Mission 的承诺 OWNER、确认 DOMAIN_DRI，长期目标确认与关注标记 CEO），其余对全部 world 角色开放，谁能做什么由服务代码的责任人规则拦下。`out/ids.json` 已存在就跳过（否则会建出第二个 scope）。
+1. `provision.py`（在 `migrate` 服务的容器里跑，`DATABASE_URL` 是 owner 连接串）先校验 spec，再在一个事务里建 scope、域、主体与角色指派，并写 `out/ids.json`（scope、域、主体 id 与角色；角色可以带到期时间，见第 14.5 节）、`out/scope-policy.json`（默认协议 `tkos.world`、默认契约 `tkos.world/0.2`、钉 0.2 profile）、每个域一份 `out/activation-<域id>.json`。激活策略与 0.2 验收（`acceptance/world_v02/fixture.py`）同一规则：只开支持登记里已实现的动作，门动作按登记的门表（周期目标的承诺 DOMAIN_DRI、确认 CEO，Mission 的承诺 OWNER、确认 DOMAIN_DRI，长期目标确认与关注标记 CEO），其余对全部 world 角色开放，谁能做什么由服务代码的责任人规则拦下。`out/ids.json` 已存在就跳过（否则会建出第二个 scope）。
 2. 镜像里的 `tkos-governed-control`（安装材料在 `/opt/tkos/docs/`，owner 连接串给 `MIGRATION_DATABASE_URL`）依次 `install-profile`（0.2 的 profile、契约、登记三份一起校验钉定）、`install-policy`、`set-registry`（0.2 支持登记）、每个域一次 `install-activation-policy`，最后 `status`。重跑时 profile 报 `already_installed`，策略与登记各加一条同内容的新序号，无害。
 3. 每个主体签一枚 90 天的凭证写进 `out/<键>.token`（0600，不进日志）；已有的文件跳过。到期前 `rotate-credential --grace-minutes` 轮换，吊销 `revoke-credential`。
 
@@ -306,7 +306,7 @@ rm -rf /tmp/tkos-secrets
 
 `provision.py` 只在建 scope 时供给一次，控制面只给已有主体签发、轮换、吊销凭证。已在运行的 scope 要加人（例如给某人的 Codex 建一个 Agent 身份），用 `add-principals.sh`：它在 `migrate` 容器里跑 `add_principals.py`，在一个事务里建主体与角色指派，提交前把 `ids.json` 原子换成追加后的版本（没提交成就换回原样）；再给清单里还没有凭证文件的主体签 90 天凭证。不重装 profile 与策略，不动已有主体。
 
-追加清单的写法同 spec 的 `principals`，域键必须是 `ids.json` 里已有的域，校验与供给同一套（Agent 只持 AGENT，人不持 AGENT）。按键幂等：已加过、类型、显示名与角色都一致的键跳过，不一致就整份拒绝，改已有主体不在这里做。`ids.json` 指的 scope 不在这个库里就拒绝，防止连错库或拿错输出目录。上一次留下的文件已 `chown` 回部署用户也能重跑：`ids.json` 是写临时文件再换名，凭证只写新文件、已有的跳过。
+追加清单的写法同 spec 的 `principals`（角色可以带到期时间，见第 14.5 节），域键必须是 `ids.json` 里已有的域，校验与供给同一套（Agent 只持 AGENT，人不持 AGENT）。按键幂等：已加过、类型、显示名与角色（含到期时间）都一致的键跳过，不一致就整份拒绝，改已有主体不在这里做。`ids.json` 指的 scope 不在这个库里就拒绝，防止连错库或拿错输出目录。上一次留下的文件已 `chown` 回部署用户也能重跑：`ids.json` 是写临时文件再换名，凭证只写新文件、已有的跳过。
 
 样例 `principals-add.example.json` 给 CEO 的 Codex 建一个只在公司域持 AGENT 的 Agent。它能读整个 scope（读只看 scope 内有没有生效指派）；记外部事件与更正不分域；写快照、修订、提出与路由问题只能落在公司层对象上；E&O 对象的快照、修订、开始与交付都做不了。门、指派、建对象与代记照旧不在 Agent 面上。
 
@@ -332,7 +332,7 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-onl
 
 0.2 里一个域只能有一个责任单元，能力域与战场各占一个域。`provision.py` 只在建 scope 时建域，第 12 节只往已有的域里加人。已在运行的 scope 要多一个能力域，用 `add-domains.sh`：它在 `migrate` 容器里跑 `add_domains.py`，在一个事务里建域、给清单列的已有主体加新域里的角色，提交前把 `ids.json` 原子换成追加后的版本（没提交成就换回原样）；再给库里还没有激活策略的域装策略（`tkos-governed-control install-activation-policy`，策略与供给时同一规则）。装上之前，新域里的动作一律被拒。不重装 profile，不动已有的域与已有域里的角色。
 
-追加清单：`domains` 是域键到域名；`grants` 是已有主体在新域里的角色，例如 CEO 要在新域持 CEO 才能建单元、确认目标，天枢要持 AGENT 才能在新域写与代记。`grants` 只能落在这份清单列的域上，已有域里改角色不在这里做；角色规则同 spec。按键幂等：`ids.json` 里已有的域跳过，但库里的域名要与清单一致、清单给它的角色要都已在 `ids.json` 里，否则整份拒绝；重跑只给还没有策略的域装策略。新域里的新主体（DRI、Mission Owner 与他们的 Agent）之后照第 12 节加。
+追加清单：`domains` 是域键到域名；`grants` 是已有主体在新域里的角色，例如 CEO 要在新域持 CEO 才能建单元、确认目标，天枢要持 AGENT 才能在新域写与代记。`grants` 只能落在这份清单列的域上，已有域里改角色不在这里做；角色规则同 spec（可以带到期时间，见第 14.5 节）。按键幂等：`ids.json` 里已有的域跳过，但库里的域名要与清单一致、清单给它的角色（含到期时间）要都已在 `ids.json` 里，否则整份拒绝；重跑只给还没有策略的域装策略。新域里的新主体（DRI、Mission Owner 与他们的 Agent）之后照第 12 节加。
 
 策略文件与待装清单在提交之后写，也是先写临时文件再换名：换名只要输出目录属 10001（下面的 `sudo chown 10001 $LAB/out`），上一次留下、已 `chown` 回部署用户的同名文件挡不住重跑，不必先删。旧版 `add_domains.py` 原地覆盖写，遇到这种文件会在提交之后报 PermissionError、新域的策略没装（2026-10-09 主机上遇到过），主机上的副本要按下面的 `scp` 换成新的。
 
@@ -363,9 +363,9 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-onl
 
 ## 14. 调整已有主体的角色
 
-已有域里换人持某个角色（例如一个域的 DOMAIN_DRI 换人），用 `change-roles.sh`：它在 `migrate` 容器里跑 `change_roles.py`，在一个事务里停用要撤的指派（`active=false`，`valid_to` 记为此刻，不删）、建要加的指派，并推进 scope 的 `auth_epoch`（同控制面吊销，与在途的已授权事务串行）；提交前把 `ids.json` 原子换成调整后的版本。不签凭证，不动策略与主体本身。
+已有域里换人持某个角色（例如一个域的 DOMAIN_DRI 换人），用 `change-roles.sh`：它在 `migrate` 容器里跑 `change_roles.py`，在一个事务里停用要撤的指派（`active=false`，`valid_to` 记为此刻，已经到期的保留原值；不删）、建要加的指派，并推进 scope 的 `auth_epoch`（同控制面吊销，与在途的已授权事务串行）；提交前把 `ids.json` 原子换成调整后的版本。不签凭证，不动策略与主体本身。
 
-调整清单：`grant` 与 `revoke` 都是 `{主体键: {域键: [角色…]}}`，主体与域必须已在 `ids.json` 里；加的角色按 spec 的规则校验，同一个主体、域、角色不能既加又撤。按内容幂等：已持有的不再加，`ids.json` 里已经没有的不再撤，跳过的项都打印出来；要撤的指派在库里已经不生效（`ids.json` 与库不一致）就整份拒绝。
+调整清单：`grant` 与 `revoke` 都是 `{主体键: {域键: [角色…]}}`，主体与域必须已在 `ids.json` 里；加的角色按 spec 的规则校验（可以带到期时间，见第 14.5 节），撤只写角色名，同一个主体、域、角色不能既加又撤。按内容幂等：已持有的（域、角色、到期时间都相同）不再加，`ids.json` 里已经没有的不再撤，跳过的项都打印出来；要撤的指派在库里已经停用（`ids.json` 与库不一致）就整份拒绝，只是到期、还没停用的照样撤。
 
 样例 `roles-change.example.json` 把 E&O 的 DOMAIN_DRI 从 `eo-dri` 换到 `eo-owner`，两人原有的 OWNER 与 IC 不动。主体键是供给时起的名字，换角色后键与凭证文件名都不改。
 
@@ -388,6 +388,22 @@ sudo chown -R "$USER:$USER" $LAB/out
 ```
 
 之后把主机上 `spec.json` 里的角色照改（重建时按它供给），连同新的 `ids.json` 与调整清单照第 10 节拷进 tkos-secrets。
+
+## 14.5 带到期时间的角色
+
+供给（第 4–5 节的 spec）、加主体（第 12 节）、加域（第 13 节）、调整角色（第 14 节的 `grant`）里的每个角色条目，都可以写成带到期时间的形式，用于临时授权，例如预装期给代录身份的 CEO：
+
+```json
+{"company": [{"role": "CEO", "valid_to": "2026-10-22T00:00:00+08:00"}], "aidc": ["CEO"]}
+```
+
+- 到期时间是带时区的 ISO 8601，必须晚于现在。它写进这条指派的 `valid_to`，`ids.json` 里这一行也多一个 `valid_to`（照清单的写法记）。不写就不到期，行为和以前一样。
+- 到期以后不用撤。world 0.2 的判权（鉴权时取生效指派、激活策略）、「谁负责」、路由承接人与验收人的检查都按 `valid_to` 过滤，到期就不再算。一个主体的指派全部到期后，读也是 403。Method、A2、A3 的指派查询没有逐个核过，带到期的授权先只在 world 0.2 的 scope 里用。
+- 按内容幂等时，到期时间算内容（同一时刻的不同写法算同一个）。主体、域、角色相同而到期时间不同，是两条指派：已持有不到期的同一角色时再加带到期的，两条并存，这个角色不会到期。要让已有的角色到期，先按第 14 节撤，再另跑一次加。
+- 撤只写角色名：这个主体在这个域持有的这个角色，不论到期时间都撤。已经到期的照样能撤，停用但 `valid_to` 保留原值，打印时标「已到期」。
+- 到期以后，原来那份清单不能重跑（到期时间已不晚于现在，整份拒绝）。要续期，另写一份带新到期时间的清单。
+- 打印：`provision.py` 与 `add_principals.py` 的执行输出多一项 `expiring`，列出带到期时间的指派；`add_domains.py` 与 `change_roles.py` 的 `granted` 照清单原样列出到期时间。
+- 只改了四个脚本，不改库、不改服务端、不用发版。主机上照第 12–14 节的 `scp` 换脚本，四个 `.py` 要一起换：另外三个都从同目录加载 `provision.py`，新旧混用会出错。
 
 ## 15. 给人用的门脚本
 
@@ -549,3 +565,11 @@ $P assign <对象 id> --base <版本号> --to <主体键> --source "…" --for <
 - 归档：tkos-secrets 71572b6（`compose.env` 五个镜像标签，与主机 `.env` 逐字节一致；README 的当前版本）。
 
 未验证：同事机器上的第一次升级（`docs/world-onboarding.md` 第十节那一行；Mac 的写法只对本地服务端到端跑过，Windows 没跑过）。
+
+第 14.5 节，2026-10-14 本机隔离验收栈：四个脚本的连库用例（`-m owner`）15 项全过，其中两条是新加的。一条给新主体一个 12 秒后到期的 CEO：到期前鉴权认它，到期后没撤也不再认。另一条用 `change_roles.py` 加带到期的角色：到期后照样能撤，`valid_to` 不动。端到端用真 API，驱动脚本不入库，按需求给 5 分钟后到期的 CEO，17 项全过：
+- 用 `add_principals.py` 加三个人：只持到期 CEO 的、到期 CEO 另加不到期 VERIFIER 的、不到期 CEO 的对照。
+- 到期前三人都能在公司层建长期目标，「谁负责」列出三人。
+- 到期后中间没撤：前两人同一请求在 prepare 与提交都是 FORBIDDEN，业务表不变；「谁负责」不再列出他们；对照照旧能建。只持到期 CEO 的那位读也是 403。
+- 到期后用 `change_roles.py` 撤得掉，标「已到期」；重跑原来的追加清单整份拒绝。
+
+没在主机上跑。

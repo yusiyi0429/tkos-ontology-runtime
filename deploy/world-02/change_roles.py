@@ -6,9 +6,11 @@ DATABASE_URL）运行；只用于实验实例，不是生产身份管理工具�
 
 用法：python change_roles.py <调整清单.json> <输出目录>
 调整清单：{"grant": {<主体键>: {<域键>: [角色…]}}, "revoke": {<主体键>: {<域键>: [角色…]}}}，至少有一项；主体与域都
-必须已在 ids.json 里，同一个主体、域、角色不能既加又撤。加的角色按 spec 的规则校验（Agent 只持 AGENT，人不持 AGENT）。
-撤角色是把 ids.json 记的那几条指派停用（active=false，valid_to 记为此刻），不删，库里留着历史。按内容幂等：已持有的
-角色不再加，ids.json 里已经没有的角色不再撤，跳过的项都打印出来。有改动时在同一个事务里推进 scope 的 auth_epoch：
+必须已在 ids.json 里，同一个主体、域、角色不能既加又撤。加的角色按 spec 的规则校验（Agent 只持 AGENT，人不持 AGENT，
+可带到期时间）；撤只写角色名，ids.json 里这个主体在这个域持有的这个角色，不论到期时间，都撤。撤角色是把 ids.json 记的
+那几条指派停用（active=false，valid_to 记为此刻；已经到期的保留原来的 valid_to，打印时标「已到期」），不删，库里留着
+历史。按内容幂等：已持有的角色（域、角色、到期时间都相同）不再加，ids.json 里已经没有的角色不再撤，跳过的项都打印
+出来；同一个角色换一个到期时间再加，是另一条指派，原来那条照旧生效。有改动时在同一个事务里推进 scope 的 auth_epoch：
 与控制面吊销一样锁住 scope 行，和在途的已授权事务串行。ids.json 在提交之前原子替换为调整后的版本（撤掉的指派从列表
 里去掉），事务没提交成就换回原来的内容。
 """
@@ -20,7 +22,6 @@ import json
 import os
 from pathlib import Path
 import sys
-import uuid
 
 
 def _load_provision():
@@ -50,32 +51,37 @@ def plan(ids: dict, changes: object) -> tuple[dict, dict, list[str]]:
                 problems.append(f"{part}：主体 {key!r} 不在 ids.json 里")
             elif not isinstance(roles, dict) or not roles or set(roles) - set(ids["domains"]):
                 problems.append(f"{part}：主体 {key!r} 的域必须是 ids.json 里已有的域")
-            elif any(not isinstance(names, list) or not names or len(set(names)) != len(names)
-                     or any(name not in provision.WORLD_ROLES for name in names) for names in roles.values()):
-                problems.append(f"{part}：主体 {key!r} 的角色是不重复的 world 角色 {provision.WORLD_ROLES}")
+            elif part == "revoke" and any(
+                    not isinstance(names, list) or not names or any(name not in provision.WORLD_ROLES for name in names)
+                    or len(set(names)) != len(names) for names in roles.values()):
+                problems.append(f"revoke：主体 {key!r} 的角色是不重复的 world 角色 {provision.WORLD_ROLES}，不写到期时间")
     if problems:
         raise ValueError("；".join(problems))
-    items = {part: {(key, domain, role) for key, roles in section.items() for domain, names in roles.items()
-                    for role in names} for part, section in sections.items()}
-    both = sorted(f"{key} 在 {domain} 的 {role}" for key, domain, role in items["grant"] & items["revoke"])
-    if both:
-        raise ValueError(f"这些角色既要加又要撤：{both}")
     if sections["grant"]:
-        # 与供给同一套角色校验：Agent 只持 AGENT、人不持 AGENT。
+        # 与供给同一套角色校验：不重复的 world 角色，Agent 只持 AGENT、人不持 AGENT，到期时间带时区、晚于现在。
         provision.check_spec({"tenant_id": ids["tenant_id"], "domains": {key: key for key in ids["domains"]},
                               "principals": {key: {"type": ids["principals"][key]["type"],
                                                    "display_name": ids["principals"][key]["display_name"],
                                                    "roles": roles} for key, roles in sections["grant"].items()}})
+    entries = {part: sorted(((key, domain, entry) for key, roles in section.items() for domain, listed in roles.items()
+                             for entry in listed), key=lambda item: (item[0], item[1], provision.role_of(item[2])))
+               for part, section in sections.items()}
+    items = {part: {(key, domain, provision.role_of(entry)) for key, domain, entry in listed}
+             for part, listed in entries.items()}
+    both = sorted(f"{key} 在 {domain} 的 {role}" for key, domain, role in items["grant"] & items["revoke"])
+    if both:
+        raise ValueError(f"这些角色既要加又要撤：{both}")
     rows = lambda key, domain, role: [row for row in ids["principals"][key]["assignments"]  # noqa: E731
                                       if (row["domain"], row["role"]) == (domain, role)]
-    grants: dict[str, dict[str, list[str]]] = {}
+    grants: dict[str, dict[str, list]] = {}
     revokes: dict[str, list[dict]] = {}
     skipped = []
-    for key, domain, role in sorted(items["grant"]):
-        if rows(key, domain, role):
-            skipped.append(f"加 {key} 在 {domain} 的 {role}：已持有")
+    for key, domain, entry in entries["grant"]:
+        if provision.assignment_key(domain, entry) in {provision.assignment_key(row["domain"], row)
+                                                      for row in ids["principals"][key]["assignments"]}:
+            skipped.append(f"加 {provision.said(key, domain, entry)}：已持有")
         else:
-            grants.setdefault(key, {}).setdefault(domain, []).append(role)
+            grants.setdefault(key, {}).setdefault(domain, []).append(entry)
     for key, domain, role in sorted(items["revoke"]):
         if rows(key, domain, role):
             revokes.setdefault(key, []).extend(rows(key, domain, role))
@@ -84,9 +90,9 @@ def plan(ids: dict, changes: object) -> tuple[dict, dict, list[str]]:
     return grants, revokes, skipped
 
 
-def apply(conn, ids: dict, grants: dict, revokes: dict) -> dict:
-    """在调用方的事务里停用与新建角色指派、推进 auth_epoch，返回调整后的 ids（不改入参）。ids.json 指的 scope 与域
-    必须已在这个库里，要撤的每条指派在库里必须还生效。"""
+def apply(conn, ids: dict, grants: dict, revokes: dict) -> tuple[dict, set[str]]:
+    """在调用方的事务里停用与新建角色指派、推进 auth_epoch，返回（调整后的 ids，撤之前已经到期的指派 id）；不改入参。
+    ids.json 指的 scope 与域必须已在这个库里，要撤的每条指派在库里必须还没停用（到期了也算没停用）。"""
     conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
     conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
     conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (ids["scope_id"],))
@@ -100,33 +106,33 @@ def apply(conn, ids: dict, grants: dict, revokes: dict) -> dict:
         raise ValueError(f"库里这个 scope 没有 ids.json 列的域：{missing}")
     # 先锁 scope 行（同控制面吊销），之后的停用与新建都和在途的已授权事务串行。
     conn.execute("UPDATE gov_scopes SET auth_epoch=auth_epoch+1 WHERE scope_id=%s", (ids["scope_id"],))
-    updated = copy.deepcopy(ids)
+    updated, expired = copy.deepcopy(ids), set()
     for key, rows in revokes.items():
         principal_id = ids["principals"][key]["principal_id"]
         for row in rows:
-            if conn.execute(
-                    """UPDATE gov_role_assignments SET active=false, valid_to=clock_timestamp()
-                        WHERE scope_id=%s AND assignment_id=%s AND principal_id=%s AND domain_id=%s AND role=%s
-                          AND active AND (valid_to IS NULL OR valid_to > clock_timestamp())
-                       RETURNING assignment_id""",
-                    (ids["scope_id"], row["assignment_id"], principal_id, ids["domains"][row["domain"]],
-                     row["role"])).fetchone() is None:
-                raise ValueError(f"库里没有 ids.json 记的这条生效指派：{key} 在 {row['domain']} 的 {row['role']}"
+            # 已经到期的也停用，但 valid_to 不往后挪（LEAST 忽略 NULL：不到期的记为此刻）；按语句开始的时刻判它
+            # 撤之前是否已到期，只用于打印。
+            found = conn.execute(
+                """UPDATE gov_role_assignments SET active=false, valid_to=LEAST(valid_to, clock_timestamp())
+                    WHERE scope_id=%s AND assignment_id=%s AND principal_id=%s AND domain_id=%s AND role=%s AND active
+                   RETURNING valid_to < statement_timestamp() AS expired""",
+                (ids["scope_id"], row["assignment_id"], principal_id, ids["domains"][row["domain"]],
+                 row["role"])).fetchone()
+            if found is None:
+                raise ValueError(f"库里没有 ids.json 记的这条指派，或已停用：{key} 在 {row['domain']} 的 {row['role']}"
                                  f"（{row['assignment_id']}）；ids.json 与库不一致")
+            if found[0]:
+                expired.add(row["assignment_id"])
         gone = {row["assignment_id"] for row in rows}
         updated["principals"][key]["assignments"] = [row for row in updated["principals"][key]["assignments"]
                                                      if row["assignment_id"] not in gone]
     for key, roles in grants.items():
         principal = updated["principals"][key]
-        for domain_key, names in roles.items():
-            for role in names:
-                assignment_id = str(uuid.uuid4())
-                conn.execute("INSERT INTO gov_role_assignments(assignment_id,scope_id,principal_id,domain_id,role)"
-                             " VALUES (%s,%s,%s,%s,%s)",
-                             (assignment_id, ids["scope_id"], principal["principal_id"], ids["domains"][domain_key],
-                              role))
-                principal["assignments"].append({"domain": domain_key, "role": role, "assignment_id": assignment_id})
-    return updated
+        for domain_key, entries in roles.items():
+            principal["assignments"].extend(
+                provision.grant(conn, ids["scope_id"], principal["principal_id"], domain_key,
+                                ids["domains"][domain_key], entry) for entry in entries)
+    return updated, expired
 
 
 def main() -> None:
@@ -135,13 +141,14 @@ def main() -> None:
     before = path.read_text(encoding="utf-8")  # 没有 ids.json 就是还没供给，直接报错
     ids = json.loads(before)
     grants, revokes, skipped = plan(ids, changes)
+    expired: set[str] = set()
     if grants or revokes:
         import psycopg  # 只在写库时需要；plan 的测试不连库
 
         staged, replaced = path.with_name("ids.json.tmp"), False
         try:
             with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-                updated = apply(conn, ids, grants, revokes)
+                updated, expired = apply(conn, ids, grants, revokes)
                 # 在提交之前原子替换：替换不成就整个回滚；提交不成就换回原来的内容。
                 staged.write_text(json.dumps(updated, ensure_ascii=False, indent=1), encoding="utf-8")
                 os.replace(staged, path)
@@ -152,7 +159,8 @@ def main() -> None:
             staged.unlink(missing_ok=True)
             raise
     print(json.dumps({"scope_id": ids["scope_id"], "granted": grants,
-                      "revoked": {key: [f"{row['domain']} {row['role']}" for row in rows]
+                      "revoked": {key: [f"{row['domain']} {row['role']}"
+                                        + ("（已到期）" if row["assignment_id"] in expired else "") for row in rows]
                                   for key, rows in revokes.items()},
                       "skipped": skipped}, ensure_ascii=False, indent=1))
 

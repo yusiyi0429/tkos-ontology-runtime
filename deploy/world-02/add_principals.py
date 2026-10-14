@@ -6,13 +6,14 @@ provision.py 只在建 scope 时供给一次（输出目录里已有 ids.json �
 不是生产身份管理工具。凭证不在这里签，由 add-principals.sh 接着用 tkos-governed-control issue-credential 签。
 
 用法：python add_principals.py <追加清单.json> <输出目录>
-追加清单：{"principals": {<键>: {"type", "display_name", "roles": {<域键>: [角色…]}}}}，主体的写法同 spec，
-域键必须是 ids.json 里已有的域。按键幂等：ids.json 里已有的键，类型、显示名与角色都一致就跳过，不一致就整份拒绝
-（改已有主体不在这里做）；其余的键在一个事务里建主体与角色指派。ids.json 在提交之前原子替换为追加后的版本，
-事务没提交成就换回原来的内容。
+追加清单：{"principals": {<键>: {"type", "display_name", "roles": {<域键>: [角色…]}}}}，主体的写法同 spec（角色
+可带到期时间），域键必须是 ids.json 里已有的域。按键幂等：ids.json 里已有的键，类型、显示名与角色（含到期时间）都
+一致就跳过，不一致就整份拒绝（改已有主体不在这里做）；其余的键在一个事务里建主体与角色指派。ids.json 在提交之前
+原子替换为追加后的版本，事务没提交成就换回原来的内容。
 """
 from __future__ import annotations
 
+from collections import Counter
 import copy
 import importlib.util
 import json
@@ -33,12 +34,14 @@ def _load_provision():
 provision = _load_provision()
 
 
-def _held(principal: dict) -> dict:
-    """ids.json 里一个主体按域列出的角色。"""
-    held: dict[str, list[str]] = {}
-    for row in principal["assignments"]:
-        held.setdefault(row["domain"], []).append(row["role"])
-    return held
+def _held(principal: dict) -> Counter:
+    """ids.json 里一个主体的指派内容（域、角色、到期时间）。"""
+    return Counter(provision.assignment_key(row["domain"], row) for row in principal["assignments"])
+
+
+def _wanted(roles: dict) -> Counter:
+    """追加清单里一个主体的指派内容（域、角色、到期时间）。"""
+    return Counter(provision.assignment_key(domain, entry) for domain, entries in roles.items() for entry in entries)
 
 
 def plan(ids: dict, additions: object) -> tuple[dict, list[str]]:
@@ -53,10 +56,8 @@ def plan(ids: dict, additions: object) -> tuple[dict, list[str]]:
         existing = ids["principals"].get(key)
         if existing is None:
             new[key] = principal
-        elif ((existing["type"], existing["display_name"],
-               {domain: sorted(roles) for domain, roles in _held(existing).items()})
-              == (principal["type"], principal["display_name"],
-                  {domain: sorted(roles) for domain, roles in principal["roles"].items()})):
+        elif ((existing["type"], existing["display_name"], _held(existing))
+              == (principal["type"], principal["display_name"], _wanted(principal["roles"]))):
             skipped.append(key)
         else:
             conflicts.append(key)
@@ -83,14 +84,8 @@ def add(conn, ids: dict, new: dict) -> dict:
         principal_id = str(uuid.uuid4())
         conn.execute("INSERT INTO gov_principals(principal_id,scope_id,principal_type,display_name) VALUES (%s,%s,%s,%s)",
                      (principal_id, ids["scope_id"], principal["type"], principal["display_name"]))
-        assignments = []
-        for domain_key, roles in principal["roles"].items():
-            for role in roles:
-                assignment_id = str(uuid.uuid4())
-                conn.execute("INSERT INTO gov_role_assignments(assignment_id,scope_id,principal_id,domain_id,role)"
-                             " VALUES (%s,%s,%s,%s,%s)",
-                             (assignment_id, ids["scope_id"], principal_id, ids["domains"][domain_key], role))
-                assignments.append({"domain": domain_key, "role": role, "assignment_id": assignment_id})
+        assignments = [provision.grant(conn, ids["scope_id"], principal_id, domain_key, ids["domains"][domain_key],
+                                       entry) for domain_key, entries in principal["roles"].items() for entry in entries]
         updated["principals"][key] = {"principal_id": principal_id, "type": principal["type"],
                                       "display_name": principal["display_name"], "assignments": assignments}
     return updated
@@ -119,9 +114,11 @@ def main() -> None:
                 path.write_text(before, encoding="utf-8")
             staged.unlink(missing_ok=True)
             raise
-    print(json.dumps({"scope_id": ids["scope_id"],
-                      "added": {key: updated["principals"][key]["principal_id"] for key in new},
-                      "skipped": skipped}, ensure_ascii=False, indent=1))
+    summary = {"scope_id": ids["scope_id"], "added": {key: updated["principals"][key]["principal_id"] for key in new},
+               "skipped": skipped}
+    if found := provision.expiring({key: updated["principals"][key] for key in new}):
+        summary["expiring"] = found
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

@@ -8,9 +8,9 @@ provision.py 只在建 scope 时建域；add_principals.py 只往已有的域里
 
 用法：python add_domains.py <追加清单.json> <输出目录>
 追加清单：{"domains": {<域键>: <域名>}, "grants": {<已有主体键>: {<域键>: [角色…]}}}，grants 可省。grants 只能落在
-这份清单列的域上（已有域里改角色不在这里做），角色规则同 spec（Agent 只持 AGENT，人不持 AGENT）。按键幂等：ids.json
-里已有的域键跳过，但库里的域名必须与清单一致、清单给它的角色必须都已在 ids.json 里，否则整份拒绝；其余的域与角色在
-一个事务里建。ids.json 在提交之前原子替换为追加后的版本，事务没提交成就换回原来的内容。
+这份清单列的域上（已有域里改角色不在这里做），角色规则同 spec（Agent 只持 AGENT，人不持 AGENT，可带到期时间）。按键
+幂等：ids.json 里已有的域键跳过，但库里的域名必须与清单一致、清单给它的角色（含到期时间）必须都已在 ids.json 里，
+否则整份拒绝；其余的域与角色在一个事务里建。ids.json 在提交之前原子替换为追加后的版本，事务没提交成就换回原来的内容。
 提交之后另写到输出目录（也是先写临时文件再换名）：库里还没有激活策略的每个域一份 activation-<域id>.json，以及
 activation-pending.txt（每行一个域 id）。
 """
@@ -62,9 +62,10 @@ def plan(ids: dict, additions: object) -> tuple[dict, dict, list[str]]:
                                                    "display_name": ids["principals"][key]["display_name"],
                                                    "roles": roles} for key, roles in grants.items()}})
     skipped = [key for key in domains if key in ids["domains"]]
-    held = lambda key: {(row["domain"], row["role"]) for row in ids["principals"][key]["assignments"]}  # noqa: E731
-    missing = sorted(f"{key} 在 {domain} 的 {role}" for key, roles in grants.items() for domain in skipped
-                     for role in roles.get(domain, []) if (domain, role) not in held(key))
+    held = lambda key: {provision.assignment_key(row["domain"], row)  # noqa: E731
+                        for row in ids["principals"][key]["assignments"]}
+    missing = sorted(provision.said(key, domain, entry) for key, roles in grants.items() for domain in skipped
+                     for entry in roles.get(domain, []) if provision.assignment_key(domain, entry) not in held(key))
     if missing:
         raise ValueError(f"这些域已在 ids.json 里，清单给的角色却没有：{missing}；已有域里改角色不在这里做")
     new_domains = {key: name for key, name in domains.items() if key not in ids["domains"]}
@@ -99,14 +100,10 @@ def add(conn, ids: dict, listed: dict, new_domains: dict, new_grants: dict) -> t
         updated["domains"][key] = domain_id
     for key, roles in new_grants.items():
         principal = updated["principals"][key]
-        for domain_key, names in roles.items():
-            for role in names:
-                assignment_id = str(uuid.uuid4())
-                conn.execute("INSERT INTO gov_role_assignments(assignment_id,scope_id,principal_id,domain_id,role)"
-                             " VALUES (%s,%s,%s,%s,%s)",
-                             (assignment_id, ids["scope_id"], principal["principal_id"],
-                              updated["domains"][domain_key], role))
-                principal["assignments"].append({"domain": domain_key, "role": role, "assignment_id": assignment_id})
+        for domain_key, entries in roles.items():
+            principal["assignments"].extend(
+                provision.grant(conn, ids["scope_id"], principal["principal_id"], domain_key,
+                                updated["domains"][domain_key], entry) for entry in entries)
     installed = {str(row[0]) for row in conn.execute(
         "SELECT DISTINCT domain_id FROM gov_activation_policies WHERE scope_id=%s", (ids["scope_id"],))}
     return updated, [domain_id for domain_id in updated["domains"].values() if domain_id not in installed]

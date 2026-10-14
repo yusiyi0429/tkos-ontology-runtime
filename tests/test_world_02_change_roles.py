@@ -1,17 +1,20 @@
 """deploy/world-02/change_roles.py：调整已有主体在已有域里的角色。
 
-前半是纯逻辑（校验与按内容幂等），不连库；后半标 db 与 owner：先用 provision.py 供给一个随机 tenant 的 scope 并装好
-策略，再按样例把 E&O 的 DOMAIN_DRI 从 eo-dri 换到 eo-owner，核对库里的指派停用与新建、auth_epoch 前进、两人的门
-判权随之互换，重跑不变，写不成或 ids.json 与库不一致时库与 ids.json 都不变。
+前半是纯逻辑（校验与按内容幂等，到期时间算内容），不连库；后半标 db 与 owner：先用 provision.py 供给一个随机 tenant
+的 scope 并装好策略，再按样例把 E&O 的 DOMAIN_DRI 从 eo-dri 换到 eo-owner，核对库里的指派停用与新建、auth_epoch 前进、
+两人的门判权随之互换，重跑不变，写不成或 ids.json 与库不一致时库与 ids.json 都不变；另加一个带到期时间的角色，到期即
+不再算（不用撤），到期以后照样能撤。
 """
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 import importlib.util
 import json
 import os
 from pathlib import Path
 import sys
+import time
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -73,6 +76,45 @@ def test_once_applied_the_same_list_changes_nothing() -> None:
     ({"grant": {"eo-owner": {"eo": ["DOMAIN_DRI"]}}, "revoke": {"eo-owner": {"eo": ["DOMAIN_DRI"]}}}, "既要加又要撤"),
 ])
 def test_a_change_that_does_not_hold_is_refused_before_anything_is_written(changes, says) -> None:
+    with pytest.raises(ValueError, match=says):
+        change_roles.plan(ids_for(EO_EXAMPLE), changes)
+
+
+LATER = {"role": "CEO", "valid_to": "2099-10-22T00:00:00+08:00"}
+
+
+def test_the_same_role_with_another_expiry_is_another_assignment() -> None:
+    ids = ids_for(EO_EXAMPLE)  # ceo 在 eo 持不到期的 CEO
+    grants, revokes, skipped = change_roles.plan(ids, {"grant": {"ceo": {"eo": [LATER]}}})
+    assert (grants, revokes, skipped) == ({"ceo": {"eo": [LATER]}}, {}, [])
+
+
+def test_the_same_role_with_the_same_expiry_is_already_held() -> None:
+    ids = ids_for(EO_EXAMPLE)
+    ids["principals"]["ceo"]["assignments"].append({"domain": "company", "role": "VERIFIER",
+                                                    "assignment_id": str(uuid4()), "valid_to": LATER["valid_to"]})
+    grants, revokes, skipped = change_roles.plan(ids, {"grant": {"ceo": {"company": [
+        {"role": "VERIFIER", "valid_to": "2099-10-21T16:00:00Z"}]}}})
+    assert (grants, revokes) == ({}, {})
+    assert skipped == ["加 ceo 在 company 的 VERIFIER（到期 2099-10-21T16:00:00Z）：已持有"]
+
+
+def test_a_revoke_takes_every_assignment_of_the_role_whatever_its_expiry() -> None:
+    ids = ids_for(EO_EXAMPLE)
+    extra = {"domain": "eo", "role": "CEO", "assignment_id": str(uuid4()), "valid_to": LATER["valid_to"]}
+    ids["principals"]["ceo"]["assignments"].append(extra)
+    grants, revokes, skipped = change_roles.plan(ids, {"revoke": {"ceo": {"eo": ["CEO"]}}})
+    assert grants == {} and skipped == []
+    assert revokes == {"ceo": [row for row in ids["principals"]["ceo"]["assignments"] if row["domain"] == "eo"]}
+    assert len(revokes["ceo"]) == 2
+
+
+@pytest.mark.parametrize(("changes", "says"), [
+    ({"revoke": {"ceo": {"eo": [LATER]}}}, "不写到期时间"),
+    ({"grant": {"ceo": {"company": [{"role": "VERIFIER", "valid_to": "2026-01-01T00:00:00+08:00"}]}}}, "晚于现在"),
+    ({"grant": {"ceo": {"eo": [LATER]}}, "revoke": {"ceo": {"eo": ["CEO"]}}}, "既要加又要撤"),
+])
+def test_an_expiry_change_that_does_not_hold_is_refused(changes, says) -> None:
     with pytest.raises(ValueError, match=says):
         change_roles.plan(ids_for(EO_EXAMPLE), changes)
 
@@ -187,6 +229,74 @@ def test_the_dri_role_moves_and_the_gate_moves_with_it(provisioned, tmp_path, mo
     ids_bytes = (provisioned / "ids.json").read_bytes()
     _change(provisioned, DEPLOY / "roles-change.example.json", monkeypatch)
     assert (provisioned / "ids.json").read_bytes() == ids_bytes and _state(ids["scope_id"]) == (rows, epoch)
+
+
+def _can_confirm_period_goal(token: str, eo: str) -> bool:
+    from memory_service_runtime.governed import db
+    from memory_service_runtime.governed.errors import GovernedError
+
+    try:
+        with db.transaction(token) as (conn, ctx):
+            db.authorize_domain(conn, ctx, eo, "world_confirm_period_goal")
+        return True
+    except GovernedError as exc:
+        assert exc.code == "FORBIDDEN"
+        return False
+
+
+@pytest.mark.db
+@pytest.mark.owner
+def test_a_granted_expiry_ends_the_role_by_itself_and_revoking_it_afterwards_still_works(
+        provisioned, tmp_path, monkeypatch, capsys) -> None:
+    from memory_service_runtime.governed import control, db
+
+    ids = json.loads((provisioned / "ids.json").read_text(encoding="utf-8"))
+    eo = ids["domains"]["eo"]
+    expires = datetime.now(timezone.utc) + timedelta(seconds=12)
+    soon = expires.astimezone(timezone(timedelta(hours=8))).isoformat()
+    later = (expires + timedelta(hours=1)).isoformat()
+    changes = tmp_path / "grant.json"
+    changes.write_text(json.dumps({"grant": {"eo-owner": {"eo": [{"role": "CEO", "valid_to": soon}],
+                                             "company": [{"role": "VERIFIER", "valid_to": later}]}}}), encoding="utf-8")
+    _change(provisioned, changes, monkeypatch)
+    assert json.loads(capsys.readouterr().out)["granted"] == {"eo-owner": {
+        "company": [{"role": "VERIFIER", "valid_to": later}], "eo": [{"role": "CEO", "valid_to": soon}]}}
+    granted = {row["role"]: row for row in json.loads((provisioned / "ids.json").read_text(encoding="utf-8"))[
+        "principals"]["eo-owner"]["assignments"] if "valid_to" in row}
+    assert {role: row["valid_to"] for role, row in granted.items()} == {"CEO": soon, "VERIFIER": later}
+
+    db._close_pool()
+    try:
+        with control._connect() as conn:
+            control.issue_credential(conn, SimpleNamespace(
+                actor="test", reason="world-02 change roles test", scope_id=ids["scope_id"],
+                principal_id=ids["principals"]["eo-owner"]["principal_id"], label="eo-owner",
+                token_file=str(tmp_path / "eo-owner.token"), expires_in_days=1))
+        token = (tmp_path / "eo-owner.token").read_text().strip()
+        before = _can_confirm_period_goal(token, eo)
+        assert datetime.now(timezone.utc) < expires, "到期前的检查没在到期之前做完：窗口太短"
+        assert before
+        time.sleep(max(0.0, (expires - datetime.now(timezone.utc)).total_seconds()) + 1)
+        after = _can_confirm_period_goal(token, eo)
+        assert not after  # 没撤，到期就不再算
+    finally:
+        db._close_pool()
+
+    # 到期以后照样能撤：已到期的那条停用、valid_to 不动、标「已到期」；没到期的那条 valid_to 提前到此刻。
+    revoke = tmp_path / "revoke.json"
+    revoke.write_text(json.dumps({"revoke": {"eo-owner": {"eo": ["CEO"], "company": ["VERIFIER"]}}}), encoding="utf-8")
+    _change(provisioned, revoke, monkeypatch)
+    assert json.loads(capsys.readouterr().out)["revoked"] == {"eo-owner": ["company VERIFIER", "eo CEO（已到期）"]}
+    after = json.loads((provisioned / "ids.json").read_text(encoding="utf-8"))
+    assert [(row["domain"], row["role"]) for row in after["principals"]["eo-owner"]["assignments"]] == [
+        ("eo", "OWNER"), ("eo", "IC")]
+    with control._connect() as conn:
+        control._begin(conn, ids["scope_id"])
+        ended = {row["role"]: row for row in conn.execute(
+            "SELECT role, active, valid_to FROM gov_role_assignments WHERE scope_id=%s AND assignment_id = ANY(%s::uuid[])",
+            (ids["scope_id"], [row["assignment_id"] for row in granted.values()])).fetchall()}
+    assert (ended["CEO"]["active"], ended["CEO"]["valid_to"]) == (False, expires)
+    assert ended["VERIFIER"]["active"] is False and ended["VERIFIER"]["valid_to"] < datetime.fromisoformat(later)
 
 
 @pytest.mark.db

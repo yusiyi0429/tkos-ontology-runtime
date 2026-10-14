@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timezone
 import importlib.util
 import json
 from pathlib import Path
@@ -64,6 +65,49 @@ def test_a_spec_that_does_not_hold_is_refused_before_anything_is_written(change,
     change(spec)
     with pytest.raises(ValueError, match=says):
         provision.check_spec(spec)
+
+
+NOW = datetime(2026, 10, 20, 9, 0, tzinfo=timezone.utc)
+
+
+def test_a_role_may_carry_an_expiry_with_a_time_zone_later_than_now() -> None:
+    spec = deepcopy(EXAMPLE)
+    spec["principals"]["ceo"]["roles"]["company"] = [{"role": "CEO", "valid_to": "2026-10-22T00:00:00+08:00"}]
+    spec["principals"]["eo-ic"]["roles"]["eo"] = ["IC", {"role": "VERIFIER", "valid_to": "2026-10-20T09:00:01Z"}]
+    spec["principals"]["tianshu"]["roles"]["eo"] = [{"role": "AGENT", "valid_to": "2026-10-21T00:00:00+00:00"}]
+    provision.check_spec(spec, now=NOW)
+
+
+@pytest.mark.parametrize(("entry", "says"), [
+    ({"role": "CEO", "valid_to": "2026-10-22T00:00:00"}, "要带时区"),
+    ({"role": "CEO", "valid_to": "2026-10-20T17:00:00+08:00"}, "要晚于现在"),
+    ({"role": "CEO", "valid_to": "10/22"}, "不是 ISO 8601"),
+    ({"role": "CEO", "valid_to": 1792857600}, "不是 ISO 8601"),
+    ({"role": "CEO"}, "写成"),
+    ({"role": "CEO", "valid_to": "2026-10-22T00:00:00+08:00", "note": "x"}, "写成"),
+    ({"role": "BOSS", "valid_to": "2026-10-22T00:00:00+08:00"}, "world 角色"),
+    ({"role": ["CEO"], "valid_to": "2026-10-22T00:00:00+08:00"}, "world 角色"),
+])
+def test_an_expiry_that_does_not_hold_is_refused(entry, says) -> None:
+    spec = deepcopy(EXAMPLE)
+    spec["principals"]["ceo"]["roles"]["company"] = [entry]
+    with pytest.raises(ValueError, match=says):
+        provision.check_spec(spec, now=NOW)
+
+
+def test_the_same_role_twice_in_a_domain_is_refused_whatever_its_expiry() -> None:
+    spec = deepcopy(EXAMPLE)
+    spec["principals"]["ceo"]["roles"]["company"] = ["CEO", {"role": "CEO", "valid_to": "2026-10-22T00:00:00+08:00"}]
+    with pytest.raises(ValueError, match="不重复"):
+        provision.check_spec(spec, now=NOW)
+
+
+def test_one_instant_written_in_two_time_zones_is_one_expiry() -> None:
+    assert provision.assignment_key("company", {"role": "CEO", "valid_to": "2026-10-22T00:00:00+08:00"}) == (
+        provision.assignment_key("company", {"role": "CEO", "valid_to": "2026-10-21T16:00:00Z"}))
+    assert provision.assignment_key("company", "CEO") == ("company", "CEO", None)
+    assert provision.assignment_key("company", {"domain": "company", "role": "CEO", "assignment_id": "x"}) == (
+        "company", "CEO", None)
 
 
 def test_the_activation_policy_is_the_one_the_0_2_acceptance_installs() -> None:

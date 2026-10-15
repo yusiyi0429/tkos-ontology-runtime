@@ -154,8 +154,15 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 - 地址取 `TKOS_WORLD_API_URL`；凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用来下载，不打印。
 - 本机版本和服务端不同，就装进 `~/.tkos-world/venv`（原来装了 `[mcp]` 的照旧带上）；相同就只同步 skill。
 - 两个 skill 换进 `~/.claude/skills/`（有 Claude Code 时）与 `~/.agents/skills/`（有 Codex 时）；别的 skill 不动，是链接的跳过。
-- 跑完重启 Codex 与 Claude Code 才生效。Windows 上先把它们关掉再跑：MCP 正在用的文件换不掉时 pip 会失败，这时什么都不换，关掉再跑一次即可。
-- Windows（PowerShell）：`& "$env:USERPROFILE\.tkos-world\venv\Scripts\tkos-world.exe" update`。
+- 跑完重启 Codex 与 Claude Code 才生效。Windows 上先把它们关掉再跑：它们开着的 MCP 占着 `tkos-world-mcp.exe`，pip 换不掉。
+- Windows（PowerShell）不要用 `tkos-world.exe update`：正在运行的 `tkos-world.exe` 自己就是要换的文件，pip 换不掉（pip 自己在 Windows 上也要用 `python -m pip` 升级），0.7.0 及以前的版本会换到一半失败。改用同一个 venv 的 Python：
+
+  ```powershell
+  $env:PYTHONIOENCODING="utf-8"; & "$env:USERPROFILE\.tkos-world\venv\Scripts\python.exe" -m tkos_world_cli.cli update
+  ```
+
+  `PYTHONIOENCODING` 让输出里的中文在英文系统上也打得出来，中文系统可以不加。下一版起 `tkos-world.exe update` 要换版本时会先查出来，什么都不动，并给出这一行。
+- Windows 上用 `tkos-world.exe update` 失败过的：`%USERPROFILE%\.tkos-world\venv\Lib\site-packages` 里会留下「~」开头的目录，是 pip 换到一半挪开的旧包，这时 `tkos_world_cli` 导入不了。把开头的「~」换回原来的首字母改回原名（例如 `~kos_world_cli` 改回 `tkos_world_cli`；同名目录已经在的就别动），再跑上面那一行。
 
 0.6.2 及以前的版本还没有 `update`，第一次用下面这行升级（凭证从文件读，不出现在命令行上），之后就用上面那条：
 

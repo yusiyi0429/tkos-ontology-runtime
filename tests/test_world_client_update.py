@@ -7,6 +7,8 @@
   里取，换进 ~/.claude/skills
   与 ~/.agents/skills，旧文件不留、别的 skill 不动、链接跳过；wheel 与清单对不上、pip 没装成、服务端没提供客户端时
   什么都不换；凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token。
+- Windows（假装的）：要换版本而这个包的 exe 正在运行时什么都不装、退出码 2，是 tkos-world.exe 自己就给出
+  `python -m tkos_world_cli.cli update`，是 tkos-world-mcp 就请人关掉 Codex 与 Claude Code；版本相同照样同步 skill。
 """
 from __future__ import annotations
 
@@ -292,3 +294,52 @@ def test_update_needs_an_address_and_a_token(world, monkeypatch):
     (world.home / ".tkos-world" / "agent.token").unlink()
     assert main(["update"]) == 2
     assert world.api.authorizations == [] and world.pip == []
+
+
+# ---------------------------------------------------------------------------------------- Windows
+@pytest.fixture
+def windows(world, tmp_path, monkeypatch):
+    """假装在 Windows 上：解释器在一个 venv 的 Scripts 里，那里有这个包的两个 exe；哪些正在运行由各用例指定。"""
+    scripts = tmp_path / "venv" / "Scripts"
+    scripts.mkdir(parents=True)
+    for name in ("tkos-world", "tkos-world-mcp"):
+        (scripts / f"{name}.exe").write_bytes(b"launcher")
+    running: set[str] = set()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "executable", str(scripts / "python.exe"))
+    monkeypatch.setattr(update, "in_use", lambda path: path.name in running)
+    return SimpleNamespace(scripts=scripts, running=running)
+
+
+@pytest.mark.parametrize("running", [{"tkos-world.exe"}, {"tkos-world.exe", "tkos-world-mcp.exe"}, {"tkos-world-mcp.exe"}])
+def test_on_windows_update_installs_nothing_while_its_programs_run(world, windows, running, capsys):
+    windows.running.update(running)
+    assert main(["update"]) == 2
+    assert world.pip == [] and not any(folder.exists() for folder in skill_folders(world.home))
+    err = capsys.readouterr().err
+    assert "正在运行" in err and "什么都没装" in err
+    if "tkos-world.exe" in running:  # 就是这次运行用的 tkos-world.exe：给出不经它的命令
+        assert f'& "{windows.scripts / "python.exe"}" -m tkos_world_cli.cli update' in err
+    else:
+        assert "关掉 Codex 与 Claude Code" in err and "-m tkos_world_cli.cli" not in err
+
+
+def test_on_windows_update_goes_ahead_when_none_of_its_programs_run(world, windows):
+    assert main(["update"]) == 0
+    [argv] = world.pip
+    assert argv[0] == str(windows.scripts / "python.exe")
+
+
+def test_on_windows_the_same_version_syncs_skills_even_while_tkos_world_exe_runs(world, windows):
+    windows.running.add("tkos-world.exe")
+    world.installed = NEW
+    assert main(["update"]) == 0  # 不换版本用不到 pip，exe 正在运行也没关系
+    assert world.pip == []
+    assert all((folder / name / "SKILL.md").is_file() for folder in skill_folders(world.home) for name in SKILL_NAMES)
+
+
+def test_in_use_opens_and_closes_a_free_file_without_writing(tmp_path):
+    path = tmp_path / "tkos-world.exe"
+    path.write_bytes(b"launcher")
+    assert update.in_use(path) is False and path.read_bytes() == b"launcher"
+    assert update.busy_programs() == []  # 不是 Windows：不查

@@ -6,6 +6,10 @@
   免得 skill 和包对不上。
 - skill 目录：有 ~/.claude 就装进 ~/.claude/skills；有 ~/.codex 或 ~/.agents 就装进 ~/.agents/skills（接入说明
   第八节）。只换 wheel 里有的 skill，别的不动；是链接的（例如链到仓库检出）跳过，不替人改成副本。
+- Windows：正在运行的 exe 换不掉（pip 自己在 Windows 上也要 `python -m pip` 才能升级），pip 换到一半失败会在
+  site-packages 留下「~」开头的旧目录、包也导入不了。所以要换版本时先查这个包在 Scripts 目录里的 .exe 有没有正在运行的：
+  有就什么都不装，退出码 2，给出不经 tkos-world.exe 的命令（`python -m tkos_world_cli.cli update`），或请人先关掉
+  占着 tkos-world-mcp 的 Codex 与 Claude Code。
 
 退出码：0 成功；1 HTTP 面拒绝或不可达、wheel 与清单对不上、pip 没装成；2 缺地址、凭证，或要换版本时缺 pip
 （uv 建的环境不带 pip；版本相同只同步 skill，用不到它）。
@@ -46,6 +50,25 @@ def installed() -> str:
 
 def has_pip() -> bool:
     return util.find_spec("pip") is not None
+
+
+def in_use(path: Path) -> bool:
+    """正在运行的 exe 打不开来写（共享冲突）。打开即关，不写任何内容。"""
+    try:
+        with open(path, "ab"):
+            return False
+    except OSError:
+        return True
+
+
+def busy_programs() -> list[Path]:
+    """Windows 上这个包的命令行程序（与本解释器同一个 Scripts 目录里的 .exe）哪些正在运行；不是 Windows 返回空表。"""
+    if sys.platform != "win32":
+        return []
+    scripts = Path(sys.executable).parent
+    names = sorted({entry.name for entry in metadata.distribution(DISTRIBUTION).entry_points
+                    if entry.group in ("console_scripts", "gui_scripts")})
+    return [path for path in (scripts / f"{name}.exe" for name in names) if path.is_file() and in_use(path)]
 
 
 def pip_install(argv: list[str]) -> int:
@@ -92,6 +115,9 @@ def replace(folder: Path, name: str, files: dict[str, bytes]) -> None:
 
 
 def run(url: str, credential: str) -> int:
+    for stream in (sys.stdout, sys.stderr):  # 输出编码认不出的字（例如英文 Windows 的 cp1252）换成「?」，不在装到一半时报错
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     try:
         with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {credential}"},
                           timeout=120) as http, tempfile.TemporaryDirectory(prefix="tkos-world-update-") as temporary:
@@ -117,6 +143,16 @@ def run(url: str, credential: str) -> int:
             if after != before:
                 if not has_pip():
                     print("tkos-world update：这个 Python 环境里没有 pip，装不了新版本，什么都没换。", file=sys.stderr)
+                    return 2
+                busy = busy_programs()
+                if busy:
+                    print(f"tkos-world update：{'、'.join(path.name for path in busy)} 正在运行，pip 换不掉它，什么都没装。",
+                          file=sys.stderr)
+                    if any(path.stem == "tkos-world" for path in busy):
+                        print("关掉 Codex 与 Claude Code 后，在 PowerShell 里改用这一行（不经 tkos-world.exe）：\n"
+                              f'& "{sys.executable}" -m tkos_world_cli.cli update', file=sys.stderr)
+                    else:
+                        print("先关掉 Codex 与 Claude Code（它们开着的 tkos-world-mcp 占着它），再跑一次。", file=sys.stderr)
                     return 2
                 extras = "[mcp]" if util.find_spec("mcp") else ""
                 if pip_install([sys.executable, "-m", "pip", "install", "--upgrade", f"{wheel}{extras}"]) != 0:

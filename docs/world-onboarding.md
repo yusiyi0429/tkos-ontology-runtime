@@ -1,6 +1,6 @@
 # 接入 tkos-world：同事用 MCP 与 CLI 读写业务世界
 
-给要从自己电脑上读写业务世界的同事。服务是 tkos.world 0.2 的试用实例 `https://world-02.example.com`，里面是试用中的真实经营记录。装一次、拿到凭证，就能让 Codex 或 Claude Code 经 MCP 用 `tkos-world-mcp` 取上下文、读写对象，或在命令行里用 `tkos-world`。两者都只是 HTTP 面的薄壳：不连数据库，你能读什么、写什么由凭证的身份在服务端判定。命令与工具的完整说明见 [MCP 说明](world-mcp-codex.md) 与 [CLI 说明](world-cli.md)，本页只讲怎么接上。
+给要从自己电脑上读写业务世界的同事。服务是 tkos.world 的试用实例 `https://world-02.example.com`（2026-10-15 起各 scope 都是 tkos.world/0.3），里面是试用中的真实经营记录。装一次、拿到凭证，就能让 Codex 或 Claude Code 经 MCP 用 `tkos-world-mcp` 取上下文、读写对象，或在命令行里用 `tkos-world`。两者都只是 HTTP 面的薄壳：不连数据库，你能读什么、写什么由凭证的身份在服务端判定。命令与工具的完整说明见 [MCP 说明](world-mcp-codex.md) 与 [CLI 说明](world-cli.md)，本页只讲怎么接上。
 
 ## 一、先向管理员要凭证
 
@@ -19,9 +19,9 @@
 
 ```sh
 mkdir -p ~/.tkos-world && cd ~/.tkos-world
-gh release download v0.6.3 -R example-org/tkos-ontology-runtime -p tkos_memory_service-0.6.3-py3-none-any.whl
+gh release download v0.7.0 -R example-org/tkos-ontology-runtime -p tkos_memory_service-0.7.0-py3-none-any.whl
 python3 -m venv venv
-venv/bin/pip install './tkos_memory_service-0.6.3-py3-none-any.whl[mcp]'
+venv/bin/pip install './tkos_memory_service-0.7.0-py3-none-any.whl[mcp]'
 venv/bin/tkos-world --help
 ```
 
@@ -44,12 +44,12 @@ grep -q pbpaste ~/.tkos-world/agent.token && echo "❌ 存成了命令文字，�
 ```sh
 export PATH="$HOME/.tkos-world/venv/bin:$PATH"
 export TKOS_WORLD_API_URL="https://world-02.example.com"
-export TKOS_WORLD_CONTRACT_VERSION="tkos.world/0.2"
+export TKOS_WORLD_CONTRACT_VERSION="auto"
 export TKOS_WORLD_AGENT_TOKEN="$(cat ~/.tkos-world/agent.token)"   # MCP 用
 export TKOS_WORLD_TOKEN="$(cat ~/.tkos-world/token)"               # 命令行用，没有本人凭证就删掉这行
 ```
 
-`TKOS_WORLD_CONTRACT_VERSION` 必须是 `tkos.world/0.2`：不设时默认 0.1，取回的形状对不上。
+`TKOS_WORLD_CONTRACT_VERSION` 写 `auto`：按 scope 里对象绑定的版本声明（2026-10-15 起都是 0.3）。不设时默认 0.1，取回的形状对不上；scope 里还没有对象时 `auto` 认不出版本，按管理员说的写死 `tkos.world/0.3`。
 
 ## 四、接到 Agent
 
@@ -65,7 +65,7 @@ tool_timeout_sec = 150                  # 写入是 prepare 加 commit 两次请
 
 [mcp_servers.tkos-world.env]
 TKOS_WORLD_API_URL = "https://world-02.example.com"
-TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"
+TKOS_WORLD_CONTRACT_VERSION = "auto"
 TKOS_WORLD_MCP_LOG_DIR = "/Users/<你>/.tkos-world/logs"
 ```
 
@@ -78,7 +78,7 @@ TKOS_WORLD_MCP_LOG_DIR = "/Users/<你>/.tkos-world/logs"
 ```sh
 claude mcp add -s user tkos-world \
   -e TKOS_WORLD_API_URL="https://world-02.example.com" \
-  -e TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2 \
+  -e TKOS_WORLD_CONTRACT_VERSION=auto \
   -e 'TKOS_WORLD_AGENT_TOKEN=${TKOS_WORLD_AGENT_TOKEN:-}' \
   -e TKOS_WORLD_MCP_LOG_DIR="$HOME/.tkos-world/logs" \
   -- "$HOME/.tkos-world/venv/bin/tkos-world-mcp"
@@ -109,7 +109,7 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 
 ## 六、能做与不能做
 
-能做（0.2 的 Agent 面）：取对象、取上下文、取事件、取状态、列对象；记事件、写状态快照、修订对象、开始与交付、问题的提出、路由、退回形成。具体某一项你能不能做，看凭证身份在对应域里的角色，服务端会拒绝越权的写入。
+能做（Agent 面，0.2 与 0.3 相同）：取对象、取上下文、取事件、取状态、列对象；记事件、写状态快照、修订对象、开始与交付、问题的提出、路由、退回形成。具体某一项你能不能做，看凭证身份在对应域里的角色，服务端会拒绝越权的写入。
 
 不在这里：门动作（承诺、确认等）、指派、建对象、建关系、关注标记、问题的承接与处置、代记——这些只走 HTTP（本人记，或经委托代记）。本机治理工作台目前只办理 Method 的人工动作，不含 world。
 
@@ -118,7 +118,7 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 | 现象 | 多半是 |
 |-|-|
 | 退出码 2，提示缺 `TKOS_WORLD_API_URL` 或凭证 | 当前终端没加载第三节的环境变量；新开终端或 `source ~/.zshrc` |
-| 提示 `TKOS_WORLD_CONTRACT_VERSION must be …` | 版本写错，只认 `tkos.world/0.1` 与 `tkos.world/0.2` 两个完整写法；支持 0.3 的版本另认 `tkos.world/0.3` 与 `auto` |
+| 提示 `TKOS_WORLD_CONTRACT_VERSION must be …` | 版本写错：0.7.0 起认 `tkos.world/0.1`、`tkos.world/0.2`、`tkos.world/0.3` 与 `auto`；更早的版本不认后两个，先 `tkos-world update`（第十节） |
 | 写入返回 `PROTOCOL_BINDING_CONFLICT`、`PROTOCOL_NOT_SUPPORTED` 或 `PROTOCOL_WRITE_DISABLED` | scope 已经升级到 0.3，而 MCP 或命令行还按 0.2 写；见第十节末「scope 升级到 0.3」 |
 | 标准错误打出 `HTTP 401` 或 `HTTP 403` | 凭证无效、过期，或这个身份在该 scope 没有角色；找管理员 |
 | `HTTP 404` | 对象不存在，或你的身份看不到它（两种情况服务端不区分） |
@@ -167,10 +167,9 @@ Windows 把开头换成 `& "$env:USERPROFILE\.tkos-world\venv\Scripts\python.exe
 
 ### scope 升级到 0.3
 
-你连的 scope 会在约好的时间原地升级到 tkos.world/0.3：对象、id 与历史都不变，但从那一刻起写入一律要带 0.3，还按 0.2 写的会被拒。为此 MCP 与命令行多认一个取值 `TKOS_WORLD_CONTRACT_VERSION=auto`：按 scope 里对象绑定的版本声明，升级前是 0.2，升级后是 0.3（MCP 在启动时认一次，命令行每次写入前认一次）。
+world-02 的各 scope 已于 2026-10-15 10:25 原地升级到 tkos.world/0.3：对象、id 与历史都不变，但从那一刻起写入一律要带 0.3，还按 0.2 写的会被拒。为此 MCP 与命令行多认一个取值 `TKOS_WORLD_CONTRACT_VERSION=auto`：按 scope 里对象绑定的版本声明，升级前是 0.2，升级后是 0.3（MCP 在启动时认一次，命令行每次写入前认一次）。
 
-1. 升级之前（管理员通知后）：跑 `tkos-world update` 装上支持 0.3 的版本，再把第三节 `~/.zshrc` 与第四节 MCP 配置里的 `TKOS_WORLD_CONTRACT_VERSION` 都改成 `auto`（定时任务的配置见 `scheduling.md`），彻底重启 Codex 与 Claude Code。旧版本不认 `auto`，所以一定先 `update`。
-2. 升级那天：不用改配置，升级前就开着的会话重启一次。
-3. 没改成 `auto` 的：升级之后写入报 `PROTOCOL_…`，照第 1 步改成 `auto` 再重启。
+1. 还没切的：跑 `tkos-world update` 装上 0.7.0（支持 0.3 的版本），再把第三节 `~/.zshrc` 与第四节 MCP 配置里的 `TKOS_WORLD_CONTRACT_VERSION` 都改成 `auto`（定时任务的配置见 `scheduling.md`），彻底重启 Codex 与 Claude Code。旧版本不认 `auto`，所以一定先 `update`。
+2. 写入报 `PROTOCOL_…` 的：MCP 或命令行还按 0.2 写，照第 1 步改成 `auto` 再重启。0.7.0 的 MCP 启动时还会自检：配置里放的是人的凭证（不是 Agent 的）就拒绝启动，换成 Agent 的凭证。
 
 0.3 里你会看到的变化：Task、Mission 由负责人本人确认完成，Activity 交付即关闭，没有「已交付」「调整中」；升级时停在这两个状态的对象，生命周期会带 `upgraded_from` 写明升级前的状态。两个 skill 都认得这些，说明见 [MCP 说明的「选 0.3」](world-mcp-codex.md#选-03)。

@@ -1,4 +1,6 @@
-# world-02：tkos.world/0.2 实验实例
+# world-02：tkos.world 实验实例
+
+2026-10-15 起主机跑 v0.7.0，五个 scope 都已原地升级到 tkos.world/0.3（见文末记录）。下文按 0.2 写策略的供给与加域（第 4–5、13 节的 `provision.py`、`add_domains.py`）不能在升级过的 scope 上跑，冒烟的完整链与示例（第 7、7.5 节）也还写死 0.2，另票 #178。
 
 在火山主机 `prod-host`（203.0.113.10，x86_64，Ubuntu 22.04，部署用户 deploy）上，与 world-lab（0.1 联调，8040）并排再起一套独立的 compose 项目，跑 `world/0.2` 分支的某个提交，scope 默认契约 `tkos.world/0.2`，对外走宿主机 Nginx 的 `world-02.example.com`。它有自己的 PostgreSQL 与 MinIO 卷。0.2 锁版前迁移 0039 会重写（ADR-0009），所以这个实例**换版本即重建**：数据可以整体清空，不做原地升级。
 
@@ -415,7 +417,7 @@ sudo chown -R "$USER:$USER" $LAB/out
 
 - 只读凭证能读、能取上下文；提交、prepare、证据上传与场景事件一律 403 `READ_ONLY_CREDENTIAL`。同一主体用完整凭证提交过的幂等键，拿只读凭证也重放不了。角色照旧要给：能读哪些对象仍按角色指派判。
 - `ids.json` 里这个主体多一项 `read_only: true`；`provision-and-install.sh`、`add-principals.sh` 签发时据此加 `--read-only`，打印里多一项 `access_level`。没写的主体，签发命令和以前完全一样。
-- 要服务端带只读凭证的那一版（迁移 0040）。主机还在跑 v0.6.3 时别写 `read_only`：v0.6.3 的控制面不认 `--read-only`，签发那一步会失败。
+- 要服务端带只读凭证的那一版（迁移 0040）。主机 2026-10-15 起跑 v0.7.0，可以写 `read_only`；更早的 v0.6.3 控制面不认 `--read-only`，签发那一步会失败。
 - 签出去的凭证改不了级别。已有身份要换成只读，就用控制面另签一枚（`tkos-governed-control issue-credential … --read-only`），交付以后吊销旧的；`ids.json` 不记这件事。在追加清单里给已有的键加 `read_only`，会按「内容不同」整份拒绝。
 - 用只读凭证启动 `tkos-world-mcp`，只会暴露读工具。
 
@@ -589,3 +591,14 @@ $P assign <对象 id> --base <版本号> --to <主体键> --source "…" --for <
 - 到期后用 `change_roles.py` 撤得掉，标「已到期」；重跑原来的追加清单整份拒绝。
 
 没在主机上跑。
+
+2026-10-15 上午，按 v0.7.0（tkos.world/0.3 锁版、#160 角色到期、#162 只读凭证与 whoami）**原地换镜像**，并把五个 scope 原地升级到 0.3（用户 10/15 定：升全部，天枢升完再告知）。主机脚本与清单不入库。
+
+- 换前备份 `backups/world-02-20261015T021217Z`（导出前后指纹一致，79 张表），本机另存一份。
+- 换镜像做法同 2026-10-12：离线包解在 `$LAB`、`verify_bundle.py --load`，源码解到 `releases/v0.7.0`，`.env` 五个镜像标签改为 `v0.7.0-amd64`（改前备份 `.env.bak-20261015`），`private/` 从 `releases/v0.6.3` 带属主复制，再用新目录的 `start-offline.sh`。不同的是这版带两条迁移：`start-offline.sh` 先 migrate 补 0040、0041，10:19:28 开始，10:19:51 四个容器都 healthy。
+- 换前换后用 Agent 凭证读五个 scope 的全部对象（实验 102、冒烟 58、测试 3、演示 13、正式 0），逐个取对象与事件的摘要：完全一致。迁移 35 个（head 0041），51 张 gov 表都是 ENABLE+FORCE RLS；五个 scope 的 `--probe-only` 全过；客户端接口给出 0.7.0 的 wheel，sha256 与 Release 附件一致，不带凭证 401；`/v1/whoami` 200；经域名 `openapi.json` 是 0.7.0、`/v1/health` 200。
+- 升级：再备份 `backups/world-02-20261015T022310Z` 后，用 `tkos-governed-control upgrade-world` 依次升测试、演示、正式、冒烟、实验（10:25:15–10:25:25，一个 scope 一个事务）。每个先干跑，真跑前再干跑一次、与看过的比，真跑的计数与干跑一致。五个 scope 都没有对象改变状态，没有进行中的一轮与形成期候选，`not_rebound` 都是 0。控制面在一次性的 migrate 容器里跑，owner 口令只在容器环境里，不进主机上的命令行。
+- 升级后：每个对象列对象与取对象都是 0.3，生命周期与干跑映射一致；冒烟 scope 按 0.2 prepare 记外部事件得 409 `PROTOCOL_WRITE_DISABLED`，按 0.3 prepare 得 200（prepare 不写库）。
+- 回滚边界：迁移跑过之后，v0.6.3 的 migrate 见到它不认识的已应用迁移会拒绝启动，以前「`.env.bak` 拷回 + 旧目录 `start-offline.sh`」的回滚不再成立；scope 升级也不可逆。出问题只能先停写，再整库恢复上面两份备份之一：连带全部 scope，要另行批准，没演练过。
+- 主机上留着：v0.7.0 的包与解包目录、`SHA256SUMS-v0.7.0`、`.env.bak-20261015`、`releases/v0.6.3` 与五个 `v0.6.3-amd64` 镜像、会话目录 `host-session-20261015-v070`。确认不回退后再删，删前问用户。
+- 门脚本与代录脚本已随 #182 跟随对象与 scope 的版本，升级后照常用；协调员的主检出要同步到含 #182 的 main，`.venv` 同步到 0.7.0（代录脚本的本地校验要求与服务端同版本）。

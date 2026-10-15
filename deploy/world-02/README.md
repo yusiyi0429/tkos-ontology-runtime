@@ -430,9 +430,10 @@ python3 gate.py https://world-02.example.com confirm <对象 id> --accept       
 ```
 
 - **凭证**：运行时粘贴（不回显），或 `--token-file <文件>`（权限必须是 600）。不进命令行参数，不打印。谁有权记哪道门由服务端判。
+- **契约版本**：跟随对象。请求声明目标对象绑定的版本（读回的 `protocol.contract_version`），`tkos.world/0.2`、`tkos.world/0.3` 都行，别的版本停下；这四个门动作在两版里同名、参数相同。scope 原地升级到 0.3（ADR-0011）之后，命令照旧。
 - **候选的写法**：Agent 写快照时放进材料块的 text（契约第 7 节；材料块不收组件）。
   - 一行 `候选修订：<对象 id>@<版本号>`，写明候选针对的版本；
-  - 紧跟一个 json 代码块：修订的合并补丁，同 `world_revise_object` 的 `payload`，只含正式块与正式属性（第 12 节）；
+  - 紧跟一个 json 代码块：修订的合并补丁，同 `world_revise_object` 的 `payload`，只含正式块与正式属性（第 12 节；0.3 的 Mission 另可带 DRI 维护块与 Task 全景）；
   - 一条快照只放一份候选。
 - **show**：列出对象、进行中的一轮和最新快照里的候选，按字段与组件给出「当前 / 候选」。合并规则以服务端为准，这里只列补丁提到的内容。
 - **commit**：带候选承诺。对象已有正式内容就是开一轮，草稿就是带候选的承诺。
@@ -456,7 +457,7 @@ python3 gate.py https://world-02.example.com confirm <对象 id> --accept       
 - 代录人本人是 DRI 的单元（例如 E&O 之于 E&O DRI），写入人可以就用代录人本人（`--as` 与 `--operator` 相同）。不要在代录人任 DRI 的分区再给 CEO：服务端没有「同一人不能既承诺又确认」的检查，一个人就能承诺并确认那个单元的周期目标。
 - 加这个身份：按第 12 节加主体，调整角色按第 14 节。
 
-在仓库检出里用项目的 `.venv` 跑（本地校验要导入 0.2 参数模型）：
+在仓库检出里用项目的 `.venv` 跑（本地校验要导入 0.2 或 0.3 参数模型）：
 
 ```sh
 P=".venv/bin/python deploy/world-02/proxy.py https://world-02.example.com --ids <ids.json> --as <代录身份> --token-file <代录身份.token> --operator eo-dri --note-token-file <eo-dri.token>"
@@ -467,8 +468,9 @@ $P assign <对象 id> --base <版本号> --to <主体键> --source "…" --for <
 ```
 
 - **凭证**只走文件，两份都必须是 600，不进命令行参数，不打印（写入人就是代录人时，两项给同一个文件）。`--as` 必须是人。`--for` 是提出要求、要本人复核的同事：必须是人，不能是写入人或代录人本人。域、主体按 `ids.json` 的键解析，也可以直接给 id。
+- **契约版本**：跟随对象与 scope，只认 `tkos.world/0.2`、`tkos.world/0.3`。`revise`、`assign` 取目标对象绑定的版本；`create` 列一个对象取 scope 的版本（同 `tkos-world` 的 `auto`）。scope 里还没有对象时，`create` 要加 `--contract-version tkos.world/0.2` 或 `--contract-version tkos.world/0.3` 显式给出，不给就停；给了而与探到的版本不一致，也停。代录说明取主体对象当前绑定的版本，就是主写入的那一版。
 - **每次**：本地校验 → prepare → 摘要 → 本人输入 y → 提交 → 自动补代录说明，不再问。
-  - 本地校验：过 0.2 参数模型，建对象另按类型严格校验；本机包的版本要和 world-02 的 `/openapi.json` 里的 `info.version` 一致，不一致就停。`--no-local-check` 跳过本地校验，只靠服务端 prepare。
+  - 本地校验：按请求的契约版本过 0.2 或 0.3 参数模型，建对象另按类型严格校验；本机包的版本要和 world-02 的 `/openapi.json` 里的 `info.version` 一致，不一致就停。`--no-local-check` 跳过本地校验，只靠服务端 prepare。
   - 摘要列出动作、对象、块与组件（修订列「当前 / 改成」）、引用及其版本、记在谁名下、代录人、替谁录、来源和代录说明全文。
 - **针对哪一版**：`revise`、`assign` 的 `--base` 是载荷针对的 `business.version`；对象现在不是这一版就本地拒绝，不发请求。指派也会让 Mission、Task 出新版本。引用一律写 `business.version`，不写 `object_version`（#149）；钉在旧版本的引用只提示。
 - **代录说明**：category `other`，主体是本次的对象（钉到写入后的版本）。正文第一行「以下<写入人>名下的记录由<代录人>按<同事>的书面要求于 <日期> 代为录入，待<同事>本人复核：」；写入人就是代录人时写「以下记录由<代录人>按<同事>的书面要求于 <日期> 代为录入，待<同事>本人复核：」。然后逐条列事件 id 与动作，另起一行「来源：<--source>」；`content.refs` 是这些事件；发生时刻取回执的记录时刻。`<写入人>` 按回执里实际的记录者写，和 `--as` 不符会提示。

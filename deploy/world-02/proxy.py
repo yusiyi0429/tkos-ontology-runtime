@@ -5,11 +5,11 @@
 （README 第 16 节）；在代录人本人是 DRI 的单元，写入人可以就是代录人（--as 与 --operator 相同）。门不在这里：门只能
 本人记（gate.py），或天枢按委托代记。
 
-用法（在仓库检出里用项目的 .venv 跑：本地校验要导入 0.2 参数模型）：
+用法（在仓库检出里用项目的 .venv 跑：本地校验要导入 0.2 或 0.3 参数模型）：
   P="python3 proxy.py https://world-02.example.com --ids ids.json --as <代录身份> --token-file proxy.token
      --operator eo-dri --note-token-file eo-dri.token"
   $P version <对象 id>                                                   只读：当前 business.version，填引用用
-  $P create <对象类型> --domain <域键> --payload <文件> --source <来源> --for <同事>
+  $P create <对象类型> --domain <域键> --payload <文件> --source <来源> --for <同事> [--contract-version <版本>]
   $P revise <对象 id> --base <版本号> --payload <补丁文件> --source <来源> --for <同事>
   $P assign <对象 id> --base <版本号> --to <主体键> --source <来源> --for <同事>
 共同选项：--state <文件>（默认当前目录的 world-02-proxy-state.json，600）；--no-local-check（跳过本地校验，只靠服务端
@@ -18,8 +18,12 @@ prepare）。--source 写谁在几号几点的哪条飞书消息里要求的；-
 
 - 凭证只走文件，两份都必须是 600；不进命令行参数，不打印。--as 必须是人；--for 必须是人，且不是写入人或代录人本人。
   域、主体按 ids.json 的键解析，也可以直接给 id。
-- 每次先本地校验（0.2 参数模型，建对象另按类型严格校验；本机包的版本须与 world-02 的 /openapi.json 一致），再 prepare，
-  打印摘要（动作、对象、块与组件、引用及其版本、记在谁名下、代录说明全文），本人输入 y 才提交；提交后自动补代录说明。
+- 契约版本跟随对象与 scope，只认 tkos.world/0.2 与 tkos.world/0.3：revise、assign 取目标对象绑定的版本；create 列一个
+  对象取 scope 的版本（同 tkos-world 的 auto），scope 里还没有对象时用 --contract-version 显式给出，给了而与探到的不一致
+  就停下。代录说明取主体对象当前绑定的版本，就是主写入的那一版（两者之间 scope 切了版本的，按切换后的）。
+- 每次先本地校验（按请求的契约版本用 0.2 或 0.3 参数模型，建对象另按类型严格校验；本机包的版本须与 world-02 的
+  /openapi.json 一致），再 prepare，打印摘要（动作、对象、块与组件、引用及其版本、记在谁名下、代录说明全文），本人
+  输入 y 才提交；提交后自动补代录说明。
 - revise、assign 的 --base 是载荷针对的 business.version（修订序号）：对象现在不是这一版就本地拒绝。引用一律写
   business.version；object_version 是并发版本，只作提交时的 expected_version（#149）。
 - 幂等键由动作、对象与 --base（建对象是类型与域）和参数摘要生成：重跑同一条命令拿回原回执，接着补代录说明。提交前先
@@ -31,6 +35,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
+import importlib
 import json
 import os
 from pathlib import Path
@@ -40,7 +45,9 @@ import sys
 import urllib.error
 import urllib.request
 
-V02 = "tkos.world/0.2"
+CONTRACTS = ("tkos.world/0.2", "tkos.world/0.3")
+# 本地校验按请求的契约版本用的参数模型（memory_service_runtime.governed 下）
+MODELS = {"tkos.world/0.2": "world_v02_models", "tkos.world/0.3": "world_v03_models"}
 KEY_PREFIX = "world-02-proxy:"
 CHINA = timezone(timedelta(hours=8))
 NOTE_HEADER = "以下{writer}名下的记录由{operator}按{person}的书面要求于 {date} 代为录入，待{person}本人复核："
@@ -120,24 +127,32 @@ def target(business: dict) -> dict:
             "expected_version": business["object_version"]}
 
 
-def action_body(action: str, target_: dict | None, key: str, reason: str, params: dict) -> dict:
-    return {"action_type": action, "contract_version": V02, "target": target_, "expected_versions": [],
+def contract_of(view: dict) -> str:
+    """对象绑定的契约版本（读回的 protocol.contract_version）：只认 0.2 与 0.3。"""
+    version = (view.get("protocol") or {}).get("contract_version")
+    if version not in CONTRACTS:
+        fail(f"对象绑定的契约版本是 {version}：这个脚本只认 {'、'.join(CONTRACTS)}")
+    return version
+
+
+def action_body(action: str, target_: dict | None, key: str, reason: str, params: dict, contract: str) -> dict:
+    return {"action_type": action, "contract_version": contract, "target": target_, "expected_versions": [],
             "idempotency_key": key, "reason": reason, "params": params}
 
 
-def create_request(object_type: str, domain_id: str, payload: dict, reason: str) -> dict:
+def create_request(object_type: str, domain_id: str, payload: dict, reason: str, contract: str) -> dict:
     return action_body("world_create_object", None, create_key(object_type, domain_id, payload), reason,
-                       {"domain_id": domain_id, "object_type": object_type, "payload": payload})
+                       {"domain_id": domain_id, "object_type": object_type, "payload": payload}, contract)
 
 
-def revise_request(business: dict, base: int, payload: dict, reason: str) -> dict:
+def revise_request(business: dict, base: int, payload: dict, reason: str, contract: str) -> dict:
     return action_body("world_revise_object", target(business), revise_key(business["object_id"], base, payload),
-                       reason, {"payload": payload})
+                       reason, {"payload": payload}, contract)
 
 
-def assign_request(business: dict, base: int, principal_id: str, reason: str) -> dict:
+def assign_request(business: dict, base: int, principal_id: str, reason: str, contract: str) -> dict:
     return action_body("world_assign", target(business), assign_key(business["object_id"], base, principal_id),
-                       reason, {"principal_id": principal_id})
+                       reason, {"principal_id": principal_id}, contract)
 
 
 def note_header(writer: str | None, operator: str, person: str, date: str) -> str:
@@ -148,10 +163,11 @@ def note_header(writer: str | None, operator: str, person: str, date: str) -> st
 
 
 def note_request(key: str, writer: str | None, operator: str, person: str, operator_type: str, date: str,
-                 entries: list[tuple[str, str, str]], subject_ref: str, occurred_at: str, source: str) -> dict:
+                 entries: list[tuple[str, str, str]], subject_ref: str, occurred_at: str, source: str,
+                 contract: str) -> dict:
     """代录说明（README 第 11 节）：一条 other 外部事件，主体是本次的对象，第一行写替谁录（note_header），正文逐条列出
     代录写下的事件与动作，另起一行写来源；refs 是这些事件；发生时刻取回执的记录时刻。operator 是人时不带写入声明
-    （写入声明只对 Agent 强制）。"""
+    （写入声明只对 Agent 强制）。contract 是主体对象当前绑定的版本：服务端按声明的版本解析主体引用。"""
     lines = [note_header(writer, operator, person, date)]
     lines += [f"{n}. {action} event:{event_id}（{what}）" for n, (action, event_id, what) in enumerate(entries, 1)]
     lines.append(f"来源：{source}")
@@ -159,7 +175,7 @@ def note_request(key: str, writer: str | None, operator: str, person: str, opera
               "content": {"text": "\n".join(lines), "refs": [f"event:{event_id}" for _, event_id, _ in entries]}}
     if operator_type == "agent":
         params["declaration"] = {"scene": subject_ref, "trigger": "代录说明", "human_acceptance": {"required": False}}
-    return action_body("world_record_event", None, key, "代录说明（proxy.py）", params)
+    return action_body("world_record_event", None, key, "代录说明（proxy.py）", params, contract)
 
 
 def short(text, width: int = 60) -> str:
@@ -260,29 +276,39 @@ class Client:
 
 
 class LocalCheck:
-    """本地校验：导入仓库里的 0.2 参数模型；本机包的版本须与 world-02 的 /openapi.json 里的 info.version 一致。"""
+    """本地校验：按请求声明的契约版本导入仓库里的 0.2 或 0.3 参数模型（MODELS）；本机包的版本须与 world-02 的
+    /openapi.json 里的 info.version 一致。"""
 
     def __init__(self, server_version: str):
         try:
             from importlib.metadata import version
-            from memory_service_runtime.governed import world_v02_models as models
             local = version("tkos-memory-service")
-        except Exception as exc:  # noqa: BLE001 —— 导入不了就停，原因写给本人
-            fail(f"导入不了 0.2 参数模型（{exc.__class__.__name__}）：用仓库检出的 .venv 里的 python 跑，"
+        except Exception as exc:  # noqa: BLE001 —— 取不到就停，原因写给本人
+            fail(f"取不到本机参数模型的版本（{exc.__class__.__name__}）：用仓库检出的 .venv 里的 python 跑，"
                  "或加 --no-local-check 只靠服务端 prepare")
         if local != server_version:
             fail(f"本机的参数模型是 {local}，world-02 跑的是 {server_version}：换到对应版本的检出，"
                  "或加 --no-local-check 只靠服务端 prepare")
-        self.models, self.version = models, local
+        self.version, self.loaded = local, {}
+
+    def models(self, contract: str):
+        if contract not in self.loaded:
+            try:
+                self.loaded[contract] = importlib.import_module(f"memory_service_runtime.governed.{MODELS[contract]}")
+            except Exception as exc:  # noqa: BLE001 —— 导入不了就停，原因写给本人
+                fail(f"导入不了 {contract} 的参数模型（{exc.__class__.__name__}）：用仓库检出的 .venv 里的 python 跑，"
+                     "或加 --no-local-check 只靠服务端 prepare")
+        return self.loaded[contract]
 
     def check(self, body: dict) -> None:
-        action, params = body["action_type"], body["params"]
+        action, params, contract = body["action_type"], body["params"], body["contract_version"]
+        models = self.models(contract)
         try:
-            self.models.ACTION_PARAMS[action].model_validate(params)
+            models.ACTION_PARAMS[action].model_validate(params)
             if action == "world_create_object":
-                self.models.validate_input(params["object_type"], params["payload"])
+                models.validate_input(params["object_type"], params["payload"])
         except ValueError as exc:  # pydantic 的校验错误也是 ValueError
-            fail(f"本地校验不过（0.2 参数模型 {self.version}）：{exc}")
+            fail(f"本地校验不过（{contract} 参数模型 {self.version}）：{exc}")
 
 
 def committed(status: int, receipt) -> bool:
@@ -355,6 +381,26 @@ class Proxy:
         if key_or_id not in self.ids["domains"]:
             fail(f"ids.json 里没有域 {key_or_id}")
         return self.ids["domains"][key_or_id]
+
+    def scope_contract(self, given: str | None) -> str:
+        """建对象没有目标对象，按 scope 的版本声明：列一个对象（GET /v1/world/objects?limit=1）取它绑定的版本，同
+        tkos-world 的 auto（scope_contract）——原地升级在一个事务里切换整个 scope，任一对象的版本就是 scope 的。scope 里
+        还没有对象时，要 --contract-version 显式给出；给了而与探到的版本不一致就停下。"""
+        status, value = self.writer.call("GET", "/v1/world/objects?limit=1")
+        if status != 200:
+            fail(f"列对象（认 scope 的契约版本）：{status} {json.dumps(value, ensure_ascii=False)[:300]}")
+        items = value.get("items") or []
+        if not items:
+            if given is None:
+                fail("scope 里还没有对象，认不出它的契约版本：用 --contract-version tkos.world/0.2 或 tkos.world/0.3 "
+                     "显式给出")
+            return given
+        found = items[0].get("contract_version")
+        if found not in CONTRACTS:
+            fail(f"scope 里的对象绑定在 {found}：这个脚本只认 {'、'.join(CONTRACTS)}")
+        if given is not None and given != found:
+            fail(f"--contract-version 给的是 {given}，scope 里的对象绑定在 {found}：两者不一致，先核对")
+        return found
 
     def describe(self, business: dict, records: dict) -> str:
         responsible = business["attributes"].get("responsible")
@@ -433,7 +479,7 @@ class Proxy:
                     "请他们本人做。" if body["action_type"] == "world_assign" and status == 403 else "")
             fail(f"prepare 被拒：{status} {json.dumps(prepared, ensure_ascii=False)[:500]}{hint}")
         body = {**body, "expected_versions": prepared.get("expected_versions", [])}
-        self.say(f"prepare 通过：{body['action_type']}。")
+        self.say(f"prepare 通过：{body['action_type']}（{body['contract_version']}）。")
         if self.ask("提交请输入 y，其他任意键放弃：").strip().lower() != "y":
             fail("没有提交")
         self.state["pending"][key] = body
@@ -451,7 +497,8 @@ class Proxy:
         return receipt
 
     def write_note(self, key: str, receipt: dict, what: str, source: str, person: str) -> dict:
-        """以代录人的凭证补代录说明：主体钉到写入后的版本，<本人> 取回执里实际的记录者。prepare 通过就提交，不再问。"""
+        """以代录人的凭证补代录说明：主体钉到写入后的版本，<本人> 取回执里实际的记录者。契约版本取主体对象当前绑定的
+        版本，就是主写入的那一版；主写入之后 scope 才切了版本的（重跑补记时），按切换后的。prepare 通过就提交，不再问。"""
         if key in self.state["notes"]:
             self.say(f"代录说明已记：event:{self.state['notes'][key]['event_id']}")
             return self.state["notes"][key]
@@ -459,7 +506,8 @@ class Proxy:
         actor = receipt.get("actor_id")
         if actor != self.ids["principals"][self.writer_key]["principal_id"]:
             self.say(f"注意：这条记在 {self.names.get(actor, actor)} 名下，不是 --as {self.writer_key}；代录说明照实写。")
-        business = self.view(result["object_id"])["business"]
+        view = self.view(result["object_id"])
+        business = view["business"]
         subject = f"{result['object_id']}@{business['version']}"
         operator = self.ids["principals"][self.operator_key]
         recorded = datetime.fromisoformat(receipt["recorded_at"].replace("Z", "+00:00"))
@@ -468,7 +516,7 @@ class Proxy:
         body = note_request(nkey, writer, operator["display_name"], person, operator["type"],
                             recorded.astimezone(CHINA).date().isoformat(),
                             [(receipt["action_type"], result["event_id"], what)], subject, receipt["recorded_at"],
-                            source)
+                            source, contract_of(view))
         pending = self.state["pending"].get(nkey)
         if pending is not None:
             status, answer = self.operator.call("POST", "/v1/actions", pending)
@@ -508,17 +556,19 @@ class Proxy:
         return receipt
 
     # ---------------------------------------------------------- 三个动词
-    def create(self, object_type: str, domain: str, payload: dict, source: str, for_key: str) -> dict:
+    def create(self, object_type: str, domain: str, payload: dict, source: str, for_key: str,
+               contract: str | None = None) -> dict:
         person = self.colleague(for_key)
         domain_id = self.domain_id(domain)
         key = create_key(object_type, domain_id, payload)
 
         def build() -> dict:
+            version = self.scope_contract(contract)
             what = f"建{TYPE_NAMES.get(object_type, object_type)}「{payload.get('title', '')}」"
             self.preview(key, "world_create_object",
                          f"建对象：{TYPE_NAMES.get(object_type, object_type)}，放在域 {domain}（{domain_id}）",
                          payload_rows(payload), payload, what, source, person, [])
-            return create_request(object_type, domain_id, payload, f"代录：{source}")
+            return create_request(object_type, domain_id, payload, f"代录：{source}", version)
 
         return self.finish(key, self.submit(key, build), source, person)
 
@@ -528,7 +578,7 @@ class Proxy:
 
         def build() -> dict:
             view = self.view(object_id)
-            business = view["business"]
+            business, version = view["business"], contract_of(view)
             if business["version"] != base:
                 fail(f"补丁针对第 {base} 版，{business['title']} 现在是第 {business['version']} 版：按当前版本重新核对"
                      "补丁再跑（用 version 看当前内容）")
@@ -540,7 +590,7 @@ class Proxy:
             what = f"修订{business['type_display_name']}「{business['title']}」第 {base} 版：{'、'.join(fields)}"
             self.preview(key, "world_revise_object", f"修订：{self.describe(business, view['records'])}",
                          patch_rows(business, payload), payload, what, source, person, [])
-            return revise_request(business, base, payload, f"代录：{source}")
+            return revise_request(business, base, payload, f"代录：{source}", version)
 
         return self.finish(key, self.submit(key, build), source, person)
 
@@ -551,7 +601,7 @@ class Proxy:
 
         def build() -> dict:
             view = self.view(object_id)
-            business = view["business"]
+            business, version = view["business"], contract_of(view)
             if business["version"] != base:
                 fail(f"指派针对第 {base} 版，{business['title']} 现在是第 {business['version']} 版：先用 version 核对")
             what = (f"指派{business['type_display_name']}「{business['title']}」第 {base} 版给 "
@@ -560,7 +610,7 @@ class Proxy:
             self.preview(key, "world_assign", f"指派：{self.describe(business, view['records'])}",
                          [f"  · 指派给 {self.names.get(principal, principal)}（{principal}）"], None, what, source,
                          person, warnings)
-            return assign_request(business, base, principal, f"代录：{source}")
+            return assign_request(business, base, principal, f"代录：{source}", version)
 
         return self.finish(key, self.submit(key, build), source, person)
 
@@ -607,6 +657,7 @@ def main(argv=None) -> int:
     create.add_argument("--payload", type=Path, required=True)
     create.add_argument("--source", required=True)
     create.add_argument("--for", dest="for_key", required=True)
+    create.add_argument("--contract-version", choices=CONTRACTS)
     revise = sub.add_parser("revise")
     revise.add_argument("object_id")
     revise.add_argument("--base", type=int, required=True)
@@ -632,7 +683,8 @@ def main(argv=None) -> int:
         if args.verb == "version":
             proxy.version(args.object_id)
         elif args.verb == "create":
-            proxy.create(args.object_type, args.domain, load_payload(args.payload), args.source, args.for_key)
+            proxy.create(args.object_type, args.domain, load_payload(args.payload), args.source, args.for_key,
+                         args.contract_version)
         elif args.verb == "revise":
             proxy.revise(args.object_id, args.base, load_payload(args.payload), args.source, args.for_key)
         else:

@@ -11,9 +11,14 @@ world-02-gate-state.json）。
 只用标准库；凭证不进命令行参数、不打印。只支持 Mission 与周期目标（两者承诺、确认的参数形状相同）；长期目标与 Strategy
 的门另有形状，不在这里。门只由人记：用你本人的凭证，谁有权记由服务端判。
 
+契约版本跟随对象：请求声明目标对象绑定的版本（读回的 protocol.contract_version），只认 tkos.world/0.2 与
+tkos.world/0.3，别的就停下。这四个门动作的名字与参数在两版里相同；world-02 原地升级到 0.3（ADR-0011）之后，声明 0.2
+的写入会被拒。
+
 候选的写法（契约第 7 节：Agent 起草的候选放在快照的材料块里；材料块不收组件，候选写在它的 text 里）：
   - 一行 `候选修订：<对象 id>@<版本号>`，写明候选针对的版本；
-  - 紧跟一个 json 代码块，内容是修订的合并补丁（同 world_revise_object 的 payload，只含正式块与正式属性，第 12 节）；
+  - 紧跟一个 json 代码块，内容是修订的合并补丁（同 world_revise_object 的 payload，第 12 节：只含正式块与正式属性；
+    0.3 的 Mission 另可带 DRI 维护块与 Task 全景）；
   - 一条快照只放一份候选。
 
 show 读对象、进行中的一轮与最新快照，解析候选，按字段与组件列出「当前 / 候选」；合并规则以服务端为准，这里只列补丁
@@ -22,9 +27,10 @@ show 读对象、进行中的一轮与最新快照，解析候选，按字段与
 对象的候选时，承诺事件的 content.refs 引用它的材料块（<快照 id>@<版本号>#材料块），可追溯到 Agent 的那一稿。confirm
 确认接受或退回：一轮里接受即把候选写回为新修订，退回则本轮作废。
 
-每次先 prepare，列出要提交的内容，本人输入 y 才提交。幂等键由动作、对象、修订 id、对象版本（与补丁摘要）生成；提交前
-先把请求记进状态文件：中断后重跑原样重发，已提交的拿回原回执；重发被拒（4xx）就丢掉它重新 prepare，服务端错误（5xx）
-留着它稍后重跑。提交成功后，回执和实际提交的请求体都留在状态文件里（sent），不含凭证。
+每次先 prepare，列出要提交的内容，本人输入 y 才提交。幂等键由动作、对象、修订 id、对象版本（与补丁摘要）生成，不含
+契约版本；提交前先把请求记进状态文件：中断后重跑原样重发，已提交的拿回原回执；重发被拒（4xx）就丢掉它重新 prepare
+（升级前记下、没提交的请求由此按升级后的版本重做），服务端错误（5xx）留着它稍后重跑。提交成功后，回执和实际提交的
+请求体都留在状态文件里（sent），不含凭证。
 """
 from __future__ import annotations
 
@@ -40,7 +46,7 @@ import sys
 import urllib.error
 import urllib.request
 
-V02 = "tkos.world/0.2"
+CONTRACTS = ("tkos.world/0.2", "tkos.world/0.3")
 KEY_PREFIX = "world-02-gate:"
 ACTIONS = {"Mission": {"commit": "world_commit_mission", "confirm": "world_confirm_mission"},
            "PeriodGoal": {"commit": "world_commit_period_goal", "confirm": "world_confirm_period_goal"}}
@@ -131,20 +137,28 @@ def action_for(business: dict, gate: str) -> str:
     return actions[gate]
 
 
-def commit_request(business: dict, patch: dict, refs: list[str], note: str) -> dict:
+def contract_of(view: dict) -> str:
+    """请求声明的契约版本：目标对象绑定的版本（读回的 protocol.contract_version），只认 0.2 与 0.3。"""
+    version = (view.get("protocol") or {}).get("contract_version")
+    if version not in CONTRACTS:
+        fail(f"对象绑定的契约版本是 {version}：这个脚本只认 {'、'.join(CONTRACTS)}")
+    return version
+
+
+def commit_request(business: dict, patch: dict, refs: list[str], note: str, contract: str) -> dict:
     key = (f"{KEY_PREFIX}commit:{business['object_id']}:{business['revision_id']}:{business['object_version']}:"
            f"{digest(patch)}")
     content = {"text": note, **({"refs": refs} if refs else {})}
-    return {"action_type": action_for(business, "commit"), "contract_version": V02, "target": target(business),
+    return {"action_type": action_for(business, "commit"), "contract_version": contract, "target": target(business),
             "expected_versions": [], "idempotency_key": key, "reason": "门脚本：带候选承诺",
             "params": {"payload": patch, "content": content}}
 
 
-def confirm_request(business: dict, outcome: str, note: str | None) -> dict:
+def confirm_request(business: dict, outcome: str, note: str | None, contract: str) -> dict:
     key = (f"{KEY_PREFIX}confirm:{business['object_id']}:{business['revision_id']}:{business['object_version']}:"
            f"{outcome}")
     params = {"outcome": outcome, **({"content": {"text": note}} if note else {})}
-    return {"action_type": action_for(business, "confirm"), "contract_version": V02, "target": target(business),
+    return {"action_type": action_for(business, "confirm"), "contract_version": contract, "target": target(business),
             "expected_versions": [], "idempotency_key": key, "reason": "门脚本：确认" + ("接受" if outcome == "accepted"
                                                                                         else "退回"),
             "params": params}
@@ -271,7 +285,8 @@ class Gate:
         if status != 200:
             fail(f"prepare 被拒：{status} {json.dumps(prepared, ensure_ascii=False)[:500]}")
         body = {**body, "expected_versions": prepared.get("expected_versions", [])}
-        self.say(f"prepare 通过：{body['action_type']}，目标第 {body['target']['expected_version']} 号对象版本。")
+        self.say(f"prepare 通过：{body['action_type']}（{body['contract_version']}），"
+                 f"目标第 {body['target']['expected_version']} 号对象版本。")
         if self.ask("提交请输入 y，其他任意键放弃：").strip().lower() != "y":
             fail("没有提交")
         self.state["pending"][key] = body
@@ -296,6 +311,7 @@ class Gate:
         view = self.view(object_id)
         business = view["business"]
         action_for(business, "commit")
+        contract = contract_of(view)
         candidate, ref = self.snapshot_candidate(object_id)
         if candidate is not None and candidate["object_id"] != object_id:
             if from_snapshot:
@@ -319,7 +335,7 @@ class Gate:
         self.describe(view)
         self.say(f"要带的候选（来自{source}）：")
         self.show_rows(business, patch)
-        body = commit_request(business, patch, [ref] if ref else [], note or f"带候选承诺，候选来自{source}")
+        body = commit_request(business, patch, [ref] if ref else [], note or f"带候选承诺，候选来自{source}", contract)
         receipt = self.submit(body)
         self.report(receipt, object_id)
         return receipt
@@ -328,13 +344,14 @@ class Gate:
         view = self.view(object_id)
         business = view["business"]
         action_for(business, "confirm")
+        contract = contract_of(view)
         self.describe(view)
         if business.get("round") and business["round"].get("candidate"):
             self.say("这一轮留存的候选（接受即写回为新修订，退回则本轮作废）：")
             self.show_rows(business, business["round"]["candidate"])
         else:
             self.say("没有进行中的一轮：接受的是承诺时带的候选，承诺没带候选就是当前这一版。")
-        receipt = self.submit(confirm_request(business, outcome, note))
+        receipt = self.submit(confirm_request(business, outcome, note, contract))
         self.report(receipt, object_id)
         return receipt
 

@@ -1,5 +1,5 @@
-"""deploy/world-02 的门脚本（#145，E&O-2 T2）：候选写法的解析、请求按 0.2 的模型成立、过期与放弃、提交前记下请求与
-中断后重发、凭证文件权限。用假服务，不连库、不起服务；真实一轮在隔离栈上走（见票 #145）。"""
+"""deploy/world-02 的门脚本（#145，E&O-2 T2）：候选写法的解析、请求声明对象绑定的版本（0.2 或 0.3）并按那一版的模型
+成立、过期与放弃、提交前记下请求与中断后重发、凭证文件权限。用假服务，不连库、不起服务；真实一轮在隔离栈上走（见票 #145）。"""
 from __future__ import annotations
 
 import importlib.util
@@ -10,12 +10,14 @@ from pathlib import Path
 import pytest
 
 from memory_service_runtime.governed import world_v02_models as models
+from memory_service_runtime.governed import world_v03_models as models_v03
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("world_02_gate", ROOT / "deploy" / "world-02" / "gate.py")
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
+V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
 MISSION = "7c1f2a3b-4d5e-4f60-8a71-92b3c4d5e6f7"
 SHOT = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 REVISION = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b"
@@ -28,8 +30,8 @@ def materials_text(object_id=MISSION, version=3, patch=PATCH, colon="："):
             f"```json\n{json.dumps(patch, ensure_ascii=False)}\n```\n")
 
 
-def mission_view(version=3, object_version=5, round_=None, object_type="Mission"):
-    return {"business": {
+def mission_view(version=3, object_version=5, round_=None, object_type="Mission", contract=V02):
+    return {"protocol": {"contract_version": contract}, "business": {
         "object_id": MISSION, "object_type": object_type, "type_display_name": "Mission", "title": "企业经营 Context 建模",
         "version": version, "revision_id": REVISION, "object_version": object_version,
         "attributes": {"responsible": "p", "core_battle": False, "external_refs": []},
@@ -111,22 +113,24 @@ def test_the_rows_list_only_what_the_patch_names():
     assert removal == [("definition/ac-1", "三个场景的数据来源可定位", "（删除）")]
 
 
-# ------------------------------------------------------------------ 请求按 0.2 的模型成立
+# ------------------------------------------------------------------ 请求按所声明版本的模型成立
+@pytest.mark.parametrize(("contract", "version_models"), [(V02, models), (V03, models_v03)])
 @pytest.mark.parametrize(("object_type", "commit", "confirm"), [
     ("Mission", "world_commit_mission", "world_confirm_mission"),
     ("PeriodGoal", "world_commit_period_goal", "world_confirm_period_goal"),
 ])
-def test_the_requests_parse_under_the_0_2_parameter_models(object_type, commit, confirm):
+def test_the_requests_parse_under_the_parameter_models_of_their_version(object_type, commit, confirm, contract,
+                                                                        version_models):
     business = mission_view(object_type=object_type)["business"]
-    body = gate.commit_request(business, PATCH, [f"{SHOT}@1#materials"], "带候选承诺")
-    assert (body["action_type"], body["contract_version"]) == (commit, "tkos.world/0.2")
+    body = gate.commit_request(business, PATCH, [f"{SHOT}@1#materials"], "带候选承诺", contract)
+    assert (body["action_type"], body["contract_version"]) == (commit, contract)
     assert body["target"] == {"object_id": MISSION, "revision_id": REVISION, "expected_version": 5}
-    params = models.ACTION_PARAMS[commit].model_validate(body["params"])
+    params = version_models.ACTION_PARAMS[commit].model_validate(body["params"])
     assert params.payload == PATCH and params.content.refs == [f"{SHOT}@1#materials"]
-    accept = gate.confirm_request(business, "accepted", "同意")
-    assert accept["action_type"] == confirm
-    assert models.ACTION_PARAMS[confirm].model_validate(accept["params"]).outcome == "accepted"
-    returned = gate.confirm_request(business, "returned", None)
+    accept = gate.confirm_request(business, "accepted", "同意", contract)
+    assert (accept["action_type"], accept["contract_version"]) == (confirm, contract)
+    assert version_models.ACTION_PARAMS[confirm].model_validate(accept["params"]).outcome == "accepted"
+    returned = gate.confirm_request(business, "returned", None, contract)
     assert returned["params"] == {"outcome": "returned"}
 
 
@@ -137,17 +141,21 @@ def test_the_candidate_of_the_example_carries_formal_blocks_only():
 
 
 def test_a_key_changes_with_the_object_version_so_a_second_round_on_the_same_revision_is_a_new_request():
-    first = gate.commit_request(mission_view(object_version=5)["business"], PATCH, [], "x")["idempotency_key"]
-    again = gate.commit_request(mission_view(object_version=7)["business"], PATCH, [], "x")["idempotency_key"]
-    other = gate.commit_request(mission_view(object_version=5)["business"], {"title": "别的"}, [], "x")["idempotency_key"]
+    first = gate.commit_request(mission_view(object_version=5)["business"], PATCH, [], "x", V02)["idempotency_key"]
+    again = gate.commit_request(mission_view(object_version=7)["business"], PATCH, [], "x", V02)["idempotency_key"]
+    other = gate.commit_request(mission_view(object_version=5)["business"], {"title": "别的"}, [], "x",
+                                V02)["idempotency_key"]
     assert len({first, again, other}) == 3 and first.startswith("world-02-gate:commit:" + MISSION + ":" + REVISION)
-    accept = gate.confirm_request(mission_view()["business"], "accepted", None)["idempotency_key"]
-    assert accept != gate.confirm_request(mission_view()["business"], "returned", None)["idempotency_key"]
+    accept = gate.confirm_request(mission_view()["business"], "accepted", None, V02)["idempotency_key"]
+    assert accept != gate.confirm_request(mission_view()["business"], "returned", None, V02)["idempotency_key"]
+    # 键不含契约版本：升级前记下的请求，升级后重跑还认得（见下面升级前后的用例）
+    assert first == gate.commit_request(mission_view(object_version=5)["business"], PATCH, [], "x",
+                                        V03)["idempotency_key"]
 
 
 def test_only_missions_and_period_goals_are_handled():
     with pytest.raises(gate.GateError, match="只支持 Mission 与周期目标"):
-        gate.commit_request(mission_view(object_type="LongTermGoal")["business"], PATCH, [], "x")
+        gate.commit_request(mission_view(object_type="LongTermGoal")["business"], PATCH, [], "x", V02)
 
 
 # ------------------------------------------------------------------ 承诺与确认
@@ -220,6 +228,32 @@ def test_a_confirmation_shows_the_rounds_candidate_and_sends_the_outcome(tmp_pat
     assert any("这一轮留存的候选" in line for line in said)
 
 
+# ------------------------------------------------------------------ 契约版本跟随对象
+@pytest.mark.parametrize("contract", [V02, V03])
+def test_the_requests_declare_the_version_the_object_is_bound_to(tmp_path, contract):
+    service = Service(mission_view(contract=contract), materials_text())
+    runner, said = make(tmp_path, service)
+    runner.commit(MISSION, from_snapshot=True, candidate_file=None, note=None)
+    round_ = {"display_name": "已承诺", "opened_by_event_id": "ev-0", "candidate": PATCH}
+    service.view = mission_view(object_version=6, round_=round_, contract=contract)
+    runner.confirm(MISSION, outcome="accepted", note=None)
+    prepared, sent = service.posts("/v1/actions/prepare"), service.posts("/v1/actions")
+    assert [body["action_type"] for body in sent] == ["world_commit_mission", "world_confirm_mission"]
+    assert {body["contract_version"] for body in prepared + sent} == {contract}
+    assert any(f"prepare 通过：world_commit_mission（{contract}）" in line for line in said)
+
+
+@pytest.mark.parametrize("contract", ["tkos.world/0.1", None])
+def test_an_object_bound_to_another_version_is_refused_before_anything_is_prepared(tmp_path, contract):
+    service = Service(mission_view(contract=contract), materials_text())
+    runner, _ = make(tmp_path, service)
+    with pytest.raises(gate.GateError, match="只认 tkos.world/0.2、tkos.world/0.3"):
+        runner.commit(MISSION, from_snapshot=True, candidate_file=None, note=None)
+    with pytest.raises(gate.GateError, match=f"契约版本是 {contract}"):
+        runner.confirm(MISSION, outcome="accepted", note=None)
+    assert service.posts("/v1/actions/prepare") == [] and not (tmp_path / "gate-state.json").exists()
+
+
 # ------------------------------------------------------------------ 中断后重发
 def test_a_commit_whose_answer_was_lost_is_resent_as_is(tmp_path):
     service = Service(mission_view(), materials_text(), commit_answers=[(502, "bad gateway")])
@@ -243,6 +277,24 @@ def test_a_resend_the_service_refuses_is_dropped_and_prepared_again(tmp_path):
                     commit_answers=[(409, {"error": {"code": "STALE_DEPENDENCY"}})])
     make(tmp_path, again)[0].commit(MISSION, from_snapshot=True, candidate_file=None, note=None)
     assert len(again.posts("/v1/actions/prepare")) == 1 and len(again.posts("/v1/actions")) == 2
+
+
+def test_a_request_left_from_before_the_upgrade_is_prepared_again_under_0_3(tmp_path):
+    """升级前记下、没提交的 0.2 请求：升级只追加绑定，对象版本不变，所以重跑认得它、原样重发；服务端拒绝（4xx）后丢掉，
+    按对象现在绑定的 0.3 重新 prepare，幂等键不变。"""
+    service = Service(mission_view(contract=V02), materials_text(), commit_answers=[(502, "bad gateway")])
+    runner, _ = make(tmp_path, service)
+    with pytest.raises(gate.GateError, match="提交被拒：502"):
+        runner.commit(MISSION, from_snapshot=True, candidate_file=None, note=None)
+    [left] = json.loads((tmp_path / "gate-state.json").read_text(encoding="utf-8"))["pending"].values()
+    assert left["contract_version"] == V02
+    again = Service(mission_view(contract=V03), materials_text(),
+                    commit_answers=[(409, {"error": {"code": "PROTOCOL_BINDING_CONFLICT"}})])
+    make(tmp_path, again)[0].commit(MISSION, from_snapshot=True, candidate_file=None, note=None)
+    resent, sent = again.posts("/v1/actions")
+    assert resent == left
+    assert (sent["contract_version"], sent["idempotency_key"]) == (V03, left["idempotency_key"])
+    assert [body["contract_version"] for body in again.posts("/v1/actions/prepare")] == [V03]
 
 
 # ------------------------------------------------------------------ 凭证

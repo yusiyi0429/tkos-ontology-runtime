@@ -19,7 +19,21 @@
             "@strategy#responsibility_structure/eo",
             "@strategy#strategy_core/main-line",
             "@company#identity/long-term-identity"
-          ]
+          ],
+          "alternatives": {
+            "@october_goal#target/tianshu": [
+              "@october_goal#target/ac-tianshu"
+            ],
+            "@strategy#responsibility_structure/eo": [
+              "@unit_eo#definition/mandate"
+            ],
+            "@strategy#strategy_core/main-line": [
+              "@strategy#strategy_core"
+            ],
+            "@company#identity/long-term-identity": [
+              "@company#identity/vision"
+            ]
+          }
         },
         {
           "id": "what",
@@ -132,7 +146,18 @@
             "@strategy#responsibility_structure/eo",
             "@strategy#strategy_core/main-line",
             "@company#identity/long-term-identity"
-          ]
+          ],
+          "alternatives": {
+            "@strategy#responsibility_structure/eo": [
+              "@unit_eo#definition/mandate"
+            ],
+            "@strategy#strategy_core/main-line": [
+              "@strategy#strategy_core"
+            ],
+            "@company#identity/long-term-identity": [
+              "@company#identity/vision"
+            ]
+          }
         },
         {
           "id": "what",
@@ -252,7 +277,21 @@
             "@strategy#responsibility_structure/eo",
             "@strategy#strategy_core/main-line",
             "@company#identity/long-term-identity"
-          ]
+          ],
+          "alternatives": {
+            "@mission_lock#definition/lock": [
+              "@mission_lock#definition/ac-lock"
+            ],
+            "@strategy#responsibility_structure/eo": [
+              "@unit_eo#definition/mandate"
+            ],
+            "@strategy#strategy_core/main-line": [
+              "@strategy#strategy_core"
+            ],
+            "@company#identity/long-term-identity": [
+              "@company#identity/vision"
+            ]
+          }
         },
         {
           "id": "what",
@@ -347,7 +386,21 @@
             "@strategy#responsibility_structure/eo",
             "@strategy#strategy_core/main-line",
             "@company#identity/long-term-identity"
-          ]
+          ],
+          "alternatives": {
+            "@october_goal#target/tianshu": [
+              "@october_goal#target/ac-tianshu"
+            ],
+            "@strategy#responsibility_structure/eo": [
+              "@unit_eo#definition/mandate"
+            ],
+            "@strategy#strategy_core/main-line": [
+              "@strategy#strategy_core"
+            ],
+            "@company#identity/long-term-identity": [
+              "@company#identity/vision"
+            ]
+          }
         },
         {
           "id": "what",
@@ -456,7 +509,18 @@
             "@strategy#responsibility_structure/eo",
             "@strategy#strategy_core/main-line",
             "@company#identity/long-term-identity"
-          ]
+          ],
+          "alternatives": {
+            "@strategy#responsibility_structure/eo": [
+              "@unit_eo#definition/mandate"
+            ],
+            "@strategy#strategy_core/main-line": [
+              "@strategy#strategy_core"
+            ],
+            "@company#identity/long-term-identity": [
+              "@company#identity/vision"
+            ]
+          }
         },
         {
           "id": "what",
@@ -559,6 +623,7 @@
     }
   ],
   "to_confirm": [
+    "（10/15 记）用户 2026-10-15 裁决：「为什么」一问的回答覆盖改按可接受集合判——应引项旁列出可接受的其他引用（alternatives），回答引到其中任一即算覆盖这条应引项；召回仍只按应引项本身计，其余五问与反例都不变。五处：战略责任结构的 eo 加责任单元 E&O 的 mandate（原文「战场图编号 05 的能力域」已陈述该结构关系，跨对象等价）；总体战略的 main-line 放宽到总体战略块（引这一块里任一组件都算）；公司的 long-term-identity 加 vision（先算愿景；收紧条件：CEO 确认长期身份、该组件改为陈述后，收回只认 long-term-identity）；十月周期目标的 tianshu 加 ac-tianshu（同文）；Mission「0.2 锁版」的 lock 加 ac-lock（只差括注，版本变化场景里 ac-lock 本身也是应引项）。场景文件没动，播种的世界与 10/8 批准的完全相同；内容哈希随之改变，批准段已清空，请按本稿重新批准，批准之前实验跑器拒用。10/8 与 10/15 的运行文件已按新口径重算，见 experiments/world_v02/README.md。",
     "本稿在 9/30 批准的内容上补回 0.1 实验的诱饵（#99），内容哈希随之改变，批准段已清空；请审阅新加的诱饵（主干末尾 E&O 单元上的无关事件、跨责任单元场景的 M1-B 状态与无关事件、验收失败重启场景交付后那条快照的问题块与材料块、五个场景的无关事件与空块两类反例）后重新批准，批准之前实验跑器拒用。0.1 八类反例在 0.2 的对应见 README「0.1 的诱饵在 0.2 的对应」。",
     "旧版本反例（stale_version）推到五个场景都判（2026-10-08 用户定）：原来只在版本变化场景判，现在另外四个场景也判，诱饵是十月周期目标第 1 版的目标定义块（三个 Mission 的引用都钉在这一版），引了比播种结束时更旧的任何版本也算。应引项没改。",
     "E&O 单元上那条外部事件取自仓库提交 5623a1f（PR #98，Clark 叙述兼容的修复，确）；记在单元上、时刻取播种时刻是推断。它与五个场景的 Task 都无关，五个场景都判它是无关事件。（E&O DRI 已于 2026-10-08 同意照用。）",
@@ -587,8 +652,8 @@
     "外部事件与状态快照的时刻取播种那一步的数据库时刻：场景写的是十月的事，在十月之前播种也照此写，不写具体日期。"
   ],
   "approval": {
-    "approved_by": "E&O DRI",
-    "approved_at": "2026-10-08T02:33:53.072611+00:00",
-    "content_sha256": "f639d5c283afd99417f9f130019afed258c9141f2d5c567d41cc65c0a07be678"
+    "approved_by": null,
+    "approved_at": null,
+    "content_sha256": null
   }
 }

@@ -247,7 +247,10 @@ def render(path: Path = GOLD) -> str:
         lines += ['', '### 六问标准答案', '']
         for question in gold['questions']:
             lines += [f"#### {question['id']}：{question['question']}", '', question['answer'], '', '应引用：']
-            lines += [f'- {describer.ref(ref)}' for ref in question['expected']]
+            for ref in question['expected']:
+                lines.append(f'- {describer.ref(ref)}')
+                lines += [f'  - 也可引（回答覆盖算引到这一条，召回不算）：{describer.ref(other)}'
+                          for other in question.get('alternatives', {}).get(ref, [])]
             lines.append('')
         lines += ['### 反例', '']
         for counter in gold['counterexamples']:

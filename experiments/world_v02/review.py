@@ -116,16 +116,18 @@ class Labels:
 def _answer(run: Path, expected: list[str], resolved: dict, question: str, labels: Labels) -> dict:
     claims = json.loads((run / 'answer.json').read_text())['claims']
     judged = counterexamples.judge(claims, resolved, question)
+    alternatives = resolved.get('alternatives', {}).get(question, {})  # 可接受的其他引用也标为应引项
     shown = []
     for index, claim in enumerate(claims):
         cited = {counterexamples.normalize(ref) for ref in claim['refs']}
         refs = []
         for raw in claim['refs']:
             ref = labels.cited(raw)
-            ref['expected'] = any(metrics.covers(want, {counterexamples.normalize(raw)}) for want in expected)
+            ref['expected'] = any(metrics.covers(want, {counterexamples.normalize(raw)}, alternatives.get(want, ()))
+                                  for want in expected)
             refs.append(ref)
         shown.append({'text': claim['claim'], 'kind': claim['kind'], 'refs': refs,
-                      'covers': sum(metrics.covers(want, cited) for want in expected),
+                      'covers': sum(metrics.covers(want, cited, alternatives.get(want, ())) for want in expected),
                       'counterexamples': [category for category, item in judged.items() if index in item['claims']]})
     return {'run': run.name, 'claims': shown,
             'counterexamples': {category: item['reason'] or True for category, item in judged.items() if item['occurred']}}

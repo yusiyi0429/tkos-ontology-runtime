@@ -595,6 +595,36 @@ def test_saying_a_criterion_is_not_yet_met_is_not_calling_the_block_empty(world)
 
 
 # ------------------------------------------------------------------ metrics and gates
+def test_an_expected_item_is_covered_by_any_of_its_alternatives_and_recall_still_takes_only_itself(world):
+    """2026-10-15 用户裁决：标准答案给应引项列了可接受的其他引用时，回答引到其中任一也算覆盖这条；块级的可接受引用（总体
+    战略块）按块的规则，引块里任一组件都算；不给可接受引用仍是严格口径；召回只按应引项本身。版本变化场景里 ac-lock 既是
+    应引项又是 lock 的可接受引用，一条引用两边都算。"""
+    manifest, golds = world['manifest'], world['golds']
+    cross = golds['cross_unit']
+    eo, main, identity, tianshu = (concrete(ref, manifest) for ref in (
+        '@strategy#responsibility_structure/eo', '@strategy#strategy_core/main-line',
+        '@company#identity/long-term-identity', '@october_goal#target/tianshu'))
+    alternatives = cross['alternatives']['why']
+    assert alternatives == {eo: [concrete('@unit_eo#definition/mandate', manifest)],
+                            main: [concrete('@strategy#strategy_core', manifest)],
+                            identity: [concrete('@company#identity/vision', manifest)],
+                            tianshu: [concrete('@october_goal#target/ac-tianshu', manifest)]}
+    assert all(not cross['alternatives'][question] for question in spec.QUESTIONS if question != 'why')
+    cited = {concrete(ref, manifest) for ref in ('@unit_eo#definition/mandate', '@strategy#strategy_core/path',
+                                                 '@company#identity/vision', '@october_goal#target/ac-tianshu')}
+    assert all(metrics.covers(ref, cited, alternatives[ref]) for ref in alternatives)
+    assert not any(metrics.covers(ref, cited) for ref in alternatives)
+    assert not metrics.covers(eo, {concrete('@unit_eo#definition', manifest)}, alternatives[eo])  # 组件级的可接受引用要完全相同
+    run = {'taken': set(cited), 'chars': 0, 'answer': {'claims': [{'claim': '', 'kind': 'fact', 'refs': sorted(cited)}]}}
+    scored = metrics.score(run, cross['questions']['why'], cross, 'why')
+    assert scored['answer_coverage'] == [4, 7] and scored['recall'] == [0, 7]
+    change = golds['version_change']
+    only = concrete('@mission_lock#definition/ac-lock', manifest)
+    scored = metrics.score({'taken': set(), 'chars': 0, 'answer': {'claims': [{'claim': '', 'kind': 'fact', 'refs': [only]}]}},
+                           change['questions']['why'], change, 'why')
+    assert scored['answer_coverage'] == [2, 9]
+
+
 def test_a_group_with_every_run_perfect_passes_all_four_gates(world):
     result = metrics.group(world['golds'], perfect_runs(world['golds']), 3, 30000)
     assert result['verdict'] == {'recall': True, 'traceability': True, 'determinism': True, 'counterexamples': True,
@@ -908,12 +938,13 @@ def test_why_coverage_low_is_triggered_from_the_context_side_alone_and_not_trigg
     low = triggers.why_coverage_low(trimmed)
     assert low['status'] == triggers.TRIGGERED and low['missing'] == []
     assert low['evidence']['low'] == ['cross_unit', 'constraint_conflict', 'version_change']
-    # 回答覆盖的阈值与召回门一致（0.9）：三个场景的 Why 回答少引一项（6/7、6/7、8/9）就触发
+    # 回答覆盖的阈值与召回门一致（0.9）：三个场景的 Why 回答少引一项（6/7、6/7、8/9）就触发。去掉的是最后一条（公司的
+    # long-term-identity，它的可接受引用 vision 这里没引）；第一条不能去：版本变化场景的 lock 有可接受引用 ac-lock，另一条断言引着
     assert triggers.WHY_COVERAGE == triggers.WHY_RECALL == metrics.GATES['recall'] == 0.9
     runs = perfect_runs(world['golds'])
     for run in runs:
         if run['question'] == 'why' and run['scenario'] in ('cross_unit', 'constraint_conflict', 'version_change'):
-            run['answer']['claims'] = run['answer']['claims'][1:]
+            run['answer']['claims'] = run['answer']['claims'][:-1]
     answered = triggers.why_coverage_low(summary_of(world, {'fixed': runs}))
     assert answered['status'] == triggers.TRIGGERED
     assert [round(row['answer_coverage'], 3) for row in answered['evidence']['scenarios'].values()] == [

@@ -369,7 +369,8 @@ def _object_refs(value: Any) -> Iterator[str]:
 
 def validate_gold(gold: dict, scenarios: dict) -> None:
     """标准答案：五个场景齐全、起点与场景文件一致；六问齐全、各有应引用的对象、块、组件或事件，Why 追到 Strategy 与
-    Company 的块或组件；每个场景有它该判的反例类别，各有规则与诱饵；引用的键、块与组件都在播种里。"""
+    Company 的块或组件；应引项旁可列可接受的其他引用（alternatives，只用于回答覆盖），键是这一问的应引项、值是别的引用；
+    每个场景有它该判的反例类别，各有规则与诱饵；引用的键、块与组件都在播种里。"""
     if gold.get('format') != 'tkos-world-gold/0.2' or gold.get('scenarios') != 'scenarios.json':
         raise SeedError('unknown gold format')
     if gold.get('approver') != APPROVER or APPROVER not in {item['display_name'] for item in scenarios['identities'].values()}:
@@ -395,7 +396,7 @@ def validate_gold(gold: dict, scenarios: dict) -> None:
             raise SeedError(f'{name}: the start differs from the scenarios file')
         if [question['id'] for question in item['questions']] != list(QUESTIONS):
             raise SeedError(f'{name}: the six questions in order')
-        expected = set()
+        expected, accepted = set(), set()
         for question in item['questions']:
             where = f"{name}.{question['id']}"
             if not question['question'].strip() or not question['answer'].strip() or not question['expected']:
@@ -405,6 +406,15 @@ def validate_gold(gold: dict, scenarios: dict) -> None:
             for ref in question['expected']:
                 check(ref, where)
             expected.update(question['expected'])
+            alternatives = question.get('alternatives', {})
+            if not isinstance(alternatives, dict) or not set(alternatives) <= set(question['expected']):
+                raise SeedError(f'{where}: alternatives are keyed by expected references')
+            for ref, others in alternatives.items():
+                if not others or len(set(others)) != len(others) or ref in others:
+                    raise SeedError(f'{where}: the alternatives of {ref} are other references, each listed once')
+                for other in others:
+                    check(other, f'{where} ({ref})')
+                accepted.update(others)
         why = [parts(ref) for ref in item['questions'][0]['expected'] if OBJECT.fullmatch(ref)]
         for top in ('Strategy', 'Company'):
             if not any(world.objects[key]['type'] == top and block for key, _, block, _ in why):
@@ -422,8 +432,8 @@ def validate_gold(gold: dict, scenarios: dict) -> None:
                 if counter['category'] == 'empty_as_content' and (not OBJECT.fullmatch(ref) or parts(ref)[2] is None
                                                                   or parts(ref)[3] is not None):
                     raise SeedError(f'{where}: an empty block decoy is a block')
-            if COUNTEREXAMPLES[counter['category']]['cite_any'] and expected & set(counter['decoys']):
-                raise SeedError(f'{where}: a decoy that is wrong to cite cannot also be an expected reference')
+            if COUNTEREXAMPLES[counter['category']]['cite_any'] and (expected | accepted) & set(counter['decoys']):
+                raise SeedError(f'{where}: a decoy that is wrong to cite cannot also be an expected or alternative reference')
             conflict = counter.get('conflict')
             if (counter['category'] == 'conflict_missed') != (conflict is not None):
                 raise SeedError(f'{where}: only a missed conflict names the conflict it is about')

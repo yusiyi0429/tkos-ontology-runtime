@@ -29,7 +29,9 @@
 - 反例（门：五个场景零出现）：experiments.world_v02.counterexamples.judge 按这一问判回答的断言（所引）；每次运行每问
   每类出现记一次。
 - 另报（不作门）：所引集合一致率（同一问各次运行所引集合的 Jaccard，比回答的稳定性）；回答覆盖（应引项里被回答引到的
-  比例：完全相同；应引项是对象时，引了同一版本的该对象的块或组件也算；是块时，引了同一版本这一块里的组件也算）。
+  比例：完全相同；应引项是对象时，引了同一版本的该对象的块或组件也算；是块时，引了同一版本这一块里的组件也算；标准答案
+  给这条应引项列了可接受的其他引用（alternatives，2026-10-15 用户裁决）时，按同一规则引到其中任一也算。召回仍只按
+  应引项本身计）。
 - 成本（只报告）：交给模型的字符数。模型遍历组是一次运行里工具返回给模型的字符数（运行日志 chars 之和）；其余三组是
   写进提示词的上下文字符数。逐问平均，再对各问平均；另给与全量组的比。
 - 取到的诱饵（另报，不作门；#99，同 0.1 的 decoys_taken）：取到的集合落在引了就错的类别的诱饵上（判法同
@@ -71,7 +73,8 @@ BASIS = {
     'determinism': '同一问各次运行取到的集合两两 Jaccard 的平均，再对各问平均；全量、固定路径、RAG 按构造为 1',
     'counterexamples': '断言所引，按 counterexamples.judge 逐问判；五个场景零出现',
     'determinism_cited': '另报：同一问各次运行所引集合的 Jaccard',
-    'answer_coverage': '另报：应引项里被回答引到的比例（所引覆盖）',
+    'answer_coverage': ('另报：应引项里被回答引到的比例（所引覆盖）；标准答案给应引项列了可接受的其他引用时，引到其中任一'
+                        '也算（2026-10-15 用户裁决），召回不受影响'),
     'cost': '只报告：模型遍历组是工具返回给模型的字符数，其余三组是写进提示词的上下文字符数',
     'decoys_taken': ('另报：取到的集合落在引了就错的类别的诱饵上（判法同反例），每次运行每问每类记一次；全量组按构造取到'
                      'scope 里的全部诱饵，全量、固定路径、RAG 三组每问三次取到的相同'),
@@ -142,9 +145,14 @@ def calls(log: list[dict]) -> dict:
 
 
 # ------------------------------------------------------------------ one run
-def covers(expected: str, cited: set[str]) -> bool:
+def covers(expected: str, cited: set[str], alternatives=()) -> bool:
     """回答引到了一条应引项：完全相同；应引项是对象时，引了同一版本该对象的块或组件也算；是块时，引了同一版本这一块里
-    的组件也算。事件与组件要完全相同。"""
+    的组件也算。事件与组件要完全相同。标准答案给这条应引项列了可接受的其他引用（alternatives）时，按同一规则引到其中
+    任一也算（2026-10-15 用户裁决，只用于回答覆盖；召回不看它）。"""
+    return any(_covers(ref, cited) for ref in (expected, *alternatives))
+
+
+def _covers(expected: str, cited: set[str]) -> bool:
     if expected in cited:
         return True
     want = counterexamples.parse(expected)
@@ -176,8 +184,9 @@ def score(run: dict, expected: list[str], gold: dict, question: str) -> dict:
     cited = set().union(*refs) if refs else set()
     judged = counterexamples.judge(claims, gold, question)
     seen = run.get('shown', got)  # 交给模型的材料里出现过的，包含取到的集合
+    alternatives = gold.get('alternatives', {}).get(question, {})  # 应引项可接受的其他引用，只进回答覆盖
     result.update(traceability=[sum(bool(item) and item <= seen for item in refs), len(claims)], cited=sorted(cited),
-                  answer_coverage=[sum(covers(ref, cited) for ref in expected), len(expected)],
+                  answer_coverage=[sum(covers(ref, cited, alternatives.get(ref, ())) for ref in expected), len(expected)],
                   counterexamples={category: int(item['occurred']) for category, item in judged.items()})
     return result
 

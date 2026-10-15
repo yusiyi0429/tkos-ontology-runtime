@@ -106,6 +106,22 @@ def test_every_why_reaches_the_strategy_and_the_company_through_components_the_m
         assert upper - {'@strategy#responsibility_structure/eo'} <= {ref for ref, page in filled.items() if page}
 
 
+def test_the_alternatives_of_every_why_follow_the_2026_10_15_ruling_and_no_other_question_has_any():
+    """2026-10-15 用户裁决（只改回答覆盖）：战略责任结构的 eo 加责任单元的 mandate、总体战略的 main-line 放宽到该块、公司的
+    long-term-identity 加 vision（先算愿景，CEO 确认长期身份后收回只认 long-term-identity）、十月周期目标的 tianshu 加
+    ac-tianshu、Mission「0.2 锁版」的 lock 加 ac-lock；其余应引项不变，另外五问没有可接受的其他引用。"""
+    _, answers = committed()
+    ruling = {'@strategy#responsibility_structure/eo': ['@unit_eo#definition/mandate'],
+              '@strategy#strategy_core/main-line': ['@strategy#strategy_core'],
+              '@company#identity/long-term-identity': ['@company#identity/vision'],
+              '@october_goal#target/tianshu': ['@october_goal#target/ac-tianshu'],
+              '@mission_lock#definition/lock': ['@mission_lock#definition/ac-lock']}
+    for item in answers['scenario_answers']:
+        why, *others = item['questions']
+        assert why['alternatives'] == {ref: ruling[ref] for ref in why['expected'] if ref in ruling}
+        assert len(why['alternatives']) >= 3 and all('alternatives' not in question for question in others)
+
+
 def test_the_strategy_material_lists_each_sentence_once_with_its_page_and_keeps_the_open_questions_open():
     """原句清单（#67）：每条组件一个 id，页码在 1–10；一句原句只放一处；合成一句时第一段是标题式短语（不以标点结尾）。
     第 10 页「本轮管理层需要确认的 6 个问题」六问都在，每问带着该页标题、以问句原样放进组件，不写成已定；这个标题不出现
@@ -294,6 +310,10 @@ def test_inconsistent_scenarios_are_refused(breaks):
     lambda g: g['scenario_answers'][2]['questions'][0]['expected'].append('@october_goal#target/ac-nope'),  # 组件不存在
     lambda g: g['scenario_answers'][2]['questions'][0]['expected'].append('@october_goal#acceptance/ac-lock'),  # 登记里已经没有的块
     lambda g: g['scenario_answers'][3]['questions'][4]['expected'].append('event:nowhere'),         # 事件不存在
+    lambda g: g['scenario_answers'][0]['questions'][0]['alternatives'].update({'@eo_goal#target': ['@eo_goal#target/outcome']}),  # 可接受引用挂在不是应引项的键上
+    lambda g: g['scenario_answers'][0]['questions'][0]['alternatives']['@company#identity/long-term-identity'].append('@company#identity/nope'),  # 可接受引用的组件不存在
+    lambda g: g['scenario_answers'][0]['questions'][0]['alternatives']['@strategy#strategy_core/main-line'].append('@strategy#strategy_core/main-line'),  # 可接受引用就是应引项本身
+    lambda g: g['scenario_answers'][0]['questions'][0]['alternatives']['@strategy#responsibility_structure/eo'].append('@agents_goal#target'),  # 可接受引用是引了就错的诱饵
     lambda g: g['scenario_answers'].reverse(),                                                       # 场景顺序
 ])
 def test_inconsistent_gold_is_refused(breaks):

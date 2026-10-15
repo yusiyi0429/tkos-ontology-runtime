@@ -69,6 +69,7 @@ def parse(ref: str) -> dict[str, Any] | None:
 
 def resolve(answers: dict, manifest: dict) -> dict[str, Any]:
     """一个场景的标准答案换成这次播种的引用：``@键`` 为播种结束时的最新版本，``event:键`` 为 ``event:<事件 id>``。
+    应引项可接受的其他引用（``alternatives``，只用于回答覆盖）同样换好，按问、按换好的应引项给出。
     另给出每个对象播种结束时的最新版本与类型，用来认旧版本、Activity 与不存在的对象。"""
     objects, events = manifest['objects'], manifest['events']
 
@@ -90,6 +91,9 @@ def resolve(answers: dict, manifest: dict) -> dict[str, Any]:
                 'lower': [concrete(ref) for ref in conflict['lower']], 'questions': list(conflict['questions'])}
     return {'id': answers['id'], 'start': concrete('@' + answers['start']),
             'questions': {item['id']: [concrete(ref) for ref in item['expected']] for item in answers['questions']},
+            'alternatives': {item['id']: {concrete(ref): [concrete(other) for other in others]
+                                          for ref, others in item.get('alternatives', {}).items()}
+                             for item in answers['questions']},
             'counterexamples': counters,
             'latest': {item['object_id']: item['version'] for item in objects.values()},
             'types': {item['object_id']: item['type'] for item in objects.values()}}

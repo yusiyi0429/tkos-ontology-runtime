@@ -30,6 +30,9 @@ EVENT = "2b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 DECLARATION = {"scene": f"{OBJ}@1", "trigger": "会后整理", "human_acceptance": {"required": True, "acceptor": REV}}
 REFUSAL = {"error": {"code": "INVALID_REQUEST", "message": "An Agent write must declare its scene, trigger and human acceptance."}}
 BROKEN = "9b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
+# 0.2、0.3 面取上下文说明里的一句（研究报告 2026-10-15 第 1.6 节），test_world_mcp_v02 / _v03 也钉它。
+LAYERED_WHY = ("回答「为什么」时按 Markdown「为什么」一节的层逐层作答，Mission 到公司每层一条、各引该层的定义类块或组件，"
+               "不要只引最近几层。")
 # 形状照真读投影的对象：带内容的块、块内钉定的引用、关系、referenced_by、supersedes、状态快照与事件视图。
 ACTIVITY = "3b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 SNAPSHOT = "4b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -396,6 +399,16 @@ def test_the_context_tool_says_its_question_is_only_recorded_and_one_call_per_qu
     tool = tools["world_get_context"]
     assert "只做记录" in tool.description and "同一问题取一次即可" in tool.description
     assert "只做记录" in tool.input_schema["properties"]["question"]["description"]
+
+
+def test_only_the_0_2_and_0_3_faces_ask_for_why_answers_layer_by_layer():
+    """「为什么」按主干逐层引到公司，写在 0.2 与 0.3 面的取上下文说明与服务说明里（研究报告 2026-10-15 第 1.6 节：模型默认
+    只用最近两三层解释，按层点名才每层都引到）；0.1 面不动。"""
+    from tkos_world_mcp import server
+    for version in ("tkos.world/0.2", "tkos.world/0.3"):
+        face = server.face_for(version)
+        assert LAYERED_WHY in face.tools["world_get_context"][0] and "回答「为什么」按主干逐层引到公司" in face.instructions
+    assert "逐层" not in server.FACE.tools["world_get_context"][0] and "逐层" not in server.FACE.instructions
 
 
 # -- 启动自检（#161 R3）------------------------------------------------------------

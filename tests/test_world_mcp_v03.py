@@ -18,7 +18,7 @@ import sys
 import pytest
 
 pytest.importorskip("mcp")
-from tests.test_world_mcp import IDENTITY  # noqa: E402
+from tests.test_world_mcp import IDENTITY, LAYERED_WHY  # noqa: E402
 from tests.test_world_mcp_v02 import (AGENT, DECLARATION, EVENT, HEADER, MISSION, READS, REV, SNAPSHOT, START,  # noqa: E402
                                       TARGET, TASK, TASK_VIEW, TOKEN, FakeApi as FakeApiV02, log_lines, run_session,
                                       text)
@@ -98,6 +98,8 @@ def test_the_0_3_server_offers_exactly_the_contract_agent_face(api, tmp_path):
     assert "DRI 维护块" in said["world_revise_object"] and "Mission DRI 的 Agent" in said["world_start"]
     assert {name for name in tools if said[name] != tools_v02.TOOLS[name][0]} == set(tools_v03.DESCRIPTIONS)
     assert "交付即关闭" in tools_v03.FACE.instructions and tools_v03.FACE.contract_version == V03
+    # 回答「为什么」按主干逐层引到公司（研究报告 2026-10-15 第 1.6 节）：取上下文的说明与服务说明都带这句，0.2 同。
+    assert LAYERED_WHY in said["world_get_context"] and "回答「为什么」按主干逐层引到公司" in tools_v03.FACE.instructions
 
 
 def test_tools_outside_the_0_3_agent_face_and_on_behalf_writes_are_refused_before_any_http_call(api, tmp_path):

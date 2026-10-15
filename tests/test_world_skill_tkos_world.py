@@ -91,3 +91,29 @@ def test_skill_tells_what_a_contract_version_mismatch_means():
     line, = [line for line in text.splitlines() if "PROTOCOL_WRITE_DISABLED" in line]
     assert all(code in line for code in ("PROTOCOL_BINDING_CONFLICT", "PROTOCOL_NOT_SUPPORTED"))
     assert "不要重试" in line and "`auto`" in line and "重启" in line
+
+
+# 「为什么」要逐层答到的层，照取上下文 Markdown「为什么」一节的节名：主干自 Mission 向上，公司级长期目标是沿 goal_ref
+# 多取的一跳（world_v03_context._HOPS）。
+LAYERS = ("Mission", "周期目标", "长期目标", "公司级长期目标", "责任单元", "战略", "公司")
+
+
+def test_skill_answers_why_layer_by_layer_up_to_the_company():
+    """问「为什么」按主干逐层答、一路引到公司（研究报告 2026-10-15 第 1.6 节：模型默认只用最近两三层解释，公司级长期目标、
+    战略、公司三层 0/60；按层点名的变体 c 每层都引到，新口径 112/114 过门，E&O DRI 五段整读无硬凑）。这一步紧跟「先一句
+    结论」，后面的编号顺延；层名与顺序照登记 spine 的显示名，公司级长期目标插在长期目标之后。"""
+    text = SKILL.read_text(encoding="utf-8")
+    section = text.split("\n## 回答\n")[1].split("\n## ")[0]
+    steps = re.findall(r"^(\d+)\. (.*)$", section, re.M)
+    assert [int(number) for number, _ in steps] == list(range(1, 9))
+    assert steps[1][1].startswith("先一句结论，再列要点")
+    why = steps[2][1]
+    assert why.startswith("问「为什么」时按主干逐层答：" + "、".join(LAYERS))
+    registry = REGISTRIES["0.3"]
+    names = {item["type"]: item["display_name"] for item in registry["objects"]}
+    spine = [names[kind] for kind in registry["spine"][registry["spine"].index("Mission"):]]
+    assert [layer for layer in LAYERS if layer != "公司级长期目标"] == spine
+    assert LAYERS.index("公司级长期目标") == LAYERS.index("长期目标") + 1
+    for phrase in ("每层至少一句", "定义类块或其中的组件", "Markdown「为什么」一节", "该层无定义", "显示为空的那个块",
+                   "不要跳层", "最近两三层", "主线", "责任结构", "长期愿景或长期身份"):
+        assert phrase in why, phrase

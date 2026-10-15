@@ -60,7 +60,8 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
         "多取一跳到公司级长期目标，直到 Strategy 与 Company）、做什么、谁负责、现在怎样（生命周期与最新状态快照）、发生了什么（近期"
         "事件，写出记录者、被代记的人与被指派者）、凭什么（约束）；引用细到组件 `对象@版本#块/组件`，事件写成 "
         "`event:<事件 id>`）、六问覆盖与预算裁剪摘要，每次调用落一行。question 只做记录，不改变返回的内容：同一问题"
-        "取一次即可；budget.trimmed 为空说明没裁，调大预算也不会多出内容。",
+        "取一次即可；budget.trimmed 为空说明没裁，调大预算也不会多出内容。回答「为什么」时按 Markdown「为什么」一节的层"
+        "逐层作答，Mission 到公司每层一条、各引该层的定义类块或组件，不要只引最近几层。",
         TOOLS_V01["world_get_context"][1]),
     "world_get_events": (
         "取事件（GET /v1/world/objects/{object_id}/events）：subject_refs 含该对象或其组件、occurred_at 不早于 since "
@@ -134,4 +135,4 @@ READS = {**_READS, "world_list_objects": ("GET", "/v1/world/objects", (
 
 FACE = Face(CONTRACT_VERSION, TOOLS, READS, REF, COMPONENT,
             "tkos.world/0.2 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
-            "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明。")
+            "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明。回答「为什么」按主干逐层引到公司。")

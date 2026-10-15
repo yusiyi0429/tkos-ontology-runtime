@@ -20,7 +20,8 @@ pytest.importorskip("mcp")
 from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 
-from tests.test_world_mcp import FakeApi as FakeApiV01  # noqa: E402
+from tests.test_world_mcp import LAYERED_WHY, FakeApi as FakeApiV01  # noqa: E402
+from tkos_world_mcp import tools_v02  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = json.loads((ROOT / "docs/contracts/world-registry-0.2.json").read_text())
@@ -212,6 +213,9 @@ def test_the_0_2_server_offers_exactly_the_implemented_agent_face(api, tmp_path)
             "object_id", "revision_id", "expected_version"} and "business" in tools[name].description
     assert not any("on_behalf_of" in tool.input_schema["properties"] for tool in tools.values())
     assert "business" in tools["world_get_object"].description and "只做记录" in tools["world_get_context"].description
+    # 回答「为什么」按主干逐层引到公司（研究报告 2026-10-15 第 1.6 节）：取上下文的说明与服务说明都带这句，0.3 同。
+    assert LAYERED_WHY in tools["world_get_context"].description
+    assert "回答「为什么」按主干逐层引到公司" in tools_v02.FACE.instructions
 
 
 def test_tools_outside_the_0_2_agent_face_and_on_behalf_writes_are_refused_before_any_http_call(api, tmp_path):

@@ -169,3 +169,35 @@ def test_run_takes_only_the_smoke_scope_and_refuses_before_any_request(tmp_path,
             examples.main(["run", "http://127.0.0.1:1", str(tmp_path), str(tmp_path / "out")])
         assert asked == []
     assert not (tmp_path / "out").exists()
+
+
+def test_the_0_3_document_keeps_the_0_2_order_and_adds_the_new_gates() -> None:
+    """0.3 的示例（#178）：第 1–11 节与 0.2 同序，改了的节换成 0.3 的说明，第 12、13 节是 0.3 新增的门；没改的节说明同
+    0.2，只是「接口清单」写成「0.2 清单」。原始记录里没有版本的是 0.2，照旧渲染。"""
+    steps = examples.steps_for(examples.V03)
+    assert examples.steps_for(examples.V02) is examples.STEPS
+    assert [number for number, _, _ in steps] == ["prep", *map(str, range(1, 14)), "end"]
+    assert all(hasattr(examples.Examples, f"step{number}") for number, _, _ in steps[1:-1])
+    before = {number: (title, intro) for number, title, intro in examples.STEPS}
+    for number, title, intro in steps:
+        if number not in examples.V03_STEPS:
+            assert (title, intro) == (before[number][0], before[number][1].replace("接口清单", "0.2 清单"))
+    text = examples.render({**RAW, "contract_version": examples.V03})
+    assert text.startswith("# tkos.world/0.3 给天枢的实测请求与返回示例")
+    assert "`docs/world-v03-tianshu-interface-changes.md`" in text and "`docs/world-v02-tianshu-examples.md`" in text
+    headings = [line for line in text.splitlines() if line.startswith("## ")]
+    assert [h.split()[1].rstrip(".") for h in headings[1:-1]] == [str(n) for n in range(1, 14)]
+    assert "| 12 | Task 计划确认之后的改动：确认 Task 改动、确认治理点变更 | 未跑 |" in text
+    assert examples.render(RAW).startswith("# tkos.world/0.2 给天枢的实测请求与返回示例")
+
+
+def test_a_focused_read_shows_only_that_item_and_says_so() -> None:
+    """0.3 的几处取对象只为看一项（plan_confirmation、pending_change、baseline）：文档只列这一项，外层的键照留并注明；
+    原始记录里的返回不动。"""
+    raw = deepcopy(RAW)
+    record = next(r for r in raw["records"] if r["caption"] and r["path"].endswith("/events"))
+    record["focus"] = ["object_id"]
+    text = examples.render(raw)
+    start = text.index("返回 `200`（只列 `object_id`）：")
+    assert '{"object_id": "<mission-1>"}' in text[start:start + 120] and '"events"' not in text[start:start + 120]
+    assert record["response"]["events"] and "（只列" not in examples.render(RAW)

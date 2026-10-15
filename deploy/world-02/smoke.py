@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""world-02 冒烟（第 7 步）：健康、world 路由、401/404，然后经 HTTP 按 tkos.world/0.2 走一条主干链。
+"""world-02 冒烟（第 7 步）：健康、world 路由、401/404，然后经 HTTP 按 scope 的契约版本（tkos.world/0.2 或 0.3）走一条
+主干链。
 
-用法：python3 smoke.py <base_url> <out目录> [--probe-only | --mcp-cli]
+用法：python3 smoke.py <base_url> <out目录> [--probe-only | --mcp-cli] [--contract-version <版本>]
 只用标准库（--mcp-cli 除外）；凭证只从 <out目录>/<主体键>.token 读，不打印。主体键与域键按 spec.example.json
 （改了键就改这里的 KEYS）。
+
+契约版本跟随 scope：完整冒烟先列一个对象，取它绑定的版本（同 tkos-world 的 auto：原地升级在一个事务里切换整个
+scope）。scope 里还没有对象时（刚供给的冒烟 scope）取 --contract-version，没给就取 ids.json 记的供给时的版本；
+升级过、却还没有对象的 scope 要用 --contract-version tkos.world/0.3 写明。给了而与探到的不一致就 FAIL。只认 0.2 与 0.3。
 
 --probe-only：只查健康、world 路由、无凭证 401，以及 ids.json 里实际有的每个主体的凭证都能认证、读 scope 外（不存在）
 的对象 404，不写库、不建对象。实验 scope（out/，名单见 spec.eo.example.json）只跑这一种。完整冒烟按 KEYS 取主体，
@@ -15,12 +20,14 @@
 CEO 确认）→ Mission（指派 Owner、Owner 承诺、DRI 确认、Owner 开始）→ Task（Owner 指派 IC、IC 开始）→ Activity
 （Task 责任人指派执行 Agent，Agent 开始、交付，Task 责任人验收）→ Task 交付与验收 → 天枢记外部事件、写引用它的
 执行状态快照 → CEO 登记委托、天枢代 CEO 标核心战役、CEO 撤销委托 → 执行 Agent 从 Activity 取上下文（组件级引用）。
-每步断言回执、生命周期与读回；任一步不成立即 FAIL 并以 1 退出。
+0.3 的链只在完成上不同（契约 0.3 第 10.5、10.6 节）：IC 先确认 Task 计划再开始；Agent 交付即关闭，没有验收；Task 由
+IC 引用 Activity 的交付事件确认完成。Mission 的承诺要带 Task 全景（写明 Task 名称与 Task DRI 的计划条目），两版的
+Mission 建时都带着。每步断言回执、生命周期与读回；任一步不成立即 FAIL 并以 1 退出。
 
---mcp-cli：链跑完后再以执行 Agent 的凭证、TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2 走命令行与 MCP：tkos-world
-读 Activity、取上下文、写一条外部事件；经 stdio 起 tkos-world-mcp，工具清单是 0.2 的十三个，读 Activity、写一条外部
-事件；两条事件经 HTTP 读回。tkos-world、tkos-world-mcp 与 MCP 客户端要在装了本包的环境里（仓库检出里
-uv run python deploy/world-02/smoke.py …）。
+--mcp-cli：链跑完后再以执行 Agent 的凭证、TKOS_WORLD_CONTRACT_VERSION=auto（跟随 scope）走命令行与 MCP：tkos-world
+读 Activity、取上下文、写一条外部事件；经 stdio 起 tkos-world-mcp，工具清单是 Agent 面的十三个（两版相同），读
+Activity、写一条外部事件；回执与上下文的版本都是 scope 的版本，两条事件经 HTTP 读回。tkos-world、tkos-world-mcp 与
+MCP 客户端要在装了本包的环境里（仓库检出里 uv run python deploy/world-02/smoke.py …）。
 """
 from __future__ import annotations
 
@@ -38,7 +45,8 @@ import urllib.error
 import urllib.request
 import uuid
 
-V02 = "tkos.world/0.2"
+V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+CONTRACTS = (V02, V03)
 ZERO = "00000000-0000-0000-0000-000000000000"
 KEYS = ("ceo", "eo-dri", "agents-dri", "eo-owner", "eo-ic", "agents-ic", "tianshu", "eo-coagent", "exec-agent")
 DOMAINS = ("company", "eo", "agents")
@@ -79,6 +87,27 @@ class Smoke:
         self.tokens = {key: (out / f"{key}.token").read_text(encoding="utf-8").strip() for key in self.keys}
         self.pid = {key: self.ids["principals"][key]["principal_id"] for key in self.keys}
         self.domain = self.ids["domains"]
+        self.contract = None  # 完整冒烟写入声明的契约版本，由 follow_scope 定
+
+    def follow_scope(self, given=None):
+        """完整冒烟按 scope 的契约版本走：列一个对象，取它绑定的版本（同 tkos-world 的 auto）；还没有对象时取 given
+        （--contract-version），没给就取 ids.json 记的供给时的版本。given 与探到的不一致就 FAIL。只认 0.2 与 0.3。"""
+        status, listed = self.call("GET", "/v1/world/objects?limit=1", who="ceo")
+        check("list one object to tell the scope's contract version", status == 200 and isinstance(listed, dict),
+              f"{status} {str(listed)[:300]}", quiet=True)
+        items = listed.get("items") or []
+        found = items[0].get("contract_version") if items else None
+        if found is not None:
+            check("--contract-version agrees with the scope's objects", given in (None, found),
+                  f"--contract-version {given}, the scope's objects are bound to {found}")
+            source = "its objects"
+        elif given is not None:
+            found, source = given, "--contract-version (no object yet)"
+        else:
+            found, source = self.ids.get("contract_version", V02), "ids.json (no object yet)"
+        check(f"the scope is on {found} (from {source})", found in CONTRACTS, f"only {', '.join(CONTRACTS)}")
+        self.contract = found
+        return found
 
     def load_state(self):
         """完整冒烟才用：只对冒烟 scope 跑，骨架与每次的对象记在 smoke-world-02.json。"""
@@ -128,14 +157,14 @@ class Smoke:
             business = self.read(oid)["business"]
             target = {"object_id": oid, "revision_id": business["revision_id"],
                       "expected_version": business["object_version"]}
-        body = {"action_type": action, "contract_version": V02, "target": target, "expected_versions": [],
+        body = {"action_type": action, "contract_version": self.contract, "target": target, "expected_versions": [],
                 "idempotency_key": key or f"world-02-smoke-{uuid.uuid4()}", "reason": "world-02 冒烟", "params": params}
         status, prepared = self.call("POST", "/v1/actions/prepare", body, who)
         check(f"{who} prepares {action}", status == 200, f"{status} {str(prepared)[:400]}", quiet=True)
         body["expected_versions"] = prepared.get("expected_versions", [])
         status, receipt = self.call("POST", "/v1/actions", body, who)
         check(f"{who} commits {action}", status in (200, 201) and isinstance(receipt, dict)
-              and receipt.get("status") == "committed" and receipt["result"].get("contract_version") == V02,
+              and receipt.get("status") == "committed" and receipt["result"].get("contract_version") == self.contract,
               f"{status} {str(receipt)[:400]}")
         return receipt["result"]
 
@@ -143,8 +172,9 @@ class Smoke:
         made = self.act(who, "world_create_object", {"domain_id": self.domain[domain], "object_type": object_type,
                                                      "payload": {"blocks": {}, **payload}}, key=key)
         view = self.read(made["object_id"])
-        check(f"{object_type} reads back under 0.2", view["business"]["object_type"] == object_type
-              and view["business"]["title"] == payload["title"] and view["protocol"]["contract_version"] == V02)
+        check(f"{object_type} reads back under {self.contract.removeprefix('tkos.world/')}",
+              view["business"]["object_type"] == object_type and view["business"]["title"] == payload["title"]
+              and view["protocol"]["contract_version"] == self.contract)
         return made, view
 
     def expect(self, name, oid, status):
@@ -290,10 +320,15 @@ class Smoke:
         self.expect("task born unassigned", task_id, "unassigned")
         self.act("eo-owner", "world_assign", {"principal_id": self.pid["eo-ic"]}, task_id)
         self.expect("task assigned by the mission owner", task_id, "assigned")
+        if self.contract == V03:  # 0.3：Task 计划确认过才能开始（守卫 task_plan_confirmed）
+            self.act("eo-ic", "world_confirm_task_plan", {}, task_id)
+            check("the task plan is confirmed by its IC",
+                  self.read(task_id)["business"]["plan_confirmation"]["status"] == "已确认")
         self.act("eo-ic", "world_start", {}, task_id)
         self.expect("task started by its IC", task_id, "in_progress")
 
-        # Activity：Task 的责任人建并指派执行 Agent，Agent 开始、交付（带写入声明），Task 的责任人验收。
+        # Activity：Task 的责任人建并指派执行 Agent，Agent 开始、交付（带写入声明）；0.2 由 Task 的责任人验收，
+        # 0.3 交付即关闭。
         activity, _ = self.create("eo-ic", "Activity", "eo", {
             "title": f"{title} Activity", "parent_ref": self.ref(task_id),
             "blocks": {"instruction": {"text": "冒烟：按验收一执行", "refs": [f"{self.ref(task_id)}#definition/t-ac1"]}}})
@@ -303,14 +338,22 @@ class Smoke:
         declared = {"scene": self.ref(activity_id), "trigger": "冒烟执行", "human_acceptance": {"required": False}}
         self.act("exec-agent", "world_start", {"declaration": declared}, activity_id)
         self.expect("activity started by the execution agent", activity_id, "in_progress")
-        self.act("exec-agent", "world_deliver", {"declaration": declared, "content": {"text": "冒烟：已交付"}}, activity_id)
-        self.expect("activity delivered by the execution agent", activity_id, "delivered")
-        self.act("eo-ic", "world_accept", {}, activity_id)
-        self.expect("activity accepted by the task's responsible", activity_id, "closed")
-        self.act("eo-ic", "world_deliver", {"content": {"text": "冒烟：Task 交付"}}, task_id)
-        self.expect("task delivered by its IC", task_id, "delivered")
-        self.act("eo-owner", "world_accept", {}, task_id)
-        self.expect("task accepted by the mission owner", task_id, "closed")
+        delivered = self.act("exec-agent", "world_deliver", {"declaration": declared, "content": {"text": "冒烟：已交付"}},
+                             activity_id)
+        if self.contract == V03:
+            self.expect("activity closed by the execution agent's delivery", activity_id, "closed")
+            # Task 由它的 DRI（IC）引用证据确认完成，没有交付与验收（契约 0.3 第 10.5 节）。
+            self.act("eo-ic", "world_confirm_completion", {"content": {
+                "text": "冒烟：Task 确认完成", "refs": [f"event:{delivered['event_id']}"]}}, task_id)
+            self.expect("task completed by its IC citing the activity's delivery", task_id, "closed")
+        else:
+            self.expect("activity delivered by the execution agent", activity_id, "delivered")
+            self.act("eo-ic", "world_accept", {}, activity_id)
+            self.expect("activity accepted by the task's responsible", activity_id, "closed")
+            self.act("eo-ic", "world_deliver", {"content": {"text": "冒烟：Task 交付"}}, task_id)
+            self.expect("task delivered by its IC", task_id, "delivered")
+            self.act("eo-owner", "world_accept", {}, task_id)
+            self.expect("task accepted by the mission owner", task_id, "closed")
 
         # 天枢：先记一条外部事件作来源，再写引用它的执行状态快照。
         scene = {"scene": self.ref(mission_id), "trigger": "每周同步", "human_acceptance": {"required": False}}
@@ -368,8 +411,9 @@ class Smoke:
         status, context = self.call("POST", f"/v1/world/objects/{activity_id}/context",
                                     {"question": "这条 Activity 为什么做、做什么、谁负责、现在怎样？"}, who="exec-agent")
         layers = context["context_pack"]["layers"] if status == 200 else []
-        check("context from the activity walks the spine up to the company under 0.2",
-              status == 200 and context["contract_version"] == V02
+        check(f"context from the activity walks the spine up to the company under "
+              f"{self.contract.removeprefix('tkos.world/')}",
+              status == 200 and context["contract_version"] == self.contract
               and [layer["object"]["object_type"] for layer in layers] == SPINE, f"{status} {str(context)[:300]}")
         task_layer = layers[1]
         criteria = [c for c in {b["id"]: b for b in task_layer["blocks"]}["definition"]["components"]
@@ -383,9 +427,11 @@ class Smoke:
         return activity_id
 
     def mcp_cli(self, activity_id):
-        """命令行与 MCP 都选 0.2，以执行 Agent 的凭证：CLI 读对象、取上下文、写一条外部事件；MCP 经 stdio 起服务，
-        工具清单是 0.2 的十三个，读对象、写一条外部事件（做法同 acceptance/world_v02/agent_face.py）；两条事件经 HTTP 读回。"""
-        ref, token = self.ref(activity_id), self.tokens["exec-agent"]
+        """命令行与 MCP 都设 TKOS_WORLD_CONTRACT_VERSION=auto（跟随 scope），以执行 Agent 的凭证：CLI 读对象、取上下文、
+        写一条外部事件；MCP 经 stdio 起服务，工具清单是 Agent 面的十三个（0.2 与 0.3 相同），读对象、写一条外部事件（做法
+        同 acceptance/world_v02/agent_face.py）；回执与上下文的版本都是 scope 的版本，两条事件经 HTTP 读回。"""
+        ref, token, version = self.ref(activity_id), self.tokens["exec-agent"], self.contract
+        short = version.removeprefix("tkos.world/")
         declared = {"scene": ref, "trigger": "冒烟：命令行与 MCP", "human_acceptance": {"required": False}}
 
         def event(text):
@@ -395,7 +441,7 @@ class Smoke:
         cli, server = shutil.which("tkos-world"), shutil.which("tkos-world-mcp")
         check("tkos-world, tkos-world-mcp and the mcp client are installed (run from a repo checkout with uv run)",
               cli is not None and server is not None and importlib.util.find_spec("mcp") is not None)
-        base = {**os.environ, "TKOS_WORLD_API_URL": self.base, "TKOS_WORLD_CONTRACT_VERSION": V02}
+        base = {**os.environ, "TKOS_WORLD_API_URL": self.base, "TKOS_WORLD_CONTRACT_VERSION": "auto"}
 
         def run_cli(*argv):
             result = subprocess.run([cli, *argv], env={**base, "TKOS_WORLD_TOKEN": token},
@@ -406,18 +452,19 @@ class Smoke:
                 return result, {}
 
         result, body = run_cli("get", activity_id)
-        check("cli get reads the activity in the 0.2 groups",
+        check(f"cli get reads the activity in the {short} groups",
               result.returncode == 0 and body.get("business", {}).get("object_id") == activity_id,
               f"exit {result.returncode} {result.stderr[-300:]}")
         result, body = run_cli("context", activity_id, "--question", "冒烟：命令行取上下文")
-        check("cli context from the activity is 0.2", result.returncode == 0 and body.get("contract_version") == V02,
+        check(f"cli context from the activity is {short}",
+              result.returncode == 0 and body.get("contract_version") == version,
               f"exit {result.returncode} {result.stderr[-300:]}")
         result, body = run_cli("act", "world_record_event", "--params",
                                json.dumps(event("冒烟：经 CLI 记的外部事件"), ensure_ascii=False),
                                "--reason", "world-02 冒烟（CLI）")
-        check("cli act world_record_event commits under 0.2",
+        check(f"cli act world_record_event commits under {short}",
               result.returncode == 0 and body.get("status") == "committed"
-              and body["result"]["contract_version"] == V02, f"exit {result.returncode} {str(body)[:300]}")
+              and body["result"]["contract_version"] == version, f"exit {result.returncode} {str(body)[:300]}")
         cli_event = body["result"]["event_id"]
 
         import anyio
@@ -441,12 +488,11 @@ class Smoke:
         with tempfile.TemporaryDirectory(prefix="world-02-mcp-") as logs:
             names, (read_failed, view), (write_failed, receipt) = anyio.run(session_run, logs)
             log = "".join(path.read_text(encoding="utf-8") for path in Path(logs).iterdir())
-        check("mcp lists the thirteen 0.2 agent-face tools", names == MCP_TOOLS, str(names))
-        check("mcp reads the activity in the 0.2 groups",
+        check(f"mcp lists the thirteen {short} agent-face tools", names == MCP_TOOLS, str(names))
+        check(f"mcp reads the activity in the {short} groups",
               not read_failed and view["business"]["object_id"] == activity_id, str(view)[:300])
-        check("mcp records an external event under 0.2",
-              not write_failed and receipt["status"] == "committed" and receipt["result"]["contract_version"] == V02,
-              str(receipt)[:300])
+        check(f"mcp records an external event under {short}", not write_failed and receipt["status"] == "committed"
+              and receipt["result"]["contract_version"] == version, str(receipt)[:300])
         check("the mcp run log has both calls and no credential", log.count("\n") >= 2 and token not in log)
         status, listed = self.call("GET", f"/v1/world/objects/{activity_id}/events", who="ceo")
         recorders = {e["event_id"]: e["principal"]["principal_id"] for e in listed.get("events", [])}
@@ -461,7 +507,10 @@ def main():
     parser.add_argument("out", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--probe-only", action="store_true", help="只查健康、路由与凭证，不写库（实验 scope 用这个）")
-    mode.add_argument("--mcp-cli", action="store_true", help="链跑完后另用 tkos-world 与 tkos-world-mcp（0.2）冒烟")
+    mode.add_argument("--mcp-cli", action="store_true",
+                      help="链跑完后另用 tkos-world 与 tkos-world-mcp（TKOS_WORLD_CONTRACT_VERSION=auto）冒烟")
+    parser.add_argument("--contract-version", choices=CONTRACTS,
+                        help="scope 里还没有对象时按哪一版写；有对象时要与它们绑定的版本一致（默认跟随 scope）")
     args = parser.parse_args()
     smoke = Smoke(args.base_url, args.out, probe_only=args.probe_only)
     smoke.basics()
@@ -469,12 +518,13 @@ def main():
         print(f"PROBE_OK scope={smoke.ids['scope_id']} tenant={smoke.ids['tenant_id']}")
         return
     smoke.load_state()
+    smoke.follow_scope(args.contract_version)
     company, _ = smoke.skeleton()
     run = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     activity_id = smoke.chain(run, company)
     if args.mcp_cli:
         smoke.mcp_cli(activity_id)
-    print(f"SMOKE_OK run={run} company={company} activity={activity_id}")
+    print(f"SMOKE_OK run={run} contract={smoke.contract} company={company} activity={activity_id}")
 
 
 if __name__ == "__main__":

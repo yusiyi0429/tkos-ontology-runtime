@@ -1,6 +1,6 @@
 # world-02：tkos.world 实验实例
 
-2026-10-15 起主机跑 v0.7.0，五个 scope 都已原地升级到 tkos.world/0.3（见文末记录）。下文按 0.2 写策略的供给与加域（第 4–5、13 节的 `provision.py`、`add_domains.py`）不能在升级过的 scope 上跑，冒烟的完整链与示例（第 7、7.5 节）也还写死 0.2，另票 #178。
+2026-10-15 起主机跑 v0.7.0，五个 scope 都已原地升级到 tkos.world/0.3（见文末记录，做法见第 17 节）。供给、加域、冒烟、示例与播种的脚本跟随 scope 的契约版本（#178）：升级过的 scope 加域装 0.3 的策略，冒烟与示例按 0.3 走；新建 scope 默认仍按 0.2，加 `CONTRACT_VERSION=tkos.world/0.3` 直接按 0.3 供给。主机 `$SRC`（现在是 `releases/v0.7.0`）里的脚本还是 #178 之前的，要先按第 17 节末换成含 #178 的。
 
 在火山主机 `prod-host`（203.0.113.10，x86_64，Ubuntu 22.04，部署用户 deploy）上，与 world-lab（0.1 联调，8040）并排再起一套独立的 compose 项目，跑 `world/0.2` 分支的某个提交，scope 默认契约 `tkos.world/0.2`，对外走宿主机 Nginx 的 `world-02.example.com`。它有自己的 PostgreSQL 与 MinIO 卷。0.2 锁版前迁移 0039 会重写（ADR-0009），所以这个实例**换版本即重建**：数据可以整体清空，不做原地升级。
 
@@ -8,7 +8,7 @@
 
 下文 `C=<短提交>`（构建提交的前 7 位，本机 `C=$(git rev-parse origin/world/0.2 | cut -c1-7)`）、`APP=/srv/app/apps/tkos-world-02`、`SRC=$APP/releases/world-02-$C`（源码）、`LAB=$APP/world-02`（env 与输出）、`B=world-02-$C-amd64`（构建产物目录名）。
 
-本目录的文件：`build_images.py`（本机构建两个镜像并打包）、`world-02.env.example`（env 模板）、`spec.example.json`（冒烟 scope 的域、主体与角色）、`spec.eo.example.json`（实验 scope 的名单，第 11 节）、`provision.py`（建 scope、域、主体、角色并生成 0.2 策略文件）、`provision-and-install.sh`（第 4–5 步整段，每个 scope 跑一遍，可重跑）、`smoke.py`（第 7 步：实验 scope 只探活，冒烟 scope 跑整条链，可重跑）、`examples.py`（第 7.5 节：在冒烟 scope 上实跑、生成给天枢的请求与返回示例）、`seed-eo-2026-10.json` 与 `seed_eo.py`（第 11 节：实验 scope 的 E&O 十月起点，按人分段播种）、`add_principals.py`、`add-principals.sh` 与 `principals-add.example.json`（第 12 节：给已在运行的 scope 加主体）、`add_domains.py`、`add-domains.sh` 与 `domains-add.example.json`（第 13 节：给已在运行的 scope 加域）、`change_roles.py`、`change-roles.sh` 与 `roles-change.example.json`（第 14 节：调整已有主体的角色）、`nginx/world-02.conf`。
+本目录的文件：`build_images.py`（本机构建两个镜像并打包）、`world-02.env.example`（env 模板）、`spec.example.json`（冒烟 scope 的域、主体与角色）、`spec.eo.example.json`（实验 scope 的名单，第 11 节）、`provision.py`（建 scope、域、主体、角色并生成 0.2 或 0.3 的策略文件）、`provision-and-install.sh`（第 4–5 步整段，每个 scope 跑一遍，可重跑）、`smoke.py`（第 7 步：实验 scope 只探活，冒烟 scope 跑整条链，可重跑）、`examples.py`（第 7.5 节：在冒烟 scope 上实跑、生成给天枢的请求与返回示例）、`seed-eo-2026-10.json` 与 `seed_eo.py`（第 11 节：实验 scope 的 E&O 十月起点，按人分段播种）、`add_principals.py`、`add-principals.sh` 与 `principals-add.example.json`（第 12 节：给已在运行的 scope 加主体）、`add_domains.py`、`add-domains.sh` 与 `domains-add.example.json`（第 13 节：给已在运行的 scope 加域）、`change_roles.py`、`change-roles.sh` 与 `roles-change.example.json`（第 14 节：调整已有主体的角色）、`nginx/world-02.conf`。
 
 ## 与 world-lab 的隔离
 
@@ -86,7 +86,7 @@ cd $SRC/deploy/offline-release && ./start-offline.sh $LAB/.env
 
 依次起 PostgreSQL 与 MinIO、建桶与应用账号、建 owner 与 app 双角色、迁移到 0039、收紧授权、起 API 与 Worker，最后请求 `127.0.0.1:8050/v1/health`。重复执行幂等。
 
-## 4–5. 供给、装 0.2、签发凭证（先实验 scope，再冒烟 scope）
+## 4–5. 供给、装 tkos.world、签发凭证（先实验 scope，再冒烟 scope）
 
 ```bash
 mkdir -p $LAB/out $LAB/out-smoke && sudo chown 10001 $LAB/out $LAB/out-smoke   # 一次性容器以 uid 10001 运行，要能写
@@ -96,10 +96,11 @@ sudo chown -R "$USER:$USER" $LAB/out $LAB/out-smoke   # 收回给部署用户；
 ls -l $LAB/out $LAB/out-smoke
 ```
 
-脚本一次供给一个 scope：`SPEC` 默认 `$LAB/spec.json`、`OUT` 默认 `$LAB/out`，两遍各自按下面的幂等规则跑，下文的 `out/` 对冒烟那一遍就是 `out-smoke/`。
+脚本一次供给一个 scope：`SPEC` 默认 `$LAB/spec.json`、`OUT` 默认 `$LAB/out`，两遍各自按下面的幂等规则跑，下文的 `out/` 对冒烟那一遍就是 `out-smoke/`。`CONTRACT_VERSION` 是 scope 的默认契约：不给就是 `tkos.world/0.2`（命令与以前相同）；给 `CONTRACT_VERSION=tkos.world/0.3` 就直接按 0.3 供给，装的材料与原地升级（第 17 节）装的一致（契约 0.3 第 1.1 节）。
 
-1. `provision.py`（在 `migrate` 服务的容器里跑，`DATABASE_URL` 是 owner 连接串）先校验 spec，再在一个事务里建 scope、域、主体与角色指派，并写 `out/ids.json`（scope、域、主体 id 与角色；角色可以带到期时间，见第 14.5 节）、`out/scope-policy.json`（默认协议 `tkos.world`、默认契约 `tkos.world/0.2`、钉 0.2 profile）、每个域一份 `out/activation-<域id>.json`。激活策略与 0.2 验收（`acceptance/world_v02/fixture.py`）同一规则：只开支持登记里已实现的动作，门动作按登记的门表（周期目标的承诺 DOMAIN_DRI、确认 CEO，Mission 的承诺 OWNER、确认 DOMAIN_DRI，长期目标确认与关注标记 CEO），其余对全部 world 角色开放，谁能做什么由服务代码的责任人规则拦下。`out/ids.json` 已存在就跳过（否则会建出第二个 scope）。
-2. 镜像里的 `tkos-governed-control`（安装材料在 `/opt/tkos/docs/`，owner 连接串给 `MIGRATION_DATABASE_URL`）依次 `install-profile`（0.2 的 profile、契约、登记三份一起校验钉定）、`install-policy`、`set-registry`（0.2 支持登记）、每个域一次 `install-activation-policy`，最后 `status`。重跑时 profile 报 `already_installed`，策略与登记各加一条同内容的新序号，无害。
+1. `provision.py`（在 `migrate` 服务的容器里跑，`DATABASE_URL` 是 owner 连接串，`--contract-version` 取上面的版本）先校验 spec，再在一个事务里建 scope、域、主体与角色指派，并写 `out/ids.json`（scope、域、主体 id 与角色，`contract_version` 记供给时的版本；角色可以带到期时间，见第 14.5 节）、`out/scope-policy.json`（默认协议 `tkos.world`、默认契约即这个版本、钉同版本的 profile）、每个域一份 `out/activation-<域id>.json`。0.2 的激活策略与 0.2 验收（`acceptance/world_v02/fixture.py`）同一规则：只开支持登记里已实现的动作，门动作按登记的门表（周期目标的承诺 DOMAIN_DRI、确认 CEO，Mission 的承诺 OWNER、确认 DOMAIN_DRI，长期目标确认与关注标记 CEO），其余对全部 world 角色开放，谁能做什么由服务代码的责任人规则拦下。0.3 的就是升级命令给各域装的那一版（`world_v03_upgrade.activation_policy`：同一规则按 0.3 的支持登记与登记，没有验收通过与退回，写明 `contract_version: tkos.world/0.3`），只有 notes 写域键。`out/ids.json` 已存在就跳过（否则会建出第二个 scope）。
+2. 镜像里的 `tkos-governed-control`（安装材料在 `/opt/tkos/docs/`，owner 连接串给 `MIGRATION_DATABASE_URL`）依次 `install-profile`（这个版本的 profile、契约、登记三份一起校验钉定）、`install-policy`、`set-registry`（这个版本的支持登记）、每个域一次 `install-activation-policy`，最后 `status`。重跑时 profile 报 `already_installed`，策略与登记各加一条同内容的新序号，无害。
+   - 版本护栏：装之前先核对，这次要装的版本与 `out/ids.json` 记的一致，scope 库里已有的默认契约（`status` 里 scope 级创建策略的最新一条）也一致，否则停下、什么都不装。原地升级过的 scope 库里已是 0.3、`ids.json` 记的还是 0.2，所以不再重跑本步：`out/` 里的策略文件是供给时按 0.2 写的，重装会把 scope 切回 0.2。升级过的 scope 加主体照第 12 节，加域照第 13 节。
 3. 每个主体签一枚 90 天的凭证写进 `out/<键>.token`（0600，不进日志）；已有的文件跳过。到期前 `rotate-credential --grace-minutes` 轮换，吊销 `revoke-credential`。
 
 一次性容器都以 `run -T … </dev/null` 起：不接 `/dev/null` 的话 `docker compose run` 会吃掉管道里的 stdin，签发循环只走一轮。
@@ -135,32 +136,34 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out-smoke      
 # Nginx 之后把地址换成 https://world-02.example.com 各跑一次
 ```
 
-只用标准库，只从给的目录读凭证、不打印。两种都先查：健康、`/openapi.json` 的 world 路由、无凭证 401、每枚凭证都能认证且读不存在（scope 外）的对象 404（探活按 `ids.json` 里实际有的主体逐个查，完整冒烟按 `KEYS`）。对实验 scope 只跑到这里（`--probe-only`），加上第 5 步末尾的 `ctl status`，就是不写库的确认：凭证与 scope 可用，里面没有冒烟对象。完整冒烟只认 tenant 以 `-smoke` 结尾的 scope，对 `out/` 跑会直接 FAIL。它经 prepare 与 commit 按 0.2 走一条链，每步断言回执、生命周期与读回：
+只用标准库，只从给的目录读凭证、不打印。两种都先查：健康、`/openapi.json` 的 world 路由、无凭证 401、每枚凭证都能认证且读不存在（scope 外）的对象 404（探活按 `ids.json` 里实际有的主体逐个查，完整冒烟按 `KEYS`）。对实验 scope 只跑到这里（`--probe-only`），加上第 5 步末尾的 `ctl status`，就是不写库的确认：凭证与 scope 可用，里面没有冒烟对象。完整冒烟只认 tenant 以 `-smoke` 结尾的 scope，对 `out/` 跑会直接 FAIL。它经 prepare 与 commit 按 scope 的契约版本走一条链，每步断言回执、生命周期与读回。版本跟随 scope：先列一个对象，取它绑定的版本（同 `tkos-world` 的 `auto`）；scope 里还没有对象（刚供给）时取 `ids.json` 记的供给时的版本；升级过、却还没有对象的 scope 加 `--contract-version tkos.world/0.3`。给了 `--contract-version` 而与探到的不一致就 FAIL，什么都不写。
 
 - 骨架（一个 scope 一套）：CEO 建 Company 与 Strategy（责任结构块带 `eo`、`agents` 两个责任单元条目组件），CEO 建两个责任单元（`architecture_ref` 以组件引用指到各自的条目）并指派 DRI。
 - 每跑一次新建（标题以「冒烟 <run>」开头）：公司级与 E&O 长期目标（CEO 确认）→ 周期目标（DRI 承诺、CEO 确认）→ Mission（DRI 指派 Owner、Owner 承诺、DRI 确认、Owner 开始）→ Task（Owner 指派 IC、IC 开始）→ Activity（IC 指派执行 Agent，Agent 带写入声明开始、交付，IC 验收）→ Task 交付、Owner 验收 → 天枢记一条外部事件（每周同步）、写引用它的执行状态快照（`source_event_refs`，进展条目组件），读回生成者与未经确认标记 → CEO 给天枢登记一小时的门委托（E&O 域）、天枢代 CEO 标核心战役（读回代记信息）、CEO 撤销委托 → 执行 Agent 从 Activity 取上下文，沿主干到 Company，Task 的验收条件以钉定的组件引用返回。
+- 0.3 的链只在完成上不同（契约 0.3 第 10.5、10.6 节）：IC 先确认 Task 计划（`world_confirm_task_plan`）再开始；执行 Agent 交付即关闭，没有验收；Task 由 IC 引用 Activity 的交付事件确认完成（`world_confirm_completion`），没有交付与验收。Mission 承诺要带 Task 全景（至少一条写明 Task 名称与 Task DRI 的计划条目），两版的冒烟 Mission 建时都带着。Mission 两版都停在进行中。
 
 建好的 id 记在 `out-smoke/smoke-world-02.json`：骨架在 `skeleton`（一个 scope 只有一个 Company、一个域只有一个责任单元），重跑沿用；每次的对象在 `runs`。骨架用确定的幂等键建，即使这个文件丢了，重跑也会拿回同一套骨架（前提是骨架没被改过）。冒烟 scope 里的对象随时可以连同实验 scope 一起按第 9 节清掉。
 
-`--mcp-cli`：链跑完后再以执行 Agent 的凭证、`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2` 走命令行与 MCP：`tkos-world` 读 Activity、取上下文、`act world_record_event` 写一条外部事件；经 stdio 起 `tkos-world-mcp`，工具清单是 0.2 Agent 面的十三个（五读八写，#63 加了列对象，#61 加了提出问题、路由问题、退回形成），读 Activity、写一条外部事件（做法同 `acceptance/world_v02/agent_face.py`），运行日志不含凭证；两条事件经 HTTP 读回，记录者是执行 Agent。它要 `tkos-world`、`tkos-world-mcp` 与 MCP 客户端，主机上没有，在本机仓库检出里跑：`uv run python deploy/world-02/smoke.py https://world-02.example.com <out-smoke> --mcp-cli`，`<out-smoke>` 是第 10 节归档里冒烟 scope 的那份（`ids.json`、凭证与 `smoke-world-02.json`）。
+`--mcp-cli`：链跑完后再以执行 Agent 的凭证、`TKOS_WORLD_CONTRACT_VERSION=auto`（跟随 scope）走命令行与 MCP：`tkos-world` 读 Activity、取上下文、`act world_record_event` 写一条外部事件；经 stdio 起 `tkos-world-mcp`，工具清单是 Agent 面的十三个（五读八写，#63 加了列对象，#61 加了提出问题、路由问题、退回形成；0.3 的与 0.2 同名），读 Activity、写一条外部事件（做法同 `acceptance/world_v02/agent_face.py`），运行日志不含凭证；回执与上下文的版本都是 scope 的版本，两条事件经 HTTP 读回，记录者是执行 Agent。它要 `tkos-world`、`tkos-world-mcp` 与 MCP 客户端，主机上没有，在本机仓库检出里跑：`uv run python deploy/world-02/smoke.py https://world-02.example.com <out-smoke> --mcp-cli`，`<out-smoke>` 是第 10 节归档里冒烟 scope 的那份（`ids.json`、凭证与 `smoke-world-02.json`）。
 
 ## 7.5 给天枢的实测示例
 
-`examples.py` 在冒烟 scope 上按天枢的接入顺序真打一遍接口，生成 `docs/world-v02-tianshu-examples.md`（#72）。它只用标准库，同 `smoke.py --mcp-cli` 一样在本机仓库检出里经域名跑，凭证目录用第 10 节归档里冒烟 scope 的那份。先按第 7 节跑过完整冒烟，骨架就已经在了：
+`examples.py` 在冒烟 scope 上按天枢的接入顺序真打一遍接口，生成 `docs/world-v02-tianshu-examples.md`（#72）；scope 是 0.3 的就生成 `docs/world-v03-tianshu-examples.md`（#178，0.3 接口变化清单承诺的实测示例）。它只用标准库，同 `smoke.py --mcp-cli` 一样在本机仓库检出里经域名跑，凭证目录用第 10 节归档里冒烟 scope 的那份。先按第 7 节跑过完整冒烟，骨架就已经在了：
 
 ```bash
 git clone https://github.com/example-org/tkos-secrets.git /tmp/tkos-secrets
 S=/tmp/tkos-secrets/ontology-runtime/world-02/smoke U=https://world-02.example.com
-python3 deploy/world-02/examples.py run $U $S ~/tkos-world-02-examples --commit $C --doc docs/world-v02-tianshu-examples.md
+python3 deploy/world-02/examples.py run $U $S ~/tkos-world-02-examples --commit $C --doc docs/world-v03-tianshu-examples.md
 rm -rf /tmp/tkos-secrets
 ```
 
 - 只认 tenant 以 `-smoke` 结尾的 scope，对实验 scope 在发出任何请求之前 FAIL。凭证只从目录读，不打印，也不写进任何输出。
-- 十一步依次是：列对象与按外部引用查回、天枢写 Mission 的外部引用、每周同步（来源事件与执行状态快照）、会议事件、代记门（月度计划提交与任务卡提交带 Content Pact 新块的候选内容，确认接受后读回写回）、天枢写执行计划的计划条目、Task 的建与代记指派和生命周期、Co-Agent 再加一条计划条目、议题（提出、路由与代记承接、退回形成、处置）、取上下文、典型错误；末尾撤销本次登记的委托。每步断言返回码与关键字段，失败即停并以 1 退出，停之前尽力撤销已登记的委托。议题的代记要求服务含 #71（386f7f5）的议题族。
+- 契约版本跟随冒烟 scope，认法同第 7 节（`--contract-version` 同样可给）。原始记录里记下版本，`render` 按它渲染：0.2 的文档与以前相同；0.3 的标题与请求按 0.3，第 1–11 节与 0.2 同序，第 5 节委托多登记建对象、修订两族，任务卡提交的候选带 Task 全景，第 6 节天枢给 Task 全景的计划条目补时间边界，第 7 节天枢代建 Task、代 Task DRI 确认 Task 计划与确认完成（引用证据）、代 Mission DRI 引用问题重开，第 11 节多两条 0.3 才有的错误（声明 0.3 调验收通过；切换之后还声明 0.2），另加第 12 节（确认 Task 改动、确认治理点变更）、第 13 节（再确认 Mission 与基线）。0.3 的几处取对象只为看一项（`plan_confirmation`、`pending_change`、`baseline`），文档只列这一项，原始记录留完整返回。
+- 0.2 的十一步依次是：列对象与按外部引用查回、天枢写 Mission 的外部引用、每周同步（来源事件与执行状态快照）、会议事件、代记门（月度计划提交与任务卡提交带 Content Pact 新块的候选内容，确认接受后读回写回）、天枢写执行计划的计划条目、Task 的建与代记指派和生命周期、Co-Agent 再加一条计划条目、议题（提出、路由与代记承接、退回形成、处置）、取上下文、典型错误；末尾撤销本次登记的委托。每步断言返回码与关键字段，失败即停并以 1 退出，停之前尽力撤销已登记的委托。议题的代记要求服务含 #71（386f7f5）的议题族。
 - 外部 id 按天枢定下的写法，`system` 一律 `tianshu`：Mission 是 `mission:demo-<run>`，执行事项是 `todo:<uuid>`（每跑一次新生成的真 uuid，进展条目、计划条目的组件 id 与 Task 的外部引用共用），E&O 责任单元是能力域 `capability:05`。单元的那一对由 E&O DRI 本人在准备阶段写（天枢改单元的外部引用是 403，列在典型错误里）。
 - 每跑一次新建一套对象（标题以「示例 <run>」开头）；骨架里只重写 E&O 责任单元的外部引用，同一对原样再写。骨架已在时 `smoke-world-02.json` 不变，不用推回 tkos-secrets。
 - 输出：原始记录 `~/tkos-world-02-examples/examples-<run>.json`（含真实 id，不含凭证，0600，不入库）；文档写到 `--doc`，不给时写在输出目录里。文档里的 id 按指向换成占位（`<mission-1>`、`<event-3>`、`<principal:tianshu>`、`<todo-uuid>`……），显示名换成冒烟名单的角色名，运行标记写作 `<run>`；有说不出指向什么的 uuid、残留的凭证或真名，就不写文档。
-- 只重新渲染、不连服务：`python3 deploy/world-02/examples.py render ~/tkos-world-02-examples/examples-<run>.json --doc docs/world-v02-tianshu-examples.md --commit $C`。
+- 只重新渲染、不连服务：`python3 deploy/world-02/examples.py render ~/tkos-world-02-examples/examples-<run>.json --doc docs/world-v03-tianshu-examples.md --commit $C`（0.2 的原始记录渲染到 `world-v02-…`）。
 
 实例按第 9 或 9.5 节重建、或契约与接口改动之后，在新实例上重跑一遍，提交更新后的文档。接口没变时，差异只在时刻、运行标记与占位编号。
 
@@ -279,6 +282,8 @@ E&O DRI 持 OWNER，是因为三个 Mission 里有一个的 Owner 是他本人�
 
 **命令**：主机没有仓库检出，脚本只用标准库，在本机仓库检出里经域名跑（同 `smoke.py --mcp-cli`）。`<out>` 用第 10 节归档里实验 scope 的那份（`ids.json` 与凭证）；状态文件 `seed-eo-state.json` 写在同一目录，回执、事件与对象 id 都在里面，重跑沿用，每段跑完推回 tkos-secrets（段与段隔了时间就每段重新克隆、跑完删掉）。幂等键固定为 `world-02-eo-seed:<步骤>`；提交前请求先记进状态文件，中断后重跑原样重发，已提交的拿回原回执。实验 scope 重建后，旧状态文件随第 10 节的整目录替换一起作废（脚本拒绝另一个 scope 的状态文件）。
 
+**契约版本**跟随 scope（#178）：第一次要提交时列一个对象取它绑定的版本，scope 里还没有对象时取 `ids.json` 记的供给时的版本（升级过、却还没有对象的 scope 加 `--contract-version tkos.world/0.3`）；给了而与探到的不一致就停下。计划头的 `contract_version` 是计划内容按哪一版写的：`seed-eo-2026-10.json` 按 0.2 写，0.3 是 0.2 的超集，四种步骤在两版里同名、同参数，所以照样能播进 0.3 的 scope，请求声明 0.3；按 0.3 写的计划不能播进 0.2 的 scope。升级前记下、没提交的请求重跑时原样重发，被拒（4xx）就按 scope 现在的版本重新 prepare。
+
 状态文件丢了不要直接重跑，先从 tkos-secrets 取回。直接重跑时不会建出第二个对象，但会多记一条代录说明：CEO 第一段里 Company 与 Strategy 拿回原回执，E&O 责任单元在 prepare 被拒（`INVALID_STATE`：外部引用 `capability:05` 已指向那个单元），这一段停下；停下前脚本按新的状态文件为拿回的两步补记一条代录说明（本机预演实测）。
 
 ```bash
@@ -338,11 +343,15 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-onl
 
 策略文件与待装清单在提交之后写，也是先写临时文件再换名：换名只要输出目录属 10001（下面的 `sudo chown 10001 $LAB/out`），上一次留下、已 `chown` 回部署用户的同名文件挡不住重跑，不必先删。旧版 `add_domains.py` 原地覆盖写，遇到这种文件会在提交之后报 PermissionError、新域的策略没装（2026-10-09 主机上遇到过），主机上的副本要按下面的 `scp` 换成新的。
 
+策略按 scope 现在的默认契约生成（#178）：同一事务里读库里 scope 级创建策略的默认契约，执行输出多一项 `contract_version`。原地升级过的 scope 是 0.3，新域装的就是升级命令给各域装的那一版（写明 `contract_version: tkos.world/0.3`，只有 notes 写域键），0.3 的新门在新域里照样放行；0.2 的 scope 照旧，策略文件与以前逐字节相同。`add-domains.sh` 装策略时的原因照策略文件里写的版本写。`ids.json` 的 `contract_version` 记的是供给时的版本，升级后也不改。#178 之前的 `add_domains.py` 不认版本，在升级过的 scope 上会给新域装 0.2 的策略（新门在那里是 `FORBIDDEN`），不要用。
+
 样例 `domains-add.example.json` 加 Agents 与 Method 两个能力域，给 CEO 与天枢新域里的角色。
 
 ```bash
-scp deploy/world-02/{add_domains.py,add-domains.sh,domains-add.example.json} prod-host:$SRC/deploy/world-02/
+scp deploy/world-02/{provision.py,add_domains.py,add-domains.sh,domains-add.example.json} prod-host:$SRC/deploy/world-02/
 ```
+
+`add_domains.py` 从同目录加载 `provision.py`，两份要一起换。
 
 主机上：
 
@@ -480,6 +489,77 @@ $P assign <对象 id> --base <版本号> --to <主体键> --source "…" --for <
 - **Mission Owner**：只有所属周期目标的 DRI（在该域持 DOMAIN_DRI 的人）能指派。`assign` 一个 Mission 时，脚本先读周期目标的责任人：写入人不在其中，摘要提示会被拒（10/12 实测，只持 CEO、不是该单元 DRI 的人在 Method 域被拒 403）；在其中，摘要提示这是本人作为 DRI 的事，要有本人的书面要求。服务端拒绝时说明原因。
 - **模板**在 `proxy-templates/`：Mission 建对象、周期目标改组件和标题、Mission 改挂 `goal_ref`、Task 全景、长期目标改版。每份写明块、组件 id 规则和建完以后本人还要做的门；占位写成 `<填：…>`，没换掉就拒绝。
 
+## 17. scope 升级到 0.3
+
+world-02 的五个 scope 2026-10-15 已按下面的做法原地升级（ADR-0011，契约 0.3 第 1.1、1.6 节，记录见文末）。以后再有按 0.2 供给的 scope 要升级，照同样的步骤；按 0.3 新建的 scope 不用升级（第 4–5 节）。
+
+**升级之前**：
+
+- 切换时间与天枢、协调员对齐（10/15 那次是用户定的升完再告知）。天枢要拿到 0.3 接口变化清单（`docs/world-v03-tianshu-interface-changes.md`）与实测示例（`docs/world-v03-tianshu-examples.md`，第 7.5 节）。
+- 同事的客户端先装上支持 0.3 的版本（`tkos-world update`），`TKOS_WORLD_CONTRACT_VERSION=auto`（`docs/world-onboarding.md` 第十节）。
+- 主机 `$SRC/deploy/world-02/` 的脚本换成含 #178 的（本节末），否则升级之后加域会装上 0.2 的策略。
+- 升级不可逆：有了 0.3 的行以后，0.2 解释不了它们，不能再绑回 0.2。回退只能整库恢复，连带同一实例的全部 scope，要另行批准。
+
+**步骤**。下面的 `SRC` 是要换上的那一版的源码目录（例如 `$APP/releases/v0.7.0`），`OLD` 是现在跑的那一版的。
+
+1. **整库备份**（同文末 2026-10-12、10-15 换镜像前的那份）：放在 `$APP/backups/world-02-<UTC 时刻>`，导出前后指纹一致，本机另存一份。在 postgres 容器里导出，用容器自己的管理员身份，口令不上主机的命令行：
+
+   ```bash
+   dc() { docker compose --env-file $LAB/.env -f $OLD/deploy/offline-release/compose.yaml "$@"; }
+   B=$APP/backups/world-02-$(date -u +%Y%m%dT%H%M%SZ) && mkdir -m 700 -p $B
+   fp() { echo "SELECT string_agg(format('%s:%s', tablename, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM public.%I', tablename), false, true, '')))[1]::text), ',' ORDER BY tablename) FROM pg_tables WHERE schemaname='public';" |
+          dc exec -T postgres sh -c 'exec psql -X -A -t -U "$POSTGRES_USER" -d "$POSTGRES_DB"'; }
+   fp > $B/fingerprint-before.txt
+   dc exec -T postgres sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > $B/world-02.dump
+   fp > $B/fingerprint-after.txt && cmp $B/fingerprint-before.txt $B/fingerprint-after.txt && ls -l $B
+   ```
+
+   指纹是每张表的行数，导出期间有写入就会对不上，那就再导一次。导出文件含全部 scope 的数据，放在 700 的目录里，本机另存一份，不进仓库。
+
+2. **换到带 0041 的版本**（v0.7.0 起）：做法同文末 2026-10-12 的原地换镜像（离线包解在 `$LAB`、`verify_bundle.py --load`，源码解到 `releases/<版本>`，`.env` 五个镜像标签改掉、改前备份 `.env.bak-<日期>`，`private/` 带属主复制，再用新目录的 `start-offline.sh`）。不同的是这一版带迁移：`start-offline.sh` 先 migrate 补上 0040、0041。换前换后用 Agent 凭证读一遍各 scope 的全部对象与事件，比对摘要一致；各 scope 的 `--probe-only` 照跑。
+   - 迁移跑过之后，旧版的 migrate 见到它没有的已应用迁移会拒绝启动（「已应用的迁移文件不见了：0040_credential_access_level.sql, 0041_world_v03.sql」），「`.env.bak` 拷回 + 旧目录 `start-offline.sh`」的回滚不再成立，只能整库恢复第 1 步那份。
+
+3. **每个 scope 干跑**。控制面在一次性的 migrate 容器里跑：migrate 服务的 `DATABASE_URL` 就是 owner 连接串（`compose.yaml`），在容器里转成 `MIGRATION_DATABASE_URL`，口令只在容器环境里，不进主机上的命令行（第 4–5 节脚本里的 `ctl` 是把它放在 `-e` 里，这里不用那种写法）：
+
+   ```bash
+   cd $SRC/deploy/offline-release
+   ctl() { docker compose --env-file $LAB/.env -f compose.yaml run -T --rm --no-deps --entrypoint sh migrate \
+             -c 'MIGRATION_DATABASE_URL="$DATABASE_URL" exec tkos-governed-control "$@"' ctl "$@" </dev/null; }
+   S=$(python3 -c "import json; print(json.load(open('$LAB/out/ids.json'))['scope_id'])")    # 每个 scope 的输出目录各取一次
+   ctl upgrade-world --scope $S --to tkos.world/0.3 --dry-run > $LAB/upgrade-<scope 名>-dry.json
+   ```
+
+   核对干跑的输出：`objects` 是要升级的对象数，与列对象的数目一致；`states` 是每种类型的（0.2 状态 → 0.3 状态，个数），已交付、调整中会被映射（契约 0.3 第 1.3 节）；`open_rounds` 带过去的一轮、`formation_candidates` 形成期带候选的承诺；`not_rebound` 是 0.1 与已在 0.3 的对象，应为 0；`mapping` 列每个对象会成什么。干跑不写库，结果交天枢核对。
+
+4. **升级前再备份**：同第 1 步，`dc` 里的 `$OLD` 换成 `$SRC`（10/15 的第二份是 `backups/world-02-20261015T022310Z`）。
+
+5. **真升级**，一个 scope 一个事务，失败全回滚。每个 scope 先再干跑一次，与看过的那份比（`objects`、`states`、`open_rounds`、`formation_candidates`、`not_rebound` 都一致），再真跑：
+
+   ```bash
+   ctl upgrade-world --scope $S --to tkos.world/0.3 > $LAB/upgrade-<scope 名>.json
+   ```
+
+   真跑的计数要与干跑一致，输出带 `control_event_id`（控制面事件 `upgrade_world`）。同一个 scope 再跑是 `WORLD_ALREADY_UPGRADED`，什么都不写。升级期间这个 scope 的请求排队，等太久收到可重试的 503。
+
+6. **核对**：
+   - 列对象翻完、逐个取对象：列表头的 `contract_version` 与取对象的 `protocol.contract_version` 都是 `tkos.world/0.3`；生命周期与干跑的映射一致，被映射的（已交付、调整中）带 `upgraded_from`（0.2 的状态与推出它的事件）。
+   - 按 0.2 prepare 一条外部事件得 409 `PROTOCOL_WRITE_DISABLED`，按 0.3 prepare 得 200（prepare 不写库）。
+   - `ctl status --scope-id $S`：创建策略默认 0.3，0.3 的支持登记可写，0.2 的写开关关了，各域的激活策略是 0.3 的一版（写明 `contract_version`）。
+
+7. **冒烟**：每个 scope 跑 `smoke.py … --probe-only`；冒烟 scope 在本机仓库检出里跑完整冒烟（按 0.3 走）与命令行、MCP（`auto`）：`uv run python deploy/world-02/smoke.py https://world-02.example.com <out-smoke> --mcp-cli`。还没有对象的 scope（10/15 时的集团正式 scope）列对象认不出版本，只做探活；往里写的工具要写明 `tkos.world/0.3`（各脚本的 `--contract-version`）。
+
+8. **通知**：天枢（已切换，清单与示例）；同事（`tkos-world update`、`TKOS_WORLD_CONTRACT_VERSION=auto`，空 scope 写死 `tkos.world/0.3`）；协调员（主检出同步到最新的 main，`.venv` 同步到服务端的版本：代录脚本的本地校验要求同版本）。给同事的消息交协调员会话发。
+
+**升级之后**：第 4–5 节的脚本对升级过的 scope 拒绝重跑第 5 步（版本护栏）；第 13 节加域给新域装 0.3 的策略；冒烟、示例、播种、门脚本与代录脚本都跟随 scope 的版本。
+
+**主机上要换的脚本**：`$SRC` 里是建实例或换镜像时解开的那一版，#178 之前的供给、加域与冒烟按 0.2 写。换成含 #178 的（脚本挂进 migrate 容器或在主机上直接跑，不用重建镜像），改前备份原来的：
+
+```bash
+scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-domains.sh,smoke.py} prod-host:$SRC/deploy/world-02/
+```
+
+`add_principals.py`、`change_roles.py` 也从同目录加载 `provision.py`，它们用到的函数没变，v0.7.0 里的那两份照用。`examples.py`、`seed_eo.py`、`gate.py`、`proxy.py` 在本机仓库检出里跑，不用拷。
+
 ## 已核与未验证
 
 已核（2026-09-28 本机）：用 `build_images.py` 对 49abd15 构建 amd64 与 arm64、对 7c58d9e（合入 #57）构建 arm64，镜像内 0.2 安装材料与提交源码一致、协议支持集合含 0.2，镜像包 `docker load` 可加载。本机预演（项目 `tkos-world-02-rehearsal`、端口 8051、7c58d9e 的 arm64 镜像、同一份 compose 与本目录的脚本，`spec-smoke.json` 用第 2 步那行命令生成）：第 3 步；第 4–5 步两个 scope 各两遍（第一遍各装 profile、策略、登记与三个域的激活策略、签 9 枚凭证；第二遍供给与凭证跳过、profile 报已安装）；实验 scope 的 `--probe-only` 13 项全过，对它跑完整冒烟在建任何对象之前 FAIL；冒烟 scope 的完整冒烟两遍（94 项、92 项全过），第二遍沿用骨架并带 `--mcp-cli`（CLI 三项、MCP 四项与两条事件的 HTTP 读回全过）。收尾时库里两个 scope，实验 scope 的对象、事件、回执都是 0，冒烟 scope 18 个对象、62 条事件、62 张回执。预演栈已 `down -v`。
@@ -602,3 +682,15 @@ $P assign <对象 id> --base <版本号> --to <主体键> --source "…" --for <
 - 回滚边界：迁移跑过之后，v0.6.3 的 migrate 见到它不认识的已应用迁移会拒绝启动，以前「`.env.bak` 拷回 + 旧目录 `start-offline.sh`」的回滚不再成立；scope 升级也不可逆。出问题只能先停写，再整库恢复上面两份备份之一：连带全部 scope，要另行批准，没演练过。
 - 主机上留着：v0.7.0 的包与解包目录、`SHA256SUMS-v0.7.0`、`.env.bak-20261015`、`releases/v0.6.3` 与五个 `v0.6.3-amd64` 镜像、会话目录 `host-session-20261015-v070`。确认不回退后再删，删前问用户。
 - 门脚本与代录脚本已随 #182 跟随对象与 scope 的版本，升级后照常用；协调员的主检出要同步到含 #182 的 main，`.venv` 同步到 0.7.0（代录脚本的本地校验要求与服务端同版本）。
+
+#178（部署工具认 0.3），2026-10-15 本机隔离验收栈，API 用 v0.7.0 的服务源码（与 27ed031 的 `src/` 相同），供给与安装照第 4–5 节（`provision.py` 加控制面同样的几条命令），驱动脚本不入库：
+
+- 冒烟：按 0.2 供给的冒烟 scope 完整冒烟 95 项全过，第二遍带 `--mcp-cli`（`auto` 认出 0.2）94 项全过；照第 17 节干跑、真跑（18 个对象，计数一致），升级后按 0.3 完整冒烟带 `--mcp-cli` 92 项全过（沿用 0.2 建的骨架）。直接按 0.3 供给的冒烟 scope 完整冒烟带 `--mcp-cli` 102 项全过。给的 `--contract-version` 与 scope 不一致时在写入之前 FAIL。
+- 示例：升级后的冒烟 scope 上 0.3 的十三步与准备、收尾全过（151 项），生成 `docs/world-v03-tianshu-examples.md`；直接按 0.3 供给的 scope 上同样全过；按 0.2 供给的 scope 上 0.2 的示例全过，文档的标题、各节说明与请求行和 `docs/world-v02-tianshu-examples.md` 逐行相同，只差提交、运行标记与时刻。
+- 播种：直接按 0.3 供给的实验形态 scope 上按第 11 节五段播完十月起点（第一段 scope 里还没有对象，取 `ids.json` 记的 0.3，之后取对象绑定的版本）：17 步、代录 8 步、代录说明 3 条，再跑一遍不做事，同 0.2。
+- 加域：连库用例（`-m owner`）8 项全过，其中 3 条是新加的：升级过的 scope 加域，新域的策略与升级命令给 E&O 装的同形（只有 notes 不同）、写明 0.3，装上之前新域什么都不放行，装上之后 CEO 能记确认完成、不能记验收通过，`ids.json` 记的版本不变；直接按 0.3 供给的 scope 与升级过的 scope 比，创建策略（除 notes）、0.3 支持登记、各域激活策略（除 notes）与 0.3 的 profile 都相同；0.2 的 scope 加域，策略文件与供给时给 E&O 的逐字节相同（只换域键）。
+- 两个脚本用假的 docker 跑（`tests/test_world_02_deploy.py`）：按 0.3 装的是 0.3 的 profile、契约、登记与支持登记；`ids.json` 记的版本或库里的默认契约与这次要装的不一致都停下，一条安装都不发；按 0.2 重跑时发出的命令与以前逐条相同，只在第 5 步开头多一次 `status`。加域按策略文件里的版本写原因。
+- 第 17 节演练：新建一个库（`acceptance/method_v05/database.py`），用 v0.6.3（9f55eb7）的迁移、工具与 API 供给两个 scope（一个空的实验形态、一个冒烟形态），冒烟 scope 跑完 0.2 完整冒烟，再推出三个会被映射的状态（Task 已交付、Task 调整中、Agent 交付待验收的 Activity），共 15 个对象。然后：第 1 步整库备份，导出前后指纹一致（80 张表）；第 2 步只演练了迁移：本分支的 migrate 补上 0040、0041、按发布规则收紧授权，v0.6.3 的 migrate 随即拒绝启动（「已应用的迁移文件不见了：0040_credential_access_level.sql, 0041_world_v03.sql」）；第 3 步两个 scope 干跑（空的 0 个对象；冒烟的 15 个，映射 3 个）；第 4 步再备份；第 5 步再干跑与看过的一致，真跑计数与干跑一致；第 6 步 15 个对象逐个都是 0.3、生命周期与映射一致、3 个带 `upgraded_from`，按 0.2 prepare 409 `PROTOCOL_WRITE_DISABLED`、按 0.3 prepare 200；第 7 步空 scope 探活、冒烟 scope 完整冒烟带 `--mcp-cli` 92 项全过。另把第二份备份 `pg_restore` 进一个新库，内容指纹与备份前相同。
+- 第 17 节的 `ctl()` 用假的 docker 核过参数原样传进容器、`MIGRATION_DATABASE_URL` 在容器里取自 `DATABASE_URL`。
+
+未验证：主机上没跑，主机的脚本还没换；第 1 步的命令在本机是对隔离栈的 postgres 容器用 `docker exec` 跑的（与 `docker compose exec` 同一件事），第 2 步的换镜像本身（离线包、`start-offline.sh`）与第 3、5 步的 `docker compose run` 没跑，控制面命令是在本机直接调的；整库恢复只恢复进同一个实例里的另一个库，没有演练恢复到 compose 的卷、也没有演练恢复后服务起来。

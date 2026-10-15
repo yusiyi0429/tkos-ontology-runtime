@@ -10,7 +10,8 @@
 - ``deploy/world-02/seed-eo-2026-10.json``：十月起点给天枢登记的委托族、播种写好的外部引用。只取这两样：播种里对象的
   块 id（``acceptance``、``constraint`` 等）正是映射表第 5 节说天枢要改的，不钉。
 - ``deploy/world-02/smoke.py`` 与 ``examples.py``：按语法树取 ``act("tianshu", <动作>, …)`` 的动作名与是否代记、三种
-  组件字面量的类型属性键、带 ``payload_type`` 的快照字面量的块键、冒烟核对的 MCP 工具名。
+  组件字面量的类型属性键、带 ``payload_type`` 的快照字面量的块键、冒烟核对的 MCP 工具名。``examples.py`` 里只在 0.3
+  走的几步（#178）按 0.3 的登记另核，不在 0.2 的这些核对里。
 
 登记直接读 docs/contracts/world-registry-0.2.json（不经随包副本的哈希核对）；快照与组件另按运行时模型校验一遍：天枢
 按现在的写法写，替换后也必须通过。
@@ -18,6 +19,7 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -113,18 +115,34 @@ def _dicts() -> list[dict[str, ast.expr]]:
     return [_keys(node) for tree in _trees() for node in ast.walk(tree) if isinstance(node, ast.Dict)]
 
 
-def _tianshu_calls() -> list[tuple[str, bool]]:
+def _v03_only() -> set[str]:
+    """examples.py 里只在 0.3 走的方法（#178）：0.3 新加的节（0.2 的节里没有的）与名字以 _v03 结尾的。"""
+    spec = importlib.util.spec_from_file_location("world_02_examples", ROOT / "deploy/world-02/examples.py")
+    examples = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(examples)
+    added = {f"step{number}" for number, _, _ in examples.steps_for(examples.V03)} - {
+        f"step{number}" for number in examples.STEP_IDS}
+    return added | {name for name in vars(examples.Examples) if name.endswith("_v03")}
+
+
+def _tianshu_calls(v03: bool = False) -> list[tuple[str, bool]]:
     """smoke.py 与 examples.py 里 act("tianshu", <动作>, <参数>) 的动作名，与参数字面量里带没带 on_behalf_of；带
-    expect= 的是故意出错的请求（示例第 11 节），不算。"""
-    calls = []
+    expect= 的是故意出错的请求（示例第 11 节），不算。只在 0.3 走的方法（_v03_only）里的另算：v03 为真时只取它们，
+    否则不取。"""
+    only, calls = _v03_only(), []
     for tree in _trees():
-        for node in ast.walk(tree):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "act"
-                    and len(node.args) >= 2 and all(isinstance(arg, ast.Constant) for arg in node.args[:2])
-                    and node.args[0].value == TIANSHU and not any(item.arg == "expect" for item in node.keywords)):
-                params = node.args[2] if len(node.args) > 2 else None
-                behalf = isinstance(params, ast.Dict) and "on_behalf_of" in _keys(params)
-                calls.append((node.args[1].value, behalf))
+        methods = [node for item in tree.body for node in (item.body if isinstance(item, ast.ClassDef) else [item])
+                   if isinstance(node, ast.FunctionDef)]
+        for method in methods:
+            if (method.name in only) != v03:
+                continue
+            for node in ast.walk(method):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "act"
+                        and len(node.args) >= 2 and all(isinstance(arg, ast.Constant) for arg in node.args[:2])
+                        and node.args[0].value == TIANSHU and not any(item.arg == "expect" for item in node.keywords)):
+                    params = node.args[2] if len(node.args) > 2 else None
+                    behalf = isinstance(params, ast.Dict) and "on_behalf_of" in _keys(params)
+                    calls.append((node.args[1].value, behalf))
     return calls
 
 
@@ -295,6 +313,19 @@ def test_the_actions_tianshu_calls_keep_their_names():
     reads = {f"world_{name}" for name in REGISTRY["agent_face"]["reads"]}
     for action in set(re.findall(r"`(world_[a-z_]+)`", CHANGES)):
         assert action in ACTIONS or action in reads, action
+
+
+def test_the_steps_only_0_3_runs_call_actions_of_the_0_3_registry():
+    """examples.py 里只在 0.3 走的几步（#178）不按 0.2 的登记核：动作都在 0.3 的登记里，代记的属 0.3 的委托族（含新增
+    的建对象、修订），以自己身份写的在 0.3 的 Agent 面上。"""
+    registry = json.loads((ROOT / "docs/contracts/world-registry-0.3.json").read_text(encoding="utf-8"))
+    actions = {item["action"]: item for item in registry["actions"]}
+    families, face = {item["id"] for item in registry["delegation"]["families"]}, set(registry["agent_face"]["writes"])
+    calls = _tianshu_calls(v03=True)
+    assert {"world_create_object", "world_confirm_task_plan", "world_confirm_completion"} <= {a for a, _ in calls}
+    for action, behalf in calls:
+        assert action in actions, action
+        assert actions[action]["delegable"] in families if behalf else action in face, action
 
 
 def test_the_mcp_tools_the_smoke_checks_stay_on_the_agent_face():

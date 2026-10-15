@@ -4,6 +4,9 @@
 一个随机 tenant 的 scope，再追加域，核对库里的域与角色、策略文件与待装清单、装上策略之前新域里什么都不放行、
 之后放行，重跑不变（上一次留下的文件写不进去也一样），新域能接着用 add_principals.py 加主体，写不成时库与
 ids.json 都不变。
+
+#178：scope 原地升级到 0.3 之后，或直接按 0.3 供给的，新域的策略与升级命令给各域装的同形（只有 notes 不同），写明
+contract_version；按 0.3 供给的 scope 装上的材料（创建策略、支持登记、激活策略、profile）与升级命令装的一致。
 """
 from __future__ import annotations
 
@@ -305,3 +308,183 @@ def test_an_ids_json_for_a_scope_this_database_does_not_have_is_refused(provisio
     with pytest.raises(ValueError, match="连错了库"):
         _add(provisioned, DEPLOY / "domains-add.example.json", monkeypatch)
     assert (provisioned / "ids.json").read_bytes() == before
+
+
+# ---- #178：0.3 的 scope（原地升级的，与直接按 0.3 供给的） ----
+
+V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+
+
+def _control(handler, scope_id: str, **kwargs):
+    from memory_service_runtime.governed import control
+
+    with control._connect() as conn:
+        return handler(conn, SimpleNamespace(actor="test", reason="world-02 add domain test", scope_id=scope_id,
+                                             **kwargs))
+
+
+def _install_world(out: Path, version: str) -> dict:
+    """provision-and-install.sh 第 5 步（不签凭证）：按 version 装 profile（核契约与登记字节）、scope 默认策略、支持登记与
+    各域的激活策略，材料取 docs/ 下（镜像里 /opt/tkos/docs 的同一份）。返回 ids。"""
+    from memory_service_runtime.governed import control
+
+    ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))
+    scope, n, docs = ids["scope_id"], version.removeprefix("tkos.world/"), ROOT / "docs"
+    _control(control.install_profile, scope, profile_json=str(docs / f"contracts/world-profile-{n}.json"),
+             contract_file=str(docs / f"contracts/tkos-world-{n}.md"),
+             world_registry_file=str(docs / f"contracts/world-registry-{n}.json"))
+    _control(control.install_policy, scope, domain_id=None, content_json=str(out / "scope-policy.json"))
+    _control(control.set_registry, scope, protocol_id="tkos.world", contract_version=version,
+             content_json=str(docs / f"runtime-world-support-{n}.json"))
+    for domain_id in ids["domains"].values():
+        _control(control.install_activation_policy, scope, domain_id=domain_id,
+                 content_json=str(out / f"activation-{domain_id}.json"))
+    return ids
+
+
+def _provision(tmp_path: Path, monkeypatch, label: str, version: str | None) -> Path:
+    """provision.py 按实验 scope 的名单供给一个随机 tenant 的 scope；version 是 --contract-version（None 就不给，同
+    以前的命令）。返回输出目录。"""
+    spec = deepcopy(EO_EXAMPLE) | {"tenant_id": f"runtime-acceptance-world-02-{label}-{uuid4().hex[:12]}"}
+    (tmp_path / f"{label}.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(provision, "DOCS", ROOT / "docs")
+    monkeypatch.setattr(add_domains.provision, "DOCS", ROOT / "docs")
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", os.environ["DATABASE_URL"])
+    out = tmp_path / f"out-{label}"
+    monkeypatch.setattr(sys, "argv", ["provision.py", str(tmp_path / f"{label}.json"), str(out),
+                                      *(["--contract-version", version] if version else [])])
+    provision.main()
+    return out
+
+
+def _latest(scope_id: str) -> dict:
+    """库里这个 scope 当前的材料：scope 级创建策略、各版本支持登记与各域激活策略各取最新一条，以及装了的 profile。"""
+    from memory_service_runtime.governed import control
+
+    with control._connect() as conn:
+        control._begin(conn, scope_id)
+        policy = conn.execute("SELECT content FROM gov_protocol_policies WHERE scope_id=%s AND domain_id IS NULL"
+                              " ORDER BY policy_seq DESC LIMIT 1", (scope_id,)).fetchone()["content"]
+        registries = {row["contract_version"]: row["content"] for row in conn.execute(
+            """SELECT DISTINCT ON (contract_version) contract_version, content FROM gov_protocol_support_registry
+                WHERE scope_id=%s AND protocol_id='tkos.world' ORDER BY contract_version, registry_seq DESC""",
+            (scope_id,)).fetchall()}
+        activation = {str(row["domain_id"]): row["content"] for row in conn.execute(
+            """SELECT DISTINCT ON (domain_id) domain_id, content FROM gov_activation_policies WHERE scope_id=%s
+                ORDER BY domain_id, policy_seq DESC""", (scope_id,)).fetchall()}
+        profiles = {(row["profile_id"], row["revision"]): row["canonical_hash"] for row in conn.execute(
+            "SELECT profile_id, revision, canonical_hash FROM gov_method_profile_revisions WHERE scope_id=%s",
+            (scope_id,)).fetchall()}
+    return {"policy": policy, "registries": registries, "activation": activation, "profiles": profiles}
+
+
+def _without_notes(content: dict) -> dict:
+    return {key: value for key, value in content.items() if key != "notes"}
+
+
+def _may(token: str, domain_id: str, action: str) -> bool:
+    """这枚凭证的主体在这个域里能不能做这个动作（激活策略判权）。"""
+    from memory_service_runtime.governed import db
+    from memory_service_runtime.governed.errors import GovernedError
+
+    try:
+        with db.transaction(token) as (conn, ctx):
+            db.authorize_domain(conn, ctx, domain_id, action)
+        return True
+    except GovernedError as exc:
+        assert exc.code == "FORBIDDEN", exc.code
+        return False
+
+
+def _ceo_token(tmp_path: Path, ids: dict) -> str:
+    from memory_service_runtime.governed import control
+
+    path = tmp_path / f"ceo-{ids['scope_id']}.token"
+    _control(control.issue_credential, ids["scope_id"], principal_id=ids["principals"]["ceo"]["principal_id"],
+             label="ceo", token_file=str(path), expires_in_days=1)
+    token = path.read_text().strip()
+    path.unlink()
+    return token
+
+
+@pytest.mark.db
+@pytest.mark.owner
+def test_on_a_scope_upgraded_to_0_3_added_domains_get_the_policy_the_upgrade_installed(
+        tmp_path, monkeypatch, capsys) -> None:
+    from memory_service_runtime.governed import control, db
+
+    out = _provision(tmp_path, monkeypatch, "dom-up", None)
+    ids = _install_world(out, V02)
+    _control(control.upgrade_world, ids["scope_id"], to=V03, dry_run=False)
+    upgraded = _latest(ids["scope_id"])["activation"][ids["domains"]["eo"]]
+    assert upgraded["contract_version"] == V03
+    before = (out / "ids.json").read_bytes()
+    capsys.readouterr()
+    _add(out, DEPLOY / "domains-add.example.json", monkeypatch)
+    assert json.loads(capsys.readouterr().out)["contract_version"] == V03
+    after = json.loads((out / "ids.json").read_text(encoding="utf-8"))
+    assert after["contract_version"] == V02 == json.loads(before)["contract_version"]  # 记的是供给时的版本，不改
+    new = [after["domains"][key] for key in ("agents", "method")]
+    assert (out / "activation-pending.txt").read_text(encoding="utf-8").split() == new
+    for domain_id, key in zip(new, ("agents", "method")):
+        written = json.loads((out / f"activation-{domain_id}.json").read_text(encoding="utf-8"))
+        assert _without_notes(written) == _without_notes(upgraded) and key in written["notes"]
+    db._close_pool()
+    try:
+        token = _ceo_token(tmp_path, ids)
+        assert not _may(token, new[0], "world_confirm_completion")  # 装上之前新域什么都不放行
+        _install(out, ids)
+        assert _may(token, new[0], "world_confirm_completion") and not _may(token, new[0], "world_accept")
+    finally:
+        db._close_pool()
+    installed = _latest(ids["scope_id"])["activation"]
+    assert all(_without_notes(installed[domain_id]) == _without_notes(upgraded) for domain_id in new)
+
+
+@pytest.mark.db
+@pytest.mark.owner
+def test_a_scope_provisioned_as_0_3_carries_what_the_upgrade_installs(tmp_path, monkeypatch) -> None:
+    """直接按 0.3 供给（provision.py --contract-version tkos.world/0.3 加第 5 步按 0.3 装）的 scope，与按 0.2 供给再
+    原地升级的 scope 相比：scope 级创建策略（除 notes）、0.3 的支持登记、各域激活策略（除 notes）与 0.3 的 profile 都
+    一样；没有 0.2 的材料。再加域，新域按 0.3。"""
+    from memory_service_runtime.governed import control, db
+
+    fresh_out = _provision(tmp_path, monkeypatch, "dom-fresh03", V03)
+    fresh_ids = json.loads((fresh_out / "ids.json").read_text(encoding="utf-8"))
+    assert fresh_ids["contract_version"] == V03
+    assert json.loads((fresh_out / "scope-policy.json").read_text(encoding="utf-8"))["default_contract_version"] == V03
+    _install_world(fresh_out, V03)
+    up_out = _provision(tmp_path, monkeypatch, "dom-up02", None)
+    up_ids = _install_world(up_out, V02)
+    _control(control.upgrade_world, up_ids["scope_id"], to=V03, dry_run=False)
+    fresh, upgraded = _latest(fresh_ids["scope_id"]), _latest(up_ids["scope_id"])
+    assert _without_notes(fresh["policy"]) == _without_notes(upgraded["policy"])
+    assert fresh["registries"][V03] == upgraded["registries"][V03] and set(fresh["registries"]) == {V03}
+    assert fresh["profiles"] == {key: value for key, value in upgraded["profiles"].items() if key[1] == "0.3.0"}
+    eo = _without_notes(upgraded["activation"][up_ids["domains"]["eo"]])
+    assert all(_without_notes(content) == eo for content in fresh["activation"].values())
+    _add(fresh_out, DEPLOY / "domains-add.example.json", monkeypatch)
+    added = json.loads((fresh_out / "ids.json").read_text(encoding="utf-8"))["domains"]["agents"]
+    assert _without_notes(json.loads((fresh_out / f"activation-{added}.json").read_text(encoding="utf-8"))) == eo
+    db._close_pool()
+    try:
+        token = _ceo_token(tmp_path, fresh_ids)
+        assert _may(token, fresh_ids["domains"]["eo"], "world_confirm_completion")
+        assert not _may(token, fresh_ids["domains"]["eo"], "world_accept")
+    finally:
+        db._close_pool()
+
+
+@pytest.mark.db
+@pytest.mark.owner
+def test_on_a_0_2_scope_added_domains_still_get_the_0_2_policy(tmp_path, monkeypatch, capsys) -> None:
+    out = _provision(tmp_path, monkeypatch, "dom-02", None)
+    ids = _install_world(out, V02)
+    capsys.readouterr()
+    _add(out, DEPLOY / "domains-add.example.json", monkeypatch)
+    assert json.loads(capsys.readouterr().out)["contract_version"] == V02
+    added = json.loads((out / "ids.json").read_text(encoding="utf-8"))["domains"]["agents"]
+    text = (out / f"activation-{added}.json").read_text(encoding="utf-8")
+    eo = (out / f"activation-{ids['domains']['eo']}.json").read_text(encoding="utf-8")
+    assert "contract_version" not in json.loads(text)
+    assert text == eo.replace("world-02 eo：", "world-02 agents：")  # 与供给时给 E&O 的逐字节相同，只有 notes 写域键

@@ -3,7 +3,7 @@
 
 用法：
   python3 seed_eo.py <base_url> <out目录> <计划.json> --as <主体键> [--dry-run]
-                     [--proxy-operator <主体键> [--proxy-note <文字>]]
+                     [--proxy-operator <主体键> [--proxy-note <文字>]] [--contract-version <版本>]
   python3 seed_eo.py <base_url> <out目录> <计划.json> --status
 
 只用标准库；凭证只从 <out目录>/<主体键>.token 读，不打印。计划（seed-eo-2026-10.json）只写主体与域的键，id 与
@@ -12,6 +12,12 @@
 
 --as X：按计划顺序做 X 名下前置已满足、还没做过的步骤；剩下的要等别人时停下，最后打印状态视图（每步谁做、做没做、
 在等谁）与「下一步：谁 做 什么」。--dry-run 只列出这一段会做的步骤，不连服务、不写。--status 只打印状态视图。
+
+契约版本跟随 scope：第一次要提交时列一个对象，取它绑定的版本（同 tkos-world 的 auto：原地升级在一个事务里切换整个
+scope）；scope 里还没有对象时取 --contract-version，没给就取 ids.json 记的供给时的版本（升级过、却还没有对象的 scope
+要写明 --contract-version tkos.world/0.3）。给了而与探到的不一致就停下。计划头的 contract_version 是计划内容按哪一版
+写的：0.3 是 0.2 的超集，按 0.2 写的计划可以播进 0.3 的 scope（四种步骤在两版里同名、同参数），按 0.3 写的不能播进
+0.2 的 scope。
 
 代录（--proxy-operator Y）：这一段仍用 X 的凭证写，但由 Y 代为录入。收内容的门动作把 content.text 写成「<计划的事件
 文字>。由<Y>代<X>录入，待本人复核」（显示名取 ids.json；--proxy-note 换这句的模板，可用 {operator}、{person}、
@@ -32,7 +38,8 @@ import sys
 import urllib.error
 import urllib.request
 
-V02 = "tkos.world/0.2"
+V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+CONTRACTS = (V02, V03)
 FORMAT = "tkos-world-02-seed/0.1"
 STATE_FILE = "seed-eo-state.json"
 KEY_PREFIX = "world-02-eo-seed:"
@@ -76,8 +83,8 @@ def placeholders(value):
 def check_plan(plan: dict) -> None:
     """计划不自洽就抛 ValueError，列出全部问题：步骤键唯一；after 只列前面的步骤（计划顺序就是依赖顺序）；占位与
     目标指向前置里建对象的步骤，组件占位指向那一步里有的组件。主体与域的键另由 check_people 对着 ids.json 核对。"""
-    if not isinstance(plan, dict) or (plan.get("format"), plan.get("contract_version")) != (FORMAT, V02):
-        raise ValueError(f"计划的 format 是 {FORMAT}、contract_version 是 {V02}")
+    if not isinstance(plan, dict) or plan.get("format") != FORMAT or plan.get("contract_version") not in CONTRACTS:
+        raise ValueError(f"计划的 format 是 {FORMAT}、contract_version 是 {' 或 '.join(CONTRACTS)}")
     problems = []
     if not isinstance(plan.get("event_text"), str) or not plan["event_text"].strip():
         problems.append("event_text 非空")
@@ -228,15 +235,17 @@ def moment(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
-def committed(status: int, receipt) -> bool:
+def committed(status: int, receipt, contract: str) -> bool:
+    """提交成了：回执是 committed，记在请求声明的那一版（contract）下。"""
     return (status in (200, 201) and isinstance(receipt, dict) and receipt.get("status") == "committed"
-            and (receipt.get("result") or {}).get("contract_version") == V02)
+            and (receipt.get("result") or {}).get("contract_version") == contract)
 
 
 # ------------------------------------------------------------------ seeding (HTTP)
 class Seeder:
-    def __init__(self, base: str, out: Path, plan: dict, proxy_note: str | None = None):
+    def __init__(self, base: str, out: Path, plan: dict, proxy_note: str | None = None, contract: str | None = None):
         self.base, self.out, self.plan, self.proxy_note = base.rstrip("/"), out, plan, proxy_note
+        self.given, self.contract = contract, None  # --contract-version；请求声明的版本第一次要用时才认（scope_contract）
         self.steps = {step["key"]: step for step in plan["steps"]}
         self.ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))
         problems = check_people(plan, self.ids)
@@ -274,6 +283,28 @@ class Seeder:
                 return exc.code, raw.decode(errors="replace")
         except (urllib.error.URLError, OSError) as exc:
             fail(f"连不上 {self.base}（{exc}）：重跑即可，已记下的请求会原样重发")
+
+    def scope_contract(self, who: str) -> str:
+        """请求声明的契约版本：scope 的版本，第一次要用时列一个对象认出来（见文件头），之后沿用。"""
+        if self.contract is not None:
+            return self.contract
+        status, listed = self.call("GET", "/v1/world/objects?limit=1", who=who)
+        if status != 200 or not isinstance(listed, dict):
+            fail(f"列对象（认 scope 的契约版本）：{status} {str(listed)[:300]}")
+        items = listed.get("items") or []
+        found, source = (items[0].get("contract_version"), "scope 里的对象") if items else (None, None)
+        if found is None:
+            found, source = ((self.given, "--contract-version") if self.given is not None
+                             else (self.ids.get("contract_version", V02), "ids.json 记的供给时的版本"))
+        elif self.given not in (None, found):
+            fail(f"--contract-version 给的是 {self.given}，scope 里的对象绑定在 {found}：两者不一致，先核对")
+        if found not in CONTRACTS:
+            fail(f"scope 的契约版本是 {found}：这个脚本只认 {'、'.join(CONTRACTS)}")
+        if (self.plan["contract_version"], found) == (V03, V02):
+            fail("计划按 tkos.world/0.3 写，scope 还是 0.2：先把 scope 升级到 0.3")
+        print(f"     契约版本 {found}（取自{source}）", flush=True)
+        self.contract = found
+        return found
 
     def business(self, object_id: str, who: str) -> dict:
         status, view = self.call("GET", f"/v1/world/objects/{object_id}", who=who)
@@ -322,9 +353,9 @@ class Seeder:
             else:
                 params = {"content": {"text": self.content_text(who, operator)},
                           **({"outcome": step["outcome"]} if "outcome" in step else {})}
-        return {"action_type": ACTIONS.get(step["do"]) or step["action"], "contract_version": V02, "target": target,
-                "expected_versions": [], "idempotency_key": KEY_PREFIX + step["key"], "reason": REASON,
-                "params": params}
+        return {"action_type": ACTIONS.get(step["do"]) or step["action"], "contract_version": self.scope_contract(who),
+                "target": target, "expected_versions": [], "idempotency_key": KEY_PREFIX + step["key"],
+                "reason": REASON, "params": params}
 
     def submit(self, key: str, who: str, operator: str | None, build) -> dict:
         """prepare 再 commit，返回回执。提交前把请求体记进 state 的 pending：中断后重跑原样重发，已提交的拿回原回执；
@@ -335,7 +366,7 @@ class Seeder:
             if (pending["who"], pending["operator"]) != (who, operator):
                 fail(f"{key} 上次由 {pending['who']}（代录人 {pending['operator']}）提交时中断，先按同样的方式重跑")
             status, receipt = self.call("POST", "/v1/actions", pending["body"], who)
-            if committed(status, receipt):
+            if committed(status, receipt, pending["body"]["contract_version"]):
                 return receipt
             if status >= 500:
                 fail(f"重发 {key}：服务端 {status}，稍后重跑（记下的请求留着）")
@@ -350,7 +381,7 @@ class Seeder:
         self.state["pending"][key] = {"who": who, "operator": operator, "body": body}
         self.save()
         status, receipt = self.call("POST", "/v1/actions", body, who)
-        if not committed(status, receipt):
+        if not committed(status, receipt, body["contract_version"]):
             fail(f"{who} commit {body['action_type']}（{key}）：{status} {str(receipt)[:400]}")
         return receipt
 
@@ -396,8 +427,8 @@ class Seeder:
             if self.ids["principals"][operator]["type"] == "agent":  # 写入声明只对 Agent 强制
                 params["declaration"] = {"scene": refs[0], "trigger": "E&O 十月起点播种的代录说明",
                                          "human_acceptance": {"required": False}}
-            return {"action_type": "world_record_event", "contract_version": V02, "target": None,
-                    "expected_versions": [], "idempotency_key": key, "reason": REASON, "params": params}
+            return {"action_type": "world_record_event", "contract_version": self.scope_contract(operator),
+                    "target": None, "expected_versions": [], "idempotency_key": key, "reason": REASON, "params": params}
 
         receipt = self.submit(key, operator, None, build)
         event_id = receipt["result"]["event_id"]
@@ -449,6 +480,8 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="只列出这一段会做的步骤，不写")
     parser.add_argument("--proxy-operator", metavar="主体键", help="代录：实际由这个主体代为录入")
     parser.add_argument("--proxy-note", metavar="文字", help="代录时门事件里那句说明的模板（{operator}、{person}、{date}）")
+    parser.add_argument("--contract-version", choices=CONTRACTS,
+                        help="scope 里还没有对象时按哪一版声明；有对象时要与它们绑定的版本一致（默认跟随 scope）")
     args = parser.parse_args()
     if args.status and (args.dry_run or args.proxy_operator):
         parser.error("--dry-run 与 --proxy-operator 要和 --as 一起用")
@@ -459,7 +492,7 @@ def main() -> None:
         check_plan(plan)
     except ValueError as exc:
         fail(f"计划不成立：{exc}")
-    seeder = Seeder(args.base_url, args.out, plan, args.proxy_note)
+    seeder = Seeder(args.base_url, args.out, plan, args.proxy_note, args.contract_version)
     if args.status:
         print("\n".join(status_lines(plan, seeder.state, seeder.names)))
         return

@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""world-02：给天枢的实测请求与返回示例（#72）。在冒烟 scope 上按天枢的接入顺序逐步真打接口，记下每个请求与返回，
-再把 id 换成占位、显示名换成角色名，渲染成给天枢的 Markdown。
+"""world-02：给天枢的实测请求与返回示例（#72；0.3 的随 #178）。在冒烟 scope 上按天枢的接入顺序逐步真打接口，记下
+每个请求与返回，再把 id 换成占位、显示名换成角色名，渲染成给天枢的 Markdown。
 
 用法：
   python3 examples.py run <base_url> <凭证目录> <输出目录> [--commit <短提交>] [--doc <Markdown 路径>]
+                          [--contract-version <版本>]
   python3 examples.py render <原始记录> --doc <Markdown 路径> [--commit <短提交>]
+
+契约版本跟随冒烟 scope，认法同 smoke.py（列一个对象取它绑定的版本；还没有对象时取 --contract-version 或 ids.json）。
+0.2 的产出照旧；0.3 的标题与请求按 0.3，第 1–11 节与 0.2 同序（第 5、6、7、11 节按 0.3 改），另加第 12、13 节
+（0.3 新增的门），默认文档名 world-v03-tianshu-examples.md。原始记录里记下版本，render 按它渲染。
 
 只用标准库；凭证只从 <凭证目录>/<主体键>.token 读，不打印、不写进任何记录。<凭证目录> 是冒烟 scope 的那份
 （ids.json 与凭证，tenant 以 -smoke 结尾，别的 scope 直接 FAIL），骨架（Company、Strategy、两个责任单元）照
@@ -12,9 +17,10 @@ smoke.py 的做法有就沿用、没有就建，记在 <凭证目录>/smoke-worl
 「示例 <run>」开头，不动骨架以外别人的对象；骨架里只由 E&O DRI 本人给 E&O 责任单元写能力域的外部引用（固定写
 tianshu 的 capability:05，重跑原样再写）。
 
-run 按十一步真打，每步断言返回码与关键字段，失败即停（以 1 退出，停之前尽力撤销已登记的委托）；人的委托由本人先
-登记、末尾撤销。原始记录（含真实 id，不含凭证）写到 <输出目录>/examples-<run>.json（0600，不入库），再渲染成
---doc（默认 <输出目录>/world-v02-tianshu-examples.md）。render 只从原始记录重新渲染，不连服务。
+run 按十一步（0.3 十三步）真打，每步断言返回码与关键字段，失败即停（以 1 退出，停之前尽力撤销已登记的委托）；人的
+委托由本人先登记、末尾撤销。原始记录（含真实 id，不含凭证）写到 <输出目录>/examples-<run>.json（0600，不入库），再
+渲染成 --doc（默认 <输出目录>/world-v02-tianshu-examples.md，0.3 是 world-v03-tianshu-examples.md）。render 只从原始
+记录重新渲染，不连服务。
 """
 from __future__ import annotations
 
@@ -33,7 +39,7 @@ HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("world_02_smoke", HERE / "smoke.py")
 smoke = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(smoke)
-check, V02 = smoke.check, smoke.V02
+check, V02, V03 = smoke.check, smoke.V02, smoke.V03
 
 CST = timezone(timedelta(hours=8))
 UNIT_REF = {"system": "tianshu", "id": "capability:05"}  # 骨架 E&O 单元（能力域 05）的外部引用，固定，重跑不累积
@@ -87,13 +93,60 @@ STEPS = [
 ]
 STEP_IDS = [number for number, _, _ in STEPS]
 
+# 0.3 改了的节与新加的节（0.3 清单即 docs/world-v03-tianshu-interface-changes.md）。没列的节内容同 0.2，说明里的
+# 「接口清单」指 0.2 的那份。
+V03_STEPS = {
+    "5": ("代记门：周期目标与 Mission 的承诺、确认",
+          "0.2 清单第八项、0.3 清单第五项：人本人先登记委托，天枢再带 `on_behalf_of` 代记，代记写入不带写入声明。0.3 新增"
+          "建对象（`create`）与修订（`revise`）两族，要本人另行登记：这里 E&O Mission Owner 多登记建对象族（第 7、12 节"
+          "代他建 Task），E&O 执行者（持 IC，这里是 Task DRI）多登记门与修订两族（确认 Task 计划、确认治理点变更属门族，"
+          "见第 7、12 节）。"
+          "承诺可以带候选内容 `params.payload`（合并补丁）。0.3 起承诺 Mission 必须带 Task 全景（执行计划块 "
+          "`execution_plan`），至少一条计划条目写明 Task 名称（条目文字）与 Task DRI（`responsible`），所以任务卡提交时"
+          "候选里带上执行事项那一条（组件 id 用天枢执行事项 id）；确认接受时候选写回为新修订，这一版就是 Mission 的基线"
+          "（第 13 节）。"),
+    "6": ("Task 全景：天枢补计划条目的时间边界",
+          "0.2 清单第二项、0.3 清单第六项：Task 全景仍是活动块，Mission 成立后天枢以 Agent 身份直接修订，带写入声明、不"
+          "要求人工验收。0.3 给计划条目加了可选的结构化属性，这里给任务卡带进来的那一条补上开始、完成时间（`start_date`、"
+          "`finish_date`，写 `YYYY-MM-DD`）与类型标签 `type_label`。组件按 id 合并、整条替换，`responsible` 要照写。"),
+    "7": ("Task：代建、指派与生命周期",
+          "0.3 清单第二至五项：天枢代 Mission DRI 建 Task（建对象族；`external_refs` 写同一个执行事项 id，验收条件是任务定义"
+          "块 `definition` 里的成功 / 验收标准组件），再代他指派。Task 计划确认过才能开始，所以先代 Task DRI 确认 Task 计划"
+          "（门族），再代他开始。完成由 Task DRI 确认（`world_confirm_completion`，生命周期族），必须引用证据：事件、对象"
+          "版本或材料链接至少一项。0.3 没有交付、验收与退回：打回改为提问题，已完成的改为重开，重开引用证据或问题组件"
+          "（这里引用第 3 节快照里的问题）。两条被拒的请求都在 prepare 就返回，库里不留记录；重开之后再确认完成一次，没有"
+          "列出。"),
+    "11": ("典型错误",
+           "错误都在 prepare 就返回，库里不留任何记录。返回形状是 `{\"error\": {\"code\", \"message\"}}`。前五条同 0.2；后两条"
+           "是 0.3 才有的：调 0.3 里已经没有的动作，和切换之后还声明 0.2 的写入（0.3 清单第八项）。"),
+    "12": ("Task 计划确认之后的改动：确认 Task 改动、确认治理点变更",
+           "0.3 清单第三项：Task 计划确认之后，Task DRI 改了工作结果或验收标准，读侧 `business.pending_change` 列出待确认的"
+           "组件，Mission DRI 记一条确认 Task 改动（`world_confirm_task_change`，门族）之后 Task 才能确认完成；删掉治理点或"
+           "改它的判断人，要先由有权 DRI 记确认治理点变更（`world_confirm_checkpoint_change`，门族，带四项说明），一条确认"
+           "放行一次删改。判断人在 Task 之上的治理点由 Mission DRI 记（决 0.3-9），这里的判断人就是 Mission DRI。另建一个 "
+           "Task 来演示，修订都由天枢按 Task DRI 的修订族委托代记。"),
+    "13": ("再确认 Mission 与基线",
+           "0.3 清单第三、七项：取对象的 `business.baseline` 是 Mission 的基线（最近一次立项确认、再确认或一轮写回钉住的"
+           "版本），`changes` 列出 Mission 计划与 Task 全景相对基线改了的组件。RU DRI 再确认 Mission（"
+           "`world_reconfirm_mission`，门族，这里由天枢代记）把当前版本定为新基线：不带候选、不出新修订、状态不变。"),
+}
+
+
+def steps_for(contract: str) -> list[tuple[str, str, str]]:
+    """这一版文档的节，按天枢的接入顺序：0.2 即 STEPS；0.3 换掉改了的节，第 11 节之后加第 12、13 节，收尾仍在最后。"""
+    if contract == V02:
+        return STEPS
+    steps = [(number, *V03_STEPS.get(number, (title, intro.replace("接口清单", "0.2 清单"))))
+             for number, title, intro in STEPS]
+    return steps[:-1] + [(number, *V03_STEPS[number]) for number in ("12", "13")] + steps[-1:]
+
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 SLUGS = {"Company": "company", "Strategy": "strategy", "ResponsibilityUnit": "unit", "LongTermGoal": "long-term-goal",
          "PeriodGoal": "period-goal", "Mission": "mission", "Task": "task", "Activity": "activity",
          "StateSnapshot": "snapshot"}
 ID_KINDS = {"event_id": "event", "supersedes_event_id": "event", "delegation_event_id": "event",
-            "revision_id": "revision", "latest_revision_id": "revision", "receipt_id": "receipt",
-            "action_id": "action", "context_pack_id": "context-pack"}
+            "confirmed_event_id": "event", "revision_id": "revision", "latest_revision_id": "revision",
+            "receipt_id": "receipt", "action_id": "action", "context_pack_id": "context-pack"}
 # 文档里截短返回：（数组超过几项就截，留前几项，文本超过几字就截）；取上下文的返回太大，另收紧。JSON 行宽超过 WIDTH 才折行。
 CONTEXT_STEP = "10"
 SHORTEN = {"default": (6, 3, 1200), CONTEXT_STEP: (2, 1, 1500)}
@@ -113,7 +166,7 @@ class Examples(smoke.Smoke):
         self.run = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
         self.todo = str(uuid.uuid4())  # 天枢执行事项的 id（真 uuid）：进展条目、计划条目与 Task 的外部引用共用
         self.records, self.types, self.prep, self.steps = [], {}, [], {}
-        self.step = self.caption = None
+        self.step = self.caption = self.focus = None
         self.reason, self.seq, self.delegations, self.revoked = "world-02 冒烟", 0, {}, set()
 
     # ---------------------------------------------------------------- 记账
@@ -121,8 +174,9 @@ class Examples(smoke.Smoke):
         status, response = super().call(method, path, body, who)
         if self.step is not None:
             self.records.append({"step": self.step, "caption": self.caption, "method": method, "path": path,
-                                 "who": who, "body": copy.deepcopy(body), "status": status, "response": response})
-        self.caption = None
+                                 "who": who, "body": copy.deepcopy(body), "status": status, "response": response,
+                                 **({"focus": self.focus} if self.focus else {})})
+        self.caption = self.focus = None
         return status, response
 
     def read(self, oid, who="ceo"):
@@ -130,24 +184,26 @@ class Examples(smoke.Smoke):
         self.types[oid] = view.get("business", view)["object_type"]  # 状态快照的读回是平的，没有三组
         return view
 
-    def get(self, path, caption, who="tianshu"):
-        self.caption = caption
+    def get(self, path, caption, who="tianshu", focus=None):
+        """focus 是返回里要进文档的那一项的路径（例如 ["business", "baseline"]）：原始记录留完整返回，文档只列这一项。"""
+        self.caption, self.focus = caption, focus
         status, body = self.call("GET", path, who=who)
         check(f"GET {path.split('?')[0]} as {who}", status == 200, f"{status} {str(body)[:300]}")
         return body
 
-    def act(self, who, action, params, oid=None, key=None, caption=None, prepare_caption=None, expect=None):
+    def act(self, who, action, params, oid=None, key=None, caption=None, prepare_caption=None, expect=None,
+            contract=None):
         """prepare 再 commit（同 smoke.Smoke.act），幂等键默认按运行标记编号。expect=(状态码, 错误码) 时只 prepare，
-        断言它按预期被拒并返回错误体。"""
+        断言它按预期被拒并返回错误体。contract 给出时请求声明它（演示没切换的客户端），默认声明 scope 的版本。"""
         target = None
         if oid:
             business = self.read(oid)["business"]
             target = {"object_id": oid, "revision_id": business["revision_id"],
                       "expected_version": business["object_version"]}
         self.seq += 1
-        body = {"action_type": action, "contract_version": V02, "target": target, "expected_versions": [],
-                "idempotency_key": key or f"world-02-examples:{self.run}:{self.seq:03d}", "reason": self.reason,
-                "params": params}
+        body = {"action_type": action, "contract_version": contract or self.contract, "target": target,
+                "expected_versions": [], "idempotency_key": key or f"world-02-examples:{self.run}:{self.seq:03d}",
+                "reason": self.reason, "params": params}
         self.caption = prepare_caption
         status, prepared = self.call("POST", "/v1/actions/prepare", body, who)
         if expect:
@@ -160,7 +216,7 @@ class Examples(smoke.Smoke):
         self.caption = caption
         status, receipt = self.call("POST", "/v1/actions", body, who)
         check(f"{who} commits {action}", status in (200, 201) and isinstance(receipt, dict)
-              and receipt.get("status") == "committed" and receipt["result"].get("contract_version") == V02,
+              and receipt.get("status") == "committed" and receipt["result"].get("contract_version") == self.contract,
               f"{status} {str(receipt)[:400]}")
         return receipt["result"]
 
@@ -313,10 +369,14 @@ class Examples(smoke.Smoke):
         self.passed("4")
 
     def step5(self):
-        self.step = "5"
+        self.step, v03 = "5", self.contract == V03
         valid_until = at(hours=1)
-        for person, families in (("ceo", ["gate"]), ("eo-dri", ["gate"]),
-                                 ("eo-owner", ["gate", "assign", "lifecycle", "issue"]), ("eo-ic", ["lifecycle"])):
+        # 0.3：Mission DRI 多登记建对象族（第 7、12 节代他建 Task），Task DRI 多登记门（确认 Task 计划、确认治理点变更）
+        # 与修订（第 12 节代他改 Task）两族。
+        families_of = {"ceo": ["gate"], "eo-dri": ["gate"],
+                       "eo-owner": ["gate", "assign", "lifecycle", "issue", *(["create"] if v03 else [])],
+                       "eo-ic": ["gate", "lifecycle", "revise"] if v03 else ["lifecycle"]}
+        for person, families in families_of.items():
             granted = self.act(person, "world_grant_delegation", {
                 "delegate_principal_id": self.pid["tianshu"], "families": families,
                 "domain_ids": [self.domain["eo"]], "valid_until": valid_until},
@@ -343,15 +403,20 @@ class Examples(smoke.Smoke):
         check("the period goal's candidate is written back into the new blocks",
               [c["id"] for c in goal_blocks["alignment"]["components"]] == ["pg-why"]
               and [c["id"] for c in goal_blocks["target"]["components"]] == ["pg-o1", "pg-ac1", "pg-time"])
-        self.act("tianshu", "world_commit_mission", {
-            "payload": {"blocks": {
-                "definition": {"components": [
+        # 计划条目（Task 全景的一条）：组件 id 用执行事项 id，responsible 填执行人。0.2 在第 6 节由天枢写进执行计划；
+        # 0.3 承诺 Mission 必须带 Task 全景（守卫 task_panorama_present），任务卡提交时就带上它。
+        self.plan_item = {"id": f"todo:{self.todo}", "type": "plan_item", "text": "示例：接入改动（天枢执行事项）",
+                          "attributes": {"responsible": self.pid["eo-ic"]}}
+        card = {"definition": {"components": [
                     {"id": "m-outcome", "type": "outcome", "text": "示例：战役结果（任务卡里写的）"},
                     {"id": "m-time", "type": "time_boundary", "text": "示例：10 月 16 日前"}]},
                 "mission_plan": {"components": [
-                    {"id": "mp-ms1", "type": "milestone", "text": "示例：10 月 12 日开始试用"}]}}},
-            "on_behalf_of": self.behalf("eo-owner", "card-submit")}, self.mission,
-            caption="代 Mission DRI 承诺 Mission（任务卡提交），带候选内容：战役定义块、Mission 计划块")
+                    {"id": "mp-ms1", "type": "milestone", "text": "示例：10 月 12 日开始试用"}]},
+                **({"execution_plan": {"components": [self.plan_item]}} if v03 else {})}
+        self.act("tianshu", "world_commit_mission", {
+            "payload": {"blocks": card}, "on_behalf_of": self.behalf("eo-owner", "card-submit")}, self.mission,
+            caption="代 Mission DRI 承诺 Mission（任务卡提交），带候选内容：战役定义块、Mission 计划块"
+                    + ("与 Task 全景（0.3 承诺必须带，至少一条写明 Task 名称与 Task DRI）" if v03 else ""))
         self.act("tianshu", "world_confirm_mission", {"outcome": "accepted",
                                                       "on_behalf_of": self.behalf("eo-dri", "card-confirm")}, self.mission,
                  caption="代 E&O DRI 确认 Mission（任务卡确认），候选写回为新修订")
@@ -360,6 +425,9 @@ class Examples(smoke.Smoke):
         check("the mission's candidate is written back into the new blocks",
               [c["id"] for c in mission_blocks["definition"]["components"]] == ["m-ac1", "m-outcome", "m-time"]
               and [c["id"] for c in mission_blocks["mission_plan"]["components"]] == ["mp-path", "mp-ms1"])
+        if v03:
+            check("the task panorama the card carried is written back with the mission",
+                  [c["id"] for c in mission_blocks["execution_plan"]["components"]] == [self.plan_item["id"]])
         events = self.get(f"/v1/world/objects/{self.mission}/events?since={since}",
                           "取 Mission 的事件（`since` 之后）：记录者是天枢，另有被代记的人与外部确认记录")
         gates = [e for e in events["events"] if e["kind"] in ("commit", "confirm")]
@@ -371,21 +439,33 @@ class Examples(smoke.Smoke):
 
     def step6(self):
         self.step, mission = "6", self.mission
-        self.plan_item = {"id": f"todo:{self.todo}", "type": "plan_item", "text": "示例：接入改动（天枢执行事项）",
-                          "attributes": {"responsible": self.pid["eo-ic"]}}
+        if self.contract == V03:  # 任务卡带进来的那一条补上时间边界与类型标签（0.3 的可选结构化属性），整条替换
+            today = datetime.now(CST).date()
+            dated = {"start_date": today.isoformat(), "finish_date": (today + timedelta(days=7)).isoformat(),
+                     "type_label": "Human Activity"}
+            self.plan_item = {**self.plan_item, "attributes": {**self.plan_item["attributes"], **dated}}
+            caption = ("天枢修订 Mission 的 Task 全景：给计划条目补上开始、完成时间与类型标签，组件整条替换、`responsible` "
+                       "照写")
+        else:
+            self.plan_item = {"id": f"todo:{self.todo}", "type": "plan_item", "text": "示例：接入改动（天枢执行事项）",
+                              "attributes": {"responsible": self.pid["eo-ic"]}}
+            caption = "天枢修订 Mission 的执行计划块：计划条目的组件 id 用执行事项 id，`responsible` 填执行人"
         self.act("tianshu", "world_revise_object", {
             "payload": {"blocks": {"execution_plan": {"components": [self.plan_item]}}},
-            "declaration": self.declare(mission, "天枢同步执行事项到执行计划")}, mission,
-            caption="天枢修订 Mission 的执行计划块：计划条目的组件 id 用执行事项 id，`responsible` 填执行人")
+            "declaration": self.declare(mission, "天枢同步执行事项到执行计划")}, mission, caption=caption)
         plan = smoke.blocks(self.read(mission))["execution_plan"]["components"]
         check("tianshu's plan item reads back with the executor as its responsible",
               [(c["id"], c["type"], c["attributes"]["responsible"]) for c in plan]
               == [(self.plan_item["id"], "plan_item", self.pid["eo-ic"])])
+        check("the plan item carries what tianshu wrote", all(
+            plan[0]["attributes"].get(key) == value for key, value in self.plan_item["attributes"].items()))
         self.expect("the mission stays established (an activity block does not go through the gate)",
                     mission, "established")
         self.passed("6")
 
     def step7(self):
+        if self.contract == V03:
+            return self.step7_v03()
         self.step, eo = "7", self.domain["eo"]
         todo = {"system": "tianshu", "id": f"todo:{self.todo}"}
         made = self.act("eo-dri", "world_create_object", {"domain_id": eo, "object_type": "Task", "payload": {
@@ -415,6 +495,64 @@ class Examples(smoke.Smoke):
             self.act("tianshu", action, {**params, "on_behalf_of": self.behalf(person, action.removeprefix("world_"))},
                      task, caption=caption)
             self.expect(f"task {action} on behalf of {person}", task, status)
+        self.passed("7")
+
+    def task_payload(self, title, blocks, external_refs=()):
+        return {"title": f"{self.title} {title}", "parent_ref": self.ref(self.mission),
+                **({"external_refs": list(external_refs)} if external_refs else {}), "blocks": blocks}
+
+    def step7_v03(self):
+        """0.3：天枢代 Mission DRI 建 Task 并指派；代 Task DRI 确认 Task 计划、开始、引用证据确认完成；代 Mission DRI 引用
+        第 3 节的问题重开，再代 Task DRI 确认完成。没确认 Task 计划就开始、确认完成不引用证据，都在 prepare 被拒。"""
+        self.step, eo = "7", self.domain["eo"]
+        todo = {"system": "tianshu", "id": f"todo:{self.todo}"}
+        made = self.act("tianshu", "world_create_object", {
+            "domain_id": eo, "object_type": "Task", "on_behalf_of": self.behalf("eo-owner", "task-create"),
+            "payload": self.task_payload("Task", {
+                "definition": {"text": "示例：Task 定义", "components": [
+                    {"id": "t-ac1", "type": "acceptance_criterion", "text": "示例：验收一",
+                     "refs": [f"{self.ref(self.mission)}#definition/m-ac1"]}]},
+                "plan": {"components": [{"id": "tp-1", "type": "plan_item", "text": "示例：先做一段"}]}}, [todo])},
+            caption="天枢代 Mission DRI 建 Task（建对象族），`external_refs` 写同一个执行事项 id")
+        found = self.listed({"external_system": "tianshu", "external_id": todo["id"]})
+        check("the executive item's id finds the task", [item["object_id"] for item in found["items"]]
+              == [made["object_id"]])
+        task = self.task = made["object_id"]
+        self.expect("task born unassigned", task, "unassigned")
+        self.act("tianshu", "world_assign", {"principal_id": self.pid["eo-ic"],
+                                             "on_behalf_of": self.behalf("eo-owner", "assign")}, task,
+                 caption="代 Mission DRI 指派 Task DRI")
+        self.expect("task assigned on behalf of the mission DRI", task, "assigned")
+        self.act("tianshu", "world_start", {"on_behalf_of": self.behalf("eo-ic", "start")}, task,
+                 expect=(409, "INVALID_STATE"), prepare_caption="Task 计划还没确认就开始：409（守卫 `task_plan_confirmed`）")
+        self.act("tianshu", "world_confirm_task_plan", {"content": {"text": "按第 1 版 Task 计划执行"},
+                                                        "on_behalf_of": self.behalf("eo-ic", "task-plan-confirm")},
+                 task, caption="代 Task DRI 确认 Task 计划（门族），钉住当前修订")
+        plan = self.get(f"/v1/world/objects/{task}", "取 Task：`business.plan_confirmation` 是「已确认」，钉住确认时的版本",
+                        focus=["business", "plan_confirmation"])["business"]["plan_confirmation"]
+        check("the task plan reads as confirmed with no change since",
+              plan["status"] == "已确认" and plan["changes"] == [], str(plan))
+        self.act("tianshu", "world_start", {"on_behalf_of": self.behalf("eo-ic", "start")}, task,
+                 caption="代 Task DRI 开始")
+        self.expect("task started on behalf of its DRI", task, "in_progress")
+        self.act("tianshu", "world_confirm_completion", {"content": {"text": "执行事项完成"},
+                                                         "on_behalf_of": self.behalf("eo-ic", "complete")}, task,
+                 expect=(409, "INVALID_STATE"), prepare_caption="确认完成没有引用证据：409（守卫 `evidence_cited`）")
+        self.act("tianshu", "world_confirm_completion", {
+            "content": {"text": "执行事项完成：验收一满足，交付记录与材料见引用", "refs": [f"event:{self.source_event}"],
+                        "artifacts": ["https://example.com/tianshu/todo/1"]},
+            "on_behalf_of": self.behalf("eo-ic", "complete")}, task,
+            caption="代 Task DRI 确认完成（生命周期族），引用证据：事件与材料链接，Task 进入已关闭")
+        self.expect("task completed on behalf of its DRI", task, "closed")
+        self.act("tianshu", "world_reopen", {
+            "content": {"text": "重开：每周同步里发现的问题要先处理", "refs": [f"{self.snapshot_ref}#issues/{self.issue_id}"]},
+            "on_behalf_of": self.behalf("eo-owner", "reopen")}, task,
+            caption="代 Mission DRI 重开，引用第 3 节快照里的问题组件，Task 回到进行中")
+        self.expect("task reopened on behalf of the mission DRI", task, "in_progress")
+        self.act("tianshu", "world_confirm_completion", {
+            "content": {"text": "问题已处理，再次确认完成", "refs": [f"event:{self.source_event}"]},
+            "on_behalf_of": self.behalf("eo-ic", "complete")}, task)
+        self.expect("task completed again on behalf of its DRI", task, "closed")
         self.passed("7")
 
     def step8(self):
@@ -480,8 +618,8 @@ class Examples(smoke.Smoke):
         status, context = self.call("POST", f"/v1/world/objects/{mission}/context",
                                     {"question": "这个 Mission 为什么做、做什么、谁负责、现在怎样？"}, who="tianshu")
         layers = context["context_pack"]["layers"] if status == 200 else []
-        check("context from the mission is 0.2 and starts at the mission",
-              status == 200 and context["contract_version"] == V02 and layers
+        check(f"context from the mission is {self.contract.removeprefix('tkos.world/')} and starts at the mission",
+              status == 200 and context["contract_version"] == self.contract and layers
               and layers[0]["object"]["object_id"] == mission, f"{status} {str(context)[:300]}")
         self.passed("10")
 
@@ -495,7 +633,8 @@ class Examples(smoke.Smoke):
             expect=(422, "INVALID_REQUEST"), prepare_caption="块放在 payload 顶层（应在 `payload.blocks` 里）：422")
         self.act("tianshu", "world_create_object", {"domain_id": self.domain["eo"], "object_type": "Task", "payload": {
             "title": f"{self.title} 天枢建的 Task", "parent_ref": self.ref(mission), "blocks": {}},
-            "declaration": scene}, expect=(403, "FORBIDDEN"), prepare_caption="Agent 建对象：403（建对象不在 Agent 面上）")
+            "declaration": scene}, expect=(403, "FORBIDDEN"), prepare_caption="Agent 建对象：403（建对象不在 Agent 面上）"
+            + ("；0.3 里代人建对象带 `on_behalf_of`，见第 7 节" if self.contract == V03 else ""))
         self.act("tianshu", "world_revise_object", {"payload": {"external_refs": [UNIT_REF]},
                                                     "declaration": self.declare(self.unit, "天枢能力域关联本体责任单元")},
                  self.unit, expect=(403, "FORBIDDEN"),
@@ -508,7 +647,89 @@ class Examples(smoke.Smoke):
                                                     "declaration": self.declare(self.goal, "天枢 Mission 关联本体")},
                  self.goal, expect=(409, "INVALID_STATE"),
                  prepare_caption="同一外部引用挂到第二个对象：409（错误信息写出已有这一对的对象）")
+        if self.contract == V03:
+            self.act("tianshu", "world_accept", {"on_behalf_of": self.behalf("eo-owner", "accept")}, self.task,
+                     expect=(422, "INVALID_REQUEST"),
+                     prepare_caption="声明 0.3 调验收通过（`world_accept`）：0.3 的接口里没有这个动作，422（退回 `world_reject` "
+                                     "同样）；打回改为提问题")
+            self.act("tianshu", "world_revise_object", {"payload": {"external_refs": [self.mission_ext]},
+                                                        "declaration": self.declare(mission, "天枢 Mission 关联本体")},
+                     mission, contract=V02, expect=(409, "PROTOCOL_BINDING_CONFLICT"),
+                     prepare_caption="切换之后还声明 `tkos.world/0.2`：有目标的写入 409 `PROTOCOL_BINDING_CONFLICT`"
+                                     "（别的路径的错误码见 0.3 清单第八项）")
         self.passed("11")
+
+    def step12(self):
+        """0.3：另建一个 Task（治理点的判断人是 Mission DRI），Task 计划确认之后，代 Task DRI 改验收标准，读到待确认的
+        改动，代 Mission DRI 确认 Task 改动；代 Task DRI 删治理点被拒，代 Mission DRI 确认治理点变更之后才删得掉。"""
+        self.step, eo = "12", self.domain["eo"]
+        made = self.act("tianshu", "world_create_object", {
+            "domain_id": eo, "object_type": "Task", "on_behalf_of": self.behalf("eo-owner", "task-create"),
+            "payload": self.task_payload("Task 二", {
+                "definition": {"text": "示例：第二个 Task", "components": [
+                    {"id": "t2-out", "type": "outcome", "text": "示例：工作结果"},
+                    {"id": "t2-ac1", "type": "acceptance_criterion", "text": "示例：验收一"}]},
+                "task_plan": {"components": [
+                    {"id": "t2-gp1", "type": "governance_point", "text": "示例：上线前由 Mission DRI 把关",
+                     "attributes": {"judge": self.pid["eo-owner"]}}]},
+                "plan": {"components": [{"id": "t2-p1", "type": "plan_item", "text": "示例：先做一段"}]}})},
+            caption="天枢代 Mission DRI 建第二个 Task：Task 计划块 `task_plan` 里有一个治理点，判断人（`judge`）是 Mission DRI")
+        task = self.task2 = made["object_id"]
+        self.act("tianshu", "world_assign", {"principal_id": self.pid["eo-ic"],
+                                             "on_behalf_of": self.behalf("eo-owner", "assign")}, task)
+        self.act("tianshu", "world_confirm_task_plan", {"on_behalf_of": self.behalf("eo-ic", "task-plan-confirm")},
+                 task)
+        self.act("tianshu", "world_revise_object", {
+            "payload": {"blocks": {"definition": {"components": [
+                {"id": "t2-ac1", "type": "acceptance_criterion", "text": "示例：验收一，另加性能要求"}]}}},
+            "on_behalf_of": self.behalf("eo-ic", "task-revise")}, task,
+            caption="Task 计划确认之后，代 Task DRI 改验收标准（修订族，代记不带写入声明）")
+        pending = self.get(f"/v1/world/objects/{task}", "取 Task：`business.pending_change` 列出待 Mission DRI 确认的组件",
+                           focus=["business", "pending_change"])["business"]["pending_change"]
+        check("the changed acceptance criterion is pending",
+              pending is not None and pending["components"] == ["t2-ac1"], str(pending))
+        self.act("tianshu", "world_confirm_task_change", {
+            "content": {"text": "同意加上性能要求"}, "on_behalf_of": self.behalf("eo-owner", "task-change-confirm")},
+            task, caption="代 Mission DRI 确认 Task 改动（门族），钉住改后的修订")
+        check("nothing is pending once the mission DRI confirmed",
+              self.read(task)["business"]["pending_change"] is None)
+        drop = {"payload": {"blocks": {"task_plan": {"components": [{"id": "t2-gp1", "removed": True}]}}}}
+        self.act("tianshu", "world_revise_object", {**drop, "on_behalf_of": self.behalf("eo-ic", "task-revise")}, task,
+                 expect=(409, "INVALID_STATE"),
+                 prepare_caption="没有确认在先就删治理点：409（守卫 `checkpoint_change_confirmed`，错误信息写出组件 id）")
+        self.act("tianshu", "world_confirm_checkpoint_change", {
+            "checkpoint_ref": f"{self.ref(task)}#task_plan/t2-gp1",
+            "explanation": {"purpose": "原来要在上线前由 Mission DRI 把关数据口径。",
+                            "evidence": "口径已在周会上书面确认，见会议事件。",
+                            "residual_risk": "口径以后再变时没有单独把关。", "fallback": "口径变更改走问题上报。"},
+            "on_behalf_of": self.behalf("eo-owner", "checkpoint-change")}, task,
+            caption="代 Mission DRI 确认治理点变更（门族；判断人在 Task 之上，由 Mission DRI 记），带四项说明")
+        self.act("tianshu", "world_revise_object", {**drop, "on_behalf_of": self.behalf("eo-ic", "task-revise")}, task,
+                 caption="再代 Task DRI 删掉这个治理点：放行")
+        plan = smoke.blocks(self.read(task)).get("task_plan") or {"components": []}
+        check("the governance point is gone", all(c["id"] != "t2-gp1" for c in plan["components"]), str(plan)[:300])
+        self.passed("12")
+
+    def step13(self):
+        """0.3：取 Mission 的基线（任务卡确认时钉住的版本，之后 Task 全景的变化列在 changes），代 RU DRI 再确认 Mission，
+        基线移到当前版本、changes 为空，版本不变。"""
+        self.step, mission = "13", self.mission
+        before = self.get(f"/v1/world/objects/{mission}", "取 Mission：`business.baseline` 钉在任务卡确认时的版本，`changes` "
+                          "列出之后 Task 全景的变化", focus=["business", "baseline"])["business"]
+        check("the baseline lists the task panorama changes made since the card was confirmed",
+              before["baseline"] is not None and before["baseline"]["changes"]
+              and all(change["block"] == "execution_plan" for change in before["baseline"]["changes"]),
+              str(before["baseline"])[:400])
+        reconfirmed = self.act("tianshu", "world_reconfirm_mission", {
+            "content": {"text": "按当前 Task 全景继续"}, "on_behalf_of": self.behalf("eo-dri", "mission-reconfirm")},
+            mission, caption="代 RU DRI 再确认 Mission（门族）：把当前版本定为新基线，不出新修订")
+        after = self.get(f"/v1/world/objects/{mission}", "再取 Mission：基线移到再确认钉住的版本，`changes` 为空，版本不变",
+                         focus=["business", "baseline"])["business"]
+        check("the reconfirmation is the new baseline with no change and no new revision",
+              after["baseline"]["confirmed_event_id"] == reconfirmed["event_id"] and after["baseline"]["changes"] == []
+              and after["version"] == before["version"], str(after["baseline"])[:400])
+        self.expect("the mission stays established", mission, "established")
+        self.passed("13")
 
     def finish(self):
         self.step = "end"
@@ -529,7 +750,7 @@ class Examples(smoke.Smoke):
         self.step = None
         for person, events in self.delegations.items():
             for event in set(events) - self.revoked:
-                body = {"action_type": "world_revoke_delegation", "contract_version": V02, "target": None,
+                body = {"action_type": "world_revoke_delegation", "contract_version": self.contract, "target": None,
                         "expected_versions": [], "idempotency_key": f"world-02-examples:{self.run}:cleanup:{event}",
                         "reason": self.reason, "params": {"delegation_event_id": event}}
                 status, prepared = self.call("POST", "/v1/actions/prepare", body, person)
@@ -542,7 +763,7 @@ class Examples(smoke.Smoke):
     def raw(self, commit):
         skeleton = {name: oid for name, oid in self.state["skeleton"].items()}
         return {"format": FORMAT, "run": self.run, "commit": commit, "base_url": self.base,
-                "tenant_id": self.ids["tenant_id"],
+                "tenant_id": self.ids["tenant_id"], "contract_version": self.contract,
                 "identities": {"scope_id": self.ids["scope_id"], "company_id": self.ids.get("company_id"),
                                "domains": self.ids["domains"], "skeleton": skeleton,
                                "principals": {key: {"principal_id": p["principal_id"], "display_name": p["display_name"],
@@ -690,14 +911,21 @@ def render(raw, commit=None) -> str:
     if raw.get("format") != FORMAT:
         raise ValueError(f"不是 {FORMAT} 的原始记录")
     clean = sanitize(raw)
+    contract = raw.get("contract_version", V02)  # 0.2 的原始记录里没有这一项
+    steps = steps_for(contract)
     commit = commit or raw.get("commit") or "未注明"
     host = urlsplit(raw.get("base_url", "")).hostname or ""
     where = "本机隔离栈" if host in ("127.0.0.1", "localhost", "::1") else f"`{raw['base_url']}`"
+    intro = ("对象：天枢服务端接入本体的工程师。本文是《接口变化清单》（`docs/world-v02-tianshu-interface-changes.md`）"
+             "承诺的实测示例，按天枢的接入顺序分节，每节对应清单的一项或几项。") if contract == V02 else (
+        "对象：天枢服务端接入本体的工程师。本文是《tkos.world/0.3 接口变化清单》（`docs/world-v03-tianshu-interface-changes.md`，"
+        "下称 0.3 清单）承诺的实测示例，按天枢的接入顺序分节。第 1–11 节与 0.2 的示例（`docs/world-v02-tianshu-examples.md`）"
+        "同序：第 5、6、7、11 节按 0.3 改了，其余各节的请求形状同 0.2，只是请求信封的 `contract_version` 是 "
+        "`tkos.world/0.3`（说明里的「0.2 清单」指《tkos.world/0.2 接口变化清单》）；第 12、13 节是 0.3 新增的门。")
     lines = [
-        "# tkos.world/0.2 给天枢的实测请求与返回示例",
+        f"# {contract} 给天枢的实测请求与返回示例",
         "",
-        "对象：天枢服务端接入本体的工程师。本文是《接口变化清单》（`docs/world-v02-tianshu-interface-changes.md`）"
-        "承诺的实测示例，按天枢的接入顺序分节，每节对应清单的一项或几项。",
+        intro,
         "",
         f"**怎么生成的**：`deploy/world-02/examples.py` 在冒烟 scope 上按下面的顺序逐步真打 HTTP 接口，每一步断言返回码与"
         f"关键字段，记下全部请求与返回，再脱敏渲染成本文。本文以服务提交 `{commit}`、{where}上的运行 `{raw['run']}`"
@@ -715,7 +943,7 @@ def render(raw, commit=None) -> str:
         "- 显示名一律是冒烟名单的角色名；分页游标写作 `<cursor>`，真实值是不透明字符串，原样带回即可。冒烟名单里的 "
         "`eo-owner`（显示名 E&O Mission Owner）持 OWNER 角色，按 Content Pact 这个角色叫 Mission DRI（角色码与判权不变）。",
         "- 「身份」是这个请求带哪个主体的凭证（放在请求头里，本文不列出凭证）。天枢的请求都用天枢服务主体的凭证；"
-        "人本人的请求（登记委托、建 Task 等）只是为了示例完整。",
+        f"人本人的请求（{'登记委托、建 Task 等' if contract == V02 else '登记与撤销委托等'}）只是为了示例完整。",
         "- 过长的返回截短了：超过 {0} 项的数组留前 {1} 项，超过 {2} 字的文本留开头（取上下文一节更紧：超过 {3} 项留 {4} "
         "项，文本留 {5} 字），截掉的在原处写明「截去 N 项」或「截去 N 字」。请求都是完整的。".format(
             *SHORTEN["default"], *SHORTEN[CONTEXT_STEP]),
@@ -725,11 +953,11 @@ def render(raw, commit=None) -> str:
         "| 节 | 内容 | 结果 |",
         "|-|-|-|",
     ]
-    for number, title, _ in STEPS:
+    for number, title, _ in steps:
         row = clean["steps"].get(number)
         state = "未跑" if row is None else {"passed": "通过"}.get(row["status"], row["status"])
         lines.append(f"| {'' if number in ('prep', 'end') else number} | {title} | {state} |")
-    for number, title, intro in STEPS:
+    for number, title, intro in steps:
         heading = title if number in ("prep", "end") else f"{number}. {title}"
         lines += ["", f"## {heading}", "", intro, ""]
         row = clean["steps"].get(number)
@@ -745,7 +973,14 @@ def render(raw, commit=None) -> str:
             if record["body"] is not None:
                 lines += _json(record["body"]) + [""]
             limits = SHORTEN.get(number, SHORTEN["default"])
-            lines += [f"返回 `{record['status']}`：", ""] + _json(shorten(record["response"], limits)) + [""]
+            response, note = record["response"], ""
+            if record.get("focus"):  # 原始记录留完整返回，文档只列这一项（外层的键照留）
+                for key in record["focus"]:
+                    response = response[key]
+                for key in reversed(record["focus"]):
+                    response = {key: response}
+                note = f"（只列 `{'.'.join(record['focus'])}`）"
+            lines += [f"返回 `{record['status']}`{note}：", ""] + _json(shorten(response, limits)) + [""]
         if row is None:
             lines += ["本节没有跑到。", ""]
     return "\n".join(lines).rstrip() + "\n"
@@ -756,13 +991,14 @@ def run(args) -> None:
     examples = Examples(args.base_url, args.credentials)
     examples.load_state()  # 只认 -smoke 结尾的 tenant，别的 scope 在发出任何请求之前 FAIL
     examples.basics()
+    examples.follow_scope(args.contract_version)  # 契约版本跟随 scope，认法同 smoke.py
     args.out.mkdir(parents=True, exist_ok=True)
     raw_path = args.out / f"examples-{examples.run}.json"
     failed = True
     try:
         company, _ = examples.skeleton()
         examples.prepare_chain(company)
-        for number in STEP_IDS[1:-1]:
+        for number, _, _ in steps_for(examples.contract)[1:-1]:
             getattr(examples, f"step{number}")()
         examples.finish()
         failed = False
@@ -777,7 +1013,8 @@ def run(args) -> None:
         raw_path.write_text(text, encoding="utf-8")
         os.chmod(raw_path, 0o600)
         print(f"RAW {raw_path}" + ("（运行失败，记到失败处为止）" if failed else ""), flush=True)
-    doc = args.doc or args.out / "world-v02-tianshu-examples.md"
+    version = examples.contract.removeprefix("tkos.world/").replace(".", "")
+    doc = args.doc or args.out / f"world-v{version}-tianshu-examples.md"
     rendered = render(raw, args.commit)
     real = [p["display_name"] for key, p in raw["identities"]["principals"].items()
             if p["display_name"] != ROLE_NAMES.get(key, key)]
@@ -804,7 +1041,10 @@ def main(argv=None):
     go.add_argument("credentials", type=Path, help="冒烟 scope 的 ids.json 与 <键>.token 所在目录")
     go.add_argument("out", type=Path, help="原始记录的输出目录（不入库）")
     go.add_argument("--commit", help="实例构建所用的提交，写进文档开头")
-    go.add_argument("--doc", type=Path, help="渲染到哪里，默认 <输出目录>/world-v02-tianshu-examples.md")
+    go.add_argument("--doc", type=Path,
+                    help="渲染到哪里，默认 <输出目录>/world-v02-tianshu-examples.md（0.3 是 world-v03-tianshu-examples.md）")
+    go.add_argument("--contract-version", choices=smoke.CONTRACTS,
+                    help="冒烟 scope 里还没有对象时按哪一版写；有对象时要与它们绑定的版本一致（默认跟随 scope）")
     again = sub.add_parser("render", help="只从原始记录重新渲染，不连服务")
     again.add_argument("raw", type=Path)
     again.add_argument("--doc", type=Path, required=True)

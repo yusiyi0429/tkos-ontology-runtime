@@ -13,6 +13,10 @@ provision.py 只在建 scope 时建域；add_principals.py 只往已有的域里
 否则整份拒绝；其余的域与角色在一个事务里建。ids.json 在提交之前原子替换为追加后的版本，事务没提交成就换回原来的内容。
 提交之后另写到输出目录（也是先写临时文件再换名）：库里还没有激活策略的每个域一份 activation-<域id>.json，以及
 activation-pending.txt（每行一个域 id）。
+
+策略按 scope 现在的默认契约生成：同一事务里读库里 scope 级创建策略的默认契约（provision.scope_version；升级过的 scope
+是 0.3，ids.json 记的仍是供给时的版本，不改它）。0.2 的同以前；0.3 的就是 upgrade-world 给各域装的那一版
+（provision.domain_activation），写明 contract_version。scope 还没装策略时按 ids.json 记的版本；别的版本整份拒绝。
 """
 from __future__ import annotations
 
@@ -74,15 +78,18 @@ def plan(ids: dict, additions: object) -> tuple[dict, dict, list[str]]:
     return new_domains, {key: roles for key, roles in new_grants.items() if roles}, skipped
 
 
-def add(conn, ids: dict, listed: dict, new_domains: dict, new_grants: dict) -> tuple[dict, list[str]]:
-    """在调用方的事务里建域与角色指派，返回（追加后的 ids，库里还没有激活策略的域 id）；不改入参。ids.json 指的
-    scope 与域必须已在这个库里，清单里已存在的域名称必须与库里一致。"""
+def add(conn, ids: dict, listed: dict, new_domains: dict, new_grants: dict) -> tuple[dict, list[str], str]:
+    """在调用方的事务里建域与角色指派，返回（追加后的 ids，库里还没有激活策略的域 id，scope 现在的默认契约）；不改
+    入参。ids.json 指的 scope 与域必须已在这个库里，清单里已存在的域名称必须与库里一致；默认契约只认 0.2 与 0.3。"""
     conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
     conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
     conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (ids["scope_id"],))
     if conn.execute("SELECT 1 FROM gov_scopes WHERE scope_id=%s AND tenant_id=%s",
                     (ids["scope_id"], ids["tenant_id"])).fetchone() is None:
         raise ValueError(f"库里没有 ids.json 指的 scope {ids['scope_id']}（{ids['tenant_id']}）：连错了库，或输出目录不对")
+    version = provision.scope_version(conn, ids["scope_id"]) or ids.get("contract_version", provision.V02)
+    if version not in provision.CONTRACTS:
+        raise ValueError(f"这个 scope 的默认契约是 {version}：只给 {'、'.join(provision.CONTRACTS)} 的 scope 加域")
     present = {str(row[0]): row[1] for row in conn.execute("SELECT domain_id, name FROM gov_domains WHERE scope_id=%s",
                                                             (ids["scope_id"],))}
     missing = sorted(key for key, domain_id in ids["domains"].items() if domain_id not in present)
@@ -106,7 +113,7 @@ def add(conn, ids: dict, listed: dict, new_domains: dict, new_grants: dict) -> t
                                 updated["domains"][domain_key], entry) for entry in entries)
     installed = {str(row[0]) for row in conn.execute(
         "SELECT DISTINCT domain_id FROM gov_activation_policies WHERE scope_id=%s", (ids["scope_id"],))}
-    return updated, [domain_id for domain_id in updated["domains"].values() if domain_id not in installed]
+    return updated, [domain_id for domain_id in updated["domains"].values() if domain_id not in installed], version
 
 
 def _replace(path: Path, text: str) -> None:
@@ -126,15 +133,13 @@ def main() -> None:
     before = path.read_text(encoding="utf-8")  # 没有 ids.json 就是还没供给，直接报错
     ids = json.loads(before)
     new_domains, new_grants, skipped = plan(ids, additions)
-    load = lambda name: json.loads((provision.DOCS / name).read_text(encoding="utf-8"))  # noqa: E731
-    registry, support = load("contracts/world-registry-0.2.json"), load("runtime-world-support-0.2.json")
 
     import psycopg  # 只在写库时需要；plan 的测试不连库
 
     staged, replaced = path.with_name("ids.json.tmp"), False
     try:
         with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-            updated, pending = add(conn, ids, additions["domains"], new_domains, new_grants)
+            updated, pending, version = add(conn, ids, additions["domains"], new_domains, new_grants)
             if updated != ids:
                 # 在提交之前原子替换：替换不成就整个回滚；提交不成就换回原来的内容。
                 staged.write_text(json.dumps(updated, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -148,11 +153,11 @@ def main() -> None:
     # 策略文件在提交之后写：写不成就重跑，已建的域跳过，没装策略的域照样列出来，上一次留下的文件照样换掉。
     keys = {domain_id: key for key, domain_id in updated["domains"].items()}
     for domain_id in pending:
-        policy = provision.activation_policy(registry, support, f"world-02 {keys[domain_id]}：0.2 已实现的动作，"
-                                                                "门动作按登记门表，其余对全部 world 角色开放")
+        policy = provision.domain_activation(version, keys[domain_id])
         _replace(out / f"activation-{domain_id}.json", json.dumps(policy, ensure_ascii=False, indent=1))
     _replace(out / "activation-pending.txt", "".join(f"{domain_id}\n" for domain_id in pending))
-    print(json.dumps({"scope_id": ids["scope_id"], "added": {key: updated["domains"][key] for key in new_domains},
+    print(json.dumps({"scope_id": ids["scope_id"], "contract_version": version,
+                      "added": {key: updated["domains"][key] for key in new_domains},
                       "granted": new_grants, "skipped": skipped, "activation_pending": pending},
                      ensure_ascii=False, indent=1))
 

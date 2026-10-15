@@ -19,6 +19,8 @@ import pytest
 
 from memory_service_runtime.governed import world_v02_models as models
 from memory_service_runtime.governed import world_v02_registry as registry
+from memory_service_runtime.governed import world_v03_models as models_v03
+from memory_service_runtime.governed import world_v03_registry as registry_v03
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy" / "world-02"
@@ -92,6 +94,28 @@ def test_every_step_of_the_plan_validates_under_the_0_2_models() -> None:
             assert STEPS[step["target"]]["type"] in models.ACTION_TARGETS["world_assign"]
         else:
             models.WorldV02GrantDelegationParams.model_validate({
+                "delegate_principal_id": FAKE[step["to"]], "families": step["families"],
+                "domain_ids": [FAKE[domain] for domain in step["domains"]], "valid_until": step["valid_until"]})
+
+
+def test_every_step_of_the_plan_validates_under_the_0_3_models_too() -> None:
+    """升级过的 scope 里播种时请求声明 0.3（#178）：按 0.2 写的计划，每一步在 0.3 的模型下也成立（0.3 是 0.2 的超集），
+    四种步骤的动作在 0.3 里同名、目标类型相同。"""
+    for step in PLAN["steps"]:
+        if step["do"] == "create":
+            models_v03.validate_input(step["type"], resolved(step["payload"]))
+            assert registry_v03.object_spec(step["type"])["relation_fields"] == registry.object_spec(step["type"])[
+                "relation_fields"], step["key"]
+        elif step["do"] == "gate":
+            params = {"content": {"text": PLAN["event_text"]},
+                      **({"outcome": step["outcome"]} if "outcome" in step else {})}
+            models_v03.ACTION_PARAMS[step["action"]].model_validate(params)
+            assert STEPS[step["target"]]["type"] in models_v03.ACTION_TARGETS[step["action"]]
+        elif step["do"] == "assign":
+            models_v03.WorldV03AssignParams.model_validate({"principal_id": FAKE[step["to"]]})
+            assert STEPS[step["target"]]["type"] in models_v03.ACTION_TARGETS["world_assign"]
+        else:
+            models_v03.WorldV03GrantDelegationParams.model_validate({
                 "delegate_principal_id": FAKE[step["to"]], "families": step["families"],
                 "domain_ids": [FAKE[domain] for domain in step["domains"]], "valid_until": step["valid_until"]})
 
@@ -374,9 +398,11 @@ def test_the_proxy_note_lists_every_event_of_the_segment_and_keeps_its_key_on_re
 
 # ------------------------------------------------------------------ the script against a fake service
 class FakeWorld:
-    """只够播种脚本用的假服务：读对象给版本，prepare 回空依赖，commit 按 (调用者, 幂等键) 记回执，同键同请求重放。"""
+    """只够播种脚本用的假服务：读对象给版本，列对象给第一个对象绑定的版本（scope 的版本 contract），prepare 回空依赖，
+    commit 按 (调用者, 幂等键) 记回执，同键同请求重放；请求声明的版本不是 scope 的就拒绝（同服务端）。"""
 
-    def __init__(self) -> None:
+    def __init__(self, contract: str = seed.V02) -> None:
+        self.contract = contract
         self.objects: dict[str, dict] = {}
         self.receipts: dict[tuple, tuple] = {}
         self.posts: list[tuple] = []
@@ -384,11 +410,15 @@ class FakeWorld:
         self.next_commit_status: int | None = None  # 下一次 commit 不执行，直接回这个状态码
 
     def __call__(self, method, path, body=None, who=None):
+        if method == "GET" and path.startswith("/v1/world/objects?"):
+            return 200, {"items": [{"contract_version": self.contract}] if self.objects else [], "next_cursor": None}
         if method == "GET":
             item = self.objects[path.rsplit("/", 1)[1]]
             return 200, {"business": {"version": item["version"], "object_version": item["object_version"],
                                       "revision_id": item["revision_id"]}}
         self.posts.append((path, who, body["idempotency_key"]))
+        if body["contract_version"] != self.contract:
+            return 409, {"error": {"code": "PROTOCOL_NOT_SUPPORTED"}}
         if path.endswith("/prepare"):
             return 200, {"expected_versions": []}
         if self.next_commit_status is not None:
@@ -398,7 +428,7 @@ class FakeWorld:
         if key in self.receipts:
             sent, receipt = self.receipts[key]
             return (200, receipt) if sent == body else (409, {"error": {"code": "IDEMPOTENCY_CONFLICT"}})
-        result = {"contract_version": seed.V02, "event_id": str(uuid.uuid4())}
+        result = {"contract_version": self.contract, "event_id": str(uuid.uuid4())}
         if body["action_type"] == "world_create_object":
             object_id = str(uuid.uuid4())
             self.objects[object_id] = {"version": 1, "object_version": 1, "revision_id": str(uuid.uuid4()),
@@ -432,10 +462,56 @@ def world(tmp_path, monkeypatch):
     return tmp_path, fake
 
 
-def run(out, who, operator=None, dry_run=False):
-    seeder = seed.Seeder("http://127.0.0.1:1", out, PLAN)
+def run(out, who, operator=None, dry_run=False, plan=PLAN, contract=None):
+    seeder = seed.Seeder("http://127.0.0.1:1", out, plan, contract=contract)
     seeder.segment(who, operator, dry_run)
     return seeder
+
+
+def sent_versions(fake) -> set[str]:
+    return {body["contract_version"] for body, _ in fake.receipts.values()}
+
+
+def test_a_scope_upgraded_to_0_3_is_seeded_with_requests_that_declare_0_3(world) -> None:
+    out, fake = world
+    run(out, "ceo", "eo-dri")  # 0.2 时播的第一段
+    assert sent_versions(fake) == {seed.V02}
+    before = set(fake.receipts)
+    fake.contract = seed.V03  # scope 原地升级：之后列对象读到 0.3
+    for who, operator in (("eo-dri", None), ("ceo", "eo-dri"), ("eo-dri", None), ("eo-owner", "eo-dri")):
+        run(out, who, operator)
+    state = json.loads((out / seed.STATE_FILE).read_text(encoding="utf-8"))
+    assert set(state["steps"]) == set(STEPS) and state["pending"] == {}
+    assert {body["contract_version"] for key, (body, _) in fake.receipts.items() if key not in before} == {seed.V03}
+
+
+def test_an_empty_scope_takes_the_given_version_or_the_one_ids_json_recorded(world, capsys) -> None:
+    out, fake = world
+    fake.contract = seed.V03
+    ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))
+    (out / "ids.json").write_text(json.dumps({**ids, "contract_version": seed.V03}), encoding="utf-8")
+    run(out, "ceo", "eo-dri")  # 刚按 0.3 供给、还没有对象：取 ids.json 记的版本
+    assert sent_versions(fake) == {seed.V03} and "契约版本 tkos.world/0.3（取自ids.json" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        run(out, "eo-dri", contract=seed.V02)  # 有对象了：给的版本与它们绑定的不一致就停下
+
+
+def test_an_empty_scope_upgraded_before_any_object_needs_the_version_given(world) -> None:
+    out, fake = world
+    fake.contract = seed.V03  # ids.json 记的还是供给时的 0.2
+    with pytest.raises(SystemExit):
+        run(out, "ceo", "eo-dri")  # 按 0.2 声明，服务端拒绝
+    run(out, "ceo", "eo-dri", contract=seed.V03)
+    assert {body["contract_version"] for body, _ in fake.receipts.values()} == {seed.V03}
+
+
+def test_a_plan_written_for_0_3_is_not_seeded_into_a_0_2_scope(world) -> None:
+    out, fake = world
+    plan = {**PLAN, "contract_version": seed.V03}
+    seed.check_plan(plan)
+    with pytest.raises(SystemExit):
+        run(out, "ceo", "eo-dri", plan=plan)
+    assert [path for path, _, _ in fake.posts] == []
 
 
 def test_the_segments_seed_everything_once_with_fixed_keys_and_a_proxy_note_per_proxied_segment(world, capsys) -> None:

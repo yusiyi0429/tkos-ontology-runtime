@@ -1,5 +1,6 @@
 #!/bin/bash
 # world-02：往已供给的 scope 里追加域并给已有主体加新域里的角色（add_domains.py），再给库里还没有激活策略的域装策略。
+# 策略按 scope 现在的默认契约生成（升级过的 scope 是 0.3，策略文件里写明 contract_version）；装时的原因照文件里的版本写。
 # 新域里的新主体之后用 add-principals.sh 加。可重跑：已加过且名称一致的域跳过，已有激活策略的域不再装。
 # 用法：SRC=<源码目录> LAB=<实例目录> ADD=<追加清单> [OUT=<输出目录，默认 $LAB/out>] bash add-domains.sh
 set -euo pipefail
@@ -27,9 +28,12 @@ OWNER="host=postgres port=5432 dbname=${POSTGRES_DB} user=${POSTGRES_OWNER_USER}
 ctl() { dcrun --rm --no-deps -e MIGRATION_DATABASE_URL="$OWNER" -v "$OUT:/ops/out" --entrypoint tkos-governed-control migrate "$@"; }
 ids() { python3 -c "import json; ids=json.load(open('$OUT/ids.json')); $1"; }
 SCOPE=$(ids "print(ids['scope_id'])")
-R="world-02（tkos.world/0.2）：$(ids "print(ids['tenant_id'])")：追加域"
+T=$(ids "print(ids['tenant_id'])")
 while read -r d; do
   [ -n "$d" ] || continue
-  ctl install-activation-policy --scope-id "$SCOPE" --domain-id "$d" --content-json "/ops/out/activation-$d.json" --reason "$R"
+  V=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('contract_version', 'tkos.world/0.2'))" \
+      "$OUT/activation-$d.json")
+  ctl install-activation-policy --scope-id "$SCOPE" --domain-id "$d" --content-json "/ops/out/activation-$d.json" \
+    --reason "world-02（${V}）：${T}：追加域"
 done < "$OUT/activation-pending.txt"
 echo "ADD_DOMAINS_DONE"

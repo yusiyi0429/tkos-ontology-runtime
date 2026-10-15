@@ -1,12 +1,21 @@
-"""world-02 实验实例的供给：按 spec 建 scope、域、主体与角色指派，并生成控制面装 tkos.world/0.2 要用的策略文件。
+"""world-02 实验实例的供给：按 spec 建 scope、域、主体与角色指派，并生成控制面装 tkos.world 要用的策略文件。
 
 用 owner 连接串（migrate 服务的 DATABASE_URL）运行，和验收夹具、实验播种一样的合成控制面写法；只用于实验实例，
 不是生产身份管理工具。凭证不在这里签，用 tkos-governed-control issue-credential。
 
-用法：python provision.py <spec.json> <输出目录>
-输出：ids.json（scope、域、主体 id）、scope-policy.json（默认契约 tkos.world/0.2）、每个域一份
-activation-<域id>.json（与 0.2 验收一致：只开支持登记里已实现的动作，门动作按登记的门表，其余对全部 world 角色
-开放，谁能做什么由服务代码的责任人规则拦下）。输出目录里已有 ids.json 就什么都不做：重跑会建出第二个 scope。
+用法：python provision.py <spec.json> <输出目录> [--contract-version tkos.world/0.3]
+--contract-version 是 scope 的默认契约，默认 tkos.world/0.2；给 tkos.world/0.3 就直接按 0.3 供给，策略与原地升级
+（tkos-governed-control upgrade-world）装的一致（契约 0.3 第 1.1 节）。
+输出：ids.json（scope、域、主体 id；contract_version 记供给时的版本）、scope-policy.json（默认契约就是这个版本，钉
+同版本的 profile）、每个域一份 activation-<域id>.json：
+  - 0.2 与 0.2 验收一致：只开支持登记里已实现的动作，门动作按登记的门表，其余对全部 world 角色开放，谁能做什么由
+    服务代码的责任人规则拦下；
+  - 0.3 就是升级命令给各域装的那一版（world_v03_upgrade.activation_policy：同一规则按 0.3 的支持登记与登记，写明
+    contract_version），只有 notes 写域键。
+输出目录里已有 ids.json 就什么都不做：重跑会建出第二个 scope。
+
+scope 之后被 upgrade-world 升到 0.3，ids.json 与输出目录里的策略文件都不变，记的还是供给时的版本；scope 现在的默认
+契约以库里 scope 级创建策略为准（scope_version，add_domains.py 按它给新域生成策略）。
 
 角色条目是角色名，或 {"role": 角色名, "valid_to": 到期时间}：到期时间是带时区的 ISO 8601、晚于现在，写进这条指派的
 valid_to，到期后服务端判权与「谁负责」都不再算它，不用手动撤；ids.json 里这一行也记下 valid_to。不写就不到期。
@@ -16,15 +25,19 @@ valid_to，到期后服务端判权与「谁负责」都不再算它，不用手
 """
 from __future__ import annotations
 
+import argparse
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
-import sys
 import uuid
 
 DOCS = Path("/opt/tkos/docs")
+V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+CONTRACTS = (V02, V03)
+# profile 的（结构版本，契约修订）-> 它属于的契约版本
+PROFILES = {("tkos.world-profile/0.2", "0.2"): V02, ("tkos.world-profile/0.3", "0.3"): V03}
 WORLD_ROLES = ["AGENT", "CEO", "DOMAIN_DRI", "IC", "MISSION_DRI", "OWNER", "VERIFIER"]
 KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")  # 主体键也是凭证文件名 out/<键>.token
 
@@ -162,33 +175,61 @@ def activation_policy(registry: dict, support: dict, note: str) -> dict:
     return {"action_roles": action_roles, "notes": note}
 
 
+def domain_activation(contract: str, key: str) -> dict:
+    """域 key 的激活策略，notes 写域键。0.2 按 DOCS 里 0.2 的登记与支持登记生成（activation_policy，内容同以前）；0.3
+    就是升级命令给各域装的那一版（world_v03_upgrade.activation_policy，写明 contract_version），不另抄规则，只换 notes。
+    0.3 的模块在用到时才导入：0.2 的供给不要求镜像带 0.3。"""
+    note = (f"world-02 {key}：{contract.removeprefix('tkos.world/')} 已实现的动作，门动作按登记门表，"
+            "其余对全部 world 角色开放")
+    if contract == V03:
+        from memory_service_runtime.governed import world_v03_upgrade
+        return {**world_v03_upgrade.activation_policy(), "notes": note}
+    load = lambda name: json.loads((DOCS / name).read_text(encoding="utf-8"))  # noqa: E731
+    return activation_policy(load("contracts/world-registry-0.2.json"), load("runtime-world-support-0.2.json"), note)
+
+
 def scope_policy(profile: dict, notes: str) -> dict:
-    """scope 默认策略：默认协议 tkos.world、默认契约 0.2，钉 0.2 profile。"""
-    if (profile.get("profile_core_schema_version"), profile["action_contract_ref"].get("revision")) != (
-            "tkos.world-profile/0.2", "0.2"):
-        raise ValueError("profile 不是 tkos.world 0.2 的 profile")
-    return {"default_protocol": "tkos.world", "default_contract_version": "tkos.world/0.2",
+    """scope 默认策略：默认协议 tkos.world，默认契约是 profile 所属的版本（0.2 或 0.3），钉这个 profile。0.3 的与升级命令
+    换上的创建策略（world_v03_upgrade.creation_policy）除 notes 外相同。"""
+    version = PROFILES.get((profile.get("profile_core_schema_version"), profile["action_contract_ref"].get("revision")))
+    if version is None:
+        raise ValueError("profile 不是 tkos.world 0.2 或 0.3 的 profile")
+    return {"default_protocol": "tkos.world", "default_contract_version": version,
             "allow_legacy_create": False, "record_origin": "synthetic",
             "default_profile_ref": {"profile_id": profile["profile_id"], "revision": profile["revision"]},
             "experimental": True, "notes": notes}
 
 
+def scope_version(conn, scope_id: str) -> str | None:
+    """scope 现在的默认契约版本：scope 级创建策略最新一条的 default_contract_version（取法同 protocol.creation_policy；
+    world-02 的域不装域级创建策略，新域就按它）。还没装策略就是 None。upgrade-world 改的是库里的策略，不改 ids.json，
+    所以升级过的 scope 以这里为准。调用者已在这个 scope 的控制面事务里。"""
+    row = conn.execute("SELECT content->>'default_contract_version' FROM gov_protocol_policies"
+                       " WHERE scope_id=%s AND domain_id IS NULL"
+                       " ORDER BY policy_seq DESC, recorded_at DESC, policy_row_id DESC LIMIT 1",
+                       (scope_id,)).fetchone()
+    return None if row is None else row[0]
+
+
 def main() -> None:
-    spec = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    out = Path(sys.argv[2])
+    parser = argparse.ArgumentParser(description="按 spec 供给一个 world-02 的 scope（见文件头）")
+    parser.add_argument("spec", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--contract-version", choices=CONTRACTS, default=V02,
+                        help="scope 的默认契约；默认 tkos.world/0.2，tkos.world/0.3 直接按 0.3 供给")
+    args = parser.parse_args()
+    spec, out, contract = json.loads(args.spec.read_text(encoding="utf-8")), args.out, args.contract_version
     if (out / "ids.json").exists():
         print(f"{out / 'ids.json'} 已存在，跳过供给（重建要先 compose down -v 并删掉输出目录）")
         return
     check_spec(spec)
-    load = lambda name: json.loads((DOCS / name).read_text(encoding="utf-8"))  # noqa: E731
-    registry, support = load("contracts/world-registry-0.2.json"), load("runtime-world-support-0.2.json")
-    policy = scope_policy(load("contracts/world-profile-0.2.json"), spec.get("notes", "world-02"))
+    profile = json.loads((DOCS / f"contracts/world-profile-{contract.removeprefix('tkos.world/')}.json")
+                         .read_text(encoding="utf-8"))
+    policy = scope_policy(profile, spec.get("notes", "world-02"))
     ids = {"scope_id": str(uuid.uuid4()), "tenant_id": spec["tenant_id"], "company_id": str(uuid.uuid4()),
-           "contract_version": "tkos.world/0.2",
+           "contract_version": contract,
            "domains": {key: str(uuid.uuid4()) for key in spec["domains"]}, "principals": {}}
-    activation = {key: activation_policy(registry, support, f"world-02 {key}：0.2 已实现的动作，门动作按登记门表，"
-                                                             "其余对全部 world 角色开放")
-                  for key in spec["domains"]}
+    activation = {key: domain_activation(contract, key) for key in spec["domains"]}
 
     import psycopg  # 只在写库时需要；纯逻辑（上面三个函数）的测试不连库
 

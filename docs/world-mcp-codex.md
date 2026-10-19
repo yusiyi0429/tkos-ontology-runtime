@@ -138,9 +138,25 @@ scope 升级到 0.3 时同事要做的：
 2. 升级那天：不改配置；升级前就开着的会话重启一次。
 3. 没改成 `auto`、还写死 `tkos.world/0.2` 的：升级之后每次写入都被拒，改成 `auto`（或 `tkos.world/0.3`）再重启。
 
+## 参数传成 JSON 字符串时
+
+新版 Codex 会把不收字符串的参数当 JSON 字符串传，例如 `"declaration": "{\"scene\": …}"`、`"version": "2"`。tkos-world-mcp 在校验参数之前先把它们解析回来，三个契约版本相同：
+
+- 只看 schema 类型里没有 `string` 的参数：对象（`target`、`payload`、`content`、`budget`）、数组（`subject_refs`）、整数（`version`、`recent_days`、`limit`），以及对象或 null（`declaration`）。类型里有 `string` 的参数一律不动。
+- 传来的是字符串，就按严格的 JSON 解析（不认 `NaN`、`Infinity`）；解析出的类型是 schema 允许的才换上，例如 `declaration` 收对象或 null，`"null"` 也会换成 null。解析不了、类型不对的（例如 `"[]"` 给 `declaration`、`"1.5"` 给 `version`）原样交给校验，照旧返回 `INVALID_ARGUMENTS`，报错与以前相同。
+- 换上之后按 schema 往下一层同样处理：对象里 schema 写了的字段（`target.expected_version`、`budget.max_chars`）、数组里有 items schema 的元素。外层解析出来、里层不合的，报错说的是解析出来的里层。
+- schema 不改，`tools/list` 交给客户端的与以前相同；今天能用的写法一个都不变，因为会被换掉的值原本都过不了校验。换上之后与客户端直接传 JSON 值一样，发到 HTTP 面的请求逐字相同。
+
+为了早发现客户端变了：
+
+- 运行日志每行记 `client` 与 `coerced`（见[运行日志](#运行日志)）。`coerced` 一直为空、某天出现了某个参数，说明客户端改了传法；`client` 的版本变了，对一下前后的 `coerced` 与报错。
+- `INVALID_ARGUMENTS` 的报错带 `client`，例如 `{"error": {"code": "INVALID_ARGUMENTS", "message": "'x' is not of type 'integer'", "client": {"name": "codex-mcp-client", "version": "…"}}}`。
+- 第一次工具调用时在 stderr 打一行 `tkos-world-mcp: first tool call from <名字> <版本>.`。
+- 客户端是握手时 `clientInfo` 报的名字与版本，Codex 报 `codex-mcp-client` 和它自己的版本；没报（mcp 新协议的请求信封里它是可选的）记 `null`。启动自检在握手之前，那时还不知道客户端，所以自检里没有它。
+
 ## 运行日志
 
-每个进程一个 JSONL 文件，每次工具调用一行：`at`（UTC）、`session`、`seq`、`tool`、`arguments`、`status`（HTTP 状态；没拿到 HTTP 答复为 null）、`error_code`、`refs`（返回里出现的引用 `<id>@<版本>[#块]`）、`event_ids`、`chars`（交给调用方的字符数；取上下文成功时是上面四项的紧凑 JSON）；写入另有 `idempotency_key`；取上下文另有 `context_pack_id` 与 `used_chars`（渲染后 Markdown 的字符数），其 `refs`、`event_ids` 与下面的 `read_refs`、`read_event_ids` 都按 HTTP 面返回的上下文包本身算：交出去的 Markdown 就是这个包渲染的，检索计划里裁掉的条目与主干上钉定的旧版本不计入。四个读工具另有 `read_refs` 与 `read_event_ids`：带着内容回来的对象版本、块与事件，也就是对象视图（取对象，连同它顺带返回的最新快照；取状态的快照；上下文包里一层的对象、状态与多取一跳的对象）、块视图（空块读到的是标准句）与事件视图；块内引用、关系、`referenced_by`、`supersedes`、生命周期里钉的事件只以引用形式出现，只进 `refs` 与 `event_ids`。凭证不进日志；日志写不进去只在 stderr 提示。
+每个进程一个 JSONL 文件，每次工具调用一行：`at`（UTC）、`session`、`seq`、`tool`、`arguments`（传成 JSON 字符串又解析回来的，记解析之后的）、`coerced`（这次解析回来的参数路径：顶层参数写名字，往下用 `.` 接字段、`[i]` 接下标，例如 `["declaration", "target.expected_version"]`；没有为 `[]`）、`client`（握手时客户端报的 `{"name", "version"}`，没报为 `null`）、`status`（HTTP 状态；没拿到 HTTP 答复为 null）、`error_code`、`refs`（返回里出现的引用 `<id>@<版本>[#块]`）、`event_ids`、`chars`（交给调用方的字符数；取上下文成功时是上面四项的紧凑 JSON）；写入另有 `idempotency_key`；取上下文另有 `context_pack_id` 与 `used_chars`（渲染后 Markdown 的字符数），其 `refs`、`event_ids` 与下面的 `read_refs`、`read_event_ids` 都按 HTTP 面返回的上下文包本身算：交出去的 Markdown 就是这个包渲染的，检索计划里裁掉的条目与主干上钉定的旧版本不计入。四个读工具另有 `read_refs` 与 `read_event_ids`：带着内容回来的对象版本、块与事件，也就是对象视图（取对象，连同它顺带返回的最新快照；取状态的快照；上下文包里一层的对象、状态与多取一跳的对象）、块视图（空块读到的是标准句）与事件视图；块内引用、关系、`referenced_by`、`supersedes`、生命周期里钉的事件只以引用形式出现，只进 `refs` 与 `event_ids`。凭证不进日志；日志写不进去只在 stderr 提示。
 
 选 0.2、0.3 时字段不变，引用按 0.2 的四种业务形式识别（契约第 5 节，0.3 相同）：对象 `<id>@<版本>`、块 `<id>@<版本>#<块>`、组件 `<id>@<版本>#<块>/<组件>` 与事件 `event:<事件 id>`，组件引用整条记下，不截到块；`read_refs` 另含随块带着内容回来的组件（块内与组件里引用的组件只进 `refs`）；推出生命周期的事件、快照的来源事件与委托的登记事件只以引用形式出现：进 `event_ids`，写成 `event:<事件 id>` 的另进 `refs`，不进 `read_event_ids`。列对象返回的对象头不算读到内容：`read_refs`、`read_event_ids` 为空，对象头里推出生命周期的事件只进 `event_ids`。
 

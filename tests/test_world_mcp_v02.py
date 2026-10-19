@@ -12,12 +12,13 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from typing import TextIO
 
 import anyio
 import pytest
 
 pytest.importorskip("mcp")
-from mcp import ClientSession, StdioServerParameters  # noqa: E402
+from mcp import ClientSession, StdioServerParameters, types  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 
 from tests.test_world_mcp import LAYERED_WHY, FakeApi as FakeApiV01  # noqa: E402
@@ -172,14 +173,17 @@ def api():
     fake.close()
 
 
-def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], version: str | None = V02) -> tuple[dict, list]:
-    """经命令入口拉起 server 子进程（version 为 None 时不设 TKOS_WORLD_CONTRACT_VERSION），列工具、依次调用。"""
+def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], version: str | None = V02,
+                client: types.Implementation | None = None, errlog: TextIO | None = None) -> tuple[dict, list]:
+    """经命令入口拉起 server 子进程（version 为 None 时不设 TKOS_WORLD_CONTRACT_VERSION），列工具、依次调用。client 是握手
+    时报的 clientInfo（不给用 mcp 客户端的默认值），errlog 收 server 的 stderr（不给照常打到测试的 stderr）。"""
     env = {"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": api.url, "TKOS_WORLD_AGENT_TOKEN": TOKEN,
            "TKOS_WORLD_MCP_LOG_DIR": str(log_dir), **({"TKOS_WORLD_CONTRACT_VERSION": version} if version is not None else {})}
     params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT), env=env)
 
     async def main():
-        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+        async with stdio_client(params, **({"errlog": errlog} if errlog else {})) as (read, write), \
+                ClientSession(read, write, client_info=client) as session:
             await session.initialize()
             tools = {tool.name: tool for tool in (await session.list_tools()).tools}
             results = [await session.call_tool(name, arguments) for name, arguments in calls]

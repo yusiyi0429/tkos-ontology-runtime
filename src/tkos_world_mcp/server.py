@@ -7,7 +7,9 @@ world_refresh_state、world_record_event）；0.2 另加开始与交付两写，
 见 tools_v03。取值 auto 跟随 scope：启动时列一个对象，按它绑定的契约版本（0.2 或 0.3）选面，认不出就退出（见 follow）。
 名称与参数和 HTTP 面一一对应；门动作、指派、建关系与建对象不暴露（契约第 9 节），面外的工具在发请求之前就拒绝。
 这里只校验工具参数的形状（未知参数、缺少的定位字段），写入内容与三项声明由 HTTP 面校验，
-HTTP 的拒绝原样返回。写入先 prepare 再 commit，同一条命令、同一个幂等键；不替调用方补目标、不重试。
+HTTP 的拒绝原样返回。schema 类型里没有 string 的参数传成了 JSON 字符串的（新版 Codex 会这样传），校验之前先解析
+回来（规则见 _coerced），schema 不变，今天能用的写法照旧。
+写入先 prepare 再 commit，同一条命令、同一个幂等键；不替调用方补目标、不重试。
 取上下文成功时只把上下文包 id、渲染后的 Markdown、六问覆盖与预算裁剪摘要交给调用方（实验报告建议 1）；
 分层 JSON、检索计划与钉定信息留在 HTTP 面与上下文包表里。其余返回原样交出。
 
@@ -16,7 +18,9 @@ HTTP 的拒绝原样返回。写入先 prepare 再 commit，同一条命令、�
 read_event_ids，只以引用形式出现的不算）；写入另记幂等键，取上下文另记上下文包 id 与渲染后 Markdown 的
 字符数，且引用与读到的内容按 HTTP 面返回的上下文包本身算：交出去的 Markdown 就是这个包渲染的，检索计划里
 裁掉的条目与主干上钉定的旧版本不计入。引用按所选版本的业务形式识别：0.1 是对象与块，0.2、0.3 另有组件与事件两种。
-凭证不进日志；日志写不进去只在 stderr 提示，不影响已完成的调用。
+参数记的是解析回来之后的；另记 coerced（这次从 JSON 字符串解析回来的参数路径）与 client（握手时客户端报的名字与
+版本，没报为 null）。INVALID_ARGUMENTS 的报错也带 client，第一次调用时在 stderr 打一行客户端：客户端换了版本、改了
+传法能早发现。凭证不进日志；日志写不进去只在 stderr 提示，不影响已完成的调用。
 
 启动时先自检（#161 R3）：GET /v1/whoami 看凭证是谁的。人的凭证拒绝启动（退出码 2），提示换成 Agent 的凭证；
 只读凭证只暴露读工具；凭证无效、主体没有生效指派、HTTP 面连不上，都拒绝启动；服务端早于 whoami（404）照常启动，
@@ -31,6 +35,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -276,13 +281,13 @@ class RunLog:
         self.seq = 0
 
     def write(self, tool: str, arguments: dict[str, Any], status: int | None, error_code: str | None, text: str,
-              body: Any, idempotency_key: str | None) -> None:
+              body: Any, idempotency_key: str | None, *, client: dict[str, str] | None, coerced: list[str]) -> None:
         self.seq += 1
         # 取上下文：引用只取上下文包本身；检索计划记的是裁掉的条目与钉定的出处，不是返回的内容。
         taken = body["context_pack"] if tool == "world_get_context" and isinstance(body, dict) \
             and isinstance(body.get("context_pack"), dict) else None
         line = {"at": _utc_now(), "session": self.session, "seq": self.seq, "tool": tool, "arguments": arguments,
-                "status": status, "error_code": error_code,
+                "coerced": coerced, "client": client, "status": status, "error_code": error_code,
                 "refs": sorted(set(self.face.ref.findall(json.dumps(taken, ensure_ascii=False) if taken else text))),
                 "event_ids": sorted(_event_ids(taken or body)), "chars": len(text)}
         if tool in self.face.reads:
@@ -300,6 +305,40 @@ class RunLog:
                 stream.write(json.dumps(line, ensure_ascii=False) + "\n")
         except OSError as exc:  # 日志写不进去不能把已完成的调用（尤其已提交的写入）变成失败
             print(f"tkos-world-mcp: run log not written ({exc.__class__.__name__})", file=sys.stderr)
+
+
+# 与 jsonschema.validate 同一套类型判断（工具 schema 不带 $schema，取最新草案）：布尔不算整数，4.0 算。
+_TYPES = jsonschema.validators.validator_for({}).TYPE_CHECKER
+
+
+def _not_json(constant: str) -> NoReturn:
+    raise ValueError(f"{constant} is not JSON")
+
+
+def _coerced(value: Any, schema: dict[str, Any], coerced: list[str], path: str = "") -> Any:
+    """新版 Codex 会把不收字符串的参数（对象、数组、整数，以及对象或 null）当 JSON 字符串传，这里在校验之前解析回来：
+    schema 的类型里没有 string、传来的却是字符串，就按严格的 JSON 解析（不认 NaN、Infinity），解析出的类型是 schema
+    允许的才换上，路径记进 coerced（顶层参数写名字，往下用 . 接字段、[i] 接下标）；解析不了、类型不对的原样留给校验，
+    报错照旧。换上之后再按 properties、items 逐层同样处理，所以外层解析出来、里层不合的，报错说的是解析出来的里层。
+    今天能用的写法一个都不变：会被换掉的值原本都过不了校验。"""
+    kinds = schema.get("type")
+    kinds = [kinds] if isinstance(kinds, str) else kinds or []
+    if isinstance(value, str) and kinds and "string" not in kinds:
+        try:
+            parsed = json.loads(value, parse_constant=_not_json)
+        except (ValueError, RecursionError):  # 不是严格的 JSON，或嵌套深得解析器递归出错
+            return value
+        if not any(_TYPES.is_type(parsed, kind) for kind in kinds):
+            return value
+        value = parsed
+        coerced.append(path)
+    properties, items = schema.get("properties"), schema.get("items")
+    if isinstance(value, dict) and isinstance(properties, dict):
+        return {key: _coerced(item, properties[key], coerced, f"{path}.{key}" if path else key) if key in properties
+                else item for key, item in value.items()}
+    if isinstance(value, list) and isinstance(items, dict):
+        return [_coerced(item, items, coerced, f"{path}[{index}]") for index, item in enumerate(value)]
+    return value
 
 
 def _envelope(name: str, arguments: dict[str, Any], contract_version: str) -> dict[str, Any]:
@@ -331,18 +370,34 @@ def _shown(name: str, body: Any) -> dict[str, Any] | None:
 class WorldTools:
     def __init__(self, http: httpx.AsyncClient, log: RunLog, face: Face = FACE) -> None:
         self.http, self.log, self.face = http, log, face
+        self.announced = False  # 第一次调用时在 stderr 打过客户端没有
 
     async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
         return types.ListToolsResult(tools=[types.Tool(name=name, description=description, input_schema=schema)
                                             for name, (description, schema) in self.face.tools.items()])
 
+    def client(self, ctx: ServerRequestContext) -> dict[str, str] | None:
+        """握手时客户端报的名字与版本（initialize 的 clientInfo）；没报为 None（mcp 2.2.0 的新协议信封里它是可选的）。
+        第一次调用时在 stderr 打一行，客户端换了版本能早发现。启动自检在握手之前，那时还不知道客户端，所以放在这里。"""
+        params = ctx.session.client_params
+        client = params and {"name": params.client_info.name, "version": params.client_info.version}
+        if not self.announced:
+            self.announced = True
+            said = f"{client['name'][:80]} {client['version'][:80]}" if client else "a client that did not report clientInfo"
+            print(f"tkos-world-mcp: first tool call from {said}.", file=sys.stderr)
+        return client
+
     async def call_tool(self, ctx: ServerRequestContext, params: types.CallToolRequestParams) -> types.CallToolResult:
-        name, arguments = params.name, dict(params.arguments or {})
+        name, arguments, coerced = params.name, dict(params.arguments or {}), []
+        client = self.client(ctx)
+        finish = partial(self.finish, client=client, coerced=coerced)  # 每一行运行日志都带客户端与解析回来的参数路径
         try:
-            jsonschema.validate(arguments, self.face.tools[name][1])
+            schema = self.face.tools[name][1]
+            arguments = _coerced(arguments, schema, coerced)
+            jsonschema.validate(arguments, schema)
         except (KeyError, jsonschema.ValidationError) as exc:
             message = f"unknown tool {name}" if isinstance(exc, KeyError) else exc.message
-            return self.finish(name, arguments, None, _error("INVALID_ARGUMENTS", message))
+            return finish(name, arguments, None, _error("INVALID_ARGUMENTS", message, client=client))
         body = None if name in self.face.reads else _envelope(name, arguments, self.face.contract_version)
         key = body and body["idempotency_key"]
         try:
@@ -353,14 +408,14 @@ class WorldTools:
                 if response.status_code == 200:
                     versions = response.json().get("expected_versions") if _is_object(response) else None
                     if not isinstance(versions, list):
-                        return self.finish(name, arguments, 200, _error(
+                        return finish(name, arguments, 200, _error(
                             "HTTP_UNEXPECTED", "prepare answered without expected_versions", idempotency_key=key), key)
                     response = await self.http.post("/v1/actions", json={**body, "expected_versions": versions})
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             # 写入可能已经提交：把用过的幂等键交回去，调用方用它重放即可，不会重复写。
             detail = {"idempotency_key": key} if key else {}
-            return self.finish(name, arguments, None, _error("HTTP_UNAVAILABLE", exc.__class__.__name__, **detail), key)
-        return self.finish(name, arguments, response.status_code, response.text, key)
+            return finish(name, arguments, None, _error("HTTP_UNAVAILABLE", exc.__class__.__name__, **detail), key)
+        return finish(name, arguments, response.status_code, response.text, key)
 
     async def read(self, name: str, arguments: dict[str, Any]) -> httpx.Response:
         method, path, queries = self.face.reads[name]
@@ -370,7 +425,8 @@ class WorldTools:
         return await self.http.get(path, params={key: arguments[key] for key in queries if key in arguments} or None)
 
     def finish(self, name: str, arguments: dict[str, Any], status: int | None, text: str,
-               idempotency_key: str | None = None) -> types.CallToolResult:
+               idempotency_key: str | None = None, *, client: dict[str, str] | None,
+               coerced: list[str]) -> types.CallToolResult:
         """把 HTTP 的返回（或本层的错误）交给调用方，并记一行运行日志：取上下文成功时只交出 _shown 的部分，其余原样。
         status 为 None 表示没有拿到 HTTP 的答复。"""
         try:
@@ -383,7 +439,8 @@ class WorldTools:
         shown = None if failed else _shown(name, body)
         if shown is not None:
             text = json.dumps(shown, ensure_ascii=False, separators=(",", ":"))
-        self.log.write(name, arguments, status, code if failed else None, text, body, idempotency_key)
+        self.log.write(name, arguments, status, code if failed else None, text, body, idempotency_key,
+                       client=client, coerced=coerced)
         structured = shown if shown is not None else body if isinstance(body, dict) else None
         return types.CallToolResult(content=[types.TextContent(type="text", text=text)],
                                     structured_content=structured, is_error=failed)

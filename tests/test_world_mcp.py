@@ -111,7 +111,8 @@ class FakeApi:
             def handle_one(self, method: str) -> None:
                 url = urlsplit(self.path)
                 length = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(length)) if length else None
+                raw = self.rfile.read(length) if length else b""
+                body = json.loads(raw) if length else None
                 if url.path == "/v1/whoami":
                     api.whoami.append(self.headers.get("Authorization"))
                     status, reply = api.identity
@@ -119,8 +120,10 @@ class FakeApi:
                     self.close_connection = True
                     return
                 else:
+                    # raw：方法、请求行里的目标与请求体，原样（逐字比对两次调用发出去的请求用）
                     api.requests.append({"method": method, "path": url.path, "query": parse_qs(url.query),
-                                         "body": body, "authorization": self.headers.get("Authorization")})
+                                         "body": body, "authorization": self.headers.get("Authorization"),
+                                         "raw": f"{method} {self.path}\n".encode() + raw})
                     status, reply = api.reply(method, url.path, body)
                 raw = (reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)).encode()
                 self.send_response(status)

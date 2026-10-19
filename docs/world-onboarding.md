@@ -1,6 +1,6 @@
 # 接入 tkos-world：同事用 MCP 与 CLI 读写业务世界
 
-给要从自己电脑上读写业务世界的同事。服务是 tkos.world 的试用实例 `https://world-02.example.com`（2026-10-15 起各 scope 都是 tkos.world/0.3），里面是试用中的真实经营记录。装一次、拿到凭证，就能让 Codex 或 Claude Code 经 MCP 用 `tkos-world-mcp` 取上下文、读写对象，或在命令行里用 `tkos-world`。两者都只是 HTTP 面的薄壳：不连数据库，你能读什么、写什么由凭证的身份在服务端判定。命令与工具的完整说明见 [MCP 说明](world-mcp-codex.md) 与 [CLI 说明](world-cli.md)，本页只讲怎么接上。
+给要从自己电脑上读写业务世界的同事。服务是 tkos.world 的试用实例 `https://world.example.com`（实例代号 world-02，2026-10-15 起各 scope 都是 tkos.world/0.3），里面是试用中的真实经营记录。原地址 `https://world-02.example.com` 一直能用：两个地址是同一套服务、同一批凭证，已经配好原地址的不用改。装一次、拿到凭证，就能让 Codex 或 Claude Code 经 MCP 用 `tkos-world-mcp` 取上下文、读写对象，或在命令行里用 `tkos-world`。两者都只是 HTTP 面的薄壳：不连数据库，你能读什么、写什么由凭证的身份在服务端判定。命令与工具的完整说明见 [MCP 说明](world-mcp-codex.md) 与 [CLI 说明](world-cli.md)，本页只讲怎么接上。
 
 ## 一、先向管理员要凭证
 
@@ -43,7 +43,7 @@ grep -q pbpaste ~/.tkos-world/agent.token && echo "❌ 存成了命令文字，�
 
 ```sh
 export PATH="$HOME/.tkos-world/venv/bin:$PATH"
-export TKOS_WORLD_API_URL="https://world-02.example.com"
+export TKOS_WORLD_API_URL="https://world.example.com"
 export TKOS_WORLD_CONTRACT_VERSION="auto"
 export TKOS_WORLD_AGENT_TOKEN="$(cat ~/.tkos-world/agent.token)"   # MCP 用
 export TKOS_WORLD_TOKEN="$(cat ~/.tkos-world/token)"               # 命令行用，没有本人凭证就删掉这行
@@ -64,7 +64,7 @@ env_vars = ["TKOS_WORLD_AGENT_TOKEN"]   # 从启动 Codex 的 shell 透传，凭
 tool_timeout_sec = 150                  # 写入是 prepare 加 commit 两次请求
 
 [mcp_servers.tkos-world.env]
-TKOS_WORLD_API_URL = "https://world-02.example.com"
+TKOS_WORLD_API_URL = "https://world.example.com"
 TKOS_WORLD_CONTRACT_VERSION = "auto"
 TKOS_WORLD_MCP_LOG_DIR = "/Users/<你>/.tkos-world/logs"
 ```
@@ -77,7 +77,7 @@ TKOS_WORLD_MCP_LOG_DIR = "/Users/<你>/.tkos-world/logs"
 
 ```sh
 claude mcp add -s user tkos-world \
-  -e TKOS_WORLD_API_URL="https://world-02.example.com" \
+  -e TKOS_WORLD_API_URL="https://world.example.com" \
   -e TKOS_WORLD_CONTRACT_VERSION=auto \
   -e 'TKOS_WORLD_AGENT_TOKEN=${TKOS_WORLD_AGENT_TOKEN:-}' \
   -e TKOS_WORLD_MCP_LOG_DIR="$HOME/.tkos-world/logs" \

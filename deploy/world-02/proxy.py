@@ -6,7 +6,7 @@
 本人记（gate.py），或天枢按委托代记。
 
 用法（在仓库检出里用项目的 .venv 跑：本地校验要导入 0.2 或 0.3 参数模型）：
-  P="python3 proxy.py https://world-02.example.com --ids ids.json --as <代录身份> --token-file proxy.token
+  P="python3 proxy.py https://world.example.com --ids ids.json --as <代录身份> --token-file proxy.token
      --operator eo-dri --note-token-file eo-dri.token"
   $P version <对象 id>                                                   只读：当前 business.version，填引用用
   $P create <对象类型> --domain <域键> --payload <文件> --source <来源> --for <同事> [--contract-version <版本>]

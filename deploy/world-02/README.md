@@ -1,8 +1,10 @@
-# world-02：tkos.world 实验实例
+# world-02：tkos.world 实例
 
-2026-10-15 起主机跑 v0.7.0，五个 scope 都已原地升级到 tkos.world/0.3（见文末记录，做法见第 17 节）。供给、加域、冒烟、示例与播种的脚本跟随 scope 的契约版本（#178）：升级过的 scope 加域装 0.3 的策略，冒烟与示例按 0.3 走；新建 scope 默认仍按 0.2，加 `CONTRACT_VERSION=tkos.world/0.3` 直接按 0.3 供给。主机 `$SRC`（现在是 `releases/v0.7.0`）里的脚本还是 #178 之前的，要先按第 17 节末换成含 #178 的。
+2026-10-15 起主机跑 v0.7.0，五个 scope 都已原地升级到 tkos.world/0.3（见文末记录，做法见第 17 节）。供给、加域、冒烟、示例与播种的脚本跟随 scope 的契约版本（#178）：升级过的 scope 加域装 0.3 的策略，冒烟与示例按 0.3 走；新建 scope 默认仍按 0.2，加 `CONTRACT_VERSION=tkos.world/0.3` 直接按 0.3 供给。主机 `$SRC`（`releases/v0.7.0`）里的五个脚本 2026-10-15 中午已按第 17 节末换成含 #178 的版本（见文末记录）。
 
-在火山主机 `prod-host`（203.0.113.10，x86_64，Ubuntu 22.04，部署用户 deploy）上，与 world-lab（0.1 联调，8040）并排再起一套独立的 compose 项目，跑 `world/0.2` 分支的某个提交，scope 默认契约 `tkos.world/0.2`，对外走宿主机 Nginx 的 `world-02.example.com`。它有自己的 PostgreSQL 与 MinIO 卷。0.2 锁版前迁移 0039 会重写（ADR-0009），所以这个实例**换版本即重建**：数据可以整体清空，不做原地升级。
+「world-02」是实例代号，不是协议版本。对外两个地址，同一套服务：`https://world.example.com`（2026-10-19 起，不带版本号，接入说明写这个）与 `https://world-02.example.com`（原地址，永久保留），两者互不跳转（第 6.5 节）。
+
+在火山主机 `prod-host`（203.0.113.10，x86_64，Ubuntu 22.04，部署用户 deploy）上，与 world-lab（0.1 联调，8040）并排再起一套独立的 compose 项目，对外走宿主机 Nginx。它有自己的 PostgreSQL 与 MinIO 卷。2026-09-28 为 `world/0.2` 分支建，0.2 锁版前迁移 0039 会重写（ADR-0009），那时换版本即重建（第 9.5 节）；9/30 起跑发布版，之后换版本都是原地换镜像，10/15 五个 scope 原地升到 0.3（文末记录、第 17 节）。现在上面有正在用的数据，第 9、9.5 节的清空重建只留作当时的记录。
 
 复用 `deploy/offline-release/` 的 compose 与 `start-offline.sh`，只换 env、端口、项目名与镜像标签。主机不通 GitHub 与 Docker Hub（PyPI、daocloud 通），镜像在本机构建后传过去；三个基础镜像沿用主机上已有的 `tkos/offline-postgres-pgvector|offline-minio|offline-minio-mc:v0.5.0-amd64`，只自建 `tkos/ontology-runtime` 与 `tkos/ontology-worker` 两个。
 
@@ -12,9 +14,9 @@
 
 ## 与 world-lab 的隔离
 
-| | world-lab（0.1） | world-02（0.2） |
+| | world-lab（0.1） | world-02（实例代号，10/15 起各 scope 跑 0.3） |
 |-|-|-|
-| 域名 → 端口 | `world-lab.example.com` → 127.0.0.1:8040 | `world-02.example.com` → 127.0.0.1:8050 |
+| 域名 → 端口 | `world-lab.example.com` → 127.0.0.1:8040 | `world.example.com`、`world-02.example.com` → 127.0.0.1:8050 |
 | compose 项目（容器与卷的前缀） | `tkos-world-lab` | `tkos-world-02` |
 | 应用目录 | `/srv/app/apps/tkos-world-lab` | `/srv/app/apps/tkos-world-02` |
 | 源码与 MinIO 应用密钥（`private/`） | `releases/v0.5.0/deploy/offline-release/private` | `releases/world-02-<C>/deploy/offline-release/private` |
@@ -26,7 +28,7 @@
 
 ## 0. 前提
 
-- DNS：`world-02` 的 A 记录指向 203.0.113.10（已生效），第 6 步要用。
+- DNS：`world-02`、`world` 两条 A 记录都指向 203.0.113.10（都已生效），第 6 步、第 6.5 节要用。
 - 端口：8050（主机已用 22、80、443、1933、3120、3121、5435、8040、8080、8081）。
 - 构建提交必须含本目录（合入 #58 之后的 `world/0.2`）：主机上的脚本来自源码包，`build_images.py` 对不含本目录的提交会警告（`deploy_scripts_included: false`）。
 
@@ -128,12 +130,32 @@ sudo certbot renew --cert-name world-02.example.com --dry-run
 
 `nginx -t` 不过就别 reload：删掉 `sites-enabled/world-02.conf` 再查，同机还有 world-lab、memory-api 与别的站点。
 
+## 6.5 不带版本号的地址 world.example.com
+
+「world-02」是 2026-09-28 为 0.2 建实例时起的名字，10/15 起各 scope 都是 0.3，名字容易让人误会成协议版本。2026-10-19 起另加 `world.example.com`，和 `world-02.example.com` 指向同一套服务：同一个库、同一批凭证（服务端不看域名）。旧地址永久保留，已经配好旧地址的客户端不用改。
+
+- 两个名字互不跳转，不设 301、308：客户端写入是 POST，很多 HTTP 库遇到跳转不会重发。
+- 新名字单独一份证书，做法同第 6 节（webroot、ecdsa），world-02 的证书不动。`nginx/world-02.conf` 文末是新名字的 80 段与 443 段，原有两段不变。
+- 顺序同第 6 节：DNS 生效后，先装只多新名字 80 段的那一版（本文件去掉文末的 443 段），`nginx -t` 通过再 reload；签证书；再装本文件。每次换之前把原文件备份在 `sites-available`（nginx.conf 只加载 `sites-enabled`，备份不会被加载），`nginx -t` 不过就拷回备份。
+
+```bash
+sudo cp -p /etc/nginx/sites-available/world-02.conf /etc/nginx/sites-available/world-02.conf.bak-<日期>
+# 先装只多新名字 80 段的那一版：sudo nginx -t && sudo systemctl reload nginx
+sudo certbot certonly --webroot -w /var/www/certbot -d world.example.com --key-type ecdsa --non-interactive
+sudo cp $SRC/deploy/world-02/nginx/world-02.conf /etc/nginx/sites-available/world-02.conf
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot renew --cert-name world.example.com --dry-run
+```
+
+- 续期演练以非交互方式跑时，certbot 会先随机等最多 8 分钟，不是卡住了；certbot 有 `--no-random-sleep-on-renew` 可以跳过（这里没试过）。
+- 核对：两个名字各查证书、`/v1/health`、`/v1/whoami`（同一枚凭证得到同一个主体），再发一个空请求体的 `POST /v1/actions/prepare`，应是 422，不是 3xx。
+
 ## 7. 冒烟
 
 ```bash
 python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-only        # 实验 scope：不写库
 python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out-smoke               # 冒烟 scope：整条链
-# Nginx 之后把地址换成 https://world-02.example.com 各跑一次
+# Nginx 之后把地址换成 https://world.example.com 各跑一次
 ```
 
 只用标准库，只从给的目录读凭证、不打印。两种都先查：健康、`/openapi.json` 的 world 路由、无凭证 401、每枚凭证都能认证且读不存在（scope 外）的对象 404（探活按 `ids.json` 里实际有的主体逐个查，完整冒烟按 `KEYS`）。对实验 scope 只跑到这里（`--probe-only`），加上第 5 步末尾的 `ctl status`，就是不写库的确认：凭证与 scope 可用，里面没有冒烟对象。完整冒烟只认 tenant 以 `-smoke` 结尾的 scope，对 `out/` 跑会直接 FAIL。它经 prepare 与 commit 按 scope 的契约版本走一条链，每步断言回执、生命周期与读回。版本跟随 scope：先列一个对象，取它绑定的版本（同 `tkos-world` 的 `auto`）；scope 里还没有对象（刚供给）时取 `ids.json` 记的供给时的版本；升级过、却还没有对象的 scope 加 `--contract-version tkos.world/0.3`。给了 `--contract-version` 而与探到的不一致就 FAIL，什么都不写。
@@ -144,7 +166,7 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out-smoke      
 
 建好的 id 记在 `out-smoke/smoke-world-02.json`：骨架在 `skeleton`（一个 scope 只有一个 Company、一个域只有一个责任单元），重跑沿用；每次的对象在 `runs`。骨架用确定的幂等键建，即使这个文件丢了，重跑也会拿回同一套骨架（前提是骨架没被改过）。冒烟 scope 里的对象随时可以连同实验 scope 一起按第 9 节清掉。
 
-`--mcp-cli`：链跑完后再以执行 Agent 的凭证、`TKOS_WORLD_CONTRACT_VERSION=auto`（跟随 scope）走命令行与 MCP：`tkos-world` 读 Activity、取上下文、`act world_record_event` 写一条外部事件；经 stdio 起 `tkos-world-mcp`，工具清单是 Agent 面的十三个（五读八写，#63 加了列对象，#61 加了提出问题、路由问题、退回形成；0.3 的与 0.2 同名），读 Activity、写一条外部事件（做法同 `acceptance/world_v02/agent_face.py`），运行日志不含凭证；回执与上下文的版本都是 scope 的版本，两条事件经 HTTP 读回，记录者是执行 Agent。它要 `tkos-world`、`tkos-world-mcp` 与 MCP 客户端，主机上没有，在本机仓库检出里跑：`uv run python deploy/world-02/smoke.py https://world-02.example.com <out-smoke> --mcp-cli`，`<out-smoke>` 是第 10 节归档里冒烟 scope 的那份（`ids.json`、凭证与 `smoke-world-02.json`）。
+`--mcp-cli`：链跑完后再以执行 Agent 的凭证、`TKOS_WORLD_CONTRACT_VERSION=auto`（跟随 scope）走命令行与 MCP：`tkos-world` 读 Activity、取上下文、`act world_record_event` 写一条外部事件；经 stdio 起 `tkos-world-mcp`，工具清单是 Agent 面的十三个（五读八写，#63 加了列对象，#61 加了提出问题、路由问题、退回形成；0.3 的与 0.2 同名），读 Activity、写一条外部事件（做法同 `acceptance/world_v02/agent_face.py`），运行日志不含凭证；回执与上下文的版本都是 scope 的版本，两条事件经 HTTP 读回，记录者是执行 Agent。它要 `tkos-world`、`tkos-world-mcp` 与 MCP 客户端，主机上没有，在本机仓库检出里跑：`uv run python deploy/world-02/smoke.py https://world.example.com <out-smoke> --mcp-cli`，`<out-smoke>` 是第 10 节归档里冒烟 scope 的那份（`ids.json`、凭证与 `smoke-world-02.json`）。
 
 ## 7.5 给天枢的实测示例
 
@@ -152,7 +174,7 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out-smoke      
 
 ```bash
 git clone https://github.com/example-org/tkos-secrets.git /tmp/tkos-secrets
-S=/tmp/tkos-secrets/ontology-runtime/world-02/smoke U=https://world-02.example.com
+S=/tmp/tkos-secrets/ontology-runtime/world-02/smoke U=https://world.example.com
 python3 deploy/world-02/examples.py run $U $S ~/tkos-world-02-examples --commit $C --doc docs/world-v03-tianshu-examples.md
 rm -rf /tmp/tkos-secrets
 ```
@@ -171,7 +193,7 @@ rm -rf /tmp/tkos-secrets
 
 只交实验 scope（`out/`）的东西，冒烟 scope 的凭证与清单不给任何人：
 
-- 地址 `https://world-02.example.com`，`/openapi.json` 可访问；清单 `out/ids.json`（域、主体 id 与角色）。
+- 地址 `https://world.example.com`（原地址 `https://world-02.example.com` 照常能用），`/openapi.json` 可访问；清单 `out/ids.json`（域、主体 id 与角色）。
 - `out/tianshu.token` 给天枢，人的凭证给本人，Agent 的凭证给运行它的人，都走安全渠道，不进文档与聊天。
 
 ## 9. 清空重建
@@ -288,7 +310,7 @@ E&O DRI 持 OWNER，是因为三个 Mission 里有一个的 Owner 是他本人�
 
 ```bash
 git clone https://github.com/example-org/tkos-secrets.git /tmp/tkos-secrets
-O=/tmp/tkos-secrets/ontology-runtime/world-02 U=https://world-02.example.com P=deploy/world-02/seed-eo-2026-10.json
+O=/tmp/tkos-secrets/ontology-runtime/world-02 U=https://world.example.com P=deploy/world-02/seed-eo-2026-10.json
 python3 deploy/world-02/seed_eo.py $U $O $P --status                                    # 只看状态，不连服务
 python3 deploy/world-02/seed_eo.py $U $O $P --as ceo --proxy-operator eo-dri --dry-run   # 先列出这一段会做什么，不写
 python3 deploy/world-02/seed_eo.py $U $O $P --as ceo --proxy-operator eo-dri             # 1 CEO 段：代录，operator eo-dri
@@ -435,9 +457,9 @@ sudo chown -R "$USER:$USER" $LAB/out
 人记门（承诺、确认）没有工作台路径，以前每次都要手写请求。`gate.py`（#145，E&O-2 T2）用本人凭证做三件事，只支持 Mission 与周期目标（两者承诺、确认的参数形状相同；长期目标与 Strategy 的门不在这里）：
 
 ```sh
-python3 gate.py https://world-02.example.com show <对象 id>
-python3 gate.py https://world-02.example.com commit <对象 id> --from-snapshot     # 或 --candidate-file <补丁.json>
-python3 gate.py https://world-02.example.com confirm <对象 id> --accept          # 或 --return --note <理由>
+python3 gate.py https://world.example.com show <对象 id>
+python3 gate.py https://world.example.com commit <对象 id> --from-snapshot     # 或 --candidate-file <补丁.json>
+python3 gate.py https://world.example.com confirm <对象 id> --accept          # 或 --return --note <理由>
 ```
 
 - **凭证**：运行时粘贴（不回显），或 `--token-file <文件>`（权限必须是 600）。不进命令行参数，不打印。谁有权记哪道门由服务端判。
@@ -471,7 +493,7 @@ python3 gate.py https://world-02.example.com confirm <对象 id> --accept       
 在仓库检出里用项目的 `.venv` 跑（本地校验要导入 0.2 或 0.3 参数模型）：
 
 ```sh
-P=".venv/bin/python deploy/world-02/proxy.py https://world-02.example.com --ids <ids.json> --as <代录身份> --token-file <代录身份.token> --operator eo-dri --note-token-file <eo-dri.token>"
+P=".venv/bin/python deploy/world-02/proxy.py https://world.example.com --ids <ids.json> --as <代录身份> --token-file <代录身份.token> --operator eo-dri --note-token-file <eo-dri.token>"
 $P version <对象 id>                                                        # 只读：给出该写的引用 <id>@<business.version>
 $P create Mission --domain <域键> --payload <载荷.json> --source "<谁 几号几点 哪条飞书消息>" --for <同事>
 $P revise <对象 id> --base <版本号> --payload <补丁.json> --source "…" --for <同事>
@@ -546,7 +568,7 @@ world-02 的五个 scope 2026-10-15 已按下面的做法原地升级（ADR-0011
    - 按 0.2 prepare 一条外部事件得 409 `PROTOCOL_WRITE_DISABLED`，按 0.3 prepare 得 200（prepare 不写库）。
    - `ctl status --scope-id $S`：创建策略默认 0.3，0.3 的支持登记可写，0.2 的写开关关了，各域的激活策略是 0.3 的一版（写明 `contract_version`）。
 
-7. **冒烟**：每个 scope 跑 `smoke.py … --probe-only`；冒烟 scope 在本机仓库检出里跑完整冒烟（按 0.3 走）与命令行、MCP（`auto`）：`uv run python deploy/world-02/smoke.py https://world-02.example.com <out-smoke> --mcp-cli`。还没有对象的 scope（10/15 时的集团正式 scope）列对象认不出版本，只做探活；往里写的工具要写明 `tkos.world/0.3`（各脚本的 `--contract-version`）。
+7. **冒烟**：每个 scope 跑 `smoke.py … --probe-only`；冒烟 scope 在本机仓库检出里跑完整冒烟（按 0.3 走）与命令行、MCP（`auto`）：`uv run python deploy/world-02/smoke.py https://world.example.com <out-smoke> --mcp-cli`。还没有对象的 scope（10/15 时的集团正式 scope）列对象认不出版本，只做探活；往里写的工具要写明 `tkos.world/0.3`（各脚本的 `--contract-version`）。
 
 8. **通知**：天枢（已切换，清单与示例）；同事（`tkos-world update`、`TKOS_WORLD_CONTRACT_VERSION=auto`，空 scope 写死 `tkos.world/0.3`）；协调员（主检出同步到最新的 main，`.venv` 同步到服务端的版本：代录脚本的本地校验要求同版本）。给同事的消息交协调员会话发。
 
@@ -694,3 +716,25 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - 第 17 节的 `ctl()` 用假的 docker 核过参数原样传进容器、`MIGRATION_DATABASE_URL` 在容器里取自 `DATABASE_URL`。
 
 未验证：主机上没跑，主机的脚本还没换；第 1 步的命令在本机是对隔离栈的 postgres 容器用 `docker exec` 跑的（与 `docker compose exec` 同一件事），第 2 步的换镜像本身（离线包、`start-offline.sh`）与第 3、5 步的 `docker compose run` 没跑，控制面命令是在本机直接调的；整库恢复只恢复进同一个实例里的另一个库，没有演练恢复到 compose 的卷、也没有演练恢复后服务起来。
+
+2026-10-15 上午，按第 14.6 节把拆解产品身份 `m2-product`（实验 scope）换成只读凭证：用控制面另签一枚 90 天只读凭证（`issue-credential … --read-only`，到 2027-01-13），原来那枚完整权限的凭证从没交付过，11:50 吊销。主机 `out/m2-product.token` 换成新的，旧文件加后缀 `.revoked-20261015` 留着；`ids.json` 不变。归档：tkos-secrets cc74356。
+
+2026-10-15 中午，按第 17 节末把主机 `releases/v0.7.0/deploy/world-02/` 下的 `provision.py`、`add_domains.py`、`provision-and-install.sh`、`add-domains.sh`、`smoke.py` 换成含 #178 的版本（1f9f8c5），原文件留作 `.bak-20261015`。核对：
+
+- 与仓库的哈希一致；v0.7.0 的容器里能导入，0.3 的激活策略与 `upgrade-world` 装的相同。
+- 版本护栏读到五个 scope 的默认契约都是 0.3。`ids.json` 记的是供给时的 0.2，所以在这五个 scope 上重跑第 5 步会被拦下。
+- 五个 scope 探活通过。`add_principals.py`、`change_roles.py` 没变，没换。
+
+2026-10-15 傍晚，按第 13、12 节与第 14.6 节在实验 scope 上开一个只读服务身份，给 Nexus（Co-Agent 机器人）读取用，没有换镜像：
+
+- 先备份 `backups/world-02-20261015T104856Z`，指纹一致。
+- 加读取专用域 `nexus-read`（不放对象，策略按 0.3 装），加主体 `nexus-reader`（agent，只在 `nexus-read` 持 AGENT，清单标 `read_only`）。v0.7.0 的 `add-principals.sh` 直接签 90 天只读凭证（到 2027-01-13），没有签过完整权限的凭证。
+- 核对：主机本地与经域名各一次，whoami 是本主体、只读，列对象 200，prepare 403 `READ_ONLY_CREDENTIAL`；探活通过。按分区限读要等 #163，现在拿到这枚凭证就能读整个实验 scope。
+- 归档：tkos-secrets b963a78。
+
+2026-10-19 傍晚，按第 6.5 节加不带版本号的地址 `world.example.com`，没有重启容器：
+
+- DNS 的 A 记录由用户在火山 DNS 加，公共 DNS（223.5.5.5、8.8.8.8）与权威服务器都返回 203.0.113.10。
+- 预检：`nginx -t` 通过；主机上的 `world-02.conf` 与仓库一致（sha256 `3e407893…`）；新名字原来没配过；certbot 的定时器与 webroot 都在。
+- 换配置：备份为 `sites-available/world-02.conf.bak-20261019`；先装只多新名字 80 段的那一版，新名字的 80 端口随即改为 301 到 https；签证书，演练后真签，ecdsa，到期 2027-01-17；再装带 443 段的这一版，即本目录的 `nginx/world-02.conf`（sha256 `95f49167…`）。两次都是 `nginx -t` 过了才 reload。
+- 核对：两个名字各自的证书对，`/v1/health` 200，同一枚凭证 `/v1/whoami` 得到同一个主体，空请求体的 prepare 得 422（POST 直达服务，没有跳转）；不钉 IP、经系统 DNS 访问新地址也是 200。新证书续期演练成功；world-02 的证书到期日不变（2026-12-27）。

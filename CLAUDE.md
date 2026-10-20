@@ -117,3 +117,5 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 ### Domain docs
 
 单上下文：根目录 `CONTEXT.md` 是术语表，决策记录放 `docs/adr/`。见 `docs/agents/domain.md`。
+
+产品标准在 `docs/product-standards.md`（P1–P9、X1、X2）：评一张票或一个方案，先逐条对它核。

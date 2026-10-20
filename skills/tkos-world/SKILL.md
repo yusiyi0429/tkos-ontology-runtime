@@ -12,7 +12,9 @@ description: 用 tkos.world 本体（world-02 业务世界）回答经营问题�
 | 为什么做、做什么、谁负责、现在怎样、发生了什么、凭什么 | 找到对象 → `world_get_context` → 按六问回答，标出处 |
 | 列清单：本月有哪些 Mission、某个域的目标 | `world_list_objects` |
 | 某个对象现在怎样 | `world_get_object`（生命周期、责任人）+ `world_get_state`（最新快照） |
-| 最近发生了什么 | `world_get_events`（`since` 带时区） |
+| 某个对象最近发生了什么 | `world_get_events`（`since` 带时区） |
+| 最近开了什么会、某段时间发生了什么 | `world_find_events`，不用先找对象（见「查事件」） |
+| 这场会后来补了什么、改了什么 | `world_find_events`，`cites` 填会议事件 id（见「查事件」） |
 | 记一件事：开会定了什么、评审、交付、验收 | 起草外部事件 → 给用户看 → `world_record_event` |
 | 写今天的进展 | 交给 `tkos-world-daily` |
 | 承诺、确认、确认完成、指派、建对象、改正式内容、代记 | 做不了，说明谁能做（见最后一节） |
@@ -26,6 +28,14 @@ description: 用 tkos.world 本体（world-02 业务世界）回答经营问题�
 - 给了名字：`world_list_objects` 按 `type`（`Company`、`Strategy`、`ResponsibilityUnit`、`LongTermGoal`、`PeriodGoal`、`Mission`、`Task`、`Activity`）和 `period`（本月 `YYYY-MM`）筛，再比对标题。多个都像时，列出候选请用户选，不要猜。
 - 说「我的」：先确定用户是谁。`~/.tkos-world/daily.json` 里有 `person` 就用它，没有就问一次名字。再对候选逐个 `world_get_object`，看 `identity` 里的责任人。
 - 列对象只返回对象头（标题、类型、版本、生命周期、域），要内容再取对象或取上下文。
+
+## 查事件
+
+`world_find_events` 跨对象查事件，每条和 `world_get_events` 返回的一样。它在锁版契约之外，只在 0.3 的面上，0.2 的面没有；工具列表里没有它，就先找到对象，再逐个 `world_get_events`。按单个对象取事件仍用 `world_get_events`。
+
+- 最近开了什么会、某段时间发生了什么：`category` 填 `meeting`（不限会议就不填），`occurred_from` 填起点，带时区，可加 `occurred_to`。要缩小范围，加 `q`（`content.text` 里的子串，原样匹配，区分大小写，中文不分词，用短词）或 `subject`（对象 id，只取挂在它或它的组件上的）。
+- 这场会后来补了什么、改了什么：`cites` 填会议事件 id（或 `event:<事件 id>`），从上一条的结果或取上下文 Markdown 里拿。一次取回三样：原事件、`content.refs` 里引用它的补充、`supersedes_event_id` 指向它的更正。这一查只给 `cites`：别的筛选照样生效，带上 `category` 会把更正（类别 `correction`）筛掉。只看一层，补充的补充、更正的更正要按那一条再查。回答时分清原事件、补充与更正，更正过的以更正为准。
+- 结果按发生时刻升序；`next_cursor` 不为空就原样作 `cursor` 接着取，最近的在后面几页。
 
 ## 回答
 

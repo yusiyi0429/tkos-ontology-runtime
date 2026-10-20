@@ -117,3 +117,23 @@ def test_skill_answers_why_layer_by_layer_up_to_the_company():
     for phrase in ("每层至少一句", "定义类块或其中的组件", "Markdown「为什么」一节", "该层无定义", "显示为空的那个块",
                    "不要跳层", "最近两三层", "主线", "责任结构", "长期愿景或长期身份"):
         assert phrase in why, phrase
+
+
+def test_skill_finds_events_across_objects_only_on_the_0_3_face():
+    """跨对象查事件用 world_find_events（#201，ADR-0012）：锁版契约之外的读，只在 0.3 的面上，0.2 的面没有，按单个对象
+    仍用 world_get_events。skill 点到的工具都在 0.3 的面上，「查事件」一节点到的参数都在 world_find_events 的 schema 里，
+    会议是外部事件的类别；cites 只看一层，筛选与它是「且」，所以这一查只给 cites，带上 category 会筛掉更正。"""
+    pytest.importorskip("mcp")
+    from tkos_world_mcp import tools_v02, tools_v03
+
+    text = SKILL.read_text(encoding="utf-8")
+    assert set(re.findall(r"`(world_\w+)`", text)) <= set(tools_v03.TOOLS)
+    assert "world_find_events" in tools_v03.TOOLS and "world_find_events" not in tools_v02.TOOLS
+    section = text.split("\n## 查事件\n")[1].split("\n## ")[0]
+    properties = tools_v03.TOOLS["world_find_events"][1]["properties"]
+    for name in ("category", "occurred_from", "occurred_to", "q", "subject", "cites", "cursor"):
+        assert f"`{name}`" in section and name in properties, name
+    assert "`meeting`" in section and "meeting" in world_v03_models.EVENT_CATEGORIES
+    for phrase in ("锁版契约之外", "只在 0.3 的面上", "0.2 的面没有", "仍用 `world_get_events`", "带时区", "只看一层",
+                   "只给 `cites`"):
+        assert phrase in section, phrase

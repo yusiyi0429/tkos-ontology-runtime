@@ -753,3 +753,10 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - 先备份 `backups/world-02-20261020T021809Z`，指纹一致。
 - 10:18 用控制面 `revoke-credential` 吊销它唯一的一枚凭证，再列一次核对，没有未吊销的。之后在主机上用 `out/m2-decoding.token` 查 whoami 得 401。
 - 旧文件加后缀 `.revoked-20261020` 留着。主体与角色都没动，`ids.json` 不变；这枚凭证从没进过 tkos-secrets。
+
+2026-10-20 中午，按第 13、12 节与第 14.6 节在实验 scope 上开一个只读身份，给「产品研究员」会话（E&O DRI 本机的 Claude 会话）读取用，没有换镜像：
+
+- 先备份 `backups/world-02-20261020T044411Z`，指纹一致（79 张表），本机另存一份。
+- 加读取专用域 `product-read`（不放对象，策略按 0.3 装），加主体 `product-researcher`（agent，只在 `product-read` 持 AGENT，清单标 `read_only`）。v0.7.0 的 `add-principals.sh` 直接签 90 天只读凭证（到 2027-01-18），没有签过完整权限的凭证。主机 `$SRC` 里的六个脚本与 main（1f9f8c5）逐字相同，没有换。
+- 核对：主机本地与经域名各一次，whoami 是本主体、只读；列对象 200，条数（124）与 E&O DRI 的 Agent 身份读到的一致；带合法请求体的 prepare 403 `READ_ONLY_CREDENTIAL`（空请求体先被模式校验拒成 422，只读拒绝在其后）。探活：`smoke.py --probe-only` 对 `out/` 跑会因 10/20 上午吊销的 `m2-decoding` 没有凭证文件而停（它要求 `ids.json` 里每个主体都有凭证文件），改在临时目录里去掉它跑，其余 26 个主体含新主体全部 PASS，临时目录随即删除。
+- 凭证放进 E&O DRI 本机的 `~/.tkos-product/`（600），只给那个会话经命令行读，不配进 MCP；归档：tkos-secrets 623222e。主机 `spec.json` 没动。

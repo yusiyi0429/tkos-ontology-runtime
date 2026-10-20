@@ -19,9 +19,9 @@
 
 ```sh
 mkdir -p ~/.tkos-world && cd ~/.tkos-world
-gh release download v0.7.0 -R example-org/tkos-ontology-runtime -p tkos_memory_service-0.7.0-py3-none-any.whl
+gh release download v0.7.1 -R example-org/tkos-ontology-runtime -p tkos_memory_service-0.7.1-py3-none-any.whl
 python3 -m venv venv
-venv/bin/pip install './tkos_memory_service-0.7.0-py3-none-any.whl[mcp]'
+venv/bin/pip install './tkos_memory_service-0.7.1-py3-none-any.whl[mcp]'
 venv/bin/tkos-world --help
 ```
 
@@ -161,7 +161,7 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
   $env:PYTHONIOENCODING="utf-8"; & "$env:USERPROFILE\.tkos-world\venv\Scripts\python.exe" -m tkos_world_cli.cli update
   ```
 
-  `PYTHONIOENCODING` 让输出里的中文在英文系统上也打得出来，中文系统可以不加。下一版起 `tkos-world.exe update` 要换版本时会先查出来，什么都不动，并给出这一行。
+  `PYTHONIOENCODING` 让输出里的中文在英文系统上也打得出来，中文系统可以不加。0.7.1 起 `tkos-world.exe update` 要换版本时会先查出来，什么都不动，并给出这一行。
 - Windows 上用 `tkos-world.exe update` 失败过的：`%USERPROFILE%\.tkos-world\venv\Lib\site-packages` 里会留下「~」开头的目录，是 pip 换到一半挪开的旧包，这时 `tkos_world_cli` 导入不了。把开头的「~」换回原来的首字母改回原名（例如 `~kos_world_cli` 改回 `tkos_world_cli`；同名目录已经在的就别动），再跑上面那一行。
 
 0.6.2 及以前的版本还没有 `update`，第一次用下面这行升级（凭证从文件读，不出现在命令行上），之后就用上面那条：

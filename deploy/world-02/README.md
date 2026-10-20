@@ -1,6 +1,6 @@
 # world-02：tkos.world 实例
 
-2026-10-15 起主机跑 v0.7.0，五个 scope 都已原地升级到 tkos.world/0.3（见文末记录，做法见第 17 节）。供给、加域、冒烟、示例与播种的脚本跟随 scope 的契约版本（#178）：升级过的 scope 加域装 0.3 的策略，冒烟与示例按 0.3 走；新建 scope 默认仍按 0.2，加 `CONTRACT_VERSION=tkos.world/0.3` 直接按 0.3 供给。主机 `$SRC`（`releases/v0.7.0`）里的五个脚本 2026-10-15 中午已按第 17 节末换成含 #178 的版本（见文末记录）。
+2026-10-20 起主机跑 v0.7.1（10/15 起是 v0.7.0），五个 scope 都已原地升级到 tkos.world/0.3（见文末记录，做法见第 17 节）。供给、加域、冒烟、示例与播种的脚本跟随 scope 的契约版本（#178）：升级过的 scope 加域装 0.3 的策略，冒烟与示例按 0.3 走；新建 scope 默认仍按 0.2，加 `CONTRACT_VERSION=tkos.world/0.3` 直接按 0.3 供给。主机 `$SRC` 是 `releases/v0.7.1`，里面的脚本就是 v0.7.1 源码里的那一份。
 
 「world-02」是实例代号，不是协议版本。对外两个地址，同一套服务：`https://world.example.com`（2026-10-19 起，不带版本号，接入说明写这个）与 `https://world-02.example.com`（原地址，永久保留），两者互不跳转（第 6.5 节）。
 
@@ -842,3 +842,12 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - 委托人演示 CEO（`demo-ceo`），受托方天枢服务主体（`demo-tianshu`）；族只有 revise；五个分区；到 2026-11-30 23:59（北京时间）。先预检、给用户看过再登记：委托事件 `a1e2b879…`，回执 `5b75f8a6…`。
 - 读回：Company 上当前有效的委托两条，`749d1a19…`（gate、issue）仍在，另一条是新登的 `a1e2b879…`（revise）。委托按族与分区取并集，新登的不顶掉旧的；代记时取覆盖该族与该域的最早一条，回执的 `on_behalf_of.delegation_event_id` 写明用的是哪一条。
 - 「只管草稿期修订」是用法上的约定，委托写不进去：revise 族覆盖委托人在这五个分区能做的全部修订，按委托人的角色判权；有了正式内容的有门对象只能走门，这条照旧由服务端管。
+
+2026-10-20 傍晚，按 v0.7.1（补丁版：MCP 兼容把参数写成字符串的客户端 #194、Windows 上 `update` 先查 exe #186、两个 skill 的调整）**原地换镜像**，没有迁移，scope 不动（用户 10/20 定「今天发，今晚就换」）。主机脚本与清单不入库。
+
+- 换前备份 `backups/world-02-20261020T093139Z`（导出前后指纹一致，79 张表），本机另存一份。
+- 换镜像做法同 2026-10-15：离线包解在 `$LAB`、`verify_bundle.py --load`（10 个文件、五个镜像），源码解到 `releases/v0.7.1`，`.env` 五个镜像标签改为 `v0.7.1-amd64`（改前备份 `.env.bak-20261020`），`private/` 从 `releases/v0.7.0` 带属主复制，再用新目录的 `start-offline.sh`。这版没有迁移要应用：17:57:39 开始，17:58:04 四个容器都 healthy。
+- 换前换后用 Agent 凭证读五个 scope 的全部对象（实验 124、冒烟 65、测试 3、演示 13、正式 14），逐个取对象与事件的摘要：完全一致。迁移仍是 35 个（head 0041），51 张 gov 表都是 ENABLE+FORCE RLS；五个 scope 的 `--probe-only` 全过（51 个主体；实验 scope 的 `m2-decoding` 凭证已吊销、文件改了名，不探）；客户端接口给出 0.7.1 的 wheel，sha256 与 Release 附件一致（`bb6fd19e…`），不带凭证 401；`/v1/whoami` 200；两个域名的 `openapi.json` 都是 0.7.1、`/v1/health` 200。
+- 回滚：这版没有迁移，把 `.env.bak-20261020` 拷回 `.env`，再用 `releases/v0.7.0` 的 `start-offline.sh` 即可；发版的升级验收实测过这条回退。
+- 主机上留着：v0.7.1 的包与解包目录、`SHA256SUMS-v0.7.1`、`.env.bak-20261020`、会话目录 `host-session-20261020-v071`，以及回退要用的 `releases/v0.7.0` 与五个 `v0.7.0-amd64` 镜像。确认不回退后再删，删前问用户。
+- 归档：tkos-secrets 9d184c6（`compose.env` 五个镜像标签、README 当前版本）。

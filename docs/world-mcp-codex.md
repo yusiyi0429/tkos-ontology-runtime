@@ -112,7 +112,7 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 ## 选 0.3
 
-`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，契约 Agent 面上的工具与选 0.2 完全相同：五读八写，名字与参数一个不差（契约 0.3 第 9.3 节，登记 `agent_face` 两版相同）；另多一个读工具 `world_find_events`（锁版契约之外，见下）。写入的 `contract_version` 是 `tkos.world/0.3`，几个工具的说明按 0.3 改了：
+`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，契约 Agent 面上的工具与选 0.2 完全相同：五读八写，名字与参数一个不差（契约 0.3 第 9.3 节，登记 `agent_face` 两版相同）；另多两个读工具，都在锁版契约之外：事件检索 `world_find_events` 与等我记的门 `world_pending_gates`（见下）。写入的 `contract_version` 是 `tkos.world/0.3`，几个工具的说明按 0.3 改了：
 
 - `world_deliver`：交付即完成，Activity 直接进入已关闭，不再由人验收；人工把关靠计划内的治理点，Task DRI 要纠正就提问题或重开。撤回自己记的交付，Activity 回到进行中。
 - `world_get_object`、`world_list_objects`：生命周期没有已交付、调整中；scope 升级时停在这两个状态、此后还没有新状态的对象，生命周期另带 `upgraded_from`（升级前的契约版本、0.2 状态与中文名、推出它的事件），否则为 `null`。`protocol.contract_version`、对象头的 `contract_version` 是对象绑定的版本。
@@ -134,6 +134,25 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 - `q` 原样匹配，区分大小写，中文不分词。
 - 给了 `subject` 时迟记按这个对象算，与 `world_get_events` 逐条相同；不给时按事件自己挂的任一对象算。
 - 是读工具：只读凭证也有它，运行日志里检到的事件算读到（进 `read_event_ids`）。不认识的参数在发请求之前就是 `INVALID_ARGUMENTS`；`limit` 传成字符串的照下节解析。0.2 的面上没有它。
+
+等我记的门 `world_pending_gates`（#204，锁版契约之外的读接口，见 [ADR-0013](adr/0013-pending-gates-judged-by-the-commit-path.md)）：0.3 的面（含 `auto` 选了 0.3）才有，不在登记的 `agent_face` 里；是读工具，只读凭证同样有。
+
+| 工具 | HTTP | 参数 |
+|-|-|-|
+| `world_pending_gates` | `GET /v1/world/gates/pending` | `principal`（必填）：要看的那个人的主体 id |
+
+- MCP 的凭证是 Agent 的，不是人的，所以 `principal` 必填；没给或不是 id，在发请求之前就返回 `INVALID_ARGUMENTS`。world 读按 scope 全读，可以看任何人的。
+- 返回原样交出，分两张表：
+  - `gates`：等他记的门，现在能记的，与被守卫拦着的；
+  - `optional`：再确认与关注标记，只列能记的。
+- 每项给对象头、门（动作、中文名、登记的谁记）、逐个结果的 `recordable`、`candidate_source`、`waiting_since`：
+  - 被拦的结果在 `blocked_by` 里写守卫、说明，以及它在等谁的哪道门（`waiting_on`）；
+  - `candidate_source` 是候选来源：门钉的修订 `pins`、确认接受时写回的候选所在的承诺事件、对象最新的状态快照；
+  - `waiting_since` 是对象进入当前状态（或开这一轮）的事件与时刻。
+- 判定走提交时的判权：清单说能记的，那个人去 prepare 就能过；清单说被拦的，prepare 被同一条守卫拒。只读，什么都不写。
+- 指定 Strategy 本轮与确认治理点变更不在清单里。
+- 门只由人记：Agent 只能提醒那个人、告诉他被谁拦着，不能替他记。
+- 运行日志：对象头与上游的简头不带内容，不算读到，`read_refs` 为空；门钉的修订进 `refs`，事件 id 进 `event_ids`。
 
 ## auto：跟随 scope
 

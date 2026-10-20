@@ -74,7 +74,7 @@ tkos-world act world_start --target "$TARGET" --params @start.json --reason "开
 
 ## 选 0.3
 
-`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，契约 Agent 面上的命令与选 0.2 完全相同（契约 0.3 第 9.3 节：0.3 的 Agent 面与 0.2 相同），`act` 的 `contract_version` 为 `tkos.world/0.3`；另多一个读命令 `find-events`（锁版契约之外，见[下文](#事件检索find-events)）。差别都在 HTTP 面判的规则与读回的形状上：
+`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，契约 Agent 面上的命令与选 0.2 完全相同（契约 0.3 第 9.3 节：0.3 的 Agent 面与 0.2 相同），`act` 的 `contract_version` 为 `tkos.world/0.3`；另多两个读命令，都在锁版契约之外：`find-events`（见[事件检索](#事件检索find-events)）与 `gates`（见[等我记的门](#等我记的门gates)）。差别都在 HTTP 面判的规则与读回的形状上：
 
 - 交付即关闭：Agent 记的 Activity 交付直接进入已关闭，不再由人验收；人工把关靠计划内的治理点，Task DRI 要纠正就提问题或重开。
 - Task、Mission 的完成由对象 DRI 本人确认完成（`world_confirm_completion`），只由人记、可按委托代记，不在 `act` 的动作里；确认 Task 计划、确认治理点变更、确认 Task 改动、再确认 Mission 是门，重开、取消也不在。0.2 的验收通过、退回在 0.3 里没有了。
@@ -112,11 +112,34 @@ tkos-world find-events --cites <会议事件 id>
 tkos-world find-events --cites <会议事件 id> --cursor "<上一页的 next_cursor>"
 ```
 
+### 等我记的门：gates
+
+`tkos-world gates [--principal <人主体 id>]` 打 `GET /v1/world/gates/pending`（#204，见 [ADR-0013](adr/0013-pending-gates-judged-by-the-commit-path.md)）。选 0.3 与 `auto` 时有，选 0.2 时没有。它是锁版契约之外的读：不在登记的 Agent 面里，只读凭证也能用。
+
+- `--principal` 是要看的那个人的主体 id，原样作查询参数。不给就算凭证本人，凭证要是人的；Agent 的凭证不给是 422。world 读按 scope 全读，可以看任何人的。
+- 返回两张表：
+  - `gates`：等他记的门，现在能记的，与被守卫拦着的；
+  - `optional`：可记但不改状态的再确认与关注标记，只列能记的。
+- 每项给：
+  - `object`：对象头，同列对象；
+  - `gate`：门动作、中文名、登记的谁记；
+  - `outcomes`：逐个结果的 `recordable`。被拦的在 `blocked_by` 里写守卫与说明，以及它在等谁的哪道门（`waiting_on`）；
+  - `candidate_source`：候选来源，门钉的修订 `pins`、确认接受时写回的候选所在的承诺事件、对象最新的状态快照；
+  - `waiting_since`：对象进入当前状态（或开这一轮）的事件与记录时刻，UTC。
+- 判定走提交时的判权：清单说能记的，那个人去 prepare 就能过；清单说被拦的，prepare 被同一条守卫拒。只读，什么都不写。
+- 指定 Strategy 本轮与确认治理点变更不在清单里。
+- 门只由人记：Agent 读到也记不了，只能提醒那个人、告诉他被谁拦着。
+
+```sh
+export TKOS_WORLD_CONTRACT_VERSION=auto
+tkos-world gates --principal <人主体 id> | jq '.gates[] | {title: .object.title, gate: .gate.display_name, recordable}'
+```
+
 ## auto：跟随 scope
 
 一个 scope 原地升级到 0.3 是一个事务：它的全部 world 对象一起切过去，切换后这个 scope 的写入一律要带 `tkos.world/0.3`，还声明 0.2 的写入被拒（契约 0.3 第 1.1、1.2、1.6 节）。`TKOS_WORLD_CONTRACT_VERSION=auto` 让命令行在切换前后都声明对的版本：
 
-- 命令与选 0.3 时相同（含 `find-events`）。读不带契约版本（HTTP 面按对象绑定的版本出形状），照常发；`act`（包括 `--prepare-only`）在 prepare 之前先 `GET /v1/world/objects?limit=1`，取第一项的 `contract_version` 声明。
+- 命令与选 0.3 时相同（含 `find-events` 与 `gates`）。读不带契约版本（HTTP 面按对象绑定的版本出形状），照常发；`act`（包括 `--prepare-only`）在 prepare 之前先 `GET /v1/world/objects?limit=1`，取第一项的 `contract_version` 声明。
 - 只解析成 `tkos.world/0.2` 或 `tkos.world/0.3`：列对象被拒时原样打出、退出码 1；scope 里还没有对象，或第一项是 0.1 的，认不出，退出码 2；两种都什么都不写，这时显式写版本。
 - 这一次探测用的是现有的列对象端点，不是新接口；服务端没有「这个 scope 是哪一版」的专门接口。
 - 显式写了 `tkos.world/0.2` 或 `tkos.world/0.3` 的不探测，照写的声明。

@@ -15,9 +15,10 @@ scope 的写入一律要带 0.3（契约 0.3 第 1.1、1.6 节），所以 auto 
 认不出时什么都不写。读不带契约版本（HTTP 面按对象绑定的版本出形状），不多发这一次请求。
 
 读：get、state、events（0.1 另有 children）对应 /v1/world/objects/{id} 的读投影，context 是取上下文（每次调用落一行）；
-0.2、0.3 另有 list，即列对象（GET /v1/world/objects，按单元或域、类型、周期与外部引用筛选，--cursor 取下一页）。
+0.2、0.3 另有 list，即列对象（GET /v1/world/objects，按单元或域、类型、周期与外部引用筛选，--cursor 取下一页）；
 0.3 与 auto 另有 find-events，即事件检索（GET /v1/world/events，#201，锁版契约之外，ADR-0012；与 MCP 一样只在 0.3 的面上）：
-按类别、发生时刻起止、对象、记录者、被代记的人、引用了哪条事件与正文子串查事件，--cursor 取下一页。
+按类别、发生时刻起止、对象、记录者、被代记的人、引用了哪条事件与正文子串查事件，--cursor 取下一页；
+0.3 与 auto 另有 gates，即等我记的门（GET /v1/world/gates/pending，锁版契约之外的读，#204、ADR-0013）。
 写：act <动作> 先 prepare 再 commit，同一条命令、同一个幂等键；--prepare-only 只做 prepare。参数与目标按契约
 原样给 JSON（字面量、@文件或 - 读标准输入）。target 取自 get 返回的 object_id、revision_id 与 object_version
 （作 expected_version；0.2、0.3 在 business 组里），不在写入时替调用方重新取：那样会绕过版本检查。
@@ -64,9 +65,10 @@ _READS_V02 = {**{name: read for name, read in _READS.items() if name != "childre
 # 同 tkos-world-mcp 只加在 0.3 上；auto 的读不看 scope 的版本，也有它。
 _FIND_QUERY = ("category", "occurred_from", "occurred_to", "subject", "principal", "on_behalf_of", "cites", "q", "limit",
                "cursor")
-_READS_V03 = {**_READS_V02, "find-events": (None, _FIND_QUERY)}
+# 等我记的门（#204，ADR-0013）同样在锁版契约之外、只在 0.3 上：GET /v1/world/gates/pending，不带对象 id。
+_READS_V03 = {**_READS_V02, "find-events": (None, _FIND_QUERY), "gates": (None, ("principal",))}
 # 契约版本 -> (act 接受的动作, 读子命令)。0.3 的 Agent 面与 0.2 相同（契约 0.3 第 9.3 节、登记 agent_face），读另有
-# 事件检索；auto 在 0.2、0.3 之间选，命令同 0.3。
+# 事件检索与等我记的门；auto 在 0.2、0.3 之间选，命令同 0.3。
 FACES = {CONTRACT_VERSION: (AGENT_ACTIONS, _READS), CONTRACT_V02: (AGENT_ACTIONS_V02, _READS_V02),
          CONTRACT_V03: (AGENT_ACTIONS_V02, _READS_V03), AUTO: (AGENT_ACTIONS_V02, _READS_V03)}
 
@@ -147,6 +149,10 @@ def _parser(version: str = CONTRACT_VERSION) -> argparse.ArgumentParser:
         finding.add_argument("--q", help="content.text 里的子串，原样匹配（区分大小写）")
         finding.add_argument("--limit", type=int, help="每页条数（默认 50，最多 100）")
         finding.add_argument("--cursor", help="上一页返回的 next_cursor")
+    if "gates" in reads:
+        gates = commands.add_parser("gates", help="等我记的门：这个人现在能记的门与被守卫拦着的门，另列再确认与关注标记"
+                                                  "（锁版契约之外的读，只读）")
+        gates.add_argument("--principal", help="要看的那个人的主体 id；不给是凭证本人，凭证要是人的（Agent 的凭证必须给）")
     context = commands.add_parser("context", help="取上下文：从该对象沿主干向上组装上下文包，每次调用落一行")
     context.add_argument("object_id", type=_object_id)
     context.add_argument("--question", required=True, help="要回答的问题，只做记录，不影响返回的内容")
@@ -178,6 +184,8 @@ def _read(http: httpx.Client, args: argparse.Namespace) -> httpx.Response:
     if args.command == "find-events":  # 事件检索：同列对象，不带对象 id，给了的筛选与分页原样作查询参数
         query = {name: getattr(args, name) for name in _FIND_QUERY if getattr(args, name) is not None}
         return http.get("/v1/world/events", params=query or None)
+    if args.command == "gates":  # 等我记的门：不带对象 id，给了 principal 原样作查询参数
+        return http.get("/v1/world/gates/pending", params={"principal": args.principal} if args.principal else None)
     path = f"/v1/world/objects/{args.object_id}"
     if args.command == "context":
         budget = {key: getattr(args, key) for key in ("max_chars", "max_events_per_object")

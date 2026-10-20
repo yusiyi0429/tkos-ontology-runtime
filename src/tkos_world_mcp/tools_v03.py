@@ -12,8 +12,9 @@ upgraded_from（第 1.3 节）；取上下文的「现在怎样」写出升级�
 块（第 9.3、12 节），Task 计划确认之后删改治理点要先有人确认（第 10.5 节）；开始改用 Mission DRI 的叫法（第 1 节）；
 交付即关闭，不再由人验收（第 9.3、10.6 节）。其余工具的说明与 0.2 相同。
 
-另有一个读工具不在契约的 Agent 面上：事件检索 world_find_events（GET /v1/world/events，#201，锁版契约之外的读接口，
-ADR-0012），只加在 0.3 的面上（0.2 的面不加）；它是读工具，只读凭证也有。
+另有锁版契约之外的读（ADR-0012），不在登记的 agent_face 里，只加在 0.3 的面上（auto 选 0.3 时也有，0.2 的面不加）；
+都是读工具，只读凭证同样有：事件检索 world_find_events（GET /v1/world/events，#201）与等我记的门 world_pending_gates
+（GET /v1/world/gates/pending，#204，ADR-0013）。
 """
 from __future__ import annotations
 
@@ -90,9 +91,9 @@ FIND_EVENTS = (
     "next_cursor，limit 每页条数（默认 50，最多 100），next_cursor 不为空时原样作 cursor 取下一页。")
 _EVENT_ID = {"type": "string", "pattern": f"^(?:event:)?(?i:{_UUID})$", "maxLength": 42,
              "description": "事件 id，或引用形式 event:<事件 id>"}
-# 工具名 -> (说明, 参数 schema)：契约 Agent 面上的名字与参数逐个同 0.2（契约 0.3 第 9.3 节），说明按 0.3；另加事件检索。
-TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
-    **{name: (DESCRIPTIONS.get(name, description), schema) for name, (description, schema) in TOOLS_V02.items()},
+# 锁版契约之外的读（ADR-0012）：不在登记的 agent_face 里，只在 0.3 的面上；只读凭证也有。事件检索见上，等我记的门见
+# #204、ADR-0013。
+BEYOND: dict[str, tuple[str, dict[str, Any]]] = {
     "world_find_events": (FIND_EVENTS, _schema({
         "category": {"type": "string", "description": "外部事件的类别，例如 meeting"},
         "occurred_from": {"type": "string", "description": "发生时刻不早于它，带时区的时刻"},
@@ -103,12 +104,28 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
         "cites": _EVENT_ID,
         "q": {"type": "string", "description": "content.text 里的子串，原样匹配"},
         "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-        "cursor": {"type": "string", "description": "上一页返回的 next_cursor"}}, []))}
-# 读工具 -> (方法, 路径, 查询参数)：0.2 的五读加事件检索（只读凭证收窄时按这里留工具）。
+        "cursor": {"type": "string", "description": "上一页返回的 next_cursor"}}, [])),
+    "world_pending_gates": (
+        "等我记的门（GET /v1/world/gates/pending，锁版契约之外的读）：principal 是要看的那个人的主体 id（人；Agent 的"
+        "凭证必须给）。返回 gates——等他记的门，现在能记的与被守卫拦着的：outcomes 逐个结果给 recordable，被拦的 "
+        "blocked_by 写明守卫、说明与它在等谁的哪道门（waiting_on）——与 optional（可记但不改状态：再确认、关注标记，"
+        "只列能记的）。每项另有对象头、门动作与谁记、candidate_source（候选来源：门钉的修订 pins、确认接受时写回的"
+        "候选所在事件、最新状态快照）与 waiting_since（对象进入当前状态或开这一轮的事件与时刻）。判定与他本人提交时的"
+        "判权一致，只读；指定 Strategy 本轮与确认治理点变更不在清单里。门只由人记：Agent 只能提醒他、告诉他被谁拦着，"
+        "不能替他记。",
+        _schema({"principal": {**_OBJECT_ID, "description": "要看的那个人（人）的主体 id"}}, ["principal"])),
+}
+# 工具名 -> (说明, 参数 schema)：契约 Agent 面上的名字与参数逐个同 0.2（契约 0.3 第 9.3 节），说明按 0.3；另加契约之外的读。
+TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
+    **{name: (DESCRIPTIONS.get(name, description), schema) for name, (description, schema) in TOOLS_V02.items()},
+    **BEYOND}
+# 读工具 -> (方法, 路径, 查询参数)：0.2 的五读加契约之外的两读（只读凭证收窄时按这里留工具）。
 READS = {**READS_V02, "world_find_events": ("GET", "/v1/world/events", (
-    "category", "occurred_from", "occurred_to", "subject", "principal", "on_behalf_of", "cites", "q", "limit", "cursor"))}
+    "category", "occurred_from", "occurred_to", "subject", "principal", "on_behalf_of", "cites", "q", "limit", "cursor")),
+         "world_pending_gates": ("GET", "/v1/world/gates/pending", ("principal",))}
 
 FACE = Face(CONTRACT_VERSION, TOOLS, READS, REF, COMPONENT,
             "tkos.world/0.3 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
-            "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明；另有事件检索（world_find_events，契约之外）。"
-            "Activity 交付即关闭；确认完成与各道门只由人记，不在这里。回答「为什么」按主干逐层引到公司。")
+            "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明；另有契约之外的两读：事件检索（world_find_events）"
+            "与等我记的门（world_pending_gates，某人现在等他记的门与拦着他的守卫）。Activity 交付即关闭；确认完成与各道门"
+            "只由人记，不在这里。回答「为什么」按主干逐层引到公司。")

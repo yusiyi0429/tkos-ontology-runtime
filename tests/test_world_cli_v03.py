@@ -1,8 +1,9 @@
 """tkos-world 的 0.3 Agent 面（票 #175）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时打一个假的 HTTP 面。
 
-断言子命令与 act 的动作清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同），另加事件检索 find-events
-（#201，锁版契约之外，ADR-0012，筛选原样作查询参数），确认完成、新门、重开、
-取消与 0.2 才有的验收通过、退回这些面外的动作与代记在发请求之前就以用法错误拒绝；每个写 prepare 再 commit、声明 0.3。
+断言子命令与 act 的动作清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同），另有两个锁版契约
+之外的读：事件检索 find-events（#201，ADR-0012，筛选原样作查询参数）与等我记的门 gates（#204，ADR-0013）；确认完成、
+新门、重开、取消与 0.2 才有的验收通过、退回这些面外的动作与代记在发请求之前就以用法错误拒绝；每个写 prepare 再
+commit、声明 0.3。
 auto（契约 0.3 第 1.6 节）只在 act 之前列一个对象、按它绑定的版本声明，读不多发这一次请求；认不出（没有对象、0.1 对象）
 退出码 2、列对象被拒退出码 1，都什么都不写。默认 0.1 与选 0.2 的行为由 test_world_cli.py、test_world_cli_v02.py 原样
 覆盖。不连数据库，也不启动真 API。
@@ -24,9 +25,11 @@ V01, V02, V03, AUTO = "tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3", "aut
 OUTSIDE = {item["action"] for item in REGISTRY["actions"] if not item["agent_face"]} | {"world_accept", "world_reject"}
 RECORD = {"category": "meeting", "subject_refs": [f"{OBJ}@3"], "occurred_at": "2026-10-14T01:00:00Z",
           "content": {"text": "周会"}, "declaration": DECLARATION}
-# 0.3 与 auto 的子命令：契约 Agent 面上的同 0.2，另有事件检索（契约之外）。
-COMMANDS_03 = [*COMMANDS[:COMMANDS.index("list") + 1], "find-events", *COMMANDS[COMMANDS.index("list") + 1:]]
+# 0.3 与 auto 的子命令：契约 Agent 面上的同 0.2，另有事件检索与等我记的门（都在契约之外）。
+COMMANDS_03 = [*COMMANDS[:COMMANDS.index("list") + 1], "find-events", "gates",
+               *COMMANDS[COMMANDS.index("list") + 1:]]
 FOUND = {"items": [{"event_id": EVENT, "kind": "event.recorded", "category": "meeting"}], "next_cursor": None}
+PENDING = {"contract_version": V03, "principal": {"principal_id": REV}, "gates": [], "optional": []}
 
 
 def listed(version: str | None) -> tuple[int, dict]:
@@ -37,7 +40,7 @@ def listed(version: str | None) -> tuple[int, dict]:
 
 
 class ScopeApi(FakeApi):
-    """另回列对象：GET /v1/world/objects 回 scope 里的对象头，默认这个 scope 在 0.3。"""
+    """另回列对象：GET /v1/world/objects 回 scope 里的对象头，默认这个 scope 在 0.3；等我记的门回一张空清单。"""
 
     def __init__(self) -> None:
         super().__init__()
@@ -48,6 +51,8 @@ class ScopeApi(FakeApi):
             return self.listed
         if path == "/v1/world/events":
             return 200, FOUND
+        if path == "/v1/world/gates/pending":
+            return 200, PENDING
         return super().reply(path, body)
 
 
@@ -124,6 +129,24 @@ def test_on_behalf_recording_is_refused_before_any_http_call(api, capsys, monkey
         main(act(action, {"on_behalf_of": on_behalf}, TARGET))
     assert exit_.value.code == 2 and "on_behalf_of" in capsys.readouterr().err
     assert api.requests == []
+
+
+@pytest.mark.parametrize("version", [V03, AUTO])
+def test_gates_reads_the_pending_gates_of_the_named_person_or_of_the_credential(api, capsys, monkeypatch, version):
+    """等我记的门（#204）：--principal 原样作查询参数（命令行参数本来就是字符串）；不给就不带，由 HTTP 面按凭证本人算。
+    读不问 scope 的版本；0.2 没有这个子命令。"""
+    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", version)
+    assert main(["gates", "--principal", REV]) == 0
+    assert json.loads(capsys.readouterr().out) == PENDING
+    assert main(["gates"]) == 0
+    assert [(r["method"], r["path"], r["query"], r["authorization"]) for r in api.requests] == [
+        ("GET", "/v1/world/gates/pending", {"principal": [REV]}, f"Bearer {TOKEN}"),
+        ("GET", "/v1/world/gates/pending", {}, f"Bearer {TOKEN}")]
+    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", V02)
+    with pytest.raises(SystemExit) as exit_:
+        main(["gates", "--principal", REV])
+    assert exit_.value.code == 2 and choices(capsys.readouterr().err) == COMMANDS
+    assert len(api.requests) == 2
 
 
 # ------------------------------------------------------------------ auto：跟随 scope

@@ -1,11 +1,11 @@
 """tkos-world-mcp 的 0.3 Agent 面（票 #175）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时，用 mcp 客户端
 经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
-断言工具清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同的五读八写）另加事件检索 world_find_events
-（#201，锁版契约之外，ADR-0012；登记不改），确认完成、新门、重开、取消与
-0.2 才有的验收通过、退回这些面外的工具与代记在发请求之前就拒绝；名字与参数同 0.2，说明按 0.3（交付即关闭、没有
-「待验收」，取对象与列对象说明 upgraded_from）；每个写工具 prepare 再 commit、声明 0.3。事件检索把筛选原样作查询参数，
-只读凭证也有它。auto（契约 0.3 第 1.6 节：切换
+断言工具清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同的五读八写）另加两个锁版契约之外的读：事件
+检索 world_find_events（#201，ADR-0012）与等我记的门 world_pending_gates（#204，ADR-0013），登记不改；确认完成、新门、
+重开、取消与 0.2 才有的验收通过、退回这些面外的工具与代记在发请求之前就拒绝；名字与参数同 0.2，说明按 0.3（交付即关闭、
+没有「待验收」，取对象与列对象说明 upgraded_from）；每个写工具 prepare 再 commit、声明 0.3。事件检索把筛选原样作查询
+参数，等我记的门要带 principal；两者只读凭证也有。auto（契约 0.3 第 1.6 节：切换
 后这个 scope 的写入一律带 0.3）在自检之后列一个对象，按它绑定的版本选 0.2 或 0.3 的面；认不出（没有对象、0.1 对象、
 列对象被拒、答复不成形）就启动即退出；钉死的版本不多发这一次请求。不连数据库，也不启动真 API；真 API 上的 0.3
 Agent 面见 test_world_agent_face_v03_db.py，事件检索见 test_world_event_search_db.py。
@@ -42,11 +42,30 @@ RECORD = {"category": "meeting", "subject_refs": [f"{TASK}@3"], "occurred_at": "
           "content": {"text": "周会"}, "declaration": DECLARATION}
 # 0.3 里不在 Agent 面上的动作（登记 agent_face 为否），加上 0.2 才有、0.3 去掉了的验收通过与退回。
 OUTSIDE = {item["action"] for item in REGISTRY["actions"] if not item["agent_face"]} | {"world_accept", "world_reject"}
-# 契约之外的工具：事件检索（#201，ADR-0012），只在 0.3 的面上。
-BEYOND = {"world_find_events"}
+# 契约之外的工具（ADR-0012），只在 0.3 的面上：事件检索（#201）与等我记的门（#204，ADR-0013）。
+BEYOND = {"world_find_events", "world_pending_gates"}
 # 事件检索的一页（world_event_search）：每条同取事件。
 FOUND = {"items": [{**EVENT_VIEW, "content": {**EVENT_VIEW["content"], "text": "灯塔周会：定了 ModelHub 的接口"}}],
          "next_cursor": "cursor-3"}
+PERSON = "5b1c7e2c-7d4f-4c1e-9a55-3a4f1c2d9e07"
+PENDING = {"contract_version": V03,
+           "principal": {"principal_id": PERSON, "principal_type": "human", "display_name": "某同事本人"},
+           "gates": [{"object": {**HEADER, "object_type": "PeriodGoal", "lifecycle": {"status": "draft",
+                                                                                      "display_name": "草稿"},
+                                 "contract_version": V03},
+                      "gate": {"action": "world_commit_period_goal", "display_name": "承诺周期目标", "event_kind": "commit",
+                               "recorded_by": "RU DRI"},
+                      "recordable": False,
+                      "outcomes": [{"outcome": None, "recordable": False, "blocked_by": [{
+                          "guard": "formation_anchors", "description": "goal_ref 指向的长期目标当前处于已确认",
+                          "waiting_on": [{"object": {"object_id": MISSION, "object_type": "LongTermGoal", "version": 2,
+                                                     "title": "单元长期目标",
+                                                     "lifecycle": {"status": "draft", "display_name": "草稿"}},
+                                          "gate": {"action": "world_confirm_long_term_goal",
+                                                   "display_name": "确认长期目标", "recorded_by": "CEO"}}]}]}],
+                      "candidate_source": {"pins": f"{TASK}@3", "event_id": None, "snapshot": None},
+                      "waiting_since": {"event_id": EVENT, "recorded_at": "2026-10-09T02:11:00Z"}}],
+           "optional": []}
 
 
 class FakeApi(FakeApiV02):
@@ -64,6 +83,8 @@ class FakeApi(FakeApiV02):
             return self.listed
         if path == "/v1/world/events":
             return 200, FOUND
+        if path == "/v1/world/gates/pending":
+            return 200, PENDING
         status, reply = super().reply(method, path, body)
         if path == "/v1/actions" and status == 200:
             reply = {**reply, "result": {**reply["result"], "contract_version": body["contract_version"]}}
@@ -111,6 +132,7 @@ def test_the_0_3_server_offers_exactly_the_contract_agent_face(api, tmp_path):
     assert "DRI 维护块" in said["world_revise_object"] and "Mission DRI 的 Agent" in said["world_start"]
     assert {name for name in contract if said[name] != tools_v02.TOOLS[name][0]} == set(tools_v03.DESCRIPTIONS)
     assert "锁版契约之外" in said["world_find_events"] and "world_find_events" in tools_v03.FACE.instructions
+    assert "锁版契约之外" in said["world_pending_gates"] and "world_pending_gates" in tools_v03.FACE.instructions
     assert "交付即关闭" in tools_v03.FACE.instructions and tools_v03.FACE.contract_version == V03
     # 回答「为什么」按主干逐层引到公司（研究报告 2026-10-15 第 1.6 节）：取上下文的说明与服务说明都带这句，0.2 同。
     assert LAYERED_WHY in said["world_get_context"] and "回答「为什么」按主干逐层引到公司" in tools_v03.FACE.instructions
@@ -202,6 +224,23 @@ def test_find_events_passes_each_filter_as_the_query_parameter_of_the_same_name(
     assert first["arguments"] == given and first["read_event_ids"] == [EVENT]
 
 
+def test_pending_gates_reads_the_named_persons_list_and_needs_the_principal(api, tmp_path):
+    """等我记的门（#204）：Agent 的凭证不是人，要看谁就带谁的主体 id；没给或不是 id 在发请求之前就拒绝。返回原样交出，
+    对象头与上游简头不带内容，不算读到。"""
+    _, results = run_session(api, tmp_path, [
+        ("world_pending_gates", {"principal": PERSON}), ("world_pending_gates", {}),
+        ("world_pending_gates", {"principal": "CEO"})], version=V03)
+    assert [(r["method"], r["path"], r["query"], r["authorization"]) for r in api.requests] == [
+        ("GET", "/v1/world/gates/pending", {"principal": [PERSON]}, f"Bearer {TOKEN}")]
+    assert not results[0].is_error and results[0].structured_content == PENDING
+    assert [result.is_error for result in results[1:]] == [True, True]
+    lines = log_lines(tmp_path)
+    assert [(line["tool"], line["status"], line["error_code"]) for line in lines] == [
+        ("world_pending_gates", 200, None), ("world_pending_gates", None, "INVALID_ARGUMENTS"),
+        ("world_pending_gates", None, "INVALID_ARGUMENTS")]
+    assert lines[0]["read_refs"] == [] and f"{TASK}@3" in lines[0]["refs"] and EVENT in lines[0]["event_ids"]
+
+
 # ------------------------------------------------------------------ auto：跟随 scope
 def test_auto_lists_one_object_after_the_self_check_and_declares_the_version_it_is_bound_to(api, tmp_path):
     tools, results = run_session(api, tmp_path, [("world_record_event", RECORD)], version=AUTO)
@@ -227,7 +266,7 @@ def test_auto_in_a_scope_not_yet_upgraded_offers_the_0_2_face(api, tmp_path):
 def test_auto_narrows_the_face_it_picked_for_a_read_only_credential(api, tmp_path):
     api.identity = (200, {**IDENTITY, "credential": {"access_level": "read", "expires_at": None}})
     tools, results = run_session(api, tmp_path, [("world_record_event", RECORD)], version=AUTO)
-    assert set(tools) == READS | BEYOND and results[0].is_error  # 事件检索是读工具，只读凭证也有
+    assert set(tools) == READS | BEYOND and results[0].is_error  # 两个契约之外的读都是读工具，只读凭证也有
     assert [r["path"] for r in api.requests] == ["/v1/world/objects"]
     assert tools["world_get_object"].description == tools_v03.TOOLS["world_get_object"][0]
 
@@ -262,7 +301,7 @@ def test_auto_stops_at_start_when_the_http_face_goes_away_after_the_self_check(a
     assert "Traceback" not in run.stderr
 
 
-@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 14)])  # 0.3 另有事件检索
+@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 15)])  # 0.3 另有事件检索与等我记的门
 def test_a_pinned_version_does_not_ask_for_the_scope_version(api, tmp_path, version, count):
     tools, _ = run_session(api, tmp_path, [], version=version)
     assert len(tools) == count and api.requests == []

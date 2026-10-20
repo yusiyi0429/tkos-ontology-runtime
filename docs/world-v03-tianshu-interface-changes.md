@@ -313,3 +313,26 @@
 1. 定位刚开的会：`GET /v1/world/events?category=meeting&occurred_from=2026-10-28T13:00:00%2B08:00&q=灯塔`；知道挂在哪个 Mission 上的，加 `subject=<Mission id>`。
 2. 会后修改照现在的写法：另记一条，`content.refs` 引用原会议事件；记错了用更正（`category: correction` 加 `supersedes_event_id`）。读时 `cites=event:<原会议事件 id>` 一次取到原事件、各条补充与更正。补充都引用原事件、不引用别的补充时，一层就取全。
 3. 按参会人精确查还不行：要等会议规则定下来、事件有结构化的参会人字段（#201「不在本票」）；在那之前只能按正文里的名字查，可能有重名。
+
+## 十三、等我记的门（2026-10-20 新增，锁版契约之外，还没上 world-02）
+
+这一项不是 0.3 契约的变化，是锁版契约之外加的读侧接口（ADR-0012 总论，ADR-0013 本接口）。天枢不用就不用改。**还没上 world-02**：部署拟 11 月第一周，另批；在那之前 world-02 上这个端点是 404。
+
+`GET /v1/world/gates/pending?principal=<人主体 id>`：这个人现在等他记的门。
+
+- **谁能读**：scope 内有生效指派的凭证都能读任何人的，只读凭证也能，不另开权限。天枢的服务主体不是人，必须带 `principal`，不带是 422。`principal` 不是本 scope 有效的人（Agent、不存在、不是 id），以及不认识、重复的查询参数，都是 422。scope 还有对象绑在 0.1、0.2 时是 409 `PROTOCOL_NOT_SUPPORTED`。
+- **返回**：`{contract_version, principal, gates, optional}`。
+  - `gates` 是等他记的门：现在能记的，与被守卫拦着的。
+  - `optional` 是可记但不改状态的再确认与关注标记，只列能记的。确认 Task 计划第一次之前在 `gates` 里，之后在 `optional` 里。
+  - 两张表都按等待起算从早到晚排。
+- **每项**：
+  - `object`：对象头，同列对象；
+  - `gate`：`action`、`display_name`、`event_kind`、`recorded_by`；
+  - `recordable`：至少一个结果能记；
+  - `outcomes`：每个结果一项，`{outcome, recordable, blocked_by}`。没有结果的门，`outcome` 为 `null`。
+  - `candidate_source`：候选来源 `{pins, event_id, snapshot}`，分别是门钉的修订、确认接受时写回的候选所在的承诺事件、对象最新的状态快照。不叫 `candidate`：取对象 `business.round.candidate` 是候选内容本身；
+  - `waiting_since`：`{event_id, recorded_at}`，对象进入当前状态、开这一轮或 Strategy 指定本轮的那条事件。
+- **被拦**：`blocked_by` 每项是 `{guard, description, waiting_on}`。`waiting_on` 每项是 `{object, gate}`：上游对象的简头，与它在等的门 `{action, display_name, recorded_by}`；没有门可等（例如要在周期目标里引用已确认的公司复盘）时 `gate` 为 `null`。在这个人自己手里的守卫（例如承诺 Mission 要带 Task 全景）`waiting_on` 为空。
+- **判定**：以那个人的身份走一遍提交时的判权，只读、不提交。清单说能记的，他去 prepare 就能过；清单说被拦的，prepare 被同一条守卫拒。判定按对象当前最新修订、不带候选：带候选的承诺按候选判。指定 Strategy 本轮与确认治理点变更不在清单里。
+- **门只由人记**：天枢读到某人能记的门，可以提醒他、生成请求消息（#197），不能替他记；代记仍要他本人登记的委托。
+- 服务主体按委托覆盖的人第二版再做，候选到期见 #203。

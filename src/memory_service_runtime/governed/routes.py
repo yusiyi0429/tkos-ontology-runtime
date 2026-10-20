@@ -259,6 +259,19 @@ def world_client_wheel(request: Request, token: Annotated[str, Depends(bearer)])
                         headers={"Cache-Control": "no-store"})
 
 
+@router.get("/world/gates/pending")
+def world_pending_gates(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
+                        principal: Annotated[uuid.UUID | None, Query()] = None):
+    """等我记的门（#204，锁版契约之外，ADR-0013）：这个人（不给 principal 时是调用者本人，要是人）现在能记的门与被守卫
+    拦着的门，另列再确认与关注标记；判定走 0.3 执行类真实的判权，只读、不提交，见 world_v03_gates。不认识的参数 422。"""
+    from . import world_v03_gates
+    workbench.strict_query(request.query_params, {"principal"})
+    with db.transaction(token) as (conn, ctx):
+        result = world_v03_gates.pending(conn, ctx, str(principal) if principal else None)
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @router.get("/objects/{object_id}/revisions/{revision_id}")
 def revision_get(object_id: uuid.UUID, revision_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):

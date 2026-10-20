@@ -54,7 +54,10 @@ COPIES = {
         "component_changes", "plan_confirmation",  # Task 的计划确认与相对确认版的变化（#171，第 15.1 节，决 0.3-6）
         "context",  # 取上下文的入口，组装在 world_v03_context
         "refuse_replay_if_revoked_after_upgrade",  # 升级前代记的 0.2 回执：0.3 撤了委托就不再重放（#174，ADR-0011 决定 4）
+        # 不是契约改动：取事件拆成两段，事件检索（#201，锁版契约之外）共用同一份投影，取事件的行为不变（ADR-0012）
+        "event_rows", "event_views",
     }, set(), {
+        "events",  # 改由 event_rows、event_views 组成（#201，ADR-0012）
         IMPORTS, "readable",  # 读的是 0.3 对象（解释标签 world_v0_3）
         "lifecycle_events", "lifecycle", "object_view",  # 分段推导，读投影带 upgraded_from（第 1.2、1.3 节）；另带基线
         "read_object",  # 取对象时 Mission 另给 business.baseline（#170，第 15.1 节）

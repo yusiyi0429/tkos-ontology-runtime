@@ -298,7 +298,8 @@ def test_the_build_takes_only_locked_wheels_for_its_architecture() -> None:
 def test_the_smoke_expects_the_tools_of_the_0_2_mcp_face() -> None:
     from tkos_world_mcp.tools_v02 import TOOLS
     from tkos_world_mcp.tools_v03 import TOOLS as TOOLS_V03
-    assert smoke.MCP_TOOLS == sorted(TOOLS) == sorted(TOOLS_V03)  # 0.3 的 Agent 面与 0.2 同名
+    assert smoke.MCP_TOOLS == sorted(TOOLS)  # 0.3 的 Agent 面与 0.2 同名；0.3 另有契约之外的事件检索（#201，ADR-0012）
+    assert smoke.MCP_TOOLS_V03 == sorted(TOOLS_V03) == sorted([*TOOLS, "world_find_events"])
 
 
 def smoke_for(tmp_path, recorded=None, items=()):

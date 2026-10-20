@@ -112,7 +112,7 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 ## 选 0.3
 
-`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，工具与选 0.2 完全相同：五读八写，名字与参数一个不差（契约 0.3 第 9.3 节，登记 `agent_face` 两版相同）；写入的 `contract_version` 是 `tkos.world/0.3`，几个工具的说明按 0.3 改了：
+`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，契约 Agent 面上的工具与选 0.2 完全相同：五读八写，名字与参数一个不差（契约 0.3 第 9.3 节，登记 `agent_face` 两版相同）；另多一个读工具 `world_find_events`（锁版契约之外，见下）。写入的 `contract_version` 是 `tkos.world/0.3`，几个工具的说明按 0.3 改了：
 
 - `world_deliver`：交付即完成，Activity 直接进入已关闭，不再由人验收；人工把关靠计划内的治理点，Task DRI 要纠正就提问题或重开。撤回自己记的交付，Activity 回到进行中。
 - `world_get_object`、`world_list_objects`：生命周期没有已交付、调整中；scope 升级时停在这两个状态、此后还没有新状态的对象，生命周期另带 `upgraded_from`（升级前的契约版本、0.2 状态与中文名、推出它的事件），否则为 `null`。`protocol.contract_version`、对象头的 `contract_version` 是对象绑定的版本。
@@ -122,6 +122,18 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 - `world_start`：Mission 作为 Mission DRI 的 Agent 开始（0.2 说明里叫 Owner），规则不变。
 
 不在面上的：确认完成（Task、Mission 的完成只由对象 DRI 本人确认，可按委托代记）、确认 Task 计划、确认治理点变更、确认 Task 改动、再确认 Mission、重开、取消，以及 0.2 才有的验收通过与退回；调用它们、或给写工具带 `on_behalf_of`，在发请求之前就返回 `INVALID_ARGUMENTS`。运行日志同 0.2。只有 scope 已升级到 0.3 时才选它；不想跟着切换改配置，用 `auto`。
+
+事件检索 `world_find_events`（#201，锁版契约之外的读接口，见 [ADR-0012](adr/0012-read-interfaces-beside-locked-contract.md)）：
+
+| 工具 | HTTP | 参数 |
+|-|-|-|
+| `world_find_events` | `GET /v1/world/events` | 都可选：`category`、`occurred_from` 与 `occurred_to`（带时区，两端都含）、`subject`（对象 id，含它的组件）、`principal`（记录者）、`on_behalf_of`（被代记的人）、`cites`（事件 id，或引用形式 `event:<事件 id>`）、`q`（`content.text` 里的子串）、`limit`（默认 50，最多 100）、`cursor`（上一页的 `next_cursor`） |
+
+- 跨对象查事件，每条与 `world_get_events` 同一个样子（迟记、被更正与被撤回关系、代记信息、产生它的动作）；返回 `{"items", "next_cursor"}`，按发生时刻升序。参数原样作查询参数，组合是「且」。
+- `cites` 只看一层，取三样：这条事件本身；`content.refs` 引用了它的事件（会后另记的补充）；`supersedes_event_id` 指向它的事件（更正它的外部事件，以及撤回它的门事件、生命周期事件）。一场会连同会后的补充与更正一次取全。会议条目的确认（以后的 C4）不在 `cites` 里。
+- `q` 原样匹配，区分大小写，中文不分词。
+- 给了 `subject` 时迟记按这个对象算，与 `world_get_events` 逐条相同；不给时按事件自己挂的任一对象算。
+- 是读工具：只读凭证也有它，运行日志里检到的事件算读到（进 `read_event_ids`）。不认识的参数在发请求之前就是 `INVALID_ARGUMENTS`；`limit` 传成字符串的照下节解析。0.2 的面上没有它。
 
 ## auto：跟随 scope
 

@@ -2,9 +2,9 @@
 进程同一份，以执行 Agent 的凭证打本次起的真 API，凭证只在子进程的环境变量里。
 
 契约版本设 auto 的客户端跟着 scope：演练 scope 升级前（播种的最后一步）起一个 MCP，写入声明 0.2；升级后再起一个，工具清单是
-0.3 的五读八写（与 0.2 同名同参，两版登记的 agent_face 逐字相等），取对象读到升级前的状态，写入声明 0.3，交付即关闭。命令行
-设 auto 同样声明 0.3；写死 0.2 的命令行与 MCP 在升级后写入被服务端按路径拒绝（外部事件 PROTOCOL_WRITE_DISABLED、开始
-PROTOCOL_BINDING_CONFLICT），scope 的库快照不变。对象都是演练播种的，不动别的场景用的对象。
+0.3 的五读八写（与 0.2 同名同参，两版登记的 agent_face 逐字相等；另有契约之外的事件检索，#201），取对象读到升级前的
+状态，写入声明 0.3，交付即关闭。命令行设 auto 同样声明 0.3；写死 0.2 的命令行与 MCP 在升级后写入被服务端按路径拒绝
+（外部事件 PROTOCOL_WRITE_DISABLED、开始 PROTOCOL_BINDING_CONFLICT），scope 的库快照不变。对象都是演练播种的，不动别的场景用的对象。
 """
 from __future__ import annotations
 
@@ -100,8 +100,10 @@ def agent_face(book, w):
         return {'names': names, 'first': first, 'recorded': recorded, 'delivered': delivered, 'last': last}
 
     after = mcp_session(w, 'exec-agent', AUTO, steps, 'after-upgrade')
+    # 0.3 的面另有锁版契约之外的事件检索（#201，ADR-0012），登记的 agent_face 不变；0.2 的面没有它。
     check('the_mcp_tools_are_the_0_3_agent_face_of_the_registry',
-          after['names'] == tools(R03) == w.mcp_before['names'] and R03['agent_face'] == R02['agent_face'])
+          after['names'] == sorted([*tools(R03), 'world_find_events']) and w.mcp_before['names'] == tools(R03)
+          and R03['agent_face'] == R02['agent_face'])
     before = w.mcp_before['recorded']
     check('an_auto_client_declared_0_2_before_the_upgrade_and_0_3_after_it',
           not before['is_error'] and before['body']['result']['contract_version'] == V02

@@ -74,7 +74,7 @@ tkos-world act world_start --target "$TARGET" --params @start.json --reason "开
 
 ## 选 0.3
 
-`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，命令与选 0.2 完全相同（契约 0.3 第 9.3 节：0.3 的 Agent 面与 0.2 相同），`act` 的 `contract_version` 为 `tkos.world/0.3`。差别都在 HTTP 面判的规则与读回的形状上：
+`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，契约 Agent 面上的命令与选 0.2 完全相同（契约 0.3 第 9.3 节：0.3 的 Agent 面与 0.2 相同），`act` 的 `contract_version` 为 `tkos.world/0.3`；另多一个读命令 `find-events`（锁版契约之外，见[下文](#事件检索find-events)）。差别都在 HTTP 面判的规则与读回的形状上：
 
 - 交付即关闭：Agent 记的 Activity 交付直接进入已关闭，不再由人验收；人工把关靠计划内的治理点，Task DRI 要纠正就提问题或重开。
 - Task、Mission 的完成由对象 DRI 本人确认完成（`world_confirm_completion`），只由人记、可按委托代记，不在 `act` 的动作里；确认 Task 计划、确认治理点变更、确认 Task 改动、再确认 Mission 是门，重开、取消也不在。0.2 的验收通过、退回在 0.3 里没有了。
@@ -82,11 +82,41 @@ tkos-world act world_start --target "$TARGET" --params @start.json --reason "开
 - 读：生命周期没有已交付、调整中；scope 升级时停在这两个状态、此后还没有新状态的对象，`records.lifecycle`（列对象是每项的 `lifecycle`）另带 `upgraded_from`：升级前的契约版本、0.2 状态与中文名、推出它的事件。升级过的对象，取事件里升级前的事件照 0.2 的种类给出。
 - 只有 scope 已升级到 0.3 时才选它：没升级的 scope 里声明 0.3 的写入会被拒。不想跟着切换改配置，用 `auto`。
 
+### 事件检索：find-events
+
+`find-events` 打 `GET /v1/world/events`（#201，锁版契约之外的读接口，见 [ADR-0012](adr/0012-read-interfaces-beside-locked-contract.md)），跨对象查事件，每条与 `events` 返回的同一个样子：迟记、`corrected_by` 与 `withdrawn_by`、代记信息、产生它的动作。选项都可以不给、可以组合（「且」），给了的原样作查询参数：
+
+| 选项 | 含义 |
+|-|-|
+| `--category` | 外部事件的类别：`meeting`、`review`、`delivery`、`acceptance`、`other`、`correction` |
+| `--occurred-from`、`--occurred-to` | 发生时刻的起止，带时区，两端都含 |
+| `--subject` | 对象 id：事件挂在这个对象或它的组件上；给了时迟记按这个对象算，结果与 `events <id>` 逐条相同 |
+| `--principal` | 记录者的 principal id |
+| `--on-behalf-of` | 被代记的人的 principal id |
+| `--cites` | 一条事件，写事件 id 或 `event:<事件 id>`。只看一层，取三样：它本身；`content.refs` 引用了它的事件；`supersedes_event_id` 指向它的事件（更正它的外部事件，以及撤回它的门事件、生命周期事件）。一场会连同会后另记的补充与更正一次取全 |
+| `--q` | `content.text` 里的子串，原样匹配（区分大小写，中文不分词） |
+| `--limit`、`--cursor` | 每页条数（默认 50，最多 100）；上一页的 `next_cursor` |
+
+- 返回 `{"items": [事件…], "next_cursor"}`，按发生时刻、记录时刻、事件 id 升序；`next_cursor` 为 null 即最后一页。游标只对签出它的那组选项、那枚凭证的主体有效。
+- 不认识的选项是用法错误（退出码 2，不发请求）；HTTP 面同样拒绝不认识的查询参数（422），不像取事件那样静默忽略。`--subject`、`--cites` 不是本 scope 的对象、事件时 404。
+- 不给 `--subject` 时，迟记按事件自己挂的任一对象算：挂了多个对象的事件，可能与按其中某一个取的 `events` 不同。
+- 读的是按 0.2、0.3 记下的事件，0.1 的事件不在里面。只在 0.3 与 `auto` 上有（同 MCP），选 0.2 时是用法错误。
+
+```sh
+export TKOS_WORLD_CONTRACT_VERSION=auto
+# 今天下午的会，按正文关键词
+tkos-world find-events --category meeting --occurred-from 2026-10-20T12:00:00+08:00 --q 灯塔
+# 一场会连同会后另记的补充与更正
+tkos-world find-events --cites <会议事件 id>
+# 下一页
+tkos-world find-events --cites <会议事件 id> --cursor "<上一页的 next_cursor>"
+```
+
 ## auto：跟随 scope
 
 一个 scope 原地升级到 0.3 是一个事务：它的全部 world 对象一起切过去，切换后这个 scope 的写入一律要带 `tkos.world/0.3`，还声明 0.2 的写入被拒（契约 0.3 第 1.1、1.2、1.6 节）。`TKOS_WORLD_CONTRACT_VERSION=auto` 让命令行在切换前后都声明对的版本：
 
-- 命令与选 0.2、0.3 时相同。读不带契约版本（HTTP 面按对象绑定的版本出形状），照常发；`act`（包括 `--prepare-only`）在 prepare 之前先 `GET /v1/world/objects?limit=1`，取第一项的 `contract_version` 声明。
+- 命令与选 0.3 时相同（含 `find-events`）。读不带契约版本（HTTP 面按对象绑定的版本出形状），照常发；`act`（包括 `--prepare-only`）在 prepare 之前先 `GET /v1/world/objects?limit=1`，取第一项的 `contract_version` 声明。
 - 只解析成 `tkos.world/0.2` 或 `tkos.world/0.3`：列对象被拒时原样打出、退出码 1；scope 里还没有对象，或第一项是 0.1 的，认不出，退出码 2；两种都什么都不写，这时显式写版本。
 - 这一次探测用的是现有的列对象端点，不是新接口；服务端没有「这个 scope 是哪一版」的专门接口。
 - 显式写了 `tkos.world/0.2` 或 `tkos.world/0.3` 的不探测，照写的声明。

@@ -47,7 +47,7 @@ EXAMPLES_01 = {
 }
 _CONTENT = {"text": "会上定了改法", "refs": [f"event:{v02.EVENT}"], "artifacts": ["https://example.test/d"]}
 _ISSUE = f"{v02.SNAPSHOT}@1#issues/iss-1"
-EXAMPLES_02 = {  # 0.3 的工具与参数逐个同 0.2（test_world_mcp_v03 钉住），用同一份
+EXAMPLES_02 = {  # 0.3 契约 Agent 面上的工具与参数逐个同 0.2（test_world_mcp_v03 钉住），用同一份
     "world_get_object": {"object_id": v02.TASK, "version": 2},
     "world_get_context": {"object_id": v02.TASK, "question": "为什么做？", "budget": BUDGET, "recent_days": 7},
     "world_get_events": {"object_id": v02.TASK, "since": "2026-09-23T08:00:00+08:00"},
@@ -71,7 +71,12 @@ EXAMPLES_02 = {  # 0.3 的工具与参数逐个同 0.2（test_world_mcp_v03 钉�
                           "declaration": v02.DECLARATION},
     "world_return_issue": {"issue_ref": _ISSUE, "content": _CONTENT, "declaration": v02.DECLARATION},
 }
-FACES = {V01: (v01.FakeApi, EXAMPLES_01), V02: (v02.FakeApi, EXAMPLES_02), V03: (v03.FakeApi, EXAMPLES_02)}
+EXAMPLES_03 = {**EXAMPLES_02,  # 0.3 另有事件检索（#201，契约之外）；limit 是整数，Codex 会传成字符串
+               "world_find_events": {"category": "meeting", "occurred_from": "2026-10-20T08:00:00+08:00",
+                                     "occurred_to": "2026-10-20T18:00:00Z", "subject": v02.TASK, "principal": v02.AGENT,
+                                     "on_behalf_of": v02.REV, "cites": v02.EVENT, "q": "会上定了", "limit": 20,
+                                     "cursor": "cursor-2"}}
+FACES = {V01: (v01.FakeApi, EXAMPLES_01), V02: (v02.FakeApi, EXAMPLES_02), V03: (v03.FakeApi, EXAMPLES_03)}
 # 解析不了的字符串：不完整；带 NaN（Python 的 json 默认认，严格的 JSON 不认）；嵌套深得解析器递归出错。
 UNPARSEABLE = ["{", '{"x": NaN}', "[" * 10000]
 # 各 JSON 类型的一个值：schema 不收这个类型时，它就是「解析出来类型不对」的反例（1.5 也不是整数）。

@@ -13,6 +13,8 @@ tests/test_world_v03_copies.py 核对，其余与 0.2 相同）：
 - 读投影的 ``business`` 另给 Mission 的基线（``baseline``，#170）与 Task 的计划确认、待 Mission DRI 确认的改动
   （``plan_confirmation``、``pending_change``，#171），第 15.1 节，决 0.3-6；其余类型为 None，列对象不给。两版之间改了
   哪些组件由 ``component_changes`` 一处算。
+- 取事件拆成 ``event_rows`` 与 ``event_views`` 两段，事件检索（world_event_search，#201，锁版契约之外，ADR-0012）共用
+  同一份投影；取事件的行为不变。
 - 取上下文在 world_v03_context。
 
 读权限同 0.1（契约第 15.1 节）：scope 内有任一生效角色指派的责任主体可读该 scope 的全部
@@ -729,26 +731,38 @@ def event_view(row: dict[str, Any], *, corrected_by: list[str], withdrawn_by: li
             "corrected_by": corrected_by, "withdrawn_by": withdrawn_by}
 
 
-def events(conn: Any, ctx: Any, object_id: str, since: Any = None) -> dict[str, Any]:
-    """取事件（契约第 11、15.1 节）：subject_refs 含该对象或其组件、发生时刻不早于起始时间的事件，按发生时刻
-    升序。迟记：这条事件记下时，同一主体已有发生时刻晚于它的事件（不看起始时间）。被更正、被撤回的事件
-    列出更正、撤回它的事件。"""
-    head, _ = readable(conn, ctx, object_id)
-    probe = Jsonb([{"object_id": head["object_id"]}])
-    rows = [db.jsonable(row) for row in conn.execute(
-        """SELECT e.*, r.action_type AS action, p.principal_type, p.display_name AS principal_name,
-                  b.display_name AS on_behalf_of_name,
-                  EXISTS (SELECT 1 FROM gov_world_events x
+def event_rows(conn: Any, ctx: Any, where: str, params: list[Any], *, about: str | None,
+               limit: int | None = None) -> list[dict[str, Any]]:
+    """事件读回要的行，取事件与事件检索共用（#201，ADR-0012）：本 scope 里满足 where 的事件，带产生它的动作、记录者与
+    被代记的人，按发生时刻、记录时刻、事件 id 升序；给了 limit 只取前这么多条。迟记（契约第 11 节）：这条事件记下时，
+    同一主体已有发生时刻晚于它的事件；「同一主体」只比对象 id（含其组件）。about 给了就按这个对象比（取事件按所取的
+    对象，检索给了 subject 时同取事件），没给就按这条事件自己挂的任一对象比。"""
+    if about is not None:
+        late = """EXISTS (SELECT 1 FROM gov_world_events x
                            WHERE x.scope_id=e.scope_id AND x.subject_refs @> %s
-                             AND x.recorded_at < e.recorded_at AND x.occurred_at > e.occurred_at) AS late
+                             AND x.recorded_at < e.recorded_at AND x.occurred_at > e.occurred_at)"""
+        params = [Jsonb([{"object_id": about}]), ctx.scope_id, *params]
+    else:
+        late = """EXISTS (SELECT 1 FROM jsonb_array_elements(e.subject_refs) s
+                           JOIN gov_world_events x ON x.scope_id=e.scope_id
+                            AND x.subject_refs @> jsonb_build_array(jsonb_build_object('object_id', s->'object_id'))
+                           WHERE x.recorded_at < e.recorded_at AND x.occurred_at > e.occurred_at)"""
+        params = [ctx.scope_id, *params]
+    sql = f"""SELECT e.*, r.action_type AS action, p.principal_type, p.display_name AS principal_name,
+                  b.display_name AS on_behalf_of_name, {late} AS late
              FROM gov_world_events e
              JOIN gov_action_receipts r ON r.scope_id=e.scope_id AND r.receipt_id=e.action_id
              JOIN gov_principals p ON p.scope_id=e.scope_id AND p.principal_id=e.principal_id
              LEFT JOIN gov_principals b ON b.scope_id=e.scope_id AND b.principal_id=e.on_behalf_of
-            WHERE e.scope_id=%s AND e.subject_refs @> %s
-              AND (%s::timestamptz IS NULL OR e.occurred_at >= %s::timestamptz)
-            ORDER BY e.occurred_at, e.recorded_at, e.event_id""",
-        (probe, ctx.scope_id, probe, since, since)).fetchall()]
+            WHERE e.scope_id=%s AND {where}
+            ORDER BY e.occurred_at, e.recorded_at, e.event_id"""
+    if limit is not None:
+        sql, params = sql + " LIMIT %s", [*params, limit]
+    return [db.jsonable(row) for row in conn.execute(sql, params).fetchall()]
+
+
+def event_views(conn: Any, ctx: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """这些事件行读回的样子（event_view），被更正、被撤回的列出更正、撤回它的事件，按记录先后；取事件与事件检索共用。"""
     later: dict[str, dict[str, list[str]]] = {row["event_id"]: {"corrected_by": [], "withdrawn_by": []} for row in rows}
     for row in conn.execute(
             """SELECT supersedes_event_id, event_id, category FROM gov_world_events
@@ -756,8 +770,18 @@ def events(conn: Any, ctx: Any, object_id: str, since: Any = None) -> dict[str, 
             (ctx.scope_id, list(later))).fetchall():
         relation = "corrected_by" if row["category"] == "correction" else "withdrawn_by"
         later[str(row["supersedes_event_id"])][relation].append(str(row["event_id"]))
+    return [event_view(row, **later[row["event_id"]]) for row in rows]
+
+
+def events(conn: Any, ctx: Any, object_id: str, since: Any = None) -> dict[str, Any]:
+    """取事件（契约第 11、15.1 节）：subject_refs 含该对象或其组件、发生时刻不早于起始时间的事件，按发生时刻
+    升序。迟记：这条事件记下时，同一主体已有发生时刻晚于它的事件（不看起始时间）。被更正、被撤回的事件
+    列出更正、撤回它的事件。"""
+    head, _ = readable(conn, ctx, object_id)
+    rows = event_rows(conn, ctx, "e.subject_refs @> %s AND (%s::timestamptz IS NULL OR e.occurred_at >= %s::timestamptz)",
+                      [Jsonb([{"object_id": head["object_id"]}]), since, since], about=head["object_id"])
     return {"object_id": head["object_id"], "since": since and utc_text(since.isoformat()),
-            "events": [event_view(row, **later[row["event_id"]]) for row in rows]}
+            "events": event_views(conn, ctx, rows)}
 
 
 def is_receipt(row: dict[str, Any]) -> bool:

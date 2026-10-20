@@ -301,7 +301,7 @@ def topic_cells(registry=REGISTRY, registry_02=REGISTRY_02):
         'plan:task_change_confirmed_then_completion': 'Mission DRI 确认 Task 改动之后，Task 能确认完成',
     }
     cells['agent_face'] = {
-        'agent_face:tools': 'MCP 的 0.3 工具清单与登记的 agent_face 一致（五读八写，与 0.2 同名）',
+        'agent_face:tools': 'MCP 的 0.3 工具清单是登记的 agent_face（五读八写，与 0.2 同名）加契约之外的事件检索',
         'agent_face:read': '经 MCP 读已升级 scope 的对象，读到升级前的状态',
         'agent_face:write': '经 MCP 以 0.3 写入（带写入声明），交付即关闭',
         'agent_face:cli': '命令行 tkos-world 的 0.3 面',

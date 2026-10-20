@@ -25,7 +25,8 @@ IC 引用 Activity 的交付事件确认完成。Mission 的承诺要带 Task �
 Mission 建时都带着。每步断言回执、生命周期与读回；任一步不成立即 FAIL 并以 1 退出。
 
 --mcp-cli：链跑完后再以执行 Agent 的凭证、TKOS_WORLD_CONTRACT_VERSION=auto（跟随 scope）走命令行与 MCP：tkos-world
-读 Activity、取上下文、写一条外部事件；经 stdio 起 tkos-world-mcp，工具清单是 Agent 面的十三个（两版相同），读
+读 Activity、取上下文、写一条外部事件；经 stdio 起 tkos-world-mcp，工具清单是 Agent 面的十三个（两版相同，0.3 另有契约
+之外的事件检索），读
 Activity、写一条外部事件；回执与上下文的版本都是 scope 的版本，两条事件经 HTTP 读回。tkos-world、tkos-world-mcp 与
 MCP 客户端要在装了本包的环境里（仓库检出里 uv run python deploy/world-02/smoke.py …）。
 """
@@ -55,6 +56,8 @@ SPINE = ["Activity", "Task", "Mission", "PeriodGoal", "LongTermGoal", "Responsib
 MCP_TOOLS = ["world_deliver", "world_get_context", "world_get_events", "world_get_object", "world_get_state",
              "world_list_objects", "world_raise_issue", "world_record_event", "world_refresh_state",
              "world_return_issue", "world_revise_object", "world_route_issue", "world_start"]
+# 0.3 的面另有锁版契约之外的事件检索（#201，ADR-0012）。
+MCP_TOOLS_V03 = sorted([*MCP_TOOLS, "world_find_events"])
 
 
 def check(name, ok, detail="", quiet=False):
@@ -428,7 +431,8 @@ class Smoke:
 
     def mcp_cli(self, activity_id):
         """命令行与 MCP 都设 TKOS_WORLD_CONTRACT_VERSION=auto（跟随 scope），以执行 Agent 的凭证：CLI 读对象、取上下文、
-        写一条外部事件；MCP 经 stdio 起服务，工具清单是 Agent 面的十三个（0.2 与 0.3 相同），读对象、写一条外部事件（做法
+        写一条外部事件；MCP 经 stdio 起服务，工具清单是 Agent 面的十三个（0.2 与 0.3 相同；0.3 另有契约之外的事件检索），
+        读对象、写一条外部事件（做法
         同 acceptance/world_v02/agent_face.py）；回执与上下文的版本都是 scope 的版本，两条事件经 HTTP 读回。"""
         ref, token, version = self.ref(activity_id), self.tokens["exec-agent"], self.contract
         short = version.removeprefix("tkos.world/")
@@ -488,7 +492,8 @@ class Smoke:
         with tempfile.TemporaryDirectory(prefix="world-02-mcp-") as logs:
             names, (read_failed, view), (write_failed, receipt) = anyio.run(session_run, logs)
             log = "".join(path.read_text(encoding="utf-8") for path in Path(logs).iterdir())
-        check(f"mcp lists the thirteen {short} agent-face tools", names == MCP_TOOLS, str(names))
+        check(f"mcp lists the thirteen {short} agent-face tools" + (" and the event search" if version == V03 else ""),
+              names == (MCP_TOOLS_V03 if version == V03 else MCP_TOOLS), str(names))
         check(f"mcp reads the activity in the {short} groups",
               not read_failed and view["business"]["object_id"] == activity_id, str(view)[:300])
         check(f"mcp records an external event under {short}", not write_failed and receipt["status"] == "committed"

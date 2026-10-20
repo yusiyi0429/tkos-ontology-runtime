@@ -16,6 +16,8 @@ scope 的写入一律要带 0.3（契约 0.3 第 1.1、1.6 节），所以 auto 
 
 读：get、state、events（0.1 另有 children）对应 /v1/world/objects/{id} 的读投影，context 是取上下文（每次调用落一行）；
 0.2、0.3 另有 list，即列对象（GET /v1/world/objects，按单元或域、类型、周期与外部引用筛选，--cursor 取下一页）。
+0.3 与 auto 另有 find-events，即事件检索（GET /v1/world/events，#201，锁版契约之外，ADR-0012；与 MCP 一样只在 0.3 的面上）：
+按类别、发生时刻起止、对象、记录者、被代记的人、引用了哪条事件与正文子串查事件，--cursor 取下一页。
 写：act <动作> 先 prepare 再 commit，同一条命令、同一个幂等键；--prepare-only 只做 prepare。参数与目标按契约
 原样给 JSON（字面量、@文件或 - 读标准输入）。target 取自 get 返回的 object_id、revision_id 与 object_version
 （作 expected_version；0.2、0.3 在 business 组里），不在写入时替调用方重新取：那样会绕过版本检查。
@@ -58,10 +60,15 @@ _LIST_QUERY = ("unit_id", "domain_id", "type", "period", "external_system", "ext
 # 0.2 没有取子对象：它不在契约第 9.3 节的 Agent 面上（登记 agent_face 不含它）；HTTP 面对 0.2 对象支持取子对象
 # （票 #93），要用直接打 HTTP。0.2 另有列对象，不带对象 id。
 _READS_V02 = {**{name: read for name, read in _READS.items() if name != "children"}, "list": (None, _LIST_QUERY)}
-# 契约版本 -> (act 接受的动作, 读子命令)。0.3 的 Agent 面与 0.2 相同（契约 0.3 第 9.3 节、登记 agent_face）；auto
-# 在 0.2、0.3 之间选，命令也相同。
+# 事件检索（#201，ADR-0012）的查询参数，与 HTTP 面同名；子命令的选项是它们的连字符写法。它不在契约的 Agent 面上，
+# 同 tkos-world-mcp 只加在 0.3 上；auto 的读不看 scope 的版本，也有它。
+_FIND_QUERY = ("category", "occurred_from", "occurred_to", "subject", "principal", "on_behalf_of", "cites", "q", "limit",
+               "cursor")
+_READS_V03 = {**_READS_V02, "find-events": (None, _FIND_QUERY)}
+# 契约版本 -> (act 接受的动作, 读子命令)。0.3 的 Agent 面与 0.2 相同（契约 0.3 第 9.3 节、登记 agent_face），读另有
+# 事件检索；auto 在 0.2、0.3 之间选，命令同 0.3。
 FACES = {CONTRACT_VERSION: (AGENT_ACTIONS, _READS), CONTRACT_V02: (AGENT_ACTIONS_V02, _READS_V02),
-         CONTRACT_V03: (AGENT_ACTIONS_V02, _READS_V02), AUTO: (AGENT_ACTIONS_V02, _READS_V02)}
+         CONTRACT_V03: (AGENT_ACTIONS_V02, _READS_V03), AUTO: (AGENT_ACTIONS_V02, _READS_V03)}
 
 
 def scope_contract(http: httpx.Client) -> tuple[str | None, httpx.Response]:
@@ -126,6 +133,20 @@ def _parser(version: str = CONTRACT_VERSION) -> argparse.ArgumentParser:
         listing.add_argument("--external-id", help="外部引用的 id，与 --external-system 一起给")
         listing.add_argument("--limit", type=int, help="每页条数（默认 50，最多 100）")
         listing.add_argument("--cursor", help="上一页返回的 next_cursor")
+    if "find-events" in reads:
+        finding = commands.add_parser("find-events", help="事件检索（锁版契约之外）：跨对象按类别、发生时刻、对象、记录者、"
+                                      "被代记的人、引用与正文子串查事件，每条同取事件，分页")
+        finding.add_argument("--category", help="外部事件的类别：meeting、review、delivery、acceptance、other、correction")
+        finding.add_argument("--occurred-from", help="发生时刻不早于它（带时区的时刻）")
+        finding.add_argument("--occurred-to", help="发生时刻不晚于它（带时区的时刻）")
+        finding.add_argument("--subject", help="对象 id：事件挂在这个对象或它的组件上；给了时迟记按它算，与 events 相同")
+        finding.add_argument("--principal", help="记录者的 principal id")
+        finding.add_argument("--on-behalf-of", help="被代记的人的 principal id")
+        finding.add_argument("--cites", help="事件 id 或 event:<事件 id>：取它本身、content.refs 引用它的、"
+                             "supersedes_event_id 指向它的（更正与撤回）事件，只看一层")
+        finding.add_argument("--q", help="content.text 里的子串，原样匹配（区分大小写）")
+        finding.add_argument("--limit", type=int, help="每页条数（默认 50，最多 100）")
+        finding.add_argument("--cursor", help="上一页返回的 next_cursor")
     context = commands.add_parser("context", help="取上下文：从该对象沿主干向上组装上下文包，每次调用落一行")
     context.add_argument("object_id", type=_object_id)
     context.add_argument("--question", required=True, help="要回答的问题，只做记录，不影响返回的内容")
@@ -154,6 +175,9 @@ def _read(http: httpx.Client, args: argparse.Namespace) -> httpx.Response:
     if args.command == "list":  # 列对象：不带对象 id，给了的筛选与分页原样作查询参数
         query = {name: getattr(args, name) for name in _LIST_QUERY if getattr(args, name) is not None}
         return http.get("/v1/world/objects", params=query or None)
+    if args.command == "find-events":  # 事件检索：同列对象，不带对象 id，给了的筛选与分页原样作查询参数
+        query = {name: getattr(args, name) for name in _FIND_QUERY if getattr(args, name) is not None}
+        return http.get("/v1/world/events", params=query or None)
     path = f"/v1/world/objects/{args.object_id}"
     if args.command == "context":
         budget = {key: getattr(args, key) for key in ("max_chars", "max_events_per_object")

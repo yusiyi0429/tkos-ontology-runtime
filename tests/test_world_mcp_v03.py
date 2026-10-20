@@ -1,12 +1,14 @@
 """tkos-world-mcp 的 0.3 Agent 面（票 #175）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时，用 mcp 客户端
 经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
-断言工具清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同的五读八写），确认完成、新门、重开、取消与
+断言工具清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同的五读八写）另加事件检索 world_find_events
+（#201，锁版契约之外，ADR-0012；登记不改），确认完成、新门、重开、取消与
 0.2 才有的验收通过、退回这些面外的工具与代记在发请求之前就拒绝；名字与参数同 0.2，说明按 0.3（交付即关闭、没有
-「待验收」，取对象与列对象说明 upgraded_from）；每个写工具 prepare 再 commit、声明 0.3。auto（契约 0.3 第 1.6 节：切换
+「待验收」，取对象与列对象说明 upgraded_from）；每个写工具 prepare 再 commit、声明 0.3。事件检索把筛选原样作查询参数，
+只读凭证也有它。auto（契约 0.3 第 1.6 节：切换
 后这个 scope 的写入一律带 0.3）在自检之后列一个对象，按它绑定的版本选 0.2 或 0.3 的面；认不出（没有对象、0.1 对象、
 列对象被拒、答复不成形）就启动即退出；钉死的版本不多发这一次请求。不连数据库，也不启动真 API；真 API 上的 0.3
-Agent 面见 test_world_agent_face_v03_db.py。
+Agent 面见 test_world_agent_face_v03_db.py，事件检索见 test_world_event_search_db.py。
 """
 from __future__ import annotations
 
@@ -19,9 +21,9 @@ import pytest
 
 pytest.importorskip("mcp")
 from tests.test_world_mcp import IDENTITY, LAYERED_WHY  # noqa: E402
-from tests.test_world_mcp_v02 import (AGENT, DECLARATION, EVENT, HEADER, MISSION, READS, REV, SNAPSHOT, START,  # noqa: E402
-                                      TARGET, TASK, TASK_VIEW, TOKEN, FakeApi as FakeApiV02, log_lines, run_session,
-                                      text)
+from tests.test_world_mcp_v02 import (AGENT, DECLARATION, EVENT, EVENT_VIEW, HEADER, MISSION, READS, REV,  # noqa: E402
+                                      SNAPSHOT, START, TARGET, TASK, TASK_VIEW, TOKEN, FakeApi as FakeApiV02, log_lines,
+                                      run_session, text)
 from tkos_world_mcp import tools_v02, tools_v03  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,11 +42,16 @@ RECORD = {"category": "meeting", "subject_refs": [f"{TASK}@3"], "occurred_at": "
           "content": {"text": "周会"}, "declaration": DECLARATION}
 # 0.3 里不在 Agent 面上的动作（登记 agent_face 为否），加上 0.2 才有、0.3 去掉了的验收通过与退回。
 OUTSIDE = {item["action"] for item in REGISTRY["actions"] if not item["agent_face"]} | {"world_accept", "world_reject"}
+# 契约之外的工具：事件检索（#201，ADR-0012），只在 0.3 的面上。
+BEYOND = {"world_find_events"}
+# 事件检索的一页（world_event_search）：每条同取事件。
+FOUND = {"items": [{**EVENT_VIEW, "content": {**EVENT_VIEW["content"], "text": "灯塔周会：定了 ModelHub 的接口"}}],
+         "next_cursor": "cursor-3"}
 
 
 class FakeApi(FakeApiV02):
     """回 0.3 的取对象（生命周期带 upgraded_from）；列对象回 listed（auto 按首项的 contract_version 选版本，默认这个
-    scope 在 0.3）；回执的结果带请求声明的版本。"""
+    scope 在 0.3）；事件检索回 FOUND；回执的结果带请求声明的版本。"""
 
     def __init__(self) -> None:
         super().__init__()
@@ -55,6 +62,8 @@ class FakeApi(FakeApiV02):
             return 200, TASK_VIEW_03
         if path == "/v1/world/objects":
             return self.listed
+        if path == "/v1/world/events":
+            return 200, FOUND
         status, reply = super().reply(method, path, body)
         if path == "/v1/actions" and status == 200:
             reply = {**reply, "result": {**reply["result"], "contract_version": body["contract_version"]}}
@@ -82,21 +91,26 @@ def test_the_0_3_server_offers_exactly_the_contract_agent_face(api, tmp_path):
     tools, _ = run_session(api, tmp_path, [], version=V03)
     face = REGISTRY["agent_face"]
     assert face == REGISTRY_V02["agent_face"]  # 0.3 的 Agent 面与 0.2 相同（契约 0.3 第 9.3 节）
-    assert set(tools) == {f"world_{name}" for name in face["reads"]} | set(face["writes"]) and len(tools) == 13
+    contract = {f"world_{name}" for name in face["reads"]} | set(face["writes"])
+    assert set(tools) == contract | BEYOND and len(contract) == 13 and not BEYOND & contract
     assert not OUTSIDE & set(tools) and {
         "world_confirm_completion", "world_confirm_task_plan", "world_reconfirm_mission", "world_confirm_checkpoint_change",
         "world_confirm_task_change", "world_reopen", "world_cancel"} <= OUTSIDE
-    # 名字与参数逐个同 0.2；代记只走 HTTP，参数里没有 on_behalf_of。
-    assert {name: tool.input_schema for name, tool in tools.items()} == {
+    # Agent 面上的名字与参数逐个同 0.2；代记只走 HTTP，写工具的参数里没有 on_behalf_of（事件检索的 on_behalf_of 是筛选）。
+    assert {name: tool.input_schema for name, tool in tools.items() if name in contract} == {
         name: schema for name, (_, schema) in tools_v02.TOOLS.items()}
-    assert not any("on_behalf_of" in tool.input_schema["properties"] for tool in tools.values())
+    assert tools["world_find_events"].input_schema == tools_v03.TOOLS["world_find_events"][1]
+    assert set(tools_v03.READS) == set(tools_v02.READS) | BEYOND
+    assert not any("on_behalf_of" in tool.input_schema["properties"] for name, tool in tools.items()
+                   if name not in tools_v03.READS)
     # 说明按 0.3：交付即关闭，哪个工具都不说「待验收」；改了说明的就是 DESCRIPTIONS 里那几个，其余与 0.2 逐字相同。
     said = {name: tool.description for name, tool in tools.items()}
     assert not any("待验收" in description for description in said.values())
     assert "已关闭" in said["world_deliver"] and "Task 的责任人验收" not in said["world_deliver"]
     assert "upgraded_from" in said["world_get_object"] and "upgraded_from" in said["world_list_objects"]
     assert "DRI 维护块" in said["world_revise_object"] and "Mission DRI 的 Agent" in said["world_start"]
-    assert {name for name in tools if said[name] != tools_v02.TOOLS[name][0]} == set(tools_v03.DESCRIPTIONS)
+    assert {name for name in contract if said[name] != tools_v02.TOOLS[name][0]} == set(tools_v03.DESCRIPTIONS)
+    assert "锁版契约之外" in said["world_find_events"] and "world_find_events" in tools_v03.FACE.instructions
     assert "交付即关闭" in tools_v03.FACE.instructions and tools_v03.FACE.contract_version == V03
     # 回答「为什么」按主干逐层引到公司（研究报告 2026-10-15 第 1.6 节）：取上下文的说明与服务说明都带这句，0.2 同。
     assert LAYERED_WHY in said["world_get_context"] and "回答「为什么」按主干逐层引到公司" in tools_v03.FACE.instructions
@@ -172,6 +186,22 @@ def test_0_3_reads_forward_to_the_same_endpoints_and_the_log_cites_the_pre_upgra
     assert listed["read_refs"] == [] and listed["event_ids"] == [DELIVERED]
 
 
+def test_find_events_passes_each_filter_as_the_query_parameter_of_the_same_name(api, tmp_path):
+    """事件检索（#201）：给了的筛选与分页原样作 GET /v1/world/events 的查询参数（中文关键词照原样编码），不给就不带；
+    返回原样交出，运行日志把检到的事件记为读到。"""
+    given = {"category": "meeting", "occurred_from": "2026-10-20T08:00:00+08:00", "occurred_to": "2026-10-20T18:00:00Z",
+             "subject": TASK, "principal": AGENT, "on_behalf_of": REV, "cites": f"event:{EVENT}", "q": "灯塔 周会",
+             "limit": 20, "cursor": "cursor-2"}  # cites 写成引用形式 event:<id> 也收，原样转发
+    _, results = run_session(api, tmp_path, [("world_find_events", given), ("world_find_events", {})], version=V03)
+    assert not any(result.is_error for result in results)
+    assert [(r["method"], r["path"], r["query"]) for r in api.requests] == [
+        ("GET", "/v1/world/events", {key: [str(value)] for key, value in given.items()}),
+        ("GET", "/v1/world/events", {})]
+    assert [result.structured_content for result in results] == [FOUND, FOUND]
+    first = log_lines(tmp_path)[0]
+    assert first["arguments"] == given and first["read_event_ids"] == [EVENT]
+
+
 # ------------------------------------------------------------------ auto：跟随 scope
 def test_auto_lists_one_object_after_the_self_check_and_declares_the_version_it_is_bound_to(api, tmp_path):
     tools, results = run_session(api, tmp_path, [("world_record_event", RECORD)], version=AUTO)
@@ -197,7 +227,7 @@ def test_auto_in_a_scope_not_yet_upgraded_offers_the_0_2_face(api, tmp_path):
 def test_auto_narrows_the_face_it_picked_for_a_read_only_credential(api, tmp_path):
     api.identity = (200, {**IDENTITY, "credential": {"access_level": "read", "expires_at": None}})
     tools, results = run_session(api, tmp_path, [("world_record_event", RECORD)], version=AUTO)
-    assert set(tools) == READS and results[0].is_error
+    assert set(tools) == READS | BEYOND and results[0].is_error  # 事件检索是读工具，只读凭证也有
     assert [r["path"] for r in api.requests] == ["/v1/world/objects"]
     assert tools["world_get_object"].description == tools_v03.TOOLS["world_get_object"][0]
 
@@ -232,10 +262,10 @@ def test_auto_stops_at_start_when_the_http_face_goes_away_after_the_self_check(a
     assert "Traceback" not in run.stderr
 
 
-@pytest.mark.parametrize("version", [V02, V03])
-def test_a_pinned_version_does_not_ask_for_the_scope_version(api, tmp_path, version):
+@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 14)])  # 0.3 另有事件检索
+def test_a_pinned_version_does_not_ask_for_the_scope_version(api, tmp_path, version, count):
     tools, _ = run_session(api, tmp_path, [], version=version)
-    assert len(tools) == 13 and api.requests == []
+    assert len(tools) == count and api.requests == []
 
 
 @pytest.mark.parametrize("version", ["tkos.world/0.4", "AUTO", "Auto", "0.3", "tkos.world/auto"])

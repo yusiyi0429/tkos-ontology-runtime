@@ -1,6 +1,7 @@
 """tkos-world 的 0.3 Agent 面（票 #175）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时打一个假的 HTTP 面。
 
-断言子命令与 act 的动作清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同），确认完成、新门、重开、
+断言子命令与 act 的动作清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同），另加事件检索 find-events
+（#201，锁版契约之外，ADR-0012，筛选原样作查询参数），确认完成、新门、重开、
 取消与 0.2 才有的验收通过、退回这些面外的动作与代记在发请求之前就以用法错误拒绝；每个写 prepare 再 commit、声明 0.3。
 auto（契约 0.3 第 1.6 节）只在 act 之前列一个对象、按它绑定的版本声明，读不多发这一次请求；认不出（没有对象、0.1 对象）
 退出码 2、列对象被拒退出码 1，都什么都不写。默认 0.1 与选 0.2 的行为由 test_world_cli.py、test_world_cli_v02.py 原样
@@ -23,6 +24,9 @@ V01, V02, V03, AUTO = "tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3", "aut
 OUTSIDE = {item["action"] for item in REGISTRY["actions"] if not item["agent_face"]} | {"world_accept", "world_reject"}
 RECORD = {"category": "meeting", "subject_refs": [f"{OBJ}@3"], "occurred_at": "2026-10-14T01:00:00Z",
           "content": {"text": "周会"}, "declaration": DECLARATION}
+# 0.3 与 auto 的子命令：契约 Agent 面上的同 0.2，另有事件检索（契约之外）。
+COMMANDS_03 = [*COMMANDS[:COMMANDS.index("list") + 1], "find-events", *COMMANDS[COMMANDS.index("list") + 1:]]
+FOUND = {"items": [{"event_id": EVENT, "kind": "event.recorded", "category": "meeting"}], "next_cursor": None}
 
 
 def listed(version: str | None) -> tuple[int, dict]:
@@ -42,6 +46,8 @@ class ScopeApi(FakeApi):
     def reply(self, path, body):
         if path == "/v1/world/objects":
             return self.listed
+        if path == "/v1/world/events":
+            return 200, FOUND
         return super().reply(path, body)
 
 
@@ -66,7 +72,7 @@ def test_the_0_3_cli_offers_exactly_the_contract_agent_face(api, capsys, monkeyp
     monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", version)
     with pytest.raises(SystemExit) as exit_:
         main(["children", OBJ])
-    assert exit_.value.code == 2 and choices(capsys.readouterr().err) == COMMANDS
+    assert exit_.value.code == 2 and choices(capsys.readouterr().err) == COMMANDS_03
     with pytest.raises(SystemExit) as exit_:
         main(["act", "world_confirm_completion", "--params", "{}", "--reason", "不在 Agent 面上"])
     assert exit_.value.code == 2 and choices(capsys.readouterr().err) == ACTIONS
@@ -139,11 +145,37 @@ def test_auto_reads_do_not_ask_for_the_scope_version(api, capsys, monkeypatch):
     monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", AUTO)
     base = f"/v1/world/objects/{OBJ}"
     for argv in (["get", OBJ], ["state", OBJ], ["events", OBJ], ["context", OBJ, "--question", "进展？"], ["whoami"],
-                 ["list", "--type", "Task"]):
+                 ["list", "--type", "Task"], ["find-events", "--category", "meeting"]):
         assert main(argv) == 0
     assert [(r["method"], r["path"], r["query"]) for r in api.requests] == [
         ("GET", base, {}), ("GET", base + "/state", {}), ("GET", base + "/events", {}), ("POST", base + "/context", {}),
-        ("GET", "/v1/whoami", {}), ("GET", "/v1/world/objects", {"type": ["Task"]})]
+        ("GET", "/v1/whoami", {}), ("GET", "/v1/world/objects", {"type": ["Task"]}),
+        ("GET", "/v1/world/events", {"category": ["meeting"]})]
+
+
+@pytest.mark.parametrize("version", [V03, AUTO])
+def test_find_events_passes_each_option_as_the_query_parameter_of_the_same_name(api, capsys, monkeypatch, version):
+    """事件检索（#201）：选项是 HTTP 查询参数的连字符写法，给了的原样带上（中文关键词照原样编码），不给就不带；
+    返回原样打出。"""
+    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", version)
+    given = {"category": "meeting", "occurred_from": "2026-10-20T08:00:00+08:00", "occurred_to": "2026-10-20T18:00:00Z",
+             "subject": OBJ, "principal": REV, "on_behalf_of": REV, "cites": EVENT, "q": "灯塔 周会", "limit": "20",
+             "cursor": "c2"}
+    argv = ["find-events"] + [part for name, value in given.items() for part in (f"--{name.replace('_', '-')}", value)]
+    assert main(argv) == 0 and json.loads(capsys.readouterr().out) == FOUND
+    assert main(["find-events"]) == 0
+    assert [(r["method"], r["path"], r["query"]) for r in api.requests] == [
+        ("GET", "/v1/world/events", {name: [value] for name, value in given.items()}),
+        ("GET", "/v1/world/events", {})]
+
+
+def test_find_events_is_not_on_the_0_2_cli(api, capsys, monkeypatch):
+    """同 MCP：事件检索只在 0.3 的面上（world-02 的五个 scope 都已是 0.3）。"""
+    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", V02)
+    with pytest.raises(SystemExit) as exit_:
+        main(["find-events"])
+    assert exit_.value.code == 2 and choices(capsys.readouterr().err) == COMMANDS
+    assert api.requests == []
 
 
 @pytest.mark.parametrize("scope", [None, V01])

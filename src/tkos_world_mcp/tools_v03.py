@@ -11,13 +11,16 @@ upgraded_from（第 1.3 节）；取上下文的「现在怎样」写出升级�
 节）；列对象的生命周期同取对象；取对象另给基线、Task 计划确认与待确认的改动（第 15.1 节）；修订碰不到 DRI 维护
 块（第 9.3、12 节），Task 计划确认之后删改治理点要先有人确认（第 10.5 节）；开始改用 Mission DRI 的叫法（第 1 节）；
 交付即关闭，不再由人验收（第 9.3、10.6 节）。其余工具的说明与 0.2 相同。
+
+另有一个读工具不在契约的 Agent 面上：事件检索 world_find_events（GET /v1/world/events，#201，锁版契约之外的读接口，
+ADR-0012），只加在 0.3 的面上（0.2 的面不加）；它是读工具，只读凭证也有。
 """
 from __future__ import annotations
 
 from typing import Any
 
-from .server import Face
-from .tools_v02 import COMPONENT, READS, REF, TOOLS as TOOLS_V02
+from .server import _OBJECT_ID, _UUID, Face, _schema
+from .tools_v02 import COMPONENT, READS as READS_V02, REF, TOOLS as TOOLS_V02
 
 CONTRACT_VERSION = "tkos.world/0.3"
 
@@ -75,11 +78,37 @@ DESCRIPTIONS = {
         "治理点，Task DRI 要纠正就提问题或重开。Task、Mission 的完成由对象 DRI 本人确认，不在 Agent 面上。撤回自己记的"
         "交付带 outcome withdrawn 与 supersedes_event_id，Activity 回到进行中。",
 }
-# 工具名 -> (说明, 参数 schema)：名字与参数逐个同 0.2（契约 0.3 第 9.3 节），说明按 0.3。
+# 事件检索（#201，ADR-0012）：不在契约的 Agent 面上，查询参数与 HTTP 面同名。
+FIND_EVENTS = (
+    "事件检索（GET /v1/world/events；锁版契约之外的读接口）：跨对象查事件，每条与取事件同一个样子（迟记、被更正与被"
+    "撤回关系、代记信息、产生它的动作）。筛选都可以不给、可以组合：category（meeting、review、delivery、acceptance、"
+    "other、correction）、occurred_from 与 occurred_to（发生时刻的起止，带时区，两端都含）、subject（对象 id，含它的"
+    "组件；给了时迟记按它算，与取事件逐条相同）、principal（记录者的 principal id）、on_behalf_of（被代记的人的 "
+    "principal id）、cites（一条事件，写事件 id 或 event:<事件 id>：取它本身、content.refs 引用了它的事件、"
+    "supersedes_event_id 指向它的事件——更正它的外部事件与撤回它的门事件、生命周期事件，只看一层；会后另记的补充、更正"
+    "和原会议事件一次取全）、q（content.text 里的子串，原样匹配，区分大小写）。按发生时刻升序；返回 items 与 "
+    "next_cursor，limit 每页条数（默认 50，最多 100），next_cursor 不为空时原样作 cursor 取下一页。")
+_EVENT_ID = {"type": "string", "pattern": f"^(?:event:)?(?i:{_UUID})$", "maxLength": 42,
+             "description": "事件 id，或引用形式 event:<事件 id>"}
+# 工具名 -> (说明, 参数 schema)：契约 Agent 面上的名字与参数逐个同 0.2（契约 0.3 第 9.3 节），说明按 0.3；另加事件检索。
 TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
-    name: (DESCRIPTIONS.get(name, description), schema) for name, (description, schema) in TOOLS_V02.items()}
+    **{name: (DESCRIPTIONS.get(name, description), schema) for name, (description, schema) in TOOLS_V02.items()},
+    "world_find_events": (FIND_EVENTS, _schema({
+        "category": {"type": "string", "description": "外部事件的类别，例如 meeting"},
+        "occurred_from": {"type": "string", "description": "发生时刻不早于它，带时区的时刻"},
+        "occurred_to": {"type": "string", "description": "发生时刻不晚于它，带时区的时刻"},
+        "subject": {**_OBJECT_ID, "description": "对象 id：事件挂在这个对象或它的组件上"},
+        "principal": {**_OBJECT_ID, "description": "记录者的 principal id"},
+        "on_behalf_of": {**_OBJECT_ID, "description": "被代记的人的 principal id"},
+        "cites": _EVENT_ID,
+        "q": {"type": "string", "description": "content.text 里的子串，原样匹配"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+        "cursor": {"type": "string", "description": "上一页返回的 next_cursor"}}, []))}
+# 读工具 -> (方法, 路径, 查询参数)：0.2 的五读加事件检索（只读凭证收窄时按这里留工具）。
+READS = {**READS_V02, "world_find_events": ("GET", "/v1/world/events", (
+    "category", "occurred_from", "occurred_to", "subject", "principal", "on_behalf_of", "cites", "q", "limit", "cursor"))}
 
 FACE = Face(CONTRACT_VERSION, TOOLS, READS, REF, COMPONENT,
             "tkos.world/0.3 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
-            "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明。Activity 交付即关闭；确认完成与各道门只由人记，"
-            "不在这里。回答「为什么」按主干逐层引到公司。")
+            "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明；另有事件检索（world_find_events，契约之外）。"
+            "Activity 交付即关闭；确认完成与各道门只由人记，不在这里。回答「为什么」按主干逐层引到公司。")

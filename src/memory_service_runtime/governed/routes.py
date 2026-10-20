@@ -182,6 +182,30 @@ def world_object_events(object_id: uuid.UUID, token: Annotated[str, Depends(bear
         return world_v01_readers.events(conn, ctx, str(object_id), since)
 
 
+@router.get("/world/events")
+def world_events_find(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
+                      category: Annotated[str | None, Query()] = None,
+                      occurred_from: Annotated[AwareDatetime | None, Query()] = None,
+                      occurred_to: Annotated[AwareDatetime | None, Query()] = None,
+                      subject: Annotated[uuid.UUID | None, Query()] = None,
+                      principal: Annotated[uuid.UUID | None, Query()] = None,
+                      on_behalf_of: Annotated[uuid.UUID | None, Query()] = None,
+                      cites: Annotated[str | None, Query(max_length=64)] = None,
+                      q: Annotated[str | None, Query(min_length=1, max_length=256, pattern=r"\S")] = None,
+                      limit: Annotated[int, Query(ge=1, le=100)] = 50,
+                      cursor: Annotated[str | None, Query(max_length=workbench.MAX_CURSOR_LENGTH)] = None):
+    """事件检索（#201，锁版契约之外，ADR-0012）：跨对象按类别、发生时刻、对象、记录者、被代记的人、引用与正文子串查事件，
+    分页；每条事件同取事件。筛选、读权限与分页见 world_event_search；不认识的参数 422，不学取事件静默忽略。"""
+    from . import world_event_search
+    workbench.strict_query(request.query_params, world_event_search.QUERY)
+    given = world_event_search.filters(category=category, occurred_from=occurred_from, occurred_to=occurred_to,
+                                       subject=subject, principal=principal, on_behalf_of=on_behalf_of, cites=cites, q=q)
+    with db.transaction(token) as (conn, ctx):
+        result = world_event_search.find_events(conn, ctx, given, limit, cursor)
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @router.post("/world/objects/{object_id}/context")
 def world_object_context(object_id: uuid.UUID, body: WorldContextRequest, response: Response,
                          token: Annotated[str, Depends(bearer)]):

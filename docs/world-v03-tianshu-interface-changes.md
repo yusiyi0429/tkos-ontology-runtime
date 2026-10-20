@@ -275,3 +275,41 @@
 - 0.3 2026-10-15 锁版；同日 10:19 world-02 换到 v0.7.0，10:25 五个 scope 全部升级到 0.3。
 - 集团正式 scope 的预装（10/20–21）、演示 scope 的写回联调（10/22）与 10/29 的切换都按 0.3 做。
 - 实测示例 2026-10-15 在本机隔离栈上生成（#178，`docs/world-v03-tianshu-examples.md`）；world-02 的冒烟 scope 上还没重跑。
+
+## 十二、事件检索（2026-10-20 新增，锁版契约之外，还没上 world-02）
+
+#201，ADR-0012。给「刚开的那个会」一步定位用：跨对象查事件，不用先知道会挂在哪些对象上。它是读接口，不改任何写入与事件语义，契约与登记都不变（锁版契约之外）；天枢不用它就不用改。
+
+**上线**：随下一个版本发布；world-02 换镜像另批，拟 11 月第一周。换之前 world-02 上这个路径是 404。
+
+`GET /v1/world/events`，凭证同其余读接口：
+
+| 查询参数 | 含义 |
+|-|-|
+| `category` | 外部事件的类别：`meeting`、`review`、`delivery`、`acceptance`、`other`、`correction` |
+| `occurred_from`、`occurred_to` | 发生时刻的起止，带时区（`+08:00` 在 URL 里写成 `%2B08:00`，或用 `Z`），两端都含；起晚于止是 422 |
+| `subject` | 对象 id：`subject_refs` 含这个对象或它的组件 |
+| `principal` | 记录者的 principal id，例如天枢服务主体 |
+| `on_behalf_of` | 被代记的人的 principal id |
+| `cites` | 一条事件，写事件 id 或 `event:<事件 id>`（`event:` 在 URL 里照写）。只看一层，见下 |
+| `q` | `content.text` 里的子串，原样匹配：区分大小写，中文不分词 |
+| `limit`、`cursor` | 每页条数（默认 50，最多 100）；上一页的 `next_cursor` |
+
+- 都可以不给、可以组合；组合是「且」，`cites` 取到的几条也照样受其余条件筛。
+- `cites` 取三样：
+  - 这条事件本身；
+  - `content.refs` 里引用了它的事件，例如会后另记的补充；
+  - `supersedes_event_id` 指向它的事件：更正它的外部事件（`category` 为 `correction`），以及撤回它的门事件、生命周期事件，与取代链一致。
+
+  不另加返回字段：每条事件本来就带 `content.refs` 与 `supersedes_event_id`，看得出是哪种关系。补充的补充、更正的更正不跟。会议条目的确认（飞书管理员提案里的 C4，还没定形）指向会后事件里的条目，不在 `cites` 里，以后另加筛选。
+- 返回 `{"items": [事件…], "next_cursor"}`，按发生时刻、记录时刻、事件 id 升序；`next_cursor` 为 `null` 即最后一页。游标只对签出它的那组条件、那个调用者有效，换了条件要从第一页重取。
+- 每条事件与取事件（`GET /v1/world/objects/{id}/events`）的形状相同：迟记 `late`、被更正与被撤回 `corrected_by`、`withdrawn_by`、代记 `on_behalf_of` 与外部确认、产生它的动作 `action`。
+- 迟记：带 `subject` 时按这个对象算，与按它取事件逐条相同；不带时按这条事件挂的任一对象算，所以挂了多个对象的事件可能与按其中某一个取事件不同。
+- 不认识的、重复的查询参数一律 422 `INVALID_REQUEST`（取事件对多带的参数静默忽略，这里不同）；`subject`、`cites` 不是本 scope 的对象、事件时 404；scope 内没有生效指派是 403。
+- 读的是按 0.2、0.3 记下的事件；world-02 没有 0.1 的事件。
+
+会议链路的用法：
+
+1. 定位刚开的会：`GET /v1/world/events?category=meeting&occurred_from=2026-10-28T13:00:00%2B08:00&q=灯塔`；知道挂在哪个 Mission 上的，加 `subject=<Mission id>`。
+2. 会后修改照现在的写法：另记一条，`content.refs` 引用原会议事件；记错了用更正（`category: correction` 加 `supersedes_event_id`）。读时 `cites=event:<原会议事件 id>` 一次取到原事件、各条补充与更正。补充都引用原事件、不引用别的补充时，一层就取全。
+3. 按参会人精确查还不行：要等会议规则定下来、事件有结构化的参会人字段（#201「不在本票」）；在那之前只能按正文里的名字查，可能有重名。

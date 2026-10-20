@@ -738,3 +738,18 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - 预检：`nginx -t` 通过；主机上的 `world-02.conf` 与仓库一致（sha256 `3e407893…`）；新名字原来没配过；certbot 的定时器与 webroot 都在。
 - 换配置：备份为 `sites-available/world-02.conf.bak-20261019`；先装只多新名字 80 段的那一版，新名字的 80 端口随即改为 301 到 https；签证书，演练后真签，ecdsa，到期 2027-01-17；再装带 443 段的这一版，即本目录的 `nginx/world-02.conf`（sha256 `95f49167…`）。两次都是 `nginx -t` 过了才 reload。
 - 核对：两个名字各自的证书对，`/v1/health` 200，同一枚凭证 `/v1/whoami` 得到同一个主体，空请求体的 prepare 得 422（POST 直达服务，没有跳转）；不钉 IP、经系统 DNS 访问新地址也是 200。新证书续期演练成功；world-02 的证书到期日不变（2026-12-27）。
+
+2026-10-19 晚，按第 14.6 节把天枢读取身份 `tianshu-reader`（实验 scope）换成只读凭证，没有换镜像：
+
+- 先备份 `backups/world-02-20261019T113714Z`，指纹一致。
+- 用控制面另签一枚 90 天只读凭证（`issue-credential … --read-only`，到 2027-01-17）。核对：whoami 是本主体、只读，列对象 200，prepare 403 `READ_ONLY_CREDENTIAL`。
+- 19:37 吊销原来那枚 10/14 签的完整权限凭证，之后用它查 whoami 得 401。
+- 主机 `out/tianshu-reader.token` 换成新的，旧文件加后缀 `.revoked-20261019` 留着；`ids.json` 不变。归档：tkos-secrets 4a76b27。
+- 天枢 10/20 回报：用新凭证在两个地址查 whoami，都是只读。
+
+2026-10-20 上午，吊销实验 scope 里 `m2-decoding` 的凭证，没有换镜像：
+
+- 这个身份是 10/14 给拆解试用开的。签发时还没有只读凭证，那枚是完整权限。线上拆解产品已改用只读的 `m2-product`，它没人在用。
+- 先备份 `backups/world-02-20261020T021809Z`，指纹一致。
+- 10:18 用控制面 `revoke-credential` 吊销它唯一的一枚凭证，再列一次核对，没有未吊销的。之后在主机上用 `out/m2-decoding.token` 查 whoami 得 401。
+- 旧文件加后缀 `.revoked-20261020` 留着。主体与角色都没动，`ids.json` 不变；这枚凭证从没进过 tkos-secrets。

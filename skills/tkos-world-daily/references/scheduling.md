@@ -25,7 +25,7 @@ args = ["-c", 'TKOS_WORLD_AGENT_TOKEN="$(cat "$HOME/.tkos-world/agent.token")" e
 tool_timeout_sec = 150
 
 [mcp_servers.tkos-world.env]
-TKOS_WORLD_API_URL = "https://world-02.example.com"
+TKOS_WORLD_API_URL = "https://world.example.com"
 TKOS_WORLD_CONTRACT_VERSION = "auto"
 TKOS_WORLD_MCP_LOG_DIR = "/Users/<你>/.tkos-world/logs"
 
@@ -70,7 +70,7 @@ approval_mode = "approve"
 ```sh
 claude mcp remove -s user tkos-world
 claude mcp add -s user tkos-world \
-  -e TKOS_WORLD_API_URL="https://world-02.example.com" \
+  -e TKOS_WORLD_API_URL="https://world.example.com" \
   -e TKOS_WORLD_CONTRACT_VERSION=auto \
   -e TKOS_WORLD_MCP_LOG_DIR="$HOME/.tkos-world/logs" \
   -- /bin/sh -c 'TKOS_WORLD_AGENT_TOKEN="$(cat "$HOME/.tkos-world/agent.token")" exec "$HOME/.tkos-world/venv/bin/tkos-world-mcp"'

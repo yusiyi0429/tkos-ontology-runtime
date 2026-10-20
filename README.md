@@ -14,7 +14,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 
 ## 当前版本
 
-当前 Release 为 [v0.7.0](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.7.0)：`tkos.world/0.3` 锁版（2026-10-15），与冻结的 0.2 并存。存量 0.2 scope 由控制面命令 `upgrade-world` 原地升级，发布本身不升级任何 scope。另有只读凭证与 `GET /v1/whoami`、MCP 启动自检，以及 world-02 运维脚本的角色到期时间与代录脚本。新增迁移 0040、0041，迁移头 0041。交付 wheel、源码包、amd64/arm64 五镜像离线包与 SHA256 校验和，见[发布说明](docs/releases/v0.7.0.md)与[离线验收](docs/releases/v0.7.0-offline-acceptance.md)。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
+当前 Release 为 [v0.7.1](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.7.1)：v0.7.0 之上的补丁版，契约、登记、profile 钉定与迁移都没变（迁移头 0041），服务端治理内核没有改动。改的是随 Runtime API 镜像分发的客户端：MCP 兼容把参数写成 JSON 字符串的客户端（新版 Codex），Windows 上 `update` 先查正在运行的 exe，日进展 skill 只记进展和突破、先补上一个工作日、会议事件让给天枢。`tkos.world/0.3` 仍是 2026-10-15 的锁版，与冻结的 0.2 并存。交付 wheel、源码包、amd64/arm64 五镜像离线包与 SHA256 校验和，见[发布说明](docs/releases/v0.7.1.md)与[离线验收](docs/releases/v0.7.1-offline-acceptance.md)；0.3 锁版、原地升级与只读凭证见 [v0.7.0](docs/releases/v0.7.0.md)。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
 
 ## World 0.2
 

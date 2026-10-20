@@ -851,3 +851,12 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - 回滚：这版没有迁移，把 `.env.bak-20261020` 拷回 `.env`，再用 `releases/v0.7.0` 的 `start-offline.sh` 即可；发版的升级验收实测过这条回退。
 - 主机上留着：v0.7.1 的包与解包目录、`SHA256SUMS-v0.7.1`、`.env.bak-20261020`、会话目录 `host-session-20261020-v071`，以及回退要用的 `releases/v0.7.0` 与五个 `v0.7.0-amd64` 镜像。确认不回退后再删，删前问用户。
 - 归档：tkos-secrets 9d184c6（`compose.env` 五个镜像标签、README 当前版本）。
+
+2026-10-20 晚（20:40），按第 12 节在实验 scope 再加 1 个 Agent：Agents 一位 Mission Owner 的 Claude Code，没有换镜像：
+
+- 来由：这位 Mission Owner 的日进展要从 Codex 换到 Claude Code 跑。两个客户端原来共用 Codex 身份的那枚凭证，换过去以后本体里的记录人会对不上，所以给 Claude Code 单签一枚。
+- 先备份 `backups/world-02-20261020T124012Z`，指纹一致（79 张表，51 张治理表都是 RLS 启用并强制），本机另存一份。
+- 加主体：只在 `agents` 域持 AGENT，与这位 Mission Owner 已有的 Codex 身份同形（脚本动手前先核过 Codex 身份确实只持这一项）。用 `releases/v0.7.1` 里的 `add-principals.sh`，签 90 天完整权限凭证（与 Codex 那枚同级），到 2027-01-18 20:40（北京时间）。改前的 `ids.json` 在 `$LAB` 留了备份，输出目录的属主跑完还原。主机脚本与清单不入库。
+- 核对：主体从 27 个变成 28 个，`ids.json` 只多这一项；新凭证查 whoami 是 Agent、完整权限、只在 `agents` 持 AGENT；列对象 200。
+- 没动：Codex 那枚凭证（由这位 Mission Owner 自己停掉 Codex 上的日进展）、profile 与策略、容器、Nginx。
+- 归档：tkos-secrets d29cb01（新的 `ids.json`、追加清单与新凭证）。

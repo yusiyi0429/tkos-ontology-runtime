@@ -1,20 +1,21 @@
 ---
 name: tkos-world-daily
-description: 把今天的工作进展写进 tkos.world 本体（world-02）。从本机 Codex、Claude Code 今天的会话（可选飞书）整理出今天做了什么，按你负责的 Mission 或目标，各记一条外部事件，再写一条引用它的状态快照；本人在场时还把今天开过的会从妙记起草成会议事件，确认后一场会记一条。用于每日定时任务，或用户说「写今天的进展」「把日进展写进本体」「同步今天的进展」「记今天的会」「设一个每天写进展的定时任务」时。需要已接好 tkos-world MCP（tkos.world/0.2 或 0.3）。
+description: 把今天的工作进展写进 tkos.world 本体（world-02）。从本机 Codex、Claude Code 今天的会话（可选飞书）整理出今天做了什么，按你负责的 Mission 或目标，各记一条外部事件，再写一条引用它的状态快照；今天开过的会上定下的进展也并进日进展。会议事件由天枢写，这里不记。用于每日定时任务，或用户说「写今天的进展」「把日进展写进本体」「同步今天的进展」「设一个每天写进展的定时任务」时。需要已接好 tkos-world MCP（tkos.world/0.2 或 0.3）。
 ---
 
 # 每日进展写进本体（tkos-world-daily）
 
-一次运行：收集今天的进展 → 本人在场时，先把今天开过的会从妙记起草成会议事件、确认后一场会记一条 → 对每个今天有进展的目标对象，先记一条外部事件，再写一条引用它的状态快照 → 汇报写了什么。写入只用 tkos-world MCP 的 `world_*` 工具，记在你的 Agent 名下，读侧标为未经确认。
+一次运行：收集今天的进展，包括今天开过的会上定下的结论 → 对每个今天有进展的目标对象，先记一条外部事件，再写一条引用它的状态快照 → 汇报写了什么。会议事件由天枢写，本 skill 不记（2026-10-20 定）。写入只用 tkos-world MCP 的 `world_*` 工具，记在你的 Agent 名下，读侧标为未经确认。
 
-载荷模板在 [references/payloads.md](references/payloads.md)，写入前先读它。会议怎么找、怎么写在 [references/meetings.md](references/meetings.md)。设定时任务看 [references/scheduling.md](references/scheduling.md)。
+载荷模板在 [references/payloads.md](references/payloads.md)，写入前先读它。会议怎么找、会上的结论怎么并进日进展，在 [references/meetings.md](references/meetings.md)。设定时任务看 [references/scheduling.md](references/scheduling.md)。
 
 ## 不做的事
 
 - 不碰凭证。凭证只由 MCP 的配置提供：不读取、不打印、不复制 `agent.token`；事件与快照里不出现任何凭证、密码、token。
 - 只记外部事件、写状态快照。不做承诺、确认这些门，不指派、不建对象、不修订对象、不记开始与交付、不提出问题。
 - 不记确认完成、重开，也不记验收，写进展时也不建议本人去补记这些。scope 升级到 tkos.world/0.3 以后，Task、Mission 的完成只由对象 DRI 本人确认，Activity 交付即关闭，没有「待验收」；进展里照实写事实，例如「交付了什么，待 DRI 确认完成」。
-- 日进展只写配置里列出的目标对象；会议事件还可以挂到本人负责的其他对象上（见 meetings.md）。只写工作事实。和工作无关的内容不写；不整段照抄会话或聊天原文，长内容给链接；不写别人的私事。
+- 不记会议事件（`category: meeting`）。会议事件统一由天枢写：主持人或创建人在天枢整卡确认后，天枢记一条整场会议事件（2026-10-20 定）。会上定下的进展照常写进日进展，见 meetings.md。
+- 日进展只写配置里列出的目标对象。只写工作事实。和工作无关的内容不写；不整段照抄会话或聊天原文，长内容给链接；不写别人的私事。
 - 不编造。会话和资料里没有的进展不写；拿不准归哪个目标的，不写。
 
 ## 配置
@@ -78,20 +79,20 @@ description: 把今天的工作进展写进 tkos.world 本体（world-02）。�
 
 ### 3. 写入
 
-本人在场时，先按 [references/meetings.md](references/meetings.md) 第 3 到 5 节把今天的会写成会议事件（一场会一条，本人看过草稿再写），记下各自的 `event_id`；定时运行不记会议事件，会上定下的、算得上进展或突破的结论按第 2 步写进对应目标的日进展，参加过哪些会只写进汇报。然后每个有进展的目标对象依次做：
+会议事件不在这里记，由天枢写。会上定下的、算得上进展或突破的结论，已按 [references/meetings.md](references/meetings.md) 第 3 节并进第 2 步的事实。每个有进展的目标对象依次做：
 
 1. `world_get_object`：记下 `business` 组的 `object_id`、`version` 与对象类型。引用写成 `<object_id>@<version>`：`version` 是修订序号；同组的 `object_version` 是并发版本，和它不必相等，不能写进引用。对象已关闭或已取消时跳过它，在汇报里提醒本人更新配置。生命周期带 `upgraded_from`（不为 `null`）的，是 scope 升级到 0.3 时停在「已交付」或「调整中」的对象，快照的当前状态照实写，例如「升级前已交付，待 DRI 确认完成」「升级前被退回在改」。
 2. `world_get_events`（`since` 为今天 00:00，带时区）：如果已有内容以 `【日进展】<姓名> <今天日期>`（日期写成 `YYYY-MM-DD`）开头的外部事件，说明今天写过了。没有新事实就跳过这个对象；有新事实就照常再写一组，事件第一行改成 `【日进展·补充】<姓名> <日期>`。
 3. `world_get_state`：读最新快照，作为新快照的底稿（没有就从空白开始）。
 4. `world_record_event`：按模板第 1 节。记下返回的 `event_id`。
-5. `world_refresh_state`：按对象类型选模板，Mission、Task、Activity 用第 2 节 `execution_state`，周期目标与长期目标用第 3 节 `goal_state`，责任单元用第 4 节 `unit_state`。`source_event_refs` 放上一步的 `event:<event_id>`，以及今天为这个对象记的会议事件。新快照按第 5 节由上一条合成：别人的组件和问题组件原样带上，只换你自己的进展条目 `daily:<principal_id 前 8 位>`。
+5. `world_refresh_state`：按对象类型选模板，Mission、Task、Activity 用第 2 节 `execution_state`，周期目标与长期目标用第 3 节 `goal_state`，责任单元用第 4 节 `unit_state`。`source_event_refs` 放上一步的 `event:<event_id>`，以及第 2 步读到的、今天这个对象上类别为 `meeting` 的事件（多半是天枢记的）。新快照按第 5 节由上一条合成：别人的组件和问题组件原样带上，只换你自己的进展条目 `daily:<principal_id 前 8 位>`。
 6. 记下快照的 `object_id`。
 
 写今天时，`occurred_at` 与 `as_of` 都取现在减一分钟、带本机时区，例如 `2026-10-09T20:29:00+08:00`；补写过去某天按第 0 步取那天 21:00。`period` 取这一天所在的月份 `YYYY-MM`。
 
 ### 4. 汇报
 
-逐个目标列出：写了几条事实、事件 id、快照 id；跳过的写明原因（今天已写过且没有新内容、没有进展、对象已关闭、出错）。会议另列：记了哪几场（事件 id）、哪几场没记及原因（定时运行待本人确认——逐场写主题与妙记链接、已记过、没有可挂的对象——这一类单独列成清单，它就是还没建进本体的对象）。配置里的目标都不是本月的时，提醒本人更新配置。定时运行时这就是这次运行的结果。
+逐个目标列出：写了几条事实、事件 id、快照 id；跳过的写明原因（今天已写过且没有新内容、没有进展、对象已关闭、出错）。会议另列：今天参加过的会（主题与妙记链接），以及目标对象上已有的会议事件的 id（见 meetings.md 第 4 节）。本 skill 不记会议事件。配置里的目标都不是本月的时，提醒本人更新配置。定时运行时这就是这次运行的结果。
 
 ## 出错怎么办
 

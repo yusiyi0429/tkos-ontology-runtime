@@ -68,21 +68,17 @@ def test_payload_templates_are_valid_agent_writes(version):
         assert written["source_event_refs"] and written["source_event_refs"][0].startswith("event:")
 
 
-@pytest.mark.parametrize("version", list(MODELS))
-def test_meeting_template_is_a_valid_meeting_event(version):
-    """references/meetings.md：一场会一条 meeting 事件，首行 `【会议】` 用来查重，scene 在主体里，妙记链接放 artifacts。"""
-    tools, (models, record_params) = _tools(version), MODELS[version]
-    text = (SKILL / "references" / "meetings.md").read_text(encoding="utf-8")
-    templates = [(kind, json.loads(body)) for kind, body in _TEMPLATE.findall(text)]
-    assert [kind for kind, _ in templates] == ["record_event"]
-    arguments = templates[0][1]
-    assert "idempotency_key" not in arguments
-    jsonschema.validate(arguments, tools["world_record_event"][1])
-    params = record_params.model_validate(arguments)
-    declaration = models.Declaration.model_validate(arguments["declaration"])
-    assert params.category == "meeting" and params.content.text.startswith("【会议】")
-    assert declaration.human_acceptance.required is False and declaration.scene in arguments["subject_refs"]
-    assert params.content.artifacts and all(str(url).startswith("https://") for url in params.content.artifacts)
+def test_the_skill_leaves_meeting_events_to_tianshu():
+    """2026-10-20 定：会议事件统一由天枢在主持人整卡确认后写，日进展不记会议事件、也不建议单独记；会上定下的进展照常
+    并进日进展。meetings.md 里没有写入模板，各文档都不出现 `meeting` 类别的写法；不做的事里写明这一条。"""
+    docs = {path.name: path.read_text(encoding="utf-8")
+            for path in (SKILL / "SKILL.md", *sorted((SKILL / "references").glob("*.md")))}
+    assert not _TEMPLATE.findall(docs["meetings.md"])
+    for name, text in docs.items():
+        assert '"category": "meeting"' not in text and "`meeting`、" not in text, name
+    refusal, = [line for line in docs["SKILL.md"].splitlines() if line.startswith("- 不记会议事件")]
+    assert "天枢" in refusal
+    assert "日进展" in docs["meetings.md"] and "天枢" in docs["meetings.md"]
 
 
 def test_the_skill_does_not_suggest_recording_completion_or_acceptance():
@@ -136,7 +132,7 @@ def test_refs_take_the_revision_number_not_the_concurrency_version():
     business = object_view(head, revision, {}, responsible=[])["business"]
     assert (business["version"], business["object_version"]) == (2, 3)
     assert business["blocks"][0]["ref"].startswith(f"{object_id}@2#")  # 读投影自己给的引用也钉在修订序号上
-    for doc in (SKILL / "SKILL.md", SKILL / "references" / "payloads.md", SKILL / "references" / "meetings.md"):
+    for doc in (SKILL / "SKILL.md", SKILL / "references" / "payloads.md"):
         text = doc.read_text(encoding="utf-8")
         lines = [line for line in text.splitlines() if "引用写成" in line or "版本取" in line]
         assert lines and all("@<version>" in line or "`version`" in line for line in lines), doc.name

@@ -32,7 +32,7 @@
 }
 ```
 
-- `category` 用 `other`。当天有开会、评审、交付这类单独的事实，想单独记也可以分别用 `meeting`、`review`、`delivery` 各记一条，快照的 `source_event_refs` 都列上。
+- `category` 用 `other`。当天有评审、交付这类单独的事实，想单独记，也可以分别用 `review`、`delivery` 各记一条，快照的 `source_event_refs` 都列上。会议不单独记：会议事件由天枢写，见 meetings.md。
 - 不记验收，也不记确认完成：0.3 里 Task、Mission 的完成只由对象 DRI 本人确认，Activity 交付即关闭。交付了什么照实写进事实，例如「交付了 xx，待 DRI 确认完成」。
 - 返回里的 `event_id` 下一步要用。
 

@@ -100,8 +100,13 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
         _schema({"payload": {"type": "object"}, "declaration": _DECLARATION, "idempotency_key": _KEY}, ["payload"])),
     "world_revise_object": (
         "修订对象（动作 world_revise_object）：合并补丁 payload（块按字段合并；components 按 id 合并，{id, removed: true} "
-        "删除）；target 取自取对象的 business 组。Agent 可以修订无门对象，有门对象只能修订活动块与活动属性；触及正式块"
-        "或正式属性时，声明必须要求人工验收并给出验收人。",
+        "删除）；target 取自取对象的 business 组。谁能改按凭证的主体判，写入声明不给权限：须是这个对象或它主干上某一级"
+        "的责任人，否则 403；有门对象（战略、长期目标、周期目标、Mission）只改活动块与活动属性时，下级责任人和在对象所在"
+        "域持 AGENT 的 Agent 也能改。登记里只有 Activity 的责任人可以是 Agent，所以用 Agent 自己的凭证只能改两样：有门"
+        "对象的活动块与活动属性，以及自己负责的 Activity；别的对象的正式块（草稿也不行），公司、责任单元、Task 的任何"
+        "内容，都改不了。用本人凭证时按本人判。有门对象的正式块与正式属性只在草稿直接改，过了草稿是 409：已承诺的先由"
+        "确认人退回，有了正式内容的走门；终态不再修订。Agent 凭证的修订触及正式块或正式属性时，声明必须要求人工验收并"
+        "给出验收人，否则 422。",
         _schema({"target": _TARGET, "payload": {"type": "object"}, "declaration": _DECLARATION, "idempotency_key": _KEY},
                 ["target", "payload"])),
     "world_start": (

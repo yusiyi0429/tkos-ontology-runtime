@@ -227,12 +227,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "update":  # 凭证另有来处（见 update.py），不要求 TKOS_WORLD_TOKEN
         from . import update
-        url, credential = os.environ.get("TKOS_WORLD_API_URL", "").strip(), update.token()
-        if not url or not credential:
+        url, candidates = os.environ.get("TKOS_WORLD_API_URL", "").strip(), update.credentials()
+        if not url or not candidates:
             print("tkos-world update：要有 TKOS_WORLD_API_URL 与凭证（TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN "
                   "或 ~/.tkos-world/agent.token）。", file=sys.stderr)
             return 2
-        return update.run(url, credential)
+        return update.run(url, candidates)
     # 代记只走 HTTP、不属于 Agent 面（契约第 9.3、14 节）：0.2、0.3 的开始、交付虽可代记，这里也不发请求。
     params = args.params if args.command == "act" and isinstance(args.params, dict) else {}
     if version != CONTRACT_VERSION and "on_behalf_of" in params:

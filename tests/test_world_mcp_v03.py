@@ -130,6 +130,8 @@ def test_the_0_3_server_offers_exactly_the_contract_agent_face(api, tmp_path):
     assert "已关闭" in said["world_deliver"] and "Task 的责任人验收" not in said["world_deliver"]
     assert "upgraded_from" in said["world_get_object"] and "upgraded_from" in said["world_list_objects"]
     assert "DRI 维护块" in said["world_revise_object"] and "Mission DRI 的 Agent" in said["world_start"]
+    # 修订按凭证的主体判权，声明不给权限（10/21 天枢实测被拒后改正，各格见 test_world_v03_tianshu_permissions_db）。
+    assert "谁能改按凭证的主体判" in said["world_revise_object"] and "可以修订无门对象" not in said["world_revise_object"]
     assert {name for name in contract if said[name] != tools_v02.TOOLS[name][0]} == set(tools_v03.DESCRIPTIONS)
     assert "锁版契约之外" in said["world_find_events"] and "world_find_events" in tools_v03.FACE.instructions
     assert "锁版契约之外" in said["world_pending_gates"] and "world_pending_gates" in tools_v03.FACE.instructions

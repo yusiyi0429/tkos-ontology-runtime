@@ -7,7 +7,8 @@
   里取，换进 ~/.claude/skills
   与 ~/.agents/skills，旧文件不留、别的 skill 不动、链接跳过；本机改过的 skill 先整个备份到 ~/.tkos-world/skill-backups/
   再换（比的是已装的包随带的那份，读不到就比这次要装的）；wheel 与清单对不上、pip 没装成、服务端没提供客户端时
-  什么都不换；凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token。
+  什么都不换；凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，碰到 401 换下一枚并
+  说出哪一处被拒（同一枚只试一次），都被拒就什么都不换；凭证本身不打印。
 - Windows（假装的）：要换版本而这个包的 exe 正在运行时什么都不装、退出码 2，是 tkos-world.exe 自己就给出
   `python -m tkos_world_cli.cli update`，是 tkos-world-mcp 就请人关掉 Codex 与 Claude Code；版本相同照样同步 skill。
 """
@@ -148,10 +149,10 @@ def wheel_bytes(tmp_path: Path, files: dict[str, str]) -> bytes:
 
 
 class FakeApi:
-    """GET /v1/world/client 回清单，/v1/world/client/wheel 回字节；记下每次请求带的凭证。"""
+    """GET /v1/world/client 回清单，/v1/world/client/wheel 回字节；记下每次请求带的凭证，rejected 里的凭证回 401。"""
 
     def __init__(self, wheel: bytes) -> None:
-        self.wheel, self.authorizations = wheel, []
+        self.wheel, self.authorizations, self.rejected = wheel, [], set()
         self.manifest = {"version": NEW, "wheel": WHEEL, "sha256": hashlib.sha256(wheel).hexdigest(),
                          "size": len(wheel)}
         self.manifest_status = 200
@@ -163,7 +164,9 @@ class FakeApi:
 
             def do_GET(self):
                 api.authorizations.append(self.headers.get("Authorization"))
-                if self.path == "/v1/world/client":
+                if self.headers.get("Authorization", "").removeprefix("Bearer ") in api.rejected:
+                    status, raw = 401, b'{"error": {"code": "UNAUTHENTICATED"}}'
+                elif self.path == "/v1/world/client":
                     status, raw = api.manifest_status, json.dumps(api.manifest).encode()
                 elif self.path == "/v1/world/client/wheel":
                     status, raw = 200, api.wheel
@@ -244,6 +247,30 @@ def test_update_takes_the_token_from_the_environment_before_the_file(world, monk
     monkeypatch.setenv("TKOS_WORLD_TOKEN", "person-env-token")
     assert main(["update"]) == 0
     assert set(world.api.authorizations) == {"Bearer person-env-token"}
+
+
+def test_update_tries_the_next_token_on_401_and_says_which_was_rejected(world, monkeypatch, capsys):
+    monkeypatch.setenv("TKOS_WORLD_TOKEN", "revoked-person-token")  # 例如 shell 里还读着吊销了的旧凭证
+    monkeypatch.setenv("TKOS_WORLD_AGENT_TOKEN", "agent-env-token")
+    world.api.rejected.add("revoked-person-token")
+    assert main(["update"]) == 0
+    assert world.api.authorizations == ["Bearer revoked-person-token"] + ["Bearer agent-env-token"] * 2
+    assert len(world.pip) == 1
+    out, err = capsys.readouterr()
+    assert "TKOS_WORLD_TOKEN 里的凭证被拒（HTTP 401），这次改用 TKOS_WORLD_AGENT_TOKEN 里的" in err and "第三节" in err
+    assert "revoked-person-token" not in out + err and "agent-env-token" not in out + err
+
+
+def test_when_every_token_is_rejected_update_names_them_and_changes_nothing(world, monkeypatch, capsys):
+    monkeypatch.setenv("TKOS_WORLD_TOKEN", "revoked-token")
+    monkeypatch.setenv("TKOS_WORLD_AGENT_TOKEN", "revoked-token")  # 同一枚只试一次
+    world.api.rejected.update({"revoked-token", "agent-token-for-tests-only"})
+    assert main(["update"]) == 1
+    assert world.api.authorizations == ["Bearer revoked-token", "Bearer agent-token-for-tests-only"]
+    assert world.pip == [] and not any(folder.exists() for folder in skill_folders(world.home))
+    err = capsys.readouterr().err
+    assert "HTTP 401，TKOS_WORLD_TOKEN、~/.tkos-world/agent.token 里的凭证都被拒" in err
+    assert "revoked-token" not in err and "agent-token-for-tests-only" not in err
 
 
 def test_update_skips_a_skill_folder_that_is_a_link(world, tmp_path, capsys):

@@ -35,10 +35,10 @@ venv/bin/tkos-world --help
 ```sh
 umask 077
 read -rs 'T?粘贴你的凭证后回车（不显示）: ' && printf '%s' "$T" > ~/.tkos-world/agent.token && unset T && echo
-grep -q pbpaste ~/.tkos-world/agent.token && echo "❌ 存成了命令文字，重来" || echo "✅ 已存好"
+LC_ALL=C grep -Eqx '[A-Za-z0-9_-]{64}' ~/.tkos-world/agent.token && echo "✅ 已存好" || echo "❌ 存下的不是凭证（空的、命令文字或没粘全），重来"
 ```
 
-这是 zsh 的写法（macOS 默认 shell）；bash 写成 `read -rsp '粘贴你的凭证后回车（不显示）: ' T`。
+这是 zsh 的写法（macOS 默认 shell）；bash 写成 `read -rsp '粘贴你的凭证后回车（不显示）: ' T`。最后一行按凭证的样子核对：64 个字母、数字、`-` 或 `_`，没有空格；只报对错，不打印内容。
 
 换成本人凭证时，用新凭证照上面重存一遍，盖掉原来的 Agent 凭证即可。以前照旧版说明另存过 `~/.tkos-world/token` 的，删掉这个文件，再把 shell 配置里读它的那一行改成下面的写法。
 
@@ -155,6 +155,7 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 ```
 
 - 地址取 `TKOS_WORLD_API_URL`；凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用来下载，不打印。
+- 0.8.3 起碰到 401 换下一枚，并说出哪一处被拒（例如 shell 里的 `TKOS_WORLD_TOKEN` 还是吊销了的旧凭证），那一处照第三节改掉。0.8.2 及以前碰到 401 就停：这时先绕开它跑 `TKOS_WORLD_TOKEN= ~/.tkos-world/venv/bin/tkos-world update`（PowerShell 先 `$env:TKOS_WORLD_TOKEN=""` 再跑下面那一行，还没在 Windows 上实际跑过）。
 - 本机版本和服务端不同，就装进 `~/.tkos-world/venv`（原来装了 `[mcp]` 的照旧带上）；相同就只同步 skill。
 - 两个 skill 换进 `~/.claude/skills/`（有 Claude Code 时）与 `~/.agents/skills/`（有 Codex 时）；别的 skill 不动，是链接的跳过。
 - 本机改过 skill 里的文件，换之前先把旧的整个备份到 `~/.tkos-world/skill-backups/` 并提示，新版照装。想长期留的设置写进配置，不要改 skill 里的文件：例如日进展只收哪些目录下的会话，写 `~/.tkos-world/daily.json` 的 `session_dirs`。

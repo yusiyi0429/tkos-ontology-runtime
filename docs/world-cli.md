@@ -148,7 +148,7 @@ tkos-world gates --principal <人主体 id> | jq '.gates[] | {title: .object.tit
 
 `tkos-world update` 从 HTTP 面取它正在跑的这个包（命令行、MCP 与两个 skill 同在一个 wheel 里），两个选版本都有：
 
-- 凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用于这两次读；scope 内有任一生效指派的主体都能取，没有凭证 401，没有生效指派 403。服务端没放 wheel 时 404。
+- 凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用于这两次读，碰到 401 换下一枚并说出哪一处被拒（0.8.3 起）；scope 内有任一生效指派的主体都能取，没有凭证 401，没有生效指派 403。服务端没放 wheel 时 404。
 - 先取清单（`version`、`wheel` 文件名、`sha256`、`size`），再下载并按 sha256 核对；本机版本不同就用当前 Python 的 pip 装上（已装 `mcp` 的带上 `[mcp]`），相同就不调 pip。
 - 再把 wheel 里的 skill 换进 `~/.claude/skills/`（有 `~/.claude` 时）与 `~/.agents/skills/`（有 `~/.codex` 或 `~/.agents` 时）：只换包里有的，别的不动，是链接的跳过。包没装成就不换 skill。
 - 服务端只发与自己同版本的 wheel：镜像在 `/opt/tkos-world-client/` 留着构建时装的那个，`TKOS_WORLD_CLIENT_DIR` 指向它。

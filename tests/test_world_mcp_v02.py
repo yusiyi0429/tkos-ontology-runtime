@@ -216,6 +216,9 @@ def test_the_0_2_server_offers_exactly_the_implemented_agent_face(api, tmp_path)
         assert set(tools[name].input_schema["properties"]["target"]["required"]) == {
             "object_id", "revision_id", "expected_version"} and "business" in tools[name].description
     assert not any("on_behalf_of" in tool.input_schema["properties"] for tool in tools.values())
+    # 修订按凭证的主体判权，声明不给权限：Agent 改不了无门对象（10/21 改正）。
+    revise = tools["world_revise_object"].description
+    assert "谁能改按凭证的主体判" in revise and "可以修订无门对象" not in revise
     assert "business" in tools["world_get_object"].description and "只做记录" in tools["world_get_context"].description
     # 回答「为什么」按主干逐层引到公司（研究报告 2026-10-15 第 1.6 节）：取上下文的说明与服务说明都带这句，0.3 同。
     assert LAYERED_WHY in tools["world_get_context"].description

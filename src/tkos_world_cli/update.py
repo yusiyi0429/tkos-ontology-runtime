@@ -2,6 +2,8 @@
 本机版本不同就装进当前的 Python 环境，再把 wheel 里的 skill 换进本机 Claude Code 与 Codex 的 skill 目录。
 
 - 凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，只用来认证这两次读，不打印。
+  碰到 401 换下一枚（例如 shell 里的 TKOS_WORLD_TOKEN 还是吊销了的旧凭证），并说出哪一处被拒：命令行与 tkos-gate
+  还会读到它，得照接入说明第三节改掉。
 - skill 从下载的 wheel 里取，不从已装的包里取：pip 装完之后，本进程里跑的还是旧代码。包没装成就不换 skill，
   免得 skill 和包对不上。
 - skill 目录：有 ~/.claude 就装进 ~/.claude/skills；有 ~/.codex 或 ~/.agents 就装进 ~/.agents/skills（接入说明
@@ -37,15 +39,19 @@ SKILLS = "tkos_world_cli/skills/"
 IGNORED = {".DS_Store", "__pycache__"}
 
 
-def token() -> str:
-    for name in ("TKOS_WORLD_TOKEN", "TKOS_WORLD_AGENT_TOKEN"):
-        value = os.environ.get(name, "").strip()
-        if value:
-            return value
+def credentials() -> list[tuple[str, str]]:
+    """(来处, 凭证)：三处里不空的，按顺序；同一枚只留最先的来处。"""
+    found = [(name, os.environ.get(name, "").strip()) for name in ("TKOS_WORLD_TOKEN", "TKOS_WORLD_AGENT_TOKEN")]
     try:
-        return (Path.home() / ".tkos-world" / "agent.token").read_text(encoding="utf-8").strip()
+        found.append(("~/.tkos-world/agent.token",
+                      (Path.home() / ".tkos-world" / "agent.token").read_text(encoding="utf-8").strip()))
     except OSError:
-        return ""
+        pass
+    unique: list[tuple[str, str]] = []
+    for source, value in found:
+        if value and value not in (kept for _, kept in unique):
+            unique.append((source, value))
+    return unique
 
 
 def installed() -> str:
@@ -150,15 +156,29 @@ def replace(folder: Path, name: str, files: dict[str, bytes]) -> None:
     shutil.rmtree(old, ignore_errors=True)
 
 
-def run(url: str, credential: str) -> int:
+def run(url: str, candidates: list[tuple[str, str]]) -> int:
     for stream in (sys.stdout, sys.stderr):  # 输出编码认不出的字（例如英文 Windows 的 cp1252）换成「?」，不在装到一半时报错
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     installed_copies = bundled_skills()  # pip 换版本之前读，换完就是新版的了
     try:
-        with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {credential}"},
+        with httpx.Client(base_url=url.rstrip("/"),
                           timeout=120) as http, tempfile.TemporaryDirectory(prefix="tkos-world-update-") as temporary:
-            response = http.get("/v1/world/client")
+            rejected = []
+            for source, credential in candidates:  # 下载 wheel 沿用最后设上的这一枚
+                http.headers["Authorization"] = f"Bearer {credential}"
+                response = http.get("/v1/world/client")
+                if response.status_code != 401:
+                    break
+                rejected.append(source)
+            if response.status_code == 401:
+                print(f"tkos-world update：HTTP 401，{'、'.join(rejected)} 里的凭证都被拒。换成维护方新发的那一枚，"
+                      "照接入说明第三节存好，开新终端再跑。", file=sys.stderr)
+                return 1
+            if rejected:
+                print(f"tkos-world update：{'、'.join(rejected)} 里的凭证被拒（HTTP 401），这次改用 {source} 里的。"
+                      "失效的那枚别的命令还会读到（命令行与 tkos-gate 先读 TKOS_WORLD_TOKEN，MCP 先读 "
+                      "TKOS_WORLD_AGENT_TOKEN），照接入说明第三节改掉，开新终端。", file=sys.stderr)
             if response.status_code != 200:
                 reason = "这个服务还没提供客户端更新" if response.status_code == 404 else response.text[:300]
                 print(f"tkos-world update：HTTP {response.status_code}，{reason}", file=sys.stderr)

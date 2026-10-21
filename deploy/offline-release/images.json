@@ -1,6 +1,6 @@
 {
   "schema_version": "tkos.offline-images/1",
-  "release": "v0.8.2",
+  "release": "v0.8.3",
   "components": {
     "postgres_pgvector": {
       "repository": "pgvector/pgvector",

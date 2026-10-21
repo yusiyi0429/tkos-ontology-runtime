@@ -5,7 +5,8 @@
   多余查询参数 422、清单与下载的内容；镜像的 runtime 段留着 wheel，打包把 skills/ 放进 wheel。
 - 客户端：打一个假的 HTTP 面。版本不同才调 pip（没有 pip 就什么都不换），带上已装的 [mcp]；skill 从下载的 wheel
   里取，换进 ~/.claude/skills
-  与 ~/.agents/skills，旧文件不留、别的 skill 不动、链接跳过；wheel 与清单对不上、pip 没装成、服务端没提供客户端时
+  与 ~/.agents/skills，旧文件不留、别的 skill 不动、链接跳过；本机改过的 skill 先整个备份到 ~/.tkos-world/skill-backups/
+  再换（比的是已装的包随带的那份，读不到就比这次要装的）；wheel 与清单对不上、pip 没装成、服务端没提供客户端时
   什么都不换；凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token。
 - Windows（假装的）：要换版本而这个包的 exe 正在运行时什么都不装、退出码 2，是 tkos-world.exe 自己就给出
   `python -m tkos_world_cli.cli update`，是 tkos-world-mcp 就请人关掉 Codex 与 Claude Code；版本相同照样同步 skill。
@@ -255,6 +256,59 @@ def test_update_skips_a_skill_folder_that_is_a_link(world, tmp_path, capsys):
     assert main(["update"]) == 0
     assert (claude / "tkos-world").is_symlink() and (checkout / "SKILL.md").read_text(encoding="utf-8") == "仓库里的"
     assert "跳过" in capsys.readouterr().out
+
+
+INSTALLED_DAILY = {"SKILL.md": "---\nname: tkos-world-daily\n---\n旧版\n".encode(),
+                   "scripts/collect_sessions.py": b"# old collector\n"}
+
+
+def lay_down(folder: Path, files: dict[str, bytes]) -> None:
+    for relative, content in files.items():
+        (folder / relative).parent.mkdir(parents=True, exist_ok=True)
+        (folder / relative).write_bytes(content)
+
+
+def backups(home: Path) -> list[Path]:
+    root = home / ".tkos-world" / "skill-backups"
+    return sorted(root.iterdir()) if root.is_dir() else []
+
+
+def test_update_backs_up_a_skill_someone_changed_before_replacing_it(world, monkeypatch, capsys):
+    monkeypatch.setattr(update, "bundled_skills", lambda: {"tkos-world-daily": dict(INSTALLED_DAILY)})
+    claude, codex = skill_folders(world.home)
+    for folder in (claude, codex):
+        lay_down(folder / "tkos-world-daily", INSTALLED_DAILY)
+    edited = claude / "tkos-world-daily" / "scripts" / "collect_sessions.py"
+    edited.write_bytes(b"# old collector\n# only sessions under ~/TKOS\n")
+    (codex / "tkos-world-daily" / ".DS_Store").write_bytes(b"finder")  # Finder 留下的不算改动
+    assert main(["update"]) == 0
+    [saved] = backups(world.home)
+    assert saved.name.startswith("claude-tkos-world-daily-")
+    assert (saved / "scripts" / "collect_sessions.py").read_bytes().endswith(b"# only sessions under ~/TKOS\n")
+    for folder in (claude, codex):  # 新版照装，旧文件不留
+        assert (folder / "tkos-world-daily" / "SKILL.md").read_text(encoding="utf-8").endswith("新版\n")
+        assert not (folder / "tkos-world-daily" / "scripts").exists()
+    out = capsys.readouterr().out
+    assert "有本机改动（scripts/collect_sessions.py）" in out and str(saved) in out and "session_dirs" in out
+
+
+def test_update_does_not_back_up_skills_nobody_changed(world, monkeypatch):
+    monkeypatch.setattr(update, "bundled_skills", lambda: {"tkos-world-daily": dict(INSTALLED_DAILY)})
+    for folder in skill_folders(world.home):
+        lay_down(folder / "tkos-world-daily", INSTALLED_DAILY)
+    assert main(["update"]) == 0
+    assert backups(world.home) == []
+
+
+def test_without_the_installed_copy_update_compares_with_the_new_version(world, monkeypatch, capsys):
+    monkeypatch.setattr(update, "bundled_skills", lambda: {})  # 例如可编辑安装，包里没有随带的 skill
+    claude, codex = skill_folders(world.home)
+    lay_down(claude / "tkos-world", {"SKILL.md": FILES["tkos_world_cli/skills/tkos-world/SKILL.md"].encode()})
+    lay_down(codex / "tkos-world", {"SKILL.md": b"local notes\n"})
+    assert main(["update"]) == 0
+    [saved] = backups(world.home)
+    assert saved.name.startswith("agents-tkos-world-") and (saved / "SKILL.md").read_bytes() == b"local notes\n"
+    assert "有本机改动（SKILL.md）" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("trouble", ["hash", "pip", "no client", "bad path"])

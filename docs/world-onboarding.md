@@ -154,6 +154,7 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 - 地址取 `TKOS_WORLD_API_URL`；凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用来下载，不打印。
 - 本机版本和服务端不同，就装进 `~/.tkos-world/venv`（原来装了 `[mcp]` 的照旧带上）；相同就只同步 skill。
 - 两个 skill 换进 `~/.claude/skills/`（有 Claude Code 时）与 `~/.agents/skills/`（有 Codex 时）；别的 skill 不动，是链接的跳过。
+- 本机改过 skill 里的文件，换之前先把旧的整个备份到 `~/.tkos-world/skill-backups/` 并提示，新版照装。想长期留的设置写进配置，不要改 skill 里的文件：例如日进展只收哪些目录下的会话，写 `~/.tkos-world/daily.json` 的 `session_dirs`。
 - 跑完重启 Codex 与 Claude Code 才生效。Windows 上先把它们关掉再跑：它们开着的 MCP 占着 `tkos-world-mcp.exe`，pip 换不掉。
 - Windows（PowerShell）不要用 `tkos-world.exe update`：正在运行的 `tkos-world.exe` 自己就是要换的文件，pip 换不掉（pip 自己在 Windows 上也要用 `python -m pip` 升级），0.7.0 及以前的版本会换到一半失败。改用同一个 venv 的 Python：
 

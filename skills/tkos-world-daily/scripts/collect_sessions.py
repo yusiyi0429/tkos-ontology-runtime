@@ -10,13 +10,18 @@
 
 Codex 读 ~/.codex/sessions/<年>/<月>/<日>/*.jsonl（当天与前一天的目录，前一天开的会话可能延续到今天）
 与 ~/.codex/archived_sessions；Claude Code 读 ~/.claude/projects/*/*.jsonl。按每行的 timestamp 过滤到这一天。
+
+~/.tkos-world/daily.json 里写了 session_dirs 的，只列工作目录在这些目录（含子目录）下的会话，条目可以用 * ? 通配；
+不写就全列。写在 daily.json 里，tkos-world update 换 skill 时不会冲掉。
 """
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+import fnmatch
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -260,6 +265,42 @@ def claude_files(home: Path, start: datetime) -> list[Path]:
     return [path for path in sorted(projects.glob("*/*.jsonl")) if path.stat().st_mtime >= start.timestamp()]
 
 
+def _norm(path: str) -> str:
+    return os.path.normcase(os.path.normpath(os.path.expanduser(path.strip())))
+
+
+def session_dirs(config: Path) -> list[str]:
+    """daily.json 的 session_dirs，规整成可比的形式；没有这个文件或没写这一项时是空表（全列）。"""
+    try:
+        data = json.loads(config.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"读不了 {config}（{exc.__class__.__name__}）") from exc
+    value = data.get("session_dirs") if isinstance(data, dict) else None
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
+        raise ValueError(f"{config} 里的 session_dirs 要写成目录的列表，例如 [\"~/TKOS\"]")
+    return [_norm(item) for item in value]
+
+
+def in_dirs(cwd: str, dirs: list[str]) -> bool:
+    """工作目录本身或它的某一级上级与 dirs 的某一条相同（可带通配）。dirs 为空时都算；工作目录未知的不算。"""
+    if not dirs:
+        return True
+    if not cwd:
+        return False
+    path = _norm(cwd)
+    while True:
+        if any(fnmatch.fnmatchcase(path, pattern) for pattern in dirs):
+            return True
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
+
+
 def collect(day: date, tz: timezone, codex_home: Path, claude_home: Path) -> list[Session]:
     start, end = day_window(day, tz)
     sessions = [codex_session(path, start, end) for path in codex_files(codex_home, day, start)]
@@ -269,7 +310,8 @@ def collect(day: date, tz: timezone, codex_home: Path, claude_home: Path) -> lis
     return sorted(kept, key=lambda item: min(item.times(), default=end))
 
 
-def render(sessions: list[Session], day: date, tz: timezone, max_chars: int, max_messages: int) -> str:
+def render(sessions: list[Session], day: date, tz: timezone, max_chars: int, max_messages: int,
+           dirs: Optional[list[str]] = None) -> str:
     def stamp(moment: datetime) -> str:
         return moment.astimezone(tz).strftime("%H:%M")
 
@@ -281,10 +323,14 @@ def render(sessions: list[Session], day: date, tz: timezone, max_chars: int, max
         return out
 
     offset = datetime.now(tz).strftime("%z")
-    used = [session for session in sessions if session.requests or session.answers]
+    with_content = [session for session in sessions if session.requests or session.answers]
+    used = [session for session in with_content if in_dirs(session.cwd, dirs or [])]
     out = [f"# 本机会话 {day.isoformat()}（UTC{offset[:3]}:{offset[3:]}）", "",
            f"Codex {sum(s.tool == 'Codex' for s in used)} 个、Claude Code {sum(s.tool == 'Claude Code' for s in used)} 个；"
            f"日进展任务自己的运行 {sum(s.daily_runs for s in sessions)} 次，已略去。每条已截断到 {max_chars} 字，疑似密钥已隐去。", ""]
+    if dirs:
+        out[-1:-1] = [f"按 daily.json 的 session_dirs 只列这些目录下的会话：{'、'.join(dirs)}；"
+                      f"另有 {len(with_content) - len(used)} 个会话不在其中，已略去。"]
     if not used:
         out.append("今天没有会话记录。")
     for session in used:
@@ -307,11 +353,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--max-chars", type=int, default=300, help="每条最多保留的字数")
     parser.add_argument("--max-messages", type=int, default=12, help="每个会话的请求与答复各最多列几条（取最后几条）")
     parser.add_argument("--out", type=Path, help="写进这个文件（UTF-8）而不是标准输出；Windows 控制台中文乱码时用")
+    parser.add_argument("--config", type=Path, default=Path.home() / ".tkos-world" / "daily.json",
+                        help="日进展配置，读其中的 session_dirs（只列这些目录下的会话）")
     args = parser.parse_args(argv)
+    try:
+        dirs = session_dirs(args.config)
+    except ValueError as exc:
+        print(f"collect_sessions：{exc}", file=sys.stderr)
+        return 2
     tz = args.tz or datetime.now().astimezone().tzinfo
     day = args.date or datetime.now(tz).date()
     sessions = collect(day, tz, args.codex_home, args.claude_home)
-    text = render(sessions, day, tz, args.max_chars, args.max_messages)
+    text = render(sessions, day, tz, args.max_chars, args.max_messages, dirs)
     if args.out:
         args.out.write_text(text, encoding="utf-8")
     else:

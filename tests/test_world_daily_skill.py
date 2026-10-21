@@ -267,7 +267,8 @@ def test_collect_sessions_cli_writes_utf8_file(homes, tmp_path):
     out = tmp_path / "digest.md"
     module = _collector()
     assert module.main(["--date", "2026-10-09", "--tz", "+08:00", "--codex-home", str(codex),
-                        "--claude-home", str(claude), "--out", str(out)]) == 0
+                        "--claude-home", str(claude), "--out", str(out),
+                        "--config", str(tmp_path / "no-daily.json")]) == 0  # 没有配置就全列
     text = out.read_text(encoding="utf-8")
     assert text.startswith("# 本机会话 2026-10-09（UTC+08:00）") and "把接入说明发给王五" in text
 
@@ -276,3 +277,42 @@ def test_collect_sessions_without_any_history(tmp_path):
     module = _collector()
     text = module.render(module.collect(DAY, TZ, tmp_path / "none", tmp_path / "none"), DAY, TZ, 300, 12)
     assert "今天没有会话记录" in text
+
+
+def test_collect_sessions_keeps_only_the_session_dirs_in_daily_json(homes, tmp_path):
+    codex, claude = homes
+    module = _collector()
+    config = tmp_path / "daily.json"
+    config.write_text(json.dumps({"person": {"name": "张三"}, "session_dirs": ["/work/be*"]}), encoding="utf-8")
+    out = tmp_path / "digest.md"
+    assert module.main(["--date", "2026-10-09", "--tz", "+08:00", "--codex-home", str(codex),
+                        "--claude-home", str(claude), "--out", str(out), "--config", str(config)]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert "/work/beta" in text and "改一下 README" in text and "接着改 CLI" in text
+    assert "/work/alpha" not in text and "把接入说明发给王五" not in text and "再看看 CI" not in text
+    assert "Codex 0 个、Claude Code 1 个" in text and "另有 3 个会话不在其中" in text
+    assert "日进展任务自己的运行 3 次" in text  # 略去的照样算
+
+
+def test_session_dirs_match_the_directory_its_subdirectories_and_wildcards(tmp_path):
+    module = _collector()
+    config = tmp_path / "daily.json"
+    config.write_text(json.dumps({"session_dirs": ["~/TKOS", "/work/tkos-*"]}), encoding="utf-8")
+    dirs = module.session_dirs(config)
+    home = os.path.expanduser("~")
+    assert module.in_dirs(os.path.join(home, "TKOS"), dirs) and module.in_dirs(os.path.join(home, "TKOS", "a", "b"), dirs)
+    assert module.in_dirs("/work/tkos-runtime/src", dirs)
+    assert not module.in_dirs(os.path.join(home, "TKOS-other"), dirs)  # 只认整级目录，不按字符串前缀
+    assert not module.in_dirs("/work/other", dirs) and not module.in_dirs("", dirs)  # 工作目录未知的不列
+    assert module.in_dirs("/anything", []) and module.in_dirs("", [])  # 没写 session_dirs 就全列
+    assert module.session_dirs(tmp_path / "missing.json") == []
+
+
+@pytest.mark.parametrize("value", ['"~/TKOS"', "[1]", '[""]', "{}"])
+def test_a_malformed_session_dirs_stops_the_collector(homes, tmp_path, value, capsys):
+    codex, claude = homes
+    config = tmp_path / "daily.json"
+    config.write_text('{"session_dirs": ' + value + '}', encoding="utf-8")
+    module = _collector()
+    assert module.main(["--codex-home", str(codex), "--claude-home", str(claude), "--config", str(config)]) == 2
+    assert "session_dirs 要写成目录的列表" in capsys.readouterr().err

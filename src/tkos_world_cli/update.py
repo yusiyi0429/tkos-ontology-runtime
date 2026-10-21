@@ -6,6 +6,8 @@
   免得 skill 和包对不上。
 - skill 目录：有 ~/.claude 就装进 ~/.claude/skills；有 ~/.codex 或 ~/.agents 就装进 ~/.agents/skills（接入说明
   第八节）。只换 wheel 里有的 skill，别的不动；是链接的（例如链到仓库检出）跳过，不替人改成副本。
+- 本机的 skill 目录和上次装的不一样（有人改过）时，换之前先整个拷到 ~/.tkos-world/skill-backups/ 并提示，不悄悄冲掉。
+  「上次装的」取已装的包随带的那份（pip 换版本之前读）；读不到（例如可编辑安装）就和这次要装的比。
 - Windows：正在运行的 exe 换不掉（pip 自己在 Windows 上也要 `python -m pip` 才能升级），pip 换到一半失败会在
   site-packages 留下「~」开头的旧目录、包也导入不了。所以要换版本时先查这个包在 Scripts 目录里的 .exe 有没有正在运行的：
   有就什么都不装，退出码 2，给出不经 tkos-world.exe 的命令（`python -m tkos_world_cli.cli update`），或请人先关掉
@@ -24,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 import zipfile
 
@@ -31,6 +34,7 @@ import httpx
 
 DISTRIBUTION = "tkos-memory-service"
 SKILLS = "tkos_world_cli/skills/"
+IGNORED = {".DS_Store", "__pycache__"}
 
 
 def token() -> str:
@@ -99,6 +103,38 @@ def skill_dirs(home: Path) -> list[Path]:
     return dirs
 
 
+def tree_files(root: Path) -> dict[str, bytes]:
+    """目录里的文件：相对路径（/ 分隔）-> 内容；.DS_Store 与 __pycache__ 不算。"""
+    return {path.relative_to(root).as_posix(): path.read_bytes() for path in sorted(root.rglob("*"))
+            if path.is_file() and not IGNORED & set(path.relative_to(root).parts)}
+
+
+def bundled_skills() -> dict[str, dict[str, bytes]]:
+    """已装的这个包随带的 skill，要在 pip 换版本之前读；可编辑安装里没有这个目录，返回空。"""
+    root = Path(__file__).resolve().parent / "skills"
+    if not root.is_dir():
+        return {}
+    return {entry.name: tree_files(entry) for entry in sorted(root.iterdir()) if entry.is_dir()}
+
+
+def back_up_changes(folder: Path, name: str, installed_copy: dict[str, bytes] | None,
+                    files: dict[str, bytes]) -> tuple[Path, list[str]] | None:
+    """本机这份 skill 有人改过，就整个拷到 ~/.tkos-world/skill-backups/，返回备份目录与改过的文件；没改过返回 None。
+    跟上次装的那份比；读不到上次装的，就跟这次要装的比。和这次要装的已经一样，也不用备份。"""
+    current = folder / name
+    if not current.is_dir():
+        return None
+    local = tree_files(current)
+    reference = files if installed_copy is None else installed_copy
+    if local in (reference, files):
+        return None
+    changed = sorted(path for path in set(local) | set(reference) if local.get(path) != reference.get(path))
+    stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}"
+    target = Path.home() / ".tkos-world" / "skill-backups" / f"{folder.parent.name.lstrip('.')}-{name}-{stamp}"
+    shutil.copytree(current, target)
+    return target, changed
+
+
 def replace(folder: Path, name: str, files: dict[str, bytes]) -> None:
     """先写进同目录的隐藏临时目录，再换下旧的：中途失败时旧的还在。"""
     folder.mkdir(parents=True, exist_ok=True)
@@ -118,6 +154,7 @@ def run(url: str, credential: str) -> int:
     for stream in (sys.stdout, sys.stderr):  # 输出编码认不出的字（例如英文 Windows 的 cp1252）换成「?」，不在装到一半时报错
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
+    installed_copies = bundled_skills()  # pip 换版本之前读，换完就是新版的了
     try:
         with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {credential}"},
                           timeout=120) as http, tempfile.TemporaryDirectory(prefix="tkos-world-update-") as temporary:
@@ -174,6 +211,12 @@ def run(url: str, credential: str) -> int:
             if (folder / name).is_symlink():
                 print(f"跳过 {folder / name}：是链接，不替你改成副本。")
                 continue
+            saved = back_up_changes(folder, name, installed_copies.get(name), files)
+            if saved:
+                backup, changed = saved
+                shown = "、".join(changed[:5]) + (f" 等 {len(changed)} 个" if len(changed) > 5 else "")
+                print(f"{folder / name} 有本机改动（{shown}），已整个备份到 {backup}。新版照装；要留的改动请对照备份重新加，"
+                      "能写成配置的（例如日进展的 session_dirs）写进配置，就不会再被冲掉。")
             replace(folder, name, files)
             print(f"已更新 {folder / name}")
     print("重启 Codex / Claude Code 后生效。")

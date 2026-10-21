@@ -7,11 +7,12 @@
 | 凭证 | 用在哪 |
 |-|-|
 | Agent 身份的凭证 | MCP（Codex、Claude Code 里的 Agent）。写入以这个 Agent 的身份记下 |
-| 你本人身份的凭证 | 记门：承诺、确认等，用 `tkos-gate` 时现粘贴（第十一节）；命令行也能用 |
+| 你本人身份的凭证 | 只用来记门：承诺、确认等，用 `tkos-gate` 时现粘贴（第十一节）。不给 MCP，也不给命令行 |
 
 - 凭证是 Bearer token，有有效期，只在发给你的那个 scope 里有效，看不到别的 scope 的对象。
 - 写进去的就是真实记录：Agent 的写入要带写入声明（所属场景、触发事件、是否人工验收），需要人工验收的由声明里的验收人确认；承诺、确认等门不经 MCP 与 `tkos-world` 命令行，由本人用 `tkos-gate` 记（第十一节），或由天枢在委托范围内代记。
 - 凭证只放在自己电脑上：不贴群、不写进配置文件、不提交到任何仓库。过期或怀疑泄漏时找管理员重发。
+- 本人凭证收到后，存进密码管理器之类只有你能打开的地方。不要存成文件，也不要放进环境变量或 Codex、Claude Code 的配置：本机的 Agent 读得到这些地方（ADR-0014）。
 
 ## 二、安装（一次）
 
@@ -29,7 +30,7 @@ venv/bin/tkos-world --help
 
 ## 三、放好凭证
 
-把凭证存成只有自己可读的文件，用时从文件读进环境变量。先把下面这段粘进终端回车，它会停下来等你；再去复制凭证，回到终端粘贴、回车（输入不显示）。不要先复制凭证再复制命令：复制命令会把剪贴板里的凭证冲掉，文件里存下的就是命令本身。
+把 Agent 凭证存成只有自己可读的文件，用时从文件读进环境变量。先把下面这段粘进终端回车，它会停下来等你；再去复制凭证，回到终端粘贴、回车（输入不显示）。不要先复制凭证再复制命令：复制命令会把剪贴板里的凭证冲掉，文件里存下的就是命令本身。
 
 ```sh
 umask 077
@@ -37,7 +38,9 @@ read -rs 'T?粘贴 Agent 凭证后回车（不显示）: ' && printf '%s' "$T" >
 grep -q pbpaste ~/.tkos-world/agent.token && echo "❌ 存成了命令文字，重来" || echo "✅ 已存好"
 ```
 
-这是 zsh 的写法（macOS 默认 shell）；bash 写成 `read -rsp '粘贴 Agent 凭证后回车（不显示）: ' T`。本人凭证照样另存为 `~/.tkos-world/token`。
+这是 zsh 的写法（macOS 默认 shell）；bash 写成 `read -rsp '粘贴 Agent 凭证后回车（不显示）: ' T`。
+
+本人凭证**不存文件**（见第一节）。以前照旧版说明存过 `~/.tkos-world/token` 的，删掉这个文件，再把 shell 配置里读它的那一行改成下面的写法。
 
 在 `~/.zshrc`（或你用的 shell 配置）里加：
 
@@ -46,7 +49,7 @@ export PATH="$HOME/.tkos-world/venv/bin:$PATH"
 export TKOS_WORLD_API_URL="https://world.example.com"
 export TKOS_WORLD_CONTRACT_VERSION="auto"
 export TKOS_WORLD_AGENT_TOKEN="$(cat ~/.tkos-world/agent.token)"   # MCP 用
-export TKOS_WORLD_TOKEN="$(cat ~/.tkos-world/token)"               # 命令行用，没有本人凭证就删掉这行
+export TKOS_WORLD_TOKEN="$TKOS_WORLD_AGENT_TOKEN"                  # 命令行用，也是 Agent 的凭证
 ```
 
 `TKOS_WORLD_CONTRACT_VERSION` 写 `auto`：按 scope 里对象绑定的版本声明（2026-10-15 起都是 0.3）。不设时默认 0.1，取回的形状对不上；scope 里还没有对象时 `auto` 认不出版本，按管理员说的写死 `tkos.world/0.3`。

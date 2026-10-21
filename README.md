@@ -14,12 +14,12 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 
 ## 当前版本
 
-当前 Release 为 [v0.8.2](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.8.2)，是 v0.8.1 之上的补丁版，改成一人一枚人凭证（ADR-0016）：
+当前 Release 为 [v0.8.3](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.8.3)，是 v0.8.2 之上的补丁版，只改客户端：
 
-- 每人只用一枚本人凭证，任何 Agent 工具都用它；随客户端 wheel 的 MCP 收本人的凭证；
-- `tkos-gate` 加 `--confirmed`：要人授权的事 Agent 先问，本人在对话里明说确认后，由 Agent 用本人凭证记门、建对象、指派。
+- MCP 的修订说明写清谁能改：按凭证的主体判，写入声明不给权限；
+- `tkos-world update` 碰到 401 换下一枚凭证，并说出哪一处被拒。
 
-服务端代码、契约、登记、profile 钉定与迁移都没变（迁移头 0041），`tkos.world/0.3` 仍是 2026-10-15 的锁版，与冻结的 0.2 并存。交付 wheel、源码包、amd64/arm64 五镜像离线包与 SHA256 校验和，见[发布说明](docs/releases/v0.8.2.md)与[离线验收](docs/releases/v0.8.2-offline-acceptance.md)；代记模式见 [v0.8.1](docs/releases/v0.8.1.md)，事件检索、等我记的门与 `tkos-gate` 本身见 [v0.8.0](docs/releases/v0.8.0.md)，0.3 锁版、原地升级与只读凭证见 [v0.7.0](docs/releases/v0.7.0.md)。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
+服务端代码、契约、登记、profile 钉定与迁移都没变（迁移头 0041），`tkos.world/0.3` 仍是 2026-10-15 的锁版，与冻结的 0.2 并存。交付 wheel、源码包、amd64/arm64 五镜像离线包与 SHA256 校验和，见[发布说明](docs/releases/v0.8.3.md)与[离线验收](docs/releases/v0.8.3-offline-acceptance.md)；一人一枚人凭证（ADR-0016）见 [v0.8.2](docs/releases/v0.8.2.md)，代记模式见 [v0.8.1](docs/releases/v0.8.1.md)，事件检索、等我记的门与 `tkos-gate` 本身见 [v0.8.0](docs/releases/v0.8.0.md)，0.3 锁版、原地升级与只读凭证见 [v0.7.0](docs/releases/v0.7.0.md)。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
 
 ## World 0.2
 

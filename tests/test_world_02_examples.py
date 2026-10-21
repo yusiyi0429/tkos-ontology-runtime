@@ -186,9 +186,20 @@ def test_the_0_3_document_keeps_the_0_2_order_and_adds_the_new_gates() -> None:
     assert text.startswith("# tkos.world/0.3 给天枢的实测请求与返回示例")
     assert "`docs/world-v03-tianshu-interface-changes.md`" in text and "`docs/world-v02-tianshu-examples.md`" in text
     headings = [line for line in text.splitlines() if line.startswith("## ")]
-    assert [h.split()[1].rstrip(".") for h in headings[1:-1]] == [str(n) for n in range(1, 14)]
+    assert headings[0] == examples.PERMISSIONS_V03[0]  # 「天枢能改什么」在准备之前，见下一条
+    assert [h.split()[1].rstrip(".") for h in headings[2:-1]] == [str(n) for n in range(1, 14)]
     assert "| 12 | Task 计划确认之后的改动：确认 Task 改动、确认治理点变更 | 未跑 |" in text
     assert examples.render(RAW).startswith("# tkos.world/0.2 给天枢的实测请求与返回示例")
+
+
+def test_the_0_3_document_says_what_tianshu_may_revise_by_itself_and_on_behalf() -> None:
+    """0.3 的文档在各步结果之后、准备之前有一节固定的「天枢能改什么」（各格由 tests/test_world_v03_tianshu_permissions_db.py
+    经真 API 守着），不随运行生成；入库的文档里是同一段文字。0.2 的文档没有这一节。"""
+    section = "\n".join(examples.PERMISSIONS_V03)
+    text = examples.render({**RAW, "contract_version": examples.V03})
+    assert text.index("**各步结果**") < text.index(section) < text.index("## 准备（不是天枢的调用）")
+    assert section in (ROOT / "docs/world-v03-tianshu-examples.md").read_text(encoding="utf-8")
+    assert examples.PERMISSIONS_V03[0] not in examples.render(RAW)
 
 
 def test_a_focused_read_shows_only_that_item_and_says_so() -> None:

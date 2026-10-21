@@ -137,3 +137,21 @@ def test_skill_finds_events_across_objects_only_on_the_0_3_face():
     for phrase in ("锁版契约之外", "只在 0.3 的面上", "0.2 的面没有", "仍用 `world_get_events`", "带时区", "只看一层",
                    "只给 `cites`"):
         assert phrase in section, phrase
+
+
+def test_skill_hands_the_person_a_tkos_gate_line_and_never_runs_it():
+    """门只由人记（ADR-0014，#217）：skill 用 world_pending_gates 找门、讲清内容，给本人一整行 tkos-gate 命令；命令与
+    tkos-gate 的子命令、钉版本的写法一致；Agent 不运行它、不碰人的凭证。"""
+    from tkos_world_gate import cli as gate
+
+    text = SKILL.read_text(encoding="utf-8")
+    section = text.split("\n## 门：给本人一行命令\n")[1].split("\n## ")[0]
+    commands = set(re.findall(r"`tkos-gate ([a-z-]+) ", section))
+    assert commands == {"commit", "confirm", "confirm-review", "delegate", "revoke-delegation"}
+    choices = gate.parser()._subparsers._group_actions[0].choices
+    assert commands <= set(choices)
+    for phrase in ("`world_pending_gates`", "`business.version`", "不写 `object_version`", "`--from-snapshot`",
+                   "`--return --note <理由>`", "python -m tkos_world_gate", "不要自己运行 `tkos-gate`",
+                   "不是 Agent 用的那一枚", "ADR-0014"):
+        assert phrase in section, phrase
+    assert "tkos-gate" in text.split("\n## 找到对象\n")[0]  # 开头的表把门指到这一节

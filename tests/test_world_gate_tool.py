@@ -1,0 +1,382 @@
+"""tkos-gate（#217，ADR-0014）：人用的门命令。用假服务，不连库、不起服务；经真 API 的一遍见 test_world_gate_tool_db.py。
+
+- 只在终端里由本人运行：标准输入不是终端就拒绝，凭证都不问；参数写错在粘贴之前就停；Agent 与只读凭证说明原因后停下。
+- 钉内容版本：命令写的 `<id>@<版本>` 是 business.version，对象不是这一版就停；expected_version 取现读的对象版本。
+- 每个发到 prepare 与提交的请求都按仓库的 0.3 模型成立（信封与各动作的参数）。
+- 先 prepare、本人输入 y 才提交；不是 y 什么都不写；请求先记下，中断后原样重发；凭证不打印、不落盘。
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import stat
+
+import pytest
+
+from memory_service_runtime.governed.models import ActionRequest
+from memory_service_runtime.governed import world_v03_models as models
+from tkos_world_gate import cli
+
+V03 = "tkos.world/0.3"
+TOKEN = "gate-test-credential-0123456789"
+PG = "11111111-1111-4111-8111-111111111111"
+LTG = "22222222-2222-4222-8222-222222222222"
+MISSION = "33333333-3333-4333-8333-333333333333"
+SNAP = "44444444-4444-4444-8444-444444444444"
+REVIEW = "55555555-5555-4555-8555-555555555555"
+AGENT = "66666666-6666-4666-8666-666666666666"
+DOMAIN = "77777777-7777-4777-8777-777777777777"
+DELEGATION = "88888888-8888-4888-8888-888888888888"
+REVISION = {PG: "aaaaaaaa-0000-4000-8000-000000000001", LTG: "aaaaaaaa-0000-4000-8000-000000000002",
+            MISSION: "aaaaaaaa-0000-4000-8000-000000000003", REVIEW: "aaaaaaaa-0000-4000-8000-000000000004"}
+TYPES = {PG: ("PeriodGoal", "周期目标"), LTG: ("LongTermGoal", "长期目标"), MISSION: ("Mission", "Mission")}
+NEXT = {"world_commit_period_goal": "committed", "world_confirm_period_goal": "confirmed",
+        "world_confirm_long_term_goal": "confirmed", "world_commit_mission": "committed",
+        "world_confirm_mission": "established"}
+PATCH = {"blocks": {"definition": {"components": [{"id": "ac-1", "type": "acceptance_criterion", "text": "新验收标准"}]}}}
+
+
+class Tty:
+    def __init__(self, tty: bool = True):
+        self.tty = tty
+
+    def isatty(self) -> bool:
+        return self.tty
+
+
+class Service:
+    """假服务：对象带状态，门提交后状态前进、对象版本加一；记下每个请求，并按 0.3 模型校验。"""
+
+    def __init__(self, *, kind: str = "human", level: str = "full", life: dict | None = None,
+                 materials: str | None = None, lose_answer: bool = False, pending_route: bool = True):
+        self.kind, self.level, self.materials, self.lose_answer = kind, level, materials, lose_answer
+        self.pending_route = pending_route
+        self.life = {PG: "draft", LTG: "draft", MISSION: "draft", **(life or {})}
+        self.object_version = {PG: 1, LTG: 1, MISSION: 4, REVIEW: 1}
+        self.calls: list[tuple[str, str, object]] = []
+        self.invalid: list[str] = []
+        self.done: dict[str, tuple[dict, dict]] = {}  # 幂等键 → (请求, 回执)：同一请求重发交回原回执
+
+    def __call__(self, base: str, token: str) -> "Service":
+        assert base == "https://world.example" and token == TOKEN
+        return self
+
+    def view(self, oid: str) -> dict:
+        kind, name = TYPES[oid]
+        return {"protocol": {"contract_version": V03}, "business": {
+            "object_id": oid, "object_type": kind, "type_display_name": name, "title": f"合成{name}",
+            "version": 2 if oid == MISSION else 1, "revision_id": REVISION[oid], "object_version": self.object_version[oid],
+            "attributes": {"period": "2026-10"} if kind == "PeriodGoal" else {},
+            "relations": [], "blocks": [{"id": "target" if kind != "Mission" else "definition", "display_name": "目标定义",
+                                        "value": {"components": [{"id": "outcome-1", "type": "outcome", "text": "合成结果"}]}}],
+            "formal": {"lifecycle_status": "draft", "effective_revision_id": None}, "round": None},
+            "identity": {"responsible": {"principals": [{"display_name": "合成负责人"}]}},
+            "records": {"lifecycle": {"status": self.life[oid], "display_name": self.life[oid]}}}
+
+    def snapshot(self) -> dict:
+        return {"object_id": REVIEW, "object_type": "StateSnapshot", "title": "合成公司复盘", "version": 1,
+                "revision_id": REVISION[REVIEW], "period": "2026-09", "payload_type": {"display_name": "公司复盘"},
+                "protocol": {"contract_version": V03}, "blocks": [{"id": "results", "display_name": "结果",
+                                                                  "value": {"text": "合成：上期结果"}}]}
+
+    def call(self, method: str, path: str, body=None):
+        self.calls.append((method, path, body))
+        if path == "/v1/whoami":
+            return 200, {"principal": {"principal_id": "p", "display_name": "合成本人", "principal_type": self.kind},
+                         "credential": {"access_level": self.level}}
+        if path == "/v1/world/gates/pending":
+            if not self.pending_route:
+                return 404, {"detail": "Not Found"}
+            return 200, {"contract_version": V03, "principal": {}, "optional": [], "gates": [
+                {"object": {"object_id": LTG, "object_type": "LongTermGoal", "title": "合成长期目标", "version": 1},
+                 "gate": {"action": "world_confirm_long_term_goal", "display_name": "确认长期目标"},
+                 "outcomes": [{"outcome": "accepted", "recordable": True, "blocked_by": []},
+                              {"outcome": "returned", "recordable": True, "blocked_by": []}]},
+                {"object": {"object_id": PG, "object_type": "PeriodGoal", "title": "合成周期目标", "version": 1},
+                 "gate": {"action": "world_commit_period_goal", "display_name": "承诺周期目标"},
+                 "outcomes": [{"outcome": None, "recordable": False, "blocked_by": [
+                     {"guard": "formation_anchors", "description": "形成锚定", "waiting_on": [
+                         {"object": {"title": "合成长期目标"}, "gate": {"display_name": "确认长期目标"}}]}]}]}]}
+        if path.startswith("/v1/world/objects?"):
+            return 200, {"items": [{"object_id": REVIEW, "object_version": self.object_version[REVIEW]}],
+                         "next_cursor": None}
+        if path.endswith("/state"):
+            snapshot = None if self.materials is None else {
+                "ref": f"{SNAP}@1", "blocks": [{"id": "materials", "value": {"text": self.materials}}]}
+            return 200, {"snapshot": snapshot}
+        if path.startswith("/v1/world/objects/"):
+            oid = path.rsplit("/", 1)[-1]
+            return 200, self.snapshot() if oid == REVIEW else self.view(oid)
+        try:
+            ActionRequest.model_validate(body)
+            models.ACTION_PARAMS[body["action_type"]].model_validate(body["params"])
+        except Exception as exc:  # 模型拒收：记下来，按 422 回
+            self.invalid.append(f"{body['action_type']}: {exc}")
+            return 422, {"error": {"code": "INVALID_REQUEST"}}
+        if path == "/v1/actions/prepare":  # 同服务端：依赖里不含目标本身；周期目标依赖它钉的长期目标
+            target = body["target"] or {}
+            return 200, {"expected_versions": [{"object_id": LTG, "expected_version": self.object_version[LTG]}]
+                         if target.get("object_id") == PG else []}
+        key = body["idempotency_key"]
+        if key in self.done:
+            earlier, receipt = self.done[key]
+            return (200, receipt) if earlier == body else (409, {"error": {"code": "IDEMPOTENCY_CONFLICT"}})
+        target = body["target"]
+        if target and target["expected_version"] != self.object_version[target["object_id"]]:
+            return 409, {"error": {"code": "VERSION_CONFLICT"}}
+        if target and target["object_id"] in self.life:
+            self.life[target["object_id"]] = NEXT[body["action_type"]]
+        if target:
+            self.object_version[target["object_id"]] += 1
+        receipt = {"status": "committed", "receipt_id": f"receipt-{len(self.done) + 1}",
+                   "result": {"event_id": f"event-{len(self.done) + 1}"}}
+        self.done[key] = (body, receipt)
+        if self.lose_answer:
+            self.lose_answer = False
+            cli.fail("连不上 https://world.example（模拟断线）")
+        return 200, receipt
+
+    def sent(self, path: str = "/v1/actions") -> list[dict]:
+        return [body for method, path_, body in self.calls if method == "POST" and path_ == path]
+
+
+def run(service: Service, argv: list[str], tmp_path: Path, *, answer: str = "y", tty: bool = True,
+        token: str = TOKEN, capsys=None) -> tuple[int, list[str], list[str]]:
+    """像本人那样跑一条命令：终端、粘贴凭证、输入回答。返回 (退出码, 输出行, 被问到的提示)。"""
+    lines: list[str] = []
+    asked: list[str] = []
+
+    def secret(prompt: str) -> str:
+        asked.append(prompt)
+        return token
+
+    def ask(prompt: str) -> str:
+        asked.append(prompt)
+        return answer
+
+    code = cli.main(["--api", "https://world.example", *argv], stdin=Tty(tty), http=service, secret=secret, ask=ask,
+                    say=lines.append, state_path=tmp_path / "gate-state.json")
+    return code, lines, asked
+
+
+# ------------------------------------------------------------------ 本人、终端与凭证
+def test_without_a_terminal_it_stops_before_asking_for_a_credential(tmp_path, capsys) -> None:
+    service = Service()
+    code, _, asked = run(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path, tty=False)
+    assert code == 1 and asked == [] and service.calls == []
+    assert "只在终端里由本人运行" in capsys.readouterr().err
+
+
+def test_without_an_address_it_stops_before_asking(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.delenv("TKOS_WORLD_API_URL", raising=False)
+    asked = []
+    code = cli.main(["confirm", f"{LTG}@1", "--accept"], stdin=Tty(), http=Service(), secret=asked.append,
+                    ask=asked.append, say=print, state_path=tmp_path / "s.json")
+    assert code == 1 and asked == [] and "TKOS_WORLD_API_URL" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("argv", [["confirm", LTG, "--accept"], ["confirm", f"{LTG}@0", "--accept"],
+                                  ["commit", "not-an-id@1"], ["revoke-delegation", "x"],
+                                  ["delegate", "--to", AGENT, "--families", "gate,nope", "--domains", DOMAIN,
+                                   "--until", "2026-12-28T23:59:59+08:00"],
+                                  ["delegate", "--to", AGENT, "--families", "gate,gate", "--domains", DOMAIN,
+                                   "--until", "2026-12-28T23:59:59+08:00"],
+                                  ["delegate", "--to", AGENT, "--families", "gate", "--domains", DOMAIN,
+                                   "--until", "2026-12-28T23:59:59"]])
+def test_a_badly_written_command_stops_before_the_credential_is_pasted(tmp_path, argv) -> None:
+    service = Service()
+    code, _, asked = run(service, argv, tmp_path)
+    assert code == 1 and asked == [] and service.calls == []
+
+
+def test_a_return_without_a_reason_stops_before_the_credential_is_pasted(tmp_path) -> None:
+    service = Service(life={PG: "committed"})
+    code, _, asked = run(service, ["confirm", f"{PG}@1", "--return"], tmp_path)
+    assert code == 1 and asked == [] and service.calls == []
+
+
+@pytest.mark.parametrize(("kind", "level", "says"), [("agent", "full", "Agent"), ("human", "read", "只读")])
+def test_an_agent_or_read_only_credential_is_named_and_refused(tmp_path, capsys, kind, level, says) -> None:
+    service = Service(kind=kind, level=level)
+    code, _, _ = run(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path)
+    assert code == 1 and says in capsys.readouterr().err
+    assert [path for _, path, _ in service.calls] == ["/v1/whoami"]
+
+
+def test_the_credential_is_never_printed_or_written(tmp_path, capsys) -> None:
+    service = Service()
+    _, lines, _ = run(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path)
+    state = tmp_path / "gate-state.json"
+    assert TOKEN not in "\n".join(lines) + capsys.readouterr().out and TOKEN not in state.read_text(encoding="utf-8")
+    if os.name == "posix":
+        assert stat.S_IMODE(state.stat().st_mode) == 0o600
+
+
+# ------------------------------------------------------------------ 钉版本、请求与提交
+def test_a_confirmation_pins_the_content_version_and_sends_the_current_object_version(tmp_path) -> None:
+    service = Service()
+    service.object_version[LTG] = 3  # 门让对象版本加过；内容仍是第 1 版
+    code, lines, asked = run(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path)
+    assert code == 0 and not service.invalid and asked[-1] == cli.PROMPT_YES
+    [body] = service.sent()
+    assert body["action_type"] == "world_confirm_long_term_goal" and body["contract_version"] == V03
+    assert body["target"] == {"object_id": LTG, "revision_id": REVISION[LTG], "expected_version": 3}
+    assert body["params"] == {"outcome": "accepted"}
+    assert body["expected_versions"] == []
+    assert body["idempotency_key"] == cli.gate_key(body["action_type"], body["target"], body["params"])
+    assert body["idempotency_key"] != cli.gate_key(body["action_type"], {**body["target"], "expected_version": 1},
+                                                   body["params"])  # 对象版本变了就是新请求
+    assert service.life[LTG] == "confirmed"
+    assert any("已记上：事件 event-1，回执 receipt-1" in line for line in lines)
+
+
+def test_a_command_written_for_another_version_stops_before_anything_is_prepared(tmp_path, capsys) -> None:
+    service = Service()
+    code, _, _ = run(service, ["confirm", f"{MISSION}@1", "--accept"], tmp_path)
+    assert code == 1 and service.sent("/v1/actions/prepare") == []
+    assert "现在是第 2 版，命令写的是第 1 版" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("argv", "says"), [(["commit", f"{LTG}@1"], "长期目标不用这条命令"),
+                                           (["confirm-review", f"{PG}@1"], "复盘确认的对象是状态快照")])
+def test_a_command_for_the_wrong_kind_of_object_stops(tmp_path, capsys, argv, says) -> None:
+    service = Service()
+    code, _, _ = run(service, argv, tmp_path)
+    assert code == 1 and service.sent("/v1/actions/prepare") == [] and says in capsys.readouterr().err
+
+
+def test_a_plain_commitment_carries_no_candidate_and_parses(tmp_path) -> None:
+    service = Service()
+    code, lines, _ = run(service, ["commit", f"{PG}@1"], tmp_path)
+    assert code == 0 and not service.invalid
+    [body] = service.sent()
+    assert body["action_type"] == "world_commit_period_goal" and body["params"] == {}
+    assert body["expected_versions"] == [{"object_id": LTG, "expected_version": 1}]  # 取 prepare 给的
+    assert any("不带候选" in line for line in lines) and any("合成结果" in line for line in lines)
+
+
+def test_a_commitment_from_the_snapshot_carries_the_candidate_and_cites_the_materials(tmp_path) -> None:
+    text = f"候选修订：{MISSION}@2\n```json\n{json.dumps(PATCH, ensure_ascii=False)}\n```\n"
+    service = Service(materials=text)
+    code, _, _ = run(service, ["commit", f"{MISSION}@2", "--from-snapshot"], tmp_path)
+    assert code == 0 and not service.invalid
+    [body] = service.sent()
+    assert body["action_type"] == "world_commit_mission" and body["params"]["payload"] == PATCH
+    assert body["params"]["content"]["refs"] == [f"{SNAP}@1#materials"]
+
+
+def test_a_stale_snapshot_candidate_is_refused(tmp_path) -> None:
+    text = f"候选修订：{MISSION}@1\n```json\n{json.dumps(PATCH)}\n```\n"
+    service = Service(materials=text)
+    code, _, _ = run(service, ["commit", f"{MISSION}@2", "--from-snapshot"], tmp_path)
+    assert code == 1 and service.sent("/v1/actions/prepare") == []
+
+
+def test_a_return_carries_its_reason(tmp_path) -> None:
+    service = Service(life={PG: "committed"})
+    code, _, _ = run(service, ["confirm", f"{PG}@1", "--return", "--note", "先补验收标准"], tmp_path)
+    assert code == 0 and not service.invalid
+    [body] = service.sent()
+    assert body["params"] == {"outcome": "returned", "content": {"text": "先补验收标准"}}
+
+
+def test_a_review_confirmation_targets_the_snapshot_at_its_listed_object_version(tmp_path) -> None:
+    service = Service()
+    service.object_version[REVIEW] = 1
+    code, _, _ = run(service, ["confirm-review", f"{REVIEW}@1"], tmp_path)
+    assert code == 0 and not service.invalid
+    [body] = service.sent()
+    assert body["action_type"] == "world_confirm_review" and body["params"] == {}
+    assert body["target"] == {"object_id": REVIEW, "revision_id": REVISION[REVIEW], "expected_version": 1}
+
+
+def test_a_delegation_is_granted_and_revoked_with_the_parameters_written(tmp_path) -> None:
+    service = Service()
+    code, _, _ = run(service, ["delegate", "--to", AGENT, "--families", "gate,lifecycle", "--domains", DOMAIN,
+                               "--until", "2026-12-28T23:59:59+08:00"], tmp_path)
+    assert code == 0
+    code, _, _ = run(service, ["revoke-delegation", f"event:{DELEGATION}"], tmp_path)
+    assert code == 0 and not service.invalid
+    grant, revoke = service.sent()
+    assert grant["target"] is None and grant["params"] == {
+        "delegate_principal_id": AGENT, "families": ["gate", "lifecycle"], "domain_ids": [DOMAIN],
+        "valid_until": "2026-12-28T23:59:59+08:00"}
+    assert revoke["params"] == {"delegation_event_id": DELEGATION}
+
+
+def test_without_a_yes_nothing_is_committed_or_remembered(tmp_path) -> None:
+    service = Service()
+    code, lines, _ = run(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path, answer="n")
+    assert code == 0 and lines[-1] == "已停止，什么都没写。" and service.sent() == []
+    assert not (tmp_path / "gate-state.json").exists()
+
+
+def test_a_commit_whose_answer_was_lost_is_resent_as_is_and_not_recorded_twice(tmp_path) -> None:
+    service = Service(lose_answer=True)
+    code, _, _ = run(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path)
+    assert code == 1 and service.life[LTG] == "confirmed"  # 断线：提交其实已经记上了
+    state = json.loads((tmp_path / "gate-state.json").read_text(encoding="utf-8"))
+    [pending] = state["pending"].values()
+    # 重跑同一条命令：对象版本已经变了，现算的是新键；原样重发记下的那一条，服务端交回原回执，不再预检、不再问 y
+    code, lines, asked = run(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path)
+    assert code == 0 and any("上次中断的那一条已经记上了" in line for line in lines)
+    assert service.sent()[1] == pending and len(service.sent()) == 2 and len(service.sent("/v1/actions/prepare")) == 1
+    assert cli.PROMPT_YES not in asked and any("事件 event-1" in line for line in lines)
+    state = json.loads((tmp_path / "gate-state.json").read_text(encoding="utf-8"))
+    assert state["pending"] == {} and list(state["receipts"]) == [pending["idempotency_key"]]
+
+
+def test_the_same_command_after_it_is_recorded_is_not_sent_again(tmp_path) -> None:
+    service = Service()
+    run(service, ["delegate", "--to", AGENT, "--families", "gate", "--domains", DOMAIN,
+                  "--until", "2026-12-28T23:59:59+08:00"], tmp_path)
+    code, lines, _ = run(service, ["delegate", "--to", AGENT, "--families", "gate", "--domains", DOMAIN,
+                                   "--until", "2026-12-28T23:59:59+08:00"], tmp_path)
+    assert code == 0 and len(service.sent()) == 1 and any("已经提交过" in line for line in lines)
+
+
+# ------------------------------------------------------------------ 等我记的门
+def test_the_list_gives_a_command_for_what_can_be_recorded_and_says_what_blocks_the_rest(tmp_path) -> None:
+    service = Service()
+    code, lines, _ = run(service, ["list"], tmp_path)
+    text = "\n".join(lines)
+    assert code == 0
+    assert f"tkos-gate --api https://world.example confirm {LTG}@1 --accept" in text
+    assert f"tkos-gate --api https://world.example confirm {LTG}@1 --return --note <理由>" in text
+    assert "被拦：形成锚定（等「合成长期目标」的确认长期目标）" in text
+
+
+def test_the_list_says_when_the_service_is_older_than_the_pending_gates_read(tmp_path, capsys) -> None:
+    code, _, _ = run(Service(pending_route=False), ["list"], tmp_path)
+    assert code == 1 and "v0.8.0" in capsys.readouterr().err
+
+
+def test_the_entry_points_are_declared() -> None:
+    text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'tkos-gate = "tkos_world_gate.cli:main"' in text and '"src/tkos_world_gate"' in text
+
+
+def test_a_lingering_request_with_another_outcome_is_not_resent_as_this_one(tmp_path) -> None:
+    """上次退回没收到回答（其实已记上，对象回到草稿），这次在同一对象上接受：不能把上次的退回当成这次的结果。"""
+    service = Service(life={PG: "committed"}, lose_answer=True)
+    code, _, _ = run(service, ["confirm", f"{PG}@1", "--return", "--note", "先补"], tmp_path)
+    assert code == 1 and service.life[PG] == "confirmed"  # 假服务只往前走；要点在下面不重发
+    [returned] = service.sent()
+    service.life[PG] = "committed"
+    code, lines, asked = run(service, ["confirm", f"{PG}@1", "--accept"], tmp_path)
+    assert code == 0 and cli.PROMPT_YES in asked and not any("上次中断" in line for line in lines)
+    assert service.sent()[-1]["params"] == {"outcome": "accepted"} and service.sent()[-1] != returned
+
+
+def test_a_failed_read_after_the_write_is_reported_without_failing_the_command(tmp_path) -> None:
+    service = Service()
+    original = service.call
+
+    def flaky(method, path, body=None):
+        if method == "GET" and path.endswith(LTG) and service.sent():
+            return 503, {"error": {"code": "UNAVAILABLE"}}
+        return original(method, path, body)
+    service.call = flaky
+    code, lines, _ = run(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path)
+    assert code == 0 and any("已记上，但读回现在的状态失败" in line for line in lines)

@@ -30,6 +30,7 @@ tkos-memory-task-enqueue = "memory_service_runtime.cli:enqueue_main"
 tkos-governed-control = "memory_service_runtime.governed.control:main"
 tkos-world-mcp = "tkos_world_mcp.cli:main"
 tkos-world = "tkos_world_cli.cli:main"
+tkos-gate = "tkos_world_gate.cli:main"
 
 [dependency-groups]
 dev = [
@@ -57,6 +58,7 @@ packages = [
     "src/adapter",
     "src/tkos_world_mcp",
     "src/tkos_world_cli",
+    "src/tkos_world_gate",
 ]
 
 # 两个 world skill 随 wheel 走：服务端镜像留着这个 wheel 发给客户端，tkos-world update 从里面装 skill。

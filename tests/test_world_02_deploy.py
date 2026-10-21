@@ -385,3 +385,23 @@ def test_the_probe_takes_the_principals_the_scope_has_and_the_full_smoke_its_own
     assert [who for who in asked if who] == list(EO_EXAMPLE["principals"])
     with pytest.raises(SystemExit):
         smoke.Smoke("http://127.0.0.1:1", tmp_path)  # 完整冒烟仍要冒烟那套主体与域
+
+
+def test_the_probe_skips_people_whose_credentials_stay_off_the_host_and_revoked_agents(tmp_path, capsys) -> None:
+    """人的凭证只交本人、主机不留（ADR-0014，#217）：没有凭证文件的人主体跳过；吊销后旧文件改名留着的 Agent 也跳过；
+    Agent 少了凭证文件照旧 FAIL。"""
+    ids = {"scope_id": "s", "tenant_id": "t", "domains": {},
+           "principals": {"ceo": {"principal_id": "1", "type": "human"}, "eo-dri": {"principal_id": "2", "type": "human"},
+                          "agent": {"principal_id": "3", "type": "agent"},
+                          "old-agent": {"principal_id": "4", "type": "agent"}}}
+    (tmp_path / "ids.json").write_text(json.dumps(ids))
+    (tmp_path / "eo-dri.token").write_text("token-of-eo-dri")
+    (tmp_path / "agent.token").write_text("token-of-agent")
+    (tmp_path / "old-agent.token.revoked-20261020").write_text("revoked")
+    probe = smoke.Smoke("http://127.0.0.1:1", tmp_path, probe_only=True)
+    assert probe.keys == ("eo-dri", "agent") and set(probe.tokens) == {"eo-dri", "agent"}
+    assert "SKIP ceo（人，主机不留凭证）、old-agent（凭证已吊销）" in capsys.readouterr().out
+    (tmp_path / "agent.token").unlink()
+    with pytest.raises(SystemExit):
+        smoke.Smoke("http://127.0.0.1:1", tmp_path, probe_only=True)
+    assert "FAIL agent has a credential file" in capsys.readouterr().out

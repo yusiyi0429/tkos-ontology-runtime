@@ -11,7 +11,8 @@ scope）。scope 里还没有对象时（刚供给的冒烟 scope）取 --contra
 升级过、却还没有对象的 scope 要用 --contract-version tkos.world/0.3 写明。给了而与探到的不一致就 FAIL。只认 0.2 与 0.3。
 
 --probe-only：只查健康、world 路由、无凭证 401，以及 ids.json 里实际有的每个主体的凭证都能认证、读 scope 外（不存在）
-的对象 404，不写库、不建对象。实验 scope（out/，名单见 spec.eo.example.json）只跑这一种。完整冒烟按 KEYS 取主体，
+的对象 404，不写库、不建对象。没有凭证文件的人主体跳过（人的凭证只交本人，主机不留，ADR-0014），凭证吊销后旧文件
+改名为 <键>.token.revoked-* 的主体也跳过；Agent 少了凭证文件照旧 FAIL。实验 scope（out/，名单见 spec.eo.example.json）只跑这一种。完整冒烟按 KEYS 取主体，
 只对冒烟 scope（out-smoke/，tenant 以 -smoke 结尾）跑，打到别的 scope 直接 FAIL。
 
 骨架（Company、Strategy、E&O 与 Agents 两个责任单元）一个 scope 只有一套：第一次跑时建，id 记在
@@ -81,7 +82,19 @@ class Smoke:
         self.base, self.out = base.rstrip("/"), out
         self.ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))
         if probe_only:  # 探活只看 ids.json 里实际有的主体：实验 scope 的名单与冒烟 scope 不同
-            self.keys = tuple(self.ids["principals"])
+            keys, skipped = [], []
+            for key, principal in self.ids["principals"].items():
+                if (out / f"{key}.token").exists():
+                    keys.append(key)
+                elif principal.get("type") == "human":  # 人的凭证只交本人，主机不留（ADR-0014，#217）
+                    skipped.append(f"{key}（人，主机不留凭证）")
+                elif any(out.glob(f"{key}.token.revoked-*")):  # 吊销后旧文件改名留着
+                    skipped.append(f"{key}（凭证已吊销）")
+                else:
+                    check(f"{key} has a credential file", False, "Agent 的凭证文件不见了")
+            if skipped:
+                print("SKIP " + "、".join(skipped), flush=True)
+            self.keys = tuple(keys)
             check("ids.json lists principals", bool(self.keys))
         else:
             self.keys = KEYS

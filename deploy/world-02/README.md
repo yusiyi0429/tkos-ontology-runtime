@@ -158,7 +158,7 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out-smoke      
 # Nginx 之后把地址换成 https://world.example.com 各跑一次
 ```
 
-只用标准库，只从给的目录读凭证、不打印。两种都先查：健康、`/openapi.json` 的 world 路由、无凭证 401、每枚凭证都能认证且读不存在（scope 外）的对象 404（探活按 `ids.json` 里实际有的主体逐个查，完整冒烟按 `KEYS`）。对实验 scope 只跑到这里（`--probe-only`），加上第 5 步末尾的 `ctl status`，就是不写库的确认：凭证与 scope 可用，里面没有冒烟对象。完整冒烟只认 tenant 以 `-smoke` 结尾的 scope，对 `out/` 跑会直接 FAIL。它经 prepare 与 commit 按 scope 的契约版本走一条链，每步断言回执、生命周期与读回。版本跟随 scope：先列一个对象，取它绑定的版本（同 `tkos-world` 的 `auto`）；scope 里还没有对象（刚供给）时取 `ids.json` 记的供给时的版本；升级过、却还没有对象的 scope 加 `--contract-version tkos.world/0.3`。给了 `--contract-version` 而与探到的不一致就 FAIL，什么都不写。
+只用标准库，只从给的目录读凭证、不打印。两种都先查：健康、`/openapi.json` 的 world 路由、无凭证 401、每枚凭证都能认证且读不存在（scope 外）的对象 404（探活按 `ids.json` 里实际有的主体逐个查，完整冒烟按 `KEYS`；探活跳过两种主体：没有凭证文件的人主体——人的凭证只交本人、主机不留，见 ADR-0014——以及吊销后旧文件已改名为 `<键>.token.revoked-*` 的 Agent。Agent 缺了凭证文件照旧 FAIL）。对实验 scope 只跑到这里（`--probe-only`），加上第 5 步末尾的 `ctl status`，就是不写库的确认：凭证与 scope 可用，里面没有冒烟对象。完整冒烟只认 tenant 以 `-smoke` 结尾的 scope，对 `out/` 跑会直接 FAIL。它经 prepare 与 commit 按 scope 的契约版本走一条链，每步断言回执、生命周期与读回。版本跟随 scope：先列一个对象，取它绑定的版本（同 `tkos-world` 的 `auto`）；scope 里还没有对象（刚供给）时取 `ids.json` 记的供给时的版本；升级过、却还没有对象的 scope 加 `--contract-version tkos.world/0.3`。给了 `--contract-version` 而与探到的不一致就 FAIL，什么都不写。
 
 - 骨架（一个 scope 一套）：CEO 建 Company 与 Strategy（责任结构块带 `eo`、`agents` 两个责任单元条目组件），CEO 建两个责任单元（`architecture_ref` 以组件引用指到各自的条目）并指派 DRI。
 - 每跑一次新建（标题以「冒烟 <run>」开头）：公司级与 E&O 长期目标（CEO 确认）→ 周期目标（DRI 承诺、CEO 确认）→ Mission（DRI 指派 Owner、Owner 承诺、DRI 确认、Owner 开始）→ Task（Owner 指派 IC、IC 开始）→ Activity（IC 指派执行 Agent，Agent 带写入声明开始、交付，IC 验收）→ Task 交付、Owner 验收 → 天枢记一条外部事件（每周同步）、写引用它的执行状态快照（`source_event_refs`，进展条目组件），读回生成者与未经确认标记 → CEO 给天枢登记一小时的门委托（E&O 域）、天枢代 CEO 标核心战役（读回代记信息）、CEO 撤销委托 → 执行 Agent 从 Activity 取上下文，沿主干到 Company，Task 的验收条件以钉定的组件引用返回。
@@ -452,31 +452,33 @@ sudo chown -R "$USER:$USER" $LAB/out
 - 签出去的凭证改不了级别。已有身份要换成只读，就用控制面另签一枚（`tkos-governed-control issue-credential … --read-only`），交付以后吊销旧的；`ids.json` 不记这件事。在追加清单里给已有的键加 `read_only`，会按「内容不同」整份拒绝。
 - 用只读凭证启动 `tkos-world-mcp`，只会暴露读工具。
 
-## 15. 给人用的门脚本
+## 15. 给人用的门命令：`tkos-gate`
 
-人记门（承诺、确认）没有工作台路径，以前每次都要手写请求。`gate.py`（#145，E&O-2 T2）用本人凭证做三件事，只支持 Mission 与周期目标（两者承诺、确认的参数形状相同；长期目标与 Strategy 的门不在这里）：
+人记门（承诺、确认、复盘确认、登记与撤销委托）用 `tkos-gate`（#217，ADR-0014）。它和 `tkos-world` 同包，`tkos-world update` 一起装上；Windows 上用 `python -m tkos_world_gate`。用法给同事的版本见 `docs/world-onboarding.md` 第十一节。
 
 ```sh
-python3 gate.py https://world.example.com show <对象 id>
-python3 gate.py https://world.example.com commit <对象 id> --from-snapshot     # 或 --candidate-file <补丁.json>
-python3 gate.py https://world.example.com confirm <对象 id> --accept          # 或 --return --note <理由>
+tkos-gate --api https://world.example.com list                                 # 等我记的门（服务端要 v0.8.0 起）
+tkos-gate --api https://world.example.com show <对象 id>
+tkos-gate --api https://world.example.com commit <对象 id>@<版本> [--from-snapshot | --candidate-file <补丁.json>]
+tkos-gate --api https://world.example.com confirm <对象 id>@<版本> --accept       # 或 --return --note <理由>
+tkos-gate --api https://world.example.com confirm-review <快照 id>@<版本>
+tkos-gate --api https://world.example.com delegate --to <服务主体 id> --families gate --domains <分区 id,…> --until <到期时刻>
+tkos-gate --api https://world.example.com revoke-delegation <登记事件 id>
 ```
 
-- **凭证**：运行时粘贴（不回显），或 `--token-file <文件>`（权限必须是 600）。不进命令行参数，不打印。谁有权记哪道门由服务端判。
-- **契约版本**：跟随对象。请求声明目标对象绑定的版本（读回的 `protocol.contract_version`），`tkos.world/0.2`、`tkos.world/0.3` 都行，别的版本停下；这四个门动作在两版里同名、参数相同。scope 原地升级到 0.3（ADR-0011）之后，命令照旧。
-- **候选的写法**：Agent 写快照时放进材料块的 text（契约第 7 节；材料块不收组件）。
-  - 一行 `候选修订：<对象 id>@<版本号>`，写明候选针对的版本；
-  - 紧跟一个 json 代码块：修订的合并补丁，同 `world_revise_object` 的 `payload`，只含正式块与正式属性（第 12 节；0.3 的 Mission 另可带 DRI 维护块与 Task 全景）；
-  - 一条快照只放一份候选。
-- **show**：列出对象、进行中的一轮和最新快照里的候选，按字段与组件给出「当前 / 候选」。合并规则以服务端为准，这里只列补丁提到的内容。
-- **commit**：带候选承诺。对象已有正式内容就是开一轮，草稿就是带候选的承诺。
-  - `--from-snapshot` 用最新快照里的候选；候选的版本号不是当前版本就本地拒绝（过期），不发请求。
-  - `--candidate-file` 是本人改过候选之后的路径。
-  - 最新快照里有本对象的候选时，承诺事件的 `content.refs` 引用 `<快照 id>@<版本号>#materials`，能追到 Agent 的那一稿。
-- **confirm**：接受或退回。一轮里接受，候选写回为新修订；退回，本轮作废、什么都不写回。
-- **提交前**：每次先 prepare，打印要提交的内容，本人输入 y 才提交。
-- **状态文件**：默认当前目录的 `world-02-gate-state.json`（600），记下待提交的请求、回执与实际提交的请求体，不含凭证。中断后重跑原样重发；重发被拒（4xx）就丢掉重新 prepare，服务端错误（5xx）留着稍后重跑。幂等键由动作、对象、修订 id、对象版本（与补丁摘要）生成，同一修订上第二轮是新请求。
-- **服务端的两个实测行为**：prepare 不拒旧目标，它按当前最新修订给出目标；过期在提交入口拒（`STALE_DEPENDENCY` / `VERSION_CONFLICT`）。幂等键也在提交入口查，prepare 先判状态。
+- **只给人用**：
+  - 不在终端里运行（标准输入不是终端）就拒绝；
+  - 凭证每次运行时粘贴，不读文件、不读环境变量、不读 Agent 凭证；
+  - whoami 必须是人、完整权限。
+  - 不属于 Agent 面：MCP 与 `tkos-world` 不变，Agent 只生成命令（skill 的「门：给本人一行命令」）。
+- **钉版本**：`@<版本>` 是 `business.version`，对象不是这一版就停；`expected_version` 提交前现读 `object_version`。
+- **提交**：先 prepare、列出摘要，本人输入 y 才提交。
+- **状态文件** `~/.tkos-world/gate-state.json`（600，不含凭证）：中断后只原样重发同一对象、同一修订、同样参数的那一条。
+- **候选**的写法同下：Agent 写快照时放在材料块的 text 里，一行 `候选修订：<对象 id>@<版本号>`，紧跟一个 json 代码块（合并补丁，只含正式块与正式属性）。`commit --from-snapshot` 用它，承诺事件的 `content.refs` 引用那个材料块。
+- **服务端的两个实测行为**（gate.py 时实测，同样适用）：prepare 不拒旧目标，它按当前最新修订给出目标；过期在提交入口拒（`STALE_DEPENDENCY` / `VERSION_CONFLICT`）。幂等键也在提交入口查，prepare 先判状态。
+- **还没有命令的门**（#217 第三批）：Task 一级的三道门、确认完成、重开、取消、Strategy 的一轮、标记核心战役、指派。
+
+`gate.py`（#145）由 `tkos-gate` 取代，留在本目录只为照旧的运行记录。它只管 Mission 与周期目标的承诺（必须带候选）与确认，支持 `--token-file`。
 
 ## 16. 给协调员用的代录脚本
 

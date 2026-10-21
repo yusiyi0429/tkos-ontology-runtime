@@ -1,6 +1,6 @@
 ---
 name: tkos-world
-description: 用 tkos.world 本体（world-02 业务世界）回答经营问题、查对象、记一件事。用户输入 /tkos-world（Codex 里也可以 $tkos-world）加一句话时使用；也用于问到公司战略、长期目标、本月目标、Mission、Task、谁负责、进展到哪、最近发生了什么、为什么做，或者说「在本体里记一下」时。需要已接好 tkos-world MCP（tkos.world/0.2 或 0.3）。
+description: 用 tkos.world 本体（world 业务世界）回答经营问题、查对象、记一件事。用户输入 /tkos-world（Codex 里也可以 $tkos-world）加一句话时使用；也用于问到公司战略、长期目标、本月目标、Mission、Task、谁负责、进展到哪、最近发生了什么、为什么做，或者说「在本体里记一下」时。需要已接好 tkos-world MCP（tkos.world/0.2 或 0.3）。
 ---
 
 # 用本体回答与记录（tkos-world）

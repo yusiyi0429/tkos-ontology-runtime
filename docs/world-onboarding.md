@@ -1,6 +1,6 @@
 # 接入 tkos-world：同事用 MCP 与 CLI 读写业务世界
 
-给要从自己电脑上读写业务世界的同事。服务是 tkos.world 的试用实例 `https://world.example.com`（实例代号 world-02，2026-10-15 起各 scope 都是 tkos.world/0.3），里面是试用中的真实经营记录。原地址 `https://world-02.example.com` 一直能用：两个地址是同一套服务、同一批凭证，已经配好原地址的不用改。装一次、拿到凭证，就能让 Codex 或 Claude Code 经 MCP 用 `tkos-world-mcp` 取上下文、读写对象，或在命令行里用 `tkos-world`。两者都只是 HTTP 面的薄壳：不连数据库，你能读什么、写什么由凭证的身份在服务端判定。命令与工具的完整说明见 [MCP 说明](world-mcp-codex.md) 与 [CLI 说明](world-cli.md)，本页只讲怎么接上。
+给要从自己电脑上读写业务世界的同事。服务是 tkos.world 的试用实例 world，地址 `https://world.example.com`（2026-10-15 起各 scope 都是 tkos.world/0.3），里面是试用中的真实经营记录。装一次、拿到凭证，就能让 Codex 或 Claude Code 经 MCP 用 `tkos-world-mcp` 取上下文、读写对象，或在命令行里用 `tkos-world`。两者都只是 HTTP 面的薄壳：不连数据库，你能读什么、写什么由凭证的身份在服务端判定。命令与工具的完整说明见 [MCP 说明](world-mcp-codex.md) 与 [CLI 说明](world-cli.md)，本页只讲怎么接上。
 
 ## 一、先向管理员要凭证
 
@@ -179,7 +179,7 @@ Windows 把开头换成 `& "$env:USERPROFILE\.tkos-world\venv\Scripts\python.exe
 
 ### scope 升级到 0.3
 
-world-02 的各 scope 已于 2026-10-15 10:25 原地升级到 tkos.world/0.3：对象、id 与历史都不变，但从那一刻起写入一律要带 0.3，还按 0.2 写的会被拒。为此 MCP 与命令行多认一个取值 `TKOS_WORLD_CONTRACT_VERSION=auto`：按 scope 里对象绑定的版本声明，升级前是 0.2，升级后是 0.3（MCP 在启动时认一次，命令行每次写入前认一次）。
+world 的各 scope 已于 2026-10-15 10:25 原地升级到 tkos.world/0.3：对象、id 与历史都不变，但从那一刻起写入一律要带 0.3，还按 0.2 写的会被拒。为此 MCP 与命令行多认一个取值 `TKOS_WORLD_CONTRACT_VERSION=auto`：按 scope 里对象绑定的版本声明，升级前是 0.2，升级后是 0.3（MCP 在启动时认一次，命令行每次写入前认一次）。
 
 1. 还没切的：跑 `tkos-world update` 装上 0.7.0（支持 0.3 的版本），再把第三节 `~/.zshrc` 与第四节 MCP 配置里的 `TKOS_WORLD_CONTRACT_VERSION` 都改成 `auto`（定时任务的配置见 `scheduling.md`），彻底重启 Codex 与 Claude Code。旧版本不认 `auto`，所以一定先 `update`。
 2. 写入报 `PROTOCOL_…` 的：MCP 或命令行还按 0.2 写，照第 1 步改成 `auto` 再重启。0.7.0 到 0.8.1 的 MCP 启动时还会自检：配置里放的是人的凭证（不是 Agent 的）就拒绝启动。v0.8.2 起改为收本人的凭证（ADR-0016），先 `update` 再换凭证。

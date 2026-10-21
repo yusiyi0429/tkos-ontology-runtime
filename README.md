@@ -25,7 +25,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 
 - **契约**：[tkos-world-0.2.md](docs/contracts/tkos-world-0.2.md)，登记与 profile 见 [world-registry-0.2.json](docs/contracts/world-registry-0.2.json)、[world-profile-0.2.json](docs/contracts/world-profile-0.2.json)，钉定哈希见[锁版检查点](docs/world-v02-freeze-checkpoint.md)。契约、登记或 profile 再改，都要追加重钉迁移。
 - **接入**：[接入说明](docs/world-onboarding.md)（Codex、Claude Code 经 `tkos-world-mcp`），[命令行](docs/world-cli.md)，[MCP 与 Codex](docs/world-mcp-codex.md)，给天枢的 [HTTP 请求与返回示例](docs/world-v02-tianshu-examples.md)。
-- **试用实例**：`https://world.example.com`（实例代号 world-02；原地址 `https://world-02.example.com` 一直能用，是同一套服务），部署、加域、加主体与调角色见 [deploy/world-02/](deploy/world-02/README.md)。
+- **试用实例 world**：`https://world.example.com`。部署、加域、加主体与调角色见 [deploy/world-02/](deploy/world-02/README.md)（部署目录沿用原代号 world-02）。
 - **独立验收**：[acceptance/world_v02/](acceptance/world_v02/README.md)。决策记录在 [docs/adr/](docs/adr/)。
 
 ## 其他协议（兼容与回归）
@@ -58,7 +58,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 | `acceptance/` | 各协议的独立验收矩阵，每个目录有自己的 README |
 | `experiments/` | world 0.1、0.2 的播种与实验 |
 | `skills/` | 给 Codex、Claude Code 装的 skill：`tkos-world` 通用入口，`tkos-world-daily` 把每日进展写进本体 |
-| `deploy/` | 离线发布与 world-02 等实例 |
+| `deploy/` | 离线发布与 world 等实例 |
 | `docs/` | 契约、ADR、发布说明与验收报告 |
 
 架构与改代码时的约束见 [CLAUDE.md](CLAUDE.md)，贡献约定见 [AGENTS.md](AGENTS.md)。Python 包名 `tkos-memory-service`、模块名与命令名保持兼容。

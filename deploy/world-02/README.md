@@ -1,8 +1,8 @@
-# world-02：tkos.world 实例
+# world：tkos.world 实例
 
 2026-10-20 起主机跑 v0.7.1（10/15 起是 v0.7.0），五个 scope 都已原地升级到 tkos.world/0.3（见文末记录，做法见第 17 节）。供给、加域、冒烟、示例与播种的脚本跟随 scope 的契约版本（#178）：升级过的 scope 加域装 0.3 的策略，冒烟与示例按 0.3 走；新建 scope 默认仍按 0.2，加 `CONTRACT_VERSION=tkos.world/0.3` 直接按 0.3 供给。主机 `$SRC` 是 `releases/v0.7.1`，里面的脚本就是 v0.7.1 源码里的那一份。
 
-「world-02」是实例代号，不是协议版本。对外两个地址，同一套服务：`https://world.example.com`（2026-10-19 起，不带版本号，接入说明写这个）与 `https://world-02.example.com`（原地址，永久保留），两者互不跳转（第 6.5 节）。
+实例叫 world，原代号 world-02；部署目录、compose 项目、数据卷、主机目录与 tkos-secrets 里的目录都沿用原代号，不改。对外地址是 `https://world.example.com`（2026-10-19 起，不带版本号；文档与说明只写这个）。原地址 `https://world-02.example.com` 指向同一套服务、永久保留，只为兼容已经配了它的客户端，两者互不跳转（第 6.5 节）。
 
 在火山主机 `prod-host`（203.0.113.10，x86_64，Ubuntu 22.04，部署用户 deploy）上，与 world-lab（0.1 联调，8040）并排再起一套独立的 compose 项目，对外走宿主机 Nginx。它有自己的 PostgreSQL 与 MinIO 卷。2026-09-28 为 `world/0.2` 分支建，0.2 锁版前迁移 0039 会重写（ADR-0009），那时换版本即重建（第 9.5 节）；9/30 起跑发布版，之后换版本都是原地换镜像，10/15 五个 scope 原地升到 0.3（文末记录、第 17 节）。现在上面有正在用的数据，第 9、9.5 节的清空重建只留作当时的记录。
 
@@ -14,7 +14,7 @@
 
 ## 与 world-lab 的隔离
 
-| | world-lab（0.1） | world-02（实例代号，10/15 起各 scope 跑 0.3） |
+| | world-lab（0.1） | world（原代号 world-02，10/15 起各 scope 跑 0.3） |
 |-|-|-|
 | 域名 → 端口 | `world-lab.example.com` → 127.0.0.1:8040 | `world.example.com`、`world-02.example.com` → 127.0.0.1:8050 |
 | compose 项目（容器与卷的前缀） | `tkos-world-lab` | `tkos-world-02` |
@@ -132,10 +132,10 @@ sudo certbot renew --cert-name world-02.example.com --dry-run
 
 ## 6.5 不带版本号的地址 world.example.com
 
-「world-02」是 2026-09-28 为 0.2 建实例时起的名字，10/15 起各 scope 都是 0.3，名字容易让人误会成协议版本。2026-10-19 起另加 `world.example.com`，和 `world-02.example.com` 指向同一套服务：同一个库、同一批凭证（服务端不看域名）。旧地址永久保留，已经配好旧地址的客户端不用改。
+原代号 world-02 是 2026-09-28 为 0.2 建实例时起的名字，10/15 起各 scope 都是 0.3，名字容易让人误会成协议版本。2026-10-19 起另加 `world.example.com`，2026-10-21 起文档与说明里实例也改叫 world；和 `world-02.example.com` 指向同一套服务：同一个库、同一批凭证（服务端不看域名）。旧地址永久保留，已经配好旧地址的客户端不用改。
 
 - 两个名字互不跳转，不设 301、308：客户端写入是 POST，很多 HTTP 库遇到跳转不会重发。
-- 新名字单独一份证书，做法同第 6 节（webroot、ecdsa），world-02 的证书不动。`nginx/world-02.conf` 文末是新名字的 80 段与 443 段，原有两段不变。
+- 新名字单独一份证书，做法同第 6 节（webroot、ecdsa），`world-02.example.com` 的证书不动。`nginx/world-02.conf` 文末是新名字的 80 段与 443 段，原有两段不变。
 - 顺序同第 6 节：DNS 生效后，先装只多新名字 80 段的那一版（本文件去掉文末的 443 段），`nginx -t` 通过再 reload；签证书；再装本文件。每次换之前把原文件备份在 `sites-available`（nginx.conf 只加载 `sites-enabled`，备份不会被加载），`nginx -t` 不过就拷回备份。
 
 ```bash
@@ -193,7 +193,7 @@ rm -rf /tmp/tkos-secrets
 
 只交实验 scope（`out/`）的东西，冒烟 scope 的凭证与清单不给任何人：
 
-- 地址 `https://world.example.com`（原地址 `https://world-02.example.com` 照常能用），`/openapi.json` 可访问；清单 `out/ids.json`（域、主体 id 与角色）。
+- 地址 `https://world.example.com`，`/openapi.json` 可访问；清单 `out/ids.json`（域、主体 id 与角色）。
 - `out/tianshu.token` 给天枢，人的凭证给本人，Agent 的凭证给运行它的人，都走安全渠道，不进文档与聊天。
 
 ## 9. 清空重建
@@ -512,7 +512,7 @@ $P assign <对象 id> --base <版本号> --to <主体键> --source "…" --for <
 - **凭证**只走文件，两份都必须是 600，不进命令行参数，不打印（写入人就是代录人时，两项给同一个文件）。`--as` 必须是人。`--for` 是提出要求、要本人复核的同事：必须是人，不能是写入人或代录人本人。域、主体按 `ids.json` 的键解析，也可以直接给 id。
 - **契约版本**：跟随对象与 scope，只认 `tkos.world/0.2`、`tkos.world/0.3`。`revise`、`assign` 取目标对象绑定的版本；`create` 列一个对象取 scope 的版本（同 `tkos-world` 的 `auto`）。scope 里还没有对象时，`create` 要加 `--contract-version tkos.world/0.2` 或 `--contract-version tkos.world/0.3` 显式给出，不给就停；给了而与探到的版本不一致，也停。代录说明取主体对象当前绑定的版本，就是主写入的那一版。
 - **每次**：本地校验 → prepare → 摘要 → 本人输入 y → 提交 → 自动补代录说明，不再问。
-  - 本地校验：按请求的契约版本过 0.2 或 0.3 参数模型，建对象另按类型严格校验；本机包的版本要和 world-02 的 `/openapi.json` 里的 `info.version` 一致，不一致就停。`--no-local-check` 跳过本地校验，只靠服务端 prepare。
+  - 本地校验：按请求的契约版本过 0.2 或 0.3 参数模型，建对象另按类型严格校验；本机包的版本要和 world 的 `/openapi.json` 里的 `info.version` 一致，不一致就停。`--no-local-check` 跳过本地校验，只靠服务端 prepare。
   - 摘要列出动作、对象、块与组件（修订列「当前 / 改成」）、引用及其版本、记在谁名下、代录人、替谁录、来源和代录说明全文。
 - **针对哪一版**：`revise`、`assign` 的 `--base` 是载荷针对的 `business.version`；对象现在不是这一版就本地拒绝，不发请求。指派也会让 Mission、Task 出新版本。引用一律写 `business.version`，不写 `object_version`（#149）；钉在旧版本的引用只提示。
 - **代录说明**：category `other`，主体是本次的对象（钉到写入后的版本）。正文第一行「以下<写入人>名下的记录由<代录人>按<同事>的书面要求于 <日期> 代为录入，待<同事>本人复核：」；写入人就是代录人时写「以下记录由<代录人>按<同事>的书面要求于 <日期> 代为录入，待<同事>本人复核：」。然后逐条列事件 id 与动作，另起一行「来源：<--source>」；`content.refs` 是这些事件；发生时刻取回执的记录时刻。`<写入人>` 按回执里实际的记录者写，和 `--as` 不符会提示。
@@ -522,7 +522,7 @@ $P assign <对象 id> --base <版本号> --to <主体键> --source "…" --for <
 
 ## 17. scope 升级到 0.3
 
-world-02 的五个 scope 2026-10-15 已按下面的做法原地升级（ADR-0011，契约 0.3 第 1.1、1.6 节，记录见文末）。以后再有按 0.2 供给的 scope 要升级，照同样的步骤；按 0.3 新建的 scope 不用升级（第 4–5 节）。
+world 的五个 scope 2026-10-15 已按下面的做法原地升级（ADR-0011，契约 0.3 第 1.1、1.6 节，记录见文末）。以后再有按 0.2 供给的 scope 要升级，照同样的步骤；按 0.3 新建的 scope 不用升级（第 4–5 节）。
 
 **升级之前**：
 
@@ -696,7 +696,7 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - 之后经 HTTP 照 10 月战场图录入三个域的结构：Strategy 责任结构加三个条目、三个责任单元（带天枢的能力域编码 07、08、09）、三个六个月目标与三个 10 月目标，都是草稿，由 E&O DRI 代 CEO 录入并记代录说明。门不代做：六个月目标待 CEO 确认，10 月目标待各域 DRI 承诺。一次性脚本与状态文件只归档在 tkos-secrets。
 - 归档：tkos-secrets 2740b04（新的 `ids.json`、两份追加清单、6 枚新凭证、录入脚本与状态文件）。
 
-第 15 节，2026-10-12 本机隔离验收栈（#145）：`acceptance/method_v05/database.py` 新建一个库并升级到本分支源码，用 0.2 验收夹具供给 scope 与合成身份（CEO、单元 DRI、Mission Owner、Agent、IC）、装 0.2，起真 API。按 `seed-eo-2026-10.json` 建出与 world-02 同形的 E&O 主干，周期目标承诺、确认后，Mission 承诺、确认，进入已成立。然后 Agent 写一条带候选的快照（改一条验收标准），`gate.py show` 列出「当前 / 候选」，Mission Owner 用 `gate.py commit --from-snapshot` 开轮，RU DRI 用 `gate.py confirm --accept` 接受，Agent 读到新版本，并能对照旧版本说出改了哪个组件。22 项全过：
+第 15 节，2026-10-12 本机隔离验收栈（#145）：`acceptance/method_v05/database.py` 新建一个库并升级到本分支源码，用 0.2 验收夹具供给 scope 与合成身份（CEO、单元 DRI、Mission Owner、Agent、IC）、装 0.2，起真 API。按 `seed-eo-2026-10.json` 建出与 world 同形的 E&O 主干，周期目标承诺、确认后，Mission 承诺、确认，进入已成立。然后 Agent 写一条带候选的快照（改一条验收标准），`gate.py show` 列出「当前 / 候选」，Mission Owner 用 `gate.py commit --from-snapshot` 开轮，RU DRI 用 `gate.py confirm --accept` 接受，Agent 读到新版本，并能对照旧版本说出改了哪个组件。22 项全过：
 
 - 开轮后正式内容和版本不变、`business.round` 带着候选；快照读回标明未经确认。
 - 写回后版本加一，`supersedes` 指向旧修订，生效指针移到新修订；事件依次是 Agent 快照、本人承诺（`content.refs` 指向快照材料块）、RU DRI 确认；取上下文读到新文字。
@@ -708,7 +708,7 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - 候选带活动块，被拒（`INVALID_REQUEST`）。
 - 第二轮由 RU DRI 退回：本轮作废，正式内容不变。
 
-未验证：在 world-02 上真跑（要等 E&O 10 月目标确认、Mission 成立）；Windows 上运行。
+未验证：在 world 上真跑（要等 E&O 10 月目标确认、Mission 成立）；Windows 上运行。
 
 2026-10-12 晚，按 v0.6.3（#150 `tkos-world update`、#148 看板拆除、#149 两个 world skill 写引用取修订序号）**原地换镜像**，没有重建：v0.6.3 没有新迁移，做法同 2026-10-03——离线包解在 `$LAB`、`verify_bundle.py --load`，源码解到 `releases/v0.6.3`，`.env` 五个镜像标签改为 `v0.6.3-amd64`（改前备份 `.env.bak-20261012`），`private/` 以部署用户 `mkdir -m 700` 建好后用 `sudo cp -a` 从 `releases/v0.6.1` 复制，再用新目录的 `start-offline.sh`（19:04:15 开始，19:04:38 四个容器都 healthy）。数据卷、四个 scope、凭证与 `ids.json` 都不变。
 
@@ -772,7 +772,7 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - DNS 的 A 记录由用户在火山 DNS 加，公共 DNS（223.5.5.5、8.8.8.8）与权威服务器都返回 203.0.113.10。
 - 预检：`nginx -t` 通过；主机上的 `world-02.conf` 与仓库一致（sha256 `3e407893…`）；新名字原来没配过；certbot 的定时器与 webroot 都在。
 - 换配置：备份为 `sites-available/world-02.conf.bak-20261019`；先装只多新名字 80 段的那一版，新名字的 80 端口随即改为 301 到 https；签证书，演练后真签，ecdsa，到期 2027-01-17；再装带 443 段的这一版，即本目录的 `nginx/world-02.conf`（sha256 `95f49167…`）。两次都是 `nginx -t` 过了才 reload。
-- 核对：两个名字各自的证书对，`/v1/health` 200，同一枚凭证 `/v1/whoami` 得到同一个主体，空请求体的 prepare 得 422（POST 直达服务，没有跳转）；不钉 IP、经系统 DNS 访问新地址也是 200。新证书续期演练成功；world-02 的证书到期日不变（2026-12-27）。
+- 核对：两个名字各自的证书对，`/v1/health` 200，同一枚凭证 `/v1/whoami` 得到同一个主体，空请求体的 prepare 得 422（POST 直达服务，没有跳转）；不钉 IP、经系统 DNS 访问新地址也是 200。新证书续期演练成功；world 的证书到期日不变（2026-12-27）。
 
 2026-10-19 晚，按第 14.6 节把天枢读取身份 `tianshu-reader`（实验 scope）换成只读凭证，没有换镜像：
 
@@ -809,8 +809,8 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 2026-10-20 下午（14:00–14:04），上主机一趟：只读核限流与本体镜像，再给演示 scope 续签两枚凭证，没有换镜像：
 
 - 先备份 `backups/world-02-20261020T060250Z`，指纹一致（79 张表，51 张治理表都是 RLS 启用并强制）。
-- 限流（实测）：world-02 没有任何限流。主机 Nginx 的 25 个配置文件里只有一个限流区，只用在另外三个站点的 location 里，没有 http 级的 `limit_req`；world-02 的站点配置里没有 `limit_`，sha256 仍是 `95f49167…`，与本目录一致。防火墙对 80、443 是普通放行，fail2ban 只管 SSH；应用侧也没有限流。
-- 镜像（实测）：world-02 用的是五个 `v0.7.0-amd64`；postgres、minio、minio-mc 各是一个镜像挂着 v0.3.0–v0.7.0 五个标签，删旧标签不省空间。world-lab 10/8 停了，四个容器还在（已停），runtime、worker 用 v0.5.0，所以 v0.5.0 仍算在用；world-lab 先不动（用户定）。`releases/` 下有 v0.6.1、v0.6.3、v0.7.0 三个目录。
+- 限流（实测）：world 没有任何限流。主机 Nginx 的 25 个配置文件里只有一个限流区，只用在另外三个站点的 location 里，没有 http 级的 `limit_req`；world 的站点配置里没有 `limit_`，sha256 仍是 `95f49167…`，与本目录一致。防火墙对 80、443 是普通放行，fail2ban 只管 SSH；应用侧也没有限流。
+- 镜像（实测）：world 用的是五个 `v0.7.0-amd64`；postgres、minio、minio-mc 各是一个镜像挂着 v0.3.0–v0.7.0 五个标签，删旧标签不省空间。world-lab 10/8 停了，四个容器还在（已停），runtime、worker 用 v0.5.0，所以 v0.5.0 仍算在用；world-lab 先不动（用户定）。`releases/` 下有 v0.6.1、v0.6.3、v0.7.0 三个目录。
 - 空间：数据盘 `/srv/app` 用了 14G/196G。但这台主机的 Docker 用 containerd 存镜像，镜像在系统盘 `/var/lib/containerd`（据主机共用方说，没核），看镜像占用要看系统盘。
 - 续签：演示 scope 的 `demo-tianshu`、`demo-ceo` 各用控制面另签一枚 90 天完整权限凭证（`issue-credential`，到 2027-01-18 14:03）。签之前先用 `demo-tianshu` 的旧凭证查 whoami，在线核到它在五个分区都持 AGENT。旧凭证不吊销，10/31 17:46 照常到期；主机 `out-demo/` 里的两个文件换成新的，旧的加后缀 `.until-20261031` 留着。演示 scope 其余四枚没续，仍是 10/31 到期。
 - 核对：每个键两枚未吊销；探活通过；本机经域名查 whoami，两枚新凭证都是完整权限、到期在 89 天以后、角色都在，列对象 200。

@@ -18,7 +18,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 
 - 服务端加两个锁版契约之外的只读接口：事件检索 `GET /v1/world/events`（ADR-0012）、等我记的门 `GET /v1/world/gates/pending`（ADR-0013）；
 - 随客户端 wheel 加人用的门命令 `tkos-gate`（ADR-0014）；
-- 日进展可按目录过滤会话，`update` 换 skill 前先备份本地改动。
+- 日进展可按目录过滤会话；`update` 换 skill 前先备份本地改动，这从 0.8.0 的 `update` 起才有，从 0.7.1 升上来的这一次要先手动备份（见发布说明）。
 
 契约、登记、profile 钉定与迁移都没变（迁移头 0041），`tkos.world/0.3` 仍是 2026-10-15 的锁版，与冻结的 0.2 并存。交付 wheel、源码包、amd64/arm64 五镜像离线包与 SHA256 校验和，见[发布说明](docs/releases/v0.8.0.md)与[离线验收](docs/releases/v0.8.0-offline-acceptance.md)；0.3 锁版、原地升级与只读凭证见 [v0.7.0](docs/releases/v0.7.0.md)。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
 

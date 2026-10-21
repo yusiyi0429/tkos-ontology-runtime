@@ -456,6 +456,8 @@ sudo chown -R "$USER:$USER" $LAB/out
 
 人记门（承诺、确认、复盘确认、登记与撤销委托）用 `tkos-gate`（#217，ADR-0014）。它和 `tkos-world` 同包，`tkos-world update` 一起装上；Windows 上用 `python -m tkos_world_gate`。用法给同事的版本见 `docs/world-onboarding.md` 第十一节。
 
+v0.8.1 起另有代记模式（#223，ADR-0015）：本人先用本人模式把「门」这一族、自己负责的分区委托给自己的 Agent（`tkos-gate delegate --to <Agent 主体 id> --families gate --domains <分区 id,…> --until <到期>`）；之后本人在对话里确认，Agent 加 `--for <本人主体 id> --record <在哪里确认的>` 用它自己的凭证代记，事件记下记录者是 Agent、被代记的是本人与外部确认。
+
 ```sh
 tkos-gate --api https://world.example.com list                                 # 等我记的门（服务端要 v0.8.0 起）
 tkos-gate --api https://world.example.com show <对象 id>

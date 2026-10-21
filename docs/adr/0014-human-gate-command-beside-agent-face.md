@@ -39,3 +39,4 @@ date: 2026-10-21
 - 「等我记的门」（`list`）要服务端有 #213 的 `GET /v1/world/gates/pending`。服务端早于它时，`list` 只提示，别的命令照常。
 - 人的凭证不再存到文件里。主机上 `out/` 不留人的凭证文件以后，`deploy/world-02/smoke.py --probe-only` 跳过没有凭证文件的人主体。
 - gate.py 由 `tkos-gate` 取代，留着只为照旧的运行记录。
+- 2026-10-21 起由 ADR-0015 放宽：本人在对话里确认后，委托过的 Agent 可以用 `tkos-gate` 的代记模式（`--for`、`--record`）记门，用 Agent 自己的凭证，带 `on_behalf_of`。决定二、三从此只管本人模式；「代记只走天枢」一句也不再成立。

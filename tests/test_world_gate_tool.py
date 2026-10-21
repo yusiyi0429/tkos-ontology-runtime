@@ -4,9 +4,12 @@
 - 钉内容版本：命令写的 `<id>@<版本>` 是 business.version，对象不是这一版就停；expected_version 取现读的对象版本。
 - 每个发到 prepare 与提交的请求都按仓库的 0.3 模型成立（信封与各动作的参数）。
 - 先 prepare、本人输入 y 才提交；不是 y 什么都不写；请求先记下，中断后原样重发；凭证不打印、不落盘。
+- 代记模式（#223，ADR-0015）：加 --for、--record 由本人的 Agent 运行，不要终端、不问 y；只收 Agent 的完整凭证；
+  请求带 on_behalf_of，外部确认时刻由工具现打；参数不全在发请求之前就停；没有委托时说明怎样登记；中断后重发带原来的时刻。
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -367,6 +370,111 @@ def test_a_lingering_request_with_another_outcome_is_not_resent_as_this_one(tmp_
     code, lines, asked = run(service, ["confirm", f"{PG}@1", "--accept"], tmp_path)
     assert code == 0 and cli.PROMPT_YES in asked and not any("上次中断" in line for line in lines)
     assert service.sent()[-1]["params"] == {"outcome": "accepted"} and service.sent()[-1] != returned
+
+
+# ------------------------------------------------------------------ 代记模式（#223，ADR-0015）
+PERSON = "99999999-9999-4999-8999-999999999999"
+RECORD = f"claude-code:2026-10-21T12:00:00+08:00:{LTG}@1"
+
+
+def proxy(service: Service, argv: list[str], tmp_path: Path, monkeypatch, *, token: str | None = TOKEN):
+    """像本人的 Agent 那样跑：不是终端，凭证取 TKOS_WORLD_AGENT_TOKEN（没有就读 agent.token），不粘贴、不问 y。"""
+    if token is None:
+        monkeypatch.delenv("TKOS_WORLD_AGENT_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("TKOS_WORLD_AGENT_TOKEN", token)
+    return run(service, argv, tmp_path, tty=False)
+
+
+def test_a_delegated_confirmation_needs_no_terminal_and_records_on_behalf_of_the_person(tmp_path, monkeypatch) -> None:
+    service = Service(kind="agent")
+    code, lines, asked = proxy(service, ["confirm", f"{LTG}@1", "--accept", "--for", PERSON, "--record", RECORD],
+                               tmp_path, monkeypatch)
+    assert code == 0 and asked == [] and not service.invalid  # 不粘贴凭证、不问 y；请求按 0.3 模型成立
+    [body] = service.sent()
+    behalf = body["params"]["on_behalf_of"]
+    assert behalf["principal_id"] == PERSON and behalf["external_record_id"] == RECORD
+    confirmed = datetime.fromisoformat(behalf["external_confirmed_at"])
+    assert confirmed.microsecond == 0 and confirmed <= datetime.now(timezone.utc)  # 工具现打，截到整秒
+    assert body["params"]["outcome"] == "accepted" and body["reason"] == "tkos-gate 代记：确认长期目标"
+    assert body["idempotency_key"].startswith(cli.PROXY_PREFIX)
+    assert body["idempotency_key"] == cli.gate_key(body["action_type"], body["target"], body["params"], cli.PROXY_PREFIX)
+    assert any(f"代 {PERSON} 记" in line for line in lines) and any("事件 event-1" in line for line in lines)
+
+
+@pytest.mark.parametrize("argv", [["commit", f"{PG}@1"], ["confirm-review", f"{REVIEW}@1"]])
+def test_commitments_and_review_confirmations_can_be_delegated_too(tmp_path, monkeypatch, argv) -> None:
+    service = Service(kind="agent")
+    code, _, _ = proxy(service, [*argv, "--for", PERSON, "--record", RECORD], tmp_path, monkeypatch)
+    assert code == 0 and not service.invalid
+    assert service.sent()[0]["params"]["on_behalf_of"]["principal_id"] == PERSON
+
+
+@pytest.mark.parametrize(("kind", "level", "says"), [("human", "full", "这是人"), ("agent", "read", "只读")])
+def test_delegated_mode_takes_only_a_full_agent_credential(tmp_path, monkeypatch, capsys, kind, level, says) -> None:
+    service = Service(kind=kind, level=level)
+    code, _, _ = proxy(service, ["confirm", f"{LTG}@1", "--accept", "--for", PERSON, "--record", RECORD],
+                       tmp_path, monkeypatch)
+    assert code == 1 and says in capsys.readouterr().err
+    assert [path for _, path, _ in service.calls] == ["/v1/whoami"]
+
+
+@pytest.mark.parametrize("extra", [["--for", PERSON], ["--record", RECORD], ["--for", "not-an-id", "--record", RECORD],
+                                   ["--for", PERSON, "--record", "  "], ["--for", PERSON, "--record", "x" * 257]])
+def test_a_badly_written_delegation_stops_before_the_service_is_asked(tmp_path, monkeypatch, extra) -> None:
+    service = Service(kind="agent")
+    code, _, asked = proxy(service, ["confirm", f"{LTG}@1", "--accept", *extra], tmp_path, monkeypatch)
+    assert code == 1 and asked == [] and service.calls == []
+
+
+def test_delegated_mode_reads_the_agent_token_file_and_stops_when_there_is_none(tmp_path, monkeypatch, capsys) -> None:
+    argv = ["confirm", f"{LTG}@1", "--accept", "--for", PERSON, "--record", RECORD]
+    monkeypatch.setattr(cli, "AGENT_TOKEN", tmp_path / "agent.token")
+    service = Service(kind="agent")
+    code, _, _ = proxy(service, argv, tmp_path, monkeypatch, token=None)
+    assert code == 1 and service.calls == [] and "找不到 Agent 的凭证" in capsys.readouterr().err
+    (tmp_path / "agent.token").write_text(TOKEN + "\n", encoding="utf-8")
+    code, _, _ = proxy(service, argv, tmp_path, monkeypatch, token=None)
+    assert code == 0 and len(service.sent()) == 1
+
+
+def test_without_a_delegation_the_refusal_says_how_to_get_one(tmp_path, monkeypatch, capsys) -> None:
+    service = Service(kind="agent")
+    original = service.call
+
+    def no_delegation(method, path, body=None):
+        if path == "/v1/actions/prepare":
+            return 403, {"error": {"code": "FORBIDDEN", "message": "No delegation in force"}}
+        return original(method, path, body)
+    service.call = no_delegation
+    code, _, _ = proxy(service, ["confirm", f"{LTG}@1", "--accept", "--for", PERSON, "--record", RECORD],
+                       tmp_path, monkeypatch)
+    err = capsys.readouterr().err
+    assert code == 1 and "没有能用的委托" in err and "tkos-gate delegate" in err and service.sent() == []
+
+
+def test_a_delegated_write_whose_answer_was_lost_is_resent_with_its_original_confirmation_time(tmp_path, monkeypatch) -> None:
+    service = Service(kind="agent", lose_answer=True)
+    argv = ["confirm", f"{LTG}@1", "--accept", "--for", PERSON, "--record", RECORD]
+    code, _, _ = proxy(service, argv, tmp_path, monkeypatch)
+    assert code == 1 and service.life[LTG] == "confirmed"
+    path = tmp_path / "gate-state.json"
+    state = json.loads(path.read_text(encoding="utf-8"))
+    [(key, pending)] = state["pending"].items()
+    pending["params"]["on_behalf_of"]["external_confirmed_at"] = "2026-10-21T04:00:00+00:00"  # 上次那一刻
+    path.write_text(json.dumps(state), encoding="utf-8")
+    service.done[key] = (pending, service.done[key][1])
+    code, lines, _ = proxy(service, argv, tmp_path, monkeypatch)
+    assert code == 0 and any("上次中断的那一条已经记上了" in line for line in lines)
+    assert service.sent()[-1]["params"]["on_behalf_of"]["external_confirmed_at"] == "2026-10-21T04:00:00+00:00"
+
+
+@pytest.mark.parametrize("argv", [["list", "--for", PERSON], ["show", LTG, "--record", RECORD],
+                                  ["delegate", "--to", AGENT, "--families", "gate", "--domains", DOMAIN,
+                                   "--until", "2026-12-28T23:59:59+08:00", "--for", PERSON]])
+def test_listing_showing_and_delegating_have_no_delegated_mode(tmp_path, monkeypatch, argv) -> None:
+    with pytest.raises(SystemExit):
+        proxy(Service(kind="agent"), argv, tmp_path, monkeypatch)
 
 
 def test_a_failed_read_after_the_write_is_reported_without_failing_the_command(tmp_path) -> None:

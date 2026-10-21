@@ -10,6 +10,8 @@ Mission DRI 与 IC，一个 Agent。升级前在 0.2 里建骨架、确认公司
 - 复盘确认、登记与撤销委托：读回公司复盘已确认、委托生效后又撤掉。
 - 拒绝：Agent 的凭证在核对凭证时停下，什么都不发；u2 的长期目标还是草稿时承诺 u2 周期目标，服务端预检回 INVALID_STATE，
   对象不变；命令写的版本不是对象现在的版本，在预检之前停下。
+- 代记模式（#223，ADR-0015）：u2 DRI 没委托时 Agent 代记被拒；人的凭证在代记模式里不收；u2 DRI 用本人模式委托门族与
+  u2 分区之后，Agent 代 u2 DRI 承诺周期目标，事件的记录者是 Agent、被代记的是 u2 DRI、外部确认照填。
 """
 from __future__ import annotations
 
@@ -196,6 +198,60 @@ def test_a_return_sends_the_period_goal_back_to_draft_with_its_reason(world) -> 
     events = world.w.clients["ceo"].get(f"/v1/world/objects/{pg}/events").json()["events"]
     returned = [event for event in events if event["action"] == "world_confirm_period_goal"]
     assert returned[-1]["outcome"] == "returned" and returned[-1]["content"]["text"] == "合成：先补验收标准"
+
+
+def proxy(world, who: str, *argv: str, monkeypatch) -> tuple[int, str]:
+    """像本人的 Agent 那样跑代记模式：不是终端，凭证取 TKOS_WORLD_AGENT_TOKEN（这里放 who 的凭证），不粘贴、不问 y。"""
+    lines: list[str] = []
+    errors: list[str] = []
+    stderr = sys.stderr
+
+    class NoTty:
+        def isatty(self) -> bool:
+            return False
+
+    class Capture:
+        def write(self, text):
+            errors.append(text)
+
+        def flush(self):
+            pass
+
+    def never(prompt: str) -> str:
+        raise AssertionError(f"代记模式不该问：{prompt}")
+
+    monkeypatch.setenv("TKOS_WORLD_AGENT_TOKEN", world.tokens[who])
+    sys.stderr = Capture()
+    try:
+        code = cli.main(["--api", "http://testserver", *argv], stdin=NoTty(), http=Client, secret=never, ask=never,
+                        say=lines.append, state_path=world.tmp / f"gate-state-proxy-{who}.json")
+    finally:
+        sys.stderr = stderr
+    return code, "\n".join(lines + errors)
+
+
+def test_the_persons_agent_records_a_gate_on_behalf_after_the_person_delegates(world, monkeypatch) -> None:
+    """#223：u2 的周期目标刚被退回草稿（上一条测试），公司复盘还没确认（下一条才确认；确认之后不带复盘引用的承诺会被形成锚定拦下）。u2 DRI 没委托时 Agent 代记被拒；u2 DRI 用本人模式把门族、u2
+    分区委托给 Agent 之后，Agent 代 u2 DRI 承诺；事件记下记录者是 Agent、被代记的是 u2 DRI，外部确认照填。"""
+    pg, dri2, agent = world.made["u2.pg"], world.pid["dri2"], world.pid["agent"]
+    record = f"claude-code:合成会话:{pg}@1"
+    argv = ("commit", f"{pg}@1", "--for", dri2, "--record", record)
+    code, out = proxy(world, "agent", *argv, monkeypatch=monkeypatch)
+    assert code == 1 and "没有能用的委托" in out and status(world, pg) == "draft"
+    code, out = proxy(world, "dri2", *argv, monkeypatch=monkeypatch)  # 人的凭证在代记模式里不收
+    assert code == 1 and "这是人" in out and status(world, pg) == "draft"
+    until = (datetime.now(timezone(timedelta(hours=8))) + timedelta(days=1)).isoformat(timespec="seconds")
+    assert gate(world, "dri2", "delegate", "--to", agent, "--families", "gate",
+                "--domains", world.ids["domains"]["u2"], "--until", until)[0] == 0
+    code, out = proxy(world, "agent", *argv, monkeypatch=monkeypatch)
+    assert code == 0 and "已记上：事件" in out and status(world, pg) == "committed"
+    events = world.w.clients["ceo"].get(f"/v1/world/objects/{pg}/events").json()["events"]
+    [event] = [item for item in events if item["action"] == "world_commit_period_goal"][-1:]
+    assert event["principal"]["principal_id"] == agent and event["principal"]["principal_type"] == "agent"
+    assert event["on_behalf_of"]["principal_id"] == dri2
+    assert event["external_confirmation"]["external_record_id"] == record
+    confirmed = datetime.fromisoformat(event["external_confirmation"]["external_confirmed_at"])
+    assert confirmed <= datetime.fromisoformat(event["recorded_at"])
 
 
 def test_a_company_review_is_confirmed(world) -> None:

@@ -139,19 +139,25 @@ def test_skill_finds_events_across_objects_only_on_the_0_3_face():
         assert phrase in section, phrase
 
 
-def test_skill_hands_the_person_a_tkos_gate_line_and_never_runs_it():
-    """门只由人记（ADR-0014，#217）：skill 用 world_pending_gates 找门、讲清内容，给本人一整行 tkos-gate 命令；命令与
-    tkos-gate 的子命令、钉版本的写法一致；Agent 不运行它、不碰人的凭证。"""
+def test_skill_asks_the_person_and_records_a_gate_only_on_an_explicit_confirmation():
+    """门由本人定（ADR-0014、ADR-0015，#217、#223）：skill 用 world_pending_gates 找门、讲清内容、问本人；本人在这一轮
+    明说确认、又把门委托给了这个 Agent，才用 tkos-gate 的代记模式记；否则给本人一整行本人模式的命令。命令与 tkos-gate 的
+    子命令、代记参数、钉版本的写法一致；禁止项都在：不认旧话、不批量、定时运行不代记、不进自动放行、不碰人的凭证。"""
     from tkos_world_gate import cli as gate
 
     text = SKILL.read_text(encoding="utf-8")
-    section = text.split("\n## 门：给本人一行命令\n")[1].split("\n## ")[0]
+    section = text.split("\n## 门：问本人，确认后代记\n")[1].split("\n## ")[0]
     commands = set(re.findall(r"`tkos-gate ([a-z-]+) ", section))
     assert commands == {"commit", "confirm", "confirm-review", "delegate", "revoke-delegation"}
     choices = gate.parser()._subparsers._group_actions[0].choices
     assert commands <= set(choices)
+    for name in ("commit", "confirm", "confirm-review"):
+        options = {option for action in choices[name]._actions for option in action.option_strings}
+        assert {"--for", "--record"} <= options, name
     for phrase in ("`world_pending_gates`", "`business.version`", "不写 `object_version`", "`--from-snapshot`",
-                   "`--return --note <理由>`", "python -m tkos_world_gate", "不要自己运行 `tkos-gate`",
-                   "不是 Agent 用的那一枚", "ADR-0014"):
+                   "`--return --note <理由>`", "python -m tkos_world_gate", "`identity.delegations`",
+                   "--for <本人主体 id> --record <外部记录 id>", "确认时刻由 `tkos-gate` 自己打上",
+                   "在这一轮明说", "都不算", "一句确认只记一道门", "「定时运行」", "自动放行",
+                   "不是 Agent 用的那一枚", "不要替本人跑本人模式", "ADR-0014", "ADR-0015"):
         assert phrase in section, phrase
     assert "tkos-gate" in text.split("\n## 找到对象\n")[0]  # 开头的表把门指到这一节

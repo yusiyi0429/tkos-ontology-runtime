@@ -272,10 +272,10 @@ def test_auto_narrows_the_face_it_picked_for_a_read_only_credential(api, tmp_pat
 
 
 def test_auto_checks_the_credential_before_it_asks_for_the_scope_version(api, tmp_path):
-    api.identity = (200, {**IDENTITY, "principal": {"principal_id": REV, "display_name": "某同事本人",
-                                                    "principal_type": "human"}})
+    api.identity = (200, {**IDENTITY, "principal": {"principal_id": REV, "display_name": "某个服务",
+                                                    "principal_type": "service"}})
     run = _start(api.url, tmp_path, AUTO)
-    assert run.returncode == 2 and "human principal" in run.stderr, run.stderr[-500:]
+    assert run.returncode == 2 and "neither a person nor an Agent" in run.stderr, run.stderr[-500:]
     assert api.requests == []
 
 

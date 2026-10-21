@@ -139,25 +139,28 @@ def test_skill_finds_events_across_objects_only_on_the_0_3_face():
         assert phrase in section, phrase
 
 
-def test_skill_asks_the_person_and_records_a_gate_only_on_an_explicit_confirmation():
-    """门由本人定（ADR-0014、ADR-0015，#217、#223）：skill 用 world_pending_gates 找门、讲清内容、问本人；本人在这一轮
-    明说确认、又把门委托给了这个 Agent，才用 tkos-gate 的代记模式记；否则给本人一整行本人模式的命令。命令与 tkos-gate 的
-    子命令、代记参数、钉版本的写法一致；禁止项都在：不认旧话、不批量、定时运行不代记、不进自动放行、不碰人的凭证。"""
+def test_skill_asks_the_person_and_records_only_on_an_explicit_confirmation():
+    """门、建对象、指派、委托由本人定（ADR-0014、ADR-0016，#217）：一人一枚人凭证，skill 找门、讲清内容、问本人；本人在
+    这一轮明说确认，才用 tkos-gate 加 --confirmed（本人的原话）去记；还是 Agent 凭证的，退回到代记或本人模式。命令与
+    tkos-gate 的子命令、参数、钉版本的写法一致；禁止项都在：不认旧话、不批量、定时运行不记、不进自动放行、原话一字
+    不改、不碰凭证。"""
     from tkos_world_gate import cli as gate
 
     text = SKILL.read_text(encoding="utf-8")
-    section = text.split("\n## 门：问本人，确认后代记\n")[1].split("\n## ")[0]
+    section = text.split("\n## 门、建对象、指派：问本人，确认后去记\n")[1].split("\n## ")[0]
     commands = set(re.findall(r"`tkos-gate ([a-z-]+) ", section))
-    assert commands == {"commit", "confirm", "confirm-review", "delegate", "revoke-delegation"}
+    assert commands == {"commit", "confirm", "confirm-review", "create", "assign", "delegate", "revoke-delegation"}
     choices = gate.parser()._subparsers._group_actions[0].choices
     assert commands <= set(choices)
-    for name in ("commit", "confirm", "confirm-review"):
+    for name in commands:
         options = {option for action in choices[name]._actions for option in action.option_strings}
-        assert {"--for", "--record"} <= options, name
+        assert "--confirmed" in options, name
+        if name in ("commit", "confirm", "confirm-review"):
+            assert {"--for", "--record"} <= options, name
     for phrase in ("`world_pending_gates`", "`business.version`", "不写 `object_version`", "`--from-snapshot`",
-                   "`--return --note <理由>`", "python -m tkos_world_gate", "`identity.delegations`",
-                   "--for <本人主体 id> --record <外部记录 id>", "确认时刻由 `tkos-gate` 自己打上",
-                   "在这一轮明说", "都不算", "一句确认只记一道门", "「定时运行」", "自动放行",
-                   "不是 Agent 用的那一枚", "不要替本人跑本人模式", "ADR-0014", "ADR-0015"):
+                   "`--return --note <理由>`", "python -m tkos_world_gate", '--confirmed "<原话>"', "一字不改",
+                   "--for <本人主体 id> --record", "这是 Agent 的凭证", "Mission 的 Owner 只有所属周期目标的 DRI 能指派",
+                   "在这一轮明说", "都不算", "一句确认只做一件事", "「定时运行」", "自动放行", "不改写、不概括",
+                   "ADR-0015", "ADR-0016"):
         assert phrase in section, phrase
-    assert "tkos-gate" in text.split("\n## 找到对象\n")[0]  # 开头的表把门指到这一节
+    assert "--confirmed" in text.split("\n## 找到对象\n")[0]  # 开头的表把这几件事指到这一节

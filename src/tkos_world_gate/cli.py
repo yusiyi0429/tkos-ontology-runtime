@@ -1,15 +1,17 @@
-"""tkos-gate：门命令（#217、#223；ADR-0014、ADR-0015）。
+"""tkos-gate：要本人授权的写入（#217、#223；ADR-0014、ADR-0015、ADR-0016）。
 
-记门（承诺、确认、复盘确认、登记与撤销委托）用的命令。它和 tkos-world、tkos-world-mcp 同在一个包里，但不属于
-Agent 面（契约 0.3 第 9.3 节）。两种用法：
-- 本人模式（ADR-0014）：只在终端里由本人运行，标准输入不是终端就拒绝；凭证在运行时粘贴（不回显），不读文件、
-  环境变量或 Agent 凭证；粘贴后先查 whoami，必须是人、完整权限；写入先 prepare、列出摘要，本人输入 y 才提交。
-  登记与撤销委托只有本人模式（契约第 14 节：委托由委托人本人记）。
-- 代记模式（ADR-0015）：本人已在对话里确认，由本人的 Agent 加 --for <本人主体 id> --record <在哪里确认的> 运行。
-  用 Agent 自己的凭证（TKOS_WORLD_AGENT_TOKEN，没有就读 ~/.tkos-world/agent.token），whoami 必须是 Agent、完整
-  权限；请求带 on_behalf_of（被代记的人、外部记录 id、外部确认时刻＝运行时刻，截到整秒），不问 y。服务端按本人
-  登记给这个 Agent 的委托与本人的角色判权。只管承诺、确认与复盘确认。
-两种都钉内容版本，最后打印事件 id 与回执 id。
+记门（承诺、确认、复盘确认）、建对象、指派、登记与撤销委托用的命令。它和 tkos-world、tkos-world-mcp 同在一个包里，
+但不属于 Agent 面（契约 0.3 第 9.3 节）。三种用法：
+- 本人模式（ADR-0014）：在终端里由本人运行；凭证在运行时粘贴（不回显）；粘贴后先查 whoami，必须是人、完整权限；
+  写入先 prepare、列出摘要，本人输入 y 才提交。
+- 对话里确认（ADR-0016，一人一枚人凭证）：本人已在这一轮对话里明说「确认」，由 Agent 加 --confirmed <本人的原话>
+  运行。不要终端、不问 y；凭证从存好的地方读（TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，
+  依次取，同 tkos-world update），whoami 必须是人、完整权限。门事件的内容里写上本人的原话。
+- 代记模式（ADR-0015）：用 Agent 自己凭证的（例如天枢那样的服务主体）加 --for <本人主体 id> --record <在哪里
+  确认的> 运行；whoami 必须是 Agent、完整权限；请求带 on_behalf_of（被代记的人、外部记录 id、外部确认时刻＝运行
+  时刻，截到整秒）。服务端按本人登记给这个 Agent 的委托与本人的角色判权。只管承诺、确认与复盘确认。
+不在终端里、也没带 --confirmed 或 --for：list、show 用存好的凭证只读，写入的命令停下。都钉内容版本，最后打印
+事件 id 与回执 id。
 
 用法（地址取 --api，不给就取环境变量 TKOS_WORLD_API_URL）：
   tkos-gate list                                      等我记的门（服务端要有 GET /v1/world/gates/pending）
@@ -17,9 +19,12 @@ Agent 面（契约 0.3 第 9.3 节）。两种用法：
   tkos-gate commit <对象 id>@<版本> [--from-snapshot | --candidate-file <文件>] [--note <文字>]
   tkos-gate confirm <对象 id>@<版本> (--accept | --return --note <理由>)
   tkos-gate confirm-review <快照 id>@<版本> [--note <文字>]
+  tkos-gate create <类型> --domain <分区 id> --payload <载荷文件>      建对象，例如照飞书的卡建 Mission
+  tkos-gate assign <对象 id>@<版本> --to <主体 id>                    指派责任人，例如 Mission 的 Owner
   tkos-gate delegate --to <服务主体 id> --families <族,…> --domains <分区 id,…> --until <到期时刻>
   tkos-gate revoke-delegation <登记事件 id>
-  commit、confirm、confirm-review 加 --for <本人主体 id> --record <外部记录 id> 是代记模式。
+  写入的命令加 --confirmed "<本人的原话>" 是对话里确认；commit、confirm、confirm-review 加 --for <本人主体 id>
+  --record <外部记录 id> 是代记模式。
 Windows 上用 python -m tkos_world_gate，参数相同。
 
 <版本> 是对象的 business.version（show 里的「第 N 版」），也就是你看过的那一版内容；对象现在不是这一版就停下。
@@ -54,11 +59,15 @@ FAMILIES = ("gate", "assign", "lifecycle", "issue", "create", "revise")
 COMMIT = {"PeriodGoal": "world_commit_period_goal", "Mission": "world_commit_mission"}
 CONFIRM = {"PeriodGoal": "world_confirm_period_goal", "Mission": "world_confirm_mission",
            "LongTermGoal": "world_confirm_long_term_goal"}
-TYPES = {"PeriodGoal": "周期目标", "Mission": "Mission", "LongTermGoal": "长期目标", "StateSnapshot": "状态快照"}
+ASSIGN = {"ResponsibilityUnit": "world_assign", "Mission": "world_assign", "Task": "world_assign",
+          "Activity": "world_assign"}
+TYPES = {"PeriodGoal": "周期目标", "Mission": "Mission", "LongTermGoal": "长期目标", "StateSnapshot": "状态快照",
+         "ResponsibilityUnit": "责任单元", "Task": "Task", "Activity": "Activity"}
 NAMES = {"world_commit_period_goal": "承诺周期目标", "world_commit_mission": "承诺 Mission（立项）",
          "world_confirm_period_goal": "确认周期目标", "world_confirm_mission": "确认 Mission（立项）",
          "world_confirm_long_term_goal": "确认长期目标", "world_confirm_review": "复盘确认",
-         "world_grant_delegation": "登记委托", "world_revoke_delegation": "撤销委托"}
+         "world_grant_delegation": "登记委托", "world_revoke_delegation": "撤销委托",
+         "world_create_object": "建对象", "world_assign": "指派"}
 OUTCOMES = {"accepted": "接受", "returned": "退回"}
 HINTS = {401: "凭证不对或已过期：请确认粘贴的是你本人凭证的全部内容。",
          403: "这枚凭证不能记这一道：谁能记由服务端按角色判。",
@@ -70,6 +79,12 @@ PROXY_HINTS = {403: "没有能用的委托：本人要先在终端里用本人�
                422: "请求没被接受：如果说的是外部确认时刻晚于记录时刻，是本机时钟比服务端快，校准时间后重跑；"
                     "其余请把这几行发给维护方。"}
 RECORD_LIMIT = 256
+CHAT_PREFIX = "tkos-gate-chat:"
+CHAT_HINTS = {401: "存好的凭证不对或已过期：换成维护方发给你的那一枚（TKOS_WORLD_TOKEN 或 ~/.tkos-world/agent.token）。",
+              403: "这枚凭证不能做这一项：谁能做由服务端按本人的角色判（例如 Mission 的 Owner 只有所属周期目标的 DRI 能指派）。"}
+CONFIRMED_LIMIT = 500
+NOT_ON_A_TERMINAL = ("不在终端里：Agent 运行写入的命令要带 --confirmed \"<本人在这一轮里说的原话>\"。先把要记的内容讲给本人、"
+                     "问他，本人明说「确认」再跑（ADR-0016）；或者把这一整行命令交给本人在终端里自己跑。")
 STATE = Path.home() / ".tkos-world" / "gate-state.json"
 AGENT_TOKEN = Path.home() / ".tkos-world" / "agent.token"
 PROMPT_TOKEN = "请粘贴你本人的凭证（粘贴后不显示），然后按回车："
@@ -186,9 +201,11 @@ def target_of(business: dict) -> dict:
             "expected_version": business["object_version"]}
 
 
-def request(action: str, target: dict | None, params: dict, key: str, *, proxy: bool = False) -> dict:
+def request(action: str, target: dict | None, params: dict, key: str, *, proxy: bool = False,
+            chat: bool = False) -> dict:
+    how = " 代记" if proxy else "（对话里确认）" if chat else ""
     return {"action_type": action, "contract_version": CONTRACT, "target": target, "expected_versions": [],
-            "idempotency_key": key, "reason": f"tkos-gate{' 代记' if proxy else ''}：{NAMES[action]}", "params": params}
+            "idempotency_key": key, "reason": f"tkos-gate{how}：{NAMES[action]}", "params": params}
 
 
 def stable(params: dict) -> dict:
@@ -262,18 +279,20 @@ class Http:
 
 class Gate:
     def __init__(self, http: Any, *, api: str | None = None, state_path: Path = STATE,
-                 ask: Callable[[str], str] = input, say: Callable[[str], None] = print, proxy: dict | None = None):
-        """proxy 是代记模式的 {"principal_id": 本人主体 id, "record": 外部记录 id}；本人模式为 None。"""
+                 ask: Callable[[str], str] = input, say: Callable[[str], None] = print, proxy: dict | None = None,
+                 chat: str | None = None, reading: bool = False):
+        """proxy 是代记模式的 {"principal_id": 本人主体 id, "record": 外部记录 id}；chat 是对话里确认时本人的原话；
+        reading 是不在终端里、只读查看（list、show）；三者都没有就是本人模式。"""
         self.http, self.api, self.state_path, self.ask, self.say = http, api, state_path, ask, say
-        self.proxy = proxy
-        self.prefix = PROXY_PREFIX if proxy else KEY_PREFIX
+        self.proxy, self.chat, self.reading = proxy, chat, reading
+        self.prefix = PROXY_PREFIX if proxy else CHAT_PREFIX if chat is not None else KEY_PREFIX
         try:
             self.state = json.loads(state_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             self.state = {}
         except ValueError:
             fail(f"状态文件 {state_path} 坏了：把它改个名留着，再重跑")
-        for key in ("pending", "receipts", "sent"):
+        for key in ("pending", "receipts", "sent", "confirmed"):
             self.state.setdefault(key, {})
 
     # ---------------------------------------------------------- 读
@@ -286,8 +305,8 @@ class Gate:
 
     def refused(self, what: str, status: int, value: Any) -> None:
         error = value.get("error", {}) if isinstance(value, dict) else {}
-        hint = ((PROXY_HINTS if self.proxy else {}).get(status)
-                or HINTS.get(status, "服务端出错：稍后再跑同一条命令。" if status >= 500 else ""))
+        special = PROXY_HINTS if self.proxy else CHAT_HINTS if self.chat is not None or self.reading else {}
+        hint = special.get(status) or HINTS.get(status, "服务端出错：稍后再跑同一条命令。" if status >= 500 else "")
         fail(f"{what}没通过：HTTP {status} {error.get('code', '')} {error.get('message', '')}".rstrip()
              + (f"\n{hint}" if hint else ""))
 
@@ -298,13 +317,24 @@ class Gate:
         return value
 
     def whoami(self) -> dict:
-        """本人模式：粘贴的凭证必须是人的完整凭证，Agent 的、只读的都说明原因后停下。代记模式反过来：必须是 Agent 的
-        完整凭证，人的凭证在这里不收。"""
+        """本人模式与对话里确认：凭证必须是人的完整凭证，Agent 的、只读的都说明原因后停下。代记模式反过来：必须是
+        Agent 的完整凭证，人的凭证在这里不收。只读查看只要凭证有效。"""
         status, who = self.http.call("GET", "/v1/whoami")
         if status != 200:
             self.refused("核对凭证", status, who)
         principal, credential = who.get("principal") or {}, who.get("credential") or {}
         name = principal.get("display_name")
+        if self.reading:
+            self.say(f"凭证核对通过：{name}（只读查看）。")
+            return who
+        if self.chat is not None:
+            if principal.get("principal_type") != "human":
+                fail(f"这是 Agent「{name}」的凭证：--confirmed 用本人的凭证（一人一枚，ADR-0016）。用 Agent 自己凭证"
+                     "代记的，改用 --for、--record")
+            if credential.get("access_level") != "full":
+                fail(f"这是「{name}」的只读凭证：要完整权限的本人凭证")
+            self.say(f"凭证核对通过：你是 {name}。本人在对话里确认过：{self.chat}")
+            return who
         if self.proxy is not None:
             if principal.get("principal_type") != "agent":
                 fail(f"这是人「{name}」的凭证：代记用本人的 Agent 自己的凭证（TKOS_WORLD_AGENT_TOKEN 或 "
@@ -369,7 +399,13 @@ class Gate:
                 self.say(f"    · {item['id']}（{item['type']}）：{flat(item['text'])}")
 
     def behalf(self, params: dict) -> dict:
-        """代记模式给参数加 on_behalf_of：外部确认时刻就是现在（截到整秒），不由调用者给（ADR-0015）。"""
+        """对话里确认：门事件的内容里写上本人的原话（ADR-0016）。代记模式给参数加 on_behalf_of：外部确认时刻就是
+        现在（截到整秒），不由调用者给（ADR-0015）。"""
+        if self.chat is not None:
+            line = f"本人在对话里确认：{self.chat}"
+            content = params.get("content") or {}
+            text = (content.get("text") or "").strip()
+            return {**params, "content": {**content, "text": f"{text}\n{line}" if text else line}}
         if self.proxy is None:
             return params
         moment = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -378,9 +414,14 @@ class Gate:
                                            "external_record_id": self.proxy["record"], "external_confirmed_at": moment}}
 
     def whose(self) -> str:
-        if self.proxy is None:
-            return "记在你名下"
-        return f"代 {self.proxy['principal_id']} 记（记录者是这个 Agent，本人可以撤回）"
+        if self.proxy is not None:
+            return f"代 {self.proxy['principal_id']} 记（记录者是这个 Agent，本人可以撤回）"
+        if self.chat is not None:
+            return "记在你名下（你在对话里确认过，由 Agent 运行）"
+        return "记在你名下"
+
+    def body(self, action: str, target: dict | None, params: dict, key: str) -> dict:
+        return request(action, target, params, key, proxy=self.proxy is not None, chat=self.chat is not None)
 
     def show_rows(self, business: dict, patch: dict) -> None:
         for where, now, then in rows(business, patch):
@@ -437,6 +478,8 @@ class Gate:
         self.say("服务端预检通过，还没有写。")
         if self.proxy is not None:
             self.say("代记：本人已在对话里确认，不再询问。")
+        elif self.chat is not None:
+            self.say("本人已在对话里确认，不再询问。")
         elif self.ask(PROMPT_YES).strip().lower() != "y":
             raise Declined("已停止，什么都没写。")
         self.state["pending"][key] = body
@@ -447,8 +490,10 @@ class Gate:
         return self.record(key, receipt, body)
 
     def record(self, key: str, receipt: dict, body: dict) -> dict:
-        """记下回执与实际提交的请求体（不含凭证）。"""
+        """记下回执与实际提交的请求体（不含凭证）；对话里确认的，另记本人的原话（建对象、指派的参数里放不下它）。"""
         self.state["receipts"][key], self.state["sent"][key] = receipt, body
+        if self.chat is not None:
+            self.state["confirmed"][key] = self.chat
         self.state["pending"].pop(key, None)
         self.save()
         return receipt
@@ -557,8 +602,7 @@ class Gate:
         params = self.behalf(params)
         target = target_of(business)
         self.say(f"将要记：{NAMES[action]}，{self.whose()}。")
-        receipt = self.submit(request(action, target, params, gate_key(action, target, params, self.prefix),
-                                      proxy=self.proxy is not None))
+        receipt = self.submit(self.body(action, target, params, gate_key(action, target, params, self.prefix)))
         self.report(receipt, object_id)
         return receipt
 
@@ -576,8 +620,7 @@ class Gate:
         params: dict[str, Any] = self.behalf({"outcome": outcome, **({"content": {"text": note}} if note else {})})
         target = target_of(business)
         self.say(f"将要记：{NAMES[action]}（{OUTCOMES[outcome]}），{self.whose()}。")
-        receipt = self.submit(request(action, target, params, gate_key(action, target, params, self.prefix),
-                                      proxy=self.proxy is not None))
+        receipt = self.submit(self.body(action, target, params, gate_key(action, target, params, self.prefix)))
         self.report(receipt, business["object_id"])
         return receipt
 
@@ -593,9 +636,8 @@ class Gate:
         target = {"object_id": snapshot_id, "revision_id": view["revision_id"], "expected_version": head["object_version"]}
         params: dict[str, Any] = self.behalf({"content": {"text": note}} if note else {})
         self.say(f"将要记：复盘确认，{self.whose()}。")
-        receipt = self.submit(request("world_confirm_review", target, params,
-                                      gate_key("world_confirm_review", target, params, self.prefix),
-                                      proxy=self.proxy is not None))
+        receipt = self.submit(self.body("world_confirm_review", target, params,
+                                        gate_key("world_confirm_review", target, params, self.prefix)))
         self.report(receipt)
         return receipt
 
@@ -603,8 +645,7 @@ class Gate:
         params = {"delegate_principal_id": to, "families": families, "domain_ids": domains, "valid_until": until}
         self.say(f"将要登记委托：受托方 {to}；族 {'、'.join(families)}；分区 {len(domains)} 个"
                  f"（{'、'.join(domains)}）；到 {until}。记在你名下，撤销用 revoke-delegation。")
-        receipt = self.submit(request("world_grant_delegation", None, params,
-                                      f"{KEY_PREFIX}delegate:{digest(params)}"))
+        receipt = self.submit(self.body("world_grant_delegation", None, params, f"{self.prefix}delegate:{digest(params)}"))
         self.report(receipt)
         return receipt
 
@@ -612,9 +653,48 @@ class Gate:
         event = event_id(text)
         params = {"delegation_event_id": event}
         self.say(f"将要撤销委托：登记事件 {event}。撤销即时生效。")
-        receipt = self.submit(request("world_revoke_delegation", None, params,
-                                      f"{KEY_PREFIX}revoke:{event}"))
+        receipt = self.submit(self.body("world_revoke_delegation", None, params, f"{self.prefix}revoke:{event}"))
         self.report(receipt)
+        return receipt
+
+    def create(self, object_type: str, domain: str, payload_file: Path) -> dict:
+        """建对象（ADR-0016）：载荷照服务端的写法（title、关系、blocks），本人看过列出的内容再确认。"""
+        try:
+            payload = json.loads(payload_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            fail(f"读不了载荷文件 {payload_file}：{exc}")
+        if not isinstance(payload, dict) or not str(payload.get("title") or "").strip():
+            fail("载荷必须是 JSON 对象，至少要有 title")
+        kind = TYPES.get(object_type, object_type)
+        self.say(f"{kind}「{flat(payload['title'])}」，放在分区 {domain}：")
+        for key, value in payload.items():
+            if key not in ("title", "blocks"):
+                self.say(f"  {key}：{value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}")
+        for block, value in (payload.get("blocks") or {}).items():
+            value = value or {}
+            self.say(f"  【{block}】" + (f"{flat(value['text'])}" if value.get("text") else ""))
+            for item in value.get("components") or []:
+                self.say(f"    · {item.get('id')}（{item.get('type')}）：{flat(item.get('text') or '')}")
+        params = {"domain_id": domain, "object_type": object_type, "payload": payload}
+        self.say(f"将要记：建{kind}，{self.whose()}。")
+        receipt = self.submit(self.body("world_create_object", None, params,
+                                        f"{self.prefix}create:{digest([object_type, domain, payload])}"))
+        self.report(receipt)
+        created = (receipt.get("result") or {}).get("object_id")
+        if created:
+            self.say(f"  新对象：{created}（用 show 看它现在的样子）")
+        return receipt
+
+    def assign(self, text: str, *, to: str) -> dict:
+        """指派责任人（ADR-0016）：谁能指派由服务端按角色判，例如 Mission 的 Owner 只有所属周期目标的 DRI 能指派。"""
+        view, action = self.pinned_view(text, ASSIGN)
+        business = view["business"]
+        self.describe(view)
+        params = {"principal_id": to}
+        target = target_of(business)
+        self.say(f"将要记：指派 {to} 为「{business['title']}」的责任人，{self.whose()}。")
+        receipt = self.submit(self.body(action, target, params, gate_key(action, target, params, self.prefix)))
+        self.report(receipt, business["object_id"])
         return receipt
 
 
@@ -624,6 +704,27 @@ def proxy_options(command: argparse.ArgumentParser) -> None:
                          help="代记模式：本人已在对话里确认，由本人的 Agent 按委托代记（ADR-0015）")
     command.add_argument("--record", metavar="<外部记录 id>",
                          help="代记模式必填：本人在哪里确认的，例如 claude-code:<会话或日期时间>:<对象 id>@<版本>")
+
+
+def chat_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--confirmed", metavar="<本人的原话>",
+                         help="本人已在这一轮对话里明说确认：由 Agent 用存好的本人凭证运行，不要终端、不问 y（ADR-0016）")
+
+
+def stored_token() -> str:
+    """一人一枚人凭证（ADR-0016）：依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token
+    （同 tkos-world update）；不打印。"""
+    for name in ("TKOS_WORLD_TOKEN", "TKOS_WORLD_AGENT_TOKEN"):
+        token = os.environ.get(name, "").strip()
+        if token:
+            return token
+    try:
+        token = AGENT_TOKEN.read_text(encoding="utf-8").strip()
+    except OSError:
+        token = ""
+    if not token:
+        fail("找不到存好的凭证：设环境变量 TKOS_WORLD_TOKEN，或者放在 ~/.tkos-world/agent.token（ADR-0016）")
+    return token
 
 
 def agent_token() -> str:
@@ -640,8 +741,9 @@ def agent_token() -> str:
 
 
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="tkos-gate", description="门命令：本人在终端里粘贴凭证、按 y（ADR-0014）；"
-                                   "或本人在对话里确认后，由本人的 Agent 加 --for、--record 按委托代记（ADR-0015）")
+    root = argparse.ArgumentParser(prog="tkos-gate", description="要本人授权的写入：本人在终端里粘贴凭证、按 y"
+                                   "（ADR-0014）；本人在对话里确认后，由 Agent 加 --confirmed 用存好的本人凭证运行"
+                                   "（ADR-0016）；或由用自己凭证的 Agent 加 --for、--record 按委托代记（ADR-0015）")
     root.add_argument("--api", help="服务地址，不给就取环境变量 TKOS_WORLD_API_URL")
     sub = root.add_subparsers(dest="command", required=True, metavar="<命令>")
     sub.add_parser("list", help="等我记的门")
@@ -663,18 +765,47 @@ def parser() -> argparse.ArgumentParser:
     review.add_argument("--note", help="写进复盘确认事件的说明")
     for command in (commit, confirm, review):
         proxy_options(command)
+    create = sub.add_parser("create", help="建对象，例如照飞书的卡建 Mission")
+    create.add_argument("object_type", metavar="<类型>", help="例如 Mission、Task")
+    create.add_argument("--domain", required=True, help="分区 id")
+    create.add_argument("--payload", required=True, type=Path, help="载荷文件：JSON，title、关系与 blocks")
+    assign = sub.add_parser("assign", help="指派责任人，例如 Mission 的 Owner")
+    assign.add_argument("pinned", metavar="<对象 id>@<版本>")
+    assign.add_argument("--to", required=True, help="被指派的主体 id")
     grant = sub.add_parser("delegate", help="登记委托：服务主体按委托代你记")
     grant.add_argument("--to", required=True, help="受托的服务主体 id")
     grant.add_argument("--families", required=True, help=f"动作族，逗号分隔：{','.join(FAMILIES)}")
     grant.add_argument("--domains", required=True, help="分区 id，逗号分隔")
     grant.add_argument("--until", required=True, help="到期时刻，带时区，例如 2026-12-28T23:59:59+08:00")
-    sub.add_parser("revoke-delegation", help="撤销委托").add_argument("event_id", metavar="<登记事件 id>")
+    revoke = sub.add_parser("revoke-delegation", help="撤销委托")
+    revoke.add_argument("event_id", metavar="<登记事件 id>")
+    for command in (commit, confirm, review, create, assign, grant, revoke):
+        chat_option(command)
     return root
 
 
 def checked(args: argparse.Namespace) -> None:
     """不要凭证就能核的参数先核，免得粘贴之后才发现写错。"""
-    if args.command in ("commit", "confirm", "confirm-review"):
+    if getattr(args, "confirmed", None) is not None:
+        args.confirmed = " ".join(args.confirmed.split())
+        if not args.confirmed:
+            fail("--confirmed 要写本人在这一轮里说的原话，不能空着")
+        if len(args.confirmed) > CONFIRMED_LIMIT:
+            fail(f"--confirmed 不能超过 {CONFIRMED_LIMIT} 个字符")
+        if getattr(args, "for_person", None) is not None or getattr(args, "record", None) is not None:
+            fail("--confirmed（本人的凭证）和 --for、--record（Agent 自己的凭证代记）只能用一种")
+    if args.command == "create":
+        if not args.object_type.strip():
+            fail("要写建什么类型的对象，例如 Mission")
+        if re.fullmatch(UUID, args.domain.strip().lower()) is None:
+            fail(f"「{args.domain}」不是分区 id")
+        args.domain = args.domain.strip().lower()
+    elif args.command == "assign":
+        pinned(args.pinned)
+        if re.fullmatch(UUID, args.to.strip().lower()) is None:
+            fail(f"被指派的「{args.to}」不是主体 id")
+        args.to = args.to.strip().lower()
+    elif args.command in ("commit", "confirm", "confirm-review"):
         pinned(args.pinned)
         if args.command == "confirm" and args.outcome == "returned" and not (args.note or "").strip():
             fail(RETURN_NEEDS_REASON)
@@ -718,11 +849,14 @@ def main(argv: list[str] | None = None, *, stdin: Any = None, http: Callable[[st
     args = parser().parse_args(argv)
     stdin = sys.stdin if stdin is None else stdin
     proxy = getattr(args, "for_person", None) is not None or getattr(args, "record", None) is not None
+    chat = getattr(args, "confirmed", None) is not None
+    reading = args.command in ("list", "show")
     try:
         # 本人模式第一步：不是终端就拒绝（ADR-0014）。Windows 上 getpass 直接读控制台，不看标准输入，所以这一步在读
-        # 凭证之前。代记模式由本人的 Agent 运行，不要终端（ADR-0015）。
-        if not proxy and not stdin.isatty():
-            fail("tkos-gate 只在终端里由本人运行：要粘贴你本人的凭证、输入 y。Agent 请把这一整行命令交给本人去跑。")
+        # 凭证之前。对话里确认（ADR-0016）与代记（ADR-0015）由 Agent 运行，不要终端；只读查看不在终端里时用存好的凭证。
+        terminal = stdin.isatty()
+        if not (proxy or chat or terminal or reading):
+            fail(NOT_ON_A_TERMINAL)
         base = (args.api or os.environ.get("TKOS_WORLD_API_URL", "")).strip()
         if not base:
             fail("不知道服务地址：加 --api <地址>，或者设好环境变量 TKOS_WORLD_API_URL")
@@ -730,6 +864,12 @@ def main(argv: list[str] | None = None, *, stdin: Any = None, http: Callable[[st
         if proxy:
             gate = Gate(http(base, agent_token()), api=args.api, state_path=state_path, ask=ask, say=say,
                         proxy={"principal_id": args.for_person, "record": args.record})
+        elif chat:
+            gate = Gate(http(base, stored_token()), api=args.api, state_path=state_path, ask=ask, say=say,
+                        chat=args.confirmed)
+        elif not terminal:
+            gate = Gate(http(base, stored_token()), api=args.api, state_path=state_path, ask=ask, say=say,
+                        reading=True)
         else:
             token = secret(PROMPT_TOKEN).strip()
             if not token:
@@ -747,6 +887,10 @@ def main(argv: list[str] | None = None, *, stdin: Any = None, http: Callable[[st
             gate.confirm(args.pinned, outcome=args.outcome, note=args.note)
         elif args.command == "confirm-review":
             gate.confirm_review(args.pinned, note=args.note)
+        elif args.command == "create":
+            gate.create(args.object_type.strip(), args.domain, args.payload)
+        elif args.command == "assign":
+            gate.assign(args.pinned, to=args.to)
         elif args.command == "delegate":
             gate.delegate(to=args.to.strip().lower(), families=args.families, domains=args.domains, until=args.until)
         else:

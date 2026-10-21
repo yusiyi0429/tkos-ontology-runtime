@@ -4,15 +4,15 @@
 
 ## 一、先向管理员要凭证
 
-| 凭证 | 用在哪 |
-|-|-|
-| Agent 身份的凭证 | MCP（Codex、Claude Code 里的 Agent）。写入以这个 Agent 的身份记下 |
-| 你本人身份的凭证 | 只用来记门（承诺、确认等），以及登记委托、让你的 Agent 代你记门；用 `tkos-gate` 时现粘贴（第十一节）。不给 MCP，也不给命令行 |
+每人一枚**你本人身份的凭证**（2026-10-21 起，ADR-0016）。MCP（Codex、Claude Code 里的 Agent）、`tkos-world` 命令行、`tkos-gate` 都用这一枚，写入都记在你本人名下。以前另发过的 Agent 凭证，换成本人凭证后就不用了。
 
 - 凭证是 Bearer token，有有效期，只在发给你的那个 scope 里有效，看不到别的 scope 的对象。
-- 写进去的就是真实记录：Agent 的写入要带写入声明（所属场景、触发事件、是否人工验收），需要人工验收的由声明里的验收人确认；承诺、确认等门不经 MCP 与 `tkos-world` 命令行：由本人用 `tkos-gate` 记，或你在对话里确认后由你的 Agent 按你登记的委托用 `tkos-gate` 代记（第十一节），或由天枢在委托范围内代记。
-- 凭证只放在自己电脑上：不贴群、不写进配置文件、不提交到任何仓库。过期或怀疑泄漏时找管理员重发。
-- 本人凭证收到后，存进密码管理器之类只有你能打开的地方。不要存成文件，也不要放进环境变量或 Codex、Claude Code 的配置：本机的 Agent 读得到这些地方（ADR-0014）。
+- 写进去的就是真实记录。承诺、确认等门，以及建对象、指派，不经 MCP 与 `tkos-world` 命令行，走 `tkos-gate`：
+  - 你在对话里明说「确认」后，由 Agent 运行（第十一节）；
+  - 或者你自己在终端里运行；
+  - 或者由天枢在你委托的范围内代记。
+- 凭证只放在自己电脑上：不贴群、不写进配置文件、不提交到任何仓库。过期或怀疑泄漏时，马上找管理员吊销、重发。
+- 凭证存成只有你可读的文件（第三节），本机的 Agent 读得到它：以你的名义能做的事，它都能做。它只在你明说「确认」后才记门、建对象、指派，这条规矩写在 skill 里，服务端分不出是你还是 Agent（ADR-0016）。
 
 ## 二、安装（一次）
 
@@ -30,17 +30,17 @@ venv/bin/tkos-world --help
 
 ## 三、放好凭证
 
-把 Agent 凭证存成只有自己可读的文件，用时从文件读进环境变量。先把下面这段粘进终端回车，它会停下来等你；再去复制凭证，回到终端粘贴、回车（输入不显示）。不要先复制凭证再复制命令：复制命令会把剪贴板里的凭证冲掉，文件里存下的就是命令本身。
+把你的凭证存成只有自己可读的文件 `~/.tkos-world/agent.token`（文件名沿用以前放 Agent 凭证的那个），用时从文件读进环境变量。先把下面这段粘进终端回车，它会停下来等你；再去复制凭证，回到终端粘贴、回车（输入不显示）。不要先复制凭证再复制命令：复制命令会把剪贴板里的凭证冲掉，文件里存下的就是命令本身。
 
 ```sh
 umask 077
-read -rs 'T?粘贴 Agent 凭证后回车（不显示）: ' && printf '%s' "$T" > ~/.tkos-world/agent.token && unset T && echo
+read -rs 'T?粘贴你的凭证后回车（不显示）: ' && printf '%s' "$T" > ~/.tkos-world/agent.token && unset T && echo
 grep -q pbpaste ~/.tkos-world/agent.token && echo "❌ 存成了命令文字，重来" || echo "✅ 已存好"
 ```
 
-这是 zsh 的写法（macOS 默认 shell）；bash 写成 `read -rsp '粘贴 Agent 凭证后回车（不显示）: ' T`。
+这是 zsh 的写法（macOS 默认 shell）；bash 写成 `read -rsp '粘贴你的凭证后回车（不显示）: ' T`。
 
-本人凭证**不存文件**（见第一节）。以前照旧版说明存过 `~/.tkos-world/token` 的，删掉这个文件，再把 shell 配置里读它的那一行改成下面的写法。
+换成本人凭证时，用新凭证照上面重存一遍，盖掉原来的 Agent 凭证即可。以前照旧版说明另存过 `~/.tkos-world/token` 的，删掉这个文件，再把 shell 配置里读它的那一行改成下面的写法。
 
 在 `~/.zshrc`（或你用的 shell 配置）里加：
 
@@ -49,7 +49,7 @@ export PATH="$HOME/.tkos-world/venv/bin:$PATH"
 export TKOS_WORLD_API_URL="https://world.example.com"
 export TKOS_WORLD_CONTRACT_VERSION="auto"
 export TKOS_WORLD_AGENT_TOKEN="$(cat ~/.tkos-world/agent.token)"   # MCP 用
-export TKOS_WORLD_TOKEN="$TKOS_WORLD_AGENT_TOKEN"                  # 命令行用，也是 Agent 的凭证
+export TKOS_WORLD_TOKEN="$TKOS_WORLD_AGENT_TOKEN"                  # 命令行与 tkos-gate 用，同一枚
 ```
 
 `TKOS_WORLD_CONTRACT_VERSION` 写 `auto`：按 scope 里对象绑定的版本声明（2026-10-15 起都是 0.3）。不设时默认 0.1，取回的形状对不上；scope 里还没有对象时 `auto` 认不出版本，按管理员说的写死 `tkos.world/0.3`。
@@ -114,7 +114,7 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 
 能做（Agent 面，0.2 与 0.3 相同）：取对象、取上下文、取事件、取状态、列对象；记事件、写状态快照、修订对象、开始与交付、问题的提出、路由、退回形成。具体某一项你能不能做，看凭证身份在对应域里的角色，服务端会拒绝越权的写入。
 
-不在这里：门动作（承诺、确认、复盘确认、登记委托），由本人用 `tkos-gate` 记，或你在对话里确认后由你的 Agent 用 `tkos-gate` 代记（第十一节）；指派、建对象、建关系、关注标记、问题的承接与处置、代记，这些只走 HTTP（本人记，或经委托代记）。本机治理工作台目前只办理 Method 的人工动作，不含 world。
+不在这里：门（承诺、确认、复盘确认）、建对象、指派、登记委托，走 `tkos-gate`，你在对话里确认后由 Agent 运行，或你自己在终端里运行（第十一节）；建关系、关注标记、问题的承接与处置，只走 HTTP（本人记，或经委托代记）。本机治理工作台目前只办理 Method 的人工动作，不含 world。
 
 ## 七、出了问题
 
@@ -144,7 +144,7 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 
 ## 九、在对话框里直接用本体：`/tkos-world`（可选）
 
-[`skills/tkos-world/`](../skills/tkos-world/SKILL.md) 是一个通用入口：装好后，在 Claude Code 里输入 `/tkos-world` 加一句话，Codex 里输入 `/tkos-world` 或 `$tkos-world` 加一句话，例如「/tkos-world 我负责的 Mission 现在怎样」「/tkos-world E&O 10 月目标为什么定成这样」「/tkos-world 记一下：今天和王五对齐了验收口径」。它用上面接好的 MCP 找对象、取上下文，回答时标出处，本体里没有的直接说没有；要记一件事时先把草稿给你看，同意后记一条外部事件。承诺、确认、指派与建对象照旧不在这里做。装法同第八节：`tkos-world update` 一起装上，重启。
+[`skills/tkos-world/`](../skills/tkos-world/SKILL.md) 是一个通用入口：装好后，在 Claude Code 里输入 `/tkos-world` 加一句话，Codex 里输入 `/tkos-world` 或 `$tkos-world` 加一句话，例如「/tkos-world 我负责的 Mission 现在怎样」「/tkos-world E&O 10 月目标为什么定成这样」「/tkos-world 记一下：今天和王五对齐了验收口径」。它用上面接好的 MCP 找对象、取上下文，回答时标出处，本体里没有的直接说没有；要记一件事时先把草稿给你看，同意后记一条外部事件。承诺、确认、建对象、指派这些要你本人定的，它先问你，你明说确认后再用 `tkos-gate` 记（第十一节）。装法同第八节：`tkos-world update` 一起装上，重启。
 
 ## 十、更新：`tkos-world update`
 
@@ -181,35 +181,31 @@ Windows 把开头换成 `& "$env:USERPROFILE\.tkos-world\venv\Scripts\python.exe
 world-02 的各 scope 已于 2026-10-15 10:25 原地升级到 tkos.world/0.3：对象、id 与历史都不变，但从那一刻起写入一律要带 0.3，还按 0.2 写的会被拒。为此 MCP 与命令行多认一个取值 `TKOS_WORLD_CONTRACT_VERSION=auto`：按 scope 里对象绑定的版本声明，升级前是 0.2，升级后是 0.3（MCP 在启动时认一次，命令行每次写入前认一次）。
 
 1. 还没切的：跑 `tkos-world update` 装上 0.7.0（支持 0.3 的版本），再把第三节 `~/.zshrc` 与第四节 MCP 配置里的 `TKOS_WORLD_CONTRACT_VERSION` 都改成 `auto`（定时任务的配置见 `scheduling.md`），彻底重启 Codex 与 Claude Code。旧版本不认 `auto`，所以一定先 `update`。
-2. 写入报 `PROTOCOL_…` 的：MCP 或命令行还按 0.2 写，照第 1 步改成 `auto` 再重启。0.7.0 的 MCP 启动时还会自检：配置里放的是人的凭证（不是 Agent 的）就拒绝启动，换成 Agent 的凭证。
+2. 写入报 `PROTOCOL_…` 的：MCP 或命令行还按 0.2 写，照第 1 步改成 `auto` 再重启。0.7.0 到 0.8.1 的 MCP 启动时还会自检：配置里放的是人的凭证（不是 Agent 的）就拒绝启动。v0.8.2 起改为收本人的凭证（ADR-0016），先 `update` 再换凭证。
 
 0.3 里你会看到的变化：Task、Mission 由负责人本人确认完成，Activity 交付即关闭，没有「已交付」「调整中」；升级时停在这两个状态的对象，生命周期会带 `upgraded_from` 写明升级前的状态。两个 skill 都认得这些，说明见 [MCP 说明的「选 0.3」](world-mcp-codex.md#选-03)。
 
-## 十一、记门：在对话里确认，或自己用 `tkos-gate`
+## 十一、记门、建对象、指派：在对话里确认，或自己用 `tkos-gate`
 
-承诺、确认、复盘确认、登记与撤销委托这些门，由你本人定。`tkos-world update` 会一起装上 `tkos-gate`（v0.8.0 起，代记从 v0.8.1 起）。有两种记法。
+承诺、确认、复盘确认这些门，以及建对象、指派、登记与撤销委托，都由你本人定。`tkos-world update` 会一起装上 `tkos-gate`（v0.8.0 起；在对话里确认后由 Agent 去记，v0.8.2 起）。有两种做法。
 
-### 让你的 Agent 代你记（对话里确认）
+### 在对话里确认，由 Agent 去记
 
-先把「门」这一族委托给你的 Agent。只做一次，到期前再续：
-
-```sh
-tkos-gate delegate --to <你的 Agent 的主体 id> --families gate --domains <你负责的分区 id，逗号分隔> --until <到期时刻，例如 2027-01-18T23:59:59+08:00>
-```
-
-- 登记委托只能你本人记：这一行在你自己的终端里运行，粘贴你本人的凭证。主体 id 与分区 id 找管理员要（重签凭证时会一起给）。用 Codex 和 Claude Code 两个 Agent 的，两个都委托。
-- 之后在 Codex 或 Claude Code 里用 `/tkos-world` 问「有哪些门等我记」：Agent 讲清是哪道门、认的是哪一版内容，问你；你回「确认」，或「退回」加理由，它就用它自己的凭证替你记上。
-- 记录上写明：是 Agent 代你记的，你在哪次对话里、几点确认的。决定权按你算，你可以撤回。
-- 它只认你在那一轮明说的确认，一句确认只记一道门；定时任务里不代记。
-- 确认的凭据是 Agent 自己记下的对话。不放心就别委托，用下面的办法自己记；撤销委托：`tkos-gate revoke-delegation <登记事件 id>`。
+- 在 Codex 或 Claude Code 里用 `/tkos-world` 问「有哪些门等我记」，或者说「照飞书这张卡建 Mission」。
+- Agent 先讲清是哪道门、认的是哪一版内容（或者要建的内容、要指派给谁），再问你。
+- 你回「确认」，或「退回」加理由，它就用你的凭证跑 `tkos-gate … --confirmed "<你的原话>"`，把这件事记上。
+- 记录上记的是你本人。门事件里会写上你在对话里的原话。
+- 它只认你在那一轮明说的确认，一句确认只做一件事；定时任务里一件也不做。
+- 服务端分不出是你还是 Agent 记的（ADR-0016）：拿不准的，别回「确认」，用下面的办法自己记。
+- 要天枢在天枢里替你记门的，把「门」委托给天枢（`tkos-gate delegate --to <天枢的主体 id> --families gate --domains <你负责的分区 id，逗号分隔> --until <到期时刻>`），在对话里确认后由 Agent 运行，或者自己在终端里运行都行；撤销用 `tkos-gate revoke-delegation <登记事件 id>`。
 
 ### 自己记（终端里粘贴凭证）
 
-`tkos-gate` 不带 `--for` 时只给人用：
+`tkos-gate` 不带 `--confirmed`、`--for`，在终端里由你本人运行：
 
-- **只在你自己的终端里运行。** 每次按提示粘贴**你本人**的凭证（不显示）。它不读文件、不读环境变量，也不用 Agent 的凭证；粘贴的是 Agent 的凭证或只读凭证，它会说明原因后停下。
+- **每次按提示粘贴你本人的凭证**（不显示）。粘贴的是 Agent 的凭证或只读凭证，它会说明原因后停下。
 - **先看后写。** 它先列出要记的内容和服务端预检的结果，你输入 y 才写；最后打印事件 id 与回执 id。
-- **可以让 Agent 帮你准备。** 没有委托时，`/tkos-world` 会列出门、讲清内容，给你一整行命令，你复制到终端运行。Agent 不能替你跑这种不带 `--for` 的命令。
+- **可以让 Agent 帮你准备。** `/tkos-world` 会列出门、讲清内容，给你一整行命令，你复制到终端运行。
 
 Mac：
 

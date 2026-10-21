@@ -194,11 +194,12 @@ def api():
     fake.close()
 
 
-def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], url: str | None = None) -> tuple[dict, list]:
+def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], url: str | None = None,
+                token_var: str = "TKOS_WORLD_AGENT_TOKEN") -> tuple[dict, list]:
     """经命令入口拉起 server 子进程，列工具、依次调用，返回工具（按名）与每次调用的结果。"""
     params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT),
                                    env={"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": url or api.url,
-                                        "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(log_dir)})
+                                        token_var: TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(log_dir)})
 
     async def main():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
@@ -441,13 +442,18 @@ def test_a_read_only_credential_gets_only_the_read_tools_and_writes_never_reach_
     assert [r["path"] for r in api.requests] == [f"/v1/world/objects/{OBJ}"]
 
 
-def test_a_human_credential_stops_the_server_at_start(api, tmp_path):
+def test_a_persons_own_credential_gets_the_full_face(api, tmp_path):
+    """ADR-0016：一人一枚人凭证，Agent 工具用本人的凭证；自检收人的完整凭证，工具齐全。"""
     api.identity = (200, {**IDENTITY, "principal": {"principal_id": REV, "display_name": "某同事本人",
                                                     "principal_type": "human"}})
-    run = _start(api.url, tmp_path)
-    assert run.returncode == 2, run.stderr[-500:]
-    assert "human principal" in run.stderr and "某同事本人" in run.stderr and "Agent" in run.stderr
-    assert "Traceback" not in run.stderr and TOKEN not in run.stderr and api.requests == []
+    tools, _ = run_session(api, tmp_path, [])
+    assert set(tools) == TOOLS and api.whoami == [f"Bearer {TOKEN}"] and api.requests == []
+
+
+def test_the_credential_may_also_come_from_tkos_world_token(api, tmp_path):
+    """先读 TKOS_WORLD_AGENT_TOKEN，没有就读 TKOS_WORLD_TOKEN（和 tkos-world 命令行同一个变量）。"""
+    tools, _ = run_session(api, tmp_path, [], token_var="TKOS_WORLD_TOKEN")
+    assert set(tools) == TOOLS and api.whoami == [f"Bearer {TOKEN}"]
 
 
 @pytest.mark.parametrize("identity, said", [
@@ -492,10 +498,14 @@ def test_self_check_narrows_a_read_only_face_and_leaves_a_full_one_alone(capsys)
     assert kept is face and "skipping the startup self-check" in capsys.readouterr().err
 
 
-def test_self_check_refuses_humans_unknown_principals_and_connection_failures(capsys):
+def test_self_check_takes_people_and_agents_and_refuses_the_rest(capsys):
+    person = {**IDENTITY, "principal": {"principal_id": REV, "display_name": "某同事本人", "principal_type": "human"}}
+    kept, face = _checked(lambda request: httpx.Response(200, json=person))
+    assert kept is face
+
     def broken(request):
         raise httpx.ConnectError("refused", request=request)
-    for reply in (lambda request: httpx.Response(200, json={**IDENTITY, "principal": {"principal_type": "human"}}),
+    for reply in (lambda request: httpx.Response(200, json={**IDENTITY, "principal": {"principal_type": "service"}}),
                   lambda request: httpx.Response(200, json={**IDENTITY, "principal": {}}),
                   lambda request: httpx.Response(200, json=[]),
                   broken):

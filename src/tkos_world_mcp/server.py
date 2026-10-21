@@ -22,12 +22,13 @@ read_event_ids，只以引用形式出现的不算）；写入另记幂等键，
 版本，没报为 null）。INVALID_ARGUMENTS 的报错也带 client，第一次调用时在 stderr 打一行客户端：客户端换了版本、改了
 传法能早发现。凭证不进日志；日志写不进去只在 stderr 提示，不影响已完成的调用。
 
-启动时先自检（#161 R3）：GET /v1/whoami 看凭证是谁的。人的凭证拒绝启动（退出码 2），提示换成 Agent 的凭证；
-只读凭证只暴露读工具；凭证无效、主体没有生效指派、HTTP 面连不上，都拒绝启动；服务端早于 whoami（404）照常启动，
-只在 stderr 提示。这是防配置错误的护栏，不是安全边界：拿人的凭证直接调 HTTP 面照样能写。auto 在自检之后选面，
-只选一次：scope 在进程运行中途升级的，重启之后才换成 0.3 的面，在那之前的写入由 HTTP 面按版本拒绝，什么都不写。
+启动时先自检（#161 R3）：GET /v1/whoami 看凭证是谁的。人与 Agent 的凭证都收（ADR-0016：一人一枚人凭证，Agent
+工具用本人的凭证），别的主体拒绝启动（退出码 2）；只读凭证只暴露读工具；凭证无效、主体没有生效指派、HTTP 面连不上，
+都拒绝启动；服务端早于 whoami（404）照常启动，只在 stderr 提示。这是防配置错误的护栏，不是安全边界。auto 在自检
+之后选面，只选一次：scope 在进程运行中途升级的，重启之后才换成 0.3 的面，在那之前的写入由 HTTP 面按版本拒绝，
+什么都不写。
 
-环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（Agent 身份的凭证）、
+环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（凭证；没有就取 TKOS_WORLD_TOKEN）、
 TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 0.1）、
 TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）。
 """
@@ -152,7 +153,8 @@ def _refuse(message: str) -> NoReturn:
 
 def self_check(http: httpx.Client, face: Face) -> Face:
     """启动自检（#161 R3）：按 GET /v1/whoami 的答复决定用哪个面，不该启动就退出（退出码 2）。
-    人的凭证拒绝；只读凭证只留读工具；服务端没有 whoami（404，早于只读凭证那一版）照原样启动。"""
+    人与 Agent 的凭证都收（ADR-0016），别的主体拒绝；只读凭证只留读工具；服务端没有 whoami（404，早于只读凭证那一版）
+    照原样启动。"""
     return narrowed(face, access_level(http))
 
 
@@ -175,10 +177,9 @@ def access_level(http: httpx.Client) -> Any:
     if body is None:
         _refuse(f"the startup self-check got HTTP {response.status_code} instead of an identity.")
     principal = body.get("principal") if isinstance(body.get("principal"), dict) else {}
-    if principal.get("principal_type") != "agent":
-        kind = "a human" if principal.get("principal_type") == "human" else "a non-Agent"
-        _refuse(f"this credential belongs to {kind} principal ({str(principal.get('display_name'))[:80]}); "
-                "configure the Agent's own credential in TKOS_WORLD_AGENT_TOKEN.")
+    if principal.get("principal_type") not in ("human", "agent"):
+        _refuse(f"this credential belongs to neither a person nor an Agent "
+                f"({str(principal.get('display_name'))[:80]}); configure your own credential in TKOS_WORLD_AGENT_TOKEN.")
     credential = body.get("credential") if isinstance(body.get("credential"), dict) else {}
     return credential.get("access_level")
 
@@ -456,9 +457,10 @@ async def _serve(url: str, token: str, log_dir: Path, face: Face) -> None:
 
 
 def main() -> None:
-    url, token = os.environ.get("TKOS_WORLD_API_URL", "").strip(), os.environ.get("TKOS_WORLD_AGENT_TOKEN", "").strip()
+    url = os.environ.get("TKOS_WORLD_API_URL", "").strip()
+    token = (os.environ.get("TKOS_WORLD_AGENT_TOKEN", "").strip() or os.environ.get("TKOS_WORLD_TOKEN", "").strip())
     if not url or not token:
-        print("tkos-world-mcp needs TKOS_WORLD_API_URL and TKOS_WORLD_AGENT_TOKEN.", file=sys.stderr)
+        print("tkos-world-mcp needs TKOS_WORLD_API_URL and TKOS_WORLD_AGENT_TOKEN (or TKOS_WORLD_TOKEN).", file=sys.stderr)
         raise SystemExit(2)
     version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or CONTRACT_VERSION
     selected = face_for(version)

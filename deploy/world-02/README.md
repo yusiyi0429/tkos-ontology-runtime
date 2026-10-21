@@ -452,11 +452,17 @@ sudo chown -R "$USER:$USER" $LAB/out
 - 签出去的凭证改不了级别。已有身份要换成只读，就用控制面另签一枚（`tkos-governed-control issue-credential … --read-only`），交付以后吊销旧的；`ids.json` 不记这件事。在追加清单里给已有的键加 `read_only`，会按「内容不同」整份拒绝。
 - 用只读凭证启动 `tkos-world-mcp`，只会暴露读工具。
 
-## 15. 给人用的门命令：`tkos-gate`
+## 15. 要本人授权的写入：`tkos-gate`
 
-人记门（承诺、确认、复盘确认、登记与撤销委托）用 `tkos-gate`（#217，ADR-0014）。它和 `tkos-world` 同包，`tkos-world update` 一起装上；Windows 上用 `python -m tkos_world_gate`。用法给同事的版本见 `docs/world-onboarding.md` 第十一节。
+记门（承诺、确认、复盘确认）、建对象、指派、登记与撤销委托用 `tkos-gate`（#217，ADR-0014、ADR-0015、ADR-0016）。它和 `tkos-world` 同包，`tkos-world update` 一起装上；Windows 上用 `python -m tkos_world_gate`。用法给同事的版本见 `docs/world-onboarding.md` 第十一节。
 
-v0.8.1 起另有代记模式（#223，ADR-0015）：本人先用本人模式把「门」这一族、自己负责的分区委托给自己的 Agent（`tkos-gate delegate --to <Agent 主体 id> --families gate --domains <分区 id,…> --until <到期>`）；之后本人在对话里确认，Agent 加 `--for <本人主体 id> --record <在哪里确认的>` 用它自己的凭证代记，事件记下记录者是 Agent、被代记的是本人与外部确认。
+三种用法：
+- **对话里确认**（v0.8.2 起，ADR-0016，一人一枚人凭证）：本人在对话里明说「确认」后，Agent 加 `--confirmed "<本人的原话>"` 运行。
+  - 不要终端、不问 y；
+  - 凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，whoami 必须是人、完整权限；
+  - 门事件的内容写上原话；幂等键前缀 `tkos-gate-chat:`。
+- **本人模式**（ADR-0014）：在终端里由本人运行，凭证运行时粘贴，whoami 必须是人、完整权限，本人输入 y 才提交。
+- **代记模式**（v0.8.1 起，ADR-0015）：用自己凭证的 Agent（例如天枢那样的服务主体）加 `--for <本人主体 id> --record <在哪里确认的>`，按本人登记的委托代记；事件记下记录者是 Agent、被代记的是本人与外部确认。
 
 ```sh
 tkos-gate --api https://world.example.com list                                 # 等我记的门（服务端要 v0.8.0 起）
@@ -464,21 +470,20 @@ tkos-gate --api https://world.example.com show <对象 id>
 tkos-gate --api https://world.example.com commit <对象 id>@<版本> [--from-snapshot | --candidate-file <补丁.json>]
 tkos-gate --api https://world.example.com confirm <对象 id>@<版本> --accept       # 或 --return --note <理由>
 tkos-gate --api https://world.example.com confirm-review <快照 id>@<版本>
+tkos-gate --api https://world.example.com create <类型> --domain <分区 id> --payload <载荷.json>
+tkos-gate --api https://world.example.com assign <对象 id>@<版本> --to <主体 id>
 tkos-gate --api https://world.example.com delegate --to <服务主体 id> --families gate --domains <分区 id,…> --until <到期时刻>
 tkos-gate --api https://world.example.com revoke-delegation <登记事件 id>
+# 写入的命令加 --confirmed "<本人的原话>" 即对话里确认；不在终端里又没带它，写入一律停下，list、show 用存好的凭证只读
 ```
 
-- **只给人用**：
-  - 不在终端里运行（标准输入不是终端）就拒绝；
-  - 凭证每次运行时粘贴，不读文件、不读环境变量、不读 Agent 凭证；
-  - whoami 必须是人、完整权限。
-  - 不属于 Agent 面：MCP 与 `tkos-world` 不变，Agent 只生成命令（skill 的「门：给本人一行命令」）。
+- **不属于 Agent 面**：MCP 与 `tkos-world` 不加门、建对象、指派（契约 0.3 第 9.3 节）。
 - **钉版本**：`@<版本>` 是 `business.version`，对象不是这一版就停；`expected_version` 提交前现读 `object_version`。
-- **提交**：先 prepare、列出摘要，本人输入 y 才提交。
-- **状态文件** `~/.tkos-world/gate-state.json`（600，不含凭证）：中断后只原样重发同一对象、同一修订、同样参数的那一条。
+- **建对象的载荷**：`title`；`goal_ref` 或 `parent_ref` 钉 `<对象 id>@<版本>`；`blocks` 下各块的 `components`。写法同第 16 节代录用的 `proxy-templates/mission-create.json`。
+- **状态文件** `~/.tkos-world/gate-state.json`（600，不含凭证）：中断后只原样重发同一对象、同一修订、同样参数的那一条；对话里确认的另记本人的原话（建对象、指派的参数里放不下它）。
 - **候选**的写法同下：Agent 写快照时放在材料块的 text 里，一行 `候选修订：<对象 id>@<版本号>`，紧跟一个 json 代码块（合并补丁，只含正式块与正式属性）。`commit --from-snapshot` 用它，承诺事件的 `content.refs` 引用那个材料块。
 - **服务端的两个实测行为**（gate.py 时实测，同样适用）：prepare 不拒旧目标，它按当前最新修订给出目标；过期在提交入口拒（`STALE_DEPENDENCY` / `VERSION_CONFLICT`）。幂等键也在提交入口查，prepare 先判状态。
-- **还没有命令的门**（#217 第三批）：Task 一级的三道门、确认完成、重开、取消、Strategy 的一轮、标记核心战役、指派。
+- **还没有命令的**（#217 第三批）：Task 一级的三道门、确认完成、重开、取消、Strategy 的一轮、标记核心战役。
 
 `gate.py`（#145）由 `tkos-gate` 取代，留在本目录只为照旧的运行记录。它只管 Mission 与周期目标的承诺（必须带候选）与确认，支持 `--token-file`。
 

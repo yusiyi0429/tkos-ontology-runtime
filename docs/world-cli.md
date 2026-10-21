@@ -9,7 +9,7 @@
 | 变量 | 必填 | 含义 |
 |-|-|-|
 | `TKOS_WORLD_API_URL` | 是 | HTTP 面的地址，例如 `https://world-lab.example.com` |
-| `TKOS_WORLD_TOKEN` | 是 | Bearer 凭证，用 Agent 的。只从环境变量读，不作命令行参数，免得留在 shell 历史与进程列表里。人的凭证不放进环境变量，记门用 `tkos-gate` 现粘贴（ADR-0014） |
+| `TKOS_WORLD_TOKEN` | 是 | Bearer 凭证：一人一枚的本人凭证，和 MCP、`tkos-gate` 用同一枚（ADR-0016）。只从环境变量读，不作命令行参数，免得留在 shell 历史与进程列表里 |
 | `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`tkos.world/0.1`（不设或为空时的默认）、`tkos.world/0.2`、`tkos.world/0.3`，或 `auto`（写入时跟随 scope，见 [auto](#auto跟随-scope)），只认这几个写法；其余取值退出码 2，什么都不发 |
 
 ## 命令
@@ -159,7 +159,7 @@ tkos-world gates --principal <人主体 id> | jq '.gates[] | {title: .object.tit
 
 ```sh
 export TKOS_WORLD_API_URL=https://world-lab.example.com
-export TKOS_WORLD_TOKEN="$(cat agent.token)"   # Agent 的凭证
+export TKOS_WORLD_TOKEN="$(cat agent.token)"   # 你的凭证（一人一枚）
 
 tkos-world get <id>
 tkos-world events <id> --since 2026-09-01T00:00:00+08:00

@@ -6,6 +6,8 @@
 - 先 prepare、本人输入 y 才提交；不是 y 什么都不写；请求先记下，中断后原样重发；凭证不打印、不落盘。
 - 代记模式（#223，ADR-0015）：加 --for、--record 由本人的 Agent 运行，不要终端、不问 y；只收 Agent 的完整凭证；
   请求带 on_behalf_of，外部确认时刻由工具现打；参数不全在发请求之前就停；没有委托时说明怎样登记；中断后重发带原来的时刻。
+- 对话里确认（ADR-0016，一人一枚人凭证）：加 --confirmed <本人的原话> 由 Agent 运行，不要终端、不问 y；凭证取存好的
+  那一枚，只收人的完整凭证；门事件写上原话；建对象、指派也走这条路；不在终端里时只读查看用存好的凭证。
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ REVIEW = "55555555-5555-4555-8555-555555555555"
 AGENT = "66666666-6666-4666-8666-666666666666"
 DOMAIN = "77777777-7777-4777-8777-777777777777"
 DELEGATION = "88888888-8888-4888-8888-888888888888"
+NEW = "bbbbbbbb-0000-4000-8000-000000000001"
 REVISION = {PG: "aaaaaaaa-0000-4000-8000-000000000001", LTG: "aaaaaaaa-0000-4000-8000-000000000002",
             MISSION: "aaaaaaaa-0000-4000-8000-000000000003", REVIEW: "aaaaaaaa-0000-4000-8000-000000000004"}
 TYPES = {PG: ("PeriodGoal", "周期目标"), LTG: ("LongTermGoal", "长期目标"), MISSION: ("Mission", "Mission")}
@@ -128,12 +131,13 @@ class Service:
         target = body["target"]
         if target and target["expected_version"] != self.object_version[target["object_id"]]:
             return 409, {"error": {"code": "VERSION_CONFLICT"}}
-        if target and target["object_id"] in self.life:
+        if target and target["object_id"] in self.life and body["action_type"] in NEXT:  # 指派不改状态
             self.life[target["object_id"]] = NEXT[body["action_type"]]
         if target:
             self.object_version[target["object_id"]] += 1
+        created = {"object_id": NEW} if body["action_type"] == "world_create_object" else {}
         receipt = {"status": "committed", "receipt_id": f"receipt-{len(self.done) + 1}",
-                   "result": {"event_id": f"event-{len(self.done) + 1}"}}
+                   "result": {"event_id": f"event-{len(self.done) + 1}", **created}}
         self.done[key] = (body, receipt)
         if self.lose_answer:
             self.lose_answer = False
@@ -164,11 +168,12 @@ def run(service: Service, argv: list[str], tmp_path: Path, *, answer: str = "y",
 
 
 # ------------------------------------------------------------------ 本人、终端与凭证
-def test_without_a_terminal_it_stops_before_asking_for_a_credential(tmp_path, capsys) -> None:
+def test_without_a_terminal_a_write_stops_before_any_credential_is_read(tmp_path, capsys) -> None:
     service = Service()
     code, _, asked = run(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path, tty=False)
     assert code == 1 and asked == [] and service.calls == []
-    assert "只在终端里由本人运行" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "--confirmed" in err and "先把要记的内容讲给本人" in err
 
 
 def test_without_an_address_it_stops_before_asking(tmp_path, monkeypatch, capsys) -> None:
@@ -488,3 +493,129 @@ def test_a_failed_read_after_the_write_is_reported_without_failing_the_command(t
     service.call = flaky
     code, lines, _ = run(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path)
     assert code == 0 and any("已记上，但读回现在的状态失败" in line for line in lines)
+
+
+# ------------------------------------------------------------------ 对话里确认（ADR-0016，一人一枚人凭证）
+SAID = "确认，就按这一版"
+
+
+def chat(service: Service, argv: list[str], tmp_path: Path, monkeypatch, *, token: str | None = TOKEN,
+         said: str = SAID):
+    """像 Agent 那样跑：不是终端，凭证取存好的那一枚（TKOS_WORLD_TOKEN），带本人的原话，不粘贴、不问 y。"""
+    monkeypatch.delenv("TKOS_WORLD_AGENT_TOKEN", raising=False)
+    if token is None:
+        monkeypatch.delenv("TKOS_WORLD_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("TKOS_WORLD_TOKEN", token)
+    return run(service, [*argv, "--confirmed", said], tmp_path, tty=False)
+
+
+def test_a_confirmation_said_in_chat_is_recorded_with_the_persons_own_credential(tmp_path, monkeypatch) -> None:
+    service = Service()
+    code, lines, asked = chat(service, ["confirm", f"{LTG}@1", "--accept"], tmp_path, monkeypatch)
+    assert code == 0 and asked == [] and not service.invalid  # 不粘贴凭证、不问 y；请求按 0.3 模型成立
+    [body] = service.sent()
+    assert body["params"]["content"]["text"] == f"本人在对话里确认：{SAID}" and "on_behalf_of" not in body["params"]
+    assert body["reason"] == "tkos-gate（对话里确认）：确认长期目标"
+    assert body["idempotency_key"] == cli.gate_key(body["action_type"], body["target"], body["params"], cli.CHAT_PREFIX)
+    assert any("你在对话里确认过" in line for line in lines) and service.life[LTG] == "confirmed"
+    state = json.loads((tmp_path / "gate-state.json").read_text(encoding="utf-8"))
+    assert state["confirmed"] == {body["idempotency_key"]: SAID} and TOKEN not in json.dumps(state)
+
+
+def test_a_return_said_in_chat_keeps_the_reason_and_adds_the_words(tmp_path, monkeypatch) -> None:
+    service = Service(life={PG: "committed"})
+    code, _, _ = chat(service, ["confirm", f"{PG}@1", "--return", "--note", "目标结果要改"], tmp_path, monkeypatch,
+                      said="退回，目标结果要改")
+    assert code == 0 and not service.invalid
+    assert service.sent()[0]["params"]["content"]["text"] == "目标结果要改\n本人在对话里确认：退回，目标结果要改"
+
+
+@pytest.mark.parametrize(("kind", "level", "says"), [("agent", "full", "这是 Agent"), ("human", "read", "只读")])
+def test_chat_mode_takes_only_the_persons_full_credential(tmp_path, monkeypatch, capsys, kind, level, says) -> None:
+    service = Service(kind=kind, level=level)
+    code, _, _ = chat(service, ["commit", f"{PG}@1"], tmp_path, monkeypatch)
+    assert code == 1 and says in capsys.readouterr().err
+    assert [path for _, path, _ in service.calls] == ["/v1/whoami"]
+
+
+def test_chat_mode_reads_the_stored_credential_and_stops_without_one(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(cli, "AGENT_TOKEN", tmp_path / "agent.token")
+    service = Service()
+    code, _, _ = chat(service, ["commit", f"{PG}@1"], tmp_path, monkeypatch, token=None)
+    assert code == 1 and service.calls == [] and "找不到存好的凭证" in capsys.readouterr().err
+    (tmp_path / "agent.token").write_text(TOKEN + "\n", encoding="utf-8")  # 放在原来 Agent 凭证的位置也认
+    code, _, _ = chat(service, ["commit", f"{PG}@1"], tmp_path, monkeypatch, token=None)
+    assert code == 0 and len(service.sent()) == 1
+
+
+@pytest.mark.parametrize("extra", [["--confirmed", "  "], ["--confirmed", "x" * 501],
+                                   ["--confirmed", SAID, "--for", PERSON, "--record", RECORD]])
+def test_a_badly_written_chat_confirmation_stops_before_the_service_is_asked(tmp_path, monkeypatch, extra) -> None:
+    monkeypatch.setenv("TKOS_WORLD_TOKEN", TOKEN)
+    service = Service()
+    code, _, asked = run(service, ["confirm", f"{LTG}@1", "--accept", *extra], tmp_path, tty=False)
+    assert code == 1 and asked == [] and service.calls == []
+
+
+def test_outside_a_terminal_listing_and_showing_read_with_the_stored_credential(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TKOS_WORLD_TOKEN", TOKEN)
+    service = Service(kind="agent")  # 只读查看：凭证有效就行
+    code, lines, asked = run(service, ["show", LTG], tmp_path, tty=False)
+    assert code == 0 and asked == [] and service.sent("/v1/actions/prepare") == [] and service.sent() == []
+    assert any("只读查看" in line for line in lines)
+
+
+def test_a_mission_is_created_from_a_payload_file_after_a_chat_confirmation(tmp_path, monkeypatch) -> None:
+    payload = {"title": "合成 Mission", "goal_ref": f"{PG}@1", "blocks": {"definition": {"components": [
+        {"id": "outcome", "type": "outcome", "text": "合成战役结果"}]}}}
+    path = tmp_path / "mission.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    service = Service()
+    code, lines, asked = chat(service, ["create", "Mission", "--domain", DOMAIN, "--payload", str(path)],
+                              tmp_path, monkeypatch, said="确认，照这张卡建")
+    assert code == 0 and asked == [] and not service.invalid
+    [body] = service.sent()
+    assert body["action_type"] == "world_create_object" and body["target"] is None
+    assert body["params"] == {"domain_id": DOMAIN, "object_type": "Mission", "payload": payload}
+    assert body["idempotency_key"].startswith(cli.CHAT_PREFIX + "create:")
+    assert any("合成战役结果" in line for line in lines) and any(f"新对象：{NEW}" in line for line in lines)
+
+
+def test_creating_in_the_terminal_still_asks_for_the_credential_and_a_yes(tmp_path) -> None:
+    path = tmp_path / "mission.json"
+    path.write_text(json.dumps({"title": "合成 Mission"}, ensure_ascii=False), encoding="utf-8")
+    service = Service()
+    code, _, asked = run(service, ["create", "Mission", "--domain", DOMAIN, "--payload", str(path)], tmp_path,
+                         answer="n")
+    assert code == 0 and asked == [cli.PROMPT_TOKEN, cli.PROMPT_YES] and service.sent() == []
+
+
+def test_an_owner_is_assigned_to_a_pinned_mission_after_a_chat_confirmation(tmp_path, monkeypatch) -> None:
+    service = Service()
+    code, _, _ = chat(service, ["assign", f"{MISSION}@2", "--to", PERSON], tmp_path, monkeypatch,
+                      said="确认，Owner 是我")
+    assert code == 0 and not service.invalid
+    [body] = service.sent()
+    assert body["action_type"] == "world_assign" and body["params"] == {"principal_id": PERSON}
+    assert (body["target"]["object_id"], body["target"]["expected_version"]) == (MISSION, 4)
+    assert body["reason"] == "tkos-gate（对话里确认）：指派"
+
+
+def test_a_delegation_can_be_registered_after_a_chat_confirmation(tmp_path, monkeypatch) -> None:
+    service = Service()
+    code, _, asked = chat(service, ["delegate", "--to", AGENT, "--families", "gate", "--domains", DOMAIN,
+                                    "--until", "2026-12-31T23:59:59+08:00"], tmp_path, monkeypatch,
+                          said="确认，把门委托给天枢")
+    assert code == 0 and asked == [] and not service.invalid
+    [body] = service.sent()
+    assert body["action_type"] == "world_grant_delegation"
+    assert body["idempotency_key"].startswith(cli.CHAT_PREFIX + "delegate:")
+
+
+@pytest.mark.parametrize("argv", [["create", "Mission", "--domain", "not-a-domain", "--payload", "x.json"],
+                                  ["assign", f"{MISSION}@2", "--to", "someone"], ["assign", MISSION, "--to", PERSON]])
+def test_create_and_assign_check_their_arguments_before_any_credential(tmp_path, argv) -> None:
+    service = Service()
+    code, _, asked = run(service, argv, tmp_path)
+    assert code == 1 and asked == [] and service.calls == []

@@ -12,6 +12,8 @@ Mission DRI 与 IC，一个 Agent。升级前在 0.2 里建骨架、确认公司
   对象不变；命令写的版本不是对象现在的版本，在预检之前停下。
 - 代记模式（#223，ADR-0015）：u2 DRI 没委托时 Agent 代记被拒；人的凭证在代记模式里不收；u2 DRI 用本人模式委托门族与
   u2 分区之后，Agent 代 u2 DRI 承诺周期目标，事件的记录者是 Agent、被代记的是 u2 DRI、外部确认照填。
+- 对话里确认（ADR-0016，一人一枚人凭证）：Agent 的凭证不收；u1 DRI 本人的凭证建 Mission（带 Task 全景）、指派 Owner，
+  Owner 本人的凭证承诺它；记录者都是本人，门事件里写着本人的原话。
 """
 from __future__ import annotations
 
@@ -275,3 +277,67 @@ def test_a_delegation_is_granted_and_revoked(world) -> None:
     assert gate(world, "ceo", "revoke-delegation", delegation["event_id"])[0] == 0
     assert not [item for item in world.w.read(unit)["identity"]["delegations"]
                 if item["delegate"]["principal_id"] == world.pid["agent"]]
+
+
+def chat(world, who: str, *argv: str, said: str, monkeypatch) -> tuple[int, str]:
+    """像 Agent 那样跑对话里确认（ADR-0016）：不是终端，凭证取 TKOS_WORLD_TOKEN（这里放 who 的凭证），带本人的原话，
+    不粘贴、不问 y。"""
+    lines: list[str] = []
+    errors: list[str] = []
+    stderr = sys.stderr
+
+    class NoTty:
+        def isatty(self) -> bool:
+            return False
+
+    class Capture:
+        def write(self, text):
+            errors.append(text)
+
+        def flush(self):
+            pass
+
+    def never(prompt: str) -> str:
+        raise AssertionError(f"对话里确认不该问：{prompt}")
+
+    monkeypatch.delenv("TKOS_WORLD_AGENT_TOKEN", raising=False)
+    monkeypatch.setenv("TKOS_WORLD_TOKEN", world.tokens[who])
+    sys.stderr = Capture()
+    try:
+        code = cli.main(["--api", "http://testserver", *argv, "--confirmed", said], stdin=NoTty(), http=Client,
+                        secret=never, ask=never, say=lines.append, state_path=world.tmp / f"gate-state-chat-{who}.json")
+    finally:
+        sys.stderr = stderr
+    return code, "\n".join(lines + errors)
+
+
+def test_a_person_creates_assigns_and_commits_after_confirming_in_chat(world, monkeypatch) -> None:
+    """ADR-0016：u1 的周期目标前面已确认。Agent 的凭证在这里不收；u1 DRI 在对话里确认后，Agent 用 u1 DRI 本人的凭证建
+    一个带 Task 全景的 Mission、指派 Owner；Owner 在对话里确认后，Agent 用 Owner 的凭证承诺它。记录者都是本人，承诺
+    事件里写着 Owner 的原话。"""
+    pg, owner, domain = world.made["u1.pg"], world.pid["owner"], world.ids["domains"]["u1"]
+    path = world.tmp / "chat-mission.json"
+    path.write_text(json.dumps({"title": "合成 Mission（对话里确认）", "goal_ref": f"{pg}@{version(world, pg)}",
+                                "blocks": {"execution_plan": {"components": [
+                                    {"id": "t01", "type": "plan_item", "text": "Task 1：合成",
+                                     "attributes": {"responsible": world.pid["ic"]}}]}}}, ensure_ascii=False),
+                    encoding="utf-8")
+    create = ("create", "Mission", "--domain", domain, "--payload", str(path))
+    code, out = chat(world, "agent", *create, said="确认，建这个 Mission", monkeypatch=monkeypatch)
+    assert code == 1 and "这是 Agent" in out
+    code, out = chat(world, "dri", *create, said="确认，建这个 Mission", monkeypatch=monkeypatch)
+    assert code == 0 and "新对象：" in out, out
+    mission = out.split("新对象：")[1].split("（")[0].strip()
+    code, out = chat(world, "dri", "assign", f"{mission}@{version(world, mission)}", "--to", owner,
+                     said="确认，Owner 是他", monkeypatch=monkeypatch)
+    assert code == 0 and "已记上：事件" in out, out
+    code, out = chat(world, "owner", "commit", f"{mission}@{version(world, mission)}", said="确认，就按这一版立项",
+                     monkeypatch=monkeypatch)
+    assert code == 0 and status(world, mission) == "committed", out
+    events = world.w.clients["ceo"].get(f"/v1/world/objects/{mission}/events").json()["events"]
+    by_action = {event["action"]: event for event in events}
+    assert by_action["world_create_object"]["principal"]["principal_id"] == world.pid["dri"]
+    assert by_action["world_assign"]["principal"]["principal_id"] == world.pid["dri"]
+    commit = by_action["world_commit_mission"]
+    assert commit["principal"]["principal_id"] == owner and commit["principal"]["principal_type"] == "human"
+    assert commit["on_behalf_of"] is None and "本人在对话里确认：确认，就按这一版立项" in commit["content"]["text"]

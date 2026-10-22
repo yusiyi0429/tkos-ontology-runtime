@@ -109,6 +109,38 @@ def test_the_skill_says_what_to_do_when_the_scope_moves_to_0_3():
     assert "## 契约版本：`auto` 与升级到 0.3" in scheduling and "tkos-world update" in scheduling
 
 
+CELLS = ("00｜今日摘要", "01｜关键进展与结果", "02｜关键问题与不确定性", "03｜关键协同与待决事项")
+
+
+def test_daily_event_follows_the_four_cell_template():
+    """日进展按方法侧的模板 v1 写：首行不变（判断写过没有、补写都靠它），下面四段按序出现；看不到的写「在已覆盖来源中未见」，
+    不写「无」；Agent 自己的初步解释在句末标出。"""
+    _, event = _templates()[0]
+    text = event["content"]["text"]
+    assert text.startswith("【日进展】")
+    positions = [text.index(cell) for cell in CELLS]
+    assert positions == sorted(positions)
+    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    payloads = (SKILL / "references" / "payloads.md").read_text(encoding="utf-8")
+    for doc in (skill, payloads):
+        assert all(cell in doc for cell in CELLS)
+        assert "在已覆盖来源中未见" in doc
+    assert "（Agent 初步判断）" in skill and "（Agent 初步判断）" in text
+
+
+def test_a_day_without_increment_records_an_event_but_no_snapshot():
+    """没有新增的那天也记一条事件，读的人才分得清「跑了、没有新增」和「根本没跑」；但不写快照，不重复整份状态。"""
+    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    assert "今天没有可写的进展" not in skill and "没有进展不写" not in skill  # 补写那天也照这一条
+    step2 = skill.split("### 2. 按目标对象整理")[1].split("### 3. 写入")[0]
+    assert "也照样记一条" in step2 and "不写快照" in step2
+    step3 = skill.split("### 3. 写入")[1].split("### 4. 汇报")[0]
+    assert "只做 1、2、4 步，不写快照" in step3 and "`world_refresh_state`" in step3
+    payloads = (SKILL / "references" / "payloads.md").read_text(encoding="utf-8")
+    quiet = payloads.split("当天没有任何新增时这样写")[1].split("```text")[1].split("```")[0]
+    assert quiet.lstrip().startswith("【日进展】") and quiet.count("在已覆盖来源中未见") == 4
+
+
 def test_execution_template_keeps_its_own_daily_item_and_carries_the_rest():
     _, arguments = next(item for item in _templates()
                         if item[1].get("payload", {}).get("payload_type") == "execution_state")
@@ -316,3 +348,31 @@ def test_a_malformed_session_dirs_stops_the_collector(homes, tmp_path, value, ca
     module = _collector()
     assert module.main(["--codex-home", str(codex), "--claude-home", str(claude), "--config", str(config)]) == 2
     assert "session_dirs 要写成目录的列表" in capsys.readouterr().err
+
+
+def test_the_skill_collects_only_tkos_sessions_from_the_directories_the_person_names():
+    """日进展只写 TKOS 项目的进展，别的项目的会话不收（拆解侧 10/22 建议，用户采纳）。收集脚本不写 session_dirs 仍全收：
+    各人的 TKOS 目录不一样，猜漏了进展就收不到。所以建配置时问一次有没有别的项目，照本人说的目录写；没限定时，别的项目的
+    会话整段不用，汇报里提醒可以加。"""
+    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    rule, = [line for line in skill.splitlines() if line.startswith("- 只写 TKOS 项目的进展")]
+    assert "别的项目的会话不收" in rule and "`session_dirs`" in rule and "整段不用" in rule
+    setup = skill.split("## 配置")[1].split("## 每次运行")[0]
+    assert "不要替本人加它" not in setup and "不要自己猜" in setup
+    assert "还有没有别的项目" in setup and "照着写进 `session_dirs`" in setup
+    collect = skill.split("### 1. 收集今天的进展")[1].split("### 2. 按目标对象整理")[0]
+    assert "没有 `session_dirs`" in collect and "整段不用" in collect and "提醒" in collect
+
+
+def test_the_skill_says_the_writes_go_under_whoever_holds_the_credential():
+    """2026-10-21 起一人一枚人凭证（ADR-0016）：日进展的事件与快照记在 MCP 所用凭证的主体名下，换成人凭证后就是本人；
+    快照照旧标未经确认。403 按凭证分两种：Agent 要在对象所在的域持 AGENT，人要是对象主干上的责任人（契约 0.3）。
+    接入说明第八节同样说法。"""
+    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    onboarding = (SKILL.parents[1] / "docs" / "world-onboarding.md").read_text(encoding="utf-8")
+    for text in (skill, onboarding):
+        assert "记在你的 Agent 名下" not in text and "凭证只代表你的 Agent" not in text
+        assert "MCP 所用凭证的主体名下" in text
+    assert "ADR-0016" in skill.split("## 不做的事")[0]
+    forbidden, = [line for line in skill.splitlines() if line.startswith("- 403")]
+    assert "Agent 凭证" in forbidden and "人凭证" in forbidden and "责任人" in forbidden

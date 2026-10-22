@@ -771,3 +771,43 @@ def test_the_list_gives_whole_commands_for_the_third_batch_gates_and_says_which_
     for line in (f"agree {STRATEGY}@1", f"confirm-plan {TASK}@1", f"mark-core {MISSION}@2"):
         assert f"tkos-gate --api https://world.example {line}" in text
     assert "能记：tkos-gate 还没有这道门的命令" in text  # 再确认不在这一批
+
+
+# ------------------------------------------------------------------ 门回应的请求（#208）
+REQUEST = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+
+
+@pytest.mark.parametrize(("argv", "refs"), [
+    (["confirm", f"{LTG}@1", "--accept", "--request", REQUEST], [f"event:{REQUEST}"]),
+    (["confirm", f"{LTG}@1", "--accept", "--request", f"event:{REQUEST.upper()}"], [f"event:{REQUEST}"]),
+    (["complete", f"{TASK}@1", "--cite", CITED_EVENT, "--request", REQUEST], [f"event:{CITED_EVENT}", f"event:{REQUEST}"]),
+    (["confirm-plan", f"{TASK}@1", "--request", REQUEST], [f"event:{REQUEST}"]),
+])
+def test_a_gate_answering_a_request_cites_it_in_its_content(tmp_path, argv, refs) -> None:
+    service = Service()
+    code, lines, _ = run(service, argv, tmp_path)
+    assert code == 0 and not service.invalid
+    [body] = service.sent()
+    assert body["params"]["content"]["refs"] == refs  # 原有的引用在前，请求加在最后
+    assert any(f"回应的请求：event:{REQUEST}" in line for line in lines)
+
+
+def test_a_request_is_cited_after_a_chat_confirmation_too(tmp_path, monkeypatch) -> None:
+    service = Service()
+    code, _, _ = chat(service, ["confirm", f"{LTG}@1", "--accept", "--request", REQUEST], tmp_path, monkeypatch)
+    assert code == 0 and not service.invalid
+    assert service.sent()[0]["params"]["content"] == {"refs": [f"event:{REQUEST}"], "text": f"本人在对话里确认：{SAID}"}
+
+
+def test_a_request_that_is_not_an_event_id_stops_before_the_credential(tmp_path) -> None:
+    service = Service()
+    code, _, asked = run(service, ["confirm", f"{LTG}@1", "--accept", "--request", "not-an-event"], tmp_path)
+    assert code == 1 and asked == [] and service.calls == []
+
+
+@pytest.mark.parametrize("argv", [["open-round", f"{STRATEGY}@1", "--to", PERSON, "--request", REQUEST],
+                                  ["assign", f"{MISSION}@2", "--to", PERSON, "--request", REQUEST]])
+def test_records_without_event_content_take_no_request(tmp_path, argv) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(Service(), argv, tmp_path)
+    assert stopped.value.code == 2  # 参数里放不下引用：没有这个选项

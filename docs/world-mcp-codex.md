@@ -156,6 +156,8 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 - 门只由人记：Agent 只能提醒那个人、告诉他被谁拦着，不能替他记。
 - 运行日志：对象头与上游的简头不带内容，不算读到，`read_refs` 为空；门钉的修订进 `refs`，事件 id 进 `event_ids`。
 
+门的请求（#208）：要某人过一道门，用 `world_record_event` 记一条「请求」外部事件，写法见[命令行说明「门的请求」](world-cli.md#门的请求约定)；他用 `tkos-gate … --request <请求事件 id>` 记门时，门事件引用它，`world_find_events` 的 `cites` 填请求事件就能一并取到。
+
 ## auto：跟随 scope
 
 一个 scope 原地升级到 0.3 是一个事务：它的全部 world 对象一起切过去，切换后这个 scope 的写入一律要带 `tkos.world/0.3`，还声明 0.2 的写入被拒（契约 0.3 第 1.1、1.2、1.6 节）。`TKOS_WORLD_CONTRACT_VERSION=auto` 时：

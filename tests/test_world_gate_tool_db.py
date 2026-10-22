@@ -410,3 +410,33 @@ def test_a_task_passes_its_gates_and_its_lifecycle_one_command_at_a_time(world) 
                 "task_change.confirmed": pid["owner"], "complete": pid["ic"], "reopen": pid["owner"],
                 "cancel": pid["owner"]}
     assert _recorders(world, task, *expected) == expected
+
+
+# ------------------------------------------------------------------ 门回应的请求（#208）
+def test_a_confirmation_answering_a_request_is_found_from_the_request(world) -> None:
+    """u1 的周期目标前面已确认。u1 DRI 建一个 Mission、指派 Owner，Owner 承诺后记一条「请求」外部事件请 u1 DRI 确认（约定的
+    写法：首行【请求】）；u1 DRI 用 --request 回应它记确认。按 cites 查请求，取到请求本身与这条确认；取上下文的事件行里两条
+    都写着记录者。"""
+    w, made, pid = world.w, world.made, world.pid
+    mission = w.act("dri", "world_create_object", params={
+        "domain_id": world.ids["domains"]["u1"], "object_type": "Mission", "payload": {
+            "title": "合成 Mission（请求）", "goal_ref": w.ref(made["u1.pg"]), "blocks": {"execution_plan": {"components": [
+                {"id": "t01", "type": "plan_item", "text": "Task 1：合成", "attributes": {"responsible": pid["ic"]}}]}}}})[
+        "object_id"]
+    w.act("dri", "world_assign", mission, {"principal_id": pid["owner"]})
+    w.act("owner", "world_commit_mission", mission)
+    pin = f"{mission}@{version(world, mission)}"
+    request = w.act("owner", "world_record_event", params={
+        "category": "other", "subject_refs": [w.ref(mission)], "occurred_at": _moment(minutes=-1),
+        "content": {"text": f"【请求】确认 Mission（立项） {pin} 截止 2040-10-31\n合成：请 u1 DRI 确认立项"}})["event_id"]
+    code, out = gate(world, "dri", "confirm", pin, "--accept", "--request", request)
+    assert code == 0 and status(world, mission) == "established", out
+    found = w.clients["ceo"].get("/v1/world/events", params={"cites": request}).json()["items"]
+    [confirm] = [item for item in found if item["action"] == "world_confirm_mission"]
+    assert {item["event_id"] for item in found} == {request, confirm["event_id"]}
+    assert [ref["ref"] for ref in confirm["content"]["refs"]] == [f"event:{request}"]  # 读回的引用是钉住的形式
+    markdown = w.clients["ceo"].post(f"/v1/world/objects/{mission}/context",
+                                     json={"question": "合成：谁请的、谁确认的"}).json()["context_pack"]["markdown"]
+    for event_id, who in ((request, "Synthetic Mission DRI"), (confirm["event_id"], "Synthetic u1 DRI")):
+        lines = [line for line in markdown.splitlines() if event_id in line]
+        assert any(who in line for line in lines), (event_id, lines)

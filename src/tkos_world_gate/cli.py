@@ -35,7 +35,8 @@
   tkos-gate delegate --to <服务主体 id> --families <族,…> --domains <分区 id,…> --until <到期时刻>
   tkos-gate revoke-delegation <登记事件 id>
   写入的命令加 --confirmed "<本人的原话>" 是对话里确认；commit、confirm、confirm-review 加 --for <本人主体 id>
-  --record <外部记录 id> 是代记模式。
+  --record <外部记录 id> 是代记模式。记门时这道门回应了一条「请求」外部事件的（#208），加 --request <请求事件 id>，
+  门事件的内容就引用它（开一轮、建对象、指派、委托没有这个选项）。
 Windows 上用 python -m tkos_world_gate，参数相同。
 
 <版本> 是对象的 business.version（show 里的「第 N 版」），也就是你看过的那一版内容；对象现在不是这一版就停下。
@@ -346,11 +347,12 @@ class Http:
 class Gate:
     def __init__(self, http: Any, *, api: str | None = None, state_path: Path = STATE,
                  ask: Callable[[str], str] = input, say: Callable[[str], None] = print, proxy: dict | None = None,
-                 chat: str | None = None, reading: bool = False):
+                 chat: str | None = None, reading: bool = False, request: str | None = None):
         """proxy 是代记模式的 {"principal_id": 本人主体 id, "record": 外部记录 id}；chat 是对话里确认时本人的原话；
-        reading 是不在终端里、只读查看（list、show）；三者都没有就是本人模式。"""
+        reading 是不在终端里、只读查看（list、show）；三者都没有就是本人模式。request 是这道门回应的那条「请求」事件
+        （#208），记门时写进事件内容的引用。"""
         self.http, self.api, self.state_path, self.ask, self.say = http, api, state_path, ask, say
-        self.proxy, self.chat, self.reading = proxy, chat, reading
+        self.proxy, self.chat, self.reading, self.request = proxy, chat, reading, request
         self.prefix = PROXY_PREFIX if proxy else CHAT_PREFIX if chat is not None else KEY_PREFIX
         self.me: str | None = None  # 凭证的主体，whoami 之后才知道
         try:
@@ -467,7 +469,12 @@ class Gate:
 
     def behalf(self, params: dict) -> dict:
         """对话里确认：门事件的内容里写上本人的原话（ADR-0016）。代记模式给参数加 on_behalf_of：外部确认时刻就是
-        现在（截到整秒），不由调用者给（ADR-0015）。"""
+        现在（截到整秒），不由调用者给（ADR-0015）。带了 --request 的，先把那条请求事件加进内容的引用（#208），
+        之后按引用就能从请求查到这道门。"""
+        if self.request is not None:
+            content = params.get("content") or {}
+            params = {**params, "content": {**content, "refs": [*content.get("refs", []), f"event:{self.request}"]}}
+            self.say(f"回应的请求：event:{self.request}（门事件的内容引用它）。")
         if self.chat is not None:
             line = f"本人在对话里确认：{self.chat}"
             content = params.get("content") or {}
@@ -822,6 +829,11 @@ def proxy_options(command: argparse.ArgumentParser) -> None:
                          help="代记模式必填：本人在哪里确认的，例如 claude-code:<会话或日期时间>:<对象 id>@<版本>")
 
 
+def request_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--request", metavar="<请求事件 id>",
+                         help="这道门回应的那条「请求」外部事件（#208）：写进门事件内容的引用，之后按引用能从请求查到它")
+
+
 def chat_option(command: argparse.ArgumentParser) -> None:
     command.add_argument("--confirmed", metavar="<本人的原话>",
                          help="本人已在这一轮对话里明说确认：由 Agent 用存好的本人凭证运行，不要终端、不问 y（ADR-0016）")
@@ -935,11 +947,15 @@ def parser() -> argparse.ArgumentParser:
     for command in (commit, confirm, review, create, assign, grant, revoke, rounds, agree, core, plan, change, point,
                     complete, reopen, cancel):
         chat_option(command)
+    for command in (commit, confirm, review, agree, core, plan, change, point, complete, reopen, cancel):
+        request_option(command)  # 事件带内容的这几道；开一轮、建对象、指派、委托的参数里放不下引用
     return root
 
 
 def checked(args: argparse.Namespace) -> None:
     """不要凭证就能核的参数先核，免得粘贴之后才发现写错。"""
+    if getattr(args, "request", None) is not None:
+        args.request = event_id(args.request)
     if getattr(args, "confirmed", None) is not None:
         args.confirmed = " ".join(args.confirmed.split())
         if not args.confirmed:
@@ -1039,20 +1055,21 @@ def main(argv: list[str] | None = None, *, stdin: Any = None, http: Callable[[st
         if not base:
             fail("不知道服务地址：加 --api <地址>，或者设好环境变量 TKOS_WORLD_API_URL")
         checked(args)
+        request = getattr(args, "request", None)
         if proxy:
             gate = Gate(http(base, agent_token()), api=args.api, state_path=state_path, ask=ask, say=say,
-                        proxy={"principal_id": args.for_person, "record": args.record})
+                        proxy={"principal_id": args.for_person, "record": args.record}, request=request)
         elif chat:
             gate = Gate(http(base, stored_token()), api=args.api, state_path=state_path, ask=ask, say=say,
-                        chat=args.confirmed)
+                        chat=args.confirmed, request=request)
         elif not terminal:
             gate = Gate(http(base, stored_token()), api=args.api, state_path=state_path, ask=ask, say=say,
-                        reading=True)
+                        reading=True, request=request)
         else:
             token = secret(PROMPT_TOKEN).strip()
             if not token:
                 fail("没有粘贴凭证，已停止，什么都没写。")
-            gate = Gate(http(base, token), api=args.api, state_path=state_path, ask=ask, say=say)
+            gate = Gate(http(base, token), api=args.api, state_path=state_path, ask=ask, say=say, request=request)
         gate.whoami()
         if args.command == "list":
             gate.list_gates()

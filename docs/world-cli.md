@@ -135,6 +135,26 @@ export TKOS_WORLD_CONTRACT_VERSION=auto
 tkos-world gates --principal <人主体 id> | jq '.gates[] | {title: .object.title, gate: .gate.display_name, recordable}'
 ```
 
+### 门的请求（约定）
+
+要某人过一道门，就在本体里记一条「请求」；他记门时回指它，从请求就能查到它换来的门（#208）。这是 0.3 下的约定：服务端不认「请求」这种记录，0.4 的候选见 #203。
+
+- **记请求**：一条外部事件。
+  - `category` 写 `other`；正文首行写 `【请求】<门的显示名> <对象 id>@<版本> 截止 <日期>`，下面写请谁、为什么。
+  - `subject_refs` 钉那一版；`content.refs` 放会议事件与候选的引用；`artifacts` 放飞书消息或妙记的链接。
+  - 人直接记，Agent 带写入声明记，天枢以自己的身份记。
+  - 会后的候选先落到本体（草稿对象的修订，或快照材料块里的候选），再记请求。
+- **记门时回指**：`tkos-gate … --request <请求事件 id>`，门事件的 `content.refs` 就带上 `event:<请求事件 id>`。天枢按委托代记时，同样把它放进 `content.refs`。
+- **查**：`find-events --cites <请求事件 id>` 取请求本身和回应它的门；`find-events --q 【请求】` 列出请求。
+
+```sh
+tkos-world act world_record_event --reason "请 RU DRI 确认立项" --params '{"category": "other",
+  "subject_refs": ["<Mission id>@<版本>"], "occurred_at": "2026-10-23T10:00:00+08:00",
+  "content": {"text": "【请求】确认 Mission（立项） <Mission id>@<版本> 截止 2026-10-24\n请 RU DRI 确认立项。"}}'
+```
+
+Agent 记的另带 `declaration`（写入声明三项），同上文的写入。
+
 ## auto：跟随 scope
 
 一个 scope 原地升级到 0.3 是一个事务：它的全部 world 对象一起切过去，切换后这个 scope 的写入一律要带 `tkos.world/0.3`，还声明 0.2 的写入被拒（契约 0.3 第 1.1、1.2、1.6 节）。`TKOS_WORLD_CONTRACT_VERSION=auto` 让命令行在切换前后都声明对的版本：

@@ -16,6 +16,7 @@ description: 用 tkos.world 本体（world 业务世界）回答经营问题、�
 | 最近开了什么会、某段时间发生了什么 | `world_find_events`，不用先找对象（见「查事件」） |
 | 这场会后来补了什么、改了什么 | `world_find_events`，`cites` 填会议事件 id（见「查事件」） |
 | 记一件事：开会定了什么、评审、交付、验收 | 起草外部事件 → 给用户看 → `world_record_event` |
+| 请某人过一道门（发起请求） | 起草一条「请求」外部事件：`category` 写 `other`，正文首行 `【请求】<门的显示名> <对象 id>@<版本> 截止 <日期>`，`subject_refs` 钉那一版 → 给用户看 → `world_record_event` |
 | 写今天的进展 | 交给 `tkos-world-daily` |
 | 门（承诺、确认、复盘确认、Task 的三道门、Strategy 的一轮、标记核心战役），确认完成、重开、取消，建对象，指派，登记委托 | 讲清要做的是什么、认的是哪一版，问本人；本人在这一轮明说确认，就用 `tkos-gate … --confirmed "<本人原话>"` 去记（见「门、建对象、指派：问本人，确认后去记」） |
 | 再确认、建关系 | 做不了，说明谁能做（见最后一节） |
@@ -152,6 +153,7 @@ description: 用 tkos.world 本体（world 业务世界）回答经营问题、�
      - 照飞书的 Mission 卡建时，战役定义 `definition` 用 `contribution`、`outcome`（只一条）、`ac-1`…（验收标准）、`time-boundary`、`scope-boundary`；Mission 计划 `mission_plan` 用 `core-path`、`trade-off-1`…、`dependency-1`…、`milestone-1`…；Task 全景 `execution_plan` 每个 Task 一条 `plan_item`（`t01`…），`attributes.responsible` 填 Task DRI 的主体 id。原文没有的组件不写，对不上的问本人放哪。
    - 指派：`tkos-gate assign <对象 id>@<版本> --to <主体 id> --confirmed "<原话>"`。
    - 登记委托给天枢：`tkos-gate delegate --to <天枢的主体 id> --families gate --domains <分区 id,…> --until <到期时刻，带时区> --confirmed "<原话>"`。撤销：`tkos-gate revoke-delegation <登记事件 id> --confirmed "<原话>"`。
+   - 这道门有人请过（`world_find_events` 的 `subject` 填对象 id、`q` 填 `【请求】`），记门时加 `--request <请求事件 id>`，门事件就引用那条请求。开一轮、建对象、指派、委托不加。
    - 终端里没设 `TKOS_WORLD_API_URL` 的，在 `tkos-gate` 后加 `--api <地址>`。Windows 上把 `tkos-gate` 换成 `python -m tkos_world_gate`，其余照写。
    - 跑完用 `world_get_object` 读回，核对变了；把事件 id、回执 id（建对象还有新对象的 id）告诉本人。
 5. **`tkos-gate` 说「这是 Agent 的凭证」**：你用的还是 Agent 自己的凭证，本人还没换成一人一枚的人凭证。

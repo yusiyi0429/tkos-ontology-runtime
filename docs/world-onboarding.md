@@ -231,5 +231,5 @@ python -m tkos_world_gate --api https://world.example.com list
 - 这道门不归你（403）；
 - 对象刚被改过，或状态不允许（409）。
 
-中断了就重跑同一条命令：记下的请求（`~/.tkos-world/gate-state.json`，不含凭证）会原样重发，不会重复记。
+中断了就重跑同一条命令：记下的请求（`~/.tkos-world/gate-state.json`，不含凭证）会原样重发，不会重复记。这份记录只认你自己的凭证：在同一台电脑上换成别人的凭证跑同一条命令，会照常预检、问 y。
 

@@ -3,7 +3,8 @@
 - 只在终端里由本人运行：标准输入不是终端就拒绝，凭证都不问；参数写错在粘贴之前就停；Agent 与只读凭证说明原因后停下。
 - 钉内容版本：命令写的 `<id>@<版本>` 是 business.version，对象不是这一版就停；expected_version 取现读的对象版本。
 - 每个发到 prepare 与提交的请求都按仓库的 0.3 模型成立（信封与各动作的参数）。
-- 先 prepare、本人输入 y 才提交；不是 y 什么都不写；请求先记下，中断后原样重发；凭证不打印、不落盘。
+- 先 prepare、本人输入 y 才提交；不是 y 什么都不写；请求先记下，中断后原样重发；凭证不打印、不落盘。记下的回执与
+  请求只给同一个人用：同一台机器上换了人的凭证跑同一条命令，照常预检、问 y，记在这个人名下。
 - 代记模式（#223，ADR-0015）：加 --for、--record 由本人的 Agent 运行，不要终端、不问 y；只收 Agent 的完整凭证；
   请求带 on_behalf_of，外部确认时刻由工具现打；参数不全在发请求之前就停；没有委托时说明怎样登记；中断后重发带原来的时刻。
 - 对话里确认（ADR-0016，一人一枚人凭证）：加 --confirmed <本人的原话> 由 Agent 运行，不要终端、不问 y；凭证取存好的
@@ -62,7 +63,9 @@ class Service:
         self.object_version = {PG: 1, LTG: 1, MISSION: 4, REVIEW: 1}
         self.calls: list[tuple[str, str, object]] = []
         self.invalid: list[str] = []
-        self.done: dict[str, tuple[dict, dict]] = {}  # 幂等键 → (请求, 回执)：同一请求重发交回原回执
+        self.principal = "p"  # 凭证的主体；测试换成别人，模拟同一台机器上换了人的凭证
+        # (主体, 幂等键) → (请求, 回执)：同服务端，回执按主体与键查，同一个人重发同一请求交回原回执
+        self.done: dict[tuple[str, str], tuple[dict, dict]] = {}
 
     def __call__(self, base: str, token: str) -> "Service":
         assert base == "https://world.example" and token == TOKEN
@@ -89,7 +92,7 @@ class Service:
     def call(self, method: str, path: str, body=None):
         self.calls.append((method, path, body))
         if path == "/v1/whoami":
-            return 200, {"principal": {"principal_id": "p", "display_name": "合成本人", "principal_type": self.kind},
+            return 200, {"principal": {"principal_id": self.principal, "display_name": "合成本人", "principal_type": self.kind},
                          "credential": {"access_level": self.level}}
         if path == "/v1/world/gates/pending":
             if not self.pending_route:
@@ -124,7 +127,7 @@ class Service:
             target = body["target"] or {}
             return 200, {"expected_versions": [{"object_id": LTG, "expected_version": self.object_version[LTG]}]
                          if target.get("object_id") == PG else []}
-        key = body["idempotency_key"]
+        key = (self.principal, body["idempotency_key"])
         if key in self.done:
             earlier, receipt = self.done[key]
             return (200, receipt) if earlier == body else (409, {"error": {"code": "IDEMPOTENCY_CONFLICT"}})
@@ -136,7 +139,7 @@ class Service:
         if target:
             self.object_version[target["object_id"]] += 1
         created = {"object_id": NEW} if body["action_type"] == "world_create_object" else {}
-        receipt = {"status": "committed", "receipt_id": f"receipt-{len(self.done) + 1}",
+        receipt = {"status": "committed", "receipt_id": f"receipt-{len(self.done) + 1}", "actor_id": self.principal,
                    "result": {"event_id": f"event-{len(self.done) + 1}", **created}}
         self.done[key] = (body, receipt)
         if self.lose_answer:
@@ -344,6 +347,28 @@ def test_the_same_command_after_it_is_recorded_is_not_sent_again(tmp_path) -> No
     assert code == 0 and len(service.sent()) == 1 and any("已经提交过" in line for line in lines)
 
 
+DELEGATE = ["delegate", "--to", AGENT, "--families", "gate", "--domains", DOMAIN, "--until", "2026-12-28T23:59:59+08:00"]
+
+
+def test_another_persons_credential_is_not_answered_with_the_first_persons_receipt(tmp_path) -> None:
+    """同一台机器上，先用一个人的凭证记上，再换另一个人的凭证跑同一条命令：不能拿前一个人的回执说「已经提交过」。"""
+    service = Service()
+    run(service, DELEGATE, tmp_path)
+    service.principal = "q"
+    code, lines, asked = run(service, DELEGATE, tmp_path)
+    assert code == 0 and not any("已经提交过" in line for line in lines) and cli.PROMPT_YES in asked
+    assert len(service.sent()) == 2 and any("事件 event-2" in line for line in lines)
+
+
+def test_an_interrupted_request_is_resent_only_for_the_person_who_made_it(tmp_path) -> None:
+    """前一个人的请求没收到回答，换了人的凭证跑同一条命令：不能不问 y，就用这个人的凭证把那一条重发。"""
+    service = Service(lose_answer=True)
+    assert run(service, DELEGATE, tmp_path)[0] == 1
+    service.principal = "q"
+    code, lines, asked = run(service, DELEGATE, tmp_path)
+    assert code == 0 and cli.PROMPT_YES in asked and not any("上次中断" in line for line in lines)
+
+
 # ------------------------------------------------------------------ 等我记的门
 def test_the_list_gives_a_command_for_what_can_be_recorded_and_says_what_blocks_the_rest(tmp_path) -> None:
     service = Service()
@@ -468,7 +493,7 @@ def test_a_delegated_write_whose_answer_was_lost_is_resent_with_its_original_con
     [(key, pending)] = state["pending"].items()
     pending["params"]["on_behalf_of"]["external_confirmed_at"] = "2026-10-21T04:00:00+00:00"  # 上次那一刻
     path.write_text(json.dumps(state), encoding="utf-8")
-    service.done[key] = (pending, service.done[key][1])
+    service.done[(service.principal, key)] = (pending, service.done[(service.principal, key)][1])
     code, lines, _ = proxy(service, argv, tmp_path, monkeypatch)
     assert code == 0 and any("上次中断的那一条已经记上了" in line for line in lines)
     assert service.sent()[-1]["params"]["on_behalf_of"]["external_confirmed_at"] == "2026-10-21T04:00:00+00:00"

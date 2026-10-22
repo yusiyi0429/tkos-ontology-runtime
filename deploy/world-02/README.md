@@ -480,7 +480,7 @@ tkos-gate --api https://world.example.com revoke-delegation <登记事件 id>
 - **不属于 Agent 面**：MCP 与 `tkos-world` 不加门、建对象、指派（契约 0.3 第 9.3 节）。
 - **钉版本**：`@<版本>` 是 `business.version`，对象不是这一版就停；`expected_version` 提交前现读 `object_version`。
 - **建对象的载荷**：`title`；`goal_ref` 或 `parent_ref` 钉 `<对象 id>@<版本>`；`blocks` 下各块的 `components`。写法同第 16 节代录用的 `proxy-templates/mission-create.json`。
-- **状态文件** `~/.tkos-world/gate-state.json`（600，不含凭证）：中断后只原样重发同一对象、同一修订、同样参数的那一条；对话里确认的另记本人的原话（建对象、指派的参数里放不下它）。
+- **状态文件** `~/.tkos-world/gate-state.json`（600，不含凭证）：中断后只原样重发同一对象、同一修订、同样参数的那一条；对话里确认的另记本人的原话（建对象、指派的参数里放不下它）。回执与中断的请求只认同一个主体：回执看它的 `actor_id`，中断的请求看 `pending_by`。在同一台机器上换了人的凭证，照常预检、问 y。2026-10-22 以前，换了凭证的人会拿到前一个人的回执，被告知「已经提交过」，其实什么也没提交。
 - **候选**的写法同下：Agent 写快照时放在材料块的 text 里，一行 `候选修订：<对象 id>@<版本号>`，紧跟一个 json 代码块（合并补丁，只含正式块与正式属性）。`commit --from-snapshot` 用它，承诺事件的 `content.refs` 引用那个材料块。
 - **服务端的两个实测行为**（gate.py 时实测，同样适用）：prepare 不拒旧目标，它按当前最新修订给出目标；过期在提交入口拒（`STALE_DEPENDENCY` / `VERSION_CONFLICT`）。幂等键也在提交入口查，prepare 先判状态。
 - **还没有命令的**（#217 第三批）：Task 一级的三道门、确认完成、重开、取消、Strategy 的一轮、标记核心战役。

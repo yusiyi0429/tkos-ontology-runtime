@@ -29,7 +29,8 @@ Windows 上用 python -m tkos_world_gate，参数相同。
 
 <版本> 是对象的 business.version（show 里的「第 N 版」），也就是你看过的那一版内容；对象现在不是这一版就停下。
 提交时的 expected_version 现读对象版本（object_version）再填：门会让它加一，内容版本不变（#149）。
-请求先记进 ~/.tkos-world/gate-state.json（600，不含凭证）：中断后重跑同一条命令原样重发，已提交的拿回原回执。
+请求先记进 ~/.tkos-world/gate-state.json（600，不含凭证）：中断后重跑同一条命令原样重发，已提交的拿回原回执；
+只认这枚凭证的主体自己记下的，同一台机器上换了人的凭证，照常预检、问 y。
 """
 from __future__ import annotations
 
@@ -286,13 +287,14 @@ class Gate:
         self.http, self.api, self.state_path, self.ask, self.say = http, api, state_path, ask, say
         self.proxy, self.chat, self.reading = proxy, chat, reading
         self.prefix = PROXY_PREFIX if proxy else CHAT_PREFIX if chat is not None else KEY_PREFIX
+        self.me: str | None = None  # 凭证的主体，whoami 之后才知道
         try:
             self.state = json.loads(state_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             self.state = {}
         except ValueError:
             fail(f"状态文件 {state_path} 坏了：把它改个名留着，再重跑")
-        for key in ("pending", "receipts", "sent", "confirmed"):
+        for key in ("pending", "pending_by", "receipts", "sent", "confirmed"):
             self.state.setdefault(key, {})
 
     # ---------------------------------------------------------- 读
@@ -323,7 +325,7 @@ class Gate:
         if status != 200:
             self.refused("核对凭证", status, who)
         principal, credential = who.get("principal") or {}, who.get("credential") or {}
-        name = principal.get("display_name")
+        name, self.me = principal.get("display_name"), principal.get("principal_id")
         if self.reading:
             self.say(f"凭证核对通过：{name}（只读查看）。")
             return who
@@ -454,13 +456,18 @@ class Gate:
         """拿回原回执，或原样重发上次中断的请求，或 prepare、本人输入 y 后提交。
 
         上次中断的请求按「同一动作、同一对象」找（委托按幂等键）：门要是其实已经记上，对象版本已经变了，同一条命令
-        现算出来的是新键，只有原样重发记下的那一条，服务端才认出是同一个请求、交回原回执。"""
+        现算出来的是新键，只有原样重发记下的那一条，服务端才认出是同一个请求、交回原回执。
+
+        都只认这枚凭证的主体自己记下的：回执看它的记录者（actor_id），中断的请求看 pending_by。服务端的回执按主体与
+        键查，换了人用同样的键是这个人的新请求——拿前一个人的回执，会把没记的说成已记；重发前一个人的请求，会不问 y 就
+        记在这个人名下。升级前记下、不知是谁的中断请求不再重发。"""
         key = body["idempotency_key"]
-        if key in self.state["receipts"]:
+        done = self.state["receipts"].get(key)
+        if done is not None and done.get("actor_id") == self.me:
             self.say("这一条已经提交过，不再重复记。")
-            return self.state["receipts"][key]
+            return done
         for old_key, pending in list(self.state["pending"].items()):
-            if not same_request(pending, body):
+            if self.state["pending_by"].get(old_key) != self.me or not same_request(pending, body):
                 continue
             status, receipt = self.http.call("POST", "/v1/actions", pending)
             if committed(status, receipt):
@@ -470,6 +477,7 @@ class Gate:
                 fail(f"重发上次中断的请求：服务端 {status}，稍后再跑同一条命令（记下的请求留着）")
             self.say(f"上次中断的请求没有记上（HTTP {status}），重新预检。")
             del self.state["pending"][old_key]
+            self.state["pending_by"].pop(old_key, None)
             self.save()
         status, prepared = self.http.call("POST", "/v1/actions/prepare", body)
         if status != 200:
@@ -482,7 +490,7 @@ class Gate:
             self.say("本人已在对话里确认，不再询问。")
         elif self.ask(PROMPT_YES).strip().lower() != "y":
             raise Declined("已停止，什么都没写。")
-        self.state["pending"][key] = body
+        self.state["pending"][key], self.state["pending_by"][key] = body, self.me
         self.save()
         status, receipt = self.http.call("POST", "/v1/actions", body)
         if not committed(status, receipt):
@@ -495,6 +503,7 @@ class Gate:
         if self.chat is not None:
             self.state["confirmed"][key] = self.chat
         self.state["pending"].pop(key, None)
+        self.state["pending_by"].pop(key, None)
         self.save()
         return receipt
 

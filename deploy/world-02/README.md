@@ -937,3 +937,16 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
   - 回退要用的 `releases/v0.8.2` 与五个 `v0.8.2-amd64` 镜像。
   - 确认不回退后再删，删前问用户。
 - 归档：tkos-secrets 1f5a67d（`compose.env` 五个镜像标签与主机 `.env` 逐字节一致，README 当前版本）。
+
+2026-10-22 下午（15:28–15:33），上主机一趟：给 #245 取证（只读），再按第 13、12 节与第 14.6 节在实验 scope 上给「本体管家」会话开一个只读身份，没有换镜像：
+
+- 取证（只读）：
+  - 访问日志：Nginx 全局 `access_log /var/log/nginx/access.log`，没有 `log_format`，即默认 combined（不记 Host 与请求体）；logrotate 按天轮转、留 14 份，覆盖 10/08 到 10/22。日志是 `www-data:adm` 640，经 `sudo -n` 读，只出按路径前缀与状态码段的汇总。
+  - 库：在 postgres 容器里用它自己的管理员身份跑只读 SQL（会话与事务都只读），回执按写入时刻生效的协议绑定分，world 事件按契约版本分。
+  - 结果贴在 #245：五个 scope 的写入全是 world；legacy 0.2、Contract-A、A2、A3、Method 零写入。读取里 Method、叙述、Clark 适配零次；通用读面、看板、工作台只有 10/10 前后零星几次；Workspace 的 `/v1/identity` 到 10/21 还有 50 次。
+- 先备份 `backups/world-02-20261022T072924Z`，指纹一致（80 张表），本机另存一份。10/20 那份表清单是 79 张，差的是 `runtime_worker_heartbeats`，这张表 0015 就有。
+- 加读取专用域 `steward-read`（不放对象，策略按 0.3 装），加主体 `ontology-steward`（agent，只在 `steward-read` 持 AGENT，清单标 `read_only`）。v0.8.3 的 `add-principals.sh` 直接签 90 天只读凭证（凭证 7f872098…，到 2027-01-20），没有签过完整权限的凭证。主机 `$SRC`（`releases/v0.8.3`）里的六个脚本与 main 逐字相同，没有换。
+- 核对：
+  - 主机本地与经域名各一次：whoami 是本主体、只读；列对象 200，条数（177）与 E&O DRI 的 Agent 身份读到的一致；带合法请求体的 prepare 403 `READ_ONLY_CREDENTIAL`。空请求体照旧先被模式校验拒成 422。
+  - 探活：`smoke.py --probe-only` 对 `out/` 全过；没有凭证文件的 9 个人主体与已吊销的 `m2-decoding` 跳过。
+- 凭证放进 E&O DRI 本机的 `~/.tkos-steward/steward.token`（600），只给「本体管家」会话经命令行读，不配进 MCP。归档：tkos-secrets 5fbd074。主机 `spec.json` 没动；`~/h-20261022/` 里的脚本留着。

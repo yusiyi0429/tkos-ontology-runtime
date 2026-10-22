@@ -350,18 +350,23 @@ def test_a_malformed_session_dirs_stops_the_collector(homes, tmp_path, value, ca
     assert "session_dirs 要写成目录的列表" in capsys.readouterr().err
 
 
-def test_the_skill_collects_only_tkos_sessions_from_the_directories_the_person_names():
-    """日进展只写 TKOS 项目的进展，别的项目的会话不收（拆解侧 10/22 建议，用户采纳）。收集脚本不写 session_dirs 仍全收：
-    各人的 TKOS 目录不一样，猜漏了进展就收不到。所以建配置时问一次有没有别的项目，照本人说的目录写；没限定时，别的项目的
-    会话整段不用，汇报里提醒可以加。"""
+def test_progress_is_scoped_by_the_work_itself_and_session_dirs_only_narrow_what_is_read():
+    """收集范围按方法侧 10/22 的写法：只写和本人负责的公司经营目标、Mission 及其相关 Task 直接相关的工作，按工作内容和
+    任务的实际关联判，不按工具、本机目录，判断不了的不写。session_dirs（拆解侧 10/22 的建议）只缩小读取的范围，不是判断
+    依据；建配置时照本人说的目录写，不自己猜。各处不再说「TKOS 项目」。"""
     skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    rule, = [line for line in skill.splitlines() if line.startswith("- 只写 TKOS 项目的进展")]
-    assert "别的项目的会话不收" in rule and "`session_dirs`" in rule and "整段不用" in rule
+    onboarding = (SKILL.parents[1] / "docs" / "world-onboarding.md").read_text(encoding="utf-8")
+    for text in (skill, onboarding):
+        assert "TKOS 项目" not in text and "TKOS 的工作" not in text and "TKOS 的目录" not in text
+        assert "公司经营目标、Mission 及其相关 Task" in text
+    scope = skill.split("## 收集范围")[1].split("## 配置")[0]
+    assert all(label in scope for label in ("**纳入**", "**不纳入**", "**怎么判**"))
+    assert "不按会话在哪个工具" in scope and "判断不了" in scope and "不决定算不算进展" in scope
     setup = skill.split("## 配置")[1].split("## 每次运行")[0]
-    assert "不要替本人加它" not in setup and "不要自己猜" in setup
-    assert "还有没有别的项目" in setup and "照着写进 `session_dirs`" in setup
+    assert "不要替本人加它" not in setup and "不要自己猜" in setup and "只缩小读取的范围" in setup
+    assert "要不要只读某些目录下的会话" in setup and "照着写进 `session_dirs`" in setup
     collect = skill.split("### 1. 收集今天的进展")[1].split("### 2. 按目标对象整理")[0]
-    assert "没有 `session_dirs`" in collect and "整段不用" in collect and "提醒" in collect
+    assert "按「收集范围」判" in collect and "没有 `session_dirs`" in collect and "提醒" in collect
 
 
 def test_the_skill_says_the_writes_go_under_whoever_holds_the_credential():

@@ -35,6 +35,8 @@ pip install 'tkos-memory-service[mcp]'     # 从 wheel 安装
 
 这是防配错的护栏，不是安全边界。以前 HTTP 面连不上时也能启动，到调用时才报错；现在启动时就退出。选 `auto` 时，自检之后再列一个对象认 scope 的契约版本，最后才按凭证的访问级别收窄工具（见 [auto](#auto跟随-scope)）。
 
+自检之后还比一次客户端版本（#233，0.8.4 起）：取 `GET /v1/world/client` 的清单，本机装的包和服务端发的那一版不同，就在 stderr 打一句，并附在第一次工具调用的结果后面（另起一条文字，原来的答复照旧是第一条）。本机较旧时叫人跑 `tkos-world update`（Windows 上给 `python -m` 那一行），较新时说不用处理。服务端没提供客户端、拒绝、不可达或清单不成形都不提示，最多等 5 秒，不影响启动。
+
 ## Codex CLI 配置
 
 在 `~/.codex/config.toml`（或项目的 `.codex/config.toml`）里加一段。Codex 给 stdio server 只传一小组固定的环境变量，其余要在 `env` 里写明或在 `env_vars` 里点名透传；凭证用 `env_vars` 从启动 Codex 的 shell 透传，不要写进配置文件：

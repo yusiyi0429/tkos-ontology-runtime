@@ -157,6 +157,8 @@ tkos-world context <对象 id> --question "这个 Mission 为什么做？" | jq 
 - 地址取 `TKOS_WORLD_API_URL`；凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用来下载，不打印。
 - 0.8.3 起碰到 401 换下一枚，并说出哪一处被拒（例如 shell 里的 `TKOS_WORLD_TOKEN` 还是吊销了的旧凭证），那一处照第三节改掉。0.8.2 及以前碰到 401 就停：这时先绕开它跑 `TKOS_WORLD_TOKEN= ~/.tkos-world/venv/bin/tkos-world update`（PowerShell 先 `$env:TKOS_WORLD_TOKEN=""` 再跑下面那一行，还没在 Windows 上实际跑过）。
 - 本机版本和服务端不同，就装进 `~/.tkos-world/venv`（原来装了 `[mcp]` 的照旧带上）；相同就只同步 skill。
+- 服务端的版本比本机低（服务端还没换到你这一版，或回滚了）时不降级：什么都不换，退出码 2，并给出带 `--allow-downgrade` 的那条命令，确实要装回旧版才用它（0.8.4 起；更早的版本会照装旧版）。
+- 不用等通知：MCP 启动时会比一次版本（0.8.4 起），本机和服务端不同，第一次工具调用的结果后面会附一句，例如「tkos-world 客户端 0.8.4，服务端 0.8.5：请跑 tkos-world update，再重启 Codex / Claude Code」。
 - 两个 skill 换进 `~/.claude/skills/`（有 Claude Code 时）与 `~/.agents/skills/`（有 Codex 时）；别的 skill 不动，是链接的跳过。
 - 本机改过 skill 里的文件，换之前先把旧的整个备份到 `~/.tkos-world/skill-backups/` 并提示，新版照装。想长期留的设置写进配置，不要改 skill 里的文件：例如日进展只收哪些目录下的会话，写 `~/.tkos-world/daily.json` 的 `session_dirs`。
 - 跑完重启 Codex 与 Claude Code 才生效。Windows 上先把它们关掉再跑：它们开着的 MCP 占着 `tkos-world-mcp.exe`，pip 换不掉。

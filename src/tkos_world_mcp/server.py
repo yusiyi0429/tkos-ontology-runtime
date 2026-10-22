@@ -28,6 +28,10 @@ read_event_ids，只以引用形式出现的不算）；写入另记幂等键，
 之后选面，只选一次：scope 在进程运行中途升级的，重启之后才换成 0.3 的面，在那之前的写入由 HTTP 面按版本拒绝，
 什么都不写。
 
+自检之后再比一次客户端版本（#233）：取服务端的客户端清单（GET /v1/world/client），本机装的包和服务端发的那一版不同，
+就在 stderr 打一句，并附在第一次工具调用的结果后面（另起一条文字，原来的答复照旧是第一条）；本机较旧叫人跑
+tkos-world update，较新说不用处理。服务端没提供客户端、拒绝、不可达或清单不成形都不提示，最多等 5 秒，不影响启动。
+
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（凭证；没有就取 TKOS_WORLD_TOKEN）、
 TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 0.1）、
 TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）。
@@ -52,6 +56,7 @@ from mcp import types
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
 
+from tkos_world_cli import update
 from tkos_world_cli.cli import AUTO, scope_contract
 
 CONTRACT_VERSION = "tkos.world/0.1"
@@ -182,6 +187,15 @@ def access_level(http: httpx.Client) -> Any:
                 f"({str(principal.get('display_name'))[:80]}); configure your own credential in TKOS_WORLD_AGENT_TOKEN.")
     credential = body.get("credential") if isinstance(body.get("credential"), dict) else {}
     return credential.get("access_level")
+
+
+def client_note(http: httpx.Client) -> str | None:
+    """启动时比一次客户端版本（#233）：不同就在 stderr 打一句，并交回给第一次工具调用附上；比不了就是 None。"""
+    server = update.server_version(http)
+    note = update.version_note(update.installed(), server) if server else None
+    if note:
+        print(f"tkos-world-mcp: {note}", file=sys.stderr)
+    return note
 
 
 def narrowed(face: Face, level: Any) -> Face:
@@ -369,9 +383,10 @@ def _shown(name: str, body: Any) -> dict[str, Any] | None:
 
 
 class WorldTools:
-    def __init__(self, http: httpx.AsyncClient, log: RunLog, face: Face = FACE) -> None:
+    def __init__(self, http: httpx.AsyncClient, log: RunLog, face: Face = FACE, note: str | None = None) -> None:
         self.http, self.log, self.face = http, log, face
         self.announced = False  # 第一次调用时在 stderr 打过客户端没有
+        self.note = note  # 启动时比出的版本提示（#233）：附在第一次调用的结果后面，只附一次
 
     async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
         return types.ListToolsResult(tools=[types.Tool(name=name, description=description, input_schema=schema)
@@ -443,13 +458,16 @@ class WorldTools:
         self.log.write(name, arguments, status, code if failed else None, text, body, idempotency_key,
                        client=client, coerced=coerced)
         structured = shown if shown is not None else body if isinstance(body, dict) else None
-        return types.CallToolResult(content=[types.TextContent(type="text", text=text)],
-                                    structured_content=structured, is_error=failed)
+        content = [types.TextContent(type="text", text=text)]
+        if self.note:
+            content.append(types.TextContent(type="text", text=self.note))
+            self.note = None
+        return types.CallToolResult(content=content, structured_content=structured, is_error=failed)
 
 
-async def _serve(url: str, token: str, log_dir: Path, face: Face) -> None:
+async def _serve(url: str, token: str, log_dir: Path, face: Face, note: str | None = None) -> None:
     async with httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {token}"}, timeout=60) as http:
-        tools = WorldTools(http, RunLog(log_dir, face), face)
+        tools = WorldTools(http, RunLog(log_dir, face), face, note)
         server = Server("tkos-world", instructions=face.instructions,
                         on_list_tools=tools.list_tools, on_call_tool=tools.call_tool)
         async with stdio_server() as (read, write):
@@ -469,14 +487,15 @@ def main() -> None:
               f"not {version[:40]!r}.", file=sys.stderr)
         raise SystemExit(2)
     with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, timeout=30) as http:
-        level = access_level(http)  # 先认凭证；auto 再认 scope 的版本；最后按访问级别收窄
+        level = access_level(http)  # 先认凭证，再比客户端版本；auto 再认 scope 的版本；最后按访问级别收窄
+        note = client_note(http)
         selected = narrowed(follow(http) if version == AUTO else selected, level)
     log_dir = Path(os.environ.get("TKOS_WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
     try:
         log_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:  # 启动时就提示；之后每次调用仍照常，只是不记日志
         print(f"tkos-world-mcp: run log directory unavailable ({exc.__class__.__name__})", file=sys.stderr)
-    anyio.run(_serve, url.rstrip("/"), token, log_dir, selected)
+    anyio.run(_serve, url.rstrip("/"), token, log_dir, selected, note)
 
 
 if __name__ == "__main__":

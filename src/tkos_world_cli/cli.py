@@ -22,7 +22,8 @@ scope 的写入一律要带 0.3（契约 0.3 第 1.1、1.6 节），所以 auto 
 写：act <动作> 先 prepare 再 commit，同一条命令、同一个幂等键；--prepare-only 只做 prepare。参数与目标按契约
 原样给 JSON（字面量、@文件或 - 读标准输入）。target 取自 get 返回的 object_id、revision_id 与 object_version
 （作 expected_version；0.2、0.3 在 business 组里），不在写入时替调用方重新取：那样会绕过版本检查。
-update 从 HTTP 面取它正在跑的这个包与两个 skill 装到本机（见 update.py）。whoami 看这枚凭证是谁的（GET /v1/whoami，#161）：
+update 从 HTTP 面取它正在跑的这个包与两个 skill 装到本机，服务端的版本比本机低时不降级（--allow-downgrade 才装，
+见 update.py）。whoami 看这枚凭证是谁的（GET /v1/whoami，#161）：
 主体、访问级别与到期时间、scope、当前生效的角色指派，不含凭证本身。
 
 退出码：0 成功；1 HTTP 面拒绝或不可达；2 用法或环境变量不对（含不认识的契约版本，以及 auto 在 scope 里认不出版本）。
@@ -170,7 +171,9 @@ def _parser(version: str = CONTRACT_VERSION) -> argparse.ArgumentParser:
     act.add_argument("--reason", required=True, help="写入理由，进审计")
     act.add_argument("--idempotency-key", help="幂等键，不给则生成；重放同一条命令时带上原来的键")
     act.add_argument("--prepare-only", action="store_true", help="只做 prepare，不提交")
-    commands.add_parser("update", help="从 HTTP 面取它正在跑的 tkos-world（命令行、MCP 与两个 skill）装到本机")
+    updating = commands.add_parser("update", help="从 HTTP 面取它正在跑的 tkos-world（命令行、MCP 与两个 skill）装到本机")
+    updating.add_argument("--allow-downgrade", action="store_true",
+                          help="服务端的版本比本机低时也装（默认拒绝，什么都不换）")
     commands.add_parser("whoami", help="这枚凭证是谁的：主体、访问级别与到期时间、scope、当前生效的角色指派")
     return parser
 
@@ -232,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
             print("tkos-world update：要有 TKOS_WORLD_API_URL 与凭证（TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN "
                   "或 ~/.tkos-world/agent.token）。", file=sys.stderr)
             return 2
-        return update.run(url, candidates)
+        return update.run(url, candidates, allow_downgrade=args.allow_downgrade)
     # 代记只走 HTTP、不属于 Agent 面（契约第 9.3、14 节）：0.2、0.3 的开始、交付虽可代记，这里也不发请求。
     params = args.params if args.command == "act" and isinstance(args.params, dict) else {}
     if version != CONTRACT_VERSION and "on_behalf_of" in params:

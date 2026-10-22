@@ -24,7 +24,7 @@
 | `children <id>` | `GET …/children` | |
 | `context <id>` | `POST …/context` | `--question`（必填，只做记录）、`--max-chars`、`--max-events-per-object`、`--recent-days` |
 | `act <动作>` | `POST /v1/actions/prepare`，再 `POST /v1/actions` | 动作只限 `world_record_event`、`world_refresh_state`、`world_revise_object`；`--params`、`--reason`（必填）、`--target`、`--idempotency-key`、`--prepare-only` |
-| `update` | `GET /v1/world/client`，再 `GET /v1/world/client/wheel` | 无；见[更新本机](#更新本机update) |
+| `update` | `GET /v1/world/client`，再 `GET /v1/world/client/wheel` | `--allow-downgrade`；见[更新本机](#更新本机update) |
 | `whoami` | `GET /v1/whoami` | 无；看这枚凭证是谁的：主体、访问级别与到期时间、scope、当前生效的角色指派（不含凭证本身） |
 
 对象 id 必须是 UUID，否则不发请求。取上下文每次调用都在 HTTP 面落一行上下文包。
@@ -150,9 +150,10 @@ tkos-world gates --principal <人主体 id> | jq '.gates[] | {title: .object.tit
 
 - 凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用于这两次读，碰到 401 换下一枚并说出哪一处被拒（0.8.3 起）；scope 内有任一生效指派的主体都能取，没有凭证 401，没有生效指派 403。服务端没放 wheel 时 404。
 - 先取清单（`version`、`wheel` 文件名、`sha256`、`size`），再下载并按 sha256 核对；本机版本不同就用当前 Python 的 pip 装上（已装 `mcp` 的带上 `[mcp]`），相同就不调 pip。
+- 不降级（#233，0.8.4 起）：清单的版本比本机低时不下载 wheel，什么都不换（skill 也不换），给出带 `--allow-downgrade` 的命令（Windows 上是 `python -m tkos_world_cli.cli update --allow-downgrade`）；带上它才装。版本按整数段比。
 - 再把 wheel 里的 skill 换进 `~/.claude/skills/`（有 `~/.claude` 时）与 `~/.agents/skills/`（有 `~/.codex` 或 `~/.agents` 时）：只换包里有的，别的不动，是链接的跳过。包没装成就不换 skill。
 - 服务端只发与自己同版本的 wheel：镜像在 `/opt/tkos-world-client/` 留着构建时装的那个，`TKOS_WORLD_CLIENT_DIR` 指向它。
-- 退出码同上：1 是 HTTP 面拒绝、不可达、wheel 与清单对不上或 pip 没装成；2 是缺地址或凭证，或要换版本时当前 Python 里没有 pip。
+- 退出码同上：1 是 HTTP 面拒绝、不可达、wheel 与清单对不上或 pip 没装成；2 是缺地址或凭证，要换版本时当前 Python 里没有 pip，或清单的版本比本机低而没带 `--allow-downgrade`。
 - `update` 不改契约版本。装上支持 0.3 的版本以后，scope 升级之前就把 `TKOS_WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里一处，MCP 配置里一处，见 [MCP 说明](world-mcp-codex.md#auto跟随-scope)），重启 Codex 与 Claude Code；升级那天就不用改配置了，开着的会话重启一次即可。写死 `tkos.world/0.2` 的，升级那天要改成 `auto` 或 `tkos.world/0.3`，否则写入被拒。旧版本不认 `auto`，要先 `update`。
 
 ## 例子

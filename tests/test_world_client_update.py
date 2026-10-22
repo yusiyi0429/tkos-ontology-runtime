@@ -11,6 +11,8 @@
   说出哪一处被拒（同一枚只试一次），都被拒就什么都不换；凭证本身不打印。
 - Windows（假装的）：要换版本而这个包的 exe 正在运行时什么都不装、退出码 2，是 tkos-world.exe 自己就给出
   `python -m tkos_world_cli.cli update`，是 tkos-world-mcp 就请人关掉 Codex 与 Claude Code；版本相同照样同步 skill。
+- 不降级（#233）：服务端的版本比本机低时只取清单、什么都不换，退出码 2，给出带 --allow-downgrade 的命令（Windows 是
+  python -m）；带上开关才装。版本按整数段比；给 MCP 用的提示按方向说两种话。
 """
 from __future__ import annotations
 
@@ -377,6 +379,40 @@ def test_update_needs_an_address_and_a_token(world, monkeypatch):
     assert world.api.authorizations == [] and world.pip == []
 
 
+# ---------------------------------------------------------------------------------------- 不降级（#233）
+def test_update_refuses_to_downgrade_and_changes_nothing(world, capsys):
+    """服务端还没换到本机这一版（服务端回滚，或本机比服务端先装了新版）：不降级，skill 也不换。"""
+    world.installed = "10.0.0"
+    assert main(["update"]) == 2
+    assert world.pip == [] and not any(folder.exists() for folder in skill_folders(world.home))
+    assert world.api.authorizations == ["Bearer agent-token-for-tests-only"]  # 只取了清单，没下载 wheel
+    err = capsys.readouterr().err
+    assert f"服务端的客户端是 {NEW}，比本机的 10.0.0 旧" in err and "tkos-world update --allow-downgrade" in err
+
+
+def test_update_downgrades_only_when_told_to(world, capsys):
+    world.installed = "10.0.0"
+    assert main(["update", "--allow-downgrade"]) == 0
+    [argv] = world.pip
+    assert argv[5].endswith(WHEEL + ("[mcp]" if util.find_spec("mcp") else ""))
+    assert f"10.0.0 → {NEW}" in capsys.readouterr().out
+    assert all((folder / name / "SKILL.md").is_file() for folder in skill_folders(world.home) for name in SKILL_NAMES)
+
+
+def test_versions_compare_segment_by_segment_as_numbers():
+    assert update.release("0.8.10") > update.release("0.8.9") > update.release("0.8.3") > update.release("0.7.12")
+    with pytest.raises(ValueError):
+        update.release("0.8.3rc1")
+
+
+def test_the_note_tells_an_older_client_to_update_and_a_newer_one_that_it_need_not():
+    assert update.version_note("0.8.3", "0.8.3") is None
+    older = update.version_note("0.8.1", "0.8.10")
+    assert older.startswith("tkos-world 客户端 0.8.1，服务端 0.8.10") and "请跑 tkos-world update" in older
+    newer = update.version_note("0.8.4", "0.8.3")
+    assert newer.startswith("tkos-world 客户端 0.8.4，服务端 0.8.3") and "本机较新" in newer and "update" not in newer
+
+
 # ---------------------------------------------------------------------------------------- Windows
 @pytest.fixture
 def windows(world, tmp_path, monkeypatch):
@@ -417,6 +453,14 @@ def test_on_windows_the_same_version_syncs_skills_even_while_tkos_world_exe_runs
     assert main(["update"]) == 0  # 不换版本用不到 pip，exe 正在运行也没关系
     assert world.pip == []
     assert all((folder / name / "SKILL.md").is_file() for folder in skill_folders(world.home) for name in SKILL_NAMES)
+
+
+def test_on_windows_the_refusal_and_the_note_give_the_python_m_command(world, windows, capsys):
+    world.installed = "10.0.0"
+    assert main(["update"]) == 2
+    command = f'& "{windows.scripts / "python.exe"}" -m tkos_world_cli.cli update'
+    assert f"{command} --allow-downgrade" in capsys.readouterr().err
+    assert f"请跑 {command}，" in update.version_note("0.8.1", "0.8.2")
 
 
 def test_in_use_opens_and_closes_a_free_file_without_writing(tmp_path):

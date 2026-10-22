@@ -2,11 +2,13 @@
 
 断言工具清单、参数校验、对 HTTP 面的透传（路径、查询、请求体、凭证、prepare 再 commit）、取上下文只交出
 包 id、Markdown、覆盖与预算摘要（#32 D）、运行日志，以及启动自检（#161：人的凭证不启动、只读凭证只给读工具）。不连数据库，也不启动真 API；真 API 上的四读三写在
-acceptance/world_v01 里跑。
+acceptance/world_v01 里跑。启动时还比一次客户端版本（#233）：服务端清单的版本和本机不同，启动日志与第一次调用的
+结果里各附一句提示；相同、没提供客户端或清单不成形都不提示。
 """
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import metadata
 import json
 from pathlib import Path
 import subprocess
@@ -21,6 +23,8 @@ import pytest
 pytest.importorskip("mcp")
 from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
+
+from tkos_world_cli import update  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "fake-agent-token-for-tests-only"
@@ -101,6 +105,9 @@ class FakeApi:
         # 启动自检单独记（带的凭证头），不进 requests：各用例只核对工具调用发出去的请求。
         self.whoami: list[str | None] = []
         self.identity: tuple[int, dict | str] = (200, IDENTITY)
+        # 启动时取客户端清单比版本（#233）同样单独记；默认是不提供客户端的服务端（404）。
+        self.client_checks: list[str | None] = []
+        self.client_manifest: tuple[int, dict | str] = (404, {"error": {"code": "NOT_FOUND"}})
         self.unreachable = False  # 自检之后 HTTP 面断开：不回任何答复就关连接
         api = self
 
@@ -116,6 +123,9 @@ class FakeApi:
                 if url.path == "/v1/whoami":
                     api.whoami.append(self.headers.get("Authorization"))
                     status, reply = api.identity
+                elif url.path == "/v1/world/client":
+                    api.client_checks.append(self.headers.get("Authorization"))
+                    status, reply = api.client_manifest
                 elif api.unreachable:
                     self.close_connection = True
                     return
@@ -513,3 +523,30 @@ def test_self_check_takes_people_and_agents_and_refuses_the_rest(capsys):
             _checked(reply)
         assert stopped.value.code == 2
     assert capsys.readouterr().err.count("tkos-world-mcp:") == 4
+
+
+# -- 启动时比客户端版本（#233）------------------------------------------------------
+
+RUNNING = metadata.version("tkos-memory-service")
+MANIFEST = {"version": "9.9.9", "wheel": "tkos_memory_service-9.9.9-py3-none-any.whl", "sha256": "0" * 64, "size": 1}
+
+
+def test_a_different_server_version_is_noted_at_start_and_on_the_first_call_only(api, tmp_path):
+    api.client_manifest = (200, MANIFEST)
+    note = update.version_note(RUNNING, "9.9.9")
+    run = _start(api.url, tmp_path)  # 标准输入是空的：自检、比完版本就进 stdio 会话，读到结尾即退出
+    assert f"tkos-world-mcp: {note}" in run.stderr, run.stderr[-500:]
+    _, (first, second) = run_session(api, tmp_path, [("world_get_object", {"object_id": OBJ})] * 2)
+    assert [item.text for item in first.content[1:]] == [note] and len(second.content) == 1
+    assert json.loads(text(first)) == json.loads(text(second))  # 原来的答复照旧是第一条
+    assert api.client_checks == [f"Bearer {TOKEN}"] * 2 and "/v1/world/client" not in {r["path"] for r in api.requests}
+
+
+@pytest.mark.parametrize("manifest", [(200, {**MANIFEST, "version": RUNNING}), (404, {"error": {"code": "NOT_FOUND"}}),
+                                      (403, {"error": {"code": "FORBIDDEN"}}), (200, "not json"), (200, {"version": 9})])
+def test_the_same_version_or_no_usable_manifest_adds_no_note(api, tmp_path, manifest):
+    api.client_manifest = manifest
+    run = _start(api.url, tmp_path)
+    assert "客户端" not in run.stderr and "Traceback" not in run.stderr, run.stderr[-500:]
+    _, [result] = run_session(api, tmp_path, [("world_get_object", {"object_id": OBJ})])
+    assert len(result.content) == 1 and not result.is_error

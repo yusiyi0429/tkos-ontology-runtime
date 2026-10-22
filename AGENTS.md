@@ -23,11 +23,12 @@ Use Python 3.12+ and uv. Configure an isolated PostgreSQL/MinIO environment firs
 - `uv run uvicorn memory_service_app.main:app --host 127.0.0.1 --port 8010`: start the configured API locally.
 - `uv run tkos-memory-worker`: start the configured Worker.
 - `uv run pytest tests -q -m "not db"`: run all database-free regressions; `uv run pytest tests/test_method_m1b_models.py -q` runs one file.
+- `uv run lint-imports`: check `governed/` import layering and cross-version imports; rules and exceptions are in `pyproject.toml` under `[tool.importlinter]`.
 - `uv build`: build the source distribution and wheel.
 
 ## Coding Style & Naming Conventions
 
-Use four-space Python indentation, type hints, `snake_case` functions/modules, and `PascalCase` models. JavaScript uses ES modules and two-space indentation. Match surrounding code; no repository-wide formatter or lint command is configured. Name new migrations `NNNN_description.sql`; never rewrite applied migrations. Preserve existing package and CLI names for compatibility.
+Use four-space Python indentation, type hints, `snake_case` functions/modules, and `PascalCase` models. JavaScript uses ES modules and two-space indentation. Match surrounding code; no repository-wide formatter is configured, and the only lint commands are CI's minimal ruff rule set and `lint-imports`. Name new migrations `NNNN_description.sql`; never rewrite applied migrations. Preserve existing package and CLI names for compatibility.
 
 ## Testing Guidelines
 

@@ -26,6 +26,8 @@ jobs:
       - run: uv sync --frozen --extra s3
       - name: 无库测试
         run: uv run --frozen pytest tests -q -m "not db"
+      - name: import 分层（规则与例外在 pyproject.toml 的 [tool.importlinter]）
+        run: uv run --frozen lint-imports
       - name: 静态检查（最小规则集：语法错误与未定义名称）
         run: uvx ruff@0.16.7 check --select E9,F63,F7,F82 --output-format github src tests acceptance scripts deploy experiments
 

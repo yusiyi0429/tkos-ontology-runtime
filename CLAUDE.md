@@ -28,6 +28,8 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 ## 架构
 
+`governed/` 的 import 分层（路由 → 服务 → 协议、生命周期与读取 → 库与基础件）和「各版本模块不直接互引」由 import-linter 守：`uv run lint-imports`，CI 也跑；规则与例外在 `pyproject.toml` 的 `[tool.importlinter]`。例外只减不加；新增版本模块要加进对应清单。
+
 ### 进程与 HTTP 边界
 
 `memory_service_app.main` 把以下 router 装进同一个 FastAPI 应用：

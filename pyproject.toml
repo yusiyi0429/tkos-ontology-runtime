@@ -34,6 +34,7 @@ tkos-gate = "tkos_world_gate.cli:main"
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.15",
     "mcp>=2.2,<3",
     "pytest>=8.0",
     "pytest-timeout>=2.4.0",
@@ -44,6 +45,285 @@ timeout = 120
 markers = [
     "db: 需要 DATABASE_URL 指向的隔离 PostgreSQL（见 README 的测试命令）",
     "owner: 需要迁移所有者身份（建临时库或角色、经 bootstrap 播种），只在迁移所有者那一轮跑",
+]
+
+# import 分层，由 import-linter 守（`uv run lint-imports`，CI 的无库测试之后跑；#246）。
+# - 第一版把现状写成例外（ignore_imports），不改代码。每条例外都是今天真有的 import：删掉那个 import 后例外不再
+#   匹配，lint-imports 会报错（unmatched_ignore_imports_alerting 默认 error），要在同一个 PR 里删掉这条例外。
+#   例外只减不加；要加，PR 里写明理由。
+# - 包是扁平的，通配符只能替换整段模块名，所以版本模块逐个列出：新增 world_v0N_*、method_v0N_*、method_m1a/m1b
+#   的模块，要加进下面对应的清单，否则不受版本规则约束。
+[tool.importlinter]
+root_packages = ["memory_service_runtime", "memory_service_app"]
+
+[[tool.importlinter.contracts]]
+id = "governed-layers"
+name = "governed 分层：路由 → 服务 → 协议、生命周期与读取 → 库与基础件，下层不引上层"
+type = "layers"
+containers = ["memory_service_runtime.governed"]
+layers = [
+    "routes : governance : dashboard_routes : workspace_routes",
+    "service : workbench : a2_service : a3_service : method_service : workspace_service : workspace_v02_service",
+    """protocol : lifecycle_readers : readers : a2_readers : a3_readers : method_readers : method_v03_readers \
+    : workspace_readers : workspace_v02_readers : world_v01_readers : world_v02_readers : world_v03_readers \
+    : world_v01_lifecycle : world_v02_lifecycle : world_v03_lifecycle \
+    : world_v01_context : world_v02_context : world_v03_context : world_v02_list : world_v03_list""",
+    "db : canon : errors : models",
+]
+# 读取层直接调服务层或工作台；workspace_v02_guard（未分层）调 workspace_v02_service 那一条，是 method_access、
+# readers 等经它够到服务层的那一步。
+ignore_imports = [
+    "memory_service_runtime.governed.a2_readers -> memory_service_runtime.governed.workbench",
+    "memory_service_runtime.governed.a3_readers -> memory_service_runtime.governed.workbench",
+    "memory_service_runtime.governed.method_v03_readers -> memory_service_runtime.governed.service",
+    "memory_service_runtime.governed.readers -> memory_service_runtime.governed.service",
+    "memory_service_runtime.governed.readers -> memory_service_runtime.governed.workspace_service",
+    "memory_service_runtime.governed.readers -> memory_service_runtime.governed.workspace_v02_service",
+    "memory_service_runtime.governed.workspace_readers -> memory_service_runtime.governed.workspace_service",
+    "memory_service_runtime.governed.workspace_v02_guard -> memory_service_runtime.governed.workspace_v02_service",
+    "memory_service_runtime.governed.workspace_v02_readers -> memory_service_runtime.governed.workspace_v02_service",
+    "memory_service_runtime.governed.world_v02_list -> memory_service_runtime.governed.workbench",
+    "memory_service_runtime.governed.world_v03_list -> memory_service_runtime.governed.workbench",
+]
+
+[[tool.importlinter.contracts]]
+id = "governed-not-app"
+name = "governed 不 import 应用包 memory_service_app"
+type = "forbidden"
+source_modules = ["memory_service_runtime.governed"]
+forbidden_modules = ["memory_service_app"]
+
+# 各版本的模块不直接 import 同一家族别的版本（间接经无版本号模块够到不算）。例外是今天的跨版本 import。
+[[tool.importlinter.contracts]]
+id = "world-v01-direct"
+name = "world 0.1 的模块不直接 import 0.2、0.3 的模块"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "memory_service_runtime.governed.world_v01", "memory_service_runtime.governed.world_v01_context",
+    "memory_service_runtime.governed.world_v01_lifecycle", "memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v01_profile", "memory_service_runtime.governed.world_v01_readers",
+    "memory_service_runtime.governed.world_v01_registry",
+]
+forbidden_modules = [
+    "memory_service_runtime.governed.world_v02", "memory_service_runtime.governed.world_v02_context",
+    "memory_service_runtime.governed.world_v02_legacy", "memory_service_runtime.governed.world_v02_lifecycle",
+    "memory_service_runtime.governed.world_v02_list", "memory_service_runtime.governed.world_v02_models",
+    "memory_service_runtime.governed.world_v02_profile", "memory_service_runtime.governed.world_v02_readers",
+    "memory_service_runtime.governed.world_v02_registry", "memory_service_runtime.governed.world_v02_registry_check",
+    "memory_service_runtime.governed.world_v02_strategy", "memory_service_runtime.governed.world_v03",
+    "memory_service_runtime.governed.world_v03_context", "memory_service_runtime.governed.world_v03_gates",
+    "memory_service_runtime.governed.world_v03_lifecycle", "memory_service_runtime.governed.world_v03_list",
+    "memory_service_runtime.governed.world_v03_models", "memory_service_runtime.governed.world_v03_profile",
+    "memory_service_runtime.governed.world_v03_readers", "memory_service_runtime.governed.world_v03_registry",
+    "memory_service_runtime.governed.world_v03_registry_check", "memory_service_runtime.governed.world_v03_strategy",
+    "memory_service_runtime.governed.world_v03_upgrade",
+]
+
+[[tool.importlinter.contracts]]
+id = "world-v02-direct"
+name = "world 0.2 的模块不直接 import 0.1、0.3 的模块"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "memory_service_runtime.governed.world_v02", "memory_service_runtime.governed.world_v02_context",
+    "memory_service_runtime.governed.world_v02_legacy", "memory_service_runtime.governed.world_v02_lifecycle",
+    "memory_service_runtime.governed.world_v02_list", "memory_service_runtime.governed.world_v02_models",
+    "memory_service_runtime.governed.world_v02_profile", "memory_service_runtime.governed.world_v02_readers",
+    "memory_service_runtime.governed.world_v02_registry", "memory_service_runtime.governed.world_v02_registry_check",
+    "memory_service_runtime.governed.world_v02_strategy",
+]
+forbidden_modules = [
+    "memory_service_runtime.governed.world_v01", "memory_service_runtime.governed.world_v01_context",
+    "memory_service_runtime.governed.world_v01_lifecycle", "memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v01_profile", "memory_service_runtime.governed.world_v01_readers",
+    "memory_service_runtime.governed.world_v01_registry", "memory_service_runtime.governed.world_v03",
+    "memory_service_runtime.governed.world_v03_context", "memory_service_runtime.governed.world_v03_gates",
+    "memory_service_runtime.governed.world_v03_lifecycle", "memory_service_runtime.governed.world_v03_list",
+    "memory_service_runtime.governed.world_v03_models", "memory_service_runtime.governed.world_v03_profile",
+    "memory_service_runtime.governed.world_v03_readers", "memory_service_runtime.governed.world_v03_registry",
+    "memory_service_runtime.governed.world_v03_registry_check", "memory_service_runtime.governed.world_v03_strategy",
+    "memory_service_runtime.governed.world_v03_upgrade",
+]
+ignore_imports = [
+    "memory_service_runtime.governed.world_v02 -> memory_service_runtime.governed.world_v01_readers",
+    "memory_service_runtime.governed.world_v02_context -> memory_service_runtime.governed.world_v01_context",
+    "memory_service_runtime.governed.world_v02_context -> memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v02_legacy -> memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v02_legacy -> memory_service_runtime.governed.world_v01_readers",
+    "memory_service_runtime.governed.world_v02_legacy -> memory_service_runtime.governed.world_v01_registry",
+    "memory_service_runtime.governed.world_v02_list -> memory_service_runtime.governed.world_v01_readers",
+    "memory_service_runtime.governed.world_v02_list -> memory_service_runtime.governed.world_v01_registry",
+    "memory_service_runtime.governed.world_v02_models -> memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v02_readers -> memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v02_readers -> memory_service_runtime.governed.world_v01_readers",
+]
+
+# 0.3 → 0.2 的 7 条是 ADR-0011 有意保留的只读依赖（冻结的 0.2 登记、0.2 引擎的 derive/admit、readers.lifecycle），
+# 不是待清的债：#247 已决定不拆。
+[[tool.importlinter.contracts]]
+id = "world-v03-direct"
+name = "world 0.3 的模块不直接 import 0.1、0.2 的模块"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "memory_service_runtime.governed.world_v03", "memory_service_runtime.governed.world_v03_context",
+    "memory_service_runtime.governed.world_v03_gates", "memory_service_runtime.governed.world_v03_lifecycle",
+    "memory_service_runtime.governed.world_v03_list", "memory_service_runtime.governed.world_v03_models",
+    "memory_service_runtime.governed.world_v03_profile", "memory_service_runtime.governed.world_v03_readers",
+    "memory_service_runtime.governed.world_v03_registry", "memory_service_runtime.governed.world_v03_registry_check",
+    "memory_service_runtime.governed.world_v03_strategy", "memory_service_runtime.governed.world_v03_upgrade",
+]
+forbidden_modules = [
+    "memory_service_runtime.governed.world_v01", "memory_service_runtime.governed.world_v01_context",
+    "memory_service_runtime.governed.world_v01_lifecycle", "memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v01_profile", "memory_service_runtime.governed.world_v01_readers",
+    "memory_service_runtime.governed.world_v01_registry", "memory_service_runtime.governed.world_v02",
+    "memory_service_runtime.governed.world_v02_context", "memory_service_runtime.governed.world_v02_legacy",
+    "memory_service_runtime.governed.world_v02_lifecycle", "memory_service_runtime.governed.world_v02_list",
+    "memory_service_runtime.governed.world_v02_models", "memory_service_runtime.governed.world_v02_profile",
+    "memory_service_runtime.governed.world_v02_readers", "memory_service_runtime.governed.world_v02_registry",
+    "memory_service_runtime.governed.world_v02_registry_check", "memory_service_runtime.governed.world_v02_strategy",
+]
+ignore_imports = [
+    "memory_service_runtime.governed.world_v03 -> memory_service_runtime.governed.world_v01_readers",
+    "memory_service_runtime.governed.world_v03 -> memory_service_runtime.governed.world_v02_registry",
+    "memory_service_runtime.governed.world_v03_context -> memory_service_runtime.governed.world_v01_context",
+    "memory_service_runtime.governed.world_v03_context -> memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v03_context -> memory_service_runtime.governed.world_v02_registry",
+    "memory_service_runtime.governed.world_v03_gates -> memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v03_lifecycle -> memory_service_runtime.governed.world_v02_lifecycle",
+    "memory_service_runtime.governed.world_v03_list -> memory_service_runtime.governed.world_v01_readers",
+    "memory_service_runtime.governed.world_v03_list -> memory_service_runtime.governed.world_v01_registry",
+    "memory_service_runtime.governed.world_v03_list -> memory_service_runtime.governed.world_v02_readers",
+    "memory_service_runtime.governed.world_v03_list -> memory_service_runtime.governed.world_v02_registry",
+    "memory_service_runtime.governed.world_v03_models -> memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v03_readers -> memory_service_runtime.governed.world_v01_models",
+    "memory_service_runtime.governed.world_v03_readers -> memory_service_runtime.governed.world_v01_readers",
+    "memory_service_runtime.governed.world_v03_readers -> memory_service_runtime.governed.world_v02_registry",
+    "memory_service_runtime.governed.world_v03_upgrade -> memory_service_runtime.governed.world_v02_registry",
+]
+
+[[tool.importlinter.contracts]]
+id = "method-v01-direct"
+name = "Method 0.1 的模块不直接 import 0.2、0.3、0.4、0.5 的模块"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "memory_service_runtime.governed.method_m1a", "memory_service_runtime.governed.method_m1a_models",
+    "memory_service_runtime.governed.method_m1b", "memory_service_runtime.governed.method_m1b_models",
+]
+forbidden_modules = [
+    "memory_service_runtime.governed.method_v02", "memory_service_runtime.governed.method_v02_models",
+    "memory_service_runtime.governed.method_v02_profile", "memory_service_runtime.governed.method_v03",
+    "memory_service_runtime.governed.method_v03_models", "memory_service_runtime.governed.method_v03_profile",
+    "memory_service_runtime.governed.method_v03_readers", "memory_service_runtime.governed.method_v04",
+    "memory_service_runtime.governed.method_v04_models", "memory_service_runtime.governed.method_v04_profile",
+    "memory_service_runtime.governed.method_v05", "memory_service_runtime.governed.method_v05_models",
+    "memory_service_runtime.governed.method_v05_profile",
+]
+ignore_imports = [
+    "memory_service_runtime.governed.method_m1a -> memory_service_runtime.governed.method_v03",
+    "memory_service_runtime.governed.method_m1b -> memory_service_runtime.governed.method_v03",
+]
+
+[[tool.importlinter.contracts]]
+id = "method-v02-direct"
+name = "Method 0.2 的模块不直接 import 0.1、0.3、0.4、0.5 的模块"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "memory_service_runtime.governed.method_v02", "memory_service_runtime.governed.method_v02_models",
+    "memory_service_runtime.governed.method_v02_profile",
+]
+forbidden_modules = [
+    "memory_service_runtime.governed.method_m1a", "memory_service_runtime.governed.method_m1a_models",
+    "memory_service_runtime.governed.method_m1b", "memory_service_runtime.governed.method_m1b_models",
+    "memory_service_runtime.governed.method_v03", "memory_service_runtime.governed.method_v03_models",
+    "memory_service_runtime.governed.method_v03_profile", "memory_service_runtime.governed.method_v03_readers",
+    "memory_service_runtime.governed.method_v04", "memory_service_runtime.governed.method_v04_models",
+    "memory_service_runtime.governed.method_v04_profile", "memory_service_runtime.governed.method_v05",
+    "memory_service_runtime.governed.method_v05_models", "memory_service_runtime.governed.method_v05_profile",
+]
+ignore_imports = [
+    "memory_service_runtime.governed.method_v02 -> memory_service_runtime.governed.method_m1a",
+    "memory_service_runtime.governed.method_v02 -> memory_service_runtime.governed.method_m1b",
+    "memory_service_runtime.governed.method_v02_models -> memory_service_runtime.governed.method_m1a_models",
+    "memory_service_runtime.governed.method_v02_models -> memory_service_runtime.governed.method_m1b_models",
+]
+
+[[tool.importlinter.contracts]]
+id = "method-v03-direct"
+name = "Method 0.3 的模块不直接 import 0.1、0.2、0.4、0.5 的模块"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "memory_service_runtime.governed.method_v03", "memory_service_runtime.governed.method_v03_models",
+    "memory_service_runtime.governed.method_v03_profile", "memory_service_runtime.governed.method_v03_readers",
+]
+forbidden_modules = [
+    "memory_service_runtime.governed.method_m1a", "memory_service_runtime.governed.method_m1a_models",
+    "memory_service_runtime.governed.method_m1b", "memory_service_runtime.governed.method_m1b_models",
+    "memory_service_runtime.governed.method_v02", "memory_service_runtime.governed.method_v02_models",
+    "memory_service_runtime.governed.method_v02_profile", "memory_service_runtime.governed.method_v04",
+    "memory_service_runtime.governed.method_v04_models", "memory_service_runtime.governed.method_v04_profile",
+    "memory_service_runtime.governed.method_v05", "memory_service_runtime.governed.method_v05_models",
+    "memory_service_runtime.governed.method_v05_profile",
+]
+ignore_imports = [
+    "memory_service_runtime.governed.method_v03 -> memory_service_runtime.governed.method_m1a",
+    "memory_service_runtime.governed.method_v03 -> memory_service_runtime.governed.method_v02",
+    "memory_service_runtime.governed.method_v03_models -> memory_service_runtime.governed.method_m1a_models",
+    "memory_service_runtime.governed.method_v03_models -> memory_service_runtime.governed.method_m1b_models",
+    "memory_service_runtime.governed.method_v03_models -> memory_service_runtime.governed.method_v02_models",
+]
+
+[[tool.importlinter.contracts]]
+id = "method-v04-direct"
+name = "Method 0.4 的模块不直接 import 0.1、0.2、0.3、0.5 的模块"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "memory_service_runtime.governed.method_v04", "memory_service_runtime.governed.method_v04_models",
+    "memory_service_runtime.governed.method_v04_profile",
+]
+forbidden_modules = [
+    "memory_service_runtime.governed.method_m1a", "memory_service_runtime.governed.method_m1a_models",
+    "memory_service_runtime.governed.method_m1b", "memory_service_runtime.governed.method_m1b_models",
+    "memory_service_runtime.governed.method_v02", "memory_service_runtime.governed.method_v02_models",
+    "memory_service_runtime.governed.method_v02_profile", "memory_service_runtime.governed.method_v03",
+    "memory_service_runtime.governed.method_v03_models", "memory_service_runtime.governed.method_v03_profile",
+    "memory_service_runtime.governed.method_v03_readers", "memory_service_runtime.governed.method_v05",
+    "memory_service_runtime.governed.method_v05_models", "memory_service_runtime.governed.method_v05_profile",
+]
+ignore_imports = [
+    "memory_service_runtime.governed.method_v04_models -> memory_service_runtime.governed.method_m1a_models",
+    "memory_service_runtime.governed.method_v04_models -> memory_service_runtime.governed.method_m1b_models",
+]
+
+[[tool.importlinter.contracts]]
+id = "method-v05-direct"
+name = "Method 0.5 的模块不直接 import 0.1、0.2、0.3、0.4 的模块"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = [
+    "memory_service_runtime.governed.method_v05", "memory_service_runtime.governed.method_v05_models",
+    "memory_service_runtime.governed.method_v05_profile",
+]
+forbidden_modules = [
+    "memory_service_runtime.governed.method_m1a", "memory_service_runtime.governed.method_m1a_models",
+    "memory_service_runtime.governed.method_m1b", "memory_service_runtime.governed.method_m1b_models",
+    "memory_service_runtime.governed.method_v02", "memory_service_runtime.governed.method_v02_models",
+    "memory_service_runtime.governed.method_v02_profile", "memory_service_runtime.governed.method_v03",
+    "memory_service_runtime.governed.method_v03_models", "memory_service_runtime.governed.method_v03_profile",
+    "memory_service_runtime.governed.method_v03_readers", "memory_service_runtime.governed.method_v04",
+    "memory_service_runtime.governed.method_v04_models", "memory_service_runtime.governed.method_v04_profile",
+]
+ignore_imports = [
+    "memory_service_runtime.governed.method_v05 -> memory_service_runtime.governed.method_v04",
+    "memory_service_runtime.governed.method_v05_models -> memory_service_runtime.governed.method_m1a_models",
+    "memory_service_runtime.governed.method_v05_models -> memory_service_runtime.governed.method_m1b_models",
+    "memory_service_runtime.governed.method_v05_models -> memory_service_runtime.governed.method_v04_models",
 ]
 
 [build-system]

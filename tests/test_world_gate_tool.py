@@ -9,6 +9,9 @@
   请求带 on_behalf_of，外部确认时刻由工具现打；参数不全在发请求之前就停；没有委托时说明怎样登记；中断后重发带原来的时刻。
 - 对话里确认（ADR-0016，一人一枚人凭证）：加 --confirmed <本人的原话> 由 Agent 运行，不要终端、不问 y；凭证取存好的
   那一枚，只收人的完整凭证；门事件写上原话；建对象、指派也走这条路；不在终端里时只读查看用存好的凭证。
+- 第三批（#217）：Strategy 的开轮、Agreement、确认，标记核心战役，Task 的三道门，确认完成、重开、取消，每条命令发出的
+  请求都过 0.3 模型；本人模式与对话里确认都能记；参数不全（没有证据、重开或取消没写理由、本轮责任人重复、治理点引用
+  形式不对、四项说明空着）在粘贴凭证之前停；「等我记的门」给出这些门的整行命令，没有命令的门说明没有。
 """
 from __future__ import annotations
 
@@ -35,9 +38,15 @@ AGENT = "66666666-6666-4666-8666-666666666666"
 DOMAIN = "77777777-7777-4777-8777-777777777777"
 DELEGATION = "88888888-8888-4888-8888-888888888888"
 NEW = "bbbbbbbb-0000-4000-8000-000000000001"
+TASK = "99999999-9999-4999-8999-999999999999"
+STRATEGY = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+ACTIVITY = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 REVISION = {PG: "aaaaaaaa-0000-4000-8000-000000000001", LTG: "aaaaaaaa-0000-4000-8000-000000000002",
-            MISSION: "aaaaaaaa-0000-4000-8000-000000000003", REVIEW: "aaaaaaaa-0000-4000-8000-000000000004"}
-TYPES = {PG: ("PeriodGoal", "周期目标"), LTG: ("LongTermGoal", "长期目标"), MISSION: ("Mission", "Mission")}
+            MISSION: "aaaaaaaa-0000-4000-8000-000000000003", REVIEW: "aaaaaaaa-0000-4000-8000-000000000004",
+            TASK: "aaaaaaaa-0000-4000-8000-000000000005", STRATEGY: "aaaaaaaa-0000-4000-8000-000000000006",
+            ACTIVITY: "aaaaaaaa-0000-4000-8000-000000000007"}
+TYPES = {PG: ("PeriodGoal", "周期目标"), LTG: ("LongTermGoal", "长期目标"), MISSION: ("Mission", "Mission"),
+         TASK: ("Task", "Task"), STRATEGY: ("Strategy", "Strategy"), ACTIVITY: ("Activity", "Activity")}
 NEXT = {"world_commit_period_goal": "committed", "world_confirm_period_goal": "confirmed",
         "world_confirm_long_term_goal": "confirmed", "world_commit_mission": "committed",
         "world_confirm_mission": "established"}
@@ -59,8 +68,9 @@ class Service:
                  materials: str | None = None, lose_answer: bool = False, pending_route: bool = True):
         self.kind, self.level, self.materials, self.lose_answer = kind, level, materials, lose_answer
         self.pending_route = pending_route
-        self.life = {PG: "draft", LTG: "draft", MISSION: "draft", **(life or {})}
-        self.object_version = {PG: 1, LTG: 1, MISSION: 4, REVIEW: 1}
+        self.life = {PG: "draft", LTG: "draft", MISSION: "draft", TASK: "draft", STRATEGY: "draft", ACTIVITY: "draft",
+                     **(life or {})}
+        self.object_version = {PG: 1, LTG: 1, MISSION: 4, REVIEW: 1, TASK: 1, STRATEGY: 1, ACTIVITY: 1}
         self.calls: list[tuple[str, str, object]] = []
         self.invalid: list[str] = []
         self.principal = "p"  # 凭证的主体；测试换成别人，模拟同一台机器上换了人的凭证
@@ -97,7 +107,19 @@ class Service:
         if path == "/v1/world/gates/pending":
             if not self.pending_route:
                 return 404, {"detail": "Not Found"}
-            return 200, {"contract_version": V03, "principal": {}, "optional": [], "gates": [
+            return 200, {"contract_version": V03, "principal": {}, "optional": [
+                {"object": {"object_id": MISSION, "object_type": "Mission", "title": "合成 Mission", "version": 2},
+                 "gate": {"action": "world_mark_core_battle", "display_name": "标记核心战役（关注）"},
+                 "outcomes": [{"outcome": None, "recordable": True, "blocked_by": []}]},
+                {"object": {"object_id": PG, "object_type": "PeriodGoal", "title": "合成周期目标", "version": 1},
+                 "gate": {"action": "world_reconfirm_period_goal", "display_name": "再确认周期目标"},
+                 "outcomes": [{"outcome": None, "recordable": True, "blocked_by": []}]}], "gates": [
+                {"object": {"object_id": STRATEGY, "object_type": "Strategy", "title": "合成战略", "version": 1},
+                 "gate": {"action": "world_agree_strategy", "display_name": "记 Agreement"},
+                 "outcomes": [{"outcome": None, "recordable": True, "blocked_by": []}]},
+                {"object": {"object_id": TASK, "object_type": "Task", "title": "合成 Task", "version": 1},
+                 "gate": {"action": "world_confirm_task_plan", "display_name": "确认 Task 计划"},
+                 "outcomes": [{"outcome": None, "recordable": True, "blocked_by": []}]},
                 {"object": {"object_id": LTG, "object_type": "LongTermGoal", "title": "合成长期目标", "version": 1},
                  "gate": {"action": "world_confirm_long_term_goal", "display_name": "确认长期目标"},
                  "outcomes": [{"outcome": "accepted", "recordable": True, "blocked_by": []},
@@ -644,3 +666,108 @@ def test_create_and_assign_check_their_arguments_before_any_credential(tmp_path,
     service = Service()
     code, _, asked = run(service, argv, tmp_path)
     assert code == 1 and asked == [] and service.calls == []
+
+
+# ------------------------------------------------------------------ 第三批（#217）
+CHECKPOINT = f"{TASK}@1#execution_plan/cp-1"
+EXPLAINED = ["--purpose", "合成：原来防什么", "--evidence", "合成：实际证据", "--risk", "合成：剩余风险",
+             "--fallback", "合成：替代措施"]
+CITED_EVENT = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+LINK = "https://example.invalid/acceptance.pdf"
+THIRD = [
+    (["confirm", f"{STRATEGY}@1", "--accept"], "world_confirm_strategy", STRATEGY, {"outcome": "accepted"}),
+    (["open-round", f"{STRATEGY}@1", "--to", f"{PERSON},{AGENT}"], "world_assign_strategy_round", STRATEGY,
+     {"principal_ids": [PERSON, AGENT]}),
+    (["agree", f"{STRATEGY}@1", "--note", "合成：同意"], "world_agree_strategy", STRATEGY,
+     {"content": {"text": "合成：同意"}}),
+    (["mark-core", f"{MISSION}@2"], "world_mark_core_battle", MISSION, {}),
+    (["confirm-plan", f"{TASK}@1"], "world_confirm_task_plan", TASK, {}),
+    (["confirm-change", f"{TASK}@1", "--note", "合成：改后的结果可以"], "world_confirm_task_change", TASK,
+     {"content": {"text": "合成：改后的结果可以"}}),
+    (["confirm-checkpoint", f"{TASK}@1", "--checkpoint", CHECKPOINT, *EXPLAINED], "world_confirm_checkpoint_change",
+     TASK, {"checkpoint_ref": CHECKPOINT, "explanation": {"purpose": "合成：原来防什么", "evidence": "合成：实际证据",
+                                                         "residual_risk": "合成：剩余风险", "fallback": "合成：替代措施"}}),
+    (["complete", f"{TASK}@1", "--cite", CITED_EVENT, "--link", LINK, "--note", "合成：做完了"],
+     "world_confirm_completion", TASK,
+     {"content": {"text": "合成：做完了", "refs": [f"event:{CITED_EVENT}"], "artifacts": [LINK]}}),
+    (["reopen", f"{ACTIVITY}@1", "--cite", f"{TASK}@1#issues/i-1", "--note", "合成：要返工"], "world_reopen",
+     ACTIVITY, {"content": {"text": "合成：要返工", "refs": [f"{TASK}@1#issues/i-1"]}}),
+    (["cancel", f"{PG}@1", "--note", "合成：不做了"], "world_cancel", PG, {"content": {"text": "合成：不做了"}}),
+]
+
+
+@pytest.mark.parametrize(("argv", "action", "target", "params"), THIRD)
+def test_each_third_batch_command_sends_one_request_the_0_3_models_accept(tmp_path, argv, action, target,
+                                                                            params) -> None:
+    service = Service()
+    code, lines, asked = run(service, argv, tmp_path)
+    assert code == 0 and not service.invalid and asked == [cli.PROMPT_TOKEN, cli.PROMPT_YES]
+    [body] = service.sent()
+    assert (body["action_type"], body["target"]["object_id"], body["params"]) == (action, target, params)
+    assert body["target"]["expected_version"] == service.object_version[target] - 1  # 现读的对象版本，提交后加一
+    assert body["reason"] == f"tkos-gate：{cli.NAMES[action]}"
+    assert any(line.startswith(f"将要记：{cli.NAMES[action]}") for line in lines)
+
+
+@pytest.mark.parametrize(("argv", "action", "target", "params"), THIRD)
+def test_each_third_batch_command_runs_after_a_chat_confirmation(tmp_path, monkeypatch, argv, action, target,
+                                                                   params) -> None:
+    service = Service()
+    code, _, asked = chat(service, argv, tmp_path, monkeypatch)
+    assert code == 0 and asked == [] and not service.invalid
+    [body] = service.sent()
+    if action == "world_assign_strategy_round":  # 记录事件，不带事件内容：原话只记在本机状态里（同指派）
+        assert body["params"] == params
+        state = json.loads((tmp_path / "gate-state.json").read_text(encoding="utf-8"))
+        assert state["confirmed"] == {body["idempotency_key"]: SAID}
+    else:
+        assert body["params"]["content"]["text"].endswith(f"本人在对话里确认：{SAID}")
+
+
+def test_a_strategy_round_can_carry_a_candidate_from_a_file(tmp_path) -> None:
+    candidate = tmp_path / "candidate.json"
+    candidate.write_text(json.dumps(PATCH, ensure_ascii=False), encoding="utf-8")
+    service = Service()
+    code, lines, _ = run(service, ["open-round", f"{STRATEGY}@1", "--to", PERSON, "--candidate-file", str(candidate)],
+                         tmp_path)
+    assert code == 0 and not service.invalid
+    assert service.sent()[0]["params"] == {"principal_ids": [PERSON], "payload": PATCH}
+    assert any("新验收标准" in line for line in lines)  # 候选逐处列给本人看
+
+
+@pytest.mark.parametrize(("argv", "said"), [
+    (["complete", f"{TASK}@1"], "至少写一项证据"),
+    (["complete", f"{TASK}@1", "--cite", "not-a-ref"], "不是引用"),
+    (["complete", f"{TASK}@1", "--link", "ftp://example.invalid/x"], "不是链接"),
+    (["reopen", f"{TASK}@1", "--link", LINK], "重开要写理由"),
+    (["cancel", f"{PG}@1"], "取消要写理由"),
+    (["open-round", f"{STRATEGY}@1", "--to", f"{PERSON},{PERSON}"], "重复"),
+    (["open-round", f"{STRATEGY}@1", "--to", "someone"], "不是主体 id"),
+    (["confirm-checkpoint", f"{TASK}@1", "--checkpoint", f"{TASK}@1#execution_plan", *EXPLAINED], "治理点"),
+    (["confirm-checkpoint", f"{TASK}@1", "--checkpoint", CHECKPOINT, *EXPLAINED[:-1], " "], "四项说明"),
+    (["mark-core", MISSION], "<对象 id>@<版本>"),
+])
+def test_a_badly_written_third_batch_command_stops_before_the_credential_is_pasted(tmp_path, capsys, argv,
+                                                                                    said) -> None:
+    service = Service()
+    code, _, asked = run(service, argv, tmp_path)
+    assert code == 1 and asked == [] and service.calls == []
+    assert said in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("argv", "says"), [(["complete", f"{PG}@1", "--link", LINK], "周期目标不用这条命令"),
+                                            (["confirm-plan", f"{MISSION}@2"], "Mission不用这条命令"),
+                                            (["agree", f"{TASK}@1"], "Task不用这条命令")])
+def test_a_third_batch_command_for_the_wrong_kind_of_object_stops(tmp_path, capsys, argv, says) -> None:
+    service = Service()
+    code, _, _ = run(service, argv, tmp_path)
+    assert code == 1 and says in capsys.readouterr().err and service.sent("/v1/actions/prepare") == []
+
+
+def test_the_list_gives_whole_commands_for_the_third_batch_gates_and_says_which_have_none(tmp_path) -> None:
+    code, lines, _ = run(Service(), ["list"], tmp_path)
+    text = "\n".join(lines)
+    assert code == 0
+    for line in (f"agree {STRATEGY}@1", f"confirm-plan {TASK}@1", f"mark-core {MISSION}@2"):
+        assert f"tkos-gate --api https://world.example {line}" in text
+    assert "能记：tkos-gate 还没有这道门的命令" in text  # 再确认不在这一批

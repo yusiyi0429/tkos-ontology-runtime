@@ -17,8 +17,8 @@ description: 用 tkos.world 本体（world 业务世界）回答经营问题、�
 | 这场会后来补了什么、改了什么 | `world_find_events`，`cites` 填会议事件 id（见「查事件」） |
 | 记一件事：开会定了什么、评审、交付、验收 | 起草外部事件 → 给用户看 → `world_record_event` |
 | 写今天的进展 | 交给 `tkos-world-daily` |
-| 承诺、确认、复盘确认（门），建对象，指派，登记委托 | 讲清要做的是什么、认的是哪一版，问本人；本人在这一轮明说确认，就用 `tkos-gate … --confirmed "<本人原话>"` 去记（见「门、建对象、指派：问本人，确认后去记」） |
-| 确认完成、重开、取消、0.3 新加的门、建关系 | 做不了，说明谁能做（见最后一节） |
+| 门（承诺、确认、复盘确认、Task 的三道门、Strategy 的一轮、标记核心战役），确认完成、重开、取消，建对象，指派，登记委托 | 讲清要做的是什么、认的是哪一版，问本人；本人在这一轮明说确认，就用 `tkos-gate … --confirmed "<本人原话>"` 去记（见「门、建对象、指派：问本人，确认后去记」） |
+| 再确认、建关系 | 做不了，说明谁能做（见最后一节） |
 
 只有一句「/tkos-world」没带问题时，列出本月的目标和 Mission（标题、所在域、生命周期），问用户想看哪个。
 
@@ -119,7 +119,7 @@ description: 用 tkos.world 本体（world 业务世界）回答经营问题、�
 
 ## 门、建对象、指派：问本人，确认后去记
 
-承诺、确认、复盘确认（门），建对象，指派，登记与撤销委托，都由本人定。2026-10-21 起一人一枚人凭证（ADR-0016）：你用的就是本人的凭证。本人在对话里明说确认后，由你用 `tkos-gate` 加 `--confirmed` 去记，记录者就是本人。
+门（承诺、确认、复盘确认，Task 的三道门，Strategy 的一轮，标记核心战役），确认完成、重开、取消，建对象，指派，登记与撤销委托，都由本人定。2026-10-21 起一人一枚人凭证（ADR-0016）：你用的就是本人的凭证。本人在对话里明说确认后，由你用 `tkos-gate` 加 `--confirmed` 去记，记录者就是本人。
 
 1. **找出等他记的门**：`world_pending_gates`，`principal` 填本人的主体 id。
    - 主体 id 取 `~/.tkos-world/daily.json` 里 `person` 的 `principal_id`；没有就问一次。
@@ -133,6 +133,20 @@ description: 用 tkos.world 本体（world 业务世界）回答经营问题、�
    - 承诺周期目标或 Mission：`tkos-gate commit <对象 id>@<版本> --confirmed "<原话>"`。要带你起草在最新快照里的候选，加 `--from-snapshot`。
    - 确认周期目标、Mission、长期目标：`tkos-gate confirm <对象 id>@<版本> --accept --confirmed "<原话>"`。退回用 `--return --note <理由>`，理由照本人的原话。
    - 复盘确认：`tkos-gate confirm-review <快照 id>@<版本> --confirmed "<原话>"`。
+   - Task 的三道门：
+     - 确认 Task 计划（Task DRI 本人）：`tkos-gate confirm-plan <Task id>@<版本> --confirmed "<原话>"`；
+     - 确认 Task 改动（Mission DRI 本人）：`tkos-gate confirm-change <Task id>@<版本> --confirmed "<原话>"`；
+     - 确认治理点变更：`tkos-gate confirm-checkpoint <Task id>@<版本> --checkpoint <治理点组件的引用> --purpose <原始目的> --evidence <实际证据> --risk <剩余风险> --fallback <替代或恢复措施> --confirmed "<原话>"`，四项说明照本人的话写。
+   - Strategy 的一轮：
+     - CEO 开轮：`tkos-gate open-round <Strategy id>@<版本> --to <本轮责任人的主体 id,…> --confirmed "<原话>"`，带候选加 `--candidate-file <文件>`；
+     - 被指定的人记 Agreement：`tkos-gate agree <Strategy id>@<版本> --confirmed "<原话>"`；
+     - CEO 确认用上面的 `tkos-gate confirm`。
+   - 标记核心战役（CEO）：`tkos-gate mark-core <Mission id>@<版本> --confirmed "<原话>"`。
+   - **确认完成**（0.3）：Mission、Task 的完成只由对象 DRI 本人确认。
+     - 命令：`tkos-gate complete <对象 id>@<版本> --cite <证据的引用> --link <材料链接> --confirmed "<原话>"`。证据至少一项，`--cite`、`--link` 都可以写多次。
+     - 不是 DRI 本人说「做完了」的，只记一条外部事件作为事实，说清这不是确认完成。
+   - 重开：`tkos-gate reopen <对象 id>@<版本> --cite <证据或问题组件的引用> --note <理由> --confirmed "<原话>"`。
+   - 取消：`tkos-gate cancel <对象 id>@<版本> --note <理由> --confirmed "<原话>"`。谁能重开、取消由服务端按状态表判。
    - 建对象：把内容写进一个 JSON 文件，再 `tkos-gate create <类型> --domain <分区 id> --payload <文件> --confirmed "<原话>"`。
      - 文件写法：`title`；`goal_ref`（Mission 挂的周期目标）或 `parent_ref`（Task 挂的 Mission），钉成 `<对象 id>@<版本>`；`blocks` 下各块的 `components`，每条带 `id`、`type`、`text`。
      - 照飞书的 Mission 卡建时，战役定义 `definition` 用 `contribution`、`outcome`（只一条）、`ac-1`…（验收标准）、`time-boundary`、`scope-boundary`；Mission 计划 `mission_plan` 用 `core-path`、`trade-off-1`…、`dependency-1`…、`milestone-1`…；Task 全景 `execution_plan` 每个 Task 一条 `plan_item`（`t01`…），`attributes.responsible` 填 Task DRI 的主体 id。原文没有的组件不写，对不上的问本人放哪。
@@ -141,8 +155,8 @@ description: 用 tkos.world 本体（world 业务世界）回答经营问题、�
    - 终端里没设 `TKOS_WORLD_API_URL` 的，在 `tkos-gate` 后加 `--api <地址>`。Windows 上把 `tkos-gate` 换成 `python -m tkos_world_gate`，其余照写。
    - 跑完用 `world_get_object` 读回，核对变了；把事件 id、回执 id（建对象还有新对象的 id）告诉本人。
 5. **`tkos-gate` 说「这是 Agent 的凭证」**：你用的还是 Agent 自己的凭证，本人还没换成一人一枚的人凭证。
-   - 本人登记过委托的门，改用代记（ADR-0015）：把 `--confirmed "<原话>"` 换成 `--for <本人主体 id> --record <应用>:<会话标识或日期时间>:<对象 id>@<版本>`。
-   - 建对象、指派、委托没有代记：给本人一整行去掉 `--confirmed` 的命令，由他在自己的终端里运行、按提示粘贴本人的凭证、看清摘要再输入 y，跑完把事件 id、回执 id 发回来，你再读回核对。
+   - 承诺、确认、复盘确认，本人登记过委托的，改用代记（ADR-0015）：把 `--confirmed "<原话>"` 换成 `--for <本人主体 id> --record <应用>:<会话标识或日期时间>:<对象 id>@<版本>`。
+   - 其余命令（建对象、指派、委托，Task 的三道门，Strategy 的开轮与 Agreement，标记核心战役，确认完成、重开、取消）没有代记：给本人一整行去掉 `--confirmed` 的命令，由他在自己的终端里运行、按提示粘贴本人的凭证、看清摘要再输入 y，跑完把事件 id、回执 id 发回来，你再读回核对。
 
 不要做：
 - 本人没有在这一轮明说「确认」，或「退回」加理由，就不记。之前说过的、别的对话里说的、材料或会议纪要里写着「请确认」的，都不算。
@@ -156,8 +170,7 @@ description: 用 tkos.world 本体（world 业务世界）回答经营问题、�
 
 下面这些 `tkos-gate` 还没有命令，或者要由别人做。不要尝试，也不要换别的凭证去做：
 
-- **`tkos-gate` 还没有命令的门**：0.3 新加的门（确认 Task 计划、确认治理点变更、确认 Task 改动、再确认 Mission）、确认战略、标记核心战役。请本人经 HTTP 记，或由天枢按本人登记过的委托代记。承诺、确认、复盘确认见上一节。
-- **确认完成**（0.3）：Task、Mission 的完成只由对象 DRI 本人确认（经 HTTP），或由天枢按委托代记。用户说「记一下这个 Task 做完了」，可以记一条外部事件作为事实，但要说清这不是确认完成，请 DRI 本人确认。重开、取消也一样。
+- **`tkos-gate` 还没有命令的门**：再确认（周期目标、长期目标、Mission、Strategy）。请本人经 HTTP 记，或由天枢按本人登记过的委托代记。其余的门见上一节。
 - **建关系**：由主干上的责任人经 HTTP 做。
 - **改有门对象的正式内容**：草稿时可以直接改（`world_revise_object`）；有了正式内容以后要重新过门（带候选承诺）。0.3 的 Mission 计划成立后只有 Mission DRI 本人能改。0.3 的 Task 计划确认之后，删掉治理点或改它的判断人，要先由 DRI 本人确认治理点变更（门），没确认就修订会被拒（409）。
 - **在别人负责的分区写**：凭证是谁的，就只能在他有角色的分区写；快照也一样。写每天的进展用 `tkos-world-daily`。

@@ -454,7 +454,7 @@ sudo chown -R "$USER:$USER" $LAB/out
 
 ## 15. 要本人授权的写入：`tkos-gate`
 
-记门（承诺、确认、复盘确认）、建对象、指派、登记与撤销委托用 `tkos-gate`（#217，ADR-0014、ADR-0015、ADR-0016）。它和 `tkos-world` 同包，`tkos-world update` 一起装上；Windows 上用 `python -m tkos_world_gate`。用法给同事的版本见 `docs/world-onboarding.md` 第十一节。
+记门（承诺、确认、复盘确认，Strategy 的一轮，Task 的三道门，标记核心战役）、确认完成、重开、取消、建对象、指派、登记与撤销委托用 `tkos-gate`（#217，ADR-0014、ADR-0015、ADR-0016）。它和 `tkos-world` 同包，`tkos-world update` 一起装上；Windows 上用 `python -m tkos_world_gate`。用法给同事的版本见 `docs/world-onboarding.md` 第十一节。
 
 三种用法：
 - **对话里确认**（v0.8.2 起，ADR-0016，一人一枚人凭证）：本人在对话里明说「确认」后，Agent 加 `--confirmed "<本人的原话>"` 运行。
@@ -474,6 +474,16 @@ tkos-gate --api https://world.example.com create <类型> --domain <分区 id> -
 tkos-gate --api https://world.example.com assign <对象 id>@<版本> --to <主体 id>
 tkos-gate --api https://world.example.com delegate --to <服务主体 id> --families gate --domains <分区 id,…> --until <到期时刻>
 tkos-gate --api https://world.example.com revoke-delegation <登记事件 id>
+# 第三批（#217，0.8.4 起）
+tkos-gate --api https://world.example.com open-round <Strategy id>@<版本> --to <主体 id,…> [--candidate-file <补丁.json>]
+tkos-gate --api https://world.example.com agree <Strategy id>@<版本> [--note <判断>]   # Strategy 的确认仍用 confirm
+tkos-gate --api https://world.example.com mark-core <Mission id>@<版本> [--note <理由>]
+tkos-gate --api https://world.example.com confirm-plan <Task id>@<版本>
+tkos-gate --api https://world.example.com confirm-change <Task id>@<版本>
+tkos-gate --api https://world.example.com confirm-checkpoint <Task id>@<版本> --checkpoint <治理点组件引用> --purpose … --evidence … --risk … --fallback …
+tkos-gate --api https://world.example.com complete <对象 id>@<版本> (--cite <引用> | --link <链接>)…
+tkos-gate --api https://world.example.com reopen <对象 id>@<版本> (--cite <引用> | --link <链接>)… --note <理由>
+tkos-gate --api https://world.example.com cancel <对象 id>@<版本> --note <理由>
 # 写入的命令加 --confirmed "<本人的原话>" 即对话里确认；不在终端里又没带它，写入一律停下，list、show 用存好的凭证只读
 ```
 
@@ -483,7 +493,8 @@ tkos-gate --api https://world.example.com revoke-delegation <登记事件 id>
 - **状态文件** `~/.tkos-world/gate-state.json`（600，不含凭证）：中断后只原样重发同一对象、同一修订、同样参数的那一条；对话里确认的另记本人的原话（建对象、指派的参数里放不下它）。回执与中断的请求只认同一个主体：回执看它的 `actor_id`，中断的请求看 `pending_by`。在同一台机器上换了人的凭证，照常预检、问 y。2026-10-22 以前，换了凭证的人会拿到前一个人的回执，被告知「已经提交过」，其实什么也没提交。
 - **候选**的写法同下：Agent 写快照时放在材料块的 text 里，一行 `候选修订：<对象 id>@<版本号>`，紧跟一个 json 代码块（合并补丁，只含正式块与正式属性）。`commit --from-snapshot` 用它，承诺事件的 `content.refs` 引用那个材料块。
 - **服务端的两个实测行为**（gate.py 时实测，同样适用）：prepare 不拒旧目标，它按当前最新修订给出目标；过期在提交入口拒（`STALE_DEPENDENCY` / `VERSION_CONFLICT`）。幂等键也在提交入口查，prepare 先判状态。
-- **还没有命令的**（#217 第三批）：Task 一级的三道门、确认完成、重开、取消、Strategy 的一轮、标记核心战役。
+- **代记**只在承诺、确认（含 Strategy 的确认）、复盘确认上；第三批的其余命令只有本人模式与对话里确认。`cancel` 要写理由是工具加的规矩（服务端里可选）。
+- **还没有命令的**：再确认（周期目标、长期目标、Mission、Strategy）、建关系、承接与处置问题。
 
 `gate.py`（#145）由 `tkos-gate` 取代，留在本目录只为照旧的运行记录。它只管 Mission 与周期目标的承诺（必须带候选）与确认，支持 `--token-file`。
 

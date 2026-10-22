@@ -14,6 +14,9 @@ Mission DRI 与 IC，一个 Agent。升级前在 0.2 里建骨架、确认公司
   u2 分区之后，Agent 代 u2 DRI 承诺周期目标，事件的记录者是 Agent、被代记的是 u2 DRI、外部确认照填。
 - 对话里确认（ADR-0016，一人一枚人凭证）：Agent 的凭证不收；u1 DRI 本人的凭证建 Mission（带 Task 全景）、指派 Owner，
   Owner 本人的凭证承诺它；记录者都是本人，门事件里写着本人的原话。
+- 第三批（#217）：CEO 给 Strategy 开一轮、指定 u1 DRI，u1 DRI 记 Agreement，CEO 确认，Strategy 生效；CEO 标记已成立的
+  Mission 为核心战役；Mission 下的一个 Task：Task DRI 确认计划与治理点变更，改了工作结果后 Mission DRI 确认改动，Task DRI
+  确认完成，Mission DRI 重开、取消。每一步都读回状态与记录者。
 """
 from __future__ import annotations
 
@@ -341,3 +344,69 @@ def test_a_person_creates_assigns_and_commits_after_confirming_in_chat(world, mo
     commit = by_action["world_commit_mission"]
     assert commit["principal"]["principal_id"] == owner and commit["principal"]["principal_type"] == "human"
     assert commit["on_behalf_of"] is None and "本人在对话里确认：确认，就按这一版立项" in commit["content"]["text"]
+
+
+# ------------------------------------------------------------------ 第三批（#217）
+def _recorders(world, oid: str, *kinds: str) -> dict[str, str]:
+    """对象上这几种事件的记录者：事件种类 -> 主体 id（同一种记了几次取最后一次）；都不是代记。"""
+    events = world.w.clients["ceo"].get(f"/v1/world/objects/{oid}/events").json()["events"]
+    assert all(event["on_behalf_of"] is None for event in events if event["kind"] in kinds)
+    return {event["kind"]: event["principal"]["principal_id"] for event in events if event["kind"] in kinds}
+
+
+def test_a_strategy_round_and_a_core_battle_mark_are_recorded_one_command_at_a_time(world) -> None:
+    """Strategy 前面一直是草稿：CEO 开一轮指定 u1 DRI，u1 DRI 记 Agreement（本轮只他一人，记完即已同意），CEO 确认即生效。
+    Mission 前面已成立，CEO 标记它为核心战役。"""
+    made, pid = world.made, world.pid
+    strategy = f"{made['strategy']}@{version(world, made['strategy'])}"
+    code, out = gate(world, "ceo", "open-round", strategy, "--to", pid["dri"])
+    assert code == 0 and status(world, made["strategy"]) == "draft", out
+    code, out = gate(world, "dri", "agree", strategy, "--note", "合成：同意这一版")
+    assert code == 0 and status(world, made["strategy"]) == "agreed", out
+    code, out = gate(world, "ceo", "confirm", strategy, "--accept")
+    assert code == 0 and status(world, made["strategy"]) == "effective", out
+    assert gate(world, "ceo", "mark-core", f"{made['mission']}@{version(world, made['mission'])}",
+                "--note", "合成：本月的核心战役")[0] == 0
+    assert _recorders(world, made["strategy"], "assign", "agreement", "confirm") == {
+        "assign": pid["ceo"], "agreement": pid["dri"], "confirm": pid["ceo"]}
+    assert _recorders(world, made["mission"], "core_battle.marked") == {"core_battle.marked": pid["ceo"]}
+
+
+def test_a_task_passes_its_gates_and_its_lifecycle_one_command_at_a_time(world) -> None:
+    """Mission 前面已成立。Mission DRI 建一个带治理点的 Task、指派给 IC。Task DRI 确认计划，再确认治理点变更（没写判断人
+    的治理点由 Task DRI 本人记）；开始之后改了工作结果，Mission DRI 确认改动；Task DRI 确认完成；Mission DRI 重开、取消。"""
+    w, made, pid = world.w, world.made, world.pid
+    task = w.act("owner", "world_create_object", params={
+        "domain_id": world.ids["domains"]["u1"], "object_type": "Task", "payload": {
+            "title": "合成 Task（tkos-gate 第三批）", "parent_ref": w.ref(made["mission"]), "blocks": {
+                "definition": {"components": [{"id": "out-1", "type": "outcome", "text": "合成：工作结果"}]},
+                "task_plan": {"components": [{"id": "gp-1", "type": "governance_point", "text": "合成：上线前由人把关"}]}}}})[
+        "object_id"]
+    w.act("owner", "world_assign", task, {"principal_id": pid["ic"]})
+
+    def pin() -> str:
+        return f"{task}@{version(world, task)}"
+
+    assert gate(world, "ic", "confirm-plan", pin(), "--note", "合成：计划已核对")[0] == 0
+    code, out = gate(world, "ic", "confirm-checkpoint", pin(), "--checkpoint", f"{pin()}#task_plan/gp-1",
+                     "--purpose", "合成：上线前由人把关", "--evidence", "合成：已有自动化回归记录",
+                     "--risk", "合成：边界场景没人看", "--fallback", "合成：出问题回滚到上一版")
+    assert code == 0, out
+    w.act("ic", "world_start", task)
+    w.act("ic", "world_revise_object", task, {"payload": {"blocks": {"definition": {"components": [
+        {"id": "out-1", "type": "outcome", "text": "合成：改后的工作结果"}]}}}})
+    code, out = gate(world, "ic", "complete", pin(), "--link", "https://example.invalid/acceptance.pdf")
+    assert code == 1 and "task_change_confirmed" in out and status(world, task) == "in_progress"  # 改动还没确认
+    assert gate(world, "owner", "confirm-change", pin(), "--note", "合成：改后的结果可以")[0] == 0
+    code, out = gate(world, "ic", "complete", pin(), "--link", "https://example.invalid/acceptance.pdf",
+                     "--note", "合成：做完了")
+    assert code == 0 and status(world, task) == "closed", out
+    code, out = gate(world, "owner", "reopen", pin(), "--link", "https://example.invalid/review.pdf",
+                     "--note", "合成：验收没过")
+    assert code == 0 and status(world, task) == "in_progress", out
+    code, out = gate(world, "owner", "cancel", pin(), "--note", "合成：这一项不做了")
+    assert code == 0 and status(world, task) == "cancelled", out
+    expected = {"plan.confirmed": pid["ic"], "checkpoint_change.confirmed": pid["ic"], "start": pid["ic"],
+                "task_change.confirmed": pid["owner"], "complete": pid["ic"], "reopen": pid["owner"],
+                "cancel": pid["owner"]}
+    assert _recorders(world, task, *expected) == expected

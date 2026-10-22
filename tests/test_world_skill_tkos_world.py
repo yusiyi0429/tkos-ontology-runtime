@@ -149,7 +149,10 @@ def test_skill_asks_the_person_and_records_only_on_an_explicit_confirmation():
     text = SKILL.read_text(encoding="utf-8")
     section = text.split("\n## 门、建对象、指派：问本人，确认后去记\n")[1].split("\n## ")[0]
     commands = set(re.findall(r"`tkos-gate ([a-z-]+) ", section))
-    assert commands == {"commit", "confirm", "confirm-review", "create", "assign", "delegate", "revoke-delegation"}
+    assert commands == {"commit", "confirm", "confirm-review", "create", "assign", "delegate", "revoke-delegation",
+                        # 第三批（#217）：Strategy 的一轮、标记核心战役、Task 的三道门、确认完成、重开、取消
+                        "open-round", "agree", "mark-core", "confirm-plan", "confirm-change", "confirm-checkpoint",
+                        "complete", "reopen", "cancel"}
     choices = gate.parser()._subparsers._group_actions[0].choices
     assert commands <= set(choices)
     for name in commands:

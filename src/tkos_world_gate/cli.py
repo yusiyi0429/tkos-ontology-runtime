@@ -1,7 +1,8 @@
 """tkos-gate：要本人授权的写入（#217、#223；ADR-0014、ADR-0015、ADR-0016）。
 
-记门（承诺、确认、复盘确认）、建对象、指派、登记与撤销委托用的命令。它和 tkos-world、tkos-world-mcp 同在一个包里，
-但不属于 Agent 面（契约 0.3 第 9.3 节）。三种用法：
+记门（承诺、确认、复盘确认，Strategy 的一轮，Task 的三道门，标记核心战役）、确认完成、重开、取消、建对象、指派、
+登记与撤销委托用的命令。它和 tkos-world、tkos-world-mcp 同在一个包里，但不属于 Agent 面（契约 0.3 第 9.3 节）。
+三种用法：
 - 本人模式（ADR-0014）：在终端里由本人运行；凭证在运行时粘贴（不回显）；粘贴后先查 whoami，必须是人、完整权限；
   写入先 prepare、列出摘要，本人输入 y 才提交。
 - 对话里确认（ADR-0016，一人一枚人凭证）：本人已在这一轮对话里明说「确认」，由 Agent 加 --confirmed <本人的原话>
@@ -17,8 +18,18 @@
   tkos-gate list                                      等我记的门（服务端要有 GET /v1/world/gates/pending）
   tkos-gate show <对象 id>                             对象的当前内容、进行中的一轮与最新快照里的候选
   tkos-gate commit <对象 id>@<版本> [--from-snapshot | --candidate-file <文件>] [--note <文字>]
-  tkos-gate confirm <对象 id>@<版本> (--accept | --return --note <理由>)
+  tkos-gate confirm <对象 id>@<版本> (--accept | --return --note <理由>)  周期目标、Mission、长期目标、Strategy
   tkos-gate confirm-review <快照 id>@<版本> [--note <文字>]
+  tkos-gate open-round <Strategy id>@<版本> --to <主体 id,…> [--candidate-file <文件>]   指定 Strategy 本轮责任人
+  tkos-gate agree <Strategy id>@<版本> [--note <文字>]                      记 Agreement
+  tkos-gate mark-core <Mission id>@<版本> [--note <理由>]                   标记核心战役（关注）
+  tkos-gate confirm-plan <Task id>@<版本> [--note <文字>]                   确认 Task 计划
+  tkos-gate confirm-change <Task id>@<版本> [--note <文字>]                 确认 Task 改动
+  tkos-gate confirm-checkpoint <Task id>@<版本> --checkpoint <治理点组件引用> --purpose <原始目的>
+            --evidence <实际证据> --risk <剩余风险> --fallback <替代或恢复措施> [--note <文字>]   确认治理点变更
+  tkos-gate complete <对象 id>@<版本> (--cite <引用> | --link <链接>)… [--note <文字>]   确认完成（Mission、Task）
+  tkos-gate reopen <对象 id>@<版本> (--cite <引用> | --link <链接>)… --note <理由>
+  tkos-gate cancel <对象 id>@<版本> --note <理由>
   tkos-gate create <类型> --domain <分区 id> --payload <载荷文件>      建对象，例如照飞书的卡建 Mission
   tkos-gate assign <对象 id>@<版本> --to <主体 id>                    指派责任人，例如 Mission 的 Owner
   tkos-gate delegate --to <服务主体 id> --families <族,…> --domains <分区 id,…> --until <到期时刻>
@@ -53,22 +64,44 @@ KEY_PREFIX = "tkos-gate:"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 PINNED = re.compile(rf"^({UUID})@([1-9][0-9]*)$")
 EVENT = re.compile(rf"^(?:event:)?({UUID})$")
+# 引用的业务形式（契约第 5 节）：对象、块、组件、事件；治理点只收组件形式。块名、组件 id 的写法同服务端。
+BLOCK, COMPONENT = r"[a-z][a-z0-9_]*", r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"
+CITED = re.compile(rf"^(?:{UUID}@[1-9][0-9]*(?:#{BLOCK}(?:/{COMPONENT})?)?|event:{UUID})$")
+CHECKPOINT = re.compile(rf"^{UUID}@[1-9][0-9]*#{BLOCK}/{COMPONENT}$")
+LINK = re.compile(r"^https?://\S+$")
+LINK_LIMIT = 2048
 MATERIALS = "materials"
 MARKER = re.compile(rf"^候选修订[：:]\s*({UUID})@([1-9][0-9]*)\s*$", re.M)
 JSON_BLOCK = re.compile(r"```json[ \t]*\n(.*?)\n```", re.S)
 FAMILIES = ("gate", "assign", "lifecycle", "issue", "create", "revise")
 COMMIT = {"PeriodGoal": "world_commit_period_goal", "Mission": "world_commit_mission"}
 CONFIRM = {"PeriodGoal": "world_confirm_period_goal", "Mission": "world_confirm_mission",
-           "LongTermGoal": "world_confirm_long_term_goal"}
+           "LongTermGoal": "world_confirm_long_term_goal", "Strategy": "world_confirm_strategy"}
 ASSIGN = {"ResponsibilityUnit": "world_assign", "Mission": "world_assign", "Task": "world_assign",
           "Activity": "world_assign"}
+# 第三批（#217）：命令 -> {目标类型: 动作}。目标类型同服务端（world_v03_models.ACTION_TARGETS）。
+ON = {"open-round": {"Strategy": "world_assign_strategy_round"}, "agree": {"Strategy": "world_agree_strategy"},
+      "mark-core": {"Mission": "world_mark_core_battle"}, "confirm-plan": {"Task": "world_confirm_task_plan"},
+      "confirm-change": {"Task": "world_confirm_task_change"},
+      "confirm-checkpoint": {"Task": "world_confirm_checkpoint_change"},
+      "complete": {kind: "world_confirm_completion" for kind in ("Mission", "Task")},
+      "reopen": {kind: "world_reopen" for kind in ("Mission", "Task", "Activity")},
+      "cancel": {kind: "world_cancel" for kind in ("LongTermGoal", "PeriodGoal", "Mission", "Task", "Activity")}}
 TYPES = {"PeriodGoal": "周期目标", "Mission": "Mission", "LongTermGoal": "长期目标", "StateSnapshot": "状态快照",
-         "ResponsibilityUnit": "责任单元", "Task": "Task", "Activity": "Activity"}
+         "ResponsibilityUnit": "责任单元", "Task": "Task", "Activity": "Activity", "Strategy": "Strategy"}
 NAMES = {"world_commit_period_goal": "承诺周期目标", "world_commit_mission": "承诺 Mission（立项）",
          "world_confirm_period_goal": "确认周期目标", "world_confirm_mission": "确认 Mission（立项）",
          "world_confirm_long_term_goal": "确认长期目标", "world_confirm_review": "复盘确认",
          "world_grant_delegation": "登记委托", "world_revoke_delegation": "撤销委托",
-         "world_create_object": "建对象", "world_assign": "指派"}
+         "world_create_object": "建对象", "world_assign": "指派",
+         "world_confirm_strategy": "确认 Strategy 生效", "world_assign_strategy_round": "指定本轮责任人",
+         "world_agree_strategy": "记 Agreement", "world_mark_core_battle": "标记核心战役（关注）",
+         "world_confirm_task_plan": "确认 Task 计划", "world_confirm_task_change": "确认 Task 改动",
+         "world_confirm_checkpoint_change": "确认治理点变更", "world_confirm_completion": "确认完成",
+         "world_reopen": "重开", "world_cancel": "取消"}
+# 「等我记的门」里能记的一项 -> 命令（只要对象与版本就能拼出整行的）。
+LISTED = {"world_agree_strategy": "agree", "world_mark_core_battle": "mark-core",
+          "world_confirm_task_plan": "confirm-plan", "world_confirm_task_change": "confirm-change"}
 OUTCOMES = {"accepted": "接受", "returned": "退回"}
 HINTS = {401: "凭证不对或已过期：请确认粘贴的是你本人凭证的全部内容。",
          403: "这枚凭证不能记这一道：谁能记由服务端按角色判。",
@@ -91,6 +124,7 @@ AGENT_TOKEN = Path.home() / ".tkos-world" / "agent.token"
 PROMPT_TOKEN = "请粘贴你本人的凭证（粘贴后不显示），然后按回车："
 PROMPT_YES = "确认照做请输入 y 后回车，输入其他内容会停止："
 RETURN_NEEDS_REASON = "退回要写理由：加 --note <理由>，负责人会看到"
+NEEDS_REASON = {"reopen": "重开要写理由：加 --note <理由>", "cancel": "取消要写理由：加 --note <理由>，负责人会看到"}
 
 
 class GateError(Exception):
@@ -141,6 +175,35 @@ def listed(text: str, what: str) -> list[str]:
     if len(set(items)) != len(items):
         fail(f"{what}里有重复")
     return items
+
+
+def cited(text: str) -> str:
+    """证据或问题组件的引用：事件 id（可带 event:），或 <对象 id>@<版本>[#块[/组件]]。"""
+    text = text.strip()
+    event = EVENT.match(text.lower())
+    if event is not None:
+        return f"event:{event.group(1)}"
+    if CITED.match(text) is None:
+        fail(f"「{text}」不是引用：写事件 id，或 <对象 id>@<版本>[#块[/组件]]")
+    return text
+
+
+def read_candidate(path: Path) -> dict:
+    """候选文件：非空的合并补丁（JSON 对象）。"""
+    try:
+        patch = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        fail(f"读不了候选文件 {path}：{exc}")
+    if not isinstance(patch, dict) or not patch:
+        fail("候选文件必须是非空的合并补丁（JSON 对象）")
+    return patch
+
+
+def event_content(note: str | None, refs: list[str] = (), links: list[str] = ()) -> dict:
+    """门与生命周期动作的事件内容（块值）：说明、引用与材料链接；都没有就不带。"""
+    value = {**({"text": note} if note else {}), **({"refs": list(refs)} if refs else {}),
+             **({"artifacts": list(links)} if links else {})}
+    return {"content": value} if value else {}
 
 
 # ------------------------------------------------------------------ 候选（同 gate.py，#145 的写法）
@@ -241,7 +304,7 @@ def same_request(pending: dict, body: dict) -> bool:
 
 
 def command_for(action: str, object_id: str, version: int, outcome: str | None, api: str | None) -> str | None:
-    """「等我记的门」里能记的一项，给出对应的一整行命令；这一批还没有命令的门给 None。"""
+    """「等我记的门」里能记的一项，给出对应的一整行命令；还没有命令的门（例如再确认）给 None。"""
     head = "tkos-gate" + (f" --api {api}" if api else "")
     pin = f"{object_id}@{version}"
     if action in COMMIT.values():
@@ -250,6 +313,8 @@ def command_for(action: str, object_id: str, version: int, outcome: str | None, 
         return f"{head} confirm {pin} " + ("--accept" if outcome == "accepted" else "--return --note <理由>")
     if action == "world_confirm_review":
         return f"{head} confirm-review {pin}"
+    if action in LISTED:
+        return f"{head} {LISTED[action]} {pin}"
     return None
 
 
@@ -535,7 +600,7 @@ class Gate:
                     label = f"（{OUTCOMES.get(outcome['outcome'], outcome['outcome'])}）" if outcome["outcome"] else ""
                     if outcome["recordable"]:
                         line = command_for(gate["action"], obj["object_id"], obj["version"], outcome["outcome"], self.api)
-                        self.say(f"    能记{label}：" + (line or "这道门的命令在下一批里"))
+                        self.say(f"    能记{label}：" + (line or "tkos-gate 还没有这道门的命令"))
                         continue
                     for blocked in outcome["blocked_by"]:
                         waits = "；".join(f"等「{wait['object']['title']}」的{wait['gate']['display_name']}"
@@ -591,12 +656,7 @@ class Gate:
                          "让 Agent 按当前版本重新起草")
                 patch, source = candidate["patch"], f"快照 {ref} 的候选"
             else:
-                try:
-                    patch = json.loads(candidate_file.read_text(encoding="utf-8"))
-                except (OSError, ValueError) as exc:
-                    fail(f"读不了候选文件 {candidate_file}：{exc}")
-                if not isinstance(patch, dict) or not patch:
-                    fail("候选文件必须是非空的合并补丁（JSON 对象）")
+                patch = read_candidate(candidate_file)
                 source = f"文件 {candidate_file.name}" + (f"（据快照 {ref} 的候选修改）" if candidate else "")
             params["payload"] = patch
             refs = [ref] if ref else []
@@ -706,6 +766,53 @@ class Gate:
         self.report(receipt, business["object_id"])
         return receipt
 
+    def record_on(self, command: str, text: str, params: dict[str, Any], *, details: list[str] = ()) -> dict:
+        """第三批的一道（#217）：按 <对象 id>@<版本> 取对象，列出现在的内容（进行中的一轮带着候选的，列候选），本人
+        确认后提交。参数由命令给；对话里确认的原话经 behalf 写进事件内容。"""
+        view, action = self.pinned_view(text, ON[command])
+        business = view["business"]
+        self.describe(view)
+        if business.get("round") and business["round"].get("candidate"):
+            self.say("这一轮留存的候选：")
+            self.show_rows(business, business["round"]["candidate"])
+        else:
+            self.content(business)
+        for line in details:
+            self.say(line)
+        params = self.behalf(params)
+        target = target_of(business)
+        self.say(f"将要记：{NAMES[action]}，{self.whose()}。")
+        receipt = self.submit(self.body(action, target, params, gate_key(action, target, params, self.prefix)))
+        self.report(receipt, business["object_id"])
+        return receipt
+
+    def confirm_checkpoint(self, text: str, *, checkpoint: str, explanation: dict[str, str],
+                           note: str | None = None) -> dict:
+        """确认治理点变更：治理点是 Task 计划里的组件，另带四项说明；本人看过列出的说明再确认。"""
+        labels = {"purpose": "原始目的", "evidence": "实际证据", "residual_risk": "剩余风险", "fallback": "替代或恢复措施"}
+        lines = [f"治理点：{checkpoint}", *(f"  {labels[key]}：{flat(value)}" for key, value in explanation.items())]
+        return self.record_on("confirm-checkpoint", text, {"checkpoint_ref": checkpoint, "explanation": explanation,
+                                                          **event_content(note)}, details=lines)
+
+    def open_round(self, text: str, *, to: list[str], candidate_file: Path | None = None) -> dict:
+        """指定 Strategy 本轮责任人（开一轮），可带候选。它是记录事件、不带事件内容，所以对话里确认的原话只记在本机
+        状态里（同建对象、指派）。"""
+        view, action = self.pinned_view(text, ON["open-round"])
+        business = view["business"]
+        self.describe(view)
+        params: dict[str, Any] = {"principal_ids": to}
+        if candidate_file is not None:
+            params["payload"] = read_candidate(candidate_file)
+            self.say(f"本轮带的候选（来自文件 {candidate_file.name}）：")
+            self.show_rows(business, params["payload"])
+        else:
+            self.content(business)
+        target = target_of(business)
+        self.say(f"将要记：{NAMES[action]}（{'、'.join(to)}），{self.whose()}。")
+        receipt = self.submit(self.body(action, target, params, gate_key(action, target, params, self.prefix)))
+        self.report(receipt, business["object_id"])
+        return receipt
+
 
 # ------------------------------------------------------------------ 入口
 def proxy_options(command: argparse.ArgumentParser) -> None:
@@ -763,7 +870,7 @@ def parser() -> argparse.ArgumentParser:
     source.add_argument("--from-snapshot", action="store_true", help="带最新快照里 Agent 起草的候选")
     source.add_argument("--candidate-file", type=Path, help="带文件里的候选（合并补丁 JSON）")
     commit.add_argument("--note", help="写进承诺事件的说明")
-    confirm = sub.add_parser("confirm", help="确认周期目标、Mission 或长期目标：接受或退回")
+    confirm = sub.add_parser("confirm", help="确认周期目标、Mission、长期目标或 Strategy：接受或退回")
     confirm.add_argument("pinned", metavar="<对象 id>@<版本>")
     outcome = confirm.add_mutually_exclusive_group(required=True)
     outcome.add_argument("--accept", dest="outcome", action="store_const", const="accepted")
@@ -788,7 +895,45 @@ def parser() -> argparse.ArgumentParser:
     grant.add_argument("--until", required=True, help="到期时刻，带时区，例如 2026-12-28T23:59:59+08:00")
     revoke = sub.add_parser("revoke-delegation", help="撤销委托")
     revoke.add_argument("event_id", metavar="<登记事件 id>")
-    for command in (commit, confirm, review, create, assign, grant, revoke):
+    rounds = sub.add_parser("open-round", help="指定 Strategy 本轮责任人（开一轮），可带候选；CEO 记")
+    rounds.add_argument("pinned", metavar="<Strategy id>@<版本>")
+    rounds.add_argument("--to", required=True, help="本轮责任人的主体 id，逗号分隔")
+    rounds.add_argument("--candidate-file", type=Path, help="本轮的候选（合并补丁 JSON，只含正式块与正式属性）")
+    agree = sub.add_parser("agree", help="记 Agreement：Strategy 本轮被指定的人")
+    agree.add_argument("pinned", metavar="<Strategy id>@<版本>")
+    agree.add_argument("--note", help="写进 Agreement 的判断")
+    core = sub.add_parser("mark-core", help="标记核心战役（关注）：CEO 记")
+    core.add_argument("pinned", metavar="<Mission id>@<版本>")
+    core.add_argument("--note", help="关注的理由")
+    plan = sub.add_parser("confirm-plan", help="确认 Task 计划：Task DRI 本人")
+    plan.add_argument("pinned", metavar="<Task id>@<版本>")
+    plan.add_argument("--note", help="写进确认事件的说明")
+    change = sub.add_parser("confirm-change", help="确认 Task 改动：Mission DRI 本人")
+    change.add_argument("pinned", metavar="<Task id>@<版本>")
+    change.add_argument("--note", help="写进确认事件的说明")
+    point = sub.add_parser("confirm-checkpoint", help="确认治理点变更：删掉治理点或改它的判断人之前记")
+    point.add_argument("pinned", metavar="<Task id>@<版本>")
+    point.add_argument("--checkpoint", required=True, help="治理点组件的引用：<Task id>@<版本>#<块>/<组件 id>")
+    point.add_argument("--purpose", required=True, help="原始目的")
+    point.add_argument("--evidence", required=True, help="实际证据")
+    point.add_argument("--risk", required=True, help="剩余风险")
+    point.add_argument("--fallback", required=True, help="替代或恢复措施")
+    point.add_argument("--note", help="写进确认事件的说明")
+    complete = sub.add_parser("complete", help="确认完成（Mission、Task）：至少引用一项证据")
+    reopen = sub.add_parser("reopen", help="重开：引用证据或问题组件，写理由")
+    for command in (complete, reopen):
+        command.add_argument("pinned", metavar="<对象 id>@<版本>")
+        command.add_argument("--cite", action="append", default=[], metavar="<引用>",
+                             help="证据或问题组件的引用：事件 id，或 <对象 id>@<版本>[#块[/组件]]；可写多次")
+        command.add_argument("--link", action="append", default=[], metavar="<链接>",
+                             help="材料链接（http:// 或 https://）；可写多次")
+    complete.add_argument("--note", help="写进确认完成事件的说明")
+    reopen.add_argument("--note", help="重开的理由（必填）")
+    cancel = sub.add_parser("cancel", help="取消：写理由")
+    cancel.add_argument("pinned", metavar="<对象 id>@<版本>")
+    cancel.add_argument("--note", help="取消的理由（必填）")
+    for command in (commit, confirm, review, create, assign, grant, revoke, rounds, agree, core, plan, change, point,
+                    complete, reopen, cancel):
         chat_option(command)
     return root
 
@@ -827,6 +972,30 @@ def checked(args: argparse.Namespace) -> None:
             args.record = " ".join(args.record.split())
             if len(args.record) > RECORD_LIMIT:
                 fail(f"--record 不能超过 {RECORD_LIMIT} 个字符")
+    elif args.command in ON:
+        pinned(args.pinned)
+        if args.command in NEEDS_REASON and not (args.note or "").strip():
+            fail(NEEDS_REASON[args.command])
+        if args.command == "open-round":
+            args.to = [item.lower() for item in listed(args.to, "本轮责任人")]
+            bad = [item for item in args.to if re.fullmatch(UUID, item) is None]
+            if bad:
+                fail(f"不是主体 id：{'、'.join(bad)}")
+        elif args.command == "confirm-checkpoint":
+            args.checkpoint = args.checkpoint.strip()
+            if CHECKPOINT.match(args.checkpoint) is None:
+                fail(f"「{args.checkpoint}」不是治理点组件的引用：写成 <Task id>@<版本>#<块>/<组件 id>")
+            if not all(text.strip() for text in (args.purpose, args.evidence, args.risk, args.fallback)):
+                fail("四项说明（--purpose、--evidence、--risk、--fallback）都要写，不能空着")
+        elif args.command in ("complete", "reopen"):
+            args.cite = [cited(item) for item in args.cite]
+            args.link = [item.strip() for item in args.link]
+            bad = [item for item in args.link if LINK.match(item) is None or len(item) > LINK_LIMIT]
+            if bad:
+                fail(f"不是链接（要 http:// 或 https:// 开头，不超过 {LINK_LIMIT} 个字符）：{'、'.join(bad)}")
+            if not args.cite and not args.link:
+                fail("至少写一项证据：--cite <引用> 或 --link <链接>" + ("" if args.command == "complete" else
+                                                                   "（重开也可以引用问题组件）"))
     elif args.command == "show":
         if re.fullmatch(UUID, args.object_id.strip().lower()) is None:
             fail(f"「{args.object_id}」不是对象 id")
@@ -902,6 +1071,16 @@ def main(argv: list[str] | None = None, *, stdin: Any = None, http: Callable[[st
             gate.assign(args.pinned, to=args.to)
         elif args.command == "delegate":
             gate.delegate(to=args.to.strip().lower(), families=args.families, domains=args.domains, until=args.until)
+        elif args.command == "open-round":
+            gate.open_round(args.pinned, to=args.to, candidate_file=args.candidate_file)
+        elif args.command == "confirm-checkpoint":
+            gate.confirm_checkpoint(args.pinned, checkpoint=args.checkpoint, note=args.note, explanation={
+                "purpose": args.purpose.strip(), "evidence": args.evidence.strip(), "residual_risk": args.risk.strip(),
+                "fallback": args.fallback.strip()})
+        elif args.command in ("complete", "reopen"):
+            gate.record_on(args.command, args.pinned, event_content(args.note, args.cite, args.link))
+        elif args.command in ON:
+            gate.record_on(args.command, args.pinned, event_content(args.note))
         else:
             gate.revoke(args.event_id)
     except Declined as exc:

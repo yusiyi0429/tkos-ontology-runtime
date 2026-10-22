@@ -190,7 +190,7 @@ world 的各 scope 已于 2026-10-15 10:25 原地升级到 tkos.world/0.3：对�
 
 ## 十一、记门、建对象、指派：在对话里确认，或自己用 `tkos-gate`
 
-承诺、确认、复盘确认这些门，以及建对象、指派、登记与撤销委托，都由你本人定。`tkos-world update` 会一起装上 `tkos-gate`（v0.8.0 起；在对话里确认后由 Agent 去记，v0.8.2 起）。有两种做法。
+承诺、确认、复盘确认这些门，以及确认完成、重开、取消、建对象、指派、登记与撤销委托，都由你本人定。`tkos-world update` 会一起装上 `tkos-gate`（v0.8.0 起；在对话里确认后由 Agent 去记，v0.8.2 起）。有两种做法。
 
 ### 在对话里确认，由 Agent 去记
 
@@ -219,6 +219,7 @@ tkos-gate confirm <对象 id>@<版本> --accept         # 确认；退回用 --r
 tkos-gate commit <对象 id>@<版本>                   # 承诺周期目标或 Mission
 ```
 
+- 0.8.4 起另有：Task 的三道门（`confirm-plan`、`confirm-change`、`confirm-checkpoint`），Strategy 的一轮（`open-round`、`agree`，确认仍用 `confirm`），标记核心战役（`mark-core`），确认完成（`complete`，至少引用一项证据），重开（`reopen`），取消（`cancel`，要写理由）。`tkos-gate --help` 看全部命令与写法。
 - `@<版本>` 是你看过的那一版，即 `show` 里的「第 N 版」。之后对象被改过，命令会停下，请重新看。
 - 终端里没设 `TKOS_WORLD_API_URL` 的，在 `tkos-gate` 后加 `--api https://world.example.com`。
 

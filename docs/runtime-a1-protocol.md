@@ -19,6 +19,7 @@
 | 控制面 GUC | `app.gov_control_plane='on'`（且 session_user 必须真是数据库 owner/成员） |
 
 常量集中在 `governed/profile.py`；规范化与摘要（tkos-json-v1）在 `governed/canon.py`。
+字节规则与固定向量见 [tkos-json-v1 规范](contracts/tkos-json-v1.md)。
 冻结工件（profile-core.json、主契约精确字节）随包携带于
 `governed/resources/`，由 `governed/artifacts.py` 装载并在装载时校验钉住 SHA256；
 运行时不解析任何 Semantica 目录绝对路径。

@@ -2,10 +2,55 @@
 from __future__ import annotations
 
 import hashlib
+import json
+from pathlib import Path
+import sys
 
 import pytest
 
 from memory_service_runtime.governed import canon
+
+VECTORS = json.loads((Path(__file__).resolve().parents[2] / "docs/contracts/tkos-json-v1-vectors.json")
+                     .read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def default_integer_digit_limit():
+    previous = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(4300)
+    try:
+        yield
+    finally:
+        sys.set_int_max_str_digits(previous)
+
+
+def test_the_vector_set_has_unique_names_and_at_least_forty_cases():
+    assert VECTORS["scheme"] == canon.HASH_SCHEME
+    names = [item["name"] for item in VECTORS["vectors"]]
+    assert len(names) >= 40 and len(set(names)) == len(names)
+
+
+@pytest.mark.parametrize("vector", VECTORS["vectors"], ids=lambda vector: vector["name"])
+def test_tkos_json_v1_vectors(vector, default_integer_digit_limit):
+    assert ("input" in vector) != ("input_hex" in vector)
+    raw = vector["input"].encode("utf-8") if "input" in vector else bytes.fromhex(vector["input_hex"])
+    if "reject" in vector:
+        error = ValueError if vector["reject"] == "integer-digit-limit" else canon.CanonError
+        with pytest.raises(error) as caught:
+            canon.load_json_bytes(raw)
+        assert type(caught.value) is error
+        return
+    expected = vector["canonical"].encode("utf-8")
+    value = canon.load_json_bytes(raw)
+    assert canon.canonicalize(value) == expected
+    assert canon.digest(value) == vector["sha256"] == hashlib.sha256(expected).hexdigest()
+    assert canon.canonicalize(canon.load_json_bytes(expected)) == expected
+
+
+def test_integer_serialization_uses_the_same_default_digit_limit(default_integer_digit_limit):
+    with pytest.raises(ValueError) as caught:
+        canon.canonicalize(10 ** 4300)
+    assert type(caught.value) is ValueError
 
 
 def test_canonicalize_sorts_keys_recursively_and_uses_compact_separators():

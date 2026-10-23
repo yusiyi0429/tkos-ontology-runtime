@@ -25,7 +25,7 @@ idempotency_key / reason / params / contract_version`）。
   （review 12）：编译集合不扩大，registry 不含即 409；A1 默认 Contract-A
   metadata-only registry 完全不变，无静默激活。
 - 请求哈希沿用 `request.model_dump(mode="json", exclude_none=True)` +
-  tkos-json-v1 SHA-256；幂等重放、IDEMPOTENCY_CONFLICT(409) 语义不变。
+  [tkos-json-v1](contracts/tkos-json-v1.md) SHA-256；幂等重放、IDEMPOTENCY_CONFLICT(409) 语义不变。
   重放只在**当前**读取权下返回原回执，不恢复任何现行授权。
 
 ### 0.2 公司身份与 Round 归属域（review 1）

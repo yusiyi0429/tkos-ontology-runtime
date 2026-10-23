@@ -4,6 +4,8 @@
 
 ## 一、先向管理员要凭证
 
+自行实现客户端或核对摘要时，字节规则与固定向量见 [tkos-json-v1 规范](contracts/tkos-json-v1.md)。
+
 每人一枚**你本人身份的凭证**（2026-10-21 起，ADR-0016）。MCP（Codex、Claude Code 里的 Agent）、`tkos-world` 命令行、`tkos-gate` 都用这一枚，写入都记在你本人名下。以前另发过的 Agent 凭证，换成本人凭证后就不用了。
 
 - 凭证是 Bearer token，有有效期，只在发给你的那个 scope 里有效，看不到别的 scope 的对象。

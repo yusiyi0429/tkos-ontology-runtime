@@ -1,0 +1,151 @@
+"""日进展日期选择：法定休息日、调休、长假、跨年与本人日历例外。"""
+from datetime import date
+import importlib.util
+import json
+from pathlib import Path
+from urllib.error import HTTPError
+from unittest.mock import Mock
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "skills/tkos-world-daily/scripts/select_dates.py"
+CALENDAR = json.loads((ROOT / "tests/fixtures/holiday-cn-2026.json").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def selector(monkeypatch):
+    spec = importlib.util.spec_from_file_location("tkos_daily_select_dates", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    response = Mock()
+    response.__enter__ = Mock(return_value=response)
+    response.__exit__ = Mock(return_value=False)
+    response.read.return_value = json.dumps(CALENDAR).encode()
+    monkeypatch.setattr(module, "urlopen", Mock(return_value=response))
+    return module
+
+
+@pytest.mark.parametrize("today,previous", [
+    ("2026-10-23", "2026-10-22"),
+    ("2026-10-08", "2026-09-30"),  # 国庆长假，回看超过三个自然日
+    ("2026-10-10", "2026-10-09"),  # 周六调休
+    ("2026-10-12", "2026-10-10"),  # 周一补的是调休周六
+    ("2026-09-28", "2026-09-24"),  # 中秋长假
+    ("2026-02-24", "2026-02-14"),  # 春节前最后一个工作日也是周六
+])
+def test_cn_workdays_use_the_served_calendar(selector, today, previous):
+    assert selector.select_dates(date.fromisoformat(today)) == {
+        "calendar": "cn", "date": today, "previous_workday": previous,
+    }
+
+
+@pytest.mark.parametrize("today", ["2026-10-01", "2026-10-07", "2026-10-11"])
+def test_auto_run_skips_holidays_and_regular_weekends(selector, today):
+    assert selector.select_dates(date.fromisoformat(today)) == {
+        "calendar": "cn", "date": None, "previous_workday": None,
+    }
+
+
+def test_cross_year_loads_each_year_once(selector):
+    def response_for(request, timeout):
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        year = int(request.rsplit("/", 1)[1].split(".")[0])
+        # 跨年候选只到 2025-12-31，该天没有节假日例外。
+        response.read.return_value = json.dumps(CALENDAR if year == 2026 else {"year": year, "days": []}).encode()
+        return response
+    selector.urlopen.side_effect = response_for
+    assert selector.select_dates(date(2026, 1, 4))["previous_workday"] == "2025-12-31"
+    assert [call.args[0] for call in selector.urlopen.call_args_list] == [
+        "https://calendar.example.com/static/holiday-cn/2026.json",
+        "https://calendar.example.com/static/holiday-cn/2025.json",
+    ]
+
+
+@pytest.mark.parametrize("today,previous", [
+    ("2026-10-01", "2026-09-30"),
+    ("2026-10-05", "2026-10-02"),
+    ("2026-10-08", "2026-10-07"),
+])
+def test_weekdays_exception_keeps_siyis_holiday_writing_and_backfill(selector, today, previous):
+    selector.urlopen.side_effect = OSError("日历离线")
+    assert selector.select_dates(date.fromisoformat(today), "weekdays") == {
+        "calendar": "weekdays", "date": today, "previous_workday": previous,
+    }
+    selector.urlopen.assert_not_called()
+
+
+def test_weekdays_exception_keeps_the_existing_weekend_rest(selector):
+    assert selector.select_dates(date(2026, 10, 10), "weekdays")["date"] is None
+    selector.urlopen.assert_not_called()
+
+
+@pytest.mark.parametrize("calendar", ["cn", "weekdays"])
+@pytest.mark.parametrize("requested", ["2026-10-01", "2026-10-11"])
+def test_explicit_backfill_is_not_filtered_or_dependent_on_the_calendar(selector, calendar, requested):
+    selector.urlopen.side_effect = OSError("日历离线")
+    assert selector.select_dates(date(2026, 10, 23), calendar, date.fromisoformat(requested)) == {
+        "calendar": "explicit", "date": requested, "previous_workday": None,
+    }
+    selector.urlopen.assert_not_called()
+
+
+def test_calendar_failure_stops_instead_of_silently_skipping(selector):
+    selector.urlopen.side_effect = OSError("日历离线")
+    with pytest.raises(OSError, match="日历离线"):
+        selector.select_dates(date(2026, 10, 23))
+
+
+def test_a_missing_year_is_reported_instead_of_guessed(selector):
+    selector.urlopen.side_effect = HTTPError("https://example.invalid/2025.json", 404, "Not Found", {}, None)
+    with pytest.raises(OSError, match="2025 年日历读取失败.*404"):
+        selector.load_calendar(2025)
+
+
+@pytest.mark.parametrize("bad", [
+    {"year": 2025, "days": []},
+    {"year": 2026, "days": {}},
+    {"year": 2026, "days": [{"date": "2026-10-01", "isOffDay": "true"}]},
+    {"year": 2026, "days": [{"date": "2025-10-01", "isOffDay": True}]},
+])
+def test_bad_calendar_cannot_turn_into_an_implicit_workday(selector, bad):
+    selector.urlopen.return_value.read.return_value = json.dumps(bad).encode()
+    with pytest.raises(ValueError):
+        selector.select_dates(date(2026, 10, 23))
+
+
+def test_cli_reads_the_personal_calendar_setting(selector, tmp_path, capsys):
+    config = tmp_path / "daily.json"
+    config.write_text('{"work_calendar": "weekdays"}', encoding="utf-8")
+    assert selector.main(["--config", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out)["calendar"] == "weekdays"
+    selector.urlopen.assert_not_called()
+
+
+def test_cli_reports_an_invalid_calendar_setting(selector, tmp_path, capsys):
+    config = tmp_path / "daily.json"
+    config.write_text('{"work_calendar": "typo"}', encoding="utf-8")
+    assert selector.main(["--config", str(config)]) == 2
+    assert "work_calendar" in capsys.readouterr().err
+
+
+def test_cli_calendar_error_returns_no_plan(selector, tmp_path, capsys):
+    config = tmp_path / "daily.json"
+    config.write_text("{}", encoding="utf-8")
+    selector.urlopen.side_effect = HTTPError("https://example.invalid/calendar.json", 404, "Not Found", {}, None)
+    assert selector.main(["--config", str(config)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and "404" in captured.err and "不收集、不写入" in captured.err
+
+
+def test_skill_and_scheduling_use_the_same_date_selector():
+    skill = (ROOT / "skills/tkos-world-daily/SKILL.md").read_text(encoding="utf-8")
+    scheduling = (ROOT / "skills/tkos-world-daily/references/scheduling.md").read_text(encoding="utf-8")
+    assert "scripts/select_dates.py" in skill and "previous_workday" in skill
+    assert '"work_calendar": "weekdays"' in skill and "于斯一" in skill
+    assert "最多回看 3 个自然日" not in skill
+    assert "BYDAY=MO,TU,WE,TH,FR" not in scheduling and "**Weekdays**" not in scheduling
+    assert "每个自然日" in scheduling and "select_dates.py" in scheduling

@@ -183,6 +183,21 @@ def _collector():
     return module
 
 
+def test_collect_sessions_can_select_dates_without_collecting_or_writing(tmp_path, capsys, monkeypatch):
+    """已安装任务继续使用原有的只读收集命令入口；选日模式只输出 JSON。"""
+    module = _collector()
+    monkeypatch.setattr(module, "collect", lambda *args: pytest.fail("选日时不应收集会话"))
+    config = tmp_path / "daily.json"
+    config.write_text('{"work_calendar": "weekdays"}', encoding="utf-8")
+    out = tmp_path / "sessions.md"
+    assert module.main(["--select-dates", "--date", "2026-10-01", "--config", str(config),
+                        "--out", str(out)]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "calendar": "explicit", "date": "2026-10-01", "previous_workday": None,
+    }
+    assert not out.exists()
+
+
 def _write(path: Path, lines: list[dict], when: datetime) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")

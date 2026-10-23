@@ -24,6 +24,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import sys
 from typing import Any, Iterator, Optional
 
@@ -345,7 +346,8 @@ def render(sessions: list[Session], day: date, tz: timezone, max_chars: int, max
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="汇总本机 Codex 与 Claude Code 某一天的会话（只读，不联网）。")
+    parser = argparse.ArgumentParser(description="汇总本机会话（默认只读、不联网）；--select-dates 只选日，可读取工作日历。")
+    parser.add_argument("--select-dates", action="store_true", help="只输出日进展选日 JSON，不收集会话、不写文件")
     parser.add_argument("--date", type=date.fromisoformat, help="哪一天，YYYY-MM-DD；默认今天")
     parser.add_argument("--tz", type=parse_offset, help="时区，例如 +08:00；默认本机时区")
     parser.add_argument("--codex-home", type=Path, default=Path.home() / ".codex")
@@ -356,6 +358,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--config", type=Path, default=Path.home() / ".tkos-world" / "daily.json",
                         help="日进展配置，读其中的 session_dirs（只列这些目录下的会话）")
     args = parser.parse_args(argv)
+    if args.select_dates:
+        selector = runpy.run_path(str(Path(__file__).with_name("select_dates.py")))
+        plan_args = ["--config", str(args.config)]
+        if args.date:
+            plan_args += ["--date", args.date.isoformat()]
+        return selector["main"](plan_args)
     try:
         dirs = session_dirs(args.config)
     except ValueError as exc:

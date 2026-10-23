@@ -16,6 +16,8 @@ _BODY = json.dumps({"error": {"code": "REQUEST_TOO_LARGE", "message": "The reque
 
 
 def _limit(path: str) -> int:
+    if path == "/v1/credentials/claim":
+        return 4096
     if path == _EVIDENCE_PATH:
         return EVIDENCE_LIMIT
     try:

@@ -14,7 +14,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, St
 from typing import Literal
 from psycopg.types.json import Jsonb
 
-from memory_service_runtime.governed import canon, db, evidence, protocol, readers, service, workbench, workspace_v02_guard
+from memory_service_runtime.governed import canon, credential_invites, db, evidence, protocol, readers, service, workbench, workspace_v02_guard
 from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.method_versions import METHOD_VERSIONS, SINCE_V02
 from memory_service_runtime.governed.models import ActionRequest
@@ -29,6 +29,26 @@ def bearer(authorization: Annotated[str | None, Header()] = None) -> str:
     if not authorization or not authorization.startswith("Bearer ") or not authorization[7:].strip():
         raise GovernedError("UNAUTHENTICATED", "A valid bearer identity is required", status=401)
     return authorization[7:].strip()
+
+
+class CredentialClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    invite_code: Annotated[StrictStr, Field(pattern=r"^[A-Za-z0-9_-]{43}$", min_length=43, max_length=43)]
+
+
+@router.post("/credentials/claim")
+def claim_credential(body: CredentialClaim, request: Request):
+    result = credential_invites.claim(body.invite_code, request.client.host if request.client else "unknown")
+    headers = {"Cache-Control": "no-store"}
+    error = result.get("error")
+    if error:
+        limited = error == "INVITE_RATE_LIMITED"
+        if limited:
+            headers["Retry-After"] = "60"
+        message = "Too many claim attempts; retry later." if limited else "The invitation is unavailable or expired."
+        return JSONResponse(status_code=429 if limited else 410,
+                            content={"error": {"code": error, "message": message}}, headers=headers)
+    return JSONResponse(content=result, headers=headers)
 
 
 class ContextRequest(BaseModel):
@@ -572,7 +592,7 @@ def install_errors(app):
     # Keep compatibility routes' existing validation format unchanged.
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        if request.url.path.startswith(("/v1/actions", "/v1/objects", "/v1/action-receipts", "/v1/evidence-assets", "/v1/context-packs", "/v1/object-types", "/v1/domains", "/v1/method", "/v1/world", "/v1/context-graph/narrative", "/v1/identity", "/v1/workspaces", "/v1/workspace-scenes", "/v1/workspace-sources", "/v1/dashboard", "/v1/governance")):
+        if request.url.path.startswith(("/v1/credentials", "/v1/actions", "/v1/objects", "/v1/action-receipts", "/v1/evidence-assets", "/v1/context-packs", "/v1/object-types", "/v1/domains", "/v1/method", "/v1/world", "/v1/context-graph/narrative", "/v1/identity", "/v1/workspaces", "/v1/workspace-scenes", "/v1/workspace-sources", "/v1/dashboard", "/v1/governance")):
             return JSONResponse(status_code=422, content={"error": {"code": "INVALID_REQUEST", "message": "Request does not match the governed API schema"}}, headers={"Cache-Control": "no-store"})
         from fastapi.exception_handlers import request_validation_exception_handler
         return await request_validation_exception_handler(request, exc)

@@ -66,8 +66,9 @@ def _begin(conn: psycopg.Connection, scope_id: str | None = None) -> None:
               "The control plane requires the database owner role; the GUC alone is not sufficient.")
 
 
-def _require_scope(conn: psycopg.Connection, scope_id: str) -> None:
-    row = conn.execute("SELECT scope_id FROM gov_scopes WHERE scope_id=%s", (scope_id,)).fetchone()
+def _require_scope(conn: psycopg.Connection, scope_id: str, *, lock: bool = False) -> None:
+    row = conn.execute("SELECT scope_id FROM gov_scopes WHERE scope_id=%s" + (" FOR UPDATE" if lock else ""),
+                       (scope_id,)).fetchone()
     if row is None:
         _fail("SCOPE_NOT_FOUND", "The named scope does not exist.")
 
@@ -722,13 +723,14 @@ def _token_file(path: str) -> Iterator[Callable[[str], None]]:
 
 
 def _commit_then_write(conn: psycopg.Connection, write: Callable[[str], None], token: str,
-                       credential_id: str) -> None:
+                       credential_id: str, *, kind: str = "Credential") -> None:
     conn.commit()
     try:
         write(token)
     except OSError as exc:
-        _fail("TOKEN_FILE_UNWRITABLE", f"Credential {credential_id} was committed but its token could not be written"
-              f" ({exc.__class__.__name__}); revoke it and issue a new one.")
+        recovery = "issue a new invitation to invalidate this one" if kind == "Invitation" else "revoke it and issue a new one"
+        _fail("TOKEN_FILE_UNWRITABLE", f"{kind} {credential_id} was committed but its token could not be written"
+              f" ({exc.__class__.__name__}); {recovery}.")
 
 
 def _advance_epoch(conn: psycopg.Connection, scope_id: str) -> int:
@@ -737,16 +739,20 @@ def _advance_epoch(conn: psycopg.Connection, scope_id: str) -> int:
                         (scope_id,)).fetchone()["auth_epoch"]
 
 
-def _new_credential(conn: psycopg.Connection, scope_id: str, principal_id: str, label: str,
-                    expires_in_days: int | None, access_level: str = "full",
-                    issued_to: str | None = None, purpose: str | None = None) -> tuple[dict[str, Any], str]:
-    """插入新凭证的摘要，返回凭证行与凭证本身；expires_in_days 为 None 表示显式声明永不过期。
-    access_level 是 full 或 read（只读凭证，#161）。"""
+def _check_credential_terms(expires_in_days: int | None, issued_to: str | None, purpose: str | None) -> None:
     if expires_in_days is not None and expires_in_days < 1:
         _fail("INVALID_REQUEST", "expires_in_days must be at least 1.")
     for name, value, limit in (("issued_to", issued_to, 200), ("purpose", purpose, 500)):
         if value is not None and (not isinstance(value, str) or value != value.strip() or not 1 <= len(value) <= limit):
             _fail("INVALID_REQUEST", f"{name} must be trimmed text of 1 to {limit} characters.")
+
+
+def _new_credential(conn: psycopg.Connection, scope_id: str, principal_id: str, label: str,
+                    expires_in_days: int | None, access_level: str = "full",
+                    issued_to: str | None = None, purpose: str | None = None) -> tuple[dict[str, Any], str]:
+    """插入新凭证的摘要，返回凭证行与凭证本身；expires_in_days 为 None 表示显式声明永不过期。
+    access_level 是 full 或 read（只读凭证，#161）。"""
+    _check_credential_terms(expires_in_days, issued_to, purpose)
     principal = conn.execute("SELECT active FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
                              (scope_id, principal_id)).fetchone()
     if principal is None or not principal["active"]:
@@ -769,7 +775,7 @@ def issue_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dict
     access_level = "read" if getattr(args, "read_only", False) else "full"
     with _token_file(args.token_file) as write:
         _begin(conn, args.scope_id)
-        _require_scope(conn, args.scope_id)
+        _require_scope(conn, args.scope_id, lock=True)
         issued, token = _new_credential(conn, args.scope_id, args.principal_id, args.label, args.expires_in_days,
                                         access_level, getattr(args, "issued_to", None), getattr(args, "purpose", None))
         _audit(conn, args.scope_id, "credential_issued", {
@@ -780,11 +786,56 @@ def issue_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dict
     return {**issued, "token_file": args.token_file}
 
 
+def issue_invite(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """24 小时一次性本人邀请码，只写进私有文件；重签使同人旧未领码失效，不动已有凭证。"""
+    issued_to, purpose = getattr(args, "issued_to", None), getattr(args, "purpose", None)
+    _check_credential_terms(args.expires_in_days, issued_to, purpose)
+    if args.grace_minutes < 0:
+        _fail("INVALID_REQUEST", "grace_minutes cannot be negative.")
+    with _token_file(args.invite_file) as write:
+        _begin(conn, args.scope_id)
+        _require_scope(conn, args.scope_id, lock=True)
+        principal = conn.execute("SELECT principal_type,active FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
+                                 (args.scope_id, args.principal_id)).fetchone()
+        if not principal or not principal["active"] or principal["principal_type"] != "human":
+            _fail("PRINCIPAL_NOT_FOUND", "Invitations require an existing active human principal in this scope.")
+        previous = conn.execute("UPDATE gov_credential_invites SET expires_at=clock_timestamp()"
+            " WHERE scope_id=%s AND principal_id=%s AND claimed_at IS NULL AND expires_at>clock_timestamp()"
+            " RETURNING invite_id", (args.scope_id, args.principal_id)).fetchall()
+        code = secrets.token_urlsafe(32)
+        row = conn.execute("""INSERT INTO gov_credential_invites
+            (scope_id,principal_id,invite_digest,access_level,credential_expires_in_days,label,issued_to,purpose,grace_minutes)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            RETURNING invite_id,principal_id,access_level,credential_expires_in_days,expires_at,label,issued_to,purpose,grace_minutes""",
+            (args.scope_id, args.principal_id, hashlib.sha256(code.encode()).hexdigest(),
+             "read" if getattr(args, "read_only", False) else "full", args.expires_in_days, args.label,
+             issued_to, purpose, args.grace_minutes)).fetchone()
+        issued = jsonable(dict(row))
+        _audit(conn, args.scope_id, "credential_invite_issued", {**issued, "reason": args.reason,
+            "superseded_invite_ids": [str(row["invite_id"]) for row in previous]}, args.actor)
+        _commit_then_write(conn, write, code, issued["invite_id"], kind="Invitation")
+    return {**issued, "invite_file": args.invite_file}
+
+
 def rotate_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     """为同一主体签发新凭证，访问级别沿用旧凭证；旧凭证在宽限期后过期，宽限期为 0 则立即吊销（先推进 auth_epoch）。"""
+    inviting = getattr(args, "invite", False)
+    grace = args.grace_minutes if args.grace_minutes is not None else (5 if inviting else 0)
+    if inviting:
+        if not getattr(args, "invite_file", None):
+            _fail("INVALID_REQUEST", "--invite requires --invite-file.")
+        _begin(conn, args.scope_id)
+        _require_scope(conn, args.scope_id, lock=True)
+        old = conn.execute("SELECT principal_id,label,access_level,issued_to,purpose FROM gov_credentials"
+            " WHERE scope_id=%s AND credential_id=%s", (args.scope_id, args.credential_id)).fetchone()
+        if not old:
+            _fail("CREDENTIAL_NOT_FOUND", "No credential with this id exists in the scope.")
+        return issue_invite(conn, argparse.Namespace(**(vars(args) | {
+            "principal_id": str(old["principal_id"]), "label": old["label"], "read_only": old["access_level"] == "read",
+            "issued_to": old["issued_to"], "purpose": old["purpose"], "grace_minutes": grace})))
     with _token_file(args.token_file) as write:
         _begin(conn, args.scope_id)
-        _require_scope(conn, args.scope_id)
+        _require_scope(conn, args.scope_id, lock=True)
         old = conn.execute(
             """SELECT credential_id, principal_id, label, access_level, issued_to, purpose FROM gov_credentials
                WHERE scope_id=%s AND credential_id=%s AND revoked_at IS NULL
@@ -792,23 +843,23 @@ def rotate_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dic
             (args.scope_id, args.credential_id)).fetchone()
         if old is None:
             _fail("CREDENTIAL_NOT_FOUND", "No current credential with this id exists in the scope.")
-        if args.grace_minutes < 0:
+        if grace < 0:
             _fail("INVALID_REQUEST", "grace_minutes cannot be negative.")
         issued, token = _new_credential(conn, args.scope_id, str(old["principal_id"]), old["label"],
                                         args.expires_in_days, old["access_level"], old["issued_to"], old["purpose"])
         epoch = None
-        if args.grace_minutes:
+        if grace:
             conn.execute(
                 """UPDATE gov_credentials SET expires_at = LEAST(COALESCE(expires_at, 'infinity'),
                                                                  clock_timestamp() + make_interval(mins => %s))
-                   WHERE scope_id=%s AND credential_id=%s""", (args.grace_minutes, args.scope_id, args.credential_id))
+                   WHERE scope_id=%s AND credential_id=%s""", (grace, args.scope_id, args.credential_id))
         else:
             epoch = _advance_epoch(conn, args.scope_id)
             conn.execute("UPDATE gov_credentials SET revoked_at = clock_timestamp() WHERE scope_id=%s AND credential_id=%s",
                          (args.scope_id, args.credential_id))
         _audit(conn, args.scope_id, "credential_rotated", {
             "replaced_credential_id": args.credential_id, "credential_id": issued["credential_id"],
-            "principal_id": str(old["principal_id"]), "grace_minutes": args.grace_minutes,
+            "principal_id": str(old["principal_id"]), "grace_minutes": grace,
             "access_level": old["access_level"], "expires_at": issued["expires_at"], "auth_epoch": epoch,
             "issued_to": issued["issued_to"], "purpose": issued["purpose"],
             "reason": args.reason}, args.actor)
@@ -981,12 +1032,27 @@ def main() -> None:
     p.add_argument("--token-file", required=True)
     p.add_argument("--reason", required=True)
 
+    p = base("issue-invite", help="签 24 小时一次性本人邀请码，只写进 --invite-file")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--principal-id", required=True)
+    p.add_argument("--label", default="")
+    p.add_argument("--issued-to")
+    p.add_argument("--purpose")
+    p.add_argument("--read-only", action="store_true")
+    p.add_argument("--grace-minutes", type=int, default=5)
+    _expiry(p)
+    p.add_argument("--invite-file", required=True)
+    p.add_argument("--reason", required=True)
+
     p = base("rotate-credential", help="为同一主体签发新凭证，访问级别沿用旧凭证，旧凭证在宽限期后过期（0 为立即吊销）")
     p.add_argument("--scope-id", required=True)
     p.add_argument("--credential-id", required=True)
-    p.add_argument("--grace-minutes", type=int, default=0)
+    p.add_argument("--grace-minutes", type=int, default=None, help="普通轮换默认 0；--invite 默认 5")
+    p.add_argument("--invite", action="store_true", help="只发邀请码，领取时才替换旧凭证")
     _expiry(p)
-    p.add_argument("--token-file", required=True)
+    files = p.add_mutually_exclusive_group(required=True)
+    files.add_argument("--token-file")
+    files.add_argument("--invite-file")
     p.add_argument("--reason", required=True)
 
     p = base("revoke-credential", help="立即吊销一个凭证")
@@ -1012,6 +1078,7 @@ def main() -> None:
         "status": status,
         "evidence-orphans": evidence_orphans,
         "issue-credential": issue_credential,
+        "issue-invite": issue_invite,
         "rotate-credential": rotate_credential,
         "revoke-credential": revoke_credential,
         "list-credentials": list_credentials,

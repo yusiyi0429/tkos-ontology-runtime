@@ -144,7 +144,7 @@ def test_revocation_waits_for_an_in_flight_transaction_that_already_passed_the_f
     with db.transaction(token):  # 已过栅栏、还没提交
         worker = threading.Thread(target=revoke)
         worker.start()
-        assert _waits_for_a_lock("UPDATE gov_scopes SET auth_epoch")
+        assert _waits_for_a_lock("UPDATE gov_scopes SET auth_epoch" if how == "revoke" else "SELECT scope_id FROM gov_scopes")
         assert not finished.is_set()
     worker.join(30)
     assert not failures and finished.is_set()

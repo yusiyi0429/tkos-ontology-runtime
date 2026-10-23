@@ -66,7 +66,9 @@ def grants(environment: Environment):
             conn.execute(sql.SQL('GRANT ' + privileges + ' ON TABLE public.{} TO {}').format(
                 sql.Identifier(table), sql.Identifier(app)))
         conn.execute(sql.SQL('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}').format(sql.Identifier(app)))
+        release.grant_credential_claim(conn, app)
     with psycopg.connect(environment.values['APP_DATABASE_URL']) as conn:
+        release.verify_credential_claim(conn, app)
         effective = conn.execute(
             "SELECT tablename, " + ", ".join(
                 "has_table_privilege(current_user, quote_ident(schemaname)||'.'||quote_ident(tablename), '"

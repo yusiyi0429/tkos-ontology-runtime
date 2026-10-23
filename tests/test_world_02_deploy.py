@@ -73,13 +73,15 @@ def test_invalid_issuance_metadata_is_refused_before_provisioning(key, value) ->
 
 @pytest.mark.parametrize("script", ["add-principals.sh", "provision-and-install.sh"])
 @pytest.mark.parametrize("metadata", [{}, {"issued_to": "E&O 接入维护方", "purpose": '读取上下文 "原样" $(literal)'}])
-def test_signing_scripts_forward_metadata_as_intact_arguments_without_docker(tmp_path, script, metadata) -> None:
+@pytest.mark.parametrize("invite", [False, True])
+@pytest.mark.parametrize("kind", ["human", "agent"])
+def test_signing_scripts_forward_metadata_as_intact_arguments_without_docker(tmp_path, script, metadata, invite, kind) -> None:
     source, lab, tools = tmp_path / "source", tmp_path / "lab", tmp_path / "bin"
     (source / "deploy" / "offline-release").mkdir(parents=True)
     out = lab / "out"
     out.mkdir(parents=True)
     tools.mkdir()
-    principal = {"principal_id": "synthetic-principal", "read_only": True, **metadata}
+    principal = {"principal_id": "synthetic-principal", "type": kind, "read_only": True, **metadata}
     (out / "ids.json").write_text(json.dumps({"scope_id": "synthetic-scope", "tenant_id": "synthetic-tenant",
         "domains": {}, "principals": {"reader": principal}}))
     (out / "other.token").write_text("synthetic-placeholder")  # provision 脚本最后的只读 ls
@@ -91,8 +93,9 @@ def test_signing_scripts_forward_metadata_as_intact_arguments_without_docker(tmp
     docker = tools / "docker"
     docker.write_text(f"#!{sys.executable}\n" + '''import json, os, pathlib, sys
 args = sys.argv[1:]
-if "issue-credential" in args:
-    args = args[args.index("issue-credential") + 1:]
+if "issue-credential" in args or "issue-invite" in args:
+    command = "issue-invite" if "issue-invite" in args else "issue-credential"
+    args = args[args.index(command):]
     pathlib.Path(os.environ["RECORDED_ARGS"]).write_text(json.dumps(args))
     print(json.dumps({"credential_id": "synthetic-id"}))
 elif "status" in args:
@@ -101,11 +104,15 @@ else:
     print("{}")
 ''')
     docker.chmod(0o700)
-    result = subprocess.run(["bash", str(DEPLOY / script)], capture_output=True, text=True,
+    result = subprocess.run(["bash", str(DEPLOY / script), *(["--invite"] if invite else [])], capture_output=True, text=True,
         env={**os.environ, "SRC": str(source), "LAB": str(lab), "ADD": str(addition),
              "OUT": str(out), "RECORDED_ARGS": str(recorded), "PATH": str(tools) + os.pathsep + os.environ["PATH"]})
     assert result.returncode == 0, result.stderr
     args = json.loads(recorded.read_text())
+    inviting = invite and kind == "human"
+    assert args[0] == ("issue-invite" if inviting else "issue-credential")
+    flag = "--invite-file" if inviting else "--token-file"
+    assert args[args.index(flag) + 1] == ("/ops/out/reader.invite" if inviting else "/ops/out/reader.token")
     assert "--read-only" in args
     for key in ("issued_to", "purpose"):
         flag = "--" + key.replace("_", "-")
@@ -226,7 +233,7 @@ def install_step(tmp_path, recorded: str, status_default: str, contract: str | N
     (tmp_path / "lab" / "add.json").write_text("{}")
     (out / "ids.json").write_text(json.dumps({"scope_id": "S", "tenant_id": "T", "contract_version": recorded,
                                               "domains": {"company": "D1"},
-                                              "principals": {"ceo": {"principal_id": "P"}}}))
+                                              "principals": {"ceo": {"principal_id": "P", "type": "human"}}}))
     (out / "ceo.token").write_text("x")
     for domain_id, policy in (pending or {}).items():
         (out / f"activation-{domain_id}.json").write_text(json.dumps(policy))

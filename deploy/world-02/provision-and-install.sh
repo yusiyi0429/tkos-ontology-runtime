@@ -4,8 +4,12 @@
 # CONTRACT_VERSION 是 scope 的默认契约：默认 tkos.world/0.2（命令与以前相同）；给 tkos.world/0.3 就直接按 0.3 供给，
 # 装 0.3 的 profile、支持登记与激活策略，与原地升级（upgrade-world）装的材料一致。
 # 用法：SRC=<源码目录> LAB=<实例目录> [SPEC=<spec，默认 $LAB/spec.json>] [OUT=<输出目录，默认 $LAB/out>] \
-#       [CONTRACT_VERSION=tkos.world/0.3] bash provision-and-install.sh
+#       [CONTRACT_VERSION=tkos.world/0.3] bash provision-and-install.sh [--invite]
+# --invite：HUMAN 发 24 小时邀请码，领取时才替换旧凭证；服务 Agent 仍直接签凭证。
 set -euo pipefail
+INVITE=false
+if [ "${1:-}" = "--invite" ]; then INVITE=true; shift; fi
+[ "$#" -eq 0 ] || { echo "用法：bash provision-and-install.sh [--invite]"; exit 2; }
 : "${SRC:?SRC=源码目录}"; : "${LAB:?LAB=实例目录}"
 SPEC="${SPEC:-$LAB/spec.json}"; OUT="${OUT:-$LAB/out}"
 V="${CONTRACT_VERSION:-tkos.world/0.2}"
@@ -60,14 +64,17 @@ ctl status --scope-id "$SCOPE"
 
 echo "== 5. issue credentials (90 天有效期，到期前用 rotate-credential 轮换)"
 # ids.json 里标了 read_only 的主体签只读凭证（#161）；没标的命令与以前完全一样，旧版控制面也认。
-ids "[print(k, p['principal_id'], 'read' if p.get('read_only') else '') for k, p in ids['principals'].items()]" |
-while read -r key pid ro; do
-  [ -s "$OUT/$key.token" ] && { echo "$key.token 已存在，跳过"; continue; }
+ids "[print(k, p['principal_id'], 'read' if p.get('read_only') else 'full', p['type']) for k, p in ids['principals'].items()]" |
+while read -r key pid level kind; do
+  command=issue-credential; suffix=token; file_flag=--token-file
+  if $INVITE && [ "$kind" = human ]; then command=issue-invite; suffix=invite; file_flag=--invite-file; fi
+  [ -s "$OUT/$key.$suffix" ] && { echo "$key.$suffix 已存在，跳过"; continue; }
+  ro=""; [ "$level" != read ] || ro=--read-only
   issued_to=$(ids "print(ids['principals']['$key'].get('issued_to', ''))")
   purpose=$(ids "print(ids['principals']['$key'].get('purpose', ''))")
-  ctl issue-credential --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 ${ro:+--read-only} \
+  ctl "$command" --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 ${ro:+--read-only} \
     ${issued_to:+--issued-to "$issued_to"} ${purpose:+--purpose "$purpose"} \
-    --token-file "/ops/out/$key.token" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('credential_id','principal_id','label','access_level','expires_at','issued_to','purpose','token_file')})"
+    "$file_flag" "/ops/out/$key.$suffix" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('invite_id','credential_id','principal_id','label','access_level','expires_at','issued_to','purpose','token_file','invite_file')})"
 done
-ls -l "$OUT"/*.token
+ls -l "$OUT"
 echo "STEPS_4_5_DONE"

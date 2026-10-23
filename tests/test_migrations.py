@@ -73,6 +73,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0040_credential_access_level.sql",
             "0041_world_v03.sql",
             "0042_credential_usage.sql",
+            "0043_credential_invites.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []
@@ -323,6 +324,9 @@ def test_0042_preserves_existing_credentials_and_does_not_invent_usage_or_recipi
     newest = copy / "0042_credential_usage.sql"
     held = newest.read_bytes()
     newest.unlink()
+    later = {path: path.read_bytes() for path in copy.glob("*.sql") if path.name > newest.name}
+    for path in later:
+        path.unlink()
     migrate(url)
     from memory_service_runtime.governed import control
     scope, principal, credential = (str(uuid.uuid4()) for _ in range(3))
@@ -336,6 +340,9 @@ def test_0042_preserves_existing_credentials_and_does_not_invent_usage_or_recipi
                      " VALUES (%s,%s,%s,%s,'read')", (credential, scope, principal, "a" * 64))
     newest.write_bytes(held)
     assert migrate(url) == [newest.name] and migrate(url) == []
+    for path, data in later.items():
+        path.write_bytes(data)
+    assert migrate(url) == sorted(path.name for path in later)
     with psycopg.connect(url, row_factory=dict_row) as conn:
         control._begin(conn, scope)
         row = conn.execute("SELECT credential_id,credential_digest,access_level,last_used_at,last_used_client,issued_to,purpose"

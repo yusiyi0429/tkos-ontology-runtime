@@ -23,6 +23,7 @@ CONTROL_PLANE_TABLES = {
     "gov_method_profile_revisions", "gov_protocol_policies",
     "gov_protocol_support_registry", "gov_protocol_control_events",
     "gov_method_agent_bindings",
+    "gov_credential_invites", "runtime_credential_claim_limits",
 }
 RUNTIME_TABLES = {"runtime_tasks", "runtime_worker_heartbeats"}
 
@@ -49,6 +50,22 @@ def expected_privileges(table: str) -> set[str]:
     if table.startswith("gov_"):
         return {"SELECT", "INSERT"}
     return {"SELECT", "INSERT", "UPDATE", "DELETE"}
+
+
+def grant_credential_claim(conn, app: str) -> None:
+    if conn.execute("SELECT to_regprocedure('public.gov_claim_credential(text,text,text)') IS NOT NULL").fetchone()[0]:
+        conn.execute(sql.SQL("GRANT EXECUTE ON FUNCTION public.gov_claim_credential(text,text,text) TO {}").format(
+            sql.Identifier(app)))
+
+
+def verify_credential_claim(conn, app: str) -> None:
+    if conn.execute("SELECT to_regprocedure('public.gov_claim_credential(text,text,text)') IS NOT NULL").fetchone()[0]:
+        row = conn.execute("""SELECT has_function_privilege(%s,p.oid,'EXECUTE'),
+            NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a
+                        WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+            FROM pg_proc p WHERE p.oid='public.gov_claim_credential(text,text,text)'::regprocedure""", (app,)).fetchone()
+        if not all(row):
+            raise RuntimeError("CREDENTIAL_CLAIM_FUNCTION_PRIVILEGE_DIVERGED")
 
 
 def prepare() -> dict:
@@ -112,6 +129,7 @@ def grants() -> dict:
         conn.execute(sql.SQL(
             "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}"
         ).format(sql.Identifier(app)))
+        grant_credential_claim(conn, app)
     return {"ok": True, "operation": "grants", "tables": len(tables), **counts}
 
 
@@ -150,6 +168,7 @@ def verify() -> dict:
         ).fetchone()
         if not rls[0] or rls[0] != rls[1]:
             raise RuntimeError("GOVERNED_RLS_NOT_FORCED")
+        verify_credential_claim(conn, app)
     return {"ok": True, "operation": "verify", "tables": len(tables),
             "governed_rls_forced": rls[0], "app_role_unprivileged": True}
 

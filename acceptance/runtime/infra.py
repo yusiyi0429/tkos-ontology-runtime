@@ -225,6 +225,7 @@ with psycopg.connect(p["migration_url"]) as conn:
         privileges = ", ".join(sorted(release.expected_privileges(table)))
         conn.execute(sql.SQL("GRANT " + privileges + " ON TABLE public.{} TO {}").format(sql.Identifier(table), sql.Identifier(p["app"])))
     conn.execute(sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(sql.Identifier(p["app"])))
+    release.grant_credential_claim(conn,p["app"])
 with psycopg.connect(p["app_url"]) as conn:
     row=conn.execute("SELECT current_user, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname=current_user").fetchone()
     owned=conn.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tableowner=current_user").fetchone()[0]
@@ -237,6 +238,7 @@ with psycopg.connect(p["app_url"]) as conn:
     gov=conn.execute("SELECT tablename, has_table_privilege(current_user, quote_ident(schemaname)||'.'||quote_ident(tablename), 'UPDATE'), has_table_privilege(current_user, quote_ident(schemaname)||'.'||quote_ident(tablename), 'DELETE') FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'gov_%' ORDER BY tablename").fetchall()
     control=conn.execute("SELECT tablename, has_table_privilege(current_user, quote_ident(schemaname)||'.'||quote_ident(tablename), 'INSERT') FROM pg_tables WHERE schemaname='public' AND tablename = ANY(%s) ORDER BY tablename", (sorted(release.CONTROL_PLANE_TABLES),)).fetchall()
     assert all(not x[1] for x in control), control
+    release.verify_credential_claim(conn,p["app"])
 print(json.dumps({"app_role":row[0], "superuser":row[1], "bypassrls":row[2], "owned_tables":owned, "governed_mutation_privileges":[{"table":x[0],"update":x[1],"delete":x[2]} for x in gov], "control_plane_insert_privileges":[{"table":x[0],"insert":x[1]} for x in control]}))
 '''
 

@@ -1,8 +1,46 @@
-# 凭证签发、使用观测与交付（#196）
+# 凭证签发、邀请码领取与使用观测（#196、#232）
 
 部署包含迁移 `0042_credential_usage.sql` 的服务端后，控制面 `list-credentials` 显示每枚凭证的
 `last_used_at`、`last_used_client`、`issued_to`、`purpose`，不返回凭证或摘要。
-API/Worker 仍用应用角色，签发、轮换与吊销仍用迁移所有者；本次不扩大任何权限。
+API/Worker 仍用应用角色，签发、轮换与吊销仍用迁移所有者；控制面表仍不授应用角色写权限。
+
+## 本人凭证的邀请与领取
+
+部署迁移 `0043_credential_invites.sql` 后须执行发布流程的 grants/verify。
+API 仍用应用角色；它仅新增执行 `gov_claim_credential(text,text,text)` 的权限，不能直接写邀请码、限流表或控制事件。
+该数据库入口以迁移所有者权限在一个事务内校验、消费邀请码、替换凭证并审计；固定 search_path，撤销 PUBLIC 执行。
+这遵循 [PostgreSQL SECURITY DEFINER 指南](https://www.postgresql.org/docs/current/sql-createfunction.html#SQL-CREATEFUNCTION-SECURITY)。
+
+```bash
+tkos-governed-control issue-invite --scope-id "$SCOPE" --principal-id "$PERSON" \
+  --label personal --expires-in-days 90 --issued-to "接入维护方" --purpose "本人业务世界接入" \
+  --invite-file /private/person.invite --reason "按本人要求接入"
+
+tkos-governed-control rotate-credential --scope-id "$SCOPE" --credential-id "$CREDENTIAL" \
+  --expires-in-days 90 --invite --invite-file /private/reissue.invite --reason "按本人要求重发"
+```
+
+- 只为已有活跃 HUMAN 发码；32 随机字节，库中只存 SHA-256，默认 24 小时有效，原文只写新的 0600 文件。
+  输出与 `credential_invite_issued` 事件仅含标识、绑定信息及到期时间。同人重发使旧未领取码失效，已有凭证不变。
+- scope、本人、访问级别、label、接收方、用途和新凭证有效期在发码时绑定；`--read-only` 可限制为只读。
+  重发沿用被替换凭证的级别、label 和接收方／用途，新凭证有效期仍须显式给出。
+- 加人和首次供给脚本可带 `--invite`：HUMAN 写 `<键>.invite`，服务 Agent 仍走原来的凭证签发。
+  已存在的同名非空输出文件跳过；码过期要重发到新的私有文件，不覆盖原文件。
+- 接入方安装带 `claim` 的 wheel 后运行 `tkos-world claim --api <HTTPS 地址>`，隐藏输入邀请码；不需要 Bearer。
+  自动化可用 `--invite-file <0600 文件>`，不支持把原码写进参数。默认原子保存到 `~/.tkos-world/agent.token` 并自检 whoami。
+  #231 的统一安装入口可在装好 wheel 后调用同一命令；OIDC 登记不在此流程中。
+- 匿名 `POST /v1/credentials/claim` 只接受 `{"invite_code":"…"}`，不接受调用方指定权限或主体。
+  有效时返回一次新凭证（`Cache-Control: no-store`）；用过、过期、不存在或已无当前角色均返回同样的 410。
+  同一数据库串行保护并发领取，只能成功一次；领取前仍检查 HUMAN 活跃及角色在当前有效期内。
+- 成功时替换这个 scope 下同人旧凭证，默认宽限 5 分钟，`--grace-minutes 0` 立即吊销。
+  宽限不会延长旧凭证原有到期时间；其他人和服务 Agent 的凭证不变。
+  原子写入 `credential_claimed`；任何步骤失败都不消费码、不吊销旧凭证、不留下新凭证。
+- 数据库对请求来源散列计数，每分钟最多 10 次格式正确的领取请求；超出返回 429、`Retry-After: 60`。
+  多进程和连接共享额度，不存原 IP。来源取 ASGI 的 client；应用不直接信任调用方的 X-Forwarded-For。
+  反向代理应按部署规范只信任实际代理，否则会把多个用户算成一个来源。
+- 凭证丢失响应后无法重取。请先查邀请标识对应的审计，再为本人重发新码；不在聊天、日志或交付清单中补贴凭证。
+  领取命令保存成功但 whoami 失败时会保留文件；替换失败会保留 0600 临时文件并报告恢复位置。
+  接入方完成自检后，维护方另外完成通知与交付登记，本功能不自动发消息。
 
 ## 签发与轮换
 
@@ -47,7 +85,7 @@ tkos-world whoami
 
 ## 交付读回
 
-1. 接入方通过安全渠道取得凭证，在自己的客户端配置好；凭证不进聊天、日志或交付清单。
+1. 人的接入方通过安全渠道取得一次性邀请码，在自己的终端领取；凭证不进聊天、日志或交付清单。服务 Agent 沿用受控交付。
 2. 接入方运行 `tkos-world whoami`（或调用 `GET /v1/whoami`），核对主体、scope、访问级别与到期时间。
 3. 接入方回报主体名、访问级别和自检时间；协调员在交付账里记下凭证标识、接收方角色、用途和这次读回结果。
 4. 尚无接入方读回的，只算已签发；收到并核对读回后才算已交付。维护方代跑不能替代接入方的自检。

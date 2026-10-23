@@ -38,6 +38,12 @@ def test_sql_oracle_update_allowlist_matches_the_release() -> None:
     assert sql_oracle.MUTABLE_GOV_TABLES == release_db_admin().MUTABLE_GOV_TABLES
 
 
+def test_invitation_and_rate_limit_tables_never_receive_application_write_grants() -> None:
+    release = release_db_admin()
+    for table in ("gov_credential_invites", "runtime_credential_claim_limits"):
+        assert release.expected_privileges(table) == {"SELECT"}
+
+
 class _Result:
     def __init__(self, rows):
         self.rows = rows
@@ -67,6 +73,8 @@ class _FakeServer:
 
             def execute(self, query, params=None):
                 text = query if isinstance(query, str) else query.as_string(None)
+                if text.startswith("SELECT to_regprocedure("):
+                    return _Result([(False,)])  # 冻结旧版验收库尚无领取函数
                 if text.startswith("SELECT tablename FROM"):
                     return _Result([(t,) for t in server.tables])
                 if text.startswith("SELECT tablename, has_table_privilege"):

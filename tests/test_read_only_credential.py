@@ -39,6 +39,7 @@ RESEARCH = {**CONTEXT, "run_ref": {"object_id": str(uuid4()), "revision_id": str
 REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets", "/v1/workspace-scenes/events"}
 ALLOWED = {"/v1/world/objects/{object_id}/context", "/v1/context-packs", "/v1/method/research-context-packs",
            "/v1/workspace-sources/contexts", "/v1/context-graph/narrative"}
+PUBLIC = {"/v1/credentials/claim"}  # 只凭一次性邀请码，不从 Bearer 取得权限
 
 
 @pytest.fixture
@@ -78,7 +79,7 @@ def test_every_write_operation_of_the_app_is_classified_as_refused_or_allowed():
     from memory_service_app.main import app
     writes = {path for path, operations in app.openapi()["paths"].items()
               for method in operations if method not in {"get", "head", "options"}}
-    assert writes == REFUSED | ALLOWED and not REFUSED & ALLOWED
+    assert writes == REFUSED | ALLOWED | PUBLIC and not REFUSED & ALLOWED and not PUBLIC & (REFUSED | ALLOWED)
 
 
 @pytest.mark.parametrize("path, body", [("/v1/actions", ACTION), ("/v1/actions/prepare", ACTION),

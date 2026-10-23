@@ -2,8 +2,12 @@
 # world-02：往已供给的 scope 里追加主体与角色指派（add_principals.py），再给追加清单里的主体签凭证。
 # provision-and-install.sh 只在建 scope 时供给一次；已在运行的 scope 加人走这里，不重装 profile 与策略。
 # 可重跑：已加过且内容一致的键跳过，已有凭证文件跳过。
-# 用法：SRC=<源码目录> LAB=<实例目录> ADD=<追加清单> [OUT=<输出目录，默认 $LAB/out>] bash add-principals.sh
+# 用法：SRC=<源码目录> LAB=<实例目录> ADD=<追加清单> [OUT=<输出目录，默认 $LAB/out>] bash add-principals.sh [--invite]
+# --invite：HUMAN 发 24 小时邀请码，领取时才替换旧凭证；服务 Agent 仍直接签凭证。
 set -euo pipefail
+INVITE=false
+if [ "${1:-}" = "--invite" ]; then INVITE=true; shift; fi
+[ "$#" -eq 0 ] || { echo "用法：bash add-principals.sh [--invite]"; exit 2; }
 : "${SRC:?SRC=源码目录}"; : "${LAB:?LAB=实例目录}"; : "${ADD:?ADD=追加清单}"
 OUT="${OUT:-$LAB/out}"
 [ -s "$OUT/ids.json" ] || { echo "$OUT/ids.json 不存在：这个 scope 还没供给，先跑 provision-and-install.sh"; exit 1; }
@@ -30,14 +34,17 @@ ids() { python3 -c "import json,sys; ids=json.load(open('$OUT/ids.json')); add=j
 SCOPE=$(ids "print(ids['scope_id'])")
 R="world-02（tkos.world/0.2）：$(ids "print(ids['tenant_id'])")：追加主体"
 # ids.json 里标了 read_only 的主体签只读凭证（#161）；没标的命令与以前完全一样，旧版控制面也认。
-ids "[print(k, ids['principals'][k]['principal_id'], 'read' if ids['principals'][k].get('read_only') else '') for k in add['principals']]" |
-while read -r key pid ro; do
-  [ -s "$OUT/$key.token" ] && { echo "$key.token 已存在，跳过"; continue; }
+ids "[print(k, ids['principals'][k]['principal_id'], 'read' if ids['principals'][k].get('read_only') else 'full', ids['principals'][k]['type']) for k in add['principals']]" |
+while read -r key pid level kind; do
+  command=issue-credential; suffix=token; file_flag=--token-file
+  if $INVITE && [ "$kind" = human ]; then command=issue-invite; suffix=invite; file_flag=--invite-file; fi
+  [ -s "$OUT/$key.$suffix" ] && { echo "$key.$suffix 已存在，跳过"; continue; }
+  ro=""; [ "$level" != read ] || ro=--read-only
   issued_to=$(ids "print(ids['principals']['$key'].get('issued_to', ''))")
   purpose=$(ids "print(ids['principals']['$key'].get('purpose', ''))")
-  ctl issue-credential --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 ${ro:+--read-only} \
+  ctl "$command" --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 ${ro:+--read-only} \
     ${issued_to:+--issued-to "$issued_to"} ${purpose:+--purpose "$purpose"} \
-    --token-file "/ops/out/$key.token" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('credential_id','principal_id','label','access_level','expires_at','issued_to','purpose','token_file')})"
+    "$file_flag" "/ops/out/$key.$suffix" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('invite_id','credential_id','principal_id','label','access_level','expires_at','issued_to','purpose','token_file','invite_file')})"
 done
 ls -l "$OUT"
 echo "ADD_PRINCIPALS_DONE"

@@ -177,6 +177,10 @@ def _parser(version: str = CONTRACT_VERSION) -> argparse.ArgumentParser:
     updating.add_argument("--allow-downgrade", action="store_true",
                           help="服务端的版本比本机低时也装（默认拒绝，什么都不换）")
     commands.add_parser("whoami", help="这枚凭证是谁的：主体、访问级别与到期时间、scope、当前生效的角色指派")
+    claiming = commands.add_parser("claim", help="用一次性邀请码领取本人凭证，私密保存并自检；不需要旧凭证")
+    claiming.add_argument("--api", help="服务地址；默认 TKOS_WORLD_API_URL")
+    claiming.add_argument("--invite-file", type=Path, help="私有邀请码文件；不给则在终端隐藏输入")
+    claiming.add_argument("--token-file", type=Path, help="凭证保存位置；默认 ~/.tkos-world/agent.token")
     return parser
 
 
@@ -230,6 +234,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     parser = _parser(version)
     args = parser.parse_args(argv)
+    if args.command == "claim":
+        from . import claim
+        return claim.run(args.api or os.environ.get("TKOS_WORLD_API_URL", "").strip(),
+                         invite_file=args.invite_file, token_file=args.token_file)
     if args.command == "update":  # 凭证另有来处（见 update.py），不要求 TKOS_WORLD_TOKEN
         from . import update
         url, candidates = os.environ.get("TKOS_WORLD_API_URL", "").strip(), update.credentials()

@@ -2,11 +2,14 @@
 
 给要从自己电脑上读写业务世界的同事。服务是 tkos.world 的试用实例 world，地址 `https://world.example.com`（2026-10-15 起各 scope 都是 tkos.world/0.3），里面是试用中的真实经营记录。装一次、拿到凭证，就能让 Codex 或 Claude Code 经 MCP 用 `tkos-world-mcp` 取上下文、读写对象，或在命令行里用 `tkos-world`。两者都只是 HTTP 面的薄壳：不连数据库，你能读什么、写什么由凭证的身份在服务端判定。命令与工具的完整说明见 [MCP 说明](world-mcp-codex.md) 与 [CLI 说明](world-cli.md)，本页只讲怎么接上。
 
-## 一、先向管理员要凭证
+## 一、先向管理员要邀请码
 
 自行实现客户端或核对摘要时，字节规则与固定向量见 [tkos-json-v1 规范](contracts/tkos-json-v1.md)。
 
 每人一枚**你本人身份的凭证**（2026-10-21 起，ADR-0016）。MCP（Codex、Claude Code 里的 Agent）、`tkos-world` 命令行、`tkos-gate` 都用这一枚，写入都记在你本人名下。以前另发过的 Agent 凭证，换成本人凭证后就不用了。
+
+管理员给你一次性邀请码，24 小时内有效。在自己的终端隐藏输入并领取（第三节），凭证直接保存到你的电脑。
+邀请码在未领取前也要保密；不要让别人替你领取。领取成功后码立即失效，旧本人凭证默认有 5 分钟宽限期，维护方也可设为立即失效。
 
 - 凭证是 Bearer token，有有效期，只在发给你的那个 scope 里有效，看不到别的 scope 的对象。
 - 写进去的就是真实记录。承诺、确认等门，以及建对象、指派，不经 MCP 与 `tkos-world` 命令行，走 `tkos-gate`：
@@ -18,13 +21,15 @@
 
 ## 二、安装（一次）
 
-需要 Python 3.12 或更高，以及能看到 ExampleOrg 组织私有仓库的 GitHub 账号（先 `gh auth login`）。装进单独的虚拟环境，不碰系统 Python：
+需要 Python 3.12 或更高，以及能看到 ExampleOrg 组织私有仓库的 GitHub 账号（先 `gh auth login`）。
+向维护方取得带 `claim` 命令的已发布版本号；服务端也须已支持领取。装进单独的虚拟环境，不碰系统 Python：
 
 ```sh
 mkdir -p ~/.tkos-world && cd ~/.tkos-world
-gh release download v0.7.1 -R example-org/tkos-ontology-runtime -p tkos_memory_service-0.7.1-py3-none-any.whl
+VERSION="<维护方给的版本号，不含 v>"
+gh release download "v$VERSION" -R example-org/tkos-ontology-runtime -p "tkos_memory_service-$VERSION-py3-none-any.whl"
 python3 -m venv venv
-venv/bin/pip install './tkos_memory_service-0.7.1-py3-none-any.whl[mcp]'
+venv/bin/pip install "./tkos_memory_service-$VERSION-py3-none-any.whl[mcp]"
 venv/bin/tkos-world --help
 ```
 
@@ -32,17 +37,18 @@ venv/bin/tkos-world --help
 
 ## 三、放好凭证
 
-把你的凭证存成只有自己可读的文件 `~/.tkos-world/agent.token`（文件名沿用以前放 Agent 凭证的那个），用时从文件读进环境变量。先把下面这段粘进终端回车，它会停下来等你；再去复制凭证，回到终端粘贴、回车（输入不显示）。不要先复制凭证再复制命令：复制命令会把剪贴板里的凭证冲掉，文件里存下的就是命令本身。
+先粘贴下面的命令并回车，它会隐藏输入等待邀请码。再复制管理员给的完整邀请码，粘贴、回车。码不放在命令参数里，凭证也不经过聊天。
 
 ```sh
-umask 077
-read -rs 'T?粘贴你的凭证后回车（不显示）: ' && printf '%s' "$T" > ~/.tkos-world/agent.token && unset T && echo
-LC_ALL=C grep -Eqx '[A-Za-z0-9_-]{64}' ~/.tkos-world/agent.token && echo "✅ 已存好" || echo "❌ 存下的不是凭证（空的、命令文字或没粘全），重来"
+~/.tkos-world/venv/bin/tkos-world claim --api https://world.example.com
 ```
 
-这是 zsh 的写法（macOS 默认 shell）；bash 写成 `read -rsp '粘贴你的凭证后回车（不显示）: ' T`。最后一行按凭证的样子核对：64 个字母、数字、`-` 或 `_`，没有空格；只报对错，不打印内容。
+命令先检查私有文件能否保存，再领取，原子替换 `~/.tkos-world/agent.token`（0600），最后运行 whoami 核对本人身份。
+无需旧凭证。用过、过期或无效的码返回 410，请管理员重发；请求过多时至少等一分钟。
+连接中断可能发生在服务端已签发之后，不要自动重试。若提示保存或自检未完成，保留它指出的私有文件并联系维护方。
 
-换成本人凭证时，用新凭证照上面重存一遍，盖掉原来的 Agent 凭证即可。以前照旧版说明另存过 `~/.tkos-world/token` 的，删掉这个文件，再把 shell 配置里读它的那一行改成下面的写法。
+换凭证也运行相同命令。已打开的终端、Codex 和 Claude Code 会保留旧环境变量，领取后重新从文件读取或重启。
+以前另存过 `~/.tkos-world/token` 的，删掉旧文件，把 shell 配置里读它的那一行改成下面的写法。
 
 在 `~/.zshrc`（或你用的 shell 配置）里加：
 

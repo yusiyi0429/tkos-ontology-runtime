@@ -24,7 +24,7 @@ REV = "1c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 EVENT = "2c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 TARGET = {"object_id": OBJ, "revision_id": REV, "expected_version": 5}
 DECLARATION = {"scene": f"{OBJ}@1", "trigger": "会后整理", "human_acceptance": {"required": False}}
-COMMANDS = ["get", "state", "events", "list", "context", "act", "update", "whoami"]
+COMMANDS = ["get", "state", "events", "list", "context", "act", "update", "whoami", "claim"]
 ACTIONS = ["world_record_event", "world_refresh_state", "world_revise_object", "world_start", "world_deliver",
            "world_raise_issue", "world_route_issue", "world_return_issue"]
 ISSUE_REF = f"{OBJ}@1#issues/iss-1"
@@ -180,4 +180,4 @@ def test_an_unset_empty_or_explicit_0_1_keeps_the_0_1_face(api, capsys, monkeypa
     with pytest.raises(SystemExit) as exit_:
         main(["list"])
     assert exit_.value.code == 2 and choices(capsys.readouterr().err) == [
-        "get", "state", "events", "children", "context", "act", "update", "whoami"]
+        "get", "state", "events", "children", "context", "act", "update", "whoami", "claim"]

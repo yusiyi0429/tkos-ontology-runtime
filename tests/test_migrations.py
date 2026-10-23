@@ -8,6 +8,7 @@ import psycopg
 import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
 
 from memory_service_app import migrate as migrate_module
 from memory_service_app.migrate import MIGRATIONS_DIR, migrate
@@ -71,6 +72,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0039_world_v02.sql",
             "0040_credential_access_level.sql",
             "0041_world_v03.sql",
+            "0042_credential_usage.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []
@@ -314,6 +316,32 @@ def test_0040_gives_existing_credentials_full_access_and_accepts_only_full_or_re
         with pytest.raises(psycopg.errors.CheckViolation):
             conn.execute("""INSERT INTO gov_credentials(scope_id, principal_id, credential_digest, access_level)
                             VALUES (%s, %s, %s, 'admin')""", (scope, principal, "c" * 64))
+
+
+def test_0042_preserves_existing_credentials_and_does_not_invent_usage_or_recipients(scratch):
+    copy, url = scratch
+    newest = copy / "0042_credential_usage.sql"
+    held = newest.read_bytes()
+    newest.unlink()
+    migrate(url)
+    from memory_service_runtime.governed import control
+    scope, principal, credential = (str(uuid.uuid4()) for _ in range(3))
+    with psycopg.connect(url, row_factory=dict_row) as conn:
+        control._begin(conn, scope)
+        conn.execute("INSERT INTO gov_scopes(scope_id,tenant_id,company_id) VALUES (%s,%s,%s)",
+                     (scope, f"migration-test-{scope}", f"migration-company-{scope}"))
+        conn.execute("INSERT INTO gov_principals(principal_id,scope_id,principal_type,display_name)"
+                     " VALUES (%s,%s,'agent','Synthetic historical agent')", (principal, scope))
+        conn.execute("INSERT INTO gov_credentials(credential_id,scope_id,principal_id,credential_digest,access_level)"
+                     " VALUES (%s,%s,%s,%s,'read')", (credential, scope, principal, "a" * 64))
+    newest.write_bytes(held)
+    assert migrate(url) == [newest.name] and migrate(url) == []
+    with psycopg.connect(url, row_factory=dict_row) as conn:
+        control._begin(conn, scope)
+        row = conn.execute("SELECT credential_id,credential_digest,access_level,last_used_at,last_used_client,issued_to,purpose"
+                           " FROM gov_credentials WHERE credential_id=%s", (credential,)).fetchone()
+    assert row == {"credential_id": uuid.UUID(credential), "credential_digest": "a" * 64, "access_level": "read",
+                   "last_used_at": None, "last_used_client": None, "issued_to": None, "purpose": None}
 
 
 # 0041（#167）：world 0.3 的绑定门与事件约束。临时库里以控制面身份直接写行，profile 取 0.2、0.3 的正式内容。

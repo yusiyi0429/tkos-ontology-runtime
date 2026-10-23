@@ -56,7 +56,7 @@ from mcp import types
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
 
-from tkos_world_cli import update
+from tkos_world_cli import update, user_agent
 from tkos_world_cli.cli import AUTO, scope_contract
 
 CONTRACT_VERSION = "tkos.world/0.1"
@@ -466,7 +466,8 @@ class WorldTools:
 
 
 async def _serve(url: str, token: str, log_dir: Path, face: Face, note: str | None = None) -> None:
-    async with httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {token}"}, timeout=60) as http:
+    async with httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {token}",
+                                 "User-Agent": user_agent("tkos-world-mcp")}, timeout=60) as http:
         tools = WorldTools(http, RunLog(log_dir, face), face, note)
         server = Server("tkos-world", instructions=face.instructions,
                         on_list_tools=tools.list_tools, on_call_tool=tools.call_tool)
@@ -486,7 +487,8 @@ def main() -> None:
         print(f"tkos-world-mcp: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "
               f"not {version[:40]!r}.", file=sys.stderr)
         raise SystemExit(2)
-    with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, timeout=30) as http:
+    with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}",
+                      "User-Agent": user_agent("tkos-world-mcp")}, timeout=30) as http:
         level = access_level(http)  # 先认凭证，再比客户端版本；auto 再认 scope 的版本；最后按访问级别收窄
         note = client_note(http)
         selected = narrowed(follow(http) if version == AUTO else selected, level)

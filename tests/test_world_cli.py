@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from tkos_world_cli.cli import main
+from tkos_world_cli import user_agent
 
 TOKEN = "fake-token-for-tests-only"
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -28,6 +29,7 @@ class FakeApi:
 
     def __init__(self) -> None:
         self.requests: list[dict] = []
+        self.user_agents: list[str | None] = []
         api = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -35,6 +37,7 @@ class FakeApi:
                 pass
 
             def handle_one(self, method: str) -> None:
+                api.user_agents.append(self.headers.get("User-Agent"))
                 url = urlsplit(self.path)
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length)) if length else None
@@ -96,6 +99,7 @@ def api(monkeypatch):
 def test_reads_forward_to_the_http_endpoints_with_the_token(api, capsys):
     base = f"/v1/world/objects/{OBJ}"
     assert main(["get", OBJ]) == 0
+    assert api.user_agents == [user_agent("tkos-world")]
     assert json.loads(capsys.readouterr().out) == {"path": base, "title": "改建模材料"}
     assert main(["get", OBJ.upper(), "--version", "2"]) == 0
     assert main(["state", OBJ, "--as-of", "2026-09-24T00:00:00Z"]) == 0

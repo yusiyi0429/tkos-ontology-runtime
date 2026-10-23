@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from uuid import uuid4
 import psycopg
 from psycopg.rows import dict_row
 import pytest
+from fastapi.testclient import TestClient
 
 from memory_service_runtime.governed import bootstrap, control, db
 from memory_service_runtime.governed.errors import GovernedError
@@ -192,6 +194,201 @@ def test_the_listing_shows_identities_and_dates_but_never_digests(seeded, tmp_pa
     listed = _run(control.list_credentials, scope_id=seeded["scope_id"], principal_id=None)
     assert listed["credentials"] and all(
         set(item) == {"credential_id", "principal_id", "label", "access_level", "created_at", "expires_at",
-                      "revoked_at"}
+                      "revoked_at", "last_used_at", "last_used_client", "issued_to", "purpose"}
         for item in listed["credentials"])
     assert "digest" not in json.dumps(listed, default=str)
+
+
+def _listed(seeded, credential_id, **filters):
+    return next(row for row in _run(control.list_credentials, scope_id=seeded["scope_id"],
+                                    principal_id=None, **filters)["credentials"]
+                if row["credential_id"] == credential_id)
+
+
+def _app_client(monkeypatch, token, user_agent="credential-test/1"):
+    # API 必须用受限应用角色；种子与控制面仍由 owner 完成。
+    monkeypatch.setenv("DATABASE_URL", os.environ["APP_DATABASE_URL"])
+    from memory_service_app.main import app
+    return TestClient(app, headers={"Authorization": f"Bearer {token}", "user-agent": user_agent})
+
+
+@pytest.mark.parametrize("pool_size", ["0", "1"])
+def test_successful_authentication_records_usage_and_whoami_reads_the_previous_sample(seeded, tmp_path, monkeypatch, pool_size):
+    monkeypatch.setenv("GOVERNED_POOL_MAX_SIZE", pool_size)
+    issued = _issue(seeded, tmp_path / "used.token")
+    client = _app_client(monkeypatch, (tmp_path / "used.token").read_text().strip())
+    first = client.get("/v1/whoami")
+    assert first.status_code == 200
+    assert first.json()["credential"]["last_used_at"] is None
+    row = _listed(seeded, issued["credential_id"])
+    assert row["last_used_at"] and row["last_used_client"] == "credential-test/1"
+    again = client.get("/v1/whoami", headers={"User-Agent": "another-client/2"})
+    assert again.json()["credential"]["last_used_at"] == row["last_used_at"]
+    assert again.json()["credential"]["last_used_client"] == "credential-test/1"
+    assert _listed(seeded, issued["credential_id"])["last_used_at"] == row["last_used_at"]
+
+
+def test_usage_refreshes_after_a_minute_and_stays_within_the_client_length_limit(seeded, tmp_path, monkeypatch):
+    issued = _issue(seeded, tmp_path / "refresh.token")
+    client = _app_client(monkeypatch, (tmp_path / "refresh.token").read_text().strip())
+    assert client.get("/v1/whoami").status_code == 200
+    with control._connect() as conn:
+        control._begin(conn, seeded["scope_id"])
+        conn.execute("UPDATE gov_credentials SET last_used_at=clock_timestamp()-interval '2 minutes'"
+                     " WHERE credential_id=%s", (issued["credential_id"],))
+    before = _listed(seeded, issued["credential_id"])
+    assert client.get("/v1/whoami", headers={"User-Agent": "x" * 1000}).status_code == 200
+    after = _listed(seeded, issued["credential_id"])
+    assert after["last_used_at"] > before["last_used_at"] and after["last_used_client"] == "x" * 256
+
+
+def test_a_business_rollback_keeps_usage_but_does_not_commit_business_changes(seeded, tmp_path, monkeypatch):
+    issued = _issue(seeded, tmp_path / "rollback.token")
+    client = _app_client(monkeypatch, (tmp_path / "rollback.token").read_text().strip())
+    token = (tmp_path / "rollback.token").read_text().strip()
+    with pytest.raises(GovernedError):
+        with db.transaction(token) as (conn, ctx):
+            conn.execute("UPDATE gov_principals SET display_name='must roll back' WHERE principal_id=%s",
+                         (ctx.principal_id,))
+            raise GovernedError("INVALID_REQUEST")
+    assert _listed(seeded, issued["credential_id"])["last_used_at"]
+    assert client.get("/v1/whoami").json()["principal"]["display_name"] == "Synthetic agent"
+
+
+def test_a_read_only_write_refusal_still_records_successful_authentication(seeded, tmp_path, monkeypatch):
+    issued = _issue(seeded, tmp_path / "read.token", read_only=True)
+    client = _app_client(monkeypatch, (tmp_path / "read.token").read_text().strip())
+    response = client.post("/v1/actions", json={"action_type": "create_object", "target": None,
+        "expected_versions": [], "idempotency_key": "read-only-usage-test", "reason": "Synthetic usage test",
+        "params": {"object_type": "FeedbackThread", "domain_id": seeded["domain_id"],
+                   "payload": {"title": "Synthetic feedback", "description": "Must not be created"}}})
+    assert (response.status_code, response.json()["error"]["code"]) == (403, "READ_ONLY_CREDENTIAL")
+    assert _listed(seeded, issued["credential_id"])["last_used_client"] == "credential-test/1"
+
+
+@pytest.mark.parametrize("refusal", ["expired", "revoked", "inactive", "no_assignment"])
+def test_unsuccessful_authentication_does_not_create_usage(seeded, tmp_path, monkeypatch, refusal):
+    issued = _issue(seeded, tmp_path / "refused.token")
+    with control._connect() as conn:
+        control._begin(conn, seeded["scope_id"])
+        if refusal in ("expired", "revoked"):
+            column = "expires_at" if refusal == "expired" else "revoked_at"
+            conn.execute(f"UPDATE gov_credentials SET {column}=clock_timestamp()-interval '1 second'"
+                         " WHERE credential_id=%s", (issued["credential_id"],))
+        elif refusal == "inactive":
+            conn.execute("UPDATE gov_principals SET active=false WHERE principal_id=%s",
+                         (issued["principal_id"],))
+        else:
+            conn.execute("UPDATE gov_role_assignments SET active=false WHERE principal_id=%s",
+                         (issued["principal_id"],))
+    client = _app_client(monkeypatch, (tmp_path / "refused.token").read_text().strip())
+    assert client.get("/v1/whoami").status_code == (401 if refusal in ("expired", "revoked") else 403)
+    assert _listed(seeded, issued["credential_id"])["last_used_at"] is None
+
+
+def test_unused_filter_includes_unobserved_and_old_credentials_but_excludes_recent_usage(seeded, tmp_path, monkeypatch):
+    unused = _issue(seeded, tmp_path / "unused.token")
+    recent = _issue(seeded, tmp_path / "recent.token")
+    client = _app_client(monkeypatch, (tmp_path / "recent.token").read_text().strip())
+    assert client.get("/v1/whoami").status_code == 200
+    listed = _run(control.list_credentials, scope_id=seeded["scope_id"], principal_id=None, unused_for_days=7)
+    ids = {row["credential_id"] for row in listed["credentials"]}
+    assert unused["credential_id"] in ids and recent["credential_id"] not in ids
+    assert _listed(seeded, unused["credential_id"])["access_level"] == "full"
+    with control._connect() as conn:
+        control._begin(conn, seeded["scope_id"])
+        conn.execute("UPDATE gov_credentials SET last_used_at=clock_timestamp()-interval '8 days'"
+                     " WHERE credential_id=%s", (recent["credential_id"],))
+    assert _listed(seeded, recent["credential_id"], unused_for_days=7)
+    with pytest.raises(control.ControlError) as invalid:
+        _run(control.list_credentials, scope_id=seeded["scope_id"], principal_id=None, unused_for_days=0)
+    assert invalid.value.code == "INVALID_REQUEST"
+
+
+def test_issuance_metadata_is_listed_audited_and_preserved_by_rotation(seeded, tmp_path):
+    metadata = {"issued_to": "E&O 读取接入维护方", "purpose": "Synthetic read integration"}
+    issued = _issue(seeded, tmp_path / "metadata.token", **metadata)
+    rotated = _run(control.rotate_credential, scope_id=seeded["scope_id"], credential_id=issued["credential_id"],
+                   grace_minutes=0, expires_in_days=30, token_file=str(tmp_path / "metadata-next.token"))
+    for report in (issued, rotated, _listed(seeded, rotated["credential_id"])):
+        assert {key: report[key] for key in metadata} == metadata
+    with control._connect() as conn:
+        control._begin(conn, seeded["scope_id"])
+        details = conn.execute("SELECT detail FROM gov_protocol_control_events WHERE scope_id=%s"
+                               " AND event_type IN ('credential_issued','credential_rotated')",
+                               (seeded["scope_id"],)).fetchall()
+    assert len(details) == 2 and all({key: row["detail"][key] for key in metadata} == metadata for row in details)
+
+
+def test_application_usage_cannot_read_or_modify_another_credential_of_the_same_principal(seeded, tmp_path, monkeypatch):
+    first = _issue(seeded, tmp_path / "first-use.token")
+    second = _issue(seeded, tmp_path / "second-use.token")
+    _app_client(monkeypatch, (tmp_path / "first-use.token").read_text().strip())
+    with db.transaction((tmp_path / "first-use.token").read_text().strip()) as (conn, _ctx):
+        assert conn.execute("SELECT last_used_at FROM gov_credentials WHERE credential_id=%s",
+                            (second["credential_id"],)).fetchone() is None
+        assert conn.execute("UPDATE gov_credentials SET last_used_client='forged' WHERE credential_id=%s",
+                            (second["credential_id"],)).rowcount == 0
+    assert _listed(seeded, first["credential_id"])["last_used_at"]
+    assert _listed(seeded, second["credential_id"])["last_used_at"] is None
+
+
+def test_usage_lock_timeout_does_not_turn_a_successful_request_into_an_error(seeded, tmp_path, monkeypatch):
+    issued = _issue(seeded, tmp_path / "locked.token")
+    client = _app_client(monkeypatch, (tmp_path / "locked.token").read_text().strip())
+    with control._connect() as blocker:
+        control._begin(blocker, seeded["scope_id"])
+        blocker.execute("SELECT 1 FROM gov_credentials WHERE credential_id=%s FOR UPDATE",
+                        (issued["credential_id"],))
+        assert client.get("/v1/whoami").status_code == 200
+    assert _listed(seeded, issued["credential_id"])["last_used_at"] is None
+    assert client.get("/v1/whoami").status_code == 200
+    assert _listed(seeded, issued["credential_id"])["last_used_at"]
+
+
+def test_concurrent_requests_do_not_rewrite_a_sample_within_the_minute(seeded, tmp_path, monkeypatch):
+    issued = _issue(seeded, tmp_path / "concurrent.token")
+    token = (tmp_path / "concurrent.token").read_text().strip()
+    _app_client(monkeypatch, token)
+
+    def use_credential(_):
+        with db.transaction(token):
+            pass
+
+    def sample():
+        with control._connect() as conn:
+            control._begin(conn, seeded["scope_id"])
+            return conn.execute("SELECT last_used_at, xmin::text FROM gov_credentials WHERE credential_id=%s",
+                                (issued["credential_id"],)).fetchone()
+
+    use_credential(None)
+    before = sample()
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        list(workers.map(use_credential, range(8)))
+    assert before["last_used_at"] and sample() == before
+
+
+@pytest.mark.parametrize(("key", "value"), [("issued_to", ""), ("issued_to", "x" * 201),
+    ("purpose", "x" * 501), ("purpose", " not trimmed")])
+def test_invalid_issuance_metadata_leaves_no_file_or_credential(seeded, tmp_path, key, value):
+    before = _run(control.list_credentials, scope_id=seeded["scope_id"], principal_id=None)
+    path = tmp_path / "invalid-metadata.token"
+    with pytest.raises(control.ControlError) as failed:
+        _issue(seeded, path, **{key: value})
+    assert failed.value.code == "INVALID_REQUEST" and not path.exists()
+    assert _run(control.list_credentials, scope_id=seeded["scope_id"], principal_id=None) == before
+
+
+def test_control_cli_accepts_issuance_metadata_and_the_unused_filter(seeded, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["tkos-governed-control", "issue-credential", "--scope-id", seeded["scope_id"],
+        "--principal-id", seeded["actors"]["agent"]["principal_id"], "--issued-to", "E&O 接入维护方",
+        "--purpose", "Synthetic read integration", "--read-only", "--no-expiry", "--reason", "Synthetic CLI check",
+        "--token-file", str(tmp_path / "cli-issued.token")])
+    control.main()
+    issued = json.loads(capsys.readouterr().out)
+    assert issued["ok"] and issued["issued_to"] == "E&O 接入维护方" and issued["access_level"] == "read"
+    monkeypatch.setattr("sys.argv", ["tkos-governed-control", "list-credentials", "--scope-id", seeded["scope_id"],
+        "--principal-id", seeded["actors"]["agent"]["principal_id"], "--unused-for-days", "7"])
+    control.main()
+    listed = json.loads(capsys.readouterr().out)
+    assert issued["credential_id"] in {row["credential_id"] for row in listed["credentials"]}

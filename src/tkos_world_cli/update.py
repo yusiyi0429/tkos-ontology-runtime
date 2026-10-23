@@ -38,6 +38,8 @@ import zipfile
 
 import httpx
 
+from . import user_agent
+
 DISTRIBUTION = "tkos-memory-service"
 SKILLS = "tkos_world_cli/skills/"
 IGNORED = {".DS_Store", "__pycache__"}
@@ -202,6 +204,7 @@ def run(url: str, candidates: list[tuple[str, str]], allow_downgrade: bool = Fal
     installed_copies = bundled_skills()  # pip 换版本之前读，换完就是新版的了
     try:
         with httpx.Client(base_url=url.rstrip("/"),
+                          headers={"User-Agent": user_agent("tkos-world-update")},
                           timeout=120) as http, tempfile.TemporaryDirectory(prefix="tkos-world-update-") as temporary:
             rejected = []
             for source, credential in candidates:  # 下载 wheel 沿用最后设上的这一枚

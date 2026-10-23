@@ -56,9 +56,10 @@ def plan(ids: dict, additions: object) -> tuple[dict, list[str]]:
         existing = ids["principals"].get(key)
         if existing is None:
             new[key] = principal
-        elif ((existing["type"], existing["display_name"], _held(existing), bool(existing.get("read_only")))
+        elif ((existing["type"], existing["display_name"], _held(existing), bool(existing.get("read_only")),
+               existing.get("issued_to"), existing.get("purpose"))
               == (principal["type"], principal["display_name"], _wanted(principal["roles"]),
-                  bool(principal.get("read_only")))):
+                  bool(principal.get("read_only")), principal.get("issued_to"), principal.get("purpose"))):
             skipped.append(key)
         else:
             conflicts.append(key)

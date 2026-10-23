@@ -52,3 +52,20 @@ def test_the_log_line_holds_identifiers_and_timing_only(caplog):
     [line] = _records(caplog)
     assert set(line) == {"event", "request_id", "method", "path", "status", "duration_ms"}
     assert "token" not in json.dumps(line)
+
+
+def test_user_agent_is_bounded_scoped_to_the_request_and_not_logged(caplog):
+    caplog.set_level(logging.INFO, logger="tkos.runtime")
+    app = FastAPI()
+    app.add_middleware(observability.RequestIdMiddleware)
+
+    @app.get("/client")
+    def client_identifier():
+        return {"client": observability.USER_AGENT.get()}
+
+    client = TestClient(app)
+    client.headers.pop("user-agent")
+    assert client.get("/client", headers={"user-agent": "  " + "x" * 1000}).json() == {"client": "x" * 256}
+    assert client.get("/client").json() == {"client": None}
+    assert observability.USER_AGENT.get() is None
+    assert all("client" not in record and "user_agent" not in record for record in _records(caplog))

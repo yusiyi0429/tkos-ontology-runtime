@@ -738,23 +738,28 @@ def _advance_epoch(conn: psycopg.Connection, scope_id: str) -> int:
 
 
 def _new_credential(conn: psycopg.Connection, scope_id: str, principal_id: str, label: str,
-                    expires_in_days: int | None, access_level: str = "full") -> tuple[dict[str, Any], str]:
+                    expires_in_days: int | None, access_level: str = "full",
+                    issued_to: str | None = None, purpose: str | None = None) -> tuple[dict[str, Any], str]:
     """插入新凭证的摘要，返回凭证行与凭证本身；expires_in_days 为 None 表示显式声明永不过期。
     access_level 是 full 或 read（只读凭证，#161）。"""
     if expires_in_days is not None and expires_in_days < 1:
         _fail("INVALID_REQUEST", "expires_in_days must be at least 1.")
+    for name, value, limit in (("issued_to", issued_to, 200), ("purpose", purpose, 500)):
+        if value is not None and (not isinstance(value, str) or value != value.strip() or not 1 <= len(value) <= limit):
+            _fail("INVALID_REQUEST", f"{name} must be trimmed text of 1 to {limit} characters.")
     principal = conn.execute("SELECT active FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
                              (scope_id, principal_id)).fetchone()
     if principal is None or not principal["active"]:
         _fail("PRINCIPAL_NOT_FOUND", "The principal does not exist or is inactive in this scope.")
     token = secrets.token_urlsafe(48)
     row = conn.execute(
-        """INSERT INTO gov_credentials (scope_id, principal_id, credential_digest, label, expires_at, access_level)
+        """INSERT INTO gov_credentials (scope_id, principal_id, credential_digest, label, expires_at, access_level,
+                                       issued_to, purpose)
            VALUES (%s, %s, %s, %s, CASE WHEN %s::int IS NULL THEN NULL
-                                        ELSE clock_timestamp() + make_interval(days => %s::int) END, %s)
-           RETURNING credential_id, principal_id, label, created_at, expires_at, access_level""",
+                                        ELSE clock_timestamp() + make_interval(days => %s::int) END, %s, %s, %s)
+           RETURNING credential_id, principal_id, label, created_at, expires_at, access_level, issued_to, purpose""",
         (scope_id, principal_id, hashlib.sha256(token.encode("utf-8")).hexdigest(), label,
-         expires_in_days, expires_in_days, access_level),
+         expires_in_days, expires_in_days, access_level, issued_to, purpose),
     ).fetchone()
     return jsonable(dict(row)), token
 
@@ -766,10 +771,11 @@ def issue_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dict
         _begin(conn, args.scope_id)
         _require_scope(conn, args.scope_id)
         issued, token = _new_credential(conn, args.scope_id, args.principal_id, args.label, args.expires_in_days,
-                                        access_level)
+                                        access_level, getattr(args, "issued_to", None), getattr(args, "purpose", None))
         _audit(conn, args.scope_id, "credential_issued", {
             "credential_id": issued["credential_id"], "principal_id": args.principal_id,
-            "access_level": access_level, "expires_at": issued["expires_at"], "reason": args.reason}, args.actor)
+            "access_level": access_level, "expires_at": issued["expires_at"],
+            "issued_to": issued["issued_to"], "purpose": issued["purpose"], "reason": args.reason}, args.actor)
         _commit_then_write(conn, write, token, issued["credential_id"])
     return {**issued, "token_file": args.token_file}
 
@@ -780,7 +786,7 @@ def rotate_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dic
         _begin(conn, args.scope_id)
         _require_scope(conn, args.scope_id)
         old = conn.execute(
-            """SELECT credential_id, principal_id, label, access_level FROM gov_credentials
+            """SELECT credential_id, principal_id, label, access_level, issued_to, purpose FROM gov_credentials
                WHERE scope_id=%s AND credential_id=%s AND revoked_at IS NULL
                  AND (expires_at IS NULL OR expires_at > clock_timestamp()) FOR UPDATE""",
             (args.scope_id, args.credential_id)).fetchone()
@@ -789,7 +795,7 @@ def rotate_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dic
         if args.grace_minutes < 0:
             _fail("INVALID_REQUEST", "grace_minutes cannot be negative.")
         issued, token = _new_credential(conn, args.scope_id, str(old["principal_id"]), old["label"],
-                                        args.expires_in_days, old["access_level"])
+                                        args.expires_in_days, old["access_level"], old["issued_to"], old["purpose"])
         epoch = None
         if args.grace_minutes:
             conn.execute(
@@ -804,6 +810,7 @@ def rotate_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dic
             "replaced_credential_id": args.credential_id, "credential_id": issued["credential_id"],
             "principal_id": str(old["principal_id"]), "grace_minutes": args.grace_minutes,
             "access_level": old["access_level"], "expires_at": issued["expires_at"], "auth_epoch": epoch,
+            "issued_to": issued["issued_to"], "purpose": issued["purpose"],
             "reason": args.reason}, args.actor)
         _commit_then_write(conn, write, token, issued["credential_id"])
     return {**issued, "replaced_credential_id": args.credential_id, "auth_epoch": epoch, "token_file": args.token_file}
@@ -827,14 +834,21 @@ def revoke_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dic
 
 
 def list_credentials(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
-    """列出本 scope 的凭证：标识、主体、标签、访问级别与日期，不含摘要。"""
+    """列出本 scope 的凭证：标识、级别、日期、使用采样与签发用途，不含摘要。"""
     _begin(conn, args.scope_id)
     _require_scope(conn, args.scope_id)
+    days = getattr(args, "unused_for_days", None)
+    if days is not None and days < 1:
+        _fail("INVALID_REQUEST", "unused_for_days must be at least 1.")
     rows = conn.execute(
-        """SELECT credential_id, principal_id, label, access_level, created_at, expires_at, revoked_at
+        """SELECT credential_id, principal_id, label, access_level, created_at, expires_at, revoked_at,
+                  last_used_at, last_used_client, issued_to, purpose
              FROM gov_credentials
-           WHERE scope_id=%s AND (%s::uuid IS NULL OR principal_id=%s::uuid) ORDER BY created_at, credential_id""",
-        (args.scope_id, args.principal_id, args.principal_id)).fetchall()
+           WHERE scope_id=%s AND (%s::uuid IS NULL OR principal_id=%s::uuid)
+             AND (%s::int IS NULL OR last_used_at IS NULL
+                  OR last_used_at <= clock_timestamp()-make_interval(days => %s::int))
+           ORDER BY created_at, credential_id""",
+        (args.scope_id, args.principal_id, args.principal_id, days, days)).fetchall()
     return {"scope_id": args.scope_id, "credentials": jsonable([dict(row) for row in rows])}
 
 
@@ -959,6 +973,8 @@ def main() -> None:
     p.add_argument("--scope-id", required=True)
     p.add_argument("--principal-id", required=True)
     p.add_argument("--label", default="")
+    p.add_argument("--issued-to", help="接收方角色或接入维护方，不写个人姓名；旧记录未声明时为 null")
+    p.add_argument("--purpose", help="本凭证的用途")
     p.add_argument("--read-only", action="store_true",
                    help="只读凭证：能读、能取上下文，提交、prepare、证据上传与场景事件一律 403（#161）")
     _expiry(p)
@@ -981,6 +997,7 @@ def main() -> None:
     p = base("list-credentials", help="列出凭证的标识、主体、访问级别与日期，不含摘要")
     p.add_argument("--scope-id", required=True)
     p.add_argument("--principal-id", default=None)
+    p.add_argument("--unused-for-days", type=int, help="只列未观测到使用、或最近 N 天未观测到使用的凭证（N >= 1）")
 
     args = parser.parse_args()
     handler = {

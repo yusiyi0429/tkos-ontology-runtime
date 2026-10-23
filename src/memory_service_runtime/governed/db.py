@@ -6,6 +6,10 @@ AuthContext for a later transaction. Historical reads still use current rights.
 The one sanctioned split is evidence bytes (ADR-0006): upload and download are
 two separately authenticated transactions with object-store I/O between them,
 and only the second transaction's commit counts.
+
+After the authenticated transaction ends, credential usage is sampled in a
+separate short transaction. It has no business writes or retained AuthContext;
+failure to record telemetry cannot change the business transaction's outcome.
 """
 from __future__ import annotations
 
@@ -342,6 +346,26 @@ def set_timeouts(conn: psycopg.Connection) -> None:
                  (f"{lock}ms", f"{statement}ms"))
 
 
+def _record_credential_usage(conn: psycopg.Connection, token: str) -> None:
+    """业务事务已结束；只按本凭证摘要采样，每分钟至多写一次，不取 scope 栅栏。"""
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    try:
+        with conn.transaction():
+            conn.execute("SELECT set_config('lock_timeout', '100ms', true),"
+                         " set_config('statement_timeout', '1000ms', true)")
+            set_write_capability(conn)
+            conn.execute("SELECT set_config('app.governed_credential_digest', %s, true)", (digest,))
+            conn.execute(
+                """UPDATE gov_credentials SET last_used_at=clock_timestamp(), last_used_client=%s
+                   WHERE credential_digest=%s AND revoked_at IS NULL
+                     AND (expires_at IS NULL OR expires_at > clock_timestamp())
+                     AND (last_used_at IS NULL OR last_used_at <= clock_timestamp()-interval '1 minute')""",
+                (observability.USER_AGENT.get(), digest))
+    except psycopg.Error as exc:
+        # 不打印异常正文：它可能含 SQL、参数或连接串。下次认证成功会再次尝试。
+        observability.log("credential_usage_failed", error=exc.__class__.__name__)
+
+
 @contextmanager
 def _governed(conn: psycopg.Connection, token: str,
               pool_wait_ms: float) -> Iterator[tuple[psycopg.Connection, AuthContext]]:
@@ -369,6 +393,8 @@ def _governed(conn: psycopg.Connection, token: str,
                           lock_wait_ms=LOCK_WAIT_MS.get(),
                           held_ms=round((time.perf_counter() - started) * 1000, 1),
                           outcome=outcome, **(action or {}))
+        if scope_id is not None:
+            _record_credential_usage(conn, token)
 
 
 @contextmanager

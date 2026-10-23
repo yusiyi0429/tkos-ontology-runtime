@@ -163,5 +163,5 @@ def test_whoami_tells_whose_credential_this_is_and_never_returns_the_credential(
     agent_secret_shown = agent_token in agent.text
     assert agent.status_code == 200 and not agent_secret_shown
     assert (agent.json()["principal"]["principal_type"], agent.json()["credential"]) == (
-        "agent", {"access_level": "full", "expires_at": None})
+        "agent", {"access_level": "full", "expires_at": None, "last_used_at": None, "last_used_client": None})
     assert json.loads(agent.text)["assignments"][0]["role"] == "AGENT"

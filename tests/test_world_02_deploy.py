@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 import pytest
 
@@ -49,6 +50,69 @@ def test_the_experiment_scope_roster_is_the_company_and_eo_with_placeholder_name
         "eo-coagent": {"eo": ["AGENT"]}, "exec-agent": {"eo": ["AGENT"]}}
     humans = {key: p["display_name"] for key, p in EO_EXAMPLE["principals"].items() if p["type"] == "human"}
     assert humans == {"ceo": "CEO", "eo-dri": "E&O DRI", "eo-owner": "E&O Mission Owner"}  # 真名只在主机上填
+
+
+def test_issuance_metadata_survives_the_manifest_round_trip() -> None:
+    spec = deepcopy(EXAMPLE)
+    metadata = {"issued_to": "E&O 接入维护方", "purpose": "Synthetic context reads"}
+    principal = spec["principals"]["tianshu"]
+    principal.update(metadata)
+    provision.check_spec(spec)
+    row = provision.principal_row("synthetic-id", principal, [])
+    assert {key: row[key] for key in metadata} == metadata
+
+
+@pytest.mark.parametrize(("key", "value"), [("issued_to", ""), ("issued_to", "x" * 201),
+    ("purpose", "x" * 501), ("purpose", " not trimmed"), ("purpose", None)])
+def test_invalid_issuance_metadata_is_refused_before_provisioning(key, value) -> None:
+    spec = deepcopy(EXAMPLE)
+    spec["principals"]["tianshu"][key] = value
+    with pytest.raises(ValueError, match=key):
+        provision.check_spec(spec)
+
+
+@pytest.mark.parametrize("script", ["add-principals.sh", "provision-and-install.sh"])
+@pytest.mark.parametrize("metadata", [{}, {"issued_to": "E&O 接入维护方", "purpose": '读取上下文 "原样" $(literal)'}])
+def test_signing_scripts_forward_metadata_as_intact_arguments_without_docker(tmp_path, script, metadata) -> None:
+    source, lab, tools = tmp_path / "source", tmp_path / "lab", tmp_path / "bin"
+    (source / "deploy" / "offline-release").mkdir(parents=True)
+    out = lab / "out"
+    out.mkdir(parents=True)
+    tools.mkdir()
+    principal = {"principal_id": "synthetic-principal", "read_only": True, **metadata}
+    (out / "ids.json").write_text(json.dumps({"scope_id": "synthetic-scope", "tenant_id": "synthetic-tenant",
+        "domains": {}, "principals": {"reader": principal}}))
+    (out / "other.token").write_text("synthetic-placeholder")  # provision 脚本最后的只读 ls
+    (lab / ".env").write_text("POSTGRES_DB=synthetic\nPOSTGRES_OWNER_USER=synthetic\nPOSTGRES_OWNER_PASSWORD=synthetic\n")
+    addition = lab / "add.json"
+    addition.write_text(json.dumps({"principals": {"reader": {}}}))
+    recorded = tmp_path / "arguments.json"
+    # 只替代 Docker 命令；执行仓库里的真实 shell，核对空格、引号与 $() 都不会被拆开或执行。
+    docker = tools / "docker"
+    docker.write_text(f"#!{sys.executable}\n" + '''import json, os, pathlib, sys
+args = sys.argv[1:]
+if "issue-credential" in args:
+    args = args[args.index("issue-credential") + 1:]
+    pathlib.Path(os.environ["RECORDED_ARGS"]).write_text(json.dumps(args))
+    print(json.dumps({"credential_id": "synthetic-id"}))
+elif "status" in args:
+    print(json.dumps({"policies": []}))
+else:
+    print("{}")
+''')
+    docker.chmod(0o700)
+    result = subprocess.run(["bash", str(DEPLOY / script)], capture_output=True, text=True,
+        env={**os.environ, "SRC": str(source), "LAB": str(lab), "ADD": str(addition),
+             "OUT": str(out), "RECORDED_ARGS": str(recorded), "PATH": str(tools) + os.pathsep + os.environ["PATH"]})
+    assert result.returncode == 0, result.stderr
+    args = json.loads(recorded.read_text())
+    assert "--read-only" in args
+    for key in ("issued_to", "purpose"):
+        flag = "--" + key.replace("_", "-")
+        if key in metadata:
+            assert args[args.index(flag) + 1] == metadata[key]
+        else:
+            assert flag not in args
 
 
 @pytest.mark.parametrize(("change", "says"), [

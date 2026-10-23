@@ -20,6 +20,8 @@ import uuid
 
 LOGGER = logging.getLogger("tkos.runtime")
 REQUEST_ID: ContextVar[str | None] = ContextVar("tkos_request_id", default=None)
+# 仅给凭证使用采样，不进运行日志，也不参与身份与权限判断。
+USER_AGENT: ContextVar[str | None] = ContextVar("tkos_user_agent", default=None)
 _ACCEPTED = re.compile(r"[A-Za-z0-9._:-]{1,128}\Z")
 
 
@@ -51,6 +53,8 @@ class RequestIdMiddleware:
         incoming = dict(scope.get("headers") or []).get(b"x-request-id", b"").decode("latin-1")
         request_id = incoming if _ACCEPTED.match(incoming) else uuid.uuid4().hex
         token = REQUEST_ID.set(request_id)
+        client = dict(scope.get("headers") or []).get(b"user-agent", b"").decode("latin-1")
+        client_token = USER_AGENT.set("".join(c for c in client if c.isprintable()).strip()[:256] or None)
         started, status = time.perf_counter(), 500
 
         async def send_with_id(message: dict) -> None:
@@ -68,3 +72,4 @@ class RequestIdMiddleware:
             log("http_request", method=scope["method"], path=getattr(route, "path", None) or scope["path"],
                 status=status, duration_ms=round((time.perf_counter() - started) * 1000, 1))
             REQUEST_ID.reset(token)
+            USER_AGENT.reset(client_token)

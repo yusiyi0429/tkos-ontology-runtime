@@ -33,8 +33,11 @@ R="world-02（tkos.world/0.2）：$(ids "print(ids['tenant_id'])")：追加主�
 ids "[print(k, ids['principals'][k]['principal_id'], 'read' if ids['principals'][k].get('read_only') else '') for k in add['principals']]" |
 while read -r key pid ro; do
   [ -s "$OUT/$key.token" ] && { echo "$key.token 已存在，跳过"; continue; }
+  issued_to=$(ids "print(ids['principals']['$key'].get('issued_to', ''))")
+  purpose=$(ids "print(ids['principals']['$key'].get('purpose', ''))")
   ctl issue-credential --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 ${ro:+--read-only} \
-    --token-file "/ops/out/$key.token" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('credential_id','principal_id','label','access_level','expires_at','token_file')})"
+    ${issued_to:+--issued-to "$issued_to"} ${purpose:+--purpose "$purpose"} \
+    --token-file "/ops/out/$key.token" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('credential_id','principal_id','label','access_level','expires_at','issued_to','purpose','token_file')})"
 done
 ls -l "$OUT"
 echo "ADD_PRINCIPALS_DONE"

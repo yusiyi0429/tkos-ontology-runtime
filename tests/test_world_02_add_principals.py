@@ -92,6 +92,21 @@ def test_a_new_principal_keeps_the_expiry_of_its_roles() -> None:
     assert add_principals.plan(ids_for(EO_EXAMPLE), {"principals": {"proxy": PROXY}}) == ({"proxy": PROXY}, [])
 
 
+def test_issuance_metadata_is_preserved_and_conflicting_metadata_is_not_silently_skipped() -> None:
+    principal = deepcopy(ADD_EXAMPLE["principals"]["ceo-codex"]) | {
+        "issued_to": "公司域接入维护方", "purpose": "Synthetic integration"}
+    additions = {"principals": {"ceo-codex": principal}}
+    new, skipped = add_principals.plan(ids_for(EO_EXAMPLE), additions)
+    assert new == additions["principals"] and skipped == []
+    listed = ids_for(EO_EXAMPLE)
+    listed["principals"]["ceo-codex"] = provision.principal_row(str(uuid4()), principal, [
+        {"domain": "company", "role": "AGENT", "assignment_id": str(uuid4())}])
+    assert add_principals.plan(listed, additions) == ({}, ["ceo-codex"])
+    additions["principals"]["ceo-codex"]["purpose"] = "Changed purpose"
+    with pytest.raises(ValueError, match="内容不同"):
+        add_principals.plan(listed, additions)
+
+
 def test_the_same_expiry_written_in_another_time_zone_is_skipped() -> None:
     same = deepcopy(PROXY)
     same["roles"]["company"] = [{"role": "CEO", "valid_to": "2099-10-21T16:00:00Z"}]

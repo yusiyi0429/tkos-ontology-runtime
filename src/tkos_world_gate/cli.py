@@ -60,6 +60,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from tkos_world_cli import user_agent
+
 CONTRACT = "tkos.world/0.3"
 KEY_PREFIX = "tkos-gate:"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -331,6 +333,7 @@ class Http:
                                           data=None if body is None else json.dumps(body).encode("utf-8"))
         request_.add_header("Content-Type", "application/json")
         request_.add_header("Authorization", "Bearer " + self.token)
+        request_.add_header("User-Agent", user_agent("tkos-gate"))
         try:
             with urllib.request.urlopen(request_, timeout=60) as response:
                 return response.status, json.loads(response.read() or b"null")

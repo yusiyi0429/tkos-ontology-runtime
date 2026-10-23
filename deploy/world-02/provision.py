@@ -22,6 +22,7 @@ valid_to，到期后服务端判权与「谁负责」都不再算它，不用手
 
 主体可另写 "read_only": true：给它签只读凭证（#161，要服务端支持只读凭证），能读、能取上下文，提交、prepare、
 证据上传一律 403。ids.json 里这个主体也记下 read_only，provision-and-install.sh 签发时据此加 --read-only。
+另可写 issued_to（接收方角色／接入维护方）、purpose（用途），签发时带进控制面审计；不写就保持未知。
 """
 from __future__ import annotations
 
@@ -126,9 +127,14 @@ def check_spec(spec: object, now: datetime | None = None) -> None:
         where = f"主体 {key!r}"
         if not KEY.match(key):
             problems.append(f"{where}：键为小写字母、数字与连字符（它也是凭证文件名）")
-        if not isinstance(principal, dict) or set(principal) - {"read_only"} != {"type", "display_name", "roles"}:
-            problems.append(f"{where}：只能且必须有 type、display_name、roles，另可写 read_only")
+        if (not isinstance(principal, dict)
+                or set(principal) - {"read_only", "issued_to", "purpose"} != {"type", "display_name", "roles"}):
+            problems.append(f"{where}：只能且必须有 type、display_name、roles，另可写 read_only、issued_to、purpose")
             continue
+        for name, limit in (("issued_to", 200), ("purpose", 500)):
+            if name in principal and (not isinstance(principal[name], str) or principal[name] != principal[name].strip()
+                                      or not 1 <= len(principal[name]) <= limit):
+                problems.append(f"{where}：{name} 是 1–{limit} 字的非空文本，首尾不留空白")
         if not isinstance(principal.get("read_only", False), bool):
             problems.append(f"{where}：read_only 是 true 或 false（true 就签只读凭证）")
         if principal["type"] not in ("human", "agent"):
@@ -161,6 +167,7 @@ def principal_row(principal_id: str, principal: dict, assignments: list[dict]) -
            "assignments": assignments}
     if principal.get("read_only"):
         row["read_only"] = True
+    row.update({key: principal[key] for key in ("issued_to", "purpose") if key in principal})
     return row
 
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+from io import BytesIO
 import os
 from pathlib import Path
 import stat
@@ -26,6 +27,7 @@ import pytest
 from memory_service_runtime.governed.models import ActionRequest
 from memory_service_runtime.governed import world_v03_models as models
 from tkos_world_gate import cli
+from tkos_world_cli import user_agent
 
 V03 = "tkos.world/0.3"
 TOKEN = "gate-test-credential-0123456789"
@@ -51,6 +53,18 @@ NEXT = {"world_commit_period_goal": "committed", "world_confirm_period_goal": "c
         "world_confirm_long_term_goal": "confirmed", "world_commit_mission": "committed",
         "world_confirm_mission": "established"}
 PATCH = {"blocks": {"definition": {"components": [{"id": "ac-1", "type": "acceptance_criterion", "text": "新验收标准"}]}}}
+
+
+def test_gate_http_requests_identify_the_tool_and_version(monkeypatch) -> None:
+    def answer(request, timeout):
+        assert request.get_header("User-agent") == user_agent("tkos-gate")
+        assert request.get_header("Authorization") == "Bearer " + TOKEN and timeout == 60
+        response = BytesIO(b"{}")
+        response.status = 200
+        return response
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", answer)
+    assert cli.Http("https://world.example", TOKEN).call("GET", "/v1/whoami") == (200, {})
 
 
 class Tty:

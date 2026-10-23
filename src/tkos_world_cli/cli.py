@@ -42,6 +42,8 @@ import uuid
 
 import httpx
 
+from . import user_agent
+
 CONTRACT_VERSION = "tkos.world/0.1"
 CONTRACT_V02 = "tkos.world/0.2"
 CONTRACT_V03 = "tkos.world/0.3"
@@ -246,7 +248,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     committing = None  # 已发出 commit 时的幂等键：此后不可达，写入可能已经提交
     try:
-        with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}"}, timeout=60) as http:
+        with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}",
+                          "User-Agent": user_agent("tkos-world")}, timeout=60) as http:
             if args.command != "act":
                 response = _read(http, args)
             else:

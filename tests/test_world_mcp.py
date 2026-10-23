@@ -102,6 +102,7 @@ class FakeApi:
 
     def __init__(self) -> None:
         self.requests: list[dict] = []
+        self.user_agents: list[str | None] = []
         # 启动自检单独记（带的凭证头），不进 requests：各用例只核对工具调用发出去的请求。
         self.whoami: list[str | None] = []
         self.identity: tuple[int, dict | str] = (200, IDENTITY)
@@ -116,6 +117,7 @@ class FakeApi:
                 pass
 
             def handle_one(self, method: str) -> None:
+                api.user_agents.append(self.headers.get("User-Agent"))
                 url = urlsplit(self.path)
                 length = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(length) if length else b""
@@ -246,6 +248,8 @@ def test_reads_forward_to_the_http_endpoints_with_the_agent_token(api, tmp_path)
         ("GET", base + "/events", {"since": ["2026-09-23T08:00:00+08:00"]}, None),
         ("GET", base + "/state", {"as_of": ["2026-09-24T00:00:00Z"]}, None)]
     assert {r["authorization"] for r in api.requests} == {f"Bearer {TOKEN}"}
+    from tkos_world_cli import user_agent
+    assert set(api.user_agents) == {user_agent("tkos-world-mcp")}  # 启动自检与后续工具请求都能识别客户端
     assert not any(result.is_error for result in results)
     assert results[0].structured_content == api.reply("GET", base, None)[1]
     assert json.loads(text(results[3])) == api.reply("GET", base + "/events", None)[1]

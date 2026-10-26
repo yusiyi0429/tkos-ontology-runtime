@@ -8,7 +8,7 @@ therefore commit together, or roll back together on any exception.
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, Callable
 from uuid import uuid4
 
 from psycopg.types.json import Jsonb
@@ -1118,7 +1118,8 @@ def prepare_action(conn: Any, ctx: Any, request: ActionRequest) -> dict[str, Any
     }
 
 
-def execute_action(conn: Any, ctx: Any, request: ActionRequest) -> dict[str, Any]:
+def execute_action(conn: Any, ctx: Any, request: ActionRequest, *,
+                   before_write: Callable[[], None] | None = None) -> dict[str, Any]:
     digest = _hash(request.model_dump(mode="json", exclude_none=True))
     # 只读凭证在这里拒（#161）：重放按主体取回执、不看是哪枚凭证，所以判定必须在 _replay 之前。
     db.require_write(ctx)
@@ -1129,6 +1130,8 @@ def execute_action(conn: Any, ctx: Any, request: ActionRequest) -> dict[str, Any
     execution.authorize()
     execution.collect_dependencies()
     execution.check_versions()
+    if before_write is not None:
+        before_write()
     result = execution.run_action()
     return db.record_action(execution.finish(result, digest), replayed=False)
 

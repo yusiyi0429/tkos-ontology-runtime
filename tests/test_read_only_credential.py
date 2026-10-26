@@ -36,9 +36,10 @@ SOURCE_CONTEXT = {"contract_version": "tkos.workspace/0.2", "scene_id": str(uuid
 RESEARCH = {**CONTEXT, "run_ref": {"object_id": str(uuid4()), "revision_id": str(uuid4()), "payload_hash": "0" * 64}}
 
 # 本应用全部非 GET 的操作，按 #161 分两类；新加一个写入口而不归类，下面的用例就失败。
-REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets", "/v1/workspace-scenes/events"}
+REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets", "/v1/workspace-scenes/events",
+           "/v1/task-writeback/actions"}
 ALLOWED = {"/v1/world/objects/{object_id}/context", "/v1/context-packs", "/v1/method/research-context-packs",
-           "/v1/workspace-sources/contexts", "/v1/context-graph/narrative"}
+           "/v1/workspace-sources/contexts", "/v1/context-graph/narrative", "/v1/task-writeback/prepare"}
 PUBLIC = {"/v1/credentials/claim"}  # 只凭一次性邀请码，不从 Bearer 取得权限
 
 

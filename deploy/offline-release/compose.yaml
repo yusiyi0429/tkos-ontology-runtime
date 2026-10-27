@@ -151,6 +151,8 @@ services:
       MEMORY_EMBEDDING_BASE_URL: ${MEMORY_EMBEDDING_BASE_URL:-}
       MEMORY_EMBEDDING_MODEL: ${MEMORY_EMBEDDING_MODEL:-}
       MEMORY_EMBEDDING_DIM: ${MEMORY_EMBEDDING_DIM:-2048}
+      # 远程 MCP 的登录页与 OAuth 授权服务（ADR-0017）：给了对外地址才挂，空着照旧。
+      TKOS_WORLD_PUBLIC_URL: ${TKOS_WORLD_PUBLIC_URL:-}
     secrets: [minio-app-access-key, minio-app-secret-key]
     ports:
       - 127.0.0.1:${RUNTIME_HTTP_PORT:-8030}:8010
@@ -187,6 +189,34 @@ services:
       start_period: 15s
     networks: [data-internal, egress]
 
+  # 远程 MCP（ADR-0017）：Streamable HTTP 的 /mcp，用 API 镜像里的 tkos-world-mcp-remote。不连库、不持凭证，
+  # 每个会话用调用者自己的凭证转给 runtime-api。只在给了 TKOS_WORLD_PUBLIC_URL 时由 start-offline.sh 起。
+  world-mcp:
+    <<: *runtime-security
+    image: ${RUNTIME_API_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    profiles: [remote-mcp]
+    command: [tkos-world-mcp-remote]
+    environment:
+      TKOS_WORLD_API_URL: http://runtime-api:8010
+      TKOS_WORLD_PUBLIC_URL: ${TKOS_WORLD_PUBLIC_URL:-}
+      TKOS_WORLD_MCP_HOST: 0.0.0.0
+      TKOS_WORLD_MCP_PORT: "8020"
+      TKOS_WORLD_MCP_LOG_DIR: /var/lib/tkos-world-mcp
+    volumes:
+      - world-mcp-runs:/var/lib/tkos-world-mcp
+    ports:
+      - 127.0.0.1:${WORLD_MCP_HTTP_PORT:-8031}:8020
+    depends_on:
+      runtime-api: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/.well-known/oauth-protected-resource/mcp',timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 15s
+    networks: [egress]
+
 secrets:
   minio-app-access-key:
     file: ./private/minio-app-access-key
@@ -200,3 +230,4 @@ networks:
 volumes:
   postgres-data: {}
   minio-data: {}
+  world-mcp-runs: {}

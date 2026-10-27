@@ -19,6 +19,14 @@ PLATFORMS = {
 DOWNLOADER_IMAGE = "python:3.12-slim-bookworm@sha256:782412e85d0f0984994c290652577d4018aff08145c85b262bb63dc0c7522254"
 
 
+# 锁文件里的环境标记：Linux 上的 CPython 一定装（含无标记）与一定不装的两组；别的标记拒绝，不猜。
+LINUX_CPYTHON_MARKERS = {
+    None, "implementation_name != 'pypy'", "platform_python_implementation != 'PyPy'",
+    "sys_platform != 'emscripten'", "implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'",
+}
+SKIPPED_MARKERS = {"sys_platform == 'win32'", "sys_platform == 'emscripten'"}
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -59,9 +67,9 @@ def main() -> None:
         if not match:
             continue
         marker = match.group(2)
-        if marker == "sys_platform == 'win32'":
+        if marker in SKIPPED_MARKERS:
             continue
-        if marker not in (None, "implementation_name != 'pypy'"):
+        if marker not in LINUX_CPYTHON_MARKERS:
             raise RuntimeError(f"UNSUPPORTED_REQUIREMENT_MARKER:{marker}")
         specifications.append(match.group(1))
     existing = {

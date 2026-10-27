@@ -29,8 +29,19 @@ done
 "${compose[@]}" run --rm --no-deps db-admin grants
 "${compose[@]}" run --rm --no-deps db-admin verify
 "${compose[@]}" up -d --no-build --pull never --wait runtime-api runtime-worker
+# 远程 MCP（ADR-0017）：env 里给了对外地址才起；没给就照旧四个容器。
+public_url="$(awk -F= '$1 == "TKOS_WORLD_PUBLIC_URL" {print $2}' "${env_file}" | tail -1)"
+if [[ -n "${public_url}" ]]; then
+  "${compose[@]}" up -d --no-build --pull never --wait world-mcp
+fi
 "${compose[@]}" ps
 
 port="$(awk -F= '$1 == "RUNTIME_HTTP_PORT" {print $2}' "${env_file}" | tail -1)"
 curl --fail --silent --show-error "http://127.0.0.1:${port:-8030}/v1/health"
+if [[ -n "${public_url}" ]]; then
+  mcp_port="$(awk -F= '$1 == "WORLD_MCP_HTTP_PORT" {print $2}' "${env_file}" | tail -1)"
+  curl --fail --silent --show-error --output /dev/null \
+    "http://127.0.0.1:${mcp_port:-8031}/.well-known/oauth-protected-resource/mcp"
+  printf '\nRemote MCP is up for %s.' "${public_url}"
+fi
 printf '\nRuntime offline stack is healthy.\n'

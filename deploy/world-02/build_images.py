@@ -72,14 +72,22 @@ def gzip_into(stream, target: Path) -> None:
         shutil.copyfileobj(stream, out, length=1024 * 1024)
 
 
+# 同 prepare_wheelhouse.py：Linux 上的 CPython 一定装与一定不装的环境标记，别的拒绝。
+LINUX_CPYTHON_MARKERS = {
+    None, "implementation_name != 'pypy'", "platform_python_implementation != 'PyPy'",
+    "sys_platform != 'emscripten'", "implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'",
+}
+SKIPPED_MARKERS = {"sys_platform == 'win32'", "sys_platform == 'emscripten'"}
+
+
 def lock_specs(lock_text: str) -> list[str]:
     """requirements.lock 里 Linux 要装的 name==version（同 prepare_wheelhouse.py 的解析）。"""
     specs = []
     for line in lock_text.splitlines():
         match = re.match(r"^([A-Za-z0-9_.-]+==[^ ;\\]+)(?:\s*;\s*(.+?))?\s*\\?$", line)
-        if not match or match.group(2) == "sys_platform == 'win32'":
+        if not match or match.group(2) in SKIPPED_MARKERS:
             continue
-        if match.group(2) not in (None, "implementation_name != 'pypy'"):
+        if match.group(2) not in LINUX_CPYTHON_MARKERS:
             raise RuntimeError(f"UNSUPPORTED_REQUIREMENT_MARKER:{match.group(2)}")
         specs.append(match.group(1))
     return specs

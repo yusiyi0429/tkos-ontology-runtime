@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import socket
 import threading
@@ -23,7 +24,7 @@ from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 import anyio  # noqa: E402
 
-from tkos_world_mcp.remote import create_app  # noqa: E402
+from tkos_world_mcp.remote import KEEP_SECONDS, RemoteTools, create_app  # noqa: E402
 
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 SCOPE = "7c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -179,3 +180,19 @@ def test_a_scope_whose_contract_cannot_be_told_gets_no_tools(world) -> None:
     _, public, _ = world
     names, result = anyio.run(_session, public, EMPTY, "world_get_object")
     assert names == set() and result["error"]["code"] == "CONTRACT_UNKNOWN"
+
+
+def test_run_logs_older_than_30_days_are_removed_at_most_hourly(tmp_path: Path) -> None:
+    old, fresh = tmp_path / "old.jsonl", tmp_path / "fresh.jsonl"
+    for path in (old, fresh):
+        path.write_text("{}\n")
+    now = time.time()
+    os.utime(old, (now - KEEP_SECONDS - 60, now - KEEP_SECONDS - 60))
+    tools = RemoteTools(None, tmp_path, "auto")  # type: ignore[arg-type]
+    tools.prune(now)
+    assert not old.exists() and fresh.exists()
+    os.utime(fresh, (now - KEEP_SECONDS - 60, now - KEEP_SECONDS - 60))
+    tools.prune(now + 60)  # 一小时内不再查
+    assert fresh.exists()
+    tools.prune(now + 3601)
+    assert not fresh.exists()

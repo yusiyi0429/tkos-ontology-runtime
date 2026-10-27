@@ -10,7 +10,8 @@
 - 选面：每个会话第一次列工具或调用工具时选一次。TKOS_WORLD_CONTRACT_VERSION 默认 auto，按 scope 选 0.2 或 0.3；
   只读凭证只留读工具。认不出 scope 的版本时这个会话没有工具，调用报 CONTRACT_UNKNOWN。服务端和 MCP 是同一个版本，
   不比客户端版本（#233 的提示只给本机入口）。
-- 运行日志同本机入口，每个会话一个文件，另记调用的主体。留 30 天由部署清理（ADR-0017 决定六）。
+- 运行日志同本机入口，每个会话一个文件，另记调用的主体。只留 30 天（ADR-0017 决定六）：开新会话时顺手删掉 30 天前的
+  文件，至多一小时查一次。
 - 转发时 User-Agent 是 tkos-world-mcp-remote/<包版本>，后面带握手时客户端报的名字与版本，凭证使用采样分得出客户端。
 
 环境变量：
@@ -23,6 +24,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import time
 import hashlib
 import os
 from pathlib import Path
@@ -49,6 +51,7 @@ from tkos_world_cli.cli import AUTO, listed_contract
 from .server import CONTRACT_VERSIONS, Face, RunLog, WorldTools, _error, face_for, narrowed
 
 TOOL = "tkos-world-mcp-remote"
+KEEP_SECONDS, RECHECK_SECONDS = 30 * 86400, 3600
 INSTRUCTIONS = "tkos.world 业务世界：工具随你的凭证与 scope 的契约版本给出；写入须带三项声明，门不在这里。"
 
 
@@ -113,6 +116,20 @@ class RemoteTools:
     def __init__(self, http: httpx.AsyncClient, log_dir: Path, version: str) -> None:
         self.http, self.log_dir, self.version = http, log_dir, version
         self.sessions: weakref.WeakKeyDictionary[ServerSession, WorldTools | None] = weakref.WeakKeyDictionary()
+        self.pruned_at = 0.0
+
+    def prune(self, now: float | None = None) -> None:
+        """删掉 30 天前的运行日志；至多一小时查一次。删不掉只提示，不影响调用。"""
+        now = time.time() if now is None else now
+        if now - self.pruned_at < RECHECK_SECONDS:
+            return
+        self.pruned_at = now
+        try:
+            for path in self.log_dir.glob("*.jsonl"):
+                if path.stat().st_mtime < now - KEEP_SECONDS:
+                    path.unlink()
+        except OSError as exc:
+            print(f"{TOOL}: old run logs not removed ({exc.__class__.__name__})", file=sys.stderr)
 
     async def tools_for(self, ctx: ServerRequestContext) -> WorldTools | None:
         if ctx.session in self.sessions:
@@ -125,6 +142,7 @@ class RemoteTools:
         reported = f" ({params.client_info.name[:80]} {params.client_info.version[:80]})" if params else ""
         http = _Bearer(self.http, token.token, user_agent(TOOL) + reported)
         face = await self.face(http, (token.claims or {}).get("access_level"))
+        self.prune()
         tools = face and WorldTools(http, RunLog(self.log_dir, face, principal=token.subject), face)  # type: ignore[arg-type]
         self.sessions[ctx.session] = tools
         return tools

@@ -786,9 +786,21 @@ def issue_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dict
     return {**issued, "token_file": args.token_file}
 
 
+def _email(value: str | None) -> str | None:
+    """登录邮箱：去空白、小写；只核形状（ADR-0017：邮箱只当登录名，world 不发信）。"""
+    if value is None:
+        return None
+    email = value.strip().lower()
+    if not 3 <= len(email) <= 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+", email):
+        _fail("INVALID_REQUEST", "email must look like name@domain (at most 254 characters).")
+    return email
+
+
 def issue_invite(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
-    """24 小时一次性本人邀请码，只写进私有文件；重签使同人旧未领码失效，不动已有凭证。"""
+    """24 小时一次性本人邀请码，只写进私有文件；重签使同人旧未领码失效，不动已有凭证。
+    带 --email 的码是设密码用的（ADR-0017）：在登录页凭它给这个邮箱设密码、连上这个人，不在这里签凭证。"""
     issued_to, purpose = getattr(args, "issued_to", None), getattr(args, "purpose", None)
+    email = _email(getattr(args, "email", None))
     _check_credential_terms(args.expires_in_days, issued_to, purpose)
     if args.grace_minutes < 0:
         _fail("INVALID_REQUEST", "grace_minutes cannot be negative.")
@@ -804,17 +816,55 @@ def issue_invite(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str
             " RETURNING invite_id", (args.scope_id, args.principal_id)).fetchall()
         code = secrets.token_urlsafe(32)
         row = conn.execute("""INSERT INTO gov_credential_invites
-            (scope_id,principal_id,invite_digest,access_level,credential_expires_in_days,label,issued_to,purpose,grace_minutes)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            (scope_id,principal_id,invite_digest,access_level,credential_expires_in_days,label,issued_to,purpose,grace_minutes,
+             email)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             RETURNING invite_id,principal_id,access_level,credential_expires_in_days,expires_at,label,issued_to,purpose,grace_minutes""",
             (args.scope_id, args.principal_id, hashlib.sha256(code.encode()).hexdigest(),
              "read" if getattr(args, "read_only", False) else "full", args.expires_in_days, args.label,
-             issued_to, purpose, args.grace_minutes)).fetchone()
-        issued = jsonable(dict(row))
+             issued_to, purpose, args.grace_minutes, email)).fetchone()
+        issued = {**jsonable(dict(row)), "for_password_setup": email is not None}
         _audit(conn, args.scope_id, "credential_invite_issued", {**issued, "reason": args.reason,
             "superseded_invite_ids": [str(row["invite_id"]) for row in previous]}, args.actor)
         _commit_then_write(conn, write, code, issued["invite_id"], kind="Invitation")
-    return {**issued, "invite_file": args.invite_file}
+    return {**issued, "invite_file": args.invite_file, **({"email": email} if email else {})}
+
+
+def _linked_account(conn: psycopg.Connection, scope_id: str, email: str) -> dict[str, Any]:
+    row = conn.execute("""SELECT a.account_id, a.failed_attempts, a.locked_until, a.disabled_at
+        FROM gov_login_accounts a JOIN gov_login_account_principals l ON l.account_id=a.account_id
+        WHERE a.email=%s AND l.scope_id=%s FOR UPDATE OF a""", (email, scope_id)).fetchone()
+    if row is None:
+        _fail("ACCOUNT_NOT_FOUND", "No login account with this email is linked to a person in this scope.")
+    return row
+
+
+def unlock_account(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """解除连续输错的锁定（ADR-0017）；账号要连着本 scope 里的人，审计记在本 scope。"""
+    email = _email(args.email)
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id, lock=True)
+    account = _linked_account(conn, args.scope_id, email)
+    conn.execute("UPDATE gov_login_accounts SET failed_attempts=0, locked_until=NULL WHERE account_id=%s",
+                 (account["account_id"],))
+    _audit(conn, args.scope_id, "login_account_unlocked", {"account_id": str(account["account_id"]),
+                                                            "reason": args.reason}, args.actor)
+    return {"account_id": account["account_id"], "was_locked_until": account["locked_until"]}
+
+
+def disable_account(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """停用登录账号：之后登录不进任何 scope，设密码的码也不再收；已签的凭证不动，要收回另行吊销。"""
+    email = _email(args.email)
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id, lock=True)
+    account = _linked_account(conn, args.scope_id, email)
+    if account["disabled_at"] is not None:
+        _fail("INVALID_STATE", "The login account is already disabled.")
+    row = conn.execute("UPDATE gov_login_accounts SET disabled_at=clock_timestamp() WHERE account_id=%s"
+                       " RETURNING disabled_at", (account["account_id"],)).fetchone()
+    _audit(conn, args.scope_id, "login_account_disabled", {"account_id": str(account["account_id"]),
+                                                            "reason": args.reason}, args.actor)
+    return {"account_id": account["account_id"], "disabled_at": row["disabled_at"]}
 
 
 def rotate_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
@@ -1040,9 +1090,16 @@ def main() -> None:
     p.add_argument("--purpose")
     p.add_argument("--read-only", action="store_true")
     p.add_argument("--grace-minutes", type=int, default=5)
+    p.add_argument("--email", help="设密码用的码：这个人的登录邮箱（ADR-0017）；不带就是领凭证用的码")
     _expiry(p)
     p.add_argument("--invite-file", required=True)
     p.add_argument("--reason", required=True)
+
+    for name, text in (("unlock-account", "解除登录账号连续输错的锁定"), ("disable-account", "停用登录账号")):
+        p = base(name, help=text)
+        p.add_argument("--scope-id", required=True)
+        p.add_argument("--email", required=True)
+        p.add_argument("--reason", required=True)
 
     p = base("rotate-credential", help="为同一主体签发新凭证，访问级别沿用旧凭证，旧凭证在宽限期后过期（0 为立即吊销）")
     p.add_argument("--scope-id", required=True)
@@ -1082,6 +1139,8 @@ def main() -> None:
         "rotate-credential": rotate_credential,
         "revoke-credential": revoke_credential,
         "list-credentials": list_credentials,
+        "unlock-account": unlock_account,
+        "disable-account": disable_account,
     }[args.command]
     try:
         with _connect() as conn:

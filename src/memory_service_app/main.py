@@ -1,6 +1,7 @@
 """Standalone HTTP process for the governed TKOS Memory Service."""
 from __future__ import annotations
 
+import os
 from importlib.metadata import PackageNotFoundError, version as package_version
 
 from fastapi import Depends, FastAPI
@@ -41,6 +42,11 @@ app.include_router(workspace_router)
 from memory_service_runtime.governed.governance import router as governance_router
 app.include_router(governance_router)
 app.include_router(narrative.router)
+# 远程 MCP 的登录（ADR-0017）：设了对外地址才挂，授权服务要 mcp 库（部署时装进镜像）。
+_PUBLIC_URL = os.environ.get("TKOS_WORLD_PUBLIC_URL", "").strip()
+if _PUBLIC_URL:
+    from memory_service_runtime.governed.oauth_routes import routes as oauth_routes
+    app.router.routes.extend(oauth_routes(_PUBLIC_URL))
 install_errors(app)
 observability.ensure_handler()
 app.add_middleware(BodyLimitMiddleware)

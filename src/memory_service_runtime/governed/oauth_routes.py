@@ -1,0 +1,295 @@
+"""world 自己的 OAuth 授权服务与登录页（ADR-0017 决定二，#262）。只在设了 TKOS_WORLD_PUBLIC_URL 时挂进 API。
+
+授权、发令牌、客户端注册与授权服务元数据用 mcp 库的处理器（PKCE、跳转地址、客户端核对都在那里）；本模块是它要的
+provider，加上三张页：登录（/oauth/login）、凭邀请码设密码（/oauth/setup）、改密码（/oauth/password）。
+- /authorize 核过客户端与跳转地址后转到登录页，待办的授权参数放在查询串与表单的隐藏字段里；落授权码时库再核一次
+  客户端与跳转地址，所以改隐藏字段只会让自己的登录失败。
+- 发出的令牌就是一枚 world 凭证（90 天，不替换别的凭证），没有刷新令牌；/revoke 不开，吊销走控制面。
+- 表单带防伪造的令牌（同值的 cookie 与隐藏字段），页面禁止被嵌入，不缓存。
+- 资源只认 <对外地址>/mcp（或整个 world）：令牌的受众是整个 world（ADR-0017 决定五）。
+"""
+from __future__ import annotations
+
+import html
+import secrets
+import time
+from typing import Any
+from urllib.parse import urlencode
+
+import anyio
+from mcp.server.auth.provider import (AuthorizationCode, AuthorizationParams, AuthorizeError, RegistrationError,
+                                      TokenError, construct_redirect_uri)
+from mcp.server.auth.routes import create_auth_routes
+from mcp.server.auth.settings import ClientRegistrationOptions
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from pydantic import AnyUrl
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, RedirectResponse, Response
+from starlette.routing import Route
+
+from . import login_accounts
+from .errors import GovernedError
+
+CSRF = "tkos_login_csrf"
+PENDING = ("client_id", "redirect_uri", "redirect_uri_provided_explicitly", "code_challenge", "state", "resource")
+_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"}
+_FAILED = {"LOGIN_FAILED": "邮箱或密码不对。连续输错 10 次会锁 15 分钟。",
+           "LOGIN_RATE_LIMITED": "尝试太频繁，过一分钟再试。",
+           "INVITE_UNAVAILABLE": "邀请码用过、过期了，或者不是设密码用的码。找管理员重签一个。",
+           "LOGIN_EXPIRED": "登录超时了，重新登录。",
+           "CLIENT_UNAVAILABLE": "发起登录的客户端没登记，回到 Codex 或 Claude Code 重新连接。",
+           "SCOPE_UNAVAILABLE": "这个 scope 现在进不去（身份停用或角色到期），找管理员。"}
+
+
+async def _off_loop(function, *args):
+    """库与 scrypt 都是同步的：放到线程里，不卡住别的请求。"""
+    return await anyio.to_thread.run_sync(lambda: function(*args))
+
+
+class WorldProvider:
+    """mcp 库的 OAuthAuthorizationServerProvider：客户端、授权码与令牌都经 login_accounts 落在库里。"""
+
+    def __init__(self, public: str) -> None:
+        self.public = public
+        self.resources = {public, f"{public}/mcp"}
+
+    async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
+        info = await _off_loop(login_accounts.client, client_id)
+        return OAuthClientInformationFull.model_validate(info) if info else None
+
+    async def register_client(self, client_info: OAuthClientInformationFull) -> None:
+        result = await _off_loop(login_accounts.register, client_info.client_id,
+                                 client_info.model_dump(mode="json", exclude_none=True))
+        if "error" in result:
+            raise RegistrationError("invalid_client_metadata", "Registration is refused or rate limited; retry later.")
+
+    async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
+        if params.resource is not None and params.resource.rstrip("/") not in self.resources:
+            raise AuthorizeError("invalid_target", "This server only issues tokens for world.")
+        pending = {"client_id": client.client_id, "redirect_uri": str(params.redirect_uri),
+                   "redirect_uri_provided_explicitly": "1" if params.redirect_uri_provided_explicitly else "0",
+                   "code_challenge": params.code_challenge, "state": params.state or "",
+                   "resource": params.resource or ""}
+        return f"{self.public}/oauth/login?{urlencode(pending)}"
+
+    async def load_authorization_code(self, client: OAuthClientInformationFull, authorization_code: str):
+        row = await _off_loop(login_accounts.authorization_code, authorization_code)
+        if not row:
+            return None
+        return AuthorizationCode(code=authorization_code, scopes=[], expires_at=float(row["expires_at"]),
+                                 client_id=row["client_id"], code_challenge=row["code_challenge"],
+                                 redirect_uri=AnyUrl(row["redirect_uri"]),
+                                 redirect_uri_provided_explicitly=row["redirect_uri_explicit"],
+                                 resource=row["resource"], subject=row["subject"])
+
+    async def exchange_authorization_code(self, client: OAuthClientInformationFull,
+                                          authorization_code: AuthorizationCode) -> OAuthToken:
+        result = await _off_loop(login_accounts.exchange, authorization_code.code, client.client_id,
+                                 client.client_name or client.client_id)
+        if "error" in result:
+            raise TokenError("invalid_grant", "The authorization code is used, expired or no longer valid.")
+        return OAuthToken(access_token=result["token"], token_type="Bearer",
+                          expires_in=max(int(float(result["expires_at"]) - time.time()), 1))
+
+    async def load_refresh_token(self, client, refresh_token):  # 第一版不发刷新令牌
+        return None
+
+    async def exchange_refresh_token(self, client, refresh_token, scopes):
+        raise TokenError("invalid_grant", "Refresh tokens are not issued; log in again.")
+
+    async def load_access_token(self, token):
+        return None
+
+    async def revoke_token(self, token) -> None:
+        return None
+
+
+def _page(title: str, body: str, csrf: str, status: int = 200) -> HTMLResponse:
+    document = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)} · tkos.world</title>
+<style>body{{font:16px/1.6 system-ui,sans-serif;max-width:26rem;margin:3rem auto;padding:0 1rem;color:#222}}
+label{{display:block;margin:.8rem 0 .2rem}}input,select{{width:100%;padding:.5rem;font:inherit;box-sizing:border-box}}
+button{{margin-top:1.2rem;padding:.6rem 1.2rem;font:inherit}}.error{{color:#b00020}}.note{{color:#555;font-size:.9rem}}</style>
+</head><body><h1>{html.escape(title)}</h1>{body}</body></html>"""
+    response = HTMLResponse(document, status_code=status, headers=_HEADERS)
+    response.set_cookie(CSRF, csrf, httponly=True, samesite="strict", path="/oauth",
+                        secure=_SETTINGS.get("https", False))
+    return response
+
+
+_SETTINGS: dict[str, Any] = {}  # routes() 设一次：对外地址是 https 时 cookie 带 Secure
+
+
+def _hidden(values: dict[str, str]) -> str:
+    return "".join(f'<input type="hidden" name="{html.escape(key)}" value="{html.escape(value)}">'
+                   for key, value in values.items())
+
+
+def _pending(source: Any) -> dict[str, str]:
+    """待办的授权参数（查询串或表单里），只取认识的字段、限长。"""
+    return {key: str(source.get(key, ""))[:2000] for key in PENDING if source.get(key)}
+
+
+def _error(message: str | None) -> str:
+    return f'<p class="error">{html.escape(message)}</p>' if message else ""
+
+
+def _login_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
+    setup = f"/oauth/setup?{urlencode(pending)}" if pending else "/oauth/setup"
+    body = f"""{_error(message)}<form method="post" action="/oauth/login">{_hidden({**pending, "csrf": csrf})}
+<label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required>
+<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<button type="submit">登录</button></form>
+<p class="note">第一次用，或者忘了密码：<a href="{html.escape(setup)}">用管理员给的邀请码设密码</a>。
+已经登录过、想换密码：<a href="/oauth/password">改密码</a>。</p>"""
+    return _page("登录 tkos.world", body, csrf, status)
+
+
+async def _csrf_ok(request: Request) -> tuple[Any, str] | None:
+    form = await request.form()
+    cookie, field = request.cookies.get(CSRF, ""), str(form.get("csrf", ""))
+    if not cookie or not secrets.compare_digest(cookie, field):
+        return None
+    return form, secrets.token_urlsafe(24)
+
+
+async def _finish(request: Request, pending: dict[str, str], ticket: str, scope_id: str, csrf: str) -> Response:
+    """票据换授权码，跳回客户端。"""
+    if not pending.get("client_id") or not pending.get("code_challenge"):
+        return _page("已登录", "<p>密码对了，但这次不是从 Codex 或 Claude Code 发起的登录，没有可以跳回去的地方。</p>", csrf)
+    result = await _off_loop(login_accounts.authorize, ticket, scope_id, pending["client_id"],
+                             pending.get("redirect_uri", ""), pending.get("redirect_uri_provided_explicitly") == "1",
+                             pending["code_challenge"], pending.get("resource") or None)
+    if "error" in result:
+        return _login_form(pending, csrf, _FAILED.get(result["error"], "登录没成功，重新试一次。"), 400)
+    target = construct_redirect_uri(pending["redirect_uri"], code=result["code"], state=pending.get("state") or None)
+    return RedirectResponse(target, status_code=303, headers=_HEADERS)
+
+
+async def _after_password(request: Request, pending: dict[str, str], result: dict, csrf: str) -> Response:
+    if "error" in result:
+        return _login_form(pending, csrf, _FAILED.get(result["error"], "登录没成功，重新试一次。"), 400)
+    scopes = result["scopes"]
+    if not scopes:
+        return _login_form(pending, csrf, "这个账号现在没有能进的 scope（身份停用或角色到期），找管理员。", 403)
+    if len(scopes) == 1:
+        return await _finish(request, pending, result["ticket"], scopes[0]["scope_id"], csrf)
+    options = "".join(f'<option value="{html.escape(item["scope_id"])}">{html.escape(str(item["tenant_id"]))}'
+                      f'（{html.escape(str(item["display_name"]))}{"，只读" if item["access_level"] == "read" else ""}）'
+                      "</option>" for item in scopes)
+    body = f"""<form method="post" action="/oauth/login/scope">{_hidden({**pending, "csrf": csrf, "ticket": result["ticket"]})}
+<label for="scope_id">进哪个 scope</label><select id="scope_id" name="scope_id">{options}</select>
+<button type="submit">继续</button></form>"""
+    return _page("选 scope", body, csrf)
+
+
+async def login(request: Request) -> Response:
+    if request.method == "GET":
+        return _login_form(_pending(request.query_params), secrets.token_urlsafe(24))
+    checked = await _csrf_ok(request)
+    if checked is None:
+        return _login_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
+    form, csrf = checked
+    pending = _pending(form)
+    try:
+        result = await _off_loop(login_accounts.check, str(form.get("email", "")), str(form.get("password", "")),
+                                 request.client.host if request.client else "unknown")
+    except GovernedError:
+        return _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    return await _after_password(request, pending, result, csrf)
+
+
+async def choose_scope(request: Request) -> Response:
+    checked = await _csrf_ok(request)
+    if checked is None:
+        return _login_form({}, secrets.token_urlsafe(24), "页面过期了，重新登录。", 400)
+    form, csrf = checked
+    try:
+        return await _finish(request, _pending(form), str(form.get("ticket", "")), str(form.get("scope_id", "")), csrf)
+    except GovernedError:
+        return _login_form(_pending(form), csrf, "world 暂时不可用，过一会儿再试。", 503)
+
+
+def _setup_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
+    body = f"""{_error(message)}<form method="post" action="/oauth/setup">{_hidden({**pending, "csrf": csrf})}
+<label for="invite">邀请码（管理员给的）</label><input id="invite" name="invite" type="password" autocomplete="off" required>
+<label for="password">新密码（至少 15 个字符，可以用一句话）</label>
+<input id="password" name="password" type="password" autocomplete="new-password" required>
+<label for="again">再输一遍</label><input id="again" name="again" type="password" autocomplete="new-password" required>
+<button type="submit">设密码</button></form>
+<p class="note">邀请码用一次就作废。设好以后，换电脑、换客户端都用邮箱和这个密码登录。</p>"""
+    return _page("用邀请码设密码", body, csrf, status)
+
+
+async def setup(request: Request) -> Response:
+    if request.method == "GET":
+        return _setup_form(_pending(request.query_params), secrets.token_urlsafe(24))
+    checked = await _csrf_ok(request)
+    if checked is None:
+        return _setup_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
+    form, csrf = checked
+    pending, password = _pending(form), str(form.get("password", ""))
+    if password != str(form.get("again", "")):
+        return _setup_form(pending, csrf, "两次输的密码不一样。", 400)
+    problem = login_accounts.password_problem(password)
+    if problem:
+        return _setup_form(pending, csrf, problem, 400)
+    host = request.client.host if request.client else "unknown"
+    try:
+        result = await _off_loop(login_accounts.setup, str(form.get("invite", "")), password, host)
+        if "error" in result:
+            return _setup_form(pending, csrf, _FAILED.get(result["error"], "没设成，重新试一次。"), 400)
+        if not pending:
+            return _page("密码设好了", f"<p>{html.escape(result['email'])} 的密码设好了。回到 Codex 或 Claude Code 登录即可。</p>", csrf)
+        checked_in = await _off_loop(login_accounts.check, result["email"], password, host)
+    except GovernedError:
+        return _setup_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    return await _after_password(request, pending, checked_in, csrf)
+
+
+def _password_form(csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
+    body = f"""{_error(message)}<form method="post" action="/oauth/password">{_hidden({"csrf": csrf})}
+<label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required>
+<label for="current">现在的密码</label><input id="current" name="current" type="password" autocomplete="current-password" required>
+<label for="password">新密码（至少 15 个字符）</label><input id="password" name="password" type="password" autocomplete="new-password" required>
+<label for="again">再输一遍</label><input id="again" name="again" type="password" autocomplete="new-password" required>
+<button type="submit">改密码</button></form>
+<p class="note">忘了现在的密码，就找管理员签一个邀请码重设。改密码不影响已经登录的客户端。</p>"""
+    return _page("改密码", body, csrf, status)
+
+
+async def change_password(request: Request) -> Response:
+    if request.method == "GET":
+        return _password_form(secrets.token_urlsafe(24))
+    checked = await _csrf_ok(request)
+    if checked is None:
+        return _password_form(secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
+    form, csrf = checked
+    email, password = str(form.get("email", "")), str(form.get("password", ""))
+    if password != str(form.get("again", "")):
+        return _password_form(csrf, "两次输的新密码不一样。", 400)
+    problem = login_accounts.password_problem(password, email)
+    if problem:
+        return _password_form(csrf, problem, 400)
+    try:
+        result = await _off_loop(login_accounts.change_password, email, str(form.get("current", "")), password,
+                                 request.client.host if request.client else "unknown")
+    except GovernedError:
+        return _password_form(csrf, "world 暂时不可用，过一会儿再试。", 503)
+    if "error" in result:
+        return _password_form(csrf, _FAILED.get(result["error"], "没改成，重新试一次。"), 400)
+    return _page("密码改好了", "<p>密码改好了。已经登录的客户端照常可用。</p>", csrf)
+
+
+def routes(public_url: str) -> list[Route]:
+    """挂进 API 的路由：mcp 库的授权服务（元数据、/authorize、/token、/register）加三张页。"""
+    public = public_url.rstrip("/")
+    _SETTINGS["https"] = public.startswith("https://")
+    auth = create_auth_routes(WorldProvider(public), issuer_url=AnyUrl(public),
+                              client_registration_options=ClientRegistrationOptions(enabled=True))
+    return [*auth,
+            Route("/oauth/login", login, methods=["GET", "POST"]),
+            Route("/oauth/login/scope", choose_scope, methods=["POST"]),
+            Route("/oauth/setup", setup, methods=["GET", "POST"]),
+            Route("/oauth/password", change_password, methods=["GET", "POST"])]

@@ -74,6 +74,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0041_world_v03.sql",
             "0042_credential_usage.sql",
             "0043_credential_invites.sql",
+            "0044_login_accounts.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []

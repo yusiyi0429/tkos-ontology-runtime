@@ -24,7 +24,17 @@ CONTROL_PLANE_TABLES = {
     "gov_protocol_support_registry", "gov_protocol_control_events",
     "gov_method_agent_bindings",
     "gov_credential_invites", "runtime_credential_claim_limits",
+    "gov_login_accounts", "gov_login_account_principals", "gov_login_tickets",
+    "gov_oauth_clients", "gov_oauth_codes", "gov_login_secrets",
 }
+# SECURITY DEFINER entry points the API role may execute (0043 invite claim; 0044 login, ADR-0017).
+APP_FUNCTIONS = (
+    "gov_claim_credential(text,text,text)",
+    "gov_login_salt(text)", "gov_login_setup(text,text,text,text,text)", "gov_login_check(text,text,text,text)",
+    "gov_oauth_authorize(text,uuid,text,text,boolean,text,text,text)", "gov_oauth_code(text)",
+    "gov_oauth_exchange(text,text,text,text)", "gov_oauth_client(text)", "gov_oauth_register(text,jsonb,text)",
+    "gov_login_change_password(text,text,text,text,text,text)",
+)
 RUNTIME_TABLES = {"runtime_tasks", "runtime_worker_heartbeats"}
 
 
@@ -52,20 +62,26 @@ def expected_privileges(table: str) -> set[str]:
     return {"SELECT", "INSERT", "UPDATE", "DELETE"}
 
 
+def _present_functions(conn) -> list[str]:
+    """APP_FUNCTIONS that the applied migrations have created (older schemas lack the later ones)."""
+    return [signature for signature in APP_FUNCTIONS
+            if conn.execute("SELECT to_regprocedure(%s) IS NOT NULL", (f"public.{signature}",)).fetchone()[0]]
+
+
 def grant_credential_claim(conn, app: str) -> None:
-    if conn.execute("SELECT to_regprocedure('public.gov_claim_credential(text,text,text)') IS NOT NULL").fetchone()[0]:
-        conn.execute(sql.SQL("GRANT EXECUTE ON FUNCTION public.gov_claim_credential(text,text,text) TO {}").format(
-            sql.Identifier(app)))
+    for signature in _present_functions(conn):
+        conn.execute(sql.SQL("GRANT EXECUTE ON FUNCTION public." + signature + " TO {}").format(sql.Identifier(app)))
 
 
 def verify_credential_claim(conn, app: str) -> None:
-    if conn.execute("SELECT to_regprocedure('public.gov_claim_credential(text,text,text)') IS NOT NULL").fetchone()[0]:
+    for signature in _present_functions(conn):
         row = conn.execute("""SELECT has_function_privilege(%s,p.oid,'EXECUTE'),
             NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a
                         WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
-            FROM pg_proc p WHERE p.oid='public.gov_claim_credential(text,text,text)'::regprocedure""", (app,)).fetchone()
+            FROM pg_proc p WHERE p.oid=%s::regprocedure""", (app, f"public.{signature}")).fetchone()
         if not all(row):
-            raise RuntimeError("CREDENTIAL_CLAIM_FUNCTION_PRIVILEGE_DIVERGED")
+            raise RuntimeError("CREDENTIAL_CLAIM_FUNCTION_PRIVILEGE_DIVERGED"
+                               + ("" if signature.startswith("gov_claim_credential(") else f":{signature}"))
 
 
 def prepare() -> dict:

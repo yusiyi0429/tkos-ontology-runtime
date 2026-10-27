@@ -1,0 +1,123 @@
+"""邮箱加密码登录（ADR-0017 决定二，#262）：远程 MCP 的授权服务经这里读写账号、授权码与凭证。
+
+密码在这里用 scrypt 拉长（OWASP 参数 N=2^17、r=8、p=1），库里只存盐、参数与派生键的 SHA-256；每一步都调迁移 0044 的
+SECURITY DEFINER 入口，由库在一个事务里核派生键、一次性邀请码、票据或授权码，应用角色自己签不出凭证。
+连库的写法同 credential_invites：连接池或直连，失败一律当作服务不可用。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+from typing import Any
+import unicodedata
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from psycopg_pool import PoolTimeout
+
+from . import db
+from .errors import GovernedError
+
+PARAMS = "scrypt:17:8:1"
+MIN_LENGTH, MAX_LENGTH = 15, 256
+# NIST SP 800-63B-4 要比对常见与已泄露的密码。15 位以上的常见密码不多，这里只放最常见的一小撮与它们的模式，不是完整的泄露库。
+_COMMON = {"123456789012345", "1234567890123456", "qwertyuiopasdfg", "qwertyuiopasdfgh", "passwordpassword",
+           "password1234567", "iloveyouiloveyou", "aaaaaaaaaaaaaaa", "abcdefghijklmno", "abcdefghijklmnop",
+           "qwertyuiop12345", "1q2w3e4r5t6y7u8", "examplecorpexamplecorp", "tkosworldtkosworld"}
+
+
+def password_problem(password: str, email: str = "") -> str | None:
+    """新密码不合要求时说明为什么；合要求是 None。只看长度与黑名单，不设组成规则（NIST SP 800-63B-4）。"""
+    password = unicodedata.normalize("NFC", password)
+    if len(password) < MIN_LENGTH:
+        return f"密码至少 {MIN_LENGTH} 个字符（可以用一句话，空格也算）。"
+    if len(password) > MAX_LENGTH:
+        return f"密码最多 {MAX_LENGTH} 个字符。"
+    folded = password.casefold()
+    local = email.split("@")[0].casefold()
+    if folded in _COMMON or len(set(folded)) <= 2 or folded in (email.casefold(), local):
+        return "这个密码太常见或太好猜，换一个。"
+    return None
+
+
+def derive(password: str, salt: str, params: str) -> str:
+    """scrypt 派生键（十六进制）。参数取自账号（或未知邮箱的诱饵），所以有没有这个账号花的时间一样。"""
+    _, n, r, p = params.split(":")
+    return hashlib.scrypt(unicodedata.normalize("NFC", password).encode("utf-8"), salt=bytes.fromhex(salt),
+                          n=2 ** int(n), r=int(r), p=int(p), maxmem=512 * 1024 * 1024, dklen=32).hex()
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def requester(host: str) -> str:
+    """限流桶：和领取邀请码共用一张表，按前缀分开。"""
+    return _digest(f"login:{host}")
+
+
+def _call(function: str, *args: Any) -> Any:
+    url, max_size, timeout, connect_timeout = db._pool_config()
+    if not url:
+        raise GovernedError("EVIDENCE_UNAVAILABLE", "Login is unavailable.")
+    marks = ",".join(["%s"] * len(args))
+    try:
+        connection = (db._pool(url, max_size, connect_timeout).connection(timeout=timeout) if max_size
+                      else psycopg.connect(url, row_factory=dict_row, connect_timeout=connect_timeout))
+        with connection as conn, conn.transaction():
+            db.set_timeouts(conn)
+            # 失败的尝试也要提交：限流与连续输错的计数才留得住。
+            return conn.execute(f"SELECT public.{function}({marks}) AS result", args).fetchone()["result"]
+    except (psycopg.Error, PoolTimeout):
+        raise GovernedError("EVIDENCE_UNAVAILABLE", "Login is unavailable.") from None
+
+
+def setup(invite_code: str, password: str, host: str) -> dict:
+    """凭绑了邮箱的邀请码设密码：第一次、重设、连另一个 scope 都是这一步。"""
+    salt = secrets.token_hex(16)
+    return _call("gov_login_setup", _digest(invite_code.strip()), salt, PARAMS, derive(password, salt, PARAMS),
+                 requester(host))
+
+
+def check(email: str, password: str, host: str) -> dict:
+    """核密码；对了交回一次性票据与能进的 scope。"""
+    salted = _call("gov_login_salt", email)
+    ticket = secrets.token_urlsafe(32)
+    result = _call("gov_login_check", email, derive(password, salted["salt"], salted["params"]), requester(host),
+                   _digest(ticket))
+    return result if "error" in result else {**result, "ticket": ticket}
+
+
+def change_password(email: str, current: str, new: str, host: str) -> dict:
+    salted = _call("gov_login_salt", email)
+    salt = secrets.token_hex(16)
+    return _call("gov_login_change_password", email, derive(current, salted["salt"], salted["params"]),
+                 salt, PARAMS, derive(new, salt, PARAMS), requester(host))
+
+
+def authorize(ticket: str, scope_id: str, client_id: str, redirect_uri: str, explicit: bool, challenge: str,
+              resource: str | None) -> dict:
+    code = secrets.token_urlsafe(32)
+    result = _call("gov_oauth_authorize", _digest(ticket), scope_id, client_id, redirect_uri, explicit, challenge,
+                   resource, _digest(code))
+    return result if "error" in result else {**result, "code": code}
+
+
+def authorization_code(code: str) -> dict | None:
+    return _call("gov_oauth_code", _digest(code))
+
+
+def exchange(code: str, client_id: str, issued_to: str | None) -> dict:
+    token = secrets.token_urlsafe(48)
+    result = _call("gov_oauth_exchange", _digest(code), client_id, _digest(token), issued_to)
+    return result if "error" in result else {**result, "token": token}
+
+
+def client(client_id: str) -> dict | None:
+    return _call("gov_oauth_client", client_id)
+
+
+def register(client_id: str, info: dict) -> dict:
+    return _call("gov_oauth_register", client_id, Jsonb(json.loads(json.dumps(info))), _digest("oauth-register"))

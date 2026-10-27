@@ -14,13 +14,13 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 
 ## 当前版本
 
-当前 Release 为 [v0.8.4](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.8.4)，在 v0.8.3 之上带服务端改动与两个追加迁移（迁移头 0041 → 0043）：
+当前 Release 为 [v0.9.0](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.9.0)，在 v0.8.4 之上加远程 MCP 与邮箱加密码登录（ADR-0017），带一个追加迁移（迁移头 0043 → 0044）：
 
-- Task 写回接口 `tkos.task-writeback/0.1` 与 Task 数据质量检查，个人命令行 `tkos-task-writeback`；
-- 本人凭证用一次性邀请码领取（`tkos-world claim`），凭证记使用采样与签发用途；
-- 客户端：`tkos-world update` 不再降级、MCP 启动时比对版本，`tkos-gate` 第三批命令与 `--request`，日进展按个人日历选日。
+- world 在 `/mcp` 用 Streamable HTTP 提供 MCP，同事在 Codex 或 Claude Code 里填地址、在浏览器里用邮箱和密码登录，本机不装客户端；
+- world 自己的 OAuth 授权服务，签出的令牌就是本人的一枚 world 凭证；设密码与重设用绑邮箱的一次性邀请码；
+- 部署多一个 `world-mcp` 容器（给了对外地址才起），镜像带 mcp 依赖。
 
-冻结的契约、登记与 profile 钉定都没变，`tkos.world/0.3` 仍是 2026-10-15 的锁版，与冻结的 0.2 并存。升级会应用 0042、0043，回退要整库恢复。交付 wheel、源码包、amd64/arm64 五镜像离线包与 SHA256 校验和，见[发布说明](docs/releases/v0.8.4.md)与[离线验收](docs/releases/v0.8.4-offline-acceptance.md)；`update` 碰到 401 换下一枚凭证见 [v0.8.3](docs/releases/v0.8.3.md)，一人一枚人凭证（ADR-0016）见 [v0.8.2](docs/releases/v0.8.2.md)，代记模式见 [v0.8.1](docs/releases/v0.8.1.md)，事件检索、等我记的门与 `tkos-gate` 本身见 [v0.8.0](docs/releases/v0.8.0.md)，0.3 锁版、原地升级与只读凭证见 [v0.7.0](docs/releases/v0.7.0.md)。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
+冻结的契约、登记与 profile 钉定都没变，`tkos.world/0.3` 仍是 2026-10-15 的锁版。升级会应用 0044，回退要整库恢复。见[发布说明](docs/releases/v0.9.0.md)与[离线验收](docs/releases/v0.9.0-offline-acceptance.md)；Task 写回、邀请码领凭证见 [v0.8.4](docs/releases/v0.8.4.md)，更早的见各版发布说明。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
 
 ## World 0.2
 

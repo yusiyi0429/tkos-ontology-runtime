@@ -1,0 +1,204 @@
+"""tkos-world-mcp-remote：world 自己提供的 MCP，传输是 Streamable HTTP（ADR-0017 决定一，#262）。
+
+仍是 HTTP 面的薄壳（ADR-0004）：本进程不持任何凭证，每个会话用调用者自己带来的 Bearer 转到 HTTP 面；工具、参数校验、
+写入的 prepare 再 commit 与运行日志，和本机 stdio 入口是同一份（server.WorldTools）。
+- 认凭证：每个 HTTP 请求都带调用者的 Bearer 问一次 GET /v1/whoami。人与 Agent、完整与只读都收；无效、过期、吊销、
+  主体没有生效指派都是 401，带 WWW-Authenticate 指向受保护资源元数据（RFC 9728），客户端据此去登录（授权服务另做）。
+  HTTP 面连不上或答非所问是 503，不让客户端以为要重新登录。
+- 会话绑定凭证：mcp 库按 (client_id, subject) 把会话绑到开它的那枚凭证上，换一枚凭证拿同一个会话 id 是 404。
+  client_id 取凭证的 SHA-256，subject 是 <scope>/<主体>。
+- 选面：每个会话第一次列工具或调用工具时选一次。TKOS_WORLD_CONTRACT_VERSION 默认 auto，按 scope 选 0.2 或 0.3；
+  只读凭证只留读工具。认不出 scope 的版本时这个会话没有工具，调用报 CONTRACT_UNKNOWN。服务端和 MCP 是同一个版本，
+  不比客户端版本（#233 的提示只给本机入口）。
+- 运行日志同本机入口，每个会话一个文件，另记调用的主体。留 30 天由部署清理（ADR-0017 决定六）。
+- 转发时 User-Agent 是 tkos-world-mcp-remote/<包版本>，后面带握手时客户端报的名字与版本，凭证使用采样分得出客户端。
+
+环境变量：
+- TKOS_WORLD_API_URL：HTTP 面的内部地址；
+- TKOS_WORLD_PUBLIC_URL：对外地址，例如 https://world.example.com。受保护资源是 <对外地址>/mcp，授权服务是对外地址本身；
+- TKOS_WORLD_CONTRACT_VERSION：tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto；
+- TKOS_WORLD_MCP_LOG_DIR：运行日志目录，默认 artifacts/world-mcp-runs；
+- TKOS_WORLD_MCP_HOST、TKOS_WORLD_MCP_PORT：监听地址，默认 127.0.0.1:8020。
+"""
+from __future__ import annotations
+
+from datetime import datetime
+import hashlib
+import os
+from pathlib import Path
+import sys
+from typing import Any
+from urllib.parse import urlsplit
+import weakref
+
+import httpx
+from mcp import types
+from mcp.server import Server, ServerRequestContext
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+from mcp.server.auth.provider import AccessToken
+from mcp.server.auth.settings import AuthSettings
+from mcp.server.session import ServerSession
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+from tkos_world_cli import user_agent
+from tkos_world_cli.cli import AUTO, listed_contract
+
+from .server import CONTRACT_VERSIONS, Face, RunLog, WorldTools, _error, face_for, narrowed
+
+TOOL = "tkos-world-mcp-remote"
+INSTRUCTIONS = "tkos.world 业务世界：工具随你的凭证与 scope 的契约版本给出；写入须带三项声明，门不在这里。"
+
+
+class WorldUnavailable(Exception):
+    """HTTP 面连不上或答非所问：认不了凭证，但也不是凭证的错。"""
+
+
+def _expires(value: Any) -> int | None:
+    try:
+        return int(datetime.fromisoformat(value).timestamp()) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+class WorldTokens:
+    """mcp 库的 TokenVerifier：凭证就是 world 的凭证，由 HTTP 面的 whoami 认（ADR-0017 决定二、五）。"""
+
+    def __init__(self, http: httpx.AsyncClient) -> None:
+        self.http = http
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        try:
+            response = await self.http.get("/v1/whoami", headers={"Authorization": f"Bearer {token}"})
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            raise WorldUnavailable(exc.__class__.__name__) from exc
+        if response.status_code in (401, 403):
+            return None
+        try:
+            body = response.json() if response.status_code == 200 else None
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise WorldUnavailable(f"whoami answered HTTP {response.status_code}")
+        principal = body.get("principal") if isinstance(body.get("principal"), dict) else {}
+        credential = body.get("credential") if isinstance(body.get("credential"), dict) else {}
+        scope = body.get("scope") if isinstance(body.get("scope"), dict) else {}
+        if principal.get("principal_type") not in ("human", "agent"):
+            return None
+        return AccessToken(token=token, client_id=hashlib.sha256(token.encode()).hexdigest(), scopes=[],
+                           expires_at=_expires(credential.get("expires_at")),
+                           subject=f"{scope.get('scope_id')}/{principal.get('principal_id')}",
+                           claims={"access_level": credential.get("access_level"),
+                                   "display_name": principal.get("display_name")})
+
+
+class _Bearer:
+    """一个会话对共享连接池的视图：每个请求带上这个会话的凭证与 User-Agent。WorldTools 只用 get 与 post。"""
+
+    def __init__(self, http: httpx.AsyncClient, token: str, agent: str) -> None:
+        self.http, self.headers = http, {"Authorization": f"Bearer {token}", "User-Agent": agent}
+
+    async def get(self, url: str, **kwargs: Any) -> httpx.Response:
+        return await self.http.get(url, headers=self.headers, **kwargs)
+
+    async def post(self, url: str, **kwargs: Any) -> httpx.Response:
+        return await self.http.post(url, headers=self.headers, **kwargs)
+
+
+class RemoteTools:
+    """按会话分派：每个会话第一次用到时选面、建 WorldTools，之后沿用；会话结束随之回收。"""
+
+    def __init__(self, http: httpx.AsyncClient, log_dir: Path, version: str) -> None:
+        self.http, self.log_dir, self.version = http, log_dir, version
+        self.sessions: weakref.WeakKeyDictionary[ServerSession, WorldTools | None] = weakref.WeakKeyDictionary()
+
+    async def tools_for(self, ctx: ServerRequestContext) -> WorldTools | None:
+        if ctx.session in self.sessions:
+            return self.sessions[ctx.session]
+        user = ctx.request.scope.get("user") if isinstance(ctx.request, Request) else None
+        if not isinstance(user, AuthenticatedUser):  # 认证中间件挡在前面，走不到这里；防的是装配错
+            raise RuntimeError("remote MCP request without an authenticated user")
+        token = user.access_token
+        params = ctx.session.client_params
+        reported = f" ({params.client_info.name[:80]} {params.client_info.version[:80]})" if params else ""
+        http = _Bearer(self.http, token.token, user_agent(TOOL) + reported)
+        face = await self.face(http, (token.claims or {}).get("access_level"))
+        tools = face and WorldTools(http, RunLog(self.log_dir, face, principal=token.subject), face)  # type: ignore[arg-type]
+        self.sessions[ctx.session] = tools
+        return tools
+
+    async def face(self, http: _Bearer, level: Any) -> Face | None:
+        selected = face_for(self.version)
+        if self.version == AUTO:
+            try:
+                selected = face_for(listed_contract(await http.get("/v1/world/objects", params={"limit": 1})) or "")
+            except (httpx.HTTPError, httpx.InvalidURL):
+                selected = None
+        return selected and narrowed(selected, level)
+
+    async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
+        tools = await self.tools_for(ctx)
+        return await tools.list_tools(ctx, params) if tools else types.ListToolsResult(tools=[])
+
+    async def call_tool(self, ctx: ServerRequestContext, params: types.CallToolRequestParams) -> types.CallToolResult:
+        tools = await self.tools_for(ctx)
+        if tools is None:
+            text = _error("CONTRACT_UNKNOWN", "Could not tell this scope's contract version (tkos.world/0.2 or 0.3); "
+                                              "the scope may have no objects yet.")
+            return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
+        return await tools.call_tool(ctx, params)
+
+
+async def _unavailable(request: Request, exc: Exception) -> JSONResponse:
+    if isinstance(exc, WorldUnavailable):
+        return JSONResponse({"error": {"code": "HTTP_UNAVAILABLE", "message": "world is unavailable; try again."}},
+                            status_code=503)
+    return JSONResponse({"error": {"code": "INTERNAL", "message": "internal error"}}, status_code=500)
+
+
+def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO) -> Starlette:
+    """远程 MCP 的 ASGI 应用：/mcp，加受保护资源元数据 /.well-known/oauth-protected-resource/mcp。"""
+    public = public_url.rstrip("/")
+    http = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=60)
+    tools = RemoteTools(http, log_dir, version)
+    server = Server("tkos-world", instructions=INSTRUCTIONS, on_list_tools=tools.list_tools,
+                    on_call_tool=tools.call_tool)
+    host = urlsplit(public).netloc
+    app = server.streamable_http_app(
+        streamable_http_path="/mcp",
+        # 令牌就是 world 的凭证，受众是整个 world（ADR-0017 决定五），不按 /mcp 这个资源再核一次。
+        auth=AuthSettings(issuer_url=public, resource_server_url=f"{public}/mcp", required_scopes=[],
+                          validate_token_resource=False),
+        token_verifier=WorldTokens(http),
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[host, "127.0.0.1:*", "localhost:*"], allowed_origins=[public]),
+    )
+    # 认凭证时连不上 HTTP 面，异常从认证中间件抛出，只有服务器错误这一层接得住：答 503。
+    app.add_exception_handler(Exception, _unavailable)
+    return app
+
+
+def main() -> None:
+    api_url = os.environ.get("TKOS_WORLD_API_URL", "").strip()
+    public_url = os.environ.get("TKOS_WORLD_PUBLIC_URL", "").strip()
+    if not api_url or not public_url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+        print(f"{TOOL} needs TKOS_WORLD_API_URL and an https TKOS_WORLD_PUBLIC_URL.", file=sys.stderr)
+        raise SystemExit(2)
+    version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or AUTO
+    if version != AUTO and (version == CONTRACT_VERSIONS[0] or face_for(version) is None):  # 0.1 不上远程
+        print(f"{TOOL}: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS[1:], AUTO))}.",
+              file=sys.stderr)
+        raise SystemExit(2)
+    log_dir = Path(os.environ.get("TKOS_WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
+    import uvicorn
+
+    uvicorn.run(create_app(api_url, public_url, log_dir, version),
+                host=os.environ.get("TKOS_WORLD_MCP_HOST", "127.0.0.1"),
+                port=int(os.environ.get("TKOS_WORLD_MCP_PORT", "8020")))
+
+
+if __name__ == "__main__":
+    main()

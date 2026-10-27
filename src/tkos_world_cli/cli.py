@@ -81,13 +81,18 @@ def scope_contract(http: httpx.Client) -> tuple[str | None, httpx.Response]:
     全部 world 对象追加绑定到 0.3（契约 0.3 第 1.1 节），所以任一对象的版本就是这个 scope 的。认不出（HTTP 面拒绝、
     没有对象、不是 0.2 或 0.3、答复不成形）时版本为 None，连同答复交回，由调用方决定怎样报。tkos-world-mcp 也用它。"""
     response = http.get("/v1/world/objects", params={"limit": 1})
+    return listed_contract(response), response
+
+
+def listed_contract(response: httpx.Response) -> str | None:
+    """列一个对象的答复里的契约版本：只认 0.2、0.3，认不出为 None。远程 MCP 用异步客户端列，也用它解析。"""
     try:
         items = response.json().get("items") if response.status_code == 200 else None
     except (ValueError, AttributeError):
         items = None
     first = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else {}
     version = first.get("contract_version")
-    return (version if version in FOLLOWED else None), response
+    return version if version in FOLLOWED else None
 
 
 def _object_id(value: str) -> str:

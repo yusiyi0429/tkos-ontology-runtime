@@ -1,0 +1,181 @@
+"""远程 MCP（ADR-0017 决定一，#262）：进程内起 tkos-world-mcp-remote 的 ASGI 应用，让它打一个假的 HTTP 面。
+
+断言：不带凭证或凭证不对是 401，WWW-Authenticate 指向受保护资源元数据；元数据给出受保护资源与授权服务；每个会话用
+自己带来的凭证转发、按 scope 选面、只读凭证只有读工具；会话绑定开它的凭证；HTTP 面连不上是 503；运行日志记主体；
+User-Agent 带客户端报的名字。不连数据库，也不启动真 API。
+"""
+from __future__ import annotations
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import socket
+import threading
+import time
+
+import pytest
+
+pytest.importorskip("mcp")
+import httpx  # noqa: E402
+import httpx2  # noqa: E402
+import uvicorn  # noqa: E402
+from mcp import ClientSession  # noqa: E402
+from mcp.client.streamable_http import streamable_http_client  # noqa: E402
+import anyio  # noqa: E402
+
+from tkos_world_mcp.remote import create_app  # noqa: E402
+
+OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
+SCOPE = "7c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
+PEOPLE = {"remote-full-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
+          "remote-read-token-for-tests": ("human", "read", "9c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
+          "remote-other-token-for-tests": ("agent", "full", "ac5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
+          "remote-empty-token-for-tests": ("human", "full", "bc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06")}
+FULL, READ, OTHER, EMPTY = PEOPLE
+READ_TOOLS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state", "world_list_objects",
+              "world_find_events", "world_pending_gates"}
+
+
+class FakeApi(ThreadingHTTPServer):
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.seen: list[tuple[str, str, str]] = []  # (路径, Authorization, User-Agent)
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server_address[1]}"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: FakeApi
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+    def answer(self, status: int, body: object) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        auth = self.headers.get("Authorization", "")
+        self.server.seen.append((self.path, auth, self.headers.get("User-Agent", "")))
+        person = PEOPLE.get(auth.removeprefix("Bearer "))
+        if person is None:
+            return self.answer(401, {"error": {"code": "UNAUTHENTICATED", "message": "no"}})
+        kind, level, principal = person
+        if self.path == "/v1/whoami":
+            return self.answer(200, {"principal": {"principal_id": principal, "principal_type": kind, "display_name": kind},
+                                     "credential": {"access_level": level, "expires_at": "2027-01-01T00:00:00+00:00"},
+                                     "scope": {"scope_id": SCOPE}, "assignments": []})
+        if self.path.startswith("/v1/world/objects?"):
+            items = [] if principal == PEOPLE[EMPTY][2] else [{"object_id": OBJ, "contract_version": "tkos.world/0.3"}]
+            return self.answer(200, {"items": items})
+        if self.path == f"/v1/world/objects/{OBJ}":
+            return self.answer(200, {"object_id": OBJ, "seen_by": principal})
+        return self.answer(404, {"error": {"code": "NOT_FOUND", "message": self.path}})
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+@pytest.fixture()
+def world(tmp_path: Path):
+    api = FakeApi()
+    threading.Thread(target=api.serve_forever, daemon=True).start()
+    port = _free_port()
+    public = f"http://127.0.0.1:{port}"
+    server = uvicorn.Server(uvicorn.Config(create_app(api.url, public, tmp_path), host="127.0.0.1", port=port,
+                                           log_level="warning", lifespan="on"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(200):
+        if server.started:
+            break
+        time.sleep(0.02)
+    yield api, public, tmp_path
+    server.should_exit = True
+    thread.join(5)
+    api.shutdown()
+
+
+async def _session(public: str, token: str, call: str | None = None) -> tuple[set[str], dict | None]:
+    async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
+        async with streamable_http_client(f"{public}/mcp", http_client=http) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                names = {tool.name for tool in (await session.list_tools()).tools}
+                result = None
+                if call:
+                    answer = await session.call_tool(call, {"object_id": OBJ})
+                    result = json.loads(answer.content[0].text)
+                return names, result
+
+
+def test_without_a_credential_the_answer_points_to_the_protected_resource_metadata(world) -> None:
+    _, public, _ = world
+    for headers in ({}, {"Authorization": "Bearer not-a-world-credential"}):
+        response = httpx.post(f"{public}/mcp", headers={**headers, "Accept": "application/json, text/event-stream"},
+                              json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        assert response.status_code == 401
+        assert f'resource_metadata="{public}/.well-known/oauth-protected-resource/mcp"' in \
+            response.headers["WWW-Authenticate"]
+    metadata = httpx.get(f"{public}/.well-known/oauth-protected-resource/mcp").json()
+    assert metadata["resource"] == f"{public}/mcp"
+    assert metadata["authorization_servers"] == [public]
+
+
+def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -> None:
+    api, public, logs = world
+
+    async def both() -> tuple:
+        return await _session(public, FULL, "world_get_object"), await _session(public, READ, "world_get_object")
+
+    (full_tools, full_read), (read_tools, read_read) = anyio.run(both)
+    assert "world_record_event" in full_tools and READ_TOOLS & full_tools == READ_TOOLS & read_tools
+    assert read_tools <= READ_TOOLS and "world_record_event" not in read_tools
+    assert full_read["seen_by"] == PEOPLE[FULL][2] and read_read["seen_by"] == PEOPLE[READ][2]
+    forwarded = [(auth, agent) for path, auth, agent in api.seen if path == f"/v1/world/objects/{OBJ}"]
+    assert [auth for auth, _ in forwarded] == [f"Bearer {FULL}", f"Bearer {READ}"]
+    assert all(agent.startswith("tkos-world-mcp-remote/") and "(mcp " in agent for _, agent in forwarded)
+    lines = [json.loads(line) for path in sorted(logs.glob("*.jsonl")) for line in path.read_text().splitlines()]
+    assert sorted(line["principal"] for line in lines) == sorted(f"{SCOPE}/{PEOPLE[key][2]}" for key in (FULL, READ))
+    assert all(FULL not in json.dumps(line) and READ not in json.dumps(line) for line in lines)
+
+
+def test_a_session_belongs_to_the_credential_that_opened_it(world) -> None:
+    _, public, _ = world
+    accept = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    opened = httpx.post(f"{public}/mcp", headers={**accept, "Authorization": f"Bearer {FULL}"},
+                        json={"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                              "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                         "clientInfo": {"name": "probe", "version": "1"}}})
+    session = opened.headers.get("mcp-session-id")
+    assert opened.status_code == 200 and session
+    body = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
+    other = httpx.post(f"{public}/mcp", headers={**accept, "Authorization": f"Bearer {OTHER}",
+                                                 "mcp-session-id": session}, json=body)
+    assert other.status_code == 404
+
+
+def test_when_world_is_unreachable_the_answer_is_503_not_a_login_prompt(world) -> None:
+    api, public, _ = world
+    api.shutdown()
+    api.server_close()
+    response = httpx.post(f"{public}/mcp", headers={"Authorization": f"Bearer {FULL}",
+                                                    "Accept": "application/json, text/event-stream"},
+                          json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "HTTP_UNAVAILABLE"
+
+
+def test_a_scope_whose_contract_cannot_be_told_gets_no_tools(world) -> None:
+    _, public, _ = world
+    names, result = anyio.run(_session, public, EMPTY, "world_get_object")
+    assert names == set() and result["error"]["code"] == "CONTRACT_UNKNOWN"

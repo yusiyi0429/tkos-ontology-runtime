@@ -289,8 +289,9 @@ def _content(value: Any, face: Face) -> tuple[set[str], set[str]]:
 class RunLog:
     """运行日志：每个进程一个 JSONL 文件，每次工具调用一行。"""
 
-    def __init__(self, directory: Path, face: Face = FACE) -> None:
+    def __init__(self, directory: Path, face: Face = FACE, principal: str | None = None) -> None:
         self.face = face
+        self.principal = principal  # 远程入口记调用的主体（<scope>/<主体>）；本机入口只有一个主体，不记
         self.session = str(uuid4())
         self.path = directory / f"{_utc_now()[:19].replace(':', '')}-{self.session[:8]}.jsonl"
         self.seq = 0
@@ -305,6 +306,8 @@ class RunLog:
                 "coerced": coerced, "client": client, "status": status, "error_code": error_code,
                 "refs": sorted(set(self.face.ref.findall(json.dumps(taken, ensure_ascii=False) if taken else text))),
                 "event_ids": sorted(_event_ids(taken or body)), "chars": len(text)}
+        if self.principal is not None:
+            line["principal"] = self.principal
         if tool in self.face.reads:
             read_refs, read_event_ids = _content(taken or body, self.face) if status is not None and status < 400 \
                 else (set(), set())

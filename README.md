@@ -14,12 +14,13 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 
 ## 当前版本
 
-当前 Release 为 [v0.8.3](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.8.3)，是 v0.8.2 之上的补丁版，只改客户端：
+当前 Release 为 [v0.8.4](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.8.4)，在 v0.8.3 之上带服务端改动与两个追加迁移（迁移头 0041 → 0043）：
 
-- MCP 的修订说明写清谁能改：按凭证的主体判，写入声明不给权限；
-- `tkos-world update` 碰到 401 换下一枚凭证，并说出哪一处被拒。
+- Task 写回接口 `tkos.task-writeback/0.1` 与 Task 数据质量检查，个人命令行 `tkos-task-writeback`；
+- 本人凭证用一次性邀请码领取（`tkos-world claim`），凭证记使用采样与签发用途；
+- 客户端：`tkos-world update` 不再降级、MCP 启动时比对版本，`tkos-gate` 第三批命令与 `--request`，日进展按个人日历选日。
 
-服务端代码、契约、登记、profile 钉定与迁移都没变（迁移头 0041），`tkos.world/0.3` 仍是 2026-10-15 的锁版，与冻结的 0.2 并存。交付 wheel、源码包、amd64/arm64 五镜像离线包与 SHA256 校验和，见[发布说明](docs/releases/v0.8.3.md)与[离线验收](docs/releases/v0.8.3-offline-acceptance.md)；一人一枚人凭证（ADR-0016）见 [v0.8.2](docs/releases/v0.8.2.md)，代记模式见 [v0.8.1](docs/releases/v0.8.1.md)，事件检索、等我记的门与 `tkos-gate` 本身见 [v0.8.0](docs/releases/v0.8.0.md)，0.3 锁版、原地升级与只读凭证见 [v0.7.0](docs/releases/v0.7.0.md)。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
+冻结的契约、登记与 profile 钉定都没变，`tkos.world/0.3` 仍是 2026-10-15 的锁版，与冻结的 0.2 并存。升级会应用 0042、0043，回退要整库恢复。交付 wheel、源码包、amd64/arm64 五镜像离线包与 SHA256 校验和，见[发布说明](docs/releases/v0.8.4.md)与[离线验收](docs/releases/v0.8.4-offline-acceptance.md)；`update` 碰到 401 换下一枚凭证见 [v0.8.3](docs/releases/v0.8.3.md)，一人一枚人凭证（ADR-0016）见 [v0.8.2](docs/releases/v0.8.2.md)，代记模式见 [v0.8.1](docs/releases/v0.8.1.md)，事件检索、等我记的门与 `tkos-gate` 本身见 [v0.8.0](docs/releases/v0.8.0.md)，0.3 锁版、原地升级与只读凭证见 [v0.7.0](docs/releases/v0.7.0.md)。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
 
 ## World 0.2
 

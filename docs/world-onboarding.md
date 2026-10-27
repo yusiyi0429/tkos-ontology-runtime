@@ -2,6 +2,26 @@
 
 给要从自己电脑上读写业务世界的同事。服务是 tkos.world 的试用实例 world，地址 `https://world.example.com`（2026-10-15 起各 scope 都是 tkos.world/0.3），里面是试用中的真实经营记录。装一次、拿到凭证，就能让 Codex 或 Claude Code 经 MCP 用 `tkos-world-mcp` 取上下文、读写对象，或在命令行里用 `tkos-world`。两者都只是 HTTP 面的薄壳：不连数据库，你能读什么、写什么由凭证的身份在服务端判定。命令与工具的完整说明见 [MCP 说明](world-mcp-codex.md) 与 [CLI 说明](world-cli.md)，本页只讲怎么接上。
 
+## 零、只用 Agent：远程 MCP，本机不装东西（0.9.0 起，推荐）
+
+只在 Codex 或 Claude Code 里问本体、记事件、写状态，不记门、不写日进展的，用 world 自己提供的 MCP 就够了（ADR-0017）：不装 Python，不设环境变量，凭证不进任何配置文件。
+
+1. 向管理员要一个**设密码用的邀请码**（管理员签码时会写上你的邮箱）。
+2. 接到 Agent：
+   - **Codex 桌面版**：设置 → MCP 服务器 → 添加，类型选 Streamable HTTP，地址填 `https://world.example.com/mcp`，保存后点「Authenticate」。
+   - **Codex CLI**：`codex mcp add tkos-world --url https://world.example.com/mcp`，再按提示登录。
+   - **Claude Code**：`claude mcp add --transport http -s user tkos-world https://world.example.com/mcp`，然后在 Claude Code 里输入 `/mcp`，选 `tkos-world` 登录。
+3. 浏览器会打开 world 的登录页。第一次用：点「用管理员给的邀请码设密码」，填邀请码，设一个至少 15 个字符的密码（可以用一句话）。设好就自动回到 Agent。
+4. 以后换电脑、换客户端、凭证到期（90 天），都在登录页填邮箱和密码，不用再找管理员。连着几个 scope 的，登录后选一个。
+
+要点：
+
+- 每次登录都给这个客户端签一枚你本人的凭证，不替换你别的凭证（本机 `tkos-gate` 用的那枚照旧可用）。凭证由 Codex 或 Claude Code 自己保存。
+- 连续输错 10 次密码会锁 15 分钟；忘了密码，找管理员再签一个码重设。改密码在登录页的「改密码」里，改了不影响已经登录的客户端。
+- 远程 MCP 只有读写业务世界的工具，**不能记门、建对象、指派**；要做这些、或要每天写进展（第八节），仍按下面第一到第四节在本机装客户端。
+- 连上以后能读写什么，和本机 MCP 一样由你的身份在服务端判定；运行日志在 world 主机上保留 30 天，只有维护方能读。
+- 还没在 Windows 实机上试过。连不上时先看浏览器能不能打开 `https://world.example.com/v1/health`。
+
 ## 一、先向管理员要邀请码
 
 自行实现客户端或核对摘要时，字节规则与固定向量见 [tkos-json-v1 规范](contracts/tkos-json-v1.md)。

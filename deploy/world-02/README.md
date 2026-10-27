@@ -629,6 +629,12 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - **待核，没列**：2026-10-13 10:29 CEO 名下的 6 条修订，研究员没核。
 - **首批没列的**：同期用 CEO 凭证代录的建对象、指派与修订（9/30 十月起点播种，10/9–10/10 照 10 月战场图录入）都附有代录说明，但首批没有逐条列入。所以按这张表算，P7 会偏低。
 
+## 19. 远程 MCP 与登录（0.9.0 起，ADR-0017）
+
+- env（`$LAB/.env`）加两行：`TKOS_WORLD_PUBLIC_URL=https://world.example.com`、`WORLD_MCP_HTTP_PORT=8051`。有了前者，`start-offline.sh` 多起一个 `world-mcp` 容器（API 镜像跑 `tkos-world-mcp-remote`，不连库），API 挂登录页与 OAuth 授权服务。
+- nginx 按 `nginx/world-02.conf` 更新 `world.example.com` 一段：`= /mcp` 与 `/.well-known/oauth-protected-resource` 转 8051，其余照旧转 8050。`world-02.example.com` 不开远程 MCP（它只认对外地址的 Host）。
+- 给同事签设密码用的码见 `credential-operations.md`「远程 MCP 的登录账号」。远程 MCP 的运行日志在命名卷 `tkos-world-02_world-mcp-runs`，保留 30 天。
+
 ## 已核与未验证
 
 已核（2026-09-28 本机）：用 `build_images.py` 对 49abd15 构建 amd64 与 arm64、对 7c58d9e（合入 #57）构建 arm64，镜像内 0.2 安装材料与提交源码一致、协议支持集合含 0.2，镜像包 `docker load` 可加载。本机预演（项目 `tkos-world-02-rehearsal`、端口 8051、7c58d9e 的 arm64 镜像、同一份 compose 与本目录的脚本，`spec-smoke.json` 用第 2 步那行命令生成）：第 3 步；第 4–5 步两个 scope 各两遍（第一遍各装 profile、策略、登记与三个域的激活策略、签 9 枚凭证；第二遍供给与凭证跳过、profile 报已安装）；实验 scope 的 `--probe-only` 13 项全过，对它跑完整冒烟在建任何对象之前 FAIL；冒烟 scope 的完整冒烟两遍（94 项、92 项全过），第二遍沿用骨架并带 `--mcp-cli`（CLI 三项、MCP 四项与两条事件的 HTTP 读回全过）。收尾时库里两个 scope，实验 scope 的对象、事件、回执都是 0，冒烟 scope 18 个对象、62 条事件、62 张回执。预演栈已 `down -v`。

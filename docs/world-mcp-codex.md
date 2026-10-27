@@ -2,6 +2,17 @@
 
 `tkos-world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 tkos.world/0.1，`TKOS_WORLD_CONTRACT_VERSION` 选 tkos.world/0.2 或 0.3，或 `auto` 跟随 scope（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
 
+## 远程 MCP（0.9.0 起）
+
+world 在 `https://world.example.com/mcp` 用 Streamable HTTP 提供同一套工具（`tkos-world-mcp-remote`，ADR-0017）。本机不装、不设环境变量；客户端按 MCP 授权规范自己找到登录页（`/.well-known/oauth-protected-resource/mcp` → `/.well-known/oauth-authorization-server`），在浏览器里用邮箱和密码登录，拿到的令牌就是你本人的一枚 world 凭证（90 天，不替换别的凭证，无刷新令牌）。接法见[接入说明第零节](world-onboarding.md)。
+
+和本机入口的差别：
+
+- 每个会话用你自己的凭证；凭证无效、过期、被吊销是 401，客户端会提示重新登录；world 不可用是 503。
+- 每个会话按 scope 自动选 0.2 或 0.3 的工具（相当于 `auto`），只读凭证只有读工具；认不出 scope 的版本时没有工具，调用报 `CONTRACT_UNKNOWN`。
+- 不做客户端版本比对（服务端和工具同一个版本）。
+- 运行日志写在 world 主机上，字段同下文「运行日志」，另记主体，保留 30 天。
+
 ## 安装
 
 MCP SDK 在可选依赖组 `mcp` 里，服务本身的安装不带它：

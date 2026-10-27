@@ -91,3 +91,30 @@ def test_a_refused_preparation_remains_saved_and_can_resume_without_losing_the_i
         assert attempts[0] == attempts[1]
     finally:
         api.close()
+
+
+def test_handoff_import_uses_the_persons_configured_entry_and_preserves_an_existing_receipt(tmp_path, monkeypatch):
+    api = FakeApi()
+    scope = "20000000-0000-4000-8000-000000000001"
+    api.reply = lambda path, body: (200, {"principal": {"principal_id": "person-1", "principal_type": "human"},
+                                        "scope": {"scope_id": scope}, "credential": {"access_level": "full"}})
+    monkeypatch.setenv("TKOS_WORLD_API_URL", api.url)
+    monkeypatch.setenv("TKOS_WORLD_TOKEN", "synthetic-handoff-token")
+    incoming, saved = tmp_path / "handoff.json", tmp_path / "operation.json"
+    packet = {"format": "tkos-task-writeback-handoff/0.1", "scope_id": scope, "input": {"task_id": "task-1"},
+              "card": {"status": "requires_confirmation", "command": {"approval_digest": "a" * 64}}}
+    incoming.write_text(json.dumps(packet))
+    try:
+        assert main(["import", str(incoming), "--save", str(saved)]) == 0
+        state = json.loads(saved.read_text())
+        assert state["api"] == api.url
+        state["result"] = {"receipt": {"receipt_id": "already-recorded"}}
+        saved.write_text(json.dumps(state))
+        assert main(["import", str(incoming), "--save", str(saved)]) == 0
+        assert json.loads(saved.read_text())["result"]["receipt"]["receipt_id"] == "already-recorded"
+        packet["scope_id"] = "20000000-0000-4000-8000-000000000002"
+        incoming.write_text(json.dumps(packet))
+        assert main(["import", str(incoming), "--save", str(tmp_path / "wrong.json")]) == 2
+        assert not (tmp_path / "wrong.json").exists()
+    finally:
+        api.close()

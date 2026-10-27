@@ -1,9 +1,10 @@
 # Task writeback application interface 0.1
 
-This is the Runtime and personal-client foundation of the reviewed
-meeting-to-Task proposal dated 2026-10-26. Meeting extraction, target matching,
-the Tianshu change-card UI and the real three-person pilot are not implemented
-or accepted by these Runtime tests.
+This is the Runtime and personal-client interface for the reviewed
+meeting-to-Task proposal dated 2026-10-26. Chat owns interpretation and private
+repair tracking; Tianshu owns the authenticated workbench and personal MCP.
+Their integration is delivered in separate dependent PRs. Runtime tests alone
+do not accept those clients or the real three-person pilot.
 The pilot remains the existing three-person collaboration chain. It does not
 enable personal daily capture, scheduled scans, new identities or all-company
 rollout.
@@ -15,6 +16,8 @@ rollout.
 | `POST /v1/task-writeback/prepare` | Read one Task, source event and state in one authenticated transaction; return a review card and exact command. Read-only credentials can prepare cards. |
 | `POST /v1/task-writeback/actions` | Submit one fingerprint-bound Task component change, dependency addition or state delta through existing world actions; independently read back after commit. |
 | `GET /v1/task-writeback/tasks/{task_id}` | Read current Task, governance status, state, consistent baseline and source-time coverage. |
+| `GET /v1/task-writeback/tasks/{task_id}?max_age_hours=24` | Also return `quality` findings and editable field choices. The explicit cadence applies to execution facts. Omit it to keep freshness unknown. |
+| `POST /v1/task-writeback/verify` | Read-only proof for `{command, receipt_id?}`. Reconstruct the exact submitted request, match its receipt hash, then read current fields and source status. |
 
 There is one mutation endpoint and no business-gate operation. These are
 application interfaces outside the frozen world Agent face.
@@ -112,6 +115,22 @@ links and `source_linked` or `unknown` coverage. Snapshot `as_of` is composition
 time. There is no default freshness threshold or inference that missing
 blockers means no blockers.
 
+The deterministic `task-quality/0.1` report distinguishes missing content,
+unknown evidence, stale execution facts, corrected/withdrawn sources and
+pending governance or unincorporated sources. Stable definitions and plans do
+not expire merely because they are old. Referencing an active correction can
+resolve the older source conflict on that field; it does not refresh unrelated
+content. A materials-only snapshot does not establish progress. Findings are
+review prompts, not truth scores or declarations that a Task is invalid.
+
+`verify` never replays a human action under the reader's identity. It accepts
+read-only credentials and returns the actual receipt actor. If the caller lost
+the response, omitting `receipt_id` finds the exact request hash in the current
+authorized scope. No match returns `recorded:false` plus `stale_baseline`; it
+does not prove no request is in flight. The client retains the same command
+unless its baseline/source has become unusable. State proof composes the same
+immutable baseline as execution. All ordinary current read permissions apply.
+
 ## Personal-client use
 
 `tkos-task-writeback` is packaged separately from the `tkos-world` Agent face.
@@ -163,6 +182,20 @@ tkos-task-writeback prepare conclusion.json --save private-change.json
 tkos-task-writeback apply private-change.json --approve <full-approval_digest> --confirmed "the person's exact confirmation"
 tkos-task-writeback read <task-id>
 ```
+
+For a Chat/Tianshu handoff package:
+
+```sh
+tkos-task-writeback import handoff.json --save private-change.json
+tkos-task-writeback apply private-change.json --approve <full-approval_digest> --confirmed "the person's exact confirmation"
+```
+
+Import accepts `tkos-task-writeback-handoff/0.1`, checks the current personal
+scope and uses the person's configured API and credential. It does not trust
+an API URL from the file, execute the card, or overwrite another saved request.
+An existing identical file retains its receipts. Source recording remains a
+separate individually reviewed `world_record_event` operation; its receipt
+must be verified before preparing a field command.
 
 The fingerprint identifies the operation; it does not grant authority or
 constitute a human decision. `--confirmed` requires a human principal and full

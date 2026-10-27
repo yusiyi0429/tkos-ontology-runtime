@@ -6,15 +6,16 @@ from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 
-from . import canon, db, service, world_v03_models, world_v03_readers
+from . import canon, db, readers, service, world_v03_models, world_v03_readers
 from .errors import GovernedError
 from .models import ActionRequest
 from .routes import bearer
 from .task_writeback import prepare_change
+from .task_quality import inspect_task
 
 
 INTERFACE_VERSION = "tkos.task-writeback/0.1"
@@ -129,6 +130,9 @@ class GuardedTaskAction(BaseModel):
             "world_revise_object", "world_relate", "world_refresh_state",
         }:
             raise ValueError("The application offers Task component, dependency and state changes only.")
+        subject_id = world_v03_models.parse_ref(self.baseline.subject_ref)["object_id"]
+        if self.action.action_type != "world_refresh_state" and (self.action.target is None or self.action.target.object_id != subject_id):
+            raise ValueError("The action must target its baseline Task.")
         if self.action.action_type == "world_revise_object":
             patch = self.action.params.payload
             blocks = patch.get("blocks", {})
@@ -140,6 +144,12 @@ class GuardedTaskAction(BaseModel):
         elif self.action.action_type == "world_refresh_state":
             GuardedStateAction(interface_version=INTERFACE_VERSION, action=self.action, baseline=self.baseline)
         return self
+
+
+class VerifyTaskChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    command: GuardedTaskAction
+    receipt_id: UUID | None = None
 
 
 def _task_context(conn, ctx, subject_id):
@@ -180,7 +190,7 @@ def _baseline_check(conn, ctx, baseline):
 
 
 def _freshness(view, events):
-    by_ref = {f"event:{item['event_id']}": item for item in events}
+    by_ref = {f"event:{item['event_id']}": item for item in events if item["action"] == "world_record_event"}
     fields = []
     locations = [(f"{block['id']}/{item['id']}", item) for block in view["business"]["blocks"] for item in block["components"]]
     state = view["records"]["latest_state"]
@@ -202,11 +212,13 @@ def _freshness(view, events):
 
 
 @router.get("/tasks/{task_id}")
-def task_read(task_id: UUID, token: Annotated[str, Depends(bearer)]):
+def task_read(task_id: UUID, token: Annotated[str, Depends(bearer)],
+              max_age_hours: Annotated[int | None, Query(gt=0)] = None):
     with db.transaction(token) as (conn, ctx):
         view, events, baseline = _task_context(conn, ctx, str(task_id))
-        return {"interface_version": INTERFACE_VERSION, "task": view, "baseline": baseline,
-                "freshness": _freshness(view, events)}
+        freshness = _freshness(view, events)
+        return {"interface_version": INTERFACE_VERSION, "task": view, "baseline": baseline, "freshness": freshness,
+                "quality": inspect_task(view, freshness, events, observed_at=datetime.now(timezone.utc), max_age_hours=max_age_hours)}
 
 
 @router.post("/prepare")
@@ -283,18 +295,10 @@ def prepare_task_change(body: PrepareChange, token: Annotated[str, Depends(beare
 
 @router.post("/actions")
 def apply_task_change(body: GuardedTaskAction, token: Annotated[str, Depends(bearer)]):
-    command = body.model_dump(mode="json", exclude={"approval_digest"})
-    if canon.digest(command) != body.approval_digest:
-        raise GovernedError("INVALID_REQUEST", "The approved fingerprint does not match this exact operation.")
-    action = body.action.model_copy(update={"reason": f"{body.action.reason} [{INTERFACE_VERSION}:{body.approval_digest}]"})
+    action = _bound_action(body)
     if body.action.action_type == "world_refresh_state":
-        return _execute_state(GuardedStateAction(interface_version=INTERFACE_VERSION, action=action,
-                                                baseline=body.baseline), token, body.source)
-    if body.action.action_type not in {"world_revise_object", "world_relate"} or body.action.contract_version != "tkos.world/0.3":
-        raise GovernedError("INVALID_REQUEST", "This operation revises Task components or adds a dependency.")
+        return _execute_state(body, action, token)
     subject_id = world_v03_models.parse_ref(body.baseline.subject_ref)["object_id"]
-    if not body.action.target or body.action.target.object_id != subject_id:
-        raise GovernedError("INVALID_REQUEST", "The action must target its baseline Task.")
     with db.transaction(token) as (conn, ctx):
         db.require_write(ctx)
 
@@ -319,25 +323,69 @@ def apply_task_change(body: GuardedTaskAction, token: Annotated[str, Depends(bea
                         raise GovernedError("VERSION_CONFLICT", "An older conclusion cannot replace a later or unresolved field.")
 
         receipt = service.execute_action(conn, ctx, action, before_write=check)
-    current_view = source_event = None
+    return _after_commit(token, action, body.source, receipt, subject_id)
+
+
+def _bound_action(body):
+    command = body.model_dump(mode="json", exclude={"approval_digest"})
+    if canon.digest(command) != body.approval_digest:
+        raise GovernedError("INVALID_REQUEST", "The approved fingerprint does not match this exact operation.")
+    return body.action.model_copy(update={"reason": f"{body.action.reason} [{INTERFACE_VERSION}:{body.approval_digest}]"})
+
+
+@router.post("/verify")
+def verify_task_change(body: VerifyTaskChange, token: Annotated[str, Depends(bearer)]):
+    with db.transaction(token) as (conn, ctx):
+        subject_id = world_v03_models.parse_ref(body.command.baseline.subject_ref)["object_id"]
+        _view, events, baseline = _task_context(conn, ctx, subject_id)
+        action = _bound_action(body.command)
+        if action.action_type == "world_refresh_state":
+            action = _state_action(conn, ctx, body.command.baseline, action)
+        digest = canon.digest(action.model_dump(mode="json", exclude_none=True))
+        receipt_id = body.receipt_id
+        if receipt_id is None:
+            matched = conn.execute("SELECT receipt_id FROM gov_action_receipts WHERE scope_id=%s AND request_hash=%s ORDER BY recorded_at LIMIT 1",
+                                   (ctx.scope_id, digest)).fetchone()
+            if matched is None:
+                source = _source(events, body.command.source)
+                stale = baseline != body.command.baseline.model_dump(mode="json") or bool(source["corrected_by"] or source["withdrawn_by"])
+                return {"interface_version": INTERFACE_VERSION, "recorded": False, "stale_baseline": stale}
+            receipt_id = matched["receipt_id"]
+        receipt = readers.action_receipt(conn, ctx, str(receipt_id))["receipt"]
+        row = conn.execute("SELECT request_hash FROM gov_action_receipts WHERE scope_id=%s AND receipt_id=%s",
+                           (ctx.scope_id, str(receipt_id))).fetchone()
+        if row["request_hash"] != digest:
+            raise GovernedError("RECEIPT_MISMATCH", "The receipt does not belong to this exact reviewed command.", status=409)
+        return {"recorded": True, **_readback(conn, ctx, action, body.command.source, receipt, subject_id)}
+
+
+def _after_commit(token, action, source, receipt, subject_id):
     try:
         with db.transaction(token) as (conn, ctx):
-            view, _events, _baseline = _task_context(conn, ctx, subject_id)
-            current_view = view
-            source_event = _source(_events, body.source)
-            if body.action.action_type == "world_relate":
-                current = next(r["value"] or [] for r in view["business"]["relations"] if r["field"] == "depends_on")
-                matches = [r["ref"] for r in current] == body.action.params.refs
-            else:
-                patch = body.action.params.payload
-                actual = {block["id"]: {item["id"]: item for item in (_written_block(block["value"]) or {}).get("components", [])}
-                          for block in view["business"]["blocks"]}
-                matches = all(actual.get(block_id, {}).get(item["id"]) == item
-                              for block_id, block in patch["blocks"].items() for item in block["components"])
-            readback = "verified" if matches else "mismatch"
+            return _readback(conn, ctx, action, source, receipt, subject_id)
     except (GovernedError, psycopg.Error):
-        readback = "unavailable"
-    return _result(receipt, readback, current_view, source_event)
+        return _result(receipt, "unavailable", None, None)
+
+
+def _readback(conn, ctx, action, source, receipt, subject_id):
+    view, events, _baseline = _task_context(conn, ctx, subject_id)
+    source_event = _source(events, source)
+    if action.action_type == "world_refresh_state":
+        written = world_v03_readers.read_object(conn, ctx, str(receipt["result"]["object_id"]))
+        matches = world_v03_models.validate_snapshot(action.params.payload) == world_v03_models.validate_snapshot(_snapshot_payload(written))
+        readback = "verified" if matches else "mismatch"
+        if matches and view["records"]["latest_state"]["object_id"] != written["object_id"]:
+            readback = "verified_but_superseded"
+    elif action.action_type == "world_relate":
+        current = next(r["value"] or [] for r in view["business"]["relations"] if r["field"] == "depends_on")
+        readback = "verified" if [r["ref"] for r in current] == action.params.refs else "mismatch"
+    else:
+        actual = {block["id"]: {item["id"]: item for item in (_written_block(block["value"]) or {}).get("components", [])}
+                  for block in view["business"]["blocks"]}
+        matches = all(actual.get(block_id, {}).get(item["id"]) == item
+                      for block_id, block in action.params.payload["blocks"].items() for item in block["components"])
+        readback = "verified" if matches else "mismatch"
+    return _result(receipt, readback, view, source_event)
 
 
 def _result(receipt, readback, view, source_event):
@@ -419,31 +467,38 @@ def _compose_snapshot(previous, incoming):
                                                for key, patch in incoming.get("blocks", {}).items()}}}
 
 
-def _execute_state(body, token, source):
-    subject_id = world_v03_models.parse_ref(body.baseline.subject_ref)["object_id"]
-    request = body.action.model_dump(mode="json")
+def _state_action(conn, ctx, baseline, original_action):
+    subject_id = world_v03_models.parse_ref(baseline.subject_ref)["object_id"]
+    request = original_action.model_dump(mode="json")
     # Bind the baseline to the core idempotency digest without extending the
     # frozen request model. A changed baseline under the same key is not replay.
-    request["reason"] += f" [{INTERFACE_VERSION}:{canon.digest(body.baseline.model_dump(mode='json'))}]"
+    request["reason"] += f" [{INTERFACE_VERSION}:{canon.digest(baseline.model_dump(mode='json'))}]"
     expected = {item["object_id"]: item["expected_version"] for item in request["expected_versions"]}
-    if subject_id in expected and expected[subject_id] != body.baseline.object_version:
+    if subject_id in expected and expected[subject_id] != baseline.object_version:
         raise GovernedError("INVALID_REQUEST", "Conflicting Task object-version baselines.")
-    expected[subject_id] = body.baseline.object_version
+    expected[subject_id] = baseline.object_version
     request["expected_versions"] = [{"object_id": key, "expected_version": value}
                                     for key, value in sorted(expected.items())]
     try:
         action = ActionRequest.model_validate(request)
     except ValidationError as exc:
         raise GovernedError("INVALID_REQUEST", "The guarded action envelope is invalid.") from exc
+    if baseline.snapshot_id is not None:
+        previous = world_v03_readers.read_object(conn, ctx, str(baseline.snapshot_id))
+        if previous.get("object_type") != "StateSnapshot" or previous["subject_ref"]["object_id"] != subject_id:
+            raise GovernedError("INVALID_REQUEST", "The state baseline belongs to this Task.")
+        envelope = action.model_dump(mode="json")
+        envelope["params"]["payload"] = _compose_snapshot(previous, action.params.payload)
+        action = ActionRequest.model_validate(envelope)
+    return action
+
+
+def _execute_state(body, bound_action, token):
+    subject_id = world_v03_models.parse_ref(body.baseline.subject_ref)["object_id"]
+    source = body.source
     with db.transaction(token) as (conn, ctx):
         db.require_write(ctx)
-        if body.baseline.snapshot_id is not None:
-            previous = world_v03_readers.read_object(conn, ctx, str(body.baseline.snapshot_id))
-            if previous.get("object_type") != "StateSnapshot" or previous["subject_ref"]["object_id"] != subject_id:
-                raise GovernedError("INVALID_REQUEST", "The state baseline belongs to this Task.")
-            envelope = action.model_dump(mode="json")
-            envelope["params"]["payload"] = _compose_snapshot(previous, action.params.payload)
-            action = ActionRequest.model_validate(envelope)
+        action = _state_action(conn, ctx, body.baseline, bound_action)
 
         def check_baseline():
             view, events = _baseline_check(conn, ctx, body.baseline)
@@ -457,20 +512,4 @@ def _execute_state(body, token, source):
                     raise GovernedError("VERSION_CONFLICT", "An older conclusion cannot replace later state.")
 
         receipt = service.execute_action(conn, ctx, action, before_write=check_baseline)
-    # A read inside the mutation transaction does not prove committed visibility.
-    # Reauthenticate; do not carry the original AuthContext across transactions.
-    current_view = source_event = None
-    try:
-        with db.transaction(token) as (conn, fresh_ctx):
-            written = world_v03_readers.read_object(conn, fresh_ctx, str(receipt["result"]["object_id"]))
-            expected_payload = world_v03_models.validate_snapshot(action.params.payload)
-            actual_payload = world_v03_models.validate_snapshot(_snapshot_payload(written))
-            readback = "verified" if actual_payload == expected_payload else "mismatch"
-            latest = world_v03_readers.latest_snapshot(conn, fresh_ctx, subject_id)
-            if readback == "verified" and latest["object_id"] != written["object_id"]:
-                readback = "verified_but_superseded"
-            current_view = world_v03_readers.read_object(conn, fresh_ctx, subject_id)
-            source_event = _source(world_v03_readers.events(conn, fresh_ctx, subject_id)["events"], source)
-    except (GovernedError, psycopg.Error):
-        readback = "unavailable"
-    return _result(receipt, readback, current_view, source_event)
+    return _after_commit(token, action, source, receipt, subject_id)

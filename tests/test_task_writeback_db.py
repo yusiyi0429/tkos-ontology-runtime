@@ -98,6 +98,10 @@ def test_a_committed_state_is_independently_read_back_and_an_identical_retry_reu
     again = w.clients["agent"].post("/v1/task-writeback/actions", json=request)
     assert again.status_code == 200, again.text
     assert again.json()["receipt"]["receipt_id"] == receipt["receipt_id"]
+    verified = w.clients["ic"].post("/v1/task-writeback/verify", json={"command": request})
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["readback"] == "verified"
+    assert verified.json()["receipt"]["receipt_id"] == receipt["receipt_id"]
     current = w.clients["agent"].get(f"/v1/world/objects/{task}/state").json()["snapshot"]
     assert current["object_id"] == receipt["result"]["object_id"]
     assert next(x for x in current["blocks"] if x["id"] == "current_state")["value"]["text"] == "Two-person test passed"
@@ -167,6 +171,40 @@ def test_a_person_reviews_one_exact_criterion_change_then_the_next_task_read_sho
     assert f"event:{event}" in [r["ref"] for r in after["refs"]]
     assert read["task"]["business"]["pending_change"] is not None
     assert w.clients["ic"].post("/v1/task-writeback/actions", json=command).json()["receipt"]["receipt_id"] == written.json()["receipt"]["receipt_id"]
+
+
+def test_a_reader_verifies_the_exact_personal_change_without_replaying_as_the_person(world):
+    from copy import deepcopy
+
+    w, task = world.w, world.made["T_prog"]
+    event = w.act("ic", "world_record_event", params={
+        "category": "meeting", "subject_refs": [w.ref(task)], "occurred_at": _time(-0.1),
+        "content": {"text": "Synthetic decision: a second readable criterion."},
+    })["event_id"]
+    prepared = w.clients["ic"].post("/v1/task-writeback/prepare", json={
+        "task_id": task,
+        "source": {"event_ref": f"event:{event}", "conclusion_id": "verify-1", "source_version": "minutes@1",
+                   "classification": "decision", "quote": "A second readable criterion."},
+        "change": {"kind": "component", "block_id": "definition", "component_id": "verify-criterion",
+                   "create_type": "acceptance_criterion", "changes": {"text": "A second readable criterion."}},
+    })
+    assert prepared.status_code == 200, prepared.text
+    command = prepared.json()["command"]
+    applied = w.clients["ic"].post("/v1/task-writeback/actions", json=command)
+    assert applied.status_code == 200, applied.text
+    receipt_id = applied.json()["receipt"]["receipt_id"]
+    verified = w.clients["agent"].post("/v1/task-writeback/verify", json={"command": command, "receipt_id": receipt_id})
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["readback"] == "verified"
+    assert verified.json()["receipt"]["actor_id"] == world.pid["ic"]
+    discovered = w.clients["agent"].post("/v1/task-writeback/verify", json={"command": command})
+    assert discovered.status_code == 200, discovered.text
+    assert discovered.json()["receipt"]["receipt_id"] == receipt_id
+    different = deepcopy(command)
+    different["action"]["idempotency_key"] += "-different"
+    different["approval_digest"] = canon.digest({k: v for k, v in different.items() if k != "approval_digest"})
+    refused = w.clients["agent"].post("/v1/task-writeback/verify", json={"command": different, "receipt_id": receipt_id})
+    assert refused.status_code == 409
 
 
 def test_a_late_old_conclusion_cannot_replace_a_component_based_on_a_later_decision(world):
@@ -314,6 +352,10 @@ def test_current_authority_and_exact_approval_are_required_even_for_a_saved_or_r
     assert written.json()["readback"] == "verified"
     replay_denied = reader.post("/v1/task-writeback/actions", json=command)
     assert (replay_denied.status_code, replay_denied.json()["error"]["code"]) == (403, "READ_ONLY_CREDENTIAL")
+    proof = reader.post("/v1/task-writeback/verify", json={"command": command})
+    assert proof.status_code == 200, proof.text
+    assert proof.json()["readback"] == "verified"
+    assert proof.json()["receipt"]["receipt_id"] == written.json()["receipt"]["receipt_id"]
 
     correction = w.act("ic", "world_record_event", params={
         "category": "correction", "subject_refs": [w.ref(task)], "occurred_at": _time(-1),
@@ -445,3 +487,20 @@ def test_the_personal_client_runs_against_an_independent_api_process_and_a_secon
             finally:
                 process.terminate()
                 process.wait(timeout=10)
+
+
+def test_task_quality_names_missing_fields_and_does_not_invent_a_freshness_policy(world):
+    w, task = world.w, world.made["T_unassigned"]
+    answer = w.clients["ic"].get(f"/v1/task-writeback/tasks/{task}")
+    assert answer.status_code == 200, answer.text
+    quality = answer.json()["quality"]
+    codes = {finding["code"] for finding in quality["findings"]}
+    assert {"missing_responsible", "missing_outcome", "missing_acceptance", "freshness_policy_unset"} <= codes
+    assert quality["policy"]["max_age_hours"] is None
+    assert quality["ruleset"] == "task-quality/0.1"
+    assert any(field["target"] == {"kind": "component", "block_id": "definition", "component_id": None,
+                                   "create_type": "outcome", "attribute": None} for field in quality["fields"])
+    assert not any(finding["kind"] == "stale" for finding in quality["findings"])
+    checked = w.clients["ic"].get(f"/v1/task-writeback/tasks/{task}?max_age_hours=24")
+    assert checked.json()["quality"]["policy"]["max_age_hours"] == 24
+    assert "freshness_policy_unset" not in {f["code"] for f in checked.json()["quality"]["findings"]}

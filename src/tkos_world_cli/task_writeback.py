@@ -12,12 +12,33 @@ import json
 import os
 from pathlib import Path
 import sys
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from tkos_world_cli import user_agent
 from tkos_world_gate.cli import GateError, stored_token
+
+
+class HandoffCommand(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    approval_digest: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+class HandoffCard(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    status: str
+    command: HandoffCommand
+
+
+class TaskHandoff(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    format: Literal["tkos-task-writeback-handoff/0.1"]
+    scope_id: UUID
+    input: dict[str, Any]
+    card: HandoffCard
 
 
 def _save(path, value):
@@ -40,6 +61,9 @@ def main(argv=None):
     prepare = commands.add_parser("prepare", help="从已关联 Task 的来源事件与单条字段差异生成变更卡，只读")
     prepare.add_argument("input", help="单项 JSON 文件")
     prepare.add_argument("--save", required=True, help="保存候选与后续执行回执的文件，不覆盖其他输入")
+    importing = commands.add_parser("import", help="导入 Chat/天枢交接的一项变更，使用本人配置的入口并核对 world 范围")
+    importing.add_argument("input", help="交接 JSON 文件")
+    importing.add_argument("--save", required=True, help="保存待审操作与回执的私有文件")
     apply = commands.add_parser("apply", help="本人已逐项确认后提交；失败重跑沿用保存的同一个请求")
     apply.add_argument("file")
     apply.add_argument("--approve", required=True, help="审阅过的完整 approval_digest")
@@ -65,6 +89,24 @@ def main(argv=None):
             identity = who.json()
             scope = identity["scope"]["scope_id"]
             actor = identity["principal"]["principal_id"]
+            if args.command == "import":
+                try:
+                    packet = TaskHandoff.model_validate_json(Path(args.input).read_text())
+                except ValidationError:
+                    raise ValueError("交接包的结构或版本不匹配，尚未导入。") from None
+                if str(packet.scope_id) != scope:
+                    raise ValueError("交接包与本人当前 world 范围不符，尚未导入。")
+                path = Path(args.save)
+                card = packet.card.model_dump(mode="json")
+                if path.exists():
+                    saved = json.loads(path.read_text())
+                    if saved["api"] != base or saved["scope_id"] != scope or saved["input"] != packet.input or saved["card"]["command"] != card["command"]:
+                        raise ValueError("此文件已有另一份操作；新差异须另存并重新审阅。")
+                else:
+                    saved = {"api": base, "scope_id": scope, "input": packet.input, "card": card, "status": "prepared"}
+                    _save(path, saved)
+                print(json.dumps(saved["card"], ensure_ascii=False, indent=2))
+                return 0
             if args.command == "prepare":
                 source = json.loads(Path(args.input).read_text())
                 path = Path(args.save)

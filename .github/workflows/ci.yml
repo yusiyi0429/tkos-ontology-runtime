@@ -16,6 +16,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  world-capture:
+    name: Node 22 本机增量库
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6，官方固定提交
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: 本机来源增量公开接口与合成文件回归（零依赖）
+        run: npm --prefix packages/world-capture test
+
   python-unit:
     name: Python 无库测试与静态检查
     runs-on: ubuntu-24.04
@@ -37,6 +50,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6，供 Node→Source HTTP/DB 集成用例
+        with:
+          node-version: '22'
+          package-manager-cache: false
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: uv sync --frozen --extra s3
       - name: 起一次性的 PostgreSQL（管理员口令每次随机生成，只绑回环地址）

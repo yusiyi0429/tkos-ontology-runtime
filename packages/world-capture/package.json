@@ -1,0 +1,9 @@
+{
+  "name": "@tkos/world-capture",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.mjs",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --stack-trace-limit=2 --test --test-reporter=dot tests/*.test.mjs" }
+}

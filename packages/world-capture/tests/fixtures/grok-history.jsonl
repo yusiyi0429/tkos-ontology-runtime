@@ -1,0 +1,5 @@
+{"type":"system","content":"Synthetic system instruction must stay local."}
+{"type":"user","content":[{"type":"text","text":"请查看合成任务。"}],"prompt_index":1}
+{"type":"reasoning","id":"synthetic-reasoning","summary":[{"type":"text","text":"Synthetic private thought."}],"encrypted_content":"synthetic-placeholder"}
+{"type":"assistant","content":"合成历史报告没有逐条时间，不能冒充今天的新事实。","model_id":"synthetic-model","tool_calls":[]}
+{"type":"tool_result","tool_call_id":"synthetic-tool-1","content":"Synthetic raw output must stay local."}

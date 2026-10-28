@@ -1,7 +1,7 @@
 {
   "name": "world",
-  "version": "0.1.0",
-  "description": "连接 world，核对本人身份、公司范围和可用能力，并查询有权读取的工作。",
+  "version": "0.2.0",
+  "description": "连接 world，核对身份、范围与能力，查询工作，记录普通事实并读回结果。",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "extensions": {

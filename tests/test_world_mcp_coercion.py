@@ -71,8 +71,10 @@ EXAMPLES_02 = {  # 0.3 契约 Agent 面上的工具与参数逐个同 0.2（test
                           "declaration": v02.DECLARATION},
     "world_return_issue": {"issue_ref": _ISSUE, "content": _CONTENT, "declaration": v02.DECLARATION},
 }
-EXAMPLES_03 = {**EXAMPLES_02,  # 0.3 另有连接状态、事件检索与等我记的门，均在契约之外；limit 是整数，Codex 会传成字符串
+EXAMPLES_03 = {**EXAMPLES_02,  # 0.3 另有五个契约外工具；limit 是整数，Codex 会传成字符串
                "world_get_connection": {},
+               "world_prepare_record": {**EXAMPLES_02["world_record_event"], "idempotency_key": "coercion-record-prepare-0001"},
+               "world_get_action_receipt": {"receipt_id": v03.EVENT},
                "world_find_events": {"category": "meeting", "occurred_from": "2026-10-20T08:00:00+08:00",
                                      "occurred_to": "2026-10-20T18:00:00Z", "subject": v02.TASK, "principal": v02.AGENT,
                                      "on_behalf_of": v02.REV, "cites": v02.EVENT, "q": "会上定了", "limit": 20,
@@ -192,8 +194,15 @@ def test_arguments_sent_as_json_strings_reach_the_http_face_byte_for_byte_as_nat
     for variant in ("top", "deep"):
         _, got, sent, logged, _ = runs[variant]
         assert [request["raw"] for request in sent] == [request["raw"] for request in requests], variant
-        assert [(result.is_error, result.content[0].text) for result in got] == [
-            (result.is_error, result.content[0].text) for result in results], variant
+        for (name, _), actual, expected in zip(native, got, results):
+            assert actual.is_error == expected.is_error
+            if name == "world_get_connection":
+                # 每次重新查身份时生成观测时刻，不能要求不同运行的时钟逐字相同。
+                actual_body, expected_body = json.loads(actual.content[0].text), json.loads(expected.content[0].text)
+                assert actual_body.pop("checked_at") and expected_body.pop("checked_at")
+                assert actual_body == expected_body, variant
+            else:
+                assert actual.content[0].text == expected.content[0].text, variant
         assert [line["arguments"] for line in logged] == [arguments for _, arguments in native]
         assert [line["coerced"] for line in logged] == [
             as_strings(arguments, face.tools[name][1], deep=variant == "deep")[1] for name, arguments in native]
@@ -203,8 +212,10 @@ def test_arguments_sent_as_json_strings_reach_the_http_face_byte_for_byte_as_nat
         assert all(line["client"] == CLIENT for line in logged)
         assert stderr.count("tkos-world-mcp: first tool call from codex-mcp-client 0.0.0-test.") == 1
     # schema 没改：声明仍只收对象或 null。
-    assert [tool.input_schema["properties"]["declaration"]["type"] for tool in tools.values()
-            if "declaration" in tool.input_schema["properties"]] == [["object", "null"]] * (len(face.tools) - len(face.reads))
+    declared = {name: tool.input_schema["properties"]["declaration"]["type"] for name, tool in tools.items()
+                if "declaration" in tool.input_schema["properties"]}
+    assert set(declared) == set(face.tools) - set(face.reads) | ({"world_prepare_record"} & set(face.tools))
+    assert all(kind == ["object", "null"] for kind in declared.values())
 
 
 @pytest.mark.parametrize("version", FACES)

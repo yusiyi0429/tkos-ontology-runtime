@@ -440,6 +440,21 @@ class WorldTools:
         method, path, queries = self.face.reads[name]
         path = path.format(**arguments)
         if method == "POST":
+            if name == "world_prepare_record":
+                command = _envelope("world_record_event", arguments, self.face.contract_version)
+                response = await self.http.post(path, json=command)
+                if response.status_code != 200:
+                    return response
+                try:
+                    prepared = response.json()
+                except ValueError:
+                    prepared = None
+                # 0.3 外部事件只引用不可变修订，没有可变依赖（world_v03.collect_dependencies）。
+                # 这保证原记录工具再次 prepare 后仍提交同一命令，不能悄悄换成另一组版本。
+                if not isinstance(prepared, dict) or prepared.get("expected_versions") != []:
+                    return httpx.Response(502, json={"error": {"code": "HTTP_UNEXPECTED",
+                        "message": "Record preparation did not return an empty immutable-reference baseline."}})
+                return httpx.Response(200, json={"status": "prepared", "command": command})
             return await self.http.post(path, json={key: value for key, value in arguments.items() if key != "object_id"})
         response = await self.http.get(path, params={key: arguments[key] for key in queries if key in arguments} or None)
         if name != "world_get_connection" or response.status_code != 200:
@@ -456,6 +471,7 @@ class WorldTools:
             return httpx.Response(502, json={"error": {"code": "HTTP_UNEXPECTED", "message": "whoami returned no identity."}})
         return httpx.Response(200, json={
             "principal": identity, "scope": company, "access_level": level, "assignments": assignments,
+            "checked_at": _utc_now(),
             "capabilities": {
                 "query_work": {"status": "available", "reason": "具体对象仍按当前读取权限核验。"},
                 "record_facts": {"status": "requires_authorization" if level == "full" else "read_only",

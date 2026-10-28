@@ -371,7 +371,8 @@ def test_the_smoke_expects_the_tools_of_the_0_2_mcp_face() -> None:
     from tkos_world_mcp.tools_v03 import TOOLS as TOOLS_V03
     assert smoke.MCP_TOOLS == sorted(TOOLS)  # 0.3 的 Agent 面与 0.2 同名；另有契约之外的读（ADR-0012）。
     assert smoke.MCP_TOOLS_V03 == sorted(TOOLS_V03) == sorted(
-        [*TOOLS, "world_find_events", "world_pending_gates", "world_get_connection"])
+        [*TOOLS, "world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record",
+         "world_get_action_receipt"])
 
 
 def smoke_for(tmp_path, recorded=None, items=()):

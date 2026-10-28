@@ -42,8 +42,8 @@ RECORD = {"category": "meeting", "subject_refs": [f"{TASK}@3"], "occurred_at": "
           "content": {"text": "周会"}, "declaration": DECLARATION}
 # 0.3 里不在 Agent 面上的动作（登记 agent_face 为否），加上 0.2 才有、0.3 去掉了的验收通过与退回。
 OUTSIDE = {item["action"] for item in REGISTRY["actions"] if not item["agent_face"]} | {"world_accept", "world_reject"}
-# 契约之外的读工具（ADR-0012），只在 0.3 的面上：事件检索、等我记的门与连接状态。
-BEYOND = {"world_find_events", "world_pending_gates", "world_get_connection"}
+# 契约之外的非业务写入工具（ADR-0012），只在 0.3 的面上。
+BEYOND = {"world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record", "world_get_action_receipt"}
 # 事件检索的一页（world_event_search）：每条同取事件。
 FOUND = {"items": [{**EVENT_VIEW, "content": {**EVENT_VIEW["content"], "text": "灯塔周会：定了 ModelHub 的接口"}}],
          "next_cursor": "cursor-3"}
@@ -85,7 +85,12 @@ class FakeApi(FakeApiV02):
             return 200, FOUND
         if path == "/v1/world/gates/pending":
             return 200, PENDING
+        if path == f"/v1/action-receipts/{EVENT}":
+            return 200, {"receipt": {"receipt_id": EVENT, "action_type": "world_record_event", "status": "committed",
+                                     "actor_id": AGENT, "result": {"event_id": EVENT}}, "effects": []}
         status, reply = super().reply(method, path, body)
+        if path == "/v1/actions/prepare" and status == 200 and body["action_type"] == "world_record_event":
+            return 200, {"expected_versions": []}  # 0.3 外部事件只钉不可变引用。
         if path == "/v1/actions" and status == 200:
             reply = {**reply, "result": {**reply["result"], "contract_version": body["contract_version"]}}
         return status, reply
@@ -154,6 +159,19 @@ def test_tools_outside_the_0_3_agent_face_and_on_behalf_writes_are_refused_befor
         "world_confirm_completion")])
 
 
+@pytest.mark.parametrize("prepared", [None, {}, {"expected_versions": [{"object_id": TASK, "expected_version": 4}]}])
+def test_record_preparation_refuses_an_unexpected_baseline_without_returning_a_command(api, tmp_path, monkeypatch, prepared):
+    original = api.reply
+
+    def reply(method, path, body):
+        return (200, prepared) if path == "/v1/actions/prepare" else original(method, path, body)
+
+    monkeypatch.setattr(api, "reply", reply)
+    _, results = run_session(api, tmp_path, [("world_prepare_record", RECORD)], version=V03)
+    assert results[0].is_error and json.loads(text(results[0]))["error"]["code"] == "HTTP_UNEXPECTED"
+    assert [request["path"] for request in api.requests] == ["/v1/actions/prepare"]
+
+
 def test_each_0_3_write_prepares_then_commits_the_same_command_under_contract_0_3(api, tmp_path):
     issue_ref = f"{SNAPSHOT}@1#issues/iss-1"
     snapshot = {"title": "进展", "subject_ref": f"{TASK}@3", "as_of": "2026-10-14T02:00:00Z",
@@ -184,7 +202,8 @@ def test_each_0_3_write_prepares_then_commits_the_same_command_under_contract_0_
             "idempotency_key": arguments.get("idempotency_key", key), "reason": "Agent write through tkos-world-mcp",
             "params": {k: v for k, v in arguments.items() if k not in {"target", "idempotency_key"}}}
         assert len(key) >= 16 and commit["body"] == {
-            **prepare["body"], "expected_versions": [{"object_id": TASK, "expected_version": 4}]}
+            **prepare["body"], "expected_versions": [] if name == "world_record_event" else [
+                {"object_id": TASK, "expected_version": 4}]}
     assert {result.structured_content["result"]["contract_version"] for result in results} == {V03}
 
 
@@ -303,7 +322,7 @@ def test_auto_stops_at_start_when_the_http_face_goes_away_after_the_self_check(a
     assert "Traceback" not in run.stderr
 
 
-@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 16)])  # 0.3 另有契约之外的三个读工具
+@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 18)])  # 0.3 另有契约之外的五个非业务写入工具。
 def test_a_pinned_version_does_not_ask_for_the_scope_version(api, tmp_path, version, count):
     tools, _ = run_session(api, tmp_path, [], version=version)
     assert len(tools) == count and api.requests == []

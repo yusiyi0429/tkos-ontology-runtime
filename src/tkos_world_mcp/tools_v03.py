@@ -14,7 +14,8 @@ upgraded_from（第 1.3 节）；取上下文的「现在怎样」写出升级�
 
 另有锁版契约之外的读（ADR-0012），不在登记的 agent_face 里，只加在 0.3 的面上（auto 选 0.3 时也有，0.2 的面不加）；
 都是读工具，只读凭证同样有：事件检索 world_find_events（GET /v1/world/events，#201）、等我记的门 world_pending_gates
-（GET /v1/world/gates/pending，#204，ADR-0013）与连接状态 world_get_connection（GET /v1/whoami，#277）。
+（GET /v1/world/gates/pending，#204，ADR-0013）、连接状态 world_get_connection（GET /v1/whoami，#277）、
+记录准备 world_prepare_record（POST /v1/actions/prepare，仅校验，#278）与回执读取 world_get_action_receipt（#278）。
 """
 from __future__ import annotations
 
@@ -99,6 +100,15 @@ _EVENT_ID = {"type": "string", "pattern": f"^(?:event:)?(?i:{_UUID})$", "maxLeng
 # 锁版契约之外的读（ADR-0012）：不在登记的 agent_face 里，只在 0.3 的面上；只读凭证也有。事件检索见上，等我记的门见
 # #204、ADR-0013。
 BEYOND: dict[str, tuple[str, dict[str, Any]]] = {
+    "world_get_action_receipt": (
+        "只读找回一张动作回执（GET /v1/action-receipts/{receipt_id}，锁版契约之外）：按当前凭证重新核验读取权限，返回 receipt 和 effects。"
+        "回执证明原动作的提交结果；还应独立读回事件或对象并核对是否被更正，不能只凭同样文字认定是原请求。",
+        _schema({"receipt_id": {**_OBJECT_ID, "description": "动作回执 id"}}, ["receipt_id"])),
+    "world_prepare_record": (
+        "准备一项外部事实记录（POST /v1/actions/prepare，锁版契约之外，只校验，不写业务记录）：参数同 world_record_event。"
+        "仍要求当前凭证有写权限。返回待提交的准确命令和幂等键；prepared 不表示已记录或本人已批准。实际提交仍使用原 world_record_event，"
+        "保持同一身份、公司、内容、事实时间与返回的幂等键。",
+        TOOLS_V02["world_record_event"][1]),
     "world_get_connection": (
         "核对当前连接（GET /v1/whoami，锁版契约之外的只读工具）：返回本人的主体、公司范围、当前角色与凭证访问级别，"
         "以及此连接的能力状态。连接成功不表示已接通工作来源或自动采集；本人操作未接通时不说已可办理。"
@@ -131,6 +141,8 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
     **BEYOND}
 # 读工具 -> (方法, 路径, 查询参数)：0.2 的五读加契约之外的读（只读凭证收窄时按这里留工具）。
 READS = {**READS_V02, "world_get_connection": ("GET", "/v1/whoami", ()),
+         "world_get_action_receipt": ("GET", "/v1/action-receipts/{receipt_id}", ()),
+         "world_prepare_record": ("POST", "/v1/actions/prepare", ()),
          "world_find_events": ("GET", "/v1/world/events", (
     "category", "occurred_from", "occurred_to", "subject", "principal", "on_behalf_of", "cites", "q", "limit", "cursor")),
          "world_pending_gates": ("GET", "/v1/world/gates/pending", ("principal",))}
@@ -138,5 +150,6 @@ READS = {**READS_V02, "world_get_connection": ("GET", "/v1/whoami", ()),
 FACE = Face(CONTRACT_VERSION, TOOLS, READS, REF, COMPONENT,
             "tkos.world/0.3 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
             "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明；另有契约之外的读：连接状态（world_get_connection）、"
-            "事件检索（world_find_events）与等我记的门（world_pending_gates，某人现在等他记的门与拦着他的守卫）。Activity 交付即关闭；确认完成与各道门"
+            "事件检索（world_find_events）、等我记的门（world_pending_gates）、记录准备（world_prepare_record，仅校验）"
+            "与回执读取（world_get_action_receipt）。准备不是提交或本人批准；实际记录仍走原 world_record_event。Activity 交付即关闭；确认完成与各道门"
             "只由人记，不在这里。回答「为什么」按主干逐层引到公司。")

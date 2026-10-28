@@ -6,6 +6,7 @@ User-Agent 带客户端报的名字。不连数据库，也不启动真 API。
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -31,13 +32,15 @@ from tkos_world_mcp.remote import KEEP_SECONDS, RemoteTools, create_app  # noqa:
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 SCOPE = "7c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 TENANT, COMPANY = str(uuid4()), str(uuid4())
+RECEIPT, FACT_EVENT = "dc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06", "ec5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 PEOPLE = {"remote-full-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-read-token-for-tests": ("human", "read", "9c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-other-token-for-tests": ("agent", "full", "ac5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-empty-token-for-tests": ("human", "full", "bc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06")}
 FULL, READ, OTHER, EMPTY = PEOPLE
 READ_TOOLS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state", "world_list_objects",
-              "world_find_events", "world_pending_gates", "world_get_connection"}
+              "world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record",
+              "world_get_action_receipt"}
 
 
 class FakeApi(ThreadingHTTPServer):
@@ -45,6 +48,8 @@ class FakeApi(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.seen: list[tuple[str, str, str]] = []  # (路径, Authorization, User-Agent)
         self.assignments = [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
+        self.recorded: dict[str, dict] = {}
+        self.lose_record_reply = False
 
     @property
     def url(self) -> str:
@@ -82,6 +87,43 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, {"items": items})
         if self.path == f"/v1/world/objects/{OBJ}":
             return self.answer(200, {"object_id": OBJ, "seen_by": principal})
+        if self.path == f"/v1/action-receipts/{RECEIPT}" and self.server.recorded:
+            return self.answer(200, {"receipt": next(iter(self.server.recorded.values()))["receipt"], "effects": []})
+        if self.path.startswith("/v1/world/events?"):
+            return self.answer(200, {"items": [record["event"] for record in self.server.recorded.values()], "next_cursor": None})
+        return self.answer(404, {"error": {"code": "NOT_FOUND", "message": self.path}})
+
+    def do_POST(self) -> None:
+        auth = self.headers.get("Authorization", "")
+        self.server.seen.append((self.path, auth, self.headers.get("User-Agent", "")))
+        person = PEOPLE.get(auth.removeprefix("Bearer "))
+        if person is None:
+            return self.answer(401, {"error": {"code": "UNAUTHENTICATED", "message": "no"}})
+        if person[1] != "full":
+            return self.answer(403, {"error": {"code": "READ_ONLY_CREDENTIAL", "message": "read only"}})
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/actions/prepare" and request["action_type"] == "world_record_event":
+            return self.answer(200, {"expected_versions": []})
+        if self.path == "/v1/actions" and request["action_type"] == "world_record_event":
+            key = request["idempotency_key"]
+            old = self.server.recorded.get(key)
+            if old and old["command"] != request:
+                return self.answer(409, {"error": {"code": "IDEMPOTENCY_CONFLICT", "message": "different request"}})
+            if not old:
+                params = request["params"]
+                event = {"event_id": FACT_EVENT, "scope_id": SCOPE, "kind": "event.recorded", "category": params["category"],
+                         "occurred_at": params["occurred_at"], "content": params["content"], "action_id": RECEIPT,
+                         "principal": {"principal_id": person[2]}, "corrected_by": [], "withdrawn_by": []}
+                receipt = {"receipt_id": RECEIPT, "actor_id": person[2], "action_type": "world_record_event",
+                           "status": "committed", "result": {"event_id": FACT_EVENT}}
+                self.server.recorded[key] = {"command": request, "event": event, "receipt": receipt}
+            if self.server.lose_record_reply:
+                self.server.lose_record_reply = False
+                self.close_connection = True
+                self.connection.shutdown(socket.SHUT_RDWR)
+                self.connection.close()
+                return
+            return self.answer(200, self.server.recorded[key]["receipt"])
         return self.answer(404, {"error": {"code": "NOT_FOUND", "message": self.path}})
 
 
@@ -161,12 +203,93 @@ def test_connection_reports_identity_and_distinguishes_unconnected_capabilities(
     assert status["assignments"] == [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
     assert changed["assignments"] == [{"domain_id": SCOPE, "domain_name": "test domain", "role": "OWNER", "valid_to": None}]
     assert status["access_level"] == level
+    assert datetime.fromisoformat(status["checked_at"].replace("Z", "+00:00")).tzinfo == timezone.utc
     assert status["capabilities"]["query_work"]["status"] == "available"
     assert status["capabilities"]["record_facts"]["status"] == records
     assert status["capabilities"]["personal_actions"]["status"] == "not_connected"
     assert status["capabilities"]["source_supply"]["status"] == "unknown"
     assert status["capabilities"]["automatic_capture"]["status"] == "unknown"
     assert token not in json.dumps(status)
+
+
+def test_record_preparation_returns_a_stable_command_without_committing(world) -> None:
+    api, public, _ = world
+    fact = {"category": "other", "subject_refs": [f"{OBJ}@1"], "occurred_at": "2026-10-28T10:00:00Z",
+            "content": {"text": "联调报告已交付，尚未正式验收。"},
+            "declaration": {"scene": f"{OBJ}@1", "trigger": "本人要求记录当前工作事实",
+                            "human_acceptance": {"required": False}}}
+
+    async def prepare() -> dict:
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
+            async with streamable_http_client(f"{public}/mcp", http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    answer = await session.call_tool("world_prepare_record", fact)
+                    assert not answer.is_error
+                    return json.loads(answer.content[0].text)
+
+    result = anyio.run(prepare)
+    assert result["status"] == "prepared"
+    command = result["command"]
+    assert command["action_type"] == "world_record_event" and command["contract_version"] == "tkos.world/0.3"
+    assert command["params"] == fact and command["expected_versions"] == []
+    assert 16 <= len(command["idempotency_key"]) <= 128
+    assert [path for path, _, _ in api.seen if path.startswith("/v1/actions")] == ["/v1/actions/prepare"]
+
+
+def test_lost_fact_response_replays_the_same_request_then_reads_receipt_and_event(world) -> None:
+    api, public, _ = world
+    fact = {"category": "other", "subject_refs": [f"{OBJ}@1"], "occurred_at": "2026-10-28T10:00:00Z",
+            "content": {"text": "联调报告已交付，尚未正式验收。"},
+            "declaration": {"scene": f"{OBJ}@1", "trigger": "本人要求记录当前工作事实",
+                            "human_acceptance": {"required": False}}}
+
+    async def record_and_verify() -> tuple[dict, dict, dict]:
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
+            async with streamable_http_client(f"{public}/mcp", http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    prepared = await session.call_tool("world_prepare_record", fact)
+                    assert not prepared.is_error
+                    command = json.loads(prepared.content[0].text)["command"]
+                    args = {**command["params"], "idempotency_key": command["idempotency_key"]}
+                    api.lose_record_reply = True
+                    unknown = await session.call_tool("world_record_event", args)
+                    error = json.loads(unknown.content[0].text)["error"]
+                    assert unknown.is_error and error["code"] == "HTTP_UNAVAILABLE"
+                    assert error["idempotency_key"] == command["idempotency_key"]
+                    retried = await session.call_tool("world_record_event", args)
+                    assert not retried.is_error
+                    receipt = json.loads(retried.content[0].text)
+                    proof = await session.call_tool("world_get_action_receipt", {"receipt_id": receipt["receipt_id"]})
+                    assert not proof.is_error
+                    events = await session.call_tool("world_find_events", {"cites": receipt["result"]["event_id"]})
+                    assert not events.is_error
+                    return receipt, json.loads(proof.content[0].text), json.loads(events.content[0].text)
+
+    receipt, proof, events = anyio.run(record_and_verify)
+    assert proof["receipt"] == receipt and receipt["status"] == "committed"
+    assert len(events["items"]) == 1
+    event = events["items"][0]
+    assert event["event_id"] == receipt["result"]["event_id"] and event["action_id"] == receipt["receipt_id"]
+    assert event["principal"]["principal_id"] == receipt["actor_id"] == PEOPLE[FULL][2]
+    assert event["content"] == fact["content"] and event["occurred_at"] == fact["occurred_at"]
+
+    async def read_only_verification() -> dict:
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {READ}"}) as http:
+            async with streamable_http_client(f"{public}/mcp", http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    refused = await session.call_tool("world_prepare_record", fact)
+                    assert refused.is_error
+                    assert json.loads(refused.content[0].text)["error"]["code"] == "READ_ONLY_CREDENTIAL"
+                    proof = await session.call_tool("world_get_action_receipt", {"receipt_id": receipt["receipt_id"]})
+                    assert not proof.is_error
+                    return json.loads(proof.content[0].text)
+
+    # 可按当前权限读到共享回执，实际作者仍是原记录者；非业务写入的准备同样不能越过写权限。
+    assert anyio.run(read_only_verification)["receipt"] == receipt
+    assert PEOPLE[READ][2] != receipt["actor_id"]
 
 
 def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -> None:

@@ -44,7 +44,7 @@ def assert_managed_task_source(conn, ctx, action, source_event_ref, source_versi
     current = sources.imported(conn, ctx, row["import_id"])
     if current["managed_action_key"] != action.idempotency_key or current["payload"].get("source_status") in {"superseded", "revoked"}:
         raise GovernedError("SOURCE_REQUEST_CHANGED", "The managed source request has been replaced; review its current increment.", status=409)
-    if sources.other_material_version(conn, ctx, current, include_unresolved=True):
+    if current["payload"].get("source_status") == "version_unresolved" or sources.other_material_version(conn, ctx, current, include_unresolved=True):
         raise GovernedError("SOURCE_VERSION_UNRESOLVED", "Another source version requires reconciliation before this pending write.", status=409)
     event_id = str(UUID(source_event_ref.removeprefix("event:")))
     if str(current["source_event_id"]) != event_id or current["source_version"] != source_version:
@@ -70,6 +70,10 @@ def assert_managed_record_source(conn, ctx, action):
     current = sources.imported(conn, ctx, row["import_id"])
     if current["event_action_key"] != action.idempotency_key:
         raise GovernedError("SOURCE_REQUEST_CHANGED", "The managed source record request has been replaced.", status=409)
+    if current["payload"].get("source_status") in {"superseded", "revoked"}:
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "The managed source fact was corrected or withdrawn before this new write.", status=409)
+    if current["payload"].get("source_status") == "version_unresolved" or sources.other_material_version(conn, ctx, current, include_unresolved=True):
+        raise GovernedError("SOURCE_VERSION_UNRESOLVED", "Reconcile the source versions before recording this pending fact.", status=409)
     if current["payload"].get("source_record_reused"):
         raise GovernedError("SOURCE_ALREADY_RECORDED", "Read the original source receipt; a reconciled fact is not another write.", status=409)
     if canon.digest(action.model_dump(mode="json", exclude_none=True)) != current["payload"]["event_command_hash"]:

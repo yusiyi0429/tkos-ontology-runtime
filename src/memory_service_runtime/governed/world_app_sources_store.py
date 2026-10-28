@@ -86,8 +86,7 @@ def other_material_version(conn, ctx, current, *, include_unresolved=False):
         WHERE scope_id=%s AND principal_id=%s ORDER BY import_id,version DESC
     ) SELECT * FROM latest WHERE source_item_id=%s AND source_version<>%s
         AND payload->'source'->>'source_id'=%s AND payload->'source'->>'adapter'=%s
-        AND COALESCE(payload->>'source_status','active') NOT IN ('superseded','revoked')
-        AND (source_event_id IS NOT NULL OR managed_action_key IS NOT NULL
+        AND (source_event_id IS NOT NULL OR event_action_key IS NOT NULL OR managed_action_key IS NOT NULL
              OR (%s AND payload->>'source_status'='version_unresolved'))
         ORDER BY recorded_at DESC LIMIT 1""", (ctx.scope_id, ctx.principal_id,
         current["source_item_id"], current["source_version"], current["payload"]["source"]["source_id"],

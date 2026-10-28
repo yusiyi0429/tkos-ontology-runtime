@@ -4,7 +4,7 @@
 
 连接查询每次从 HTTP 面读取当前主体、公司范围、角色和凭证访问级别，不沿用首次连接时的身份摘要。只读凭证同样可查询；具体工作读取和写入继续由 HTTP 面按当前权限判断。
 
-能力状态按实际连接分别表达。原 `/mcp` 保持冻结的 Agent 工具面；插件使用 `/app/mcp`，已接通 Task 修改、有限本人动作、已同步工作项与获准来源接口，写入仍须当前权限和逐项需要的确认。来源接口可用不代表已选择来源、来源平台已授权或已经采集；自动采集覆盖仍未知。当前状态不宣称其他来源没有工作或整套插件已经交付。
+能力状态按实际连接分别表达。原 `/mcp` 保持冻结的 Agent 工具面；插件使用 `/app/mcp`，已接通 Task 修改、有限本人动作、已同步工作项、获准来源及来源更正核对接口，写入仍须当前权限和逐项需要的确认。来源接口可用不代表已选择来源、来源平台已授权或已经采集；自动采集覆盖仍未知。当前状态不宣称其他来源没有工作或整套插件已经交付。
 
 ## 包格式与构建
 
@@ -13,7 +13,7 @@
 维护方可在仓库的 `plugins` 目录运行标准 ZIP 构建：
 
 ```sh
-uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.6.0.zip world
+uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.7.0.zip world
 ```
 
 先创建输出目录。ZIP 只包含一个顶层 `world` 目录；成员安装交付包不需要运行此维护命令。安装验证应使用解压后的包，避免只检查源码目录。
@@ -27,5 +27,7 @@ uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.6.0.z
 普通事实记录与读回见 [记录交付说明](world-plugin-recording.md)。#279 将插件正常连接切至独立 `/app/mcp`，逐项准备、确认、提交和核对 Task 修改，见 [ADR-0018](adr/0018-personal-dialogue-application.md)；#280 的有限本人动作见 [交付说明](world-plugin-personal-actions.md)，#281 的跨 Agent 已同步工作项见 [持久化说明](world-app-work-items.md)。#282 的来源选择、必要增量归位、具体待办及待本人事项见 [来源交付说明](world-plugin-sources.md)：读取、转存和业务批准分别核对，来源正文不进入 MCP 运行日志，原始聊天和令牌不进入工作队列。来源可用、事实发生、接收、提交和读回时间分别保留。
 
 持续采集与恢复仍由 #283–#290 接通；#291 与 #292 负责原三人真实闭环和五工作日观察。天枢会议 v2 的未定外部规则只按固定契约样例验证，样例不写业务事实；本包校验不证明真实来源联调、客户端安装或业务验收完成。
+
+#288 的 `source_corrections` 能力与 [来源更正说明](world-plugin-source-corrections.md) 已接入同一应用面。`world_app_sources_impact` 读取准确来源/请求及历史与当前依据，`world_app_sources_reconcile` 只追加工作流核对和复核待办；它不批准新字段、撤销正式门或推定新来源版本有效。`world-source-corrections` 技能随 0.7.0 包分发。
 
 格式依据：[OpenAI 插件打包](https://developers.openai.com/plugins/build/plugins)、[Claude Code 清单](https://code.claude.com/docs/en/plugins-reference)。Codex/Claude 的兼容配置使用 `http` 类型，Agent Plugins 清单使用 `streamable-http`；两者均依赖现有 world OAuth 发现流程。

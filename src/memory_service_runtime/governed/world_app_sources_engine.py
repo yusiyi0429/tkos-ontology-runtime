@@ -13,6 +13,7 @@ from .world_app_routes import TaskRequest, prepare_task
 from .world_app_sources_guards import assert_selection_current, assert_selection_writable, assert_managed_record_source, require_source_person
 from .world_app_sources_mapping import map_item
 from .world_app_sources_models import SourceChoice, SourceItem
+from .world_app_source_corrections import evidence_status
 from .world_v03_models import parse_ref
 from . import world_app_sources_store as sources
 
@@ -347,6 +348,7 @@ def source_result(import_id, token):
                                 (ctx.scope_id, ctx.principal_id, action_key)).fetchone()
             if known:
                 response["known_task_receipt"] = readers.action_receipt(conn, ctx, str(known["receipt_id"]))["receipt"]
+    response["source_evidence_status"] = evidence_status(response["source_record"]["event"]) if response["source_record"] else "unrecorded"
     if request:
         try:
             if current["payload"]["mapping"]["ordinary_fact"]:

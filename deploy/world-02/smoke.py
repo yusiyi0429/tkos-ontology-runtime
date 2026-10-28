@@ -57,8 +57,8 @@ SPINE = ["Activity", "Task", "Mission", "PeriodGoal", "LongTermGoal", "Responsib
 MCP_TOOLS = ["world_deliver", "world_get_context", "world_get_events", "world_get_object", "world_get_state",
              "world_list_objects", "world_raise_issue", "world_record_event", "world_refresh_state",
              "world_return_issue", "world_revise_object", "world_route_issue", "world_start"]
-# 0.3 的面另有锁版契约之外的两读（ADR-0012），不在登记的 agent_face 里：事件检索（#201）与等我记的门（#204，ADR-0013）。
-MCP_TOOLS_V03 = sorted([*MCP_TOOLS, "world_find_events", "world_pending_gates"])
+# 0.3 的面另有锁版契约之外的读（ADR-0012）：事件检索、等我记的门与连接状态，不在登记的 agent_face 里。
+MCP_TOOLS_V03 = sorted([*MCP_TOOLS, "world_find_events", "world_pending_gates", "world_get_connection"])
 
 
 def check(name, ok, detail="", quiet=False):

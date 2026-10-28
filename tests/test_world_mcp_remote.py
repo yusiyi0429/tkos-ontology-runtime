@@ -13,6 +13,7 @@ from pathlib import Path
 import socket
 import threading
 import time
+from uuid import uuid4
 
 import pytest
 
@@ -20,7 +21,7 @@ pytest.importorskip("mcp")
 import httpx  # noqa: E402
 import httpx2  # noqa: E402
 import uvicorn  # noqa: E402
-from mcp import ClientSession  # noqa: E402
+from mcp import ClientSession, types  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 import anyio  # noqa: E402
 from starlette.applications import Starlette  # noqa: E402
@@ -29,19 +30,21 @@ from tkos_world_mcp.remote import KEEP_SECONDS, RemoteTools, create_app  # noqa:
 
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 SCOPE = "7c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
+TENANT, COMPANY = str(uuid4()), str(uuid4())
 PEOPLE = {"remote-full-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-read-token-for-tests": ("human", "read", "9c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-other-token-for-tests": ("agent", "full", "ac5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-empty-token-for-tests": ("human", "full", "bc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06")}
 FULL, READ, OTHER, EMPTY = PEOPLE
 READ_TOOLS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state", "world_list_objects",
-              "world_find_events", "world_pending_gates"}
+              "world_find_events", "world_pending_gates", "world_get_connection"}
 
 
 class FakeApi(ThreadingHTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), Handler)
         self.seen: list[tuple[str, str, str]] = []  # (路径, Authorization, User-Agent)
+        self.assignments = [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
 
     @property
     def url(self) -> str:
@@ -72,7 +75,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/v1/whoami":
             return self.answer(200, {"principal": {"principal_id": principal, "principal_type": kind, "display_name": kind},
                                      "credential": {"access_level": level, "expires_at": "2027-01-01T00:00:00+00:00"},
-                                     "scope": {"scope_id": SCOPE}, "assignments": []})
+                                     "scope": {"scope_id": SCOPE, "tenant_id": TENANT, "company_id": COMPANY},
+                                     "assignments": self.server.assignments})
         if self.path.startswith("/v1/world/objects?"):
             items = [] if principal == PEOPLE[EMPTY][2] else [{"object_id": OBJ, "contract_version": "tkos.world/0.3"}]
             return self.answer(200, {"items": items})
@@ -131,6 +135,38 @@ def test_without_a_credential_the_answer_points_to_the_protected_resource_metada
     metadata = httpx.get(f"{public}/.well-known/oauth-protected-resource/mcp").json()
     assert metadata["resource"] == f"{public}/mcp"
     assert metadata["authorization_servers"] == [public]
+
+
+@pytest.mark.parametrize("token, level, records", [(FULL, "full", "requires_authorization"), (READ, "read", "read_only")])
+def test_connection_reports_identity_and_distinguishes_unconnected_capabilities(world, token, level, records) -> None:
+    api, public, _ = world
+
+    async def connected() -> tuple[dict, dict]:
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with streamable_http_client(f"{public}/mcp", http_client=http) as (read, write):
+                async with ClientSession(read, write, client_info=types.Implementation(
+                        name="another-compatible-agent", version="1")) as session:
+                    await session.initialize()
+                    answer = await session.call_tool("world_get_connection", {})
+                    assert not answer.is_error
+                    first = json.loads(answer.content[0].text)
+                    api.assignments = [{"domain_id": SCOPE, "domain_name": "test domain", "role": "OWNER", "valid_to": None}]
+                    changed = await session.call_tool("world_get_connection", {})
+                    assert not changed.is_error
+                    return first, json.loads(changed.content[0].text)
+
+    status, changed = anyio.run(connected)
+    assert status["principal"]["principal_id"] == PEOPLE[token][2]
+    assert status["scope"] == {"scope_id": SCOPE, "tenant_id": TENANT, "company_id": COMPANY}
+    assert status["assignments"] == [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
+    assert changed["assignments"] == [{"domain_id": SCOPE, "domain_name": "test domain", "role": "OWNER", "valid_to": None}]
+    assert status["access_level"] == level
+    assert status["capabilities"]["query_work"]["status"] == "available"
+    assert status["capabilities"]["record_facts"]["status"] == records
+    assert status["capabilities"]["personal_actions"]["status"] == "not_connected"
+    assert status["capabilities"]["source_supply"]["status"] == "unknown"
+    assert status["capabilities"]["automatic_capture"]["status"] == "unknown"
+    assert token not in json.dumps(status)
 
 
 def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -> None:

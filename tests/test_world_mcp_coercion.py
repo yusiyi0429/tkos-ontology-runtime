@@ -71,7 +71,8 @@ EXAMPLES_02 = {  # 0.3 契约 Agent 面上的工具与参数逐个同 0.2（test
                           "declaration": v02.DECLARATION},
     "world_return_issue": {"issue_ref": _ISSUE, "content": _CONTENT, "declaration": v02.DECLARATION},
 }
-EXAMPLES_03 = {**EXAMPLES_02,  # 0.3 另有事件检索（#201）与等我记的门（#204），都在契约之外；limit 是整数，Codex 会传成字符串
+EXAMPLES_03 = {**EXAMPLES_02,  # 0.3 另有连接状态、事件检索与等我记的门，均在契约之外；limit 是整数，Codex 会传成字符串
+               "world_get_connection": {},
                "world_find_events": {"category": "meeting", "occurred_from": "2026-10-20T08:00:00+08:00",
                                      "occurred_to": "2026-10-20T18:00:00Z", "subject": v02.TASK, "principal": v02.AGENT,
                                      "on_behalf_of": v02.REV, "cites": v02.EVENT, "q": "会上定了", "limit": 20,
@@ -186,7 +187,8 @@ def test_arguments_sent_as_json_strings_reach_the_http_face_byte_for_byte_as_nat
     tools, results, requests, lines, _ = runs["native"]
     # 写入都走到了 commit（prepare 被拒的话几遍会一样少，比不出差别）：读一个请求，写两个。
     assert not any(result.is_error for result in results) and all(line["coerced"] == [] for line in lines)
-    assert len(requests) == sum(1 if name in face.reads else 2 for name in face.tools)
+    # FakeApi 将 whoami 单独记在身份自检清单里，不在 requests；连接查询没有可转换参数。
+    assert len(requests) == sum(1 if name in face.reads else 2 for name in face.tools if name != "world_get_connection")
     for variant in ("top", "deep"):
         _, got, sent, logged, _ = runs[variant]
         assert [request["raw"] for request in sent] == [request["raw"] for request in requests], variant

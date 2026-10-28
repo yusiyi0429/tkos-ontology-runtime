@@ -1,11 +1,11 @@
 """tkos-world-mcp 的 0.3 Agent 面（票 #175）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时，用 mcp 客户端
 经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
-断言工具清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同的五读八写）另加两个锁版契约之外的读：事件
-检索 world_find_events（#201，ADR-0012）与等我记的门 world_pending_gates（#204，ADR-0013），登记不改；确认完成、新门、
+断言工具清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同的五读八写）另加锁版契约之外的读：事件
+检索 world_find_events（#201，ADR-0012）、等我记的门 world_pending_gates（#204，ADR-0013）与连接状态（#277），登记不改；确认完成、新门、
 重开、取消与 0.2 才有的验收通过、退回这些面外的工具与代记在发请求之前就拒绝；名字与参数同 0.2，说明按 0.3（交付即关闭、
 没有「待验收」，取对象与列对象说明 upgraded_from）；每个写工具 prepare 再 commit、声明 0.3。事件检索把筛选原样作查询
-参数，等我记的门要带 principal；两者只读凭证也有。auto（契约 0.3 第 1.6 节：切换
+参数，等我记的门要带 principal；这些读工具只读凭证也有。auto（契约 0.3 第 1.6 节：切换
 后这个 scope 的写入一律带 0.3）在自检之后列一个对象，按它绑定的版本选 0.2 或 0.3 的面；认不出（没有对象、0.1 对象、
 列对象被拒、答复不成形）就启动即退出；钉死的版本不多发这一次请求。不连数据库，也不启动真 API；真 API 上的 0.3
 Agent 面见 test_world_agent_face_v03_db.py，事件检索见 test_world_event_search_db.py。
@@ -42,8 +42,8 @@ RECORD = {"category": "meeting", "subject_refs": [f"{TASK}@3"], "occurred_at": "
           "content": {"text": "周会"}, "declaration": DECLARATION}
 # 0.3 里不在 Agent 面上的动作（登记 agent_face 为否），加上 0.2 才有、0.3 去掉了的验收通过与退回。
 OUTSIDE = {item["action"] for item in REGISTRY["actions"] if not item["agent_face"]} | {"world_accept", "world_reject"}
-# 契约之外的工具（ADR-0012），只在 0.3 的面上：事件检索（#201）与等我记的门（#204，ADR-0013）。
-BEYOND = {"world_find_events", "world_pending_gates"}
+# 契约之外的读工具（ADR-0012），只在 0.3 的面上：事件检索、等我记的门与连接状态。
+BEYOND = {"world_find_events", "world_pending_gates", "world_get_connection"}
 # 事件检索的一页（world_event_search）：每条同取事件。
 FOUND = {"items": [{**EVENT_VIEW, "content": {**EVENT_VIEW["content"], "text": "灯塔周会：定了 ModelHub 的接口"}}],
          "next_cursor": "cursor-3"}
@@ -303,7 +303,7 @@ def test_auto_stops_at_start_when_the_http_face_goes_away_after_the_self_check(a
     assert "Traceback" not in run.stderr
 
 
-@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 15)])  # 0.3 另有事件检索与等我记的门
+@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 16)])  # 0.3 另有契约之外的三个读工具
 def test_a_pinned_version_does_not_ask_for_the_scope_version(api, tmp_path, version, count):
     tools, _ = run_session(api, tmp_path, [], version=version)
     assert len(tools) == count and api.requests == []

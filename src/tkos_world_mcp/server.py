@@ -441,7 +441,30 @@ class WorldTools:
         path = path.format(**arguments)
         if method == "POST":
             return await self.http.post(path, json={key: value for key, value in arguments.items() if key != "object_id"})
-        return await self.http.get(path, params={key: arguments[key] for key in queries if key in arguments} or None)
+        response = await self.http.get(path, params={key: arguments[key] for key in queries if key in arguments} or None)
+        if name != "world_get_connection" or response.status_code != 200:
+            return response
+        try:
+            who = response.json()
+            principal, scope = who["principal"], who["scope"]
+            level = who["credential"]["access_level"]
+            identity = {key: principal[key] for key in ("principal_id", "principal_type", "display_name")}
+            company = {"scope_id": scope["scope_id"],
+                       **{key: scope[key] for key in ("tenant_id", "company_id") if key in scope}}
+            assignments = who["assignments"]
+        except (ValueError, KeyError, TypeError):
+            return httpx.Response(502, json={"error": {"code": "HTTP_UNEXPECTED", "message": "whoami returned no identity."}})
+        return httpx.Response(200, json={
+            "principal": identity, "scope": company, "access_level": level, "assignments": assignments,
+            "capabilities": {
+                "query_work": {"status": "available", "reason": "具体对象仍按当前读取权限核验。"},
+                "record_facts": {"status": "requires_authorization" if level == "full" else "read_only",
+                                 "reason": "记录须有明确来源、目标及当前权限，连接成功不批准写入。"},
+                "personal_actions": {"status": "not_connected", "reason": "本连接尚未提供对话内本人操作入口。"},
+                "source_supply": {"status": "unknown", "reason": "未取得已授权工作来源与覆盖回执。"},
+                "automatic_capture": {"status": "unknown", "reason": "连接不会自动授权或启用本机采集。"},
+            },
+        })
 
     def finish(self, name: str, arguments: dict[str, Any], status: int | None, text: str,
                idempotency_key: str | None = None, *, client: dict[str, str] | None,

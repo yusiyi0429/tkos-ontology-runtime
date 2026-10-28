@@ -16,6 +16,7 @@ from .models import ActionRequest
 from .routes import bearer
 from .task_writeback import prepare_change
 from .task_quality import inspect_task
+from .world_app_sources_guards import assert_managed_task_source
 
 
 INTERFACE_VERSION = "tkos.task-writeback/0.1"
@@ -312,6 +313,8 @@ def execute_task_change(body: GuardedTaskAction, token: str,
         def check():
             view, events = _baseline_check(conn, ctx, body.baseline)
             source = _source(events, body.source)
+            assert_managed_task_source(conn, ctx, action, body.source.event_ref, body.source.source_version,
+                                       body.baseline.model_dump(mode="json"))
             if source["corrected_by"] or source["withdrawn_by"]:
                 raise GovernedError("VERSION_CONFLICT", "The source was corrected or withdrawn.")
             if body.source.classification not in {"fact", "decision"}:
@@ -521,6 +524,8 @@ def _execute_state(body, bound_action, token, authorize=None):
         def check_baseline():
             view, events = _baseline_check(conn, ctx, body.baseline)
             event = _source(events, source)
+            assert_managed_task_source(conn, ctx, action, source.event_ref, source.source_version,
+                                       body.baseline.model_dump(mode="json"))
             if event["corrected_by"] or event["withdrawn_by"] or source.classification not in {"fact", "decision"}:
                 raise GovernedError("VERSION_CONFLICT", "The source is no longer an applicable fact or decision.")
             state = view["records"]["latest_state"]

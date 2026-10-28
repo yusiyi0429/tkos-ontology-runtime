@@ -51,7 +51,7 @@ from tkos_world_cli import user_agent
 from tkos_world_cli.cli import AUTO, listed_contract
 
 from .server import CONTRACT_VERSIONS, Face, RunLog, WorldTools, _error, face_for, narrowed
-from .application import ApplicationTools, face as application_face
+from .application import ApplicationRunLog, ApplicationTools, face as application_face
 
 TOOL = "tkos-world-mcp-remote"
 KEEP_SECONDS, RECHECK_SECONDS = 30 * 86400, 3600
@@ -157,7 +157,8 @@ class RemoteTools:
         face = await self.face(http, (token.claims or {}).get("access_level"))
         self.prune()
         handler = ApplicationTools if self.application else WorldTools
-        tools = face and handler(http, RunLog(self.log_dir, face, principal=token.subject), face)  # type: ignore[arg-type]
+        logger = ApplicationRunLog if self.application else RunLog
+        tools = face and handler(http, logger(self.log_dir, face, principal=token.subject), face)  # type: ignore[arg-type]
         self.sessions[ctx.session] = tools
         return tools
 

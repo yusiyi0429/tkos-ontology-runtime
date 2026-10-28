@@ -51,6 +51,7 @@ class FakeApi(ThreadingHTTPServer):
         self.recorded: dict[str, dict] = {}
         self.lose_record_reply = False
         self.application_requests: list[tuple[str, dict]] = []
+        self.source_requests: list[tuple] = []
 
     @property
     def url(self) -> str:
@@ -92,6 +93,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, {"receipt": next(iter(self.server.recorded.values()))["receipt"], "effects": []})
         if self.path.startswith("/v1/world/events?"):
             return self.answer(200, {"items": [record["event"] for record in self.server.recorded.values()], "next_cursor": None})
+        if self.path.startswith("/v1/world-app/sources"):
+            url = httpx.URL(self.path)
+            self.server.source_requests.append(("GET", url.path, dict(url.params), None))
+            return self.answer(200, {"actor_id": principal})
         return self.answer(404, {"error": {"code": "NOT_FOUND", "message": self.path}})
 
     def do_POST(self) -> None:
@@ -106,6 +111,10 @@ class Handler(BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path.startswith("/v1/world-app/task-changes/"):
             self.server.application_requests.append((self.path, request))
+            return self.answer(200, {"received": request, "actor_id": person[2]})
+        if self.path.startswith("/v1/world-app/sources"):
+            url = httpx.URL(self.path)
+            self.server.source_requests.append(("POST", url.path, dict(url.params), request))
             return self.answer(200, {"received": request, "actor_id": person[2]})
         if self.path == "/v1/actions/prepare" and request["action_type"] == "world_record_event":
             return self.answer(200, {"expected_versions": []})
@@ -346,6 +355,68 @@ def test_the_personal_application_is_a_separate_channel_and_forwards_exact_reque
     assert f'resource_metadata="{metadata_url}"' in response.headers["WWW-Authenticate"]
     metadata = httpx.get(metadata_url).json()
     assert metadata["resource"] == f"{public}/app/mcp" and metadata["authorization_servers"] == [public]
+
+
+def test_authorized_source_tools_forward_exact_requests_only_on_the_application_channel(world) -> None:
+    api, public, _ = world
+    choice = {"source": {"adapter": "work-increment/0.1", "source_id": "work:one", "locator": "https://example.invalid/work/one"},
+              "version_scope": "authorized_increments", "target_task_ids": [OBJ], "audience": "current_scope_members",
+              "read_evidence": {"kind": "own_material", "reference": "dialogue:read"},
+              "transfer_evidence": {"kind": "source_owner_approval", "reference": "dialogue:transfer"}}
+    request = {"interface_version": "tkos.world-app-sources/0.1", "binding": {"scope_id": SCOPE, "principal_id": PEOPLE[FULL][2]},
+               "choice": choice, "request_key": "source-choice:protocol-one", "digest": "a" * 64}
+    confirmation = {"mode": "current_dialogue", "decision": "confirm", "approved_digest": "a" * 64,
+                    "text": "Allow these exact source increments into the displayed company and Tasks.",
+                    "confirmed_at": "2026-10-29T01:00:00Z"}
+    submission = {"request": request, "confirmation": confirmation}
+    increment = {"source_id": "work:one", "snapshot_version": "snapshot:1", "batch_id": "batch:1", "items": [
+        {"item_id": "item:1", "item_version": "v1", "classification": "fact", "target_ref": f"{OBJ}@2",
+         "field_key": "state/current_state", "value": "Synthetic progress.", "occurred_at": "2026-10-29T01:00:00Z"}]}
+    calls = [
+        ("world_app_sources_prepare", {"choice": choice}),
+        ("world_app_sources_select", submission),
+        ("world_app_sources_list", {"limit": "2", "cursor": "page:2"}),
+        ("world_app_sources_read", {"selection_id": OBJ, "version": "3"}),
+        ("world_app_sources_revoke", {"selection_id": OBJ, "expected_version": "3"}),
+        ("world_app_sources_ingest", {"selection_id": OBJ, "selection_version": "3", "increment": increment}),
+        ("world_app_sources_imports", {"selection_id": OBJ, "limit": "2", "cursor": "page:3"}),
+        ("world_app_sources_result", {"import_id": RECEIPT}),
+    ]
+
+    async def application(token):
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    names = {tool.name for tool in (await session.list_tools()).tools}
+                    if token == FULL:
+                        for name, arguments in calls:
+                            result = await session.call_tool(name, arguments)
+                            assert not result.is_error
+                            assert json.loads(result.content[0].text)["actor_id"] == PEOPLE[FULL][2]
+                    else:
+                        refused = await session.call_tool("world_app_sources_select", submission)
+                        assert refused.is_error
+                    return names
+
+    names = anyio.run(application, FULL)
+    assert {name for name, _ in calls} <= names
+    assert api.source_requests == [
+        ("POST", "/v1/world-app/sources/prepare", {}, {"choice": choice}),
+        ("POST", "/v1/world-app/sources", {}, submission),
+        ("GET", "/v1/world-app/sources", {"limit": "2", "cursor": "page:2"}, None),
+        ("GET", f"/v1/world-app/sources/{OBJ}", {"version": "3"}, None),
+        ("POST", f"/v1/world-app/sources/{OBJ}/revoke", {}, {"expected_version": 3}),
+        ("POST", f"/v1/world-app/sources/{OBJ}/imports", {}, {"selection_version": 3, "increment": increment}),
+        ("GET", "/v1/world-app/sources/imports", {"limit": "2", "cursor": "page:3", "selection_id": OBJ}, None),
+        ("GET", f"/v1/world-app/sources/imports/{RECEIPT}/result", {}, None),
+    ]
+    readonly = anyio.run(application, READ)
+    assert {"world_app_sources_list", "world_app_sources_read", "world_app_sources_imports", "world_app_sources_result"} <= readonly
+    assert not {"world_app_sources_prepare", "world_app_sources_select", "world_app_sources_revoke", "world_app_sources_ingest"} & readonly
+    assert len(api.source_requests) == 8
+    legacy, _ = anyio.run(_session, public, FULL)
+    assert not any(name.startswith("world_app_sources_") for name in legacy)
 
 
 def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -> None:

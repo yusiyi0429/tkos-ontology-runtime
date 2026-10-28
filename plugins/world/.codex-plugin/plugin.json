@@ -1,7 +1,7 @@
 {
   "name": "world",
-  "version": "0.5.0",
-  "description": "连接 world、查询和记录工作，逐项办理本人操作，换 Agent 后恢复已同步事项。",
+  "version": "0.6.0",
+  "description": "连接 world、查询和记录工作，选择获准来源归位 Task，逐项办理本人操作并跨 Agent 恢复。",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "extensions": {

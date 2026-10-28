@@ -10,6 +10,7 @@ from . import canon, db, readers, service, world_v03_readers
 from .errors import GovernedError
 from .models import ActionRequest
 from .world_app_common import Binding, authorize_binding
+from .world_app_sources_guards import assert_managed_record_source
 
 
 INTERFACE_VERSION = "tkos.world-app-record/0.1"
@@ -130,6 +131,7 @@ def submit_record(submission, token):
         authorize_binding(ctx, request.binding)
 
         def source_check():
+            assert_managed_record_source(conn, ctx, request.command)
             if _source_events(conn, ctx, request.command) != [source.model_dump(mode="json") for source in request.source_events]:
                 raise GovernedError("VERSION_CONFLICT", "The cited source validity changed; review the exact record again.")
 

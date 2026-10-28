@@ -299,7 +299,8 @@ class RunLog:
         self.seq = 0
 
     def write(self, tool: str, arguments: dict[str, Any], status: int | None, error_code: str | None, text: str,
-              body: Any, idempotency_key: str | None, *, client: dict[str, str] | None, coerced: list[str]) -> None:
+              body: Any, idempotency_key: str | None, *, client: dict[str, str] | None, coerced: list[str],
+              chars_override: int | None = None) -> None:
         self.seq += 1
         # 取上下文：引用只取上下文包本身；检索计划记的是裁掉的条目与钉定的出处，不是返回的内容。
         taken = body["context_pack"] if tool == "world_get_context" and isinstance(body, dict) \
@@ -307,7 +308,7 @@ class RunLog:
         line = {"at": _utc_now(), "session": self.session, "seq": self.seq, "tool": tool, "arguments": arguments,
                 "coerced": coerced, "client": client, "status": status, "error_code": error_code,
                 "refs": sorted(set(self.face.ref.findall(json.dumps(taken, ensure_ascii=False) if taken else text))),
-                "event_ids": sorted(_event_ids(taken or body)), "chars": len(text)}
+                "event_ids": sorted(_event_ids(taken or body)), "chars": len(text) if chars_override is None else chars_override}
         if self.principal is not None:
             line["principal"] = self.principal
         if tool in self.face.reads:

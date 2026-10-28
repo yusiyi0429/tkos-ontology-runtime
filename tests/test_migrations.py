@@ -77,6 +77,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0044_login_accounts.sql",
             "0045_world_app_work_items.sql",
             "0046_world_app_personal_work_items.sql",
+            "0047_world_app_sources.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []
@@ -124,6 +125,8 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "gov_method_state_keys",
             "gov_method_problem_keys",
             "gov_method_commitments",
+            "gov_world_app_source_selections",
+            "gov_world_app_source_imports",
         } <= tables
     finally:
         with psycopg.connect(admin_url, autocommit=True) as admin:

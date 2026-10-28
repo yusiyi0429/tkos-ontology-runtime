@@ -42,7 +42,8 @@ REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets", "/v1/wor
            "/v1/world-app/work-items", "/v1/world-app/work-items/{item_id}/request",
            "/v1/world-app/work-items/{item_id}/confirm", "/v1/world-app/work-items/{item_id}/submit",
            "/v1/world-app/work-items/{item_id}/recover", "/v1/world-app/work-items/{item_id}/retry",
-           "/v1/world-app/work-items/{item_id}/reject"}
+           "/v1/world-app/work-items/{item_id}/reject", "/v1/world-app/sources/prepare", "/v1/world-app/sources",
+           "/v1/world-app/sources/{selection_id}/revoke", "/v1/world-app/sources/{selection_id}/imports"}
 ALLOWED = {"/v1/world/objects/{object_id}/context", "/v1/context-packs", "/v1/method/research-context-packs",
            "/v1/workspace-sources/contexts", "/v1/context-graph/narrative", "/v1/task-writeback/prepare", "/v1/task-writeback/verify",
            "/v1/world-app/task-changes/prepare", "/v1/world-app/task-changes/verify", "/v1/world-app/personal-actions/verify"}

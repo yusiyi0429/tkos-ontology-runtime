@@ -1,0 +1,141 @@
+"""Metadata-first source choices and bounded increment processing in the personal application."""
+from typing import Annotated
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, Query, Request
+
+from . import canon, db, workbench, world_v03_readers
+from .errors import GovernedError
+from .routes import bearer
+from .world_app_common import authorize_binding
+from .world_app_sources_models import INTERFACE_VERSION, PrepareSourceChoice, SourceChoiceSubmission, SourceVersion, ImportSource
+from . import world_app_sources_store as sources
+from .world_app_sources_guards import require_source_person as _personal
+
+
+router = APIRouter(prefix="/v1/world-app/sources", tags=["world-app-sources-0.1"])
+_CHOICE_ENDPOINT = "world_app_source_choices"
+
+
+def _selected_targets(conn, ctx, choice):
+    for task_id in choice.target_task_ids:
+        view = world_v03_readers.read_object(conn, ctx, str(task_id))
+        if view.get("business", {}).get("object_type") != "Task" or view["protocol"]["contract_version"] != "tkos.world/0.3":
+            raise GovernedError("INVALID_REQUEST", "A selected target must be a readable world0.3 Task in this company.", status=422)
+
+
+def _missing_permissions(choice):
+    return [name for name in ("read_evidence", "transfer_evidence") if getattr(choice, name) is None]
+
+
+@router.post("/prepare")
+def prepare_source_choice(body: PrepareSourceChoice, token: Annotated[str, Depends(bearer)]):
+    with db.transaction(token) as (conn, ctx):
+        binding = _personal(conn, ctx, write=True)
+        missing = _missing_permissions(body.choice)
+        destination = {"scope_id": ctx.scope_id, "audience": body.choice.audience,
+                       "target_task_ids": [str(value) for value in body.choice.target_task_ids]}
+        if missing:
+            return {"status": "source_permission_missing", "missing": missing, "request": None, "destination": destination}
+        _selected_targets(conn, ctx, body.choice)
+        request = {"interface_version": INTERFACE_VERSION, "binding": binding.model_dump(mode="json"),
+                   "choice": body.choice.model_dump(mode="json"), "request_key": f"source-choice:{uuid4()}"}
+        request["digest"] = canon.digest(request)
+        return {"status": "source_choice_requires_confirmation", "request": request, "destination": destination,
+                "authorization_basis": "reported_current_dialogue", "business_approval": "not_granted"}
+
+
+@router.post("")
+def select_source(body: SourceChoiceSubmission, token: Annotated[str, Depends(bearer)]):
+    if _missing_permissions(body.request.choice):
+        raise GovernedError("SOURCE_PERMISSION_MISSING", "Source reading and transfer each need their explicit evidence reference.", status=403)
+    with db.transaction(token) as (conn, ctx):
+        _personal(conn, ctx, write=True)
+        authorize_binding(ctx, body.request.binding)
+        _selected_targets(conn, ctx, body.request.choice)
+        payload = {"choice": body.request.choice.model_dump(mode="json"),
+                   "confirmation": body.confirmation.model_dump(mode="json"),
+                   "authorization_basis": "reported_current_dialogue"}
+        selected = sources.create_selection(conn, ctx, body.request.request_key, payload)
+        return {"selection": sources.selection_view(selected)}
+
+
+@router.get("")
+def list_sources(request: Request, token: Annotated[str, Depends(bearer)],
+                 limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
+    workbench.strict_query(request.query_params, {"limit", "cursor"})
+    with db.transaction(token) as (conn, ctx):
+        _personal(conn, ctx)
+        key = workbench.decode_cursor(cursor, _CHOICE_ENDPOINT, ctx, {})
+        if key is not None:
+            if len(key) != 1:
+                raise GovernedError("INVALID_REQUEST", "The source choice cursor is invalid.", status=422)
+            key = workbench._key_uuid(key[0])
+        rows = conn.execute("""WITH latest AS (
+            SELECT DISTINCT ON (selection_id) * FROM gov_world_app_source_selections
+            WHERE scope_id=%s AND principal_id=%s ORDER BY selection_id,version DESC
+        ) SELECT * FROM latest WHERE (%s::uuid IS NULL OR selection_id>%s::uuid)
+          ORDER BY selection_id LIMIT %s""", (ctx.scope_id, ctx.principal_id, key, key, limit + 1)).fetchall()
+        more, rows = len(rows) > limit, rows[:limit]
+        return {"items": [sources.selection_view(row) for row in rows], "next_cursor": workbench.encode_cursor(
+            _CHOICE_ENDPOINT, ctx, {}, [str(rows[-1]["selection_id"])]) if more and rows else None}
+
+
+@router.get("/imports")
+def list_imports(request: Request, token: Annotated[str, Depends(bearer)],
+                 limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None,
+                 selection_id: UUID | None = None):
+    workbench.strict_query(request.query_params, {"limit", "cursor", "selection_id"})
+    filters = {"selection_id": str(selection_id) if selection_id else None}
+    with db.transaction(token) as (conn, ctx):
+        _personal(conn, ctx)
+        endpoint = "world_app_source_imports"
+        key = workbench.decode_cursor(cursor, endpoint, ctx, filters)
+        if key is not None:
+            if len(key) != 1:
+                raise GovernedError("INVALID_REQUEST", "The source import cursor is invalid.", status=422)
+            key = workbench._key_uuid(key[0])
+        rows = conn.execute("""WITH latest AS (
+            SELECT DISTINCT ON (import_id) * FROM gov_world_app_source_imports
+            WHERE scope_id=%s AND principal_id=%s ORDER BY import_id,version DESC
+        ) SELECT * FROM latest WHERE (%s::uuid IS NULL OR import_id>%s::uuid)
+          AND (%s::uuid IS NULL OR selection_id=%s::uuid) ORDER BY import_id LIMIT %s""",
+          (ctx.scope_id, ctx.principal_id, key, key, selection_id, selection_id, limit + 1)).fetchall()
+        more, rows = len(rows) > limit, rows[:limit]
+        return {"items": [sources.import_view(row) for row in rows], "next_cursor": workbench.encode_cursor(
+            endpoint, ctx, filters, [str(rows[-1]["import_id"])]) if more and rows else None}
+
+
+@router.get("/imports/{import_id}/result")
+def read_import_result(import_id: UUID, request: Request, token: Annotated[str, Depends(bearer)]):
+    from .world_app_sources_engine import source_result
+
+    workbench.strict_query(request.query_params, set())
+    return source_result(str(import_id), token)
+
+
+@router.get("/{selection_id}")
+def read_source(selection_id: UUID, request: Request, token: Annotated[str, Depends(bearer)],
+                version: Annotated[int | None, Query(ge=1)] = None):
+    workbench.strict_query(request.query_params, {"version"})
+    with db.transaction(token) as (conn, ctx):
+        _personal(conn, ctx)
+        return {"selection": sources.selection_view(sources.selection(conn, ctx, str(selection_id), version))}
+
+
+@router.post("/{selection_id}/revoke")
+def revoke_source(selection_id: UUID, body: SourceVersion, token: Annotated[str, Depends(bearer)]):
+    with db.transaction(token) as (conn, ctx):
+        _personal(conn, ctx, write=True)
+        current = sources.selection(conn, ctx, str(selection_id))
+        revoked = sources.revoke_selection(conn, ctx, current, body.expected_version)
+        return {"selection": sources.selection_view(revoked)}
+
+
+@router.post("/{selection_id}/imports")
+def import_increment(selection_id: UUID, body: ImportSource, token: Annotated[str, Depends(bearer)]):
+    from .world_app_sources_engine import receive_increment
+
+    rows = receive_increment(str(selection_id), body, token)
+    return {"imports": rows, "business_successes": sum(
+        row["status"] == "completed" and row.get("result", {}).get("readback") == "verified" for row in rows)}

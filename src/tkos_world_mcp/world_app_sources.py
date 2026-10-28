@@ -1,0 +1,58 @@
+"""Source application schemas share the public bounded DTOs; authorization stays in HTTP."""
+from copy import deepcopy
+
+from memory_service_runtime.governed.world_app_sources_models import PrepareSourceChoice, SourceChoiceSubmission, ImportSource, SourceVersion
+from .server import _OBJECT_ID, _schema
+
+
+def _with_path(model, key):
+    schema = deepcopy(model.model_json_schema())
+    schema["properties"][key] = _OBJECT_ID
+    schema.setdefault("required", []).append(key)
+    return schema
+
+
+TOOLS = {
+    "world_app_sources_prepare": (
+        "world 来源应用：只用来源定位/版本、必要指纹、目标映射和分别的读取/转存依据准备选择。"
+        "此阶段不传材料正文。展示目标公司及可见人群；应用同意记录不授平台ACL或world角色，也不批准Task字段。",
+        PrepareSourceChoice.model_json_schema()),
+    "world_app_sources_select": (
+        "world 来源应用：本人在当前对话明确同意准确来源选择后提交原request和confirmation。"
+        "read/transfer两项依据分别保留，只接受元数据与实际同意原话，不传聊天/纪要原文。",
+        SourceChoiceSubmission.model_json_schema()),
+    "world_app_sources_list": (
+        "world 来源应用：读取本人当前公司已保存来源选择，包含当前版本、目标、授权依据及撤销状态。",
+        _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}, [])),
+    "world_app_sources_read": (
+        "world 来源应用：读一项本人来源选择；version可读历史。当前是否允许新写入由实际事务重新核验。",
+        _schema({"selection_id": _OBJECT_ID, "version": {"type": "integer", "minimum": 1}}, ["selection_id"])),
+    "world_app_sources_revoke": (
+        "world 来源应用：按当前选择版本撤销本人来源选择，后续受管理的新写入停止。历史事实与原回执保留。",
+        _with_path(SourceVersion, "selection_id")),
+    "world_app_sources_ingest": (
+        "world 来源应用：仅在读取与转存已获准后导入严格的必要单项增量、证据引用与真实事实时间。"
+        "不接整份handoff、原始聊天或完整纪要。普通进展按当前合法权限走原事实/状态路径；定义、计划、标准和依赖只准备持久待本人。"
+        "找不到或冲突形成有原因/处理人的待办，不猜建Task；原版本/项id保持幂等。来源就绪、接收与事实时间分开。",
+        _with_path(ImportSource, "selection_id")),
+    "world_app_sources_imports": (
+        "world 来源应用：列本人来源处理回执及待处理项；来源缺口和业务成功分别显示，未接通不说无进展。",
+        _schema({"selection_id": _OBJECT_ID, "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                 "cursor": {"type": "string"}}, [])),
+    "world_app_sources_result": (
+        "world 来源应用：只读核对原来源处理回执、真实事件及当前Task字段/业务状态。"
+        "已提交、独立核验、待本人、未经确认状态和后续新知识分开；旧回执不批准另一项新动作。",
+        _schema({"import_id": _OBJECT_ID}, ["import_id"])),
+}
+READS = {
+    "world_app_sources_list": ("GET", "/v1/world-app/sources", ("limit", "cursor")),
+    "world_app_sources_read": ("GET", "/v1/world-app/sources/{selection_id}", ("version",)),
+    "world_app_sources_imports": ("GET", "/v1/world-app/sources/imports", ("limit", "cursor", "selection_id")),
+    "world_app_sources_result": ("GET", "/v1/world-app/sources/imports/{import_id}/result", ()),
+}
+POSTS = {
+    "world_app_sources_prepare": "/v1/world-app/sources/prepare",
+    "world_app_sources_select": "/v1/world-app/sources",
+    "world_app_sources_revoke": "/v1/world-app/sources/{selection_id}/revoke",
+    "world_app_sources_ingest": "/v1/world-app/sources/{selection_id}/imports",
+}

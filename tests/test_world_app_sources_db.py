@@ -1,0 +1,435 @@
+"""Source permissions and routing through HTTP on an isolated application-role database."""
+from datetime import datetime, timezone
+from copy import deepcopy
+from uuid import uuid4
+
+import pytest
+
+from tests.test_task_writeback_db import world, seeded_world  # noqa: F401
+from tests.test_world_v03_lifecycle_db import _run
+from memory_service_runtime.governed import canon, checkpoints, control
+
+
+pytestmark = [pytest.mark.db, pytest.mark.owner]
+
+
+@pytest.fixture(scope="module", autouse=True)
+def source_router():
+    from memory_service_app.main import app
+    from memory_service_runtime.governed.world_app_sources_routes import router
+
+    original = list(app.router.routes)
+    if not any(getattr(route, "path", None) == "/v1/world-app/sources/prepare" for route in original):
+        app.include_router(router)
+    yield
+    app.router.routes[:] = original
+    app.openapi_schema = None
+
+
+def _choice(task):
+    return {"source": {"adapter": "work-increment/0.1", "source_id": "work:report-one", "locator": "https://example.invalid/work/report-one"},
+            "version_scope": "authorized_increments", "target_task_ids": [task], "audience": "current_scope_members",
+            "read_evidence": {"kind": "own_material", "reference": "dialogue:source-read-consent"},
+            "transfer_evidence": {"kind": "source_owner_approval", "reference": "dialogue:source-transfer-consent"}}
+
+
+def _confirm(request):
+    return {"request": request, "confirmation": {"mode": "current_dialogue", "decision": "confirm", "approved_digest": request["digest"],
+            "text": "Allow this source and these necessary increments in the displayed company and Tasks.",
+            "confirmed_at": datetime.now(timezone.utc).isoformat()}}
+
+
+def _select(client, task, *, source=None):
+    choice = _choice(task)
+    if source:
+        choice["source"] = source
+    preview = client.post("/v1/world-app/sources/prepare", json={"choice": choice})
+    assert preview.status_code == 200, f"HTTP {preview.status_code}"
+    selected = client.post("/v1/world-app/sources", json=_confirm(preview.json()["request"]))
+    assert selected.status_code == 200, f"HTTP {selected.status_code}"
+    return selected.json()["selection"]
+
+
+def _increment(w, task, *, item_id, field="state/current_state", value="A necessary progress increment.", classification="fact"):
+    moment = datetime.now(timezone.utc).isoformat()
+    return {"selection_version": 1, "increment": {"source_id": "work:report-one", "snapshot_version": "snapshot-1", "batch_id": f"batch:{item_id}",
+        "source_ready_at": moment, "items": [{"item_id": item_id, "item_version": "v1", "classification": classification,
+            "target_ref": w.ref(task), "field_key": field, "value": value, "quote": "A necessary bounded source statement.",
+            "occurred_at": moment, "locator": f"message:{item_id}", "links": []}]}}
+
+
+def _prepared_definition(world, name):
+    w, client = world.w, world.w.clients["ic"]
+    task = w.create("owner", "Task", "eo", {"title": "Synthetic source approval", "parent_ref": w.ref(world.made["M_est"])})["object_id"]
+    w.act("owner", "world_assign", task, {"principal_id": world.pid["ic"]})
+    selected = _select(client, task)
+    body = _increment(w, task, item_id=name, field="new:definition/outcome", value="A concrete proposed outcome.")
+    response = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert response.status_code == 200
+    record = response.json()["imports"][0]
+    assert record["status"] == "task_prepared"
+    return task, selected, body, record
+
+
+def test_source_read_transfer_and_business_decisions_are_separate_and_selection_is_person_bound(world):
+    client, task = world.w.clients["ic"], world.made["T_assigned"]
+    choice = _choice(task)
+    missing = client.post("/v1/world-app/sources/prepare", json={"choice": {**choice, "transfer_evidence": None}})
+    assert missing.status_code == 200, f"HTTP {missing.status_code}"
+    assert missing.json()["status"] == "source_permission_missing" and missing.json()["request"] is None
+    assert missing.json()["missing"] == ["transfer_evidence"]
+    preview = client.post("/v1/world-app/sources/prepare", json={"choice": choice})
+    assert preview.status_code == 200, f"HTTP {preview.status_code}"
+    request = preview.json()["request"]
+    assert request["binding"] == {"scope_id": world.ids["scope_id"], "principal_id": world.pid["ic"]}
+    assert client.get("/v1/world-app/sources").json()["items"] == []
+    submission = _confirm(request)
+    saved = client.post("/v1/world-app/sources", json=submission)
+    assert saved.status_code == 200, f"HTTP {saved.status_code}"
+    selected = saved.json()["selection"]
+    assert selected["status"] == "active" and selected["version"] == 1
+    assert selected["authorization_basis"] == "reported_current_dialogue"
+    again = client.post("/v1/world-app/sources", json=submission)
+    assert again.json()["selection"]["selection_id"] == selected["selection_id"]
+    assert world.w.clients["owner"].get(f"/v1/world-app/sources/{selected['selection_id']}").status_code == 404
+    assert world.w.read(task)["business"]["plan_confirmation"]["confirmed_event_id"] is None
+    revoked = client.post(f"/v1/world-app/sources/{selected['selection_id']}/revoke", json={"expected_version": 1})
+    assert revoked.status_code == 200, f"HTTP {revoked.status_code}"
+    assert revoked.json()["selection"]["status"] == "revoked" and revoked.json()["selection"]["version"] == 2
+
+
+def test_an_authorized_ordinary_increment_updates_actual_task_state_without_confirming_completion(world):
+    client, task = world.w.clients["ic"], world.made["T_prog"]
+    selected = _select(client, task)
+    moment = datetime.now(timezone.utc).isoformat()
+    body = {"selection_version": 1, "increment": {"source_id": "work:report-one", "snapshot_version": "snapshot-1", "batch_id": "batch-1",
+        "source_ready_at": moment, "items": [{"item_id": "progress-1", "item_version": "v1", "classification": "fact",
+            "target_ref": world.w.ref(task), "field_key": "state/current_state", "value": "Synthetic interface passed; not formally complete.",
+            "quote": "The interface passed; formal completion remains undecided.", "occurred_at": moment,
+            "locator": "message:progress-1", "links": ["https://example.invalid/progress-1"]}]}}
+    result = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert result.status_code == 200, f"HTTP {result.status_code}"
+    imported = result.json()["imports"][0]
+    assert imported["status"] == "completed" and result.json()["business_successes"] == 1
+    assert imported["result"]["status"] == "written_unconfirmed_state"
+    read = client.get(f"/v1/task-writeback/tasks/{task}").json()
+    current = next(block["value"] for block in read["task"]["records"]["latest_state"]["blocks"] if block["id"] == "current_state")
+    assert current["text"] == "Synthetic interface passed; not formally complete."
+    assert read["task"]["records"]["lifecycle"]["status"] == "in_progress"
+    assert current["refs"][0]["ref"] == f"event:{imported['source_receipt']['result']['event_id']}"
+    replay = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert replay.status_code == 200, f"HTTP {replay.status_code}"
+    assert replay.json()["imports"][0]["result"]["receipt"]["receipt_id"] == imported["result"]["receipt"]["receipt_id"]
+    revoked = client.post(f"/v1/world-app/sources/{selected['selection_id']}/revoke", json={"expected_version": 1})
+    assert revoked.status_code == 200
+    observed = client.get(f"/v1/world-app/sources/imports/{imported['import_id']}/result")
+    assert observed.status_code == 200, f"HTTP {observed.status_code}"
+    assert observed.json()["source_authorization_current"] is False
+    assert observed.json()["task_verification"]["recorded"] is True
+    world.w.act("ic", "world_record_event", params={"category": "other", "subject_refs": [world.w.ref(task)],
+        "occurred_at": datetime.now(timezone.utc).isoformat(), "content": {"text": "Synthetic later independent knowledge."}})
+    current = client.get(f"/v1/world-app/sources/imports/{imported['import_id']}/result")
+    assert current.status_code == 200
+    assert current.json()["observation_status"] == "later_knowledge_requires_review"
+
+
+@pytest.mark.parametrize("field,status", [("state/blockers", "pending"), ("state/current_state", "completed")])
+def test_reusing_a_chat_fact_requires_the_exact_field_as_well_as_the_same_value(world, field, status):
+    w, client = world.w, world.w.clients["ic"]
+    task = w.create("owner", "Task", "eo", {"title": "Synthetic Chat field reuse", "parent_ref": w.ref(world.made["M_est"])})["object_id"]
+    w.act("owner", "world_assign", task, {"principal_id": world.pid["ic"]})
+    selected = _select(client, task, source={"adapter": "chat-task-handoff/0.1", "source_id": "work:report-one",
+                                           "locator": "chat-proposal:progress-field"})
+    body = _increment(w, task, item_id="chat-progress-field", field=field, value="The same bounded progress statement.")
+    item = body["increment"]["items"][0]
+    event_id = w.act("ic", "world_record_event", params={"category": "other", "subject_refs": [item["target_ref"]],
+        "occurred_at": item["occurred_at"], "content": {"text": canon.canonicalize({"taskRepair": item["item_id"],
+            "taskId": task, "source": {"version": item["item_version"], "quote": item["quote"]},
+            "proposedChange": {"field": "当前进展", "value": item["value"]}, "classification": "fact"}).decode("utf-8")}})["event_id"]
+    item["source_event_ref"] = f"event:{event_id}"
+    before = client.get(f"/v1/task-writeback/tasks/{task}").json()
+    events = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+
+    result = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+
+    assert result.status_code == 200, f"HTTP {result.status_code}"
+    imported = result.json()["imports"][0]
+    assert imported["status"] == status
+    after = client.get(f"/v1/task-writeback/tasks/{task}").json()
+    if status == "pending":
+        assert imported["pending"]["code"] == "SOURCE_EVIDENCE_MISMATCH"
+        assert imported["pending"]["reason"] == "semantic_conflict"
+        assert imported["handler"]["principal_id"] == world.pid["ic"]
+        work = client.get(f"/v1/world-app/work-items/{imported['work_item']['item_id']}").json()["item"]
+        assert work["status"] == "pending" and work["pending"]["reason"] == "semantic_conflict"
+        assert after["task"]["records"]["latest_state"] == before["task"]["records"]["latest_state"]
+        assert client.get(f"/v1/world/objects/{task}/events").json()["events"] == events
+    else:
+        assert imported["source_receipt"]["result"]["event_id"] == event_id
+        state = after["task"]["records"]["latest_state"]
+        assert next(block["value"]["text"] for block in state["blocks"] if block["id"] == "current_state") == item["value"]
+        assert next(block["value"] for block in state["blocks"] if block["id"] == "blockers") is None
+        assert len(client.get(f"/v1/world/objects/{task}/events").json()["events"]) == len(events) + 1
+
+
+@pytest.mark.parametrize("component_id,duplicate_label", [("step-a", True), ("step-b", True), ("step-b", False)])
+def test_a_chat_display_label_must_identify_one_exact_plan_component(world, component_id, duplicate_label):
+    w, client = world.w, world.w.clients["ic"]
+    task = w.create("owner", "Task", "eo", {"title": "Synthetic Chat component identity", "parent_ref": w.ref(world.made["M_est"])})["object_id"]
+    w.act("owner", "world_assign", task, {"principal_id": world.pid["ic"]})
+    w.act("ic", "world_revise_object", task, {"payload": {"blocks": {"plan": {"components": [
+        {"id": "step-a", "type": "plan_item", "text": "Repeated activity" if duplicate_label else "First activity",
+         "attributes": {"finish_date": "2026-10-30"}},
+        {"id": "step-b", "type": "plan_item", "text": "Repeated activity", "attributes": {"finish_date": "2026-10-30"}},
+    ]}}}})
+    selected = _select(client, task, source={"adapter": "chat-task-handoff/0.1", "source_id": "work:report-one",
+                                           "locator": "chat-proposal:plan-components"})
+    body = _increment(w, task, item_id=f"chat-plan-{component_id}-{duplicate_label}",
+                      field=f"plan/{component_id}/finish_date", value="2026-11-01")
+    item = body["increment"]["items"][0]
+    event_id = w.act("ic", "world_record_event", params={"category": "other", "subject_refs": [item["target_ref"]],
+        "occurred_at": item["occurred_at"], "content": {"text": canon.canonicalize({"taskRepair": item["item_id"],
+            "taskId": task, "source": {"version": item["item_version"], "quote": item["quote"]},
+            "proposedChange": {"field": "Repeated activity · 完成时间", "value": item["value"]},
+            "classification": "fact"}).decode("utf-8")}})["event_id"]
+    item["source_event_ref"] = f"event:{event_id}"
+    before = w.read(task)["business"]
+    events = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+
+    result = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+
+    assert result.status_code == 200, f"HTTP {result.status_code}"
+    imported = result.json()["imports"][0]
+    assert imported["status"] == ("pending" if duplicate_label else "task_prepared")
+    work = client.get(f"/v1/world-app/work-items/{imported['work_item']['item_id']}").json()["item"]
+    assert w.read(task)["business"] == before
+    assert client.get(f"/v1/world/objects/{task}/events").json()["events"] == events
+    if duplicate_label:
+        assert imported["pending"]["code"] == "SOURCE_EVIDENCE_AMBIGUOUS"
+        assert imported["pending"]["reason"] == "semantic_conflict"
+        assert imported["handler"]["principal_id"] == world.pid["ic"]
+        assert work["status"] == "pending" and work["pending"]["reason"] == "semantic_conflict"
+        assert imported.get("task_request") is None
+    else:
+        assert imported["source_receipt"]["result"]["event_id"] == event_id
+        assert work["status"] == "prepared"
+        submitted = client.post(f"/v1/world-app/work-items/{work['item_id']}/submit", json={
+            "expected_version": work["version"], "confirmation": _confirm(work["request"])["confirmation"]})
+        assert submitted.status_code == 200, f"HTTP {submitted.status_code}"
+        old = {c["id"]: c for b in before["blocks"] if b["id"] == "plan" for c in b["components"]}
+        after = {c["id"]: c for b in w.read(task)["business"]["blocks"] if b["id"] == "plan" for c in b["components"]}
+        assert after["step-a"]["attributes"] == old["step-a"]["attributes"]
+        assert after["step-b"]["attributes"] == {**old["step-b"]["attributes"], "finish_date": "2026-11-01"}
+
+
+def test_empty_increment_creates_only_an_operational_receipt_and_keeps_original_times(world):
+    client, task = world.w.clients["ic"], world.made["T_assigned"]
+    selected = _select(client, task)
+    before = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+    body = {"selection_version": 1, "increment": {"source_id": "work:report-one", "snapshot_version": "empty-v1",
+            "batch_id": "empty-batch-1", "source_ready_at": "2026-10-28T08:00:00+08:00", "items": []}}
+    first = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    second = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert first.status_code == second.status_code == 200
+    record = first.json()["imports"][0]
+    assert record["status"] == "empty" and first.json()["business_successes"] == 0
+    assert second.json()["imports"][0]["import_id"] == record["import_id"]
+    assert second.json()["imports"][0]["created_at"] == record["created_at"]
+    assert record["source_ready_at"] == "2026-10-28T00:00:00+00:00"
+    after = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+    assert after == before
+
+
+def test_revoked_or_wrong_company_source_does_not_even_store_the_received_increment(world):
+    client, task = world.w.clients["ic"], world.made["T_assigned"]
+    selected = _select(client, task)
+    body = {"selection_version": 1, "increment": {"source_id": "work:report-one", "snapshot_version": "v1",
+            "batch_id": "batch-denied", "origin_scope_id": str(uuid4()), "items": [{
+                "item_id": "not-admitted", "item_version": "v1", "classification": "fact", "quote": "Necessary but not admitted excerpt."}]}}
+    wrong = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert wrong.status_code == 403 and wrong.json()["error"]["code"] == "SOURCE_SCOPE_MISMATCH"
+    assert client.get("/v1/world-app/sources/imports", params={"selection_id": selected["selection_id"]}).json()["items"] == []
+    client.post(f"/v1/world-app/sources/{selected['selection_id']}/revoke", json={"expected_version": 1})
+    body["increment"].pop("origin_scope_id")
+    revoked = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert revoked.status_code == 403 and revoked.json()["error"]["code"] == "SOURCE_AUTHORIZATION_CHANGED"
+    assert client.get("/v1/world-app/sources/imports", params={"selection_id": selected["selection_id"]}).json()["items"] == []
+
+
+def test_a_fact_label_does_not_approve_a_plan_field_and_the_saved_request_is_used_after_personal_decision(world):
+    w, client = world.w, world.w.clients["ic"]
+    task = w.create("owner", "Task", "eo", {"title": "Synthetic source plan", "parent_ref": w.ref(world.made["M_est"])})["object_id"]
+    w.act("owner", "world_assign", task, {"principal_id": world.pid["ic"]})
+    w.act("ic", "world_revise_object", task, {"payload": {"blocks": {"plan": {"components": [
+        {"id": "step-zero", "type": "plan_item", "text": "A retained dependency step"}, {
+        "id": "source-act", "type": "plan_item", "text": "A retained activity", "attributes": {
+            "start_date": "2026-10-28", "finish_date": "2026-10-30", "executor": "Synthetic executor",
+            "depends_on": ["step-zero"], "expected_output": "A retained expected output"},
+        "artifacts": ["https://example.invalid/retained-material"]}]}}}})
+    selected = _select(client, task)
+    body = _increment(w, task, item_id="plan-source-1", field="plan/source-act/finish_date", value="2026-11-01")
+    imported = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert imported.status_code == 200, f"HTTP {imported.status_code}"
+    record = imported.json()["imports"][0]
+    assert record["status"] == "task_prepared" and imported.json()["business_successes"] == 0
+    before = next(c for b in w.read(task)["business"]["blocks"] if b["id"] == "plan" for c in b["components"] if c["id"] == "source-act")
+    assert before["attributes"]["finish_date"] == "2026-10-30"
+    work = client.get(f"/v1/world-app/work-items/{record['work_item']['item_id']}").json()["item"]
+    assert work["status"] == "prepared" and work["request"]["digest"] == record["task_request"]["digest"]
+    confirmation = _confirm(work["request"])["confirmation"]
+    submitted = client.post(f"/v1/world-app/work-items/{work['item_id']}/submit", json={"expected_version": work["version"], "confirmation": confirmation})
+    assert submitted.status_code == 200, f"HTTP {submitted.status_code}"
+    after = next(c for b in w.read(task)["business"]["blocks"] if b["id"] == "plan" for c in b["components"] if c["id"] == "source-act")
+    assert after["attributes"] == {**before["attributes"], "finish_date": "2026-11-01"}
+    assert after["artifacts"] == before["artifacts"]
+    observed = client.get(f"/v1/world-app/sources/imports/{record['import_id']}/result")
+    assert observed.status_code == 200
+    assert observed.json()["task_verification"]["recorded"] is True
+    assert observed.json()["task_verification"]["readback"] == "verified"
+
+
+@pytest.mark.parametrize("classification,field,value,reason", [
+    ("suggestion", "state/current_state", "Maybe try another approach.", "needs_decision"),
+    ("question", "state/current_state", "Should this be blocked?", "needs_decision"),
+    ("unknown", "state/current_state", "Unclassified.", "needs_decision"),
+    ("fact", "unknown/field", "No guessed placement.", "semantic_conflict"),
+])
+def test_unresolved_material_is_a_persistent_concrete_pending_item_not_a_guessed_task_change(world, classification, field, value, reason):
+    w, client, task = world.w, world.w.clients["ic"], world.made["T_assigned"]
+    selected = _select(client, task)
+    before = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+    body = _increment(w, task, item_id=f"pending-{classification}-{field.replace('/', '-')}", field=field, value=value, classification=classification)
+    result = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert result.status_code == 200, f"HTTP {result.status_code}"
+    record = result.json()["imports"][0]
+    assert record["status"] == "pending" and record["pending"]["reason"] == reason
+    assert record["handler"]["principal_id"] == world.pid["ic"]
+    pending = client.get(f"/v1/world-app/work-items/{record['work_item']['item_id']}").json()["item"]
+    assert pending["status"] == "pending" and pending["pending"]["reason"] == reason
+    assert client.get(f"/v1/world/objects/{task}/events").json()["events"] == before
+
+
+@pytest.mark.parametrize("window,source_recorded", [("world_source_event_intent_saved", False), ("world_source_task_prepared", True)])
+def test_revocation_between_phases_is_rechecked_inside_the_actual_business_transaction(world, monkeypatch, window, source_recorded):
+    client, w = world.w.clients["ic"], world.w
+    task = w.create("owner", "Task", "eo", {"title": "Synthetic revocation window", "parent_ref": w.ref(world.made["M_est"])})["object_id"]
+    w.act("owner", "world_assign", task, {"principal_id": world.pid["ic"]})
+    selected = _select(client, task)
+    body = _increment(w, task, item_id=f"revoked-{window}")
+    before = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+    used = False
+
+    def boundary(name, metadata=None):
+        nonlocal used
+        if name == window and not used:
+            used = True
+            response = client.post(f"/v1/world-app/sources/{selected['selection_id']}/revoke", json={"expected_version": 1})
+            assert response.status_code == 200
+
+    monkeypatch.setattr(checkpoints, "checkpoint", boundary)
+    result = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert result.status_code == 200, f"HTTP {result.status_code}"
+    imported = result.json()["imports"][0]
+    assert imported["status"] == "pending" and imported["pending"]["code"] == "SOURCE_AUTHORIZATION_CHANGED"
+    assert result.json()["business_successes"] == 0
+    events = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+    assert len(events) - len(before) == (1 if source_recorded else 0)
+    assert w.read(task)["records"]["latest_state"] is None
+
+
+def test_after_state_commit_a_new_client_recovers_original_result_without_another_write(world, monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from memory_service_app.main import app
+
+    class LostReply(Exception):
+        pass
+
+    client, w = world.w.clients["ic"], world.w
+    task = w.create("owner", "Task", "eo", {"title": "Synthetic interrupted source write", "parent_ref": w.ref(world.made["M_est"])})["object_id"]
+    w.act("owner", "world_assign", task, {"principal_id": world.pid["ic"]})
+    selected = _select(client, task)
+    body = _increment(w, task, item_id="lost-source-result")
+    observed = {}
+
+    def boundary(name, metadata=None):
+        if name == "world_source_state_committed":
+            observed.update(metadata)
+            raise LostReply()
+
+    monkeypatch.setattr(checkpoints, "checkpoint", boundary)
+    with pytest.raises(LostReply):
+        client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    monkeypatch.setattr(checkpoints, "checkpoint", lambda *_args, **_kwargs: None)
+    path = tmp_path / "source-client-b.token"
+    _run(control.issue_credential, scope_id=world.ids["scope_id"], principal_id=world.pid["ic"], label="synthetic-source-client-b",
+         expires_in_days=1, token_file=str(path))
+    second = TestClient(app, headers={"Authorization": f"Bearer {path.read_text().strip()}"})
+    path.unlink()
+    proof = second.get(f"/v1/world-app/sources/imports/{observed['import_id']}/result")
+    assert proof.status_code == 200
+    assert proof.json()["task_verification"]["recorded"] is True
+    assert proof.json()["task_verification"]["receipt"]["receipt_id"] == observed["receipt_id"]
+    finished = second.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert finished.status_code == 200
+    assert finished.json()["imports"][0]["result"]["receipt"]["receipt_id"] == observed["receipt_id"]
+    events = second.get(f"/v1/world/objects/{task}/events").json()["events"]
+    assert len([event for event in events if event["action"] == "world_refresh_state"]) == 1
+
+
+def test_an_already_saved_important_request_cannot_write_after_source_revocation(world):
+    task, selected, _body, record = _prepared_definition(world, "important-revoked")
+    client = world.w.clients["ic"]
+    revoked = client.post(f"/v1/world-app/sources/{selected['selection_id']}/revoke", json={"expected_version": 1})
+    assert revoked.status_code == 200
+    submitted = client.post(f"/v1/world-app/work-items/{record['work_item']['item_id']}/submit", json={
+        "expected_version": record["work_item"]["version"], "confirmation": _confirm(record["task_request"])["confirmation"]})
+    assert submitted.status_code == 403 and submitted.json()["error"]["code"] == "SOURCE_AUTHORIZATION_CHANGED"
+    assert not next(block for block in world.w.read(task)["business"]["blocks"] if block["id"] == "definition")["components"]
+
+
+def test_recomputing_a_digest_cannot_upgrade_a_managed_request_baseline_under_the_old_key(world):
+    task, _selected, _body, record = _prepared_definition(world, "managed-baseline")
+    w, client = world.w, world.w.clients["ic"]
+    w.act("ic", "world_record_event", params={"category": "other", "subject_refs": [w.ref(task)],
+        "occurred_at": datetime.now(timezone.utc).isoformat(), "content": {"text": "Synthetic independent new information."}})
+    request = deepcopy(record["task_request"])
+    request["command"]["baseline"]["event_count"] += 1
+    request["command"]["approval_digest"] = canon.digest({key: value for key, value in request["command"].items() if key != "approval_digest"})
+    request["digest"] = canon.digest({key: value for key, value in request.items() if key != "digest"})
+    refused = client.post("/v1/world-app/task-changes/actions", json=_confirm(request))
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "SOURCE_REQUEST_MISMATCH"
+    assert not next(block for block in w.read(task)["business"]["blocks"] if block["id"] == "definition")["components"]
+
+
+def test_changed_source_version_is_pending_and_blocks_old_queued_approval_without_overwriting_history(world):
+    task, selected, body, record = _prepared_definition(world, "changed-material")
+    client = world.w.clients["ic"]
+    newer = deepcopy(body)
+    newer["increment"]["snapshot_version"] = "snapshot-2"
+    newer["increment"]["batch_id"] = "changed-material-batch-2"
+    newer["increment"]["items"][0]["item_version"] = "v2"
+    newer["increment"]["items"][0]["value"] = "A different proposal needs version reconciliation."
+    result = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=newer)
+    assert result.status_code == 200
+    newer_record = result.json()["imports"][0]
+    assert newer_record["status"] == "pending" and newer_record["pending"]["code"] == "source_version_relation_unknown"
+    refused = client.post(f"/v1/world-app/work-items/{record['work_item']['item_id']}/submit", json={
+        "expected_version": record["work_item"]["version"], "confirmation": _confirm(record["task_request"])["confirmation"]})
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "SOURCE_VERSION_UNRESOLVED"
+    assert client.get(f"/v1/action-receipts/{record['source_receipt']['receipt_id']}").status_code == 200
+    assert not next(block for block in world.w.read(task)["business"]["blocks"] if block["id"] == "definition")["components"]
+
+
+@pytest.mark.parametrize("instance,code", [("tk", "source_instance_read_only"), ("mvp", "pending_contract_unverified")])
+def test_unnegotiated_meeting_samples_and_tk_read_only_cannot_be_promoted_by_claimed_confirmation(world, instance, code):
+    client, task = world.w.clients["ic"], world.made["T_assigned"]
+    selected = _select(client, task, source={"adapter": "tianshu-meeting-v2.sample", "source_id": "work:report-one",
+        "locator": "meeting:synthetic-42", "instance": instance})
+    body = _increment(world.w, task, item_id=f"meeting-{instance}", classification="decision")
+    before = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+    result = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert result.status_code == 200
+    imported = result.json()["imports"][0]
+    assert imported["status"] == "pending" and imported["pending"]["code"] == code
+    assert result.json()["business_successes"] == 0
+    assert client.get(f"/v1/world/objects/{task}/events").json()["events"] == before

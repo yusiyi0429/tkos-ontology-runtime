@@ -1,0 +1,15 @@
+{
+  "fixture_contract": "meeting-v2-unnegotiated/sample-1",
+  "source_id": "meeting:synthetic-42",
+  "snapshot_version": "draft-v2",
+  "batch_id": "fixture:primary-1",
+  "source_ready_at": "2026-10-28T08:00:00Z",
+  "cases": [
+    {"item_id": "decision-direct", "item_version": "1", "reported_confirmation": "direct", "dependencies": {"status": "unknown", "refs": null}},
+    {"item_id": "decision-proxy", "item_version": "1", "reported_confirmation": "proxy", "dependencies": {"status": "none", "refs": []}},
+    {"item_id": "decision-pending", "item_version": "1", "reported_confirmation": "pending", "dependencies": {"status": "unknown", "refs": null}},
+    {"item_id": "decision-rejected", "item_version": "1", "reported_confirmation": "rejected", "dependencies": {"status": "none", "refs": []}},
+    {"item_id": "supplement-direct-main", "item_version": "1", "reported_confirmation": "direct", "dependencies": {"status": "known", "refs": ["10000000-0000-4000-8000-000000000001@1"]}},
+    {"item_id": "correction-exact-batch", "item_version": "2", "reported_confirmation": "direct", "dependencies": {"status": "unknown", "refs": null}}
+  ]
+}

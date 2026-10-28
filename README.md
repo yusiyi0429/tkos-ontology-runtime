@@ -8,6 +8,8 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 - **读取**：取对象、状态、事件与列对象；取上下文沿主干组装成带引用的上下文包，每次都留存。
 - **接入**：都经 HTTP 面。天枢（即 Clark）直接调 HTTP；Agent 用 `tkos-world-mcp`，人和脚本用 `tkos-world`，见[接入说明](docs/world-onboarding.md)。
 
+world 插件应用通过独立 `/app/mcp` 提供本人对话操作、跨 Agent 已同步工作恢复及获准来源到 Task 的归位，见[接入包](plugins/world/README.md)和[连接说明](docs/world-plugin-connection.md)。来源读取、必要增量转存和重要业务修改分别授权；源码、接入包与真实安装/业务验收分别留证。
+
 底下是同一个治理内核：PostgreSQL 保存权威状态与审计记录，版本化 S3/MinIO 保存原始证据，API 只接受有权限、带版本和幂等键的动作，Worker 执行已授权的外部效果。
 
 现状：0.2 试用实例已上线，供天枢联调与首批业务试用；正式 profile 尚未放开（[ADR-0008](docs/adr/0008-enterprise-identity-and-formal-profile-path.md)），未做生产部署。

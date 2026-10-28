@@ -1,10 +1,12 @@
 """Tools for the separate personal application; the frozen Agent faces stay unchanged."""
 from dataclasses import replace
+from typing import Any
 
 import httpx
 
-from .server import Face, WorldTools, _OBJECT_ID, _schema
-from . import personal, work_items
+from .server import Face, RunLog, WorldTools, _OBJECT_ID, _schema
+from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
+from . import personal, work_items, world_app_sources
 
 
 TOOLS = {
@@ -37,11 +39,24 @@ POSTS = {"world_app_submit_task_change": "/v1/world-app/task-changes/actions"}
 def face(base: Face) -> Face:
     # 应用只提供读取、普通事件与明确接通的受控本人操作，不暴露任意业务动作。
     available = {name: tool for name, tool in base.tools.items() if name in base.reads or name == "world_record_event"}
-    return replace(base, tools={**available, **TOOLS, **personal.TOOLS, **work_items.TOOLS},
-                   reads={**base.reads, **READS, **personal.READS, **work_items.READS},
-                   posts={**POSTS, **personal.POSTS, **work_items.POSTS},
+    return replace(base, tools={**available, **TOOLS, **personal.TOOLS, **work_items.TOOLS, **world_app_sources.TOOLS},
+                   reads={**base.reads, **READS, **personal.READS, **work_items.READS, **world_app_sources.READS},
+                   posts={**POSTS, **personal.POSTS, **work_items.POSTS, **world_app_sources.POSTS},
                    instructions="world 应用入口：复用本人身份，读取工作、记录普通事实，逐项准备/确认/提交/读回 Task 修改及有限本人动作。"
                    "原 world/0.3 Agent 面在另一条连接保持锁版；不支持委托、凭证或身份管理。登录或工具许可不等于业务确认。")
+
+
+class ApplicationRunLog(RunLog):
+    def write(self, tool: str, arguments: dict[str, Any], status: int | None, error_code: str | None, text: str,
+              body: Any, idempotency_key: str | None, *, client: dict[str, str] | None, coerced: list[str],
+              chars_override: int | None = None) -> None:
+        if tool.startswith(SOURCE_TOOL_PREFIX):
+            arguments = source_log_arguments(tool, arguments)
+            chars_override = len(text)
+            # 来源正文与报错都不能经引用、事件提取旁路进入日志。
+            text, body = "", None
+        super().write(tool, arguments, status, error_code, text, body, idempotency_key,
+                      client=client, coerced=coerced, chars_override=chars_override)
 
 
 class ApplicationTools(WorldTools):
@@ -57,4 +72,6 @@ class ApplicationTools(WorldTools):
             "reason": "有限本人动作已接通；先列支持清单，再按当前角色逐项准备和确认；不提供委托、凭证或身份管理。"}
         body["capabilities"]["saved_work"] = {"status": status,
             "reason": "仅已同步工作项可按同一本人和公司恢复；工作流已保存不表示业务已执行，原始聊天和未同步草稿留源。"}
+        body["capabilities"]["source_supply"] = {"status": "requires_authorization" if status == "available" else status,
+            "reason": "来源接口已接通；按本人已有选择分别核读取和转存许可，实际覆盖及处理结果仍须查来源回执。"}
         return httpx.Response(200, json=body)

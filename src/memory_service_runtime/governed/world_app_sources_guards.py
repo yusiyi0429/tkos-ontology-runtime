@@ -1,0 +1,77 @@
+"""Low-level source guards for actual write transactions; no route imports."""
+from uuid import UUID
+
+from .errors import GovernedError
+from . import canon
+from . import world_app_sources_store as sources
+from . import db
+from .world_app_common import Binding, authorize_binding
+
+
+def require_source_person(conn, ctx, *, write=False):
+    if write:
+        db.require_write(ctx)
+    binding = Binding(scope_id=ctx.scope_id, principal_id=ctx.principal_id)
+    authorize_binding(ctx, binding)
+    db._assignments(conn, ctx)
+    return binding
+
+
+def assert_selection_current(conn, ctx, selection_id, selection_version):
+    selected = sources.selection(conn, ctx, selection_id)
+    if selected["status"] != "active" or selected["version"] != selection_version:
+        raise GovernedError("SOURCE_AUTHORIZATION_CHANGED", "The source choice was revoked or changed; it does not authorize a pending write.", status=403)
+    return selected
+
+
+def assert_selection_writable(conn, ctx, selection_id, selection_version):
+    selected = assert_selection_current(conn, ctx, selection_id, selection_version)
+    descriptor = selected["payload"]["choice"]["source"]
+    if descriptor["adapter"] == "tianshu-meeting-v2.sample":
+        code = "SOURCE_READ_ONLY" if descriptor.get("instance") == "tk" else "SOURCE_CONTRACT_UNVERIFIED"
+        raise GovernedError(code, "This Tianshu source has no enabled write contract; the original service identity restrictions remain in force.", status=403)
+    return selected
+
+
+def assert_managed_task_source(conn, ctx, action, source_event_ref, source_version, baseline=None):
+    """Call only before a *new* Task write; core replay/history lookup keeps its existing current-read rules."""
+    row = conn.execute("""SELECT * FROM gov_world_app_source_imports
+        WHERE scope_id=%s AND principal_id=%s AND managed_action_key=%s
+        ORDER BY recorded_at DESC,version DESC LIMIT 1""",
+        (ctx.scope_id, ctx.principal_id, action.idempotency_key)).fetchone()
+    if row is None:
+        return
+    current = sources.imported(conn, ctx, row["import_id"])
+    if current["managed_action_key"] != action.idempotency_key or current["payload"].get("source_status") in {"superseded", "revoked"}:
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "The managed source request has been replaced; review its current increment.", status=409)
+    if sources.other_material_version(conn, ctx, current, include_unresolved=True):
+        raise GovernedError("SOURCE_VERSION_UNRESOLVED", "Another source version requires reconciliation before this pending write.", status=409)
+    event_id = str(UUID(source_event_ref.removeprefix("event:")))
+    if str(current["source_event_id"]) != event_id or current["source_version"] != source_version:
+        raise GovernedError("SOURCE_REQUEST_MISMATCH", "The action does not retain its managed source event and version.", status=409)
+    assert_selection_writable(conn, ctx, current["selection_id"], current["selection_version"])
+    target = action.target and action.target.model_dump(mode="json")
+    if (current["payload"].get("managed_action_type") != action.action_type
+            or current["payload"].get("managed_target") != target
+            or current["payload"]["task_request"]["command"]["baseline"] != baseline
+            or current["payload"].get("managed_expected_versions") != [entry.model_dump(mode="json") for entry in action.expected_versions]
+            or current["payload"].get("managed_params_hash") != canon.digest(action.params.model_dump(mode="json", exclude_none=True))):
+        raise GovernedError("SOURCE_REQUEST_MISMATCH", "The managed action no longer has its exact prepared parameters.", status=409)
+
+
+def assert_managed_record_source(conn, ctx, action):
+    """For the strict record helper's before_write; an unrelated manual fact remains unmanaged."""
+    row = conn.execute("""SELECT * FROM gov_world_app_source_imports
+        WHERE scope_id=%s AND principal_id=%s AND event_action_key=%s
+        ORDER BY recorded_at DESC,version DESC LIMIT 1""",
+        (ctx.scope_id, ctx.principal_id, action.idempotency_key)).fetchone()
+    if row is None:
+        return
+    current = sources.imported(conn, ctx, row["import_id"])
+    if current["event_action_key"] != action.idempotency_key:
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "The managed source record request has been replaced.", status=409)
+    if current["payload"].get("source_record_reused"):
+        raise GovernedError("SOURCE_ALREADY_RECORDED", "Read the original source receipt; a reconciled fact is not another write.", status=409)
+    if canon.digest(action.model_dump(mode="json", exclude_none=True)) != current["payload"]["event_command_hash"]:
+        raise GovernedError("SOURCE_REQUEST_MISMATCH", "The command does not retain its exact authorized source increment.", status=409)
+    assert_selection_writable(conn, ctx, current["selection_id"], current["selection_version"])

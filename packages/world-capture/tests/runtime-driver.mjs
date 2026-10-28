@@ -1,5 +1,5 @@
 // Test-only caller of the same capture/deliver APIs; no alternate import protocol.
-import { capture, deliver } from '../index.mjs';
+import { capture, deliver, selectedHistoryMatches } from '../index.mjs';
 
 async function main() {
   let input = '';
@@ -28,7 +28,7 @@ async function main() {
         && (context.stage === 'read' || who.credential.access_level === 'full') && selection.status === 'active'
         && selection.version === context.selection_version && selection.binding.principal_id === context.binding.principal_id
         && selection.binding.scope_id === context.binding.scope_id && selection.choice.source.source_id === context.source_id
-        && Boolean(selection.choice.read_evidence && selection.choice.transfer_evidence);
+        && Boolean(selection.choice.read_evidence && selection.choice.transfer_evidence) && selectedHistoryMatches(context, selection);
     } catch (error) {
       if ([401, 403, 404].includes(error.status)) return false;
       throw error;
@@ -37,7 +37,7 @@ async function main() {
   if (payload.mode === 'capture') {
     return capture({ source: payload.source, device_id: payload.source.device_id, authorize,
       observed_at: new Date().toISOString(), progress: payload.progress ?? null,
-      resolve: entry => entry.role === 'assistant' ? payload.item : null });
+      resolve: entry => entry.role === 'assistant' ? payload.items_by_reported_at?.[entry.reported_at] ?? payload.item : null });
   }
   if (payload.mode !== 'deliver') throw new Error('Unknown test operation.');
   return deliver(payload.plan, { authorize, receive: async ({ selection_id, ...body }) => {

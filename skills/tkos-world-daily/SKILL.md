@@ -61,6 +61,12 @@ description: 把今天的工作进展写进 tkos.world 本体（world）。从�
 
 ## 每次运行
 
+### 持续来源先核完整获准范围
+
+已启用持续来源时，先通过 `world_app_sources_list` 核本人当前公司的选择与准确 `history`，再分页查原 imports/工作项及运行回执。日终检查已确认起点以来全部缺口、失败和待本人项；本机组件沿原计划和进度补传，不把范围滑到昨天。提交响应未知先读原结果，不能换 key 重做；同一已归位结论不再经下面的按日日报路径另造一次事件。
+
+未确认历史范围、选择撤销/换版、角色变化或来源当前不可达时，按真实原因与处理人报告。旧回执只证明当时覆盖，离线电脑的新材料仍是未知；不得把无运行记录当无工作。尚未启用持续来源、只获准主动日进展的既有配置继续按下面已授权日期办理；它不代表已具备跨多日的持续来源恢复，更早范围须先由本人选择。
+
 ### 0. 定下写哪一天
 
 - 先用 tkos-world 自带的 Python 运行 `<skill 目录>/scripts/collect_sessions.py --select-dates`，读取返回的 JSON；此模式调用 `scripts/select_dates.py`，按本机日期与 `daily.json` 的 `work_calendar` 选日。macOS 用 `~/.tkos-world/venv/bin/python`，Windows 用 `& "$env:USERPROFILE\.tkos-world\venv\Scripts\python.exe"`。这一步只选日期，不收集会话、不写文件；失败就停下汇报，收集与写入都留到选日成功后。

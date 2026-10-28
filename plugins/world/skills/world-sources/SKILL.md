@@ -11,6 +11,12 @@ description: 将已获准的云端会议或工作交接必要增量归位到 wor
 
 向本人展示当前公司、可见范围和映射。取得本轮针对这项来源选择的明确同意后，以原 request 与实际 confirmation 调 `world_app_sources_select`。选择记录不授平台 ACL 或 world 角色；实际读取继续走原系统已授权连接器，不借服务身份或个人凭证填权限缺口。缺失能力明确显示，不要求成员用业务CLI补正常路径。
 
+所有持续来源（`authorized_increments`，包括云端和本机）首次准备都需本人历史范围：可向 prepare 提供本人已选的 calendar（实际时区、工作星期、日历依据；有节假日/调休则注明完整日期覆盖与 exceptions），显示返回的七工作日建议及依据。缺日历或覆盖不足时先说明缺口，不套全体周一至周五、不扫描默认私人目录。建议不是同意；本人可改选日期。把实际 start_at/end_at、time_zone 和 calendar_reference 放进 choice.history，再准备准确 request 并取得本轮确认。本机 locator 使用 `local-capture:`。
+
+资料按原 source_ready_at 核对范围，不用事实 occurred_at 或当前运行时刻顶替。日期未知或范围外的新材料不上传；说明具体缺口，或由本人明确选择确切 selected_snapshot；不能自动改选版本来绕过日期同意。旧持续选择缺 history 时可读既有历史，新的转存/写入仍须确认范围。
+
+恢复沿已保存的 history 和原进度补齐全部获准缺口，不把窗口滑到昨天、不默认补全历史；新的设备或实际位置须重新选择。授权撤销、换版、日期范围或角色变化时，待执行读取/传递/业务写前重新核对；已写历史仍按原回执读取，更正沿正常更正规则。离线电脑的新材料尚不可获取，已获准上送的云端材料是否继续处理另按服务条件说明。
+
 ## 获准后送必要增量
 
 在来源客户端本地处理已获准材料，仅将必要单项DTO交给 `world_app_sources_ingest`。不能原样上传整份 Chat handoff、原始会话或完整纪要。增量包含稳定 source_id/snapshot_version/batch_id、实际 source_ready_at（未知就不造），逐项 item_id/item_version、classification、准确 Task@内容版本/field_key、必要短quote、拟值、真实 occurred_at 与引用。quote最多2000字符、拟改文字最多4000字符；令牌、带凭据下载URL和原始全文不进字段。

@@ -10,7 +10,7 @@ from .errors import GovernedError
 from .models import ActionRequest
 from .task_quality import repair_fields
 from .world_app_routes import TaskRequest, prepare_task
-from .world_app_sources_guards import assert_selection_current, assert_selection_writable, assert_managed_record_source, require_source_person
+from .world_app_sources_guards import assert_selection_current, assert_source_history, assert_managed_record_source, require_source_person
 from .world_app_sources_mapping import map_item
 from .world_app_sources_models import SourceChoice, SourceItem
 from .world_app_source_corrections import evidence_status
@@ -71,6 +71,7 @@ def receive_increment(selection_id, body, token):
             current = sources.create_import(conn, ctx, selected, key, increment.batch_id, increment.snapshot_version,
                                             fingerprint, {**metadata, "item": None})
             if current["status"] == "received":
+                assert_source_history(selected["payload"]["choice"], current["payload"].get("source_ready_at"))
                 current = sources.advance_import(conn, ctx, current, "empty", {**current["payload"], "meaning": "no_business_increment"})
             return [sources.import_view(current)]
         for item in increment.items:
@@ -78,6 +79,8 @@ def receive_increment(selection_id, body, token):
                                                  "item": item.item_id, "item_version": item.item_version})
             current = sources.create_import(conn, ctx, selected, key, item.item_id, item.item_version,
                                             _fingerprint(item), {**metadata, "item": item.model_dump(mode="json")})
+            if current["status"] == "received":
+                assert_source_history(selected["payload"]["choice"], current["payload"].get("source_ready_at"))
             made.append(str(current["import_id"]))
     return [sources.import_view(process_import(import_id, token)) for import_id in made]
 
@@ -308,7 +311,7 @@ def process_import(import_id, token):
             current = _write_state(import_id, token)
         return current
     except GovernedError as exc:
-        reason = "authority_missing" if exc.code in {"FORBIDDEN", "READ_ONLY_CREDENTIAL", "SOURCE_AUTHORIZATION_CHANGED", "SOURCE_READ_ONLY"} else "semantic_conflict"
+        reason = "authority_missing" if exc.code in {"FORBIDDEN", "READ_ONLY_CREDENTIAL", "SOURCE_AUTHORIZATION_CHANGED", "SOURCE_READ_ONLY", "SOURCE_HISTORY_REQUIRED", "SOURCE_HISTORY_UNVERIFIED", "SOURCE_HISTORY_OUTSIDE"} else "semantic_conflict"
         return _pending(import_id, token, exc.code, exc.message, reason)
 
 

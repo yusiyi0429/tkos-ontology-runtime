@@ -15,6 +15,7 @@ def _with_path(model, key):
 TOOLS = {
     "world_app_sources_prepare": (
         "world 来源应用：只用来源定位/版本、必要指纹、目标映射和分别的读取/转存依据准备选择。"
+        "所有持续来源先展示按本人calendar计算的七工作日建议，缺日历不猜；本人可选择实际history范围，建议本身不授权。"
         "此阶段不传材料正文。展示目标公司及可见人群；应用同意记录不授平台ACL或world角色，也不批准Task字段。",
         PrepareSourceChoice.model_json_schema()),
     "world_app_sources_select": (

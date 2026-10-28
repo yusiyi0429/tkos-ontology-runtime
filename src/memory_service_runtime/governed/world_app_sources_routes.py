@@ -1,6 +1,8 @@
 """Metadata-first source choices and bounded increment processing in the personal application."""
 from typing import Annotated
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Request
 
@@ -38,6 +40,12 @@ def prepare_source_choice(body: PrepareSourceChoice, token: Annotated[str, Depen
         if missing:
             return {"status": "source_permission_missing", "missing": missing, "request": None, "destination": destination}
         _selected_targets(conn, ctx, body.choice)
+        if body.choice.version_scope == "authorized_increments" and body.choice.history is None:
+            from .world_app_source_history import suggest_history
+
+            today = datetime.now(ZoneInfo(body.calendar.time_zone) if body.calendar else timezone.utc).date()
+            return {"status": "source_history_requires_confirmation", "request": None, "destination": destination,
+                    "history_suggestion": suggest_history(body.calendar, today), "business_approval": "not_granted"}
         request = {"interface_version": INTERFACE_VERSION, "binding": binding.model_dump(mode="json"),
                    "choice": body.choice.model_dump(mode="json"), "request_key": f"source-choice:{uuid4()}"}
         request["digest"] = canon.digest(request)
@@ -52,10 +60,15 @@ def select_source(body: SourceChoiceSubmission, token: Annotated[str, Depends(be
     with db.transaction(token) as (conn, ctx):
         _personal(conn, ctx, write=True)
         authorize_binding(ctx, body.request.binding)
-        _selected_targets(conn, ctx, body.request.choice)
         payload = {"choice": body.request.choice.model_dump(mode="json"),
                    "confirmation": body.confirmation.model_dump(mode="json"),
                    "authorization_basis": "reported_current_dialogue"}
+        existing = sources.selection_for_request(conn, ctx, body.request.request_key, payload)
+        if existing:
+            return {"selection": sources.selection_view(existing)}
+        if body.request.choice.version_scope == "authorized_increments" and body.request.choice.history is None:
+            raise GovernedError("SOURCE_HISTORY_REQUIRED", "Confirm the actual history interval before selecting continuous source increments.", status=422)
+        _selected_targets(conn, ctx, body.request.choice)
         selected = sources.create_selection(conn, ctx, body.request.request_key, payload)
         return {"selection": sources.selection_view(selected)}
 

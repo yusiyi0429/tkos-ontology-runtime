@@ -1,11 +1,12 @@
 """Public metadata-first source contracts; raw materials are never an import DTO."""
 from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlsplit
-from datetime import timezone
+from datetime import date, timezone
 import re
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_serializer, model_validator
 from tkos_world_mcp.source_logging import IDENTIFIER_PATTERN
 
 from . import canon
@@ -72,6 +73,68 @@ class PermissionEvidence(SourceModel):
         return safe_reference(value)
 
 
+def known_time_zone(value: str) -> str:
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("Use the person's actual IANA time zone.") from exc
+    return value
+
+
+class CalendarException(SourceModel):
+    date: date
+    working: StrictBool
+
+
+class SourceWorkCalendar(SourceModel):
+    kind: Literal["weekly", "dated"]
+    reference: StrictStr = Field(min_length=1, max_length=500)
+    time_zone: StrictStr
+    working_weekdays: list[Annotated[StrictInt, Field(ge=1, le=7)]] = Field(min_length=1, max_length=7)
+    coverage_start: date | None = None
+    coverage_end: date | None = None
+    exceptions: list[CalendarException] = Field(default_factory=list, max_length=366)
+
+    _reference = field_validator("reference")(safe_reference)
+    _time_zone = field_validator("time_zone")(known_time_zone)
+
+    @model_validator(mode="after")
+    def personal_calendar_scope(self):
+        if len(set(self.working_weekdays)) != len(self.working_weekdays):
+            raise ValueError("List each working weekday once.")
+        if self.kind == "weekly":
+            if self.coverage_start is not None or self.coverage_end is not None or self.exceptions:
+                raise ValueError("A fixed personal week has no dated exceptions; use a covered dated calendar.")
+        elif self.coverage_start is None or self.coverage_end is None or self.coverage_start > self.coverage_end:
+            raise ValueError("Declare the dated calendar's complete coverage interval.")
+        if len({entry.date for entry in self.exceptions}) != len(self.exceptions):
+            raise ValueError("List each calendar exception once.")
+        if any(not self.coverage_start <= entry.date <= self.coverage_end for entry in self.exceptions):
+            raise ValueError("Calendar exceptions must fall inside the declared coverage.")
+        return self
+
+
+class SourceHistory(SourceModel):
+    start_at: AwareDatetime
+    end_at: AwareDatetime | None = None
+    calendar_reference: StrictStr = Field(min_length=1, max_length=500)
+    time_zone: StrictStr
+
+    _reference = field_validator("calendar_reference")(safe_reference)
+    _time_zone = field_validator("time_zone")(known_time_zone)
+
+    @field_validator("start_at", "end_at")
+    @classmethod
+    def utc_history(cls, value):
+        return value.astimezone(timezone.utc) if value is not None else None
+
+    @model_validator(mode="after")
+    def ordered_history(self):
+        if self.end_at is not None and self.end_at <= self.start_at:
+            raise ValueError("The confirmed historical interval must be ordered.")
+        return self
+
+
 class SourceChoice(SourceModel):
     source: SourceDescriptor
     version_scope: Literal["selected_snapshot", "authorized_increments"]
@@ -80,6 +143,14 @@ class SourceChoice(SourceModel):
     audience: Literal["current_scope_members"]
     read_evidence: PermissionEvidence | None = None
     transfer_evidence: PermissionEvidence | None = None
+    history: SourceHistory | None = None
+
+    @model_serializer(mode="wrap")
+    def preserve_existing_request_digest(self, serialize):
+        result = serialize(self)
+        if self.history is None:
+            result.pop("history", None)
+        return result
 
     @model_validator(mode="after")
     def exact_selection(self):
@@ -106,6 +177,7 @@ class SourceChoiceRequest(SourceModel):
 
 class PrepareSourceChoice(SourceModel):
     choice: SourceChoice
+    calendar: SourceWorkCalendar | None = None
 
 
 class SourceChoiceSubmission(SourceModel):

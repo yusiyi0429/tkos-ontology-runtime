@@ -40,7 +40,8 @@ test('旧日期建立的会话今天仍活跃：只交必要结论，报告时�
   const item = result.batches[0].increment.items[0];
   assert.equal(item.quote, '本地回归通过；尚未发布。');
   assert.equal(item.occurred_at, '2026-10-28T02:01:00.000Z');
-  assert.equal(result.batches[0].increment.source_ready_at, '2026-10-28T03:00:00.000Z');
+  assert.equal(result.batches[0].increment.source_ready_at, '2026-10-28T02:02:00.000Z');
+  assert.equal(result.coverage.checked_at, '2026-10-28T03:00:00.000Z');
   assert.ok(!JSON.stringify(result).includes('Synthetic tool output'));
   assert.ok(!JSON.stringify(result.draft_progress).includes('合成报告'));
   const accepted = await deliver(result, { authorize, receive: async () => ({ accepted: true }) });

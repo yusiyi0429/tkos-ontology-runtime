@@ -108,8 +108,12 @@ def _node(runtime, client, payload):
 def _selected_capture(world, tmp_path):
     client, task = world.w.clients["ic"], world.made["T_prog"]
     source_id = f"capture:{uuid4()}"
+    moment = datetime.now(timezone.utc)
+    history = {"start_at": (moment - timedelta(days=7)).isoformat(), "end_at": None,
+               "calendar_reference": "dialogue:synthetic-local-history", "time_zone": "UTC"}
     choice = {"source": {"adapter": "work-increment/0.1", "source_id": source_id, "locator": f"local-capture:{source_id}"},
               "version_scope": "authorized_increments", "target_task_ids": [task], "audience": "current_scope_members",
+              "history": history,
               "read_evidence": {"kind": "own_material", "reference": "dialogue:synthetic-local-read"},
               "transfer_evidence": {"kind": "own_material", "reference": "dialogue:synthetic-local-transfer"}}
     prepared = client.post("/v1/world-app/sources/prepare", json={"choice": choice})
@@ -134,7 +138,7 @@ def _selected_capture(world, tmp_path):
     source = {"source_id": source_id, "device_id": "synthetic-device-a", "root": str(tmp_path / "selected-sessions"),
               "canonical_root": str((tmp_path / "selected-sessions").resolve()),
               "format": "codex-rollout-jsonl/1", "selection_id": selection["selection_id"], "selection_version": selection["version"],
-              "binding": selection["binding"], "history": {"from": (moment - timedelta(days=1)).isoformat(), "to": None}}
+              "binding": selection["binding"], "history": {"from": selection["choice"]["history"]["start_at"], "to": None}}
     item = {"classification": "fact", "target_ref": world.w.ref(task), "field_key": "state/current_state",
             "value": "Synthetic capture validation passed; completion remains undecided.",
             "quote": "本地验证通过，未经正式完成确认。", "occurred_at": moment.isoformat()}

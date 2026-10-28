@@ -1,4 +1,5 @@
 """Low-level source guards for actual write transactions; no route imports."""
+from datetime import datetime
 from uuid import UUID
 
 from .errors import GovernedError
@@ -24,9 +25,24 @@ def assert_selection_current(conn, ctx, selection_id, selection_version):
     return selected
 
 
-def assert_selection_writable(conn, ctx, selection_id, selection_version):
+def assert_source_history(choice, source_ready_at):
+    if choice["version_scope"] != "authorized_increments":
+        return
+    history = choice.get("history")
+    if not history:
+        raise GovernedError("SOURCE_HISTORY_REQUIRED", "Confirm this source's actual historical interval before new transfer or writes.", status=403)
+    if source_ready_at is None:
+        raise GovernedError("SOURCE_HISTORY_UNVERIFIED", "The source version's actual ready time is unknown; establish its date or select an exact snapshot.", status=403)
+    ready_at = datetime.fromisoformat(source_ready_at)
+    if ready_at < datetime.fromisoformat(history["start_at"]) or (
+            history["end_at"] is not None and ready_at >= datetime.fromisoformat(history["end_at"])):
+        raise GovernedError("SOURCE_HISTORY_OUTSIDE", "The source version is outside the person's confirmed historical interval.", status=403)
+
+
+def assert_selection_writable(conn, ctx, selection_id, selection_version, *, source_ready_at):
     selected = assert_selection_current(conn, ctx, selection_id, selection_version)
     descriptor = selected["payload"]["choice"]["source"]
+    assert_source_history(selected["payload"]["choice"], source_ready_at)
     if descriptor["adapter"] == "tianshu-meeting-v2.sample":
         code = "SOURCE_READ_ONLY" if descriptor.get("instance") == "tk" else "SOURCE_CONTRACT_UNVERIFIED"
         raise GovernedError(code, "This Tianshu source has no enabled write contract; the original service identity restrictions remain in force.", status=403)
@@ -49,7 +65,8 @@ def assert_managed_task_source(conn, ctx, action, source_event_ref, source_versi
     event_id = str(UUID(source_event_ref.removeprefix("event:")))
     if str(current["source_event_id"]) != event_id or current["source_version"] != source_version:
         raise GovernedError("SOURCE_REQUEST_MISMATCH", "The action does not retain its managed source event and version.", status=409)
-    assert_selection_writable(conn, ctx, current["selection_id"], current["selection_version"])
+    assert_selection_writable(conn, ctx, current["selection_id"], current["selection_version"],
+                              source_ready_at=current["payload"].get("source_ready_at"))
     target = action.target and action.target.model_dump(mode="json")
     if (current["payload"].get("managed_action_type") != action.action_type
             or current["payload"].get("managed_target") != target
@@ -78,4 +95,5 @@ def assert_managed_record_source(conn, ctx, action):
         raise GovernedError("SOURCE_ALREADY_RECORDED", "Read the original source receipt; a reconciled fact is not another write.", status=409)
     if canon.digest(action.model_dump(mode="json", exclude_none=True)) != current["payload"]["event_command_hash"]:
         raise GovernedError("SOURCE_REQUEST_MISMATCH", "The command does not retain its exact authorized source increment.", status=409)
-    assert_selection_writable(conn, ctx, current["selection_id"], current["selection_version"])
+    assert_selection_writable(conn, ctx, current["selection_id"], current["selection_version"],
+                              source_ready_at=current["payload"].get("source_ready_at"))

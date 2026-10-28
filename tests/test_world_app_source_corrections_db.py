@@ -335,7 +335,7 @@ def test_one_correction_traces_and_stops_both_exact_requests_that_reused_the_sam
     w, client = world.w, world.w.clients["ic"]
     second_choice = _select(client, task)
     body = {"selection_version": 1, "increment": {"source_id": "work:report-one", "snapshot_version": "snapshot-1",
-        "batch_id": "batch:second-selection", "items": [first["item"]]}}
+        "batch_id": "batch:second-selection", "source_ready_at": first["source_ready_at"], "items": [first["item"]]}}
     reused = client.post(f"/v1/world-app/sources/{second_choice['selection_id']}/imports", json=body)
     assert reused.status_code == 200, f"HTTP {reused.status_code}"
     second = reused.json()["imports"][0]

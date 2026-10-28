@@ -1,5 +1,5 @@
 """Source permissions and routing through HTTP on an isolated application-role database."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from copy import deepcopy
 from uuid import uuid4
 
@@ -29,6 +29,8 @@ def source_router():
 def _choice(task):
     return {"source": {"adapter": "work-increment/0.1", "source_id": "work:report-one", "locator": "https://example.invalid/work/report-one"},
             "version_scope": "authorized_increments", "target_task_ids": [task], "audience": "current_scope_members",
+            "history": {"start_at": (datetime.now(timezone.utc) - timedelta(days=7)).isoformat(), "end_at": None,
+                        "calendar_reference": "dialogue:synthetic-source-history", "time_zone": "UTC"},
             "read_evidence": {"kind": "own_material", "reference": "dialogue:source-read-consent"},
             "transfer_evidence": {"kind": "source_owner_approval", "reference": "dialogue:source-transfer-consent"}}
 
@@ -39,10 +41,15 @@ def _confirm(request):
             "confirmed_at": datetime.now(timezone.utc).isoformat()}}
 
 
-def _select(client, task, *, source=None):
+def _select(client, task, *, source=None, history=None):
     choice = _choice(task)
     if source:
         choice["source"] = source
+        if source["adapter"] == "tianshu-meeting-v2.sample":
+            choice.update(version_scope="selected_snapshot", selected_snapshot="snapshot-1")
+            choice.pop("history")
+    if history is not None:
+        choice["history"] = history
     preview = client.post("/v1/world-app/sources/prepare", json={"choice": choice})
     assert preview.status_code == 200, f"HTTP {preview.status_code}"
     selected = client.post("/v1/world-app/sources", json=_confirm(preview.json()["request"]))
@@ -226,8 +233,9 @@ def test_empty_increment_creates_only_an_operational_receipt_and_keeps_original_
     client, task = world.w.clients["ic"], world.made["T_assigned"]
     selected = _select(client, task)
     before = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+    ready_at = datetime.now(timezone.utc).isoformat()
     body = {"selection_version": 1, "increment": {"source_id": "work:report-one", "snapshot_version": "empty-v1",
-            "batch_id": "empty-batch-1", "source_ready_at": "2026-10-28T08:00:00+08:00", "items": []}}
+            "batch_id": "empty-batch-1", "source_ready_at": ready_at, "items": []}}
     first = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
     second = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
     assert first.status_code == second.status_code == 200
@@ -235,7 +243,7 @@ def test_empty_increment_creates_only_an_operational_receipt_and_keeps_original_
     assert record["status"] == "empty" and first.json()["business_successes"] == 0
     assert second.json()["imports"][0]["import_id"] == record["import_id"]
     assert second.json()["imports"][0]["created_at"] == record["created_at"]
-    assert record["source_ready_at"] == "2026-10-28T00:00:00+00:00"
+    assert datetime.fromisoformat(record["source_ready_at"]) == datetime.fromisoformat(ready_at)
     after = client.get(f"/v1/world/objects/{task}/events").json()["events"]
     assert after == before
 

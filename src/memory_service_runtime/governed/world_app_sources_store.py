@@ -16,7 +16,7 @@ def selection(conn, ctx, selection_id, version=None):
     return row
 
 
-def create_selection(conn, ctx, key, payload):
+def selection_for_request(conn, ctx, key, payload):
     first = conn.execute("""SELECT * FROM gov_world_app_source_selections
         WHERE scope_id=%s AND principal_id=%s AND idempotency_key=%s AND version=1""",
         (ctx.scope_id, ctx.principal_id, key)).fetchone()
@@ -24,6 +24,13 @@ def create_selection(conn, ctx, key, payload):
         if first["payload"] != payload:
             raise GovernedError("IDEMPOTENCY_CONFLICT")
         return selection(conn, ctx, first["selection_id"])
+    return None
+
+
+def create_selection(conn, ctx, key, payload):
+    existing = selection_for_request(conn, ctx, key, payload)
+    if existing:
+        return existing
     return conn.execute("""INSERT INTO gov_world_app_source_selections
         (scope_id,principal_id,selection_id,version,idempotency_key,status,payload)
         VALUES (%s,%s,%s,1,%s,'active',%s) RETURNING *""",

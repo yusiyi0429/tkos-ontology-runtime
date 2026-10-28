@@ -6,6 +6,7 @@ import { defaultRegistry } from './adapters.mjs';
 import { batchCopy, before, hash, itemBody, progressCopy, sourceContext, utc } from './contract.mjs';
 
 export { AdapterRegistry, defaultRegistry } from './adapters.mjs';
+export { selectedHistoryMatches, selectedSource } from './history.mjs';
 
 const problems = {
   semantic_unknown: '需在来源端明确这一变化的业务含义。', target_unknown: '需由本人明确获准的目标与版本。',
@@ -215,7 +216,7 @@ export async function capture({ source, device_id, authorize, observed_at, progr
       const reason = body.classification === 'unknown' ? 'semantic_unknown' : !body.target_ref ? 'target_unknown'
         : !body.occurred_at ? 'time_unknown' : !body.field_key ? 'field_unknown' : !body.quote ? 'source_incomplete' : null;
       if (reason) result.pending.push({ item_id: itemId, locator, reason, message: problems[reason], handler: { role: 'current_person', principal_id: context.binding.principal_id } });
-      items.push({ item_id: itemId, item_version: version, ...body, locator });
+      items.push({ item: { item_id: itemId, item_version: version, ...body, locator }, ready_at: reportedAt });
       next.entries[itemId] = version;
     }
   }
@@ -224,10 +225,12 @@ export async function capture({ source, device_id, authorize, observed_at, progr
   }
   const snapshotVersion = hash(JSON.stringify(Object.entries(next.files).map(([id, v]) => [id, v.content_version]).sort()));
   for (let at = 0; at < items.length; at += 50) {
-    const group = items.slice(at, at + 50);
+    const ready = items.slice(at, at + 50);
+    const group = ready.map(entry => entry.item);
+    const sourceReadyAt = ready.map(entry => entry.ready_at).reduce((left, right) => before(left, right) ? right : left);
     result.batches.push({ selection_id: context.selection_id, selection_version: context.selection_version, increment: {
       format: 'world-source-increment/0.1', source_id: context.source_id, origin_scope_id: context.binding.scope_id,
-      snapshot_version: snapshotVersion, batch_id: `batch-${hash(JSON.stringify(group))}`, source_ready_at: checkedAt, items: group,
+      snapshot_version: snapshotVersion, batch_id: `batch-${hash(JSON.stringify(group))}`, source_ready_at: sourceReadyAt, items: group,
     } });
   }
   if (result.coverage.issues.length) return stop('partial', 'coverage_incomplete');

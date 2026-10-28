@@ -243,7 +243,7 @@ def test_the_application_role_cannot_read_accounts_codes_or_clients(seeded, tmp_
 def test_metadata_points_to_this_server_and_foreign_resources_are_refused(seeded):
     client = _oauth()
     metadata = client.get("/.well-known/oauth-authorization-server").json()
-    assert metadata["issuer"].rstrip("/") == PUBLIC and metadata["token_endpoint"] == f"{PUBLIC}/token"
+    assert metadata["issuer"] == PUBLIC and metadata["token_endpoint"] == f"{PUBLIC}/token"  # 逐字，不带结尾斜杠
     assert metadata["code_challenge_methods_supported"] == ["S256"]
     client_id = _register(client)
     answer = client.get("/authorize", params={"response_type": "code", "client_id": client_id, "redirect_uri": CALLBACK,

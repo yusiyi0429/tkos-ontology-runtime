@@ -20,7 +20,7 @@ import anyio
 from mcp.server.auth.provider import (AuthorizationCode, AuthorizationParams, AuthorizeError, RegistrationError,
                                       TokenError, construct_redirect_uri)
 from mcp.server.auth.routes import create_auth_routes
-from mcp.server.auth.settings import ClientRegistrationOptions
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
 from starlette.requests import Request
@@ -286,7 +286,11 @@ def routes(public_url: str) -> list[Route]:
     """挂进 API 的路由：mcp 库的授权服务（元数据、/authorize、/token、/register）加三张页。"""
     public = public_url.rstrip("/")
     _SETTINGS["https"] = public.startswith("https://")
-    auth = create_auth_routes(WorldProvider(public), issuer_url=AnyUrl(public),
+    # issuer 按 RFC 8414 逐字比对：AnyUrl 会给没有路径的地址补结尾斜杠，和受保护资源元数据里的地址对不上；
+    # AuthSettings 保留原样（mcp 库的做法）。
+    issuer = AuthSettings(issuer_url=public, resource_server_url=f"{public}/mcp", required_scopes=[],
+                          validate_token_resource=False).issuer_url
+    auth = create_auth_routes(WorldProvider(public), issuer_url=issuer,
                               client_registration_options=ClientRegistrationOptions(enabled=True))
     return [*auth,
             Route("/oauth/login", login, methods=["GET", "POST"]),

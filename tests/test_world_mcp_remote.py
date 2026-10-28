@@ -23,6 +23,7 @@ import uvicorn  # noqa: E402
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 import anyio  # noqa: E402
+from starlette.applications import Starlette  # noqa: E402
 
 from tkos_world_mcp.remote import KEEP_SECONDS, RemoteTools, create_app  # noqa: E402
 
@@ -196,3 +197,19 @@ def test_run_logs_older_than_30_days_are_removed_at_most_hourly(tmp_path: Path) 
     assert fresh.exists()
     tools.prune(now + 3601)
     assert not fresh.exists()
+
+
+def test_the_authorization_server_issuer_matches_what_the_resource_metadata_names() -> None:
+    """RFC 8414 §3.3：客户端逐字核对 issuer。受保护资源元数据里的授权服务地址没有结尾斜杠，授权服务元数据也不能有。"""
+    from mcp.client.auth.utils import validate_metadata_issuer
+    from mcp.shared.auth import OAuthMetadata
+    from starlette.testclient import TestClient
+
+    from memory_service_runtime.governed.oauth_routes import routes
+
+    public = "https://world.example"
+    remote = TestClient(create_app("http://127.0.0.1:9", public, Path("/tmp")))
+    servers = remote.get("/.well-known/oauth-protected-resource/mcp").json()["authorization_servers"]
+    metadata = TestClient(Starlette(routes=routes(public))).get("/.well-known/oauth-authorization-server").json()
+    assert servers == [public] and metadata["issuer"] == public
+    validate_metadata_issuer(OAuthMetadata.model_validate(metadata), servers[0])

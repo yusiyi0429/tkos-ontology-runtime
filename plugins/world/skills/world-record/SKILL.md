@@ -18,14 +18,15 @@ description: 用户明确要求记录一项普通工作事实，或核对该记�
 ## 准备、提交与核验
 
 1. 调 `world_prepare_record`，参数同原 `world_record_event`：类别、固定版本的主体引用、发生时刻、内容，以及 scene/trigger/human_acceptance 三项声明。声明只说明本次记录，不授予权限。准备只校验，返回 `prepared` 和准确 `command`，此时没有业务写入。
-2. 保留该命令。提交原 `world_record_event` 时复用 `command.params` 的参数并加上 `command.idempotency_key`。同一记录保持原身份、公司、内容与时间；准备结果不是本人签名或对其他动作的批准。
-3. 收到回执后，调用 `world_get_action_receipt(receipt_id=...)` 重新鉴权读取。核对回执 id、动作类型、实际 actor、提交状态与本次返回的事件 id。
-4. 调 `world_find_events(cites=<事件 id>)`，不给 category 过滤，取全分页。核对准确事件 id、action_id 与回执 id、记录者、主体、事实时间及内容/来源。比较同一时刻和同一引用，不因 UTC/本地时区或引用投影不同就判成另一事实。
-5. 只有提交与独立读回均对应本次记录，才说“已记录并读回”，附事件、回执及来源。原事件被更正/撤回时说明历史与当前依据，不能说旧记录仍是当前有效结论。记录进入后续查询，不等于 Task 字段已修改、正式确认或完成。
+2. 在本人已选择的同步范围，用 `world_app_save_work_item(record_command=原command, title=必要标题, idempotency_key=原command.idempotency_key)` 保存准确普通记录。记录 item_id/version；保存不写业务。本人明确只在来源草拟时留源并标未同步。
+3. 沿本人已有明确记录意图，用 `world_app_submit_work_item(item_id, expected_version)` 办理；普通事实不填重要操作 confirmation，也不另要求审批或理由。“已保存”或含糊的“继续”本身不能推造记录授权。保持原身份、公司、命令、内容、时间和业务键；服务不把工作流 metadata 加进核心 reason。同一原命令已由旧记录工具提交时，保存后也能找回它的原回执。
+4. 用 `world_app_get_work_result(item_id)` 独立核对，必要时再用 `world_get_action_receipt(receipt_id=...)` 重新鉴权读取。核对回执 id、动作类型、实际 actor、提交状态与本次返回的事件 id。
+5. 调 `world_find_events(cites=<事件 id>)`，不给 category 过滤，取全分页。核对准确事件 id、action_id 与回执 id、记录者、主体、事实时间及内容/来源。比较同一时刻和同一引用，不因 UTC/本地时区或引用投影不同就判成另一事实。
+6. 只有提交与独立读回均对应本次记录，才说“已记录并读回”，附事件、回执及来源。工作流 completed 不等于业务完成；原事件或其来源被更正/撤回时说明历史与当前依据。记录进入后续查询，不等于 Task 字段已修改、正式确认或完成。
 
 ## 恢复与缺口
 
-准备响应丢失可重新准备，因为尚无业务写入。提交响应不确定时，原命令和键不变，至多原样重试一次；不得改时间、改内容或另造键“再写一次”。仍不确定就保留准确请求和未知状态；跨 Agent 的服务端持久恢复由后续能力提供，本技能不把聊天里留着命令说成已同步到 world 应用。
+准备响应丢失可重新准备，因为尚无业务写入。提交响应不确定时先读取同一工作项最新 version，再用 `world_app_recover_work_item` 查原结果。已找到就报告原回执；只有确属 submitting、仍未找到且原来源未失效时，才用 `world_app_retry_work_item` 至多原样重试一次。不改命令、时间、内容或键。原始记录命令同样可先保存再恢复；没同步的命令仍留在当前来源，不能宣称已跨 Agent 保存。
 
 已知已提交、但回执或事件读回失败时显示“已提交，尚未独立核验”。401/403/404、幂等冲突或准备结果异常时说明实际受阻阶段，不换身份或绕过准备。只读凭证可按当前权限查询回执，但不能准备或提交写入；读到他人合法共享回执时保留实际作者，不归到当前本人名下。
 

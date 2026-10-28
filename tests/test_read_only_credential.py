@@ -38,7 +38,11 @@ RESEARCH = {**CONTEXT, "run_ref": {"object_id": str(uuid4()), "revision_id": str
 # 本应用全部非 GET 的操作，按 #161 分两类；新加一个写入口而不归类，下面的用例就失败。
 REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets", "/v1/workspace-scenes/events",
            "/v1/task-writeback/actions", "/v1/world-app/task-changes/actions",
-           "/v1/world-app/personal-actions/prepare", "/v1/world-app/personal-actions/actions"}
+           "/v1/world-app/personal-actions/prepare", "/v1/world-app/personal-actions/actions",
+           "/v1/world-app/work-items", "/v1/world-app/work-items/{item_id}/request",
+           "/v1/world-app/work-items/{item_id}/confirm", "/v1/world-app/work-items/{item_id}/submit",
+           "/v1/world-app/work-items/{item_id}/recover", "/v1/world-app/work-items/{item_id}/retry",
+           "/v1/world-app/work-items/{item_id}/reject"}
 ALLOWED = {"/v1/world/objects/{object_id}/context", "/v1/context-packs", "/v1/method/research-context-packs",
            "/v1/workspace-sources/contexts", "/v1/context-graph/narrative", "/v1/task-writeback/prepare", "/v1/task-writeback/verify",
            "/v1/world-app/task-changes/prepare", "/v1/world-app/task-changes/verify", "/v1/world-app/personal-actions/verify"}

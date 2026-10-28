@@ -423,7 +423,9 @@ class WorldTools:
         key = body and body["idempotency_key"]
         try:
             if name in self.face.posts:
-                response = await self.http.post(self.face.posts[name], json=arguments)
+                path = self.face.posts[name]
+                response = await self.http.post(path.format(**arguments), json={
+                    field: value for field, value in arguments.items() if "{" + field + "}" not in path})
             elif body is None:
                 response = await self.read(name, arguments)
             else:

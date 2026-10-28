@@ -20,18 +20,20 @@ description: 本人在当前对话审阅一项 Task 组件、依赖或状态的�
 
 准备不写入。逐项展示返回的当前值、拟值、目标及基线版本、来源、影响和所需角色。未改的属性、材料和来源由既有写回合成保留，不重建整块。无 `request`、待定、来源取代或冲突项不提交；已有内容不重复改写。
 
+按本人已选择的同步范围，用 `world_app_save_work_item` 保存准确 `request`、必要标题及稳定保存键，可沿用 `request.command.action.idempotency_key`；记录返回的 item_id/version。本人明确只在来源草拟时留源并标为未同步，不能宣称可跨 Agent 继续。
+
 ## 本人决定与提交
 
 等待本人在这一轮对已展示的准确一项明确决定。拒绝、未回应、含糊回应、登录成功、工具许可和通用 accept 都不能填成业务确认。定时或后台运行不作本人决定。请求、来源、版本、范围或具体参数变化后重新展示并重新取得针对新内容的决定。
 
 保留原 `request`。仅明确确认时组成一份准确 `submission`：原 `request` 加 `confirmation`，其中 `mode=current_dialogue`、`decision=confirm`、`approved_digest=request.digest`、`text=本人原话`、`confirmed_at=实际收到决定的带时区时刻`。不要求本人复制指纹或操作终端。摘要只关联请求，转述和时间都不是独立人类签名。
 
-调 `world_app_submit_task_change` 提交这份内容，保留整份提交。服务按当时本人、公司、权限、对象/状态基线和来源有效性判断。失败说明实际原因；不能换身份或绕过受控入口。
+已同步事项用 `world_app_submit_work_item(item_id, expected_version, confirmation)` 提交；它先持久保存准确意图再沿原 Task 写回执行。服务按当时本人、公司、权限、对象/状态基线和来源有效性判断。失败说明实际原因；不能换身份或绕过受控入口。
 
 ## 独立读回和恢复
 
-用 `world_app_verify_task_change(submission=原提交, receipt_id=可选原回执)` 独立核对，再取 `world_app_get_task` 展示实际字段、来源及业务确认状态。`written_awaiting_governance` 仍待治理门，`written_unconfirmed_state` 仍是未经确认状态；写入和字段读回都不等于正式完成。来源已取代或状态被更新时保留历史并说明当前依据。
+用 `world_app_get_work_result(item_id)` 独立核对已同步的原提交，再取 `world_app_get_task` 展示实际字段、来源及业务确认状态。`written_awaiting_governance` 仍待治理门，`written_unconfirmed_state` 仍是未经确认状态；工作流 completed、写入和字段读回都不等于正式完成。来源已取代或状态被更新时保留历史并说明当前依据。
 
-仅丢失响应时先用原提交核对。已找到原回执就按原结果报告；未找到且基线仍有效时，至多原样重放一次。保持原参数、原键、原确认原话与时刻，不重新准备或换键“再做一次”。仍未知就保留准确请求和未知状态；当前客户端持有不等于已经服务端持久保存或跨 Agent 同步（由后续能力提供）。
+仅丢失响应时先重新取工作项的最新 version，再按原提交核对；不要拿提交前的旧工作项版本循环重试。可用 `world_app_recover_work_item` 保存核验结果；已找到原回执就报告原结果。只有仍为 submitting、未找到原结果且基线仍有效时，才用 `world_app_retry_work_item` 至多原样重放一次。原参数、业务键、确认原话与时刻不变。仍未知就保留同一服务端事项和未知状态，不重新准备或换键。
 
 版本/来源冲突且未找到原提交时，重新准备并让本人重新决定。已提交但未独立核验、来源已取代、待治理与失败分别报告。只读本人可以在当前权限内核对自己的既有提交，不能执行或重放写入；不跨人或公司复用请求及批准。

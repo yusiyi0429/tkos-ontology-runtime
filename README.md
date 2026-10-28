@@ -14,7 +14,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 
 ## 当前版本
 
-当前 Release 为 [v0.9.0](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.9.0)，在 v0.8.4 之上加远程 MCP 与邮箱加密码登录（ADR-0017），带一个追加迁移（迁移头 0043 → 0044）：
+当前 Release 为 [v0.9.1](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.9.1)，是 v0.9.0 的补丁版：授权服务元数据的 issuer 不再多结尾斜杠（#270），没有迁移，见[发布说明](docs/releases/v0.9.1.md)。v0.9.0 在 v0.8.4 之上加远程 MCP 与邮箱加密码登录（ADR-0017），带一个追加迁移（迁移头 0043 → 0044）：
 
 - world 在 `/mcp` 用 Streamable HTTP 提供 MCP，同事在 Codex 或 Claude Code 里填地址、在浏览器里用邮箱和密码登录，本机不装客户端；
 - world 自己的 OAuth 授权服务，签出的令牌就是本人的一枚 world 凭证；设密码与重设用绑邮箱的一次性邀请码；

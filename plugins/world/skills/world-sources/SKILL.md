@@ -21,7 +21,7 @@ description: 将已获准的云端会议或工作交接必要增量归位到 wor
 
 在来源客户端本地处理已获准材料，仅将必要单项DTO交给 `world_app_sources_ingest`。不能原样上传整份 Chat handoff、原始会话或完整纪要。增量包含稳定 source_id/snapshot_version/batch_id、实际 source_ready_at（未知就不造），逐项 item_id/item_version、classification、准确 Task@内容版本/field_key、必要短quote、拟值、真实 occurred_at 与引用。quote最多2000字符、拟改文字最多4000字符；令牌、带凭据下载URL和原始全文不进字段。
 
-Task/位置必须来自实际读取和可见映射；分类、时间或目标不明时用 unknown/null，不能把处理时刻或文件mtime当工作事实时间。没有业务增量可以送空items留运行回执；来源不可读、失败和覆盖未知应按原失败报告处理，不能伪装成成功取得的空增量。
+Task/位置必须来自实际读取和可见映射；分类、时间或目标不明时用 unknown/null，不能把处理时刻或文件mtime当工作事实时间。变化由组件及时归位，日终通过 `world_app_sources_runs` 核覆盖、最后完整检查及待办；没有业务增量只送 `world_app_sources_report_run` 运行元数据，不发经营事件/快照。既有空items导入仅保留兼容运行回执；来源不可读、失败和覆盖未知应按原失败报告处理，不能伪装成成功取得的空增量。
 
 普通fact仅能在既有合法记录权限和执行状态位置自动归位。定义、计划、标准、日期、依赖等重要位置即使来源说是fact，也只生成准确请求与工作项，显示原值/拟值、来源和基线，按本人操作流程逐项决定。建议、问题、未知分类、冲突或缺定位保持具体pending和处理人；不猜建Task、不用空数组表示已核实无依赖。
 

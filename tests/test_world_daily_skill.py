@@ -128,19 +128,6 @@ def test_daily_event_follows_the_four_cell_template():
     assert "（Agent 初步判断）" in skill and "（Agent 初步判断）" in text
 
 
-def test_a_day_without_increment_records_an_event_but_no_snapshot():
-    """没有新增的那天也记一条事件，读的人才分得清「跑了、没有新增」和「根本没跑」；但不写快照，不重复整份状态。"""
-    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    assert "今天没有可写的进展" not in skill and "没有进展不写" not in skill  # 补写那天也照这一条
-    step2 = skill.split("### 2. 按目标对象整理")[1].split("### 3. 写入")[0]
-    assert "也照样记一条" in step2 and "不写快照" in step2
-    step3 = skill.split("### 3. 写入")[1].split("### 4. 汇报")[0]
-    assert "只做 1、2、4 步，不写快照" in step3 and "`world_refresh_state`" in step3
-    payloads = (SKILL / "references" / "payloads.md").read_text(encoding="utf-8")
-    quiet = payloads.split("当天没有任何新增时这样写")[1].split("```text")[1].split("```")[0]
-    assert quiet.lstrip().startswith("【日进展】") and quiet.count("在已覆盖来源中未见") == 4
-
-
 def test_execution_template_keeps_its_own_daily_item_and_carries_the_rest():
     _, arguments = next(item for item in _templates()
                         if item[1].get("payload", {}).get("payload_type") == "execution_state")

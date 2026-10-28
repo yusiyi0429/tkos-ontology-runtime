@@ -372,6 +372,11 @@ def test_authorized_source_tools_forward_exact_requests_only_on_the_application_
     increment = {"source_id": "work:one", "snapshot_version": "snapshot:1", "batch_id": "batch:1", "items": [
         {"item_id": "item:1", "item_version": "v1", "classification": "fact", "target_ref": f"{OBJ}@2",
          "field_key": "state/current_state", "value": "Synthetic progress.", "occurred_at": "2026-10-29T01:00:00Z"}]}
+    run = {"selection_version": 3, "request_key": "source-run:protocol-one", "trigger": "end_of_day",
+           "observed_at": "2026-10-29T01:00:00Z", "started_at": "2026-10-29T01:00:00Z", "finished_at": "2026-10-29T01:00:01Z",
+           "coverage_status": "ready", "coverage_code": "no_new_content", "discovered_files": 1, "read_files": 1,
+           "read_bytes": 200, "issue_count": 0, "pending_count": 0, "planned_batches": 0, "accepted_batches": 0,
+           "delivery_status": "accepted", "issues": [], "pending": [], "import_count": 0, "import_ids": []}
     calls = [
         ("world_app_sources_prepare", {"choice": choice}),
         ("world_app_sources_select", submission),
@@ -381,6 +386,8 @@ def test_authorized_source_tools_forward_exact_requests_only_on_the_application_
         ("world_app_sources_ingest", {"selection_id": OBJ, "selection_version": "3", "increment": increment}),
         ("world_app_sources_imports", {"selection_id": OBJ, "limit": "2", "cursor": "page:3"}),
         ("world_app_sources_result", {"import_id": RECEIPT}),
+        ("world_app_sources_report_run", {"selection_id": OBJ, **run}),
+        ("world_app_sources_runs", {"selection_id": OBJ, "limit": "2"}),
     ]
 
     async def application(token):
@@ -410,11 +417,13 @@ def test_authorized_source_tools_forward_exact_requests_only_on_the_application_
         ("POST", f"/v1/world-app/sources/{OBJ}/imports", {}, {"selection_version": 3, "increment": increment}),
         ("GET", "/v1/world-app/sources/imports", {"limit": "2", "cursor": "page:3", "selection_id": OBJ}, None),
         ("GET", f"/v1/world-app/sources/imports/{RECEIPT}/result", {}, None),
+        ("POST", f"/v1/world-app/sources/{OBJ}/runs", {}, run),
+        ("GET", f"/v1/world-app/sources/{OBJ}/runs", {"limit": "2"}, None),
     ]
     readonly = anyio.run(application, READ)
-    assert {"world_app_sources_list", "world_app_sources_read", "world_app_sources_imports", "world_app_sources_result"} <= readonly
-    assert not {"world_app_sources_prepare", "world_app_sources_select", "world_app_sources_revoke", "world_app_sources_ingest"} & readonly
-    assert len(api.source_requests) == 8
+    assert {"world_app_sources_list", "world_app_sources_read", "world_app_sources_imports", "world_app_sources_result", "world_app_sources_runs"} <= readonly
+    assert not {"world_app_sources_prepare", "world_app_sources_select", "world_app_sources_revoke", "world_app_sources_ingest", "world_app_sources_report_run"} & readonly
+    assert len(api.source_requests) == 10
     legacy, _ = anyio.run(_session, public, FULL)
     assert not any(name.startswith("world_app_sources_") for name in legacy)
 

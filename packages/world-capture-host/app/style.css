@@ -1,0 +1,52 @@
+:root { color-scheme: light; --ink:#123348; --muted:#5c7483; --blue:#18546b; --line:#d4e2e9; --paper:#eff5f8; --white:#fff; --amber:#985919; --teal:#238477; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif; }
+main { max-width:1100px; margin:auto; padding:24px 36px 22px; }
+header,.brand,.heading,.folder,.controls,.coverage,footer { display:flex; align-items:center; }
+header { justify-content:space-between; }
+.brand { gap:10px; font-size:21px; font-weight:650; letter-spacing:-.5px; }
+.brand small { font-size:12px; font-weight:450; color:var(--muted); margin-left:8px; letter-spacing:0; }
+.mark { display:grid; place-items:center; width:32px; height:32px; color:white; background:var(--blue); border-radius:9px 9px 9px 2px; font:italic 700 27px Georgia,serif; padding-bottom:3px; }
+.heading { justify-content:space-between; gap:24px; margin:30px 0 14px; }
+.eyebrow { font-size:11px; letter-spacing:2px; color:var(--blue); margin:0 0 6px; }
+h1 { font-size:28px; font-weight:600; letter-spacing:-.7px; margin:0; }
+h2 { font-size:14px; font-weight:650; margin:0 0 8px; }
+p { margin:0; }
+.muted,.hint,.conditions { color:var(--muted); }
+.status { color:var(--amber); background:#fff0dd; border:1px solid #ecd6b5; padding:5px 11px; font-size:12px; border-radius:20px; white-space:nowrap; }
+.status.active { color:var(--teal); background:#e3f4ee; border-color:#bcded3; }
+.notice { padding:12px 16px; background:#e0ebf1; border-left:3px solid var(--blue); font-size:13px; }
+.workspace { display:grid; grid-template-columns:220px 1fr; margin-top:25px; }
+aside { padding:4px 24px 0 0; border-right:1px solid var(--line); }
+dl { margin:20px 0; }
+dt { font-size:11px; color:var(--muted); margin-top:17px; }
+dd { margin:3px 0 0; overflow-wrap:anywhere; }
+.identifier { font-size:11px; font-family:ui-monospace,Consolas,monospace; }
+.aside-note { color:var(--muted); font-size:12px; margin-top:28px; }
+section[aria-labelledby] { padding-left:30px; }
+label { display:block; font-size:12px; color:var(--muted); margin:18px 0 6px; }
+select { width:100%; min-height:35px; padding:7px 10px; border:1px solid #bdcfd9; border-radius:5px; color:var(--ink); background:white; font:inherit; font-size:12px; }
+select:disabled { background:#e9f0f4; color:var(--muted); }
+.folder { justify-content:space-between; gap:12px; padding:10px 0; }
+.folder span { max-width:335px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+button { background:var(--blue); color:white; border:1px solid var(--blue); border-radius:5px; padding:8px 15px; font:inherit; font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; }
+button.secondary { background:transparent; color:var(--blue); border-color:#b9ccd6; }
+button:hover:enabled { filter:brightness(.94); }
+button:disabled { cursor:default; opacity:.4; }
+button:focus-visible,select:focus-visible { outline:3px solid #79b4ce; outline-offset:3px; }
+.history { display:flex; justify-content:space-between; font-size:12px; margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+.history span { color:var(--muted); }
+.history strong { font-weight:500; }
+.hint { font-size:11px; margin-top:7px; }
+.controls { gap:10px; margin-top:19px; }
+.coverage { margin-top:25px; padding:16px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); gap:13px; }
+.coverage-dot { flex:none; width:9px; height:9px; border:2px solid #90a9b6; border-radius:50%; }
+.coverage h2 { margin:0; font-size:12px; }
+.coverage p { color:var(--muted); font-size:12px; }
+#coverage-state { margin-left:auto; font-size:11px; }
+.conditions { font-size:11px; padding:9px 0 18px; }
+footer { gap:10px; }
+footer div { flex:1; }
+footer strong { font-size:12px; font-weight:600; }
+footer p { font-size:11px; color:var(--muted); margin-top:2px; }
+@media(max-width:800px) { main { padding:20px 24px; } .workspace { grid-template-columns:185px 1fr; } section[aria-labelledby] { padding-left:22px; } h1 { font-size:25px; } }

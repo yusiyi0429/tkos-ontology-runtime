@@ -1,0 +1,12 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('worldCapture', {
+  state: () => ipcRenderer.invoke('capture:action', 'state'),
+  chooseFolder: format => ipcRenderer.invoke('capture:action', 'folder', format),
+  chooseSelection: id => ipcRenderer.invoke('capture:action', 'select', id),
+  start: () => ipcRenderer.invoke('capture:action', 'start'),
+  stop: () => ipcRenderer.invoke('capture:action', 'stop'),
+  checkUpdate: () => ipcRenderer.invoke('capture:action', 'checkUpdate'),
+  installUpdate: () => ipcRenderer.invoke('capture:action', 'installUpdate'),
+  onChange: callback => ipcRenderer.on('capture:changed', () => callback()),
+});

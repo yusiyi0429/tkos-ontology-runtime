@@ -1,0 +1,50 @@
+const $ = id => document.getElementById(id);
+const labels = { not_connected:'未连接', source_required:'待选择来源', semantic_not_connected:'提炼待接通', login_required:'需重新登录',
+  permission_denied:'授权已变化', connection_unavailable:'连接中断', source_location_changed:'需重新选择', stopped:'已停止',
+  ready:'已就绪', running:'正在处理', accepted:'正在采集', gap:'覆盖有缺口' };
+const date = (value, timeZone) => value ? new Date(value).toLocaleString('zh-CN', { hour12:false, ...(timeZone ? { timeZone } : {}) }) : '尚无覆盖回执';
+
+function render(state) {
+  $('version').textContent = `v${state.version}`;
+  $('message').textContent = state.message;
+  if (state.startup_failed) {
+    for (const button of document.querySelectorAll('button')) button.disabled = true;
+    $('status').textContent = '设置需恢复';
+    return;
+  }
+  $('status').textContent = labels[state.status] ?? '需处理';
+  $('status').classList.toggle('active', state.enabled);
+  $('person').textContent = state.person?.person ?? '尚未连接';
+  $('company').textContent = state.person?.company ?? '连接后核对';
+  $('device').textContent = state.device_id;
+  $('format').value = state.source_format;
+  $('format').disabled = state.enabled;
+  $('location').textContent = state.location ?? '尚未选择目录';
+  $('folder').disabled = state.enabled;
+  $('selection').replaceChildren(...[new Option(state.choices.length ? '选择已确认的来源' : '连接后选择获准来源', ''),
+    ...state.choices.map(item => new Option(item.title, item.id))]);
+  $('selection').value = state.selection_id ?? '';
+  $('selection').disabled = state.enabled || !state.location || !state.choices.length;
+  $('history').textContent = state.history ? `${date(state.history.start_at, state.history.time_zone)} → ${state.history.end_at ? date(state.history.end_at, state.history.time_zone) : '持续增量'} (${state.history.time_zone})` : '尚未确认';
+  $('start').disabled = state.enabled || !state.can_start;
+  $('stop').disabled = !state.enabled;
+  $('cutoff').textContent = date(state.observed_at);
+  $('coverage-state').textContent = state.enabled ? '仅证明回执时点' : '未在采集';
+  $('conditions').textContent = state.background;
+  $('update-message').textContent = state.updates.message;
+  $('check-update').disabled = ['not_configured','checking','downloading'].includes(state.updates.status);
+  $('install-update').hidden = !['ready','busy'].includes(state.updates.status);
+}
+
+async function action(work) {
+  try { render(await work()); }
+  catch { $('message').textContent = '这项操作未完成，原设置与进度已保留。请重试或联系维护方。'; }
+}
+$('folder').onclick = () => action(() => window.worldCapture.chooseFolder($('format').value));
+$('selection').onchange = () => action(() => window.worldCapture.chooseSelection($('selection').value));
+$('start').onclick = () => action(window.worldCapture.start);
+$('stop').onclick = () => action(window.worldCapture.stop);
+$('check-update').onclick = () => action(window.worldCapture.checkUpdate);
+$('install-update').onclick = () => action(window.worldCapture.installUpdate);
+window.worldCapture.onChange(() => action(window.worldCapture.state));
+await action(window.worldCapture.state);

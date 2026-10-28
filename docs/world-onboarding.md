@@ -11,7 +11,7 @@
    - **Codex 桌面版**：设置 → MCP 服务器 → 添加，类型选 Streamable HTTP，地址填 `https://world.example.com/mcp`，保存后点「Authenticate」。
    - **Codex CLI**：`codex mcp add tkos-world --url https://world.example.com/mcp`，再按提示登录。
    - **Claude Code**：`claude mcp add --transport http -s user tkos-world https://world.example.com/mcp`，然后在 Claude Code 里输入 `/mcp`，选 `tkos-world` 登录。
-3. 浏览器会打开 world 的登录页。第一次用：点「用管理员给的邀请码设密码」，填邀请码，设一个至少 15 个字符的密码（可以用一句话）。设好就自动回到 Agent。
+3. 浏览器会打开 world 的登录页。第一次用：点「用管理员给的邀请码设密码」，填邀请码，设一个至少 8 个字符的密码。设好就自动回到 Agent。
 4. 以后换电脑、换客户端、凭证到期（90 天），都在登录页填邮箱和密码，不用再找管理员。连着几个 scope 的，登录后选一个。
 
 要点：

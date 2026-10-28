@@ -146,6 +146,10 @@ def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -
     forwarded = [(auth, agent) for path, auth, agent in api.seen if path == f"/v1/world/objects/{OBJ}"]
     assert [auth for auth, _ in forwarded] == [f"Bearer {FULL}", f"Bearer {READ}"]
     assert all(agent.startswith("tkos-world-mcp-remote/") and "(mcp " in agent for _, agent in forwarded)
+    # 认凭证的 whoami 也报客户端：会话建起来以后带上握手时的客户端名，使用采样分得出是哪个客户端
+    checks = [(auth, agent) for path, auth, agent in api.seen if path == "/v1/whoami"]
+    assert all(agent.startswith("tkos-world-mcp-remote/") for _, agent in checks)
+    assert {auth for auth, agent in checks if "(mcp " in agent} == {f"Bearer {FULL}", f"Bearer {READ}"}
     lines = [json.loads(line) for path in sorted(logs.glob("*.jsonl")) for line in path.read_text().splitlines()]
     assert sorted(line["principal"] for line in lines) == sorted(f"{SCOPE}/{PEOPLE[key][2]}" for key in (FULL, READ))
     assert all(FULL not in json.dumps(line) and READ not in json.dumps(line) for line in lines)

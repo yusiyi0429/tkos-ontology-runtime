@@ -71,10 +71,15 @@ class WorldTokens:
 
     def __init__(self, http: httpx.AsyncClient) -> None:
         self.http = http
+        # 凭证摘要 → 会话握手后的 User-Agent。认凭证这一路也带上，凭证使用采样才分得出客户端：
+        # 采样每分钟一次，先到的多半就是这次 whoami。会话建起来之前只报本工具名与版本。
+        self.agents: dict[str, str] = {}
 
     async def verify_token(self, token: str) -> AccessToken | None:
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        headers = {"Authorization": f"Bearer {token}", "User-Agent": self.agents.get(digest) or user_agent(TOOL)}
         try:
-            response = await self.http.get("/v1/whoami", headers={"Authorization": f"Bearer {token}"})
+            response = await self.http.get("/v1/whoami", headers=headers)
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise WorldUnavailable(exc.__class__.__name__) from exc
         if response.status_code in (401, 403):
@@ -90,7 +95,7 @@ class WorldTokens:
         scope = body.get("scope") if isinstance(body.get("scope"), dict) else {}
         if principal.get("principal_type") not in ("human", "agent"):
             return None
-        return AccessToken(token=token, client_id=hashlib.sha256(token.encode()).hexdigest(), scopes=[],
+        return AccessToken(token=token, client_id=digest, scopes=[],
                            expires_at=_expires(credential.get("expires_at")),
                            subject=f"{scope.get('scope_id')}/{principal.get('principal_id')}",
                            claims={"access_level": credential.get("access_level"),
@@ -113,8 +118,8 @@ class _Bearer:
 class RemoteTools:
     """按会话分派：每个会话第一次用到时选面、建 WorldTools，之后沿用；会话结束随之回收。"""
 
-    def __init__(self, http: httpx.AsyncClient, log_dir: Path, version: str) -> None:
-        self.http, self.log_dir, self.version = http, log_dir, version
+    def __init__(self, http: httpx.AsyncClient, log_dir: Path, version: str, tokens: WorldTokens | None = None) -> None:
+        self.http, self.log_dir, self.version, self.tokens = http, log_dir, version, tokens
         self.sessions: weakref.WeakKeyDictionary[ServerSession, WorldTools | None] = weakref.WeakKeyDictionary()
         self.pruned_at = 0.0
 
@@ -140,7 +145,10 @@ class RemoteTools:
         token = user.access_token
         params = ctx.session.client_params
         reported = f" ({params.client_info.name[:80]} {params.client_info.version[:80]})" if params else ""
-        http = _Bearer(self.http, token.token, user_agent(TOOL) + reported)
+        agent = user_agent(TOOL) + reported
+        if self.tokens is not None:
+            self.tokens.agents[token.client_id] = agent
+        http = _Bearer(self.http, token.token, agent)
         face = await self.face(http, (token.claims or {}).get("access_level"))
         self.prune()
         tools = face and WorldTools(http, RunLog(self.log_dir, face, principal=token.subject), face)  # type: ignore[arg-type]
@@ -180,7 +188,8 @@ def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO
     """远程 MCP 的 ASGI 应用：/mcp，加受保护资源元数据 /.well-known/oauth-protected-resource/mcp。"""
     public = public_url.rstrip("/")
     http = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=60)
-    tools = RemoteTools(http, log_dir, version)
+    tokens = WorldTokens(http)
+    tools = RemoteTools(http, log_dir, version, tokens)
     server = Server("tkos-world", instructions=INSTRUCTIONS, on_list_tools=tools.list_tools,
                     on_call_tool=tools.call_tool)
     host = urlsplit(public).netloc
@@ -189,7 +198,7 @@ def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO
         # 令牌就是 world 的凭证，受众是整个 world（ADR-0017 决定五），不按 /mcp 这个资源再核一次。
         auth=AuthSettings(issuer_url=public, resource_server_url=f"{public}/mcp", required_scopes=[],
                           validate_token_resource=False),
-        token_verifier=WorldTokens(http),
+        token_verifier=tokens,
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
             allowed_hosts=[host, "127.0.0.1:*", "localhost:*"], allowed_origins=[public]),

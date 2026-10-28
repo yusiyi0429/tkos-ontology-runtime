@@ -21,9 +21,13 @@ from . import db
 from .errors import GovernedError
 
 PARAMS = "scrypt:17:8:1"
-MIN_LENGTH, MAX_LENGTH = 15, 256
-# NIST SP 800-63B-4 要比对常见与已泄露的密码。15 位以上的常见密码不多，这里只放最常见的一小撮与它们的模式，不是完整的泄露库。
-_COMMON = {"123456789012345", "1234567890123456", "qwertyuiopasdfg", "qwertyuiopasdfgh", "passwordpassword",
+# 至少 8 个字符（本人 10/28 定：15 位强制没必要）。NIST SP 800-63B-4 对单因素密码要 15 位，这里不满足；靠黑名单、
+# 连续输错锁定与按来源限流兜住。黑名单只放最常见的一小撮与它们的模式，不是完整的泄露库。
+MIN_LENGTH, MAX_LENGTH = 8, 256
+_COMMON = {"12345678", "123456789", "1234567890", "87654321", "password", "password1", "password123", "passw0rd",
+           "qwertyui", "qwerty123", "qwertyuiop", "1q2w3e4r", "1qaz2wsx", "iloveyou", "abcd1234", "abc12345",
+           "11111111", "88888888", "66666666", "aaaaaaaa", "abcdefgh", "admin123", "welcome1", "examplecorp", "tkosworld",
+           "woaini1314", "a1234567", "zxcvbnm1", "123456789012345", "1234567890123456", "qwertyuiopasdfg", "qwertyuiopasdfgh", "passwordpassword",
            "password1234567", "iloveyouiloveyou", "aaaaaaaaaaaaaaa", "abcdefghijklmno", "abcdefghijklmnop",
            "qwertyuiop12345", "1q2w3e4r5t6y7u8", "examplecorpexamplecorp", "tkosworldtkosworld"}
 
@@ -32,7 +36,7 @@ def password_problem(password: str, email: str = "") -> str | None:
     """新密码不合要求时说明为什么；合要求是 None。只看长度与黑名单，不设组成规则（NIST SP 800-63B-4）。"""
     password = unicodedata.normalize("NFC", password)
     if len(password) < MIN_LENGTH:
-        return f"密码至少 {MIN_LENGTH} 个字符（可以用一句话，空格也算）。"
+        return f"密码至少 {MIN_LENGTH} 个字符。"
     if len(password) > MAX_LENGTH:
         return f"密码最多 {MAX_LENGTH} 个字符。"
     folded = password.casefold()

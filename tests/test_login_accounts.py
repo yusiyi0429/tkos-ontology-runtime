@@ -224,8 +224,11 @@ def test_forms_need_the_csrf_cookie_and_short_passwords_are_refused(seeded, tmp_
     fields = _form(client, "/oauth/setup")
     other = _oauth()
     assert other.post("/oauth/setup", data={**fields, "invite": "x", "password": PASSWORD, "again": PASSWORD}).status_code == 400
-    short = client.post("/oauth/setup", data={**fields, "invite": "x", "password": "short pass", "again": "short pass"})
-    assert short.status_code == 400 and "至少 15 个字符" in short.text
+    short = client.post("/oauth/setup", data={**fields, "invite": "x", "password": "short", "again": "short"})
+    assert short.status_code == 400 and "至少 8 个字符" in short.text
+    fields = _form(client, "/oauth/setup")  # 每次答复都换一个防伪造令牌
+    common = client.post("/oauth/setup", data={**fields, "invite": "x", "password": "password1", "again": "password1"})
+    assert common.status_code == 400 and "太常见" in common.text
 
 
 def test_the_application_role_cannot_read_accounts_codes_or_clients(seeded, tmp_path):

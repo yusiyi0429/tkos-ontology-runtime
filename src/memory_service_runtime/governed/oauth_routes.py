@@ -214,7 +214,7 @@ async def choose_scope(request: Request) -> Response:
 def _setup_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
     body = f"""{_error(message)}<form method="post" action="/oauth/setup">{_hidden({**pending, "csrf": csrf})}
 <label for="invite">邀请码（管理员给的）</label><input id="invite" name="invite" type="password" autocomplete="off" required>
-<label for="password">新密码（至少 15 个字符，可以用一句话）</label>
+<label for="password">新密码（至少 8 个字符）</label>
 <input id="password" name="password" type="password" autocomplete="new-password" required>
 <label for="again">再输一遍</label><input id="again" name="again" type="password" autocomplete="new-password" required>
 <button type="submit">设密码</button></form>
@@ -252,7 +252,7 @@ def _password_form(csrf: str, message: str | None = None, status: int = 200) -> 
     body = f"""{_error(message)}<form method="post" action="/oauth/password">{_hidden({"csrf": csrf})}
 <label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required>
 <label for="current">现在的密码</label><input id="current" name="current" type="password" autocomplete="current-password" required>
-<label for="password">新密码（至少 15 个字符）</label><input id="password" name="password" type="password" autocomplete="new-password" required>
+<label for="password">新密码（至少 8 个字符）</label><input id="password" name="password" type="password" autocomplete="new-password" required>
 <label for="again">再输一遍</label><input id="again" name="again" type="password" autocomplete="new-password" required>
 <button type="submit">改密码</button></form>
 <p class="note">忘了现在的密码，就找管理员签一个邀请码重设。改密码不影响已经登录的客户端。</p>"""

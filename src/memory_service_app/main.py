@@ -16,6 +16,7 @@ from memory_service_runtime.governed.dashboard_routes import router as dashboard
 from memory_service_runtime.governed.routes import install_errors, router as governed_router
 from memory_service_runtime.governed.task_writeback_routes import router as task_writeback_router
 from memory_service_runtime.governed.world_app_routes import router as world_app_router
+from memory_service_runtime.governed.world_app_personal_routes import router as world_app_personal_router
 from memory_service_app import narrative
 from memory_service_runtime.governed.workspace_routes import router as workspace_router
 from memory_service_app.limits import BodyLimitMiddleware
@@ -39,6 +40,7 @@ app.include_router(native_router)
 app.include_router(governed_router)
 app.include_router(task_writeback_router)
 app.include_router(world_app_router)
+app.include_router(world_app_personal_router)
 app.include_router(dashboard_router)
 app.include_router(workspace_router)
 from memory_service_runtime.governed.governance import router as governance_router

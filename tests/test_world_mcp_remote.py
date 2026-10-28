@@ -325,6 +325,8 @@ def test_the_personal_application_is_a_separate_channel_and_forwards_exact_reque
 
     names, result = anyio.run(application, FULL)
     assert {"world_app_get_task", "world_app_prepare_task_change", "world_app_submit_task_change", "world_app_verify_task_change"} <= names
+    assert {"world_app_list_personal_actions", "world_app_prepare_personal_action",
+            "world_app_submit_personal_action", "world_app_verify_personal_action"} <= names
     assert "world_record_event" in names and "world_revise_object" not in names and "world_refresh_state" not in names
     assert result == {"received": prepare, "actor_id": PEOPLE[FULL][2]}
     assert api.application_requests == [("/v1/world-app/task-changes/prepare", prepare),
@@ -334,6 +336,7 @@ def test_the_personal_application_is_a_separate_channel_and_forwards_exact_reque
     assert not any(name.startswith("world_app_") for name in legacy)
     readonly, _ = anyio.run(application, READ)
     assert "world_app_submit_task_change" not in readonly and "world_app_verify_task_change" in readonly
+    assert "world_app_submit_personal_action" not in readonly and "world_app_verify_personal_action" in readonly
     response = httpx.post(f"{public}/app/mcp", headers={"Accept": "application/json, text/event-stream"},
                           json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert response.status_code == 401

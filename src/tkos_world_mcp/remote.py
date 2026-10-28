@@ -197,7 +197,7 @@ def _channel(api_url: str, public_url: str, log_dir: Path, version: str, applica
     http = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=60)
     tokens = WorldTokens(http)
     tools = RemoteTools(http, log_dir, version, tokens, application)
-    instructions = "world 本人应用：逐项准备、明确确认、提交与读回；准备不是批准，其他本人动作尚未接通。" if application else INSTRUCTIONS
+    instructions = "world 本人应用：逐项准备、明确确认、提交与读回；准备不是批准，动作以支持清单为准。" if application else INSTRUCTIONS
     server = Server("tkos-world-app" if application else "tkos-world", instructions=instructions, on_list_tools=tools.list_tools,
                     on_call_tool=tools.call_tool)
     host = urlsplit(public).netloc

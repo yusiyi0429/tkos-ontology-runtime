@@ -4,6 +4,7 @@ from dataclasses import replace
 import httpx
 
 from .server import Face, WorldTools, _OBJECT_ID, _schema
+from . import personal
 
 
 TOOLS = {
@@ -34,11 +35,12 @@ POSTS = {"world_app_submit_task_change": "/v1/world-app/task-changes/actions"}
 
 
 def face(base: Face) -> Face:
-    # 应用正常路径只提供读取、普通事件记录和受控 Task 修改，后续本人动作另行交付。
+    # 应用只提供读取、普通事件与明确接通的受控本人操作，不暴露任意业务动作。
     available = {name: tool for name, tool in base.tools.items() if name in base.reads or name == "world_record_event"}
-    return replace(base, tools={**available, **TOOLS}, reads={**base.reads, **READS}, posts=POSTS,
-                   instructions="world 应用入口：复用本人的身份，读取工作、记录普通事实，逐项准备/确认/提交/读回 Task 修改。"
-                   "原 world/0.3 Agent 面在另一条连接，保持锁版；其他本人动作尚未接通。登录或工具许可不等于业务确认。")
+    return replace(base, tools={**available, **TOOLS, **personal.TOOLS}, reads={**base.reads, **READS, **personal.READS},
+                   posts={**POSTS, **personal.POSTS},
+                   instructions="world 应用入口：复用本人身份，读取工作、记录普通事实，逐项准备/确认/提交/读回 Task 修改及有限本人动作。"
+                   "原 world/0.3 Agent 面在另一条连接保持锁版；不支持委托、凭证或身份管理。登录或工具许可不等于业务确认。")
 
 
 class ApplicationTools(WorldTools):
@@ -50,6 +52,6 @@ class ApplicationTools(WorldTools):
         human = body["principal"].get("principal_type") == "human"
         status = "available" if human and body["access_level"] == "full" else "read_only" if human else "human_required"
         body["capabilities"]["task_changes"] = {"status": status, "reason": "Task 修改须逐项由有权本人在当前对话明确确认。"}
-        body["capabilities"]["personal_actions"] = {"status": "partial" if status == "available" else status,
-                                                     "reason": "受控 Task 修改按当前本人权限办理；门、建对象与指派尚未接通。"}
+        body["capabilities"]["personal_actions"] = {"status": "requires_authorization" if status == "available" else status,
+            "reason": "有限本人动作已接通；先列支持清单，再按当前角色逐项准备和确认；不提供委托、凭证或身份管理。"}
         return httpx.Response(200, json=body)

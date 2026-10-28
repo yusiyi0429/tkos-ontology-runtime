@@ -13,7 +13,7 @@
 维护方可在仓库的 `plugins` 目录运行标准 ZIP 构建：
 
 ```sh
-uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.2.0.zip world
+uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.3.0.zip world
 ```
 
 先创建输出目录。ZIP 只包含一个顶层 `world` 目录；成员安装交付包不需要运行此维护命令。安装验证应使用解压后的包，避免只检查源码目录。
@@ -24,6 +24,6 @@ uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.2.0.z
 - 包：校验清单、MCP 连接与技能路径，再用宿主提供的校验器检查实际解压包。
 - 真实接入：按实际客户端和系统组合记录版本、安装/登录过程、公司选择及本人任务读取；不以假的 HTTP 下游或清单通过替代此项。
 
-普通事实记录与读回见 [记录交付说明](world-plugin-recording.md)。后续本人动作、来源授权、持续采集与恢复分别由 #279–#290 交付；#291 与 #292 负责原三人真实闭环和五工作日观察。当前包不作为这些后续能力的完成证据。
+普通事实记录与读回见 [记录交付说明](world-plugin-recording.md)。#279 将插件正常连接切至独立 `/app/mcp`，逐项准备、确认、提交和核对 Task 修改，见 [ADR-0018](adr/0018-personal-dialogue-application.md)。后续本人动作、来源授权、持续采集与恢复分别由 #280–#290 交付；#291 与 #292 负责原三人真实闭环和五工作日观察。当前包不作为这些后续能力的完成证据。
 
 格式依据：[OpenAI 插件打包](https://developers.openai.com/plugins/build/plugins)、[Claude Code 清单](https://code.claude.com/docs/en/plugins-reference)。Codex/Claude 的兼容配置使用 `http` 类型，Agent Plugins 清单使用 `streamable-http`；两者均依赖现有 world OAuth 发现流程。

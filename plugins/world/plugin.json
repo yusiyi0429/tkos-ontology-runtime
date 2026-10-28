@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "world",
-  "version": "0.2.0",
-  "description": "连接 world，核对身份、范围与能力，查询工作，记录普通事实并读回结果。",
+  "version": "0.3.0",
+  "description": "连接 world，查询工作、记录事实，在原对话逐项确认 Task 修改并读回结果。",
   "extensions": {
     "com.openai": {
       "onboardingSkill": "./skills/world-connect/SKILL.md"

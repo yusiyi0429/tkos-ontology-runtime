@@ -23,6 +23,7 @@
 """
 from __future__ import annotations
 
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
 import time
 import hashlib
@@ -44,11 +45,13 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
 
 from tkos_world_cli import user_agent
 from tkos_world_cli.cli import AUTO, listed_contract
 
 from .server import CONTRACT_VERSIONS, Face, RunLog, WorldTools, _error, face_for, narrowed
+from .application import ApplicationTools, face as application_face
 
 TOOL = "tkos-world-mcp-remote"
 KEEP_SECONDS, RECHECK_SECONDS = 30 * 86400, 3600
@@ -118,8 +121,10 @@ class _Bearer:
 class RemoteTools:
     """按会话分派：每个会话第一次用到时选面、建 WorldTools，之后沿用；会话结束随之回收。"""
 
-    def __init__(self, http: httpx.AsyncClient, log_dir: Path, version: str, tokens: WorldTokens | None = None) -> None:
+    def __init__(self, http: httpx.AsyncClient, log_dir: Path, version: str, tokens: WorldTokens | None = None,
+                 application: bool = False) -> None:
         self.http, self.log_dir, self.version, self.tokens = http, log_dir, version, tokens
+        self.application = application
         self.sessions: weakref.WeakKeyDictionary[ServerSession, WorldTools | None] = weakref.WeakKeyDictionary()
         self.pruned_at = 0.0
 
@@ -151,7 +156,8 @@ class RemoteTools:
         http = _Bearer(self.http, token.token, agent)
         face = await self.face(http, (token.claims or {}).get("access_level"))
         self.prune()
-        tools = face and WorldTools(http, RunLog(self.log_dir, face, principal=token.subject), face)  # type: ignore[arg-type]
+        handler = ApplicationTools if self.application else WorldTools
+        tools = face and handler(http, RunLog(self.log_dir, face, principal=token.subject), face)  # type: ignore[arg-type]
         self.sessions[ctx.session] = tools
         return tools
 
@@ -162,6 +168,8 @@ class RemoteTools:
                 selected = face_for(listed_contract(await http.get("/v1/world/objects", params={"limit": 1})) or "")
             except (httpx.HTTPError, httpx.InvalidURL):
                 selected = None
+        if selected and self.application:
+            selected = application_face(selected) if selected.contract_version == "tkos.world/0.3" else None
         return selected and narrowed(selected, level)
 
     async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
@@ -184,19 +192,20 @@ async def _unavailable(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"error": {"code": "INTERNAL", "message": "internal error"}}, status_code=500)
 
 
-def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO) -> Starlette:
-    """远程 MCP 的 ASGI 应用：/mcp，加受保护资源元数据 /.well-known/oauth-protected-resource/mcp。"""
+def _channel(api_url: str, public_url: str, log_dir: Path, version: str, application: bool = False) -> Starlette:
     public = public_url.rstrip("/")
     http = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=60)
     tokens = WorldTokens(http)
-    tools = RemoteTools(http, log_dir, version, tokens)
-    server = Server("tkos-world", instructions=INSTRUCTIONS, on_list_tools=tools.list_tools,
+    tools = RemoteTools(http, log_dir, version, tokens, application)
+    instructions = "world 本人应用：逐项准备、明确确认、提交与读回；准备不是批准，其他本人动作尚未接通。" if application else INSTRUCTIONS
+    server = Server("tkos-world-app" if application else "tkos-world", instructions=instructions, on_list_tools=tools.list_tools,
                     on_call_tool=tools.call_tool)
     host = urlsplit(public).netloc
+    path = "/app/mcp" if application else "/mcp"
     app = server.streamable_http_app(
-        streamable_http_path="/mcp",
+        streamable_http_path=path,
         # 令牌就是 world 的凭证，受众是整个 world（ADR-0017 决定五），不按 /mcp 这个资源再核一次。
-        auth=AuthSettings(issuer_url=public, resource_server_url=f"{public}/mcp", required_scopes=[],
+        auth=AuthSettings(issuer_url=public, resource_server_url=f"{public}{path}", required_scopes=[],
                           validate_token_resource=False),
         token_verifier=tokens,
         transport_security=TransportSecuritySettings(
@@ -205,7 +214,37 @@ def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO
     )
     # 认凭证时连不上 HTTP 面，异常从认证中间件抛出，只有服务器错误这一层接得住：答 503。
     app.add_exception_handler(Exception, _unavailable)
+    original_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application):
+        try:
+            async with original_lifespan(application):
+                yield
+        finally:
+            await http.aclose()
+
+    app.router.lifespan_context = lifespan
     return app
+
+
+def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO) -> Starlette:
+    """Same service, separate authenticated MCP channels and resource metadata."""
+    legacy = _channel(api_url, public_url, log_dir, version)
+    application = _channel(api_url, public_url, log_dir / "application", version, application=True)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(legacy.router.lifespan_context(legacy))
+            await stack.enter_async_context(application.router.lifespan_context(application))
+            yield
+
+    return Starlette(routes=[
+        Route("/app/mcp", application, methods=["GET", "POST", "DELETE"]),
+        Route("/.well-known/oauth-protected-resource/app/mcp", application, methods=["GET"]),
+        Mount("/", legacy),
+    ], lifespan=lifespan)
 
 
 def main() -> None:

@@ -38,7 +38,7 @@ TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import partial
 import json
@@ -133,6 +133,8 @@ class Face:
     ref: re.Pattern[str]  # 引用的业务形式：运行日志按它从返回里取引用集合
     component: re.Pattern[str] | None  # 组件形式的引用：块里带着内容回来的组件算读到（0.2）
     instructions: str
+    # 独立应用入口的写入直接走应用 HTTP 适配层，不伪装成冻结契约动作。
+    posts: dict[str, str] = field(default_factory=dict)
 
 
 FACE = Face(CONTRACT_VERSION, TOOLS, _READS, _REF, None, "tkos.world/0.1 业务世界：四读三写，写入须带三项声明。")
@@ -417,10 +419,12 @@ class WorldTools:
         except (KeyError, jsonschema.ValidationError) as exc:
             message = f"unknown tool {name}" if isinstance(exc, KeyError) else exc.message
             return finish(name, arguments, None, _error("INVALID_ARGUMENTS", message, client=client))
-        body = None if name in self.face.reads else _envelope(name, arguments, self.face.contract_version)
+        body = None if name in self.face.reads or name in self.face.posts else _envelope(name, arguments, self.face.contract_version)
         key = body and body["idempotency_key"]
         try:
-            if body is None:
+            if name in self.face.posts:
+                response = await self.http.post(self.face.posts[name], json=arguments)
+            elif body is None:
                 response = await self.read(name, arguments)
             else:
                 response = await self.http.post("/v1/actions/prepare", json=body)

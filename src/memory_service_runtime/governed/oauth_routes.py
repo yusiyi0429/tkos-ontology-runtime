@@ -6,7 +6,7 @@ provider，加上三张页：登录（/oauth/login）、凭邀请码设密码（
   客户端与跳转地址，所以改隐藏字段只会让自己的登录失败。
 - 发出的令牌就是一枚 world 凭证（90 天，不替换别的凭证），没有刷新令牌；/revoke 不开，吊销走控制面。
 - 表单带防伪造的令牌（同值的 cookie 与隐藏字段），页面禁止被嵌入，不缓存。
-- 资源只认 <对外地址>/mcp（或整个 world）：令牌的受众是整个 world（ADR-0017 决定五）。
+- 资源只认整个 world、/mcp 与独立本人应用 /app/mcp：令牌的受众是整个 world（ADR-0017 决定五、ADR-0018）。
 """
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ class WorldProvider:
 
     def __init__(self, public: str) -> None:
         self.public = public
-        self.resources = {public, f"{public}/mcp"}
+        self.resources = {public, f"{public}/mcp", f"{public}/app/mcp"}
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
         info = await _off_loop(login_accounts.client, client_id)

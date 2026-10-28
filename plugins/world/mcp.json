@@ -3,7 +3,7 @@
   "mcpServers": {
     "world": {
       "type": "streamable-http",
-      "url": "https://world.example.com/mcp"
+      "url": "https://world.example.com/app/mcp"
     }
   }
 }

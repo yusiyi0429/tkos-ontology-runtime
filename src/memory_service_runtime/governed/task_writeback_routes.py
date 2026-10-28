@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime, timezone
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Callable, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -295,12 +295,19 @@ def prepare_task_change(body: PrepareChange, token: Annotated[str, Depends(beare
 
 @router.post("/actions")
 def apply_task_change(body: GuardedTaskAction, token: Annotated[str, Depends(bearer)]):
+    return execute_task_change(body, token)
+
+
+def execute_task_change(body: GuardedTaskAction, token: str,
+                        authorize: Callable[[db.AuthContext], None] | None = None):
     action = _bound_action(body)
     if body.action.action_type == "world_refresh_state":
-        return _execute_state(body, action, token)
+        return _execute_state(body, action, token, authorize)
     subject_id = world_v03_models.parse_ref(body.baseline.subject_ref)["object_id"]
     with db.transaction(token) as (conn, ctx):
         db.require_write(ctx)
+        if authorize:
+            authorize(ctx)
 
         def check():
             view, events = _baseline_check(conn, ctx, body.baseline)
@@ -335,7 +342,14 @@ def _bound_action(body):
 
 @router.post("/verify")
 def verify_task_change(body: VerifyTaskChange, token: Annotated[str, Depends(bearer)]):
+    return verify_change(body, token)
+
+
+def verify_change(body: VerifyTaskChange, token: str, authorize: Callable[[db.AuthContext], None] | None = None,
+                  expected_actor_id: str | None = None):
     with db.transaction(token) as (conn, ctx):
+        if authorize:
+            authorize(ctx)
         subject_id = world_v03_models.parse_ref(body.command.baseline.subject_ref)["object_id"]
         _view, events, baseline = _task_context(conn, ctx, subject_id)
         action = _bound_action(body.command)
@@ -352,6 +366,8 @@ def verify_task_change(body: VerifyTaskChange, token: Annotated[str, Depends(bea
                 return {"interface_version": INTERFACE_VERSION, "recorded": False, "stale_baseline": stale}
             receipt_id = matched["receipt_id"]
         receipt = readers.action_receipt(conn, ctx, str(receipt_id))["receipt"]
+        if expected_actor_id is not None and receipt["actor_id"] != expected_actor_id:
+            raise GovernedError("RECEIPT_MISMATCH", "This application request belongs to its original person.", status=409)
         row = conn.execute("SELECT request_hash FROM gov_action_receipts WHERE scope_id=%s AND receipt_id=%s",
                            (ctx.scope_id, str(receipt_id))).fetchone()
         if row["request_hash"] != digest:
@@ -493,11 +509,13 @@ def _state_action(conn, ctx, baseline, original_action):
     return action
 
 
-def _execute_state(body, bound_action, token):
+def _execute_state(body, bound_action, token, authorize=None):
     subject_id = world_v03_models.parse_ref(body.baseline.subject_ref)["object_id"]
     source = body.source
     with db.transaction(token) as (conn, ctx):
         db.require_write(ctx)
+        if authorize:
+            authorize(ctx)
         action = _state_action(conn, ctx, body.baseline, bound_action)
 
         def check_baseline():

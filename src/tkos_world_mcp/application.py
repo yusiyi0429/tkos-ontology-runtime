@@ -1,0 +1,55 @@
+"""Tools for the separate personal application; the frozen Agent faces stay unchanged."""
+from dataclasses import replace
+
+import httpx
+
+from .server import Face, WorldTools, _OBJECT_ID, _schema
+
+
+TOOLS = {
+    "world_app_get_task": (
+        "world 应用入口：读取 Task 当前字段、来源时间、版本基线和实际治理状态。",
+        _schema({"task_id": _OBJECT_ID}, ["task_id"])),
+    "world_app_prepare_task_change": (
+        "world 应用入口：准备一项 Task 组件、依赖或状态差异，不提交。source 含 event_ref、conclusion_id、"
+        "source_version、classification、quote；change 沿 Task 写回的 component/depends_on/state 格式。"
+        "返回 before/after、来源、基线、影响和绑定本人的准确 request；仅当前对话逐项明确确认后才能提交。",
+        _schema({"task_id": _OBJECT_ID, "source": {"type": "object"}, "change": {"type": "object"}},
+                ["task_id", "source", "change"])),
+    "world_app_submit_task_change": (
+        "world 应用入口：提交本人本轮明确确认的一项原 request 与 confirmation。confirmation 含 mode=current_dialogue、"
+        "decision=confirm、approved_digest、text（本人原话）、confirmed_at（带时区）；拒绝、含糊回应或自动任务不能填成确认。"
+        "准确请求和确认原样保留；丢响应用同一份 verify 或重放，不重准备、换键或跨本人/公司复用。"
+        "转述不是独立人类签名，提交后仍须核对独立读回与实际业务状态。",
+        _schema({"request": {"type": "object"}, "confirmation": {"type": "object"}}, ["request", "confirmation"])),
+    "world_app_verify_task_change": (
+        "world 应用入口：只读核对原 submission 的准确回执与字段/来源状态，receipt_id 可省略以找回丢失响应。"
+        "submission 必须是原 request 与原 confirmation，不是新的决定；只认当前本人及同一公司。",
+        _schema({"submission": {"type": "object"}, "receipt_id": _OBJECT_ID}, ["submission"])),
+}
+READS = {"world_app_get_task": ("GET", "/v1/task-writeback/tasks/{task_id}", ()),
+         "world_app_prepare_task_change": ("POST", "/v1/world-app/task-changes/prepare", ()),
+         "world_app_verify_task_change": ("POST", "/v1/world-app/task-changes/verify", ())}
+POSTS = {"world_app_submit_task_change": "/v1/world-app/task-changes/actions"}
+
+
+def face(base: Face) -> Face:
+    # 应用正常路径只提供读取、普通事件记录和受控 Task 修改，后续本人动作另行交付。
+    available = {name: tool for name, tool in base.tools.items() if name in base.reads or name == "world_record_event"}
+    return replace(base, tools={**available, **TOOLS}, reads={**base.reads, **READS}, posts=POSTS,
+                   instructions="world 应用入口：复用本人的身份，读取工作、记录普通事实，逐项准备/确认/提交/读回 Task 修改。"
+                   "原 world/0.3 Agent 面在另一条连接，保持锁版；其他本人动作尚未接通。登录或工具许可不等于业务确认。")
+
+
+class ApplicationTools(WorldTools):
+    async def read(self, name: str, arguments: dict) -> httpx.Response:
+        response = await super().read(name, arguments)
+        if name != "world_get_connection" or response.status_code != 200:
+            return response
+        body = response.json()
+        human = body["principal"].get("principal_type") == "human"
+        status = "available" if human and body["access_level"] == "full" else "read_only" if human else "human_required"
+        body["capabilities"]["task_changes"] = {"status": status, "reason": "Task 修改须逐项由有权本人在当前对话明确确认。"}
+        body["capabilities"]["personal_actions"] = {"status": "partial" if status == "available" else status,
+                                                     "reason": "受控 Task 修改按当前本人权限办理；门、建对象与指派尚未接通。"}
+        return httpx.Response(200, json=body)

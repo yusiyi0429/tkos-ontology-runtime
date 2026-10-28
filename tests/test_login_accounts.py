@@ -81,12 +81,12 @@ def _register(client, name="Synthetic Codex"):
     return answer.json()["client_id"]
 
 
-def _start(client, client_id):
+def _start(client, client_id, resource=None):
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     answer = client.get("/authorize", params={"response_type": "code", "client_id": client_id, "redirect_uri": CALLBACK,
                                               "code_challenge": challenge, "code_challenge_method": "S256",
-                                              "state": "synthetic-state", "resource": f"{PUBLIC}/mcp"})
+                                              "state": "synthetic-state", "resource": resource or f"{PUBLIC}/mcp"})
     assert answer.status_code == 302, answer.text
     login = answer.headers["location"]
     assert login.startswith(f"{PUBLIC}/oauth/login?")
@@ -109,9 +109,10 @@ def _code(answer):
     return query["code"][0]
 
 
-def _token(client, client_id, code, verifier):
+def _token(client, client_id, code, verifier, resource=None):
     return client.post("/token", data={"grant_type": "authorization_code", "code": code, "redirect_uri": CALLBACK,
-                                       "client_id": client_id, "code_verifier": verifier})
+                                       "client_id": client_id, "code_verifier": verifier,
+                                       **({"resource": resource} if resource else {})})
 
 
 def _setup_and_log_in(seeded, tmp_path, client, client_id):
@@ -158,6 +159,23 @@ def test_setup_then_token_gives_the_person_a_new_world_credential_beside_their_o
     written = json.dumps(_events(seeded), default=str)
     assert {"login_account_set", "credential_login_issued"} <= {e["event_type"] for e in _events(seeded)}
     assert not any(secret in written for secret in (invite, body["access_token"], PASSWORD, seeded["email"]))
+
+
+def test_the_application_resource_completes_setup_authorization_and_token_exchange(seeded, tmp_path):
+    client = _oauth()
+    client_id = _register(client)
+    resource = f"{PUBLIC}/app/mcp"
+    invite = _invite(seeded, tmp_path / "application.invite")
+    verifier, pending = _start(client, client_id, resource=resource)
+    assert pending["resource"] == [resource]
+    fields = _form(client, "/oauth/setup", {key: value[0] for key, value in pending.items()})
+    answer = client.post("/oauth/setup", data={**fields, "invite": invite, "password": PASSWORD, "again": PASSWORD})
+    token = _token(client, client_id, _code(answer), verifier, resource=resource)
+    assert token.status_code == 200, token.text
+    who = _api().get("/v1/whoami", headers={"Authorization": f"Bearer {token.json()['access_token']}"})
+    assert who.status_code == 200
+    assert who.json()["scope"]["scope_id"] == seeded["scope_id"]
+    assert who.json()["principal"]["principal_id"] == seeded["actors"]["ceo"]["principal_id"]
 
 
 def test_an_authorization_code_works_once_and_only_with_its_verifier(seeded, tmp_path):

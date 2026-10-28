@@ -50,6 +50,7 @@ class FakeApi(ThreadingHTTPServer):
         self.assignments = [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
         self.recorded: dict[str, dict] = {}
         self.lose_record_reply = False
+        self.application_requests: list[tuple[str, dict]] = []
 
     @property
     def url(self) -> str:
@@ -99,9 +100,13 @@ class Handler(BaseHTTPRequestHandler):
         person = PEOPLE.get(auth.removeprefix("Bearer "))
         if person is None:
             return self.answer(401, {"error": {"code": "UNAUTHENTICATED", "message": "no"}})
-        if person[1] != "full":
+        if person[1] != "full" and self.path not in {
+                "/v1/world-app/task-changes/prepare", "/v1/world-app/task-changes/verify"}:
             return self.answer(403, {"error": {"code": "READ_ONLY_CREDENTIAL", "message": "read only"}})
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path.startswith("/v1/world-app/task-changes/"):
+            self.server.application_requests.append((self.path, request))
+            return self.answer(200, {"received": request, "actor_id": person[2]})
         if self.path == "/v1/actions/prepare" and request["action_type"] == "world_record_event":
             return self.answer(200, {"expected_versions": []})
         if self.path == "/v1/actions" and request["action_type"] == "world_record_event":
@@ -290,6 +295,52 @@ def test_lost_fact_response_replays_the_same_request_then_reads_receipt_and_even
     # 可按当前权限读到共享回执，实际作者仍是原记录者；非业务写入的准备同样不能越过写权限。
     assert anyio.run(read_only_verification)["receipt"] == receipt
     assert PEOPLE[READ][2] != receipt["actor_id"]
+
+
+def test_the_personal_application_is_a_separate_channel_and_forwards_exact_requests(world) -> None:
+    api, public, _ = world
+    prepare = {"task_id": OBJ, "source": {"event_ref": f"event:{FACT_EVENT}"},
+               "change": {"kind": "component", "component_id": "criterion-1"}}
+    submission = {"request": {"digest": "prepared-request"}, "confirmation": {"decision": "confirm"}}
+
+    async def application(token):
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    names = {tool.name for tool in (await session.list_tools()).tools}
+                    args = {key: json.dumps(value) if isinstance(value, dict) else value for key, value in prepare.items()}
+                    prepared = await session.call_tool("world_app_prepare_task_change", args)
+                    assert not prepared.is_error
+                    if token == FULL:
+                        written = await session.call_tool("world_app_submit_task_change", submission)
+                        assert not written.is_error
+                        assert json.loads(written.content[0].text)["received"] == submission
+                        proof = await session.call_tool("world_app_verify_task_change", {"submission": submission})
+                        assert not proof.is_error
+                    else:
+                        refused = await session.call_tool("world_app_submit_task_change", submission)
+                        assert refused.is_error
+                    return names, json.loads(prepared.content[0].text)
+
+    names, result = anyio.run(application, FULL)
+    assert {"world_app_get_task", "world_app_prepare_task_change", "world_app_submit_task_change", "world_app_verify_task_change"} <= names
+    assert "world_record_event" in names and "world_revise_object" not in names and "world_refresh_state" not in names
+    assert result == {"received": prepare, "actor_id": PEOPLE[FULL][2]}
+    assert api.application_requests == [("/v1/world-app/task-changes/prepare", prepare),
+                                        ("/v1/world-app/task-changes/actions", submission),
+                                        ("/v1/world-app/task-changes/verify", {"submission": submission})]
+    legacy, _ = anyio.run(_session, public, FULL)
+    assert not any(name.startswith("world_app_") for name in legacy)
+    readonly, _ = anyio.run(application, READ)
+    assert "world_app_submit_task_change" not in readonly and "world_app_verify_task_change" in readonly
+    response = httpx.post(f"{public}/app/mcp", headers={"Accept": "application/json, text/event-stream"},
+                          json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert response.status_code == 401
+    metadata_url = f"{public}/.well-known/oauth-protected-resource/app/mcp"
+    assert f'resource_metadata="{metadata_url}"' in response.headers["WWW-Authenticate"]
+    metadata = httpx.get(metadata_url).json()
+    assert metadata["resource"] == f"{public}/app/mcp" and metadata["authorization_servers"] == [public]
 
 
 def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -> None:

@@ -17,6 +17,18 @@ function render(state) {
   $('person').textContent = state.person?.person ?? '尚未连接';
   $('company').textContent = state.person?.company ?? '连接后核对';
   $('device').textContent = state.device_id;
+  const account = state.account;
+  $('world-origin').hidden = !account.test;
+  $('world-origin').textContent = account.test ? `测试 world：${account.origin}` : '';
+  $('account-message').textContent = account.message;
+  $('expires').textContent = account.expires_at ? date(account.expires_at) : '未连接';
+  $('connect').textContent = account.status === 'login_required' ? '重新连接 world' : '连接 world';
+  $('connect').hidden = ['connecting', 'connected'].includes(account.status);
+  $('connect').disabled = !['disconnected', 'login_required', 'failed'].includes(account.status);
+  $('cancel-connect').hidden = account.status !== 'connecting';
+  $('disconnect').hidden = !account.stored;
+  $('revocation').hidden = !(account.stored || account.removed);
+  $('revocation').textContent = account.revocation;
   $('format').value = state.source_format;
   $('format').disabled = state.enabled;
   $('location').textContent = state.location ?? '尚未选择目录';
@@ -40,6 +52,9 @@ async function action(work) {
   try { render(await work()); }
   catch { $('message').textContent = '这项操作未完成，原设置与进度已保留。请重试或联系维护方。'; }
 }
+$('connect').onclick = () => action(window.worldCapture.connect);
+$('cancel-connect').onclick = () => action(window.worldCapture.cancelConnect);
+$('disconnect').onclick = () => action(window.worldCapture.disconnect);
 $('folder').onclick = () => action(() => window.worldCapture.chooseFolder($('format').value));
 $('selection').onchange = () => action(() => window.worldCapture.chooseSelection($('selection').value));
 $('start').onclick = () => action(window.worldCapture.start);

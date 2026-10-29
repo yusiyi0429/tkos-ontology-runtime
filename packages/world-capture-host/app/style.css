@@ -23,6 +23,9 @@ dt { font-size:11px; color:var(--muted); margin-top:17px; }
 dd { margin:3px 0 0; overflow-wrap:anywhere; }
 .identifier { font-size:11px; font-family:ui-monospace,Consolas,monospace; }
 .aside-note { color:var(--muted); font-size:12px; margin-top:28px; }
+.account-message { font-size:12px; }
+.account-controls { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+#revocation { margin-top:14px; font-size:11px; }
 section[aria-labelledby] { padding-left:30px; }
 label { display:block; font-size:12px; color:var(--muted); margin:18px 0 6px; }
 select { width:100%; min-height:35px; padding:7px 10px; border:1px solid #bdcfd9; border-radius:5px; color:var(--ink); background:white; font:inherit; font-size:12px; }

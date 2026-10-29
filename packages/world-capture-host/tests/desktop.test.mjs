@@ -1,51 +1,139 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { _electron as electron } from 'playwright-core';
 import electronPath from 'electron';
+import { osSecretStore, secretTarget, testNames } from '../secret-store.mjs';
+import { syntheticWorld } from './oauth-server.mjs';
+import { overrideRelease } from './release-override.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-test('the native application opens the member UI, chooses a source, and stays stopped without authentication', { timeout: 90000 }, async t => {
+async function files(directory) {
+  const found = [];
+  for (const entry of await readdir(directory, { withFileTypes: true, recursive: true })) {
+    if (entry.isFile()) found.push(join(entry.parentPath, entry.name));
+  }
+  return found;
+}
+
+// Presence of the exact test target without decrypting it (the keychain item belongs to the Electron binary).
+async function stored(metadata) {
+  const target = secretTarget(metadata, testNames);
+  if (process.platform === 'darwin') {
+    return promisify(execFile)('/usr/bin/security', ['find-generic-password', '-s', target.service, '-a', target.account])
+      .then(() => true, () => false);
+  }
+  if (process.platform === 'win32') return await osSecretStore(testNames).read(metadata) !== null;
+  return false;
+}
+
+test('the native application logs in through the system browser, keeps the token out of the UI and deletes it on disconnect', { timeout: 120000 }, async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'world-native-smoke-'));
   const profile = join(temporary, 'profile');
   const source = join(temporary, 'selected');
   await mkdir(source);
+  const world = await syntheticWorld(t);
   const updateServer = createServer((_request, response) => { response.writeHead(503); response.end('Synthetic unavailable update feed.'); });
   await new Promise(resolve => updateServer.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => updateServer.close(resolve)));
   const updateFeed = `http://127.0.0.1:${updateServer.address().port}/unavailable`;
-  const executablePath = process.env.CAPTURE_TEST_APP || electronPath;
-  const args = [...(process.env.CAPTURE_TEST_APP ? [] : [root]), `--user-data-dir=${profile}`];
+  const packaged = process.env.CAPTURE_TEST_APP;
+  const executablePath = packaged || electronPath;
+  let args = [...(packaged ? [] : [root]), `--user-data-dir=${profile}`, `--world-origin=${world.origin}`];
+  if (packaged) {
+    // A packaged build ignores the switch: no world, no login, no test state directory.
+    const ignored = await electron.launch({ executablePath, args, timeout: 20000 });
+    let diagnostics = '';
+    for (const stream of [ignored.process().stdout, ignored.process().stderr]) stream?.on('data', chunk => { diagnostics += chunk; });
+    try {
+      const page = await ignored.firstWindow();
+      // No login exists yet in this run, so the page text and process output carry no secret.
+      await page.getByText('此版本尚未配置 world 地址', { exact: false }).waitFor().catch(async error => {
+        const text = await page.locator('body').innerText().catch(() => '<no page text>');
+        throw new Error(`${error.message}\n--- page ---\n${text}\n--- output ---\n${diagnostics}`);
+      });
+      assert.equal(await page.getByRole('button', { name: '连接 world' }).isDisabled(), true);
+      assert.equal((await page.evaluate(() => window.worldCapture.state())).account.configured, false);
+    } finally { await ignored.close(); }
+    assert.equal(world.calls.length, 0);
+    assert.deepEqual((await readdir(profile)).filter(name => name.startsWith('capture')), ['capture']);
+    // Tests point this disposable copy at the loopback world through its own release.json.
+    await overrideRelease(packaged, { update_feed: null, world_origin: world.origin });
+    args = [`--user-data-dir=${profile}`];
+  }
   const application = await electron.launch({ executablePath, args, timeout: 20000 });
+  let output = '';
+  for (const stream of [application.process().stdout, application.process().stderr]) stream?.on('data', chunk => { output += chunk; });
+  const page = await application.firstWindow();
   try {
-    const page = await application.firstWindow();
     await page.getByRole('heading', { name: '让工作变化有去处。' }).waitFor();
-    await page.getByText('此版本尚未接通组件登录', { exact: false }).waitFor();
+    await page.getByText('请先连接本人 world 账号', { exact: false }).waitFor();
+    await page.getByText(`测试 world：${world.origin}`, { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '启用采集' }).isDisabled(), true);
     const isolation = await page.evaluate(() => ({ node: typeof process, require: typeof require, bridge: typeof window.worldCapture.state }));
     assert.deepEqual(isolation, { node: 'undefined', require: 'undefined', bridge: 'function' });
-    // Only the OS chooser result is substituted; IPC, local metadata and renderer are real.
-    await application.evaluate(({ dialog }, selected) => {
+    // Only the OS chooser result and the system browser are substituted; IPC, OAuth, OS store and renderer are real.
+    await application.evaluate(({ dialog, shell }, selected) => {
       dialog.showOpenDialog = async (_window, options) => {
         if (!options.properties.includes('openDirectory')) throw new Error('Expected the native directory picker.');
         return { canceled: false, filePaths: [selected] };
       };
+      shell.openExternal = async url => { await fetch(url); };
     }, source);
     await page.getByRole('button', { name: '选择目录' }).click();
     await page.getByText(source, { exact: true }).waitFor();
-    const settings = JSON.parse(await readFile(join(profile, 'capture/settings.json'), 'utf8'));
+    const settings = JSON.parse(await readFile(join(profile, 'capture-test/settings.json'), 'utf8'));
     assert.equal(settings.location.root, source);
     assert.equal(settings.selection_id, null);
     assert.equal(Object.keys(settings).some(key => /token|credential/i.test(key)), false);
-    await page.getByRole('button', { name: '启用采集' }).isDisabled().then(value => assert.equal(value, true));
-    assert.equal(await page.getByRole('button', { name: '检查更新' }).isDisabled(), true);
+
+    await page.getByRole('button', { name: '连接 world' }).click();
+    await page.getByText('已连接。凭证只保存在本机系统安全存储', { exact: false }).waitFor();
+    await page.getByText('合成测试成员', { exact: true }).waitFor();
+    await page.getByText('不等于在 world 服务端吊销', { exact: false }).waitFor();
+    const [token] = world.tokens.keys();
+    assert.ok(token);
+    const metadata = JSON.parse(await readFile(join(profile, 'capture-test/account.json'), 'utf8'));
+    assert.equal(metadata.namespace, 'test');
+    await page.getByText(metadata.client_id, { exact: false }).waitFor();
+    assert.equal(world.clients.get(metadata.client_id).client_name, `world-local-capture/${settings.device_id}`);
+    if (['darwin', 'win32'].includes(process.platform)) assert.equal(await stored(metadata), true);
+    const view = await page.evaluate(() => window.worldCapture.state());
+    assert.equal(view.account.status, 'connected');
+    assert.equal(JSON.stringify(view).includes(token), false);
+    assert.equal(await page.getByRole('button', { name: '启用采集' }).isDisabled(), true);
     if (process.env.CAPTURE_SCREENSHOT) await page.screenshot({ path: process.env.CAPTURE_SCREENSHOT });
-    const before = await readFile(join(profile, 'capture/settings.json'), 'utf8');
+
+    // The server rejects the component credential: the next check pauses, deletes it and asks for a new login.
+    world.respond(401);
+    await page.getByRole('button', { name: '选择目录' }).click();
+    await page.getByRole('button', { name: '重新连接 world' }).waitFor();
+    assert.equal(await page.locator('#status').textContent(), '需重新登录');
+    // Deletion is confirmed in the UI only after the OS store has removed the target.
+    await page.getByText('本机保存的凭证已删除', { exact: false }).waitFor();
+    if (['darwin', 'win32'].includes(process.platform)) assert.equal(await stored(metadata), false);
+    world.respond(200);
+
+    await page.getByRole('button', { name: '重新连接 world' }).click();
+    await page.getByText('已连接。凭证只保存在本机系统安全存储', { exact: false }).waitFor();
+    const again = JSON.parse(await readFile(join(profile, 'capture-test/account.json'), 'utf8'));
+    assert.notEqual(again.client_id, metadata.client_id);
+    await page.getByRole('button', { name: '断开并删除本机凭证' }).click();
+    await page.getByText('已停止采集并删除本机保存的组件凭证。', { exact: true }).waitFor();
+    await page.getByText('不等于在 world 服务端吊销', { exact: false }).waitFor();
+    if (['darwin', 'win32'].includes(process.platform)) assert.equal(await stored(again), false);
+    await assert.rejects(readFile(join(profile, 'capture-test/account.json')));
+    assert.equal(await page.locator('#status').textContent(), '未连接');
+
+    assert.equal(await page.getByRole('button', { name: '检查更新' }).isDisabled(), true);
+    const before = await readFile(join(profile, 'capture-test/settings.json'), 'utf8');
     const version = await application.evaluate(({ app }) => app.getVersion());
     const failed = await application.evaluate(async ({ autoUpdater }, feed) => new Promise(resolve => {
       const timeout = setTimeout(() => resolve(false), 45000);
@@ -55,8 +143,17 @@ test('the native application opens the member UI, chooses a source, and stays st
     }), updateFeed);
     assert.equal(failed, true, 'The actual native updater must fail without replacing this unsigned test application.');
     assert.equal(await application.evaluate(({ app }) => app.getVersion()), version);
-    assert.equal(await readFile(join(profile, 'capture/settings.json'), 'utf8'), before);
+    assert.equal(await readFile(join(profile, 'capture-test/settings.json'), 'utf8'), before);
+
+    // No issued token in the profile (settings, progress, account metadata, Chromium storage, logs) or process output.
+    for (const file of await files(profile)) {
+      const content = await readFile(file).catch(() => Buffer.alloc(0));
+      for (const issued of world.tokens.keys()) assert.equal(content.includes(issued), false, file);
+    }
+    for (const issued of world.tokens.keys()) assert.equal(output.includes(issued), false);
   } finally {
+    // A failed run still removes its test-named secret through the application that owns it.
+    await page.evaluate(() => window.worldCapture.disconnect()).catch(() => {});
     await application.close();
     await rm(temporary, { recursive: true, force: true });
   }

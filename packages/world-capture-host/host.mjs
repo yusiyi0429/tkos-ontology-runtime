@@ -10,8 +10,8 @@ export const formats = [
   ['codex-rollout-jsonl/1', 'Codex'], ['claude-session-jsonl/1', 'Claude Code'],
   ['grok-history-jsonl/1', 'Grok 历史导出'], ['grok-updates-jsonl/1', 'Grok 增量'],
 ];
-const messages = {
-  not_connected: '请先连接本人 world 账号。此版本尚未接通组件登录，未读取来源内容。',
+export const messages = {
+  not_connected: '请先连接本人 world 账号。连接前不读取来源内容。',
   source_required: '选择本机目录，再关联已在 world 确认的来源与历史范围。',
   semantic_not_connected: '来源提炼尚未接通，采集已暂停，未读取来源内容。',
   login_required: '本人登录已失效，采集已暂停。请重新连接 world。',

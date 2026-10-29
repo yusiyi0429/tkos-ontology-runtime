@@ -16,7 +16,11 @@
     <div class="workspace">
       <aside aria-label="本人和设备">
         <h2>此设备的连接</h2>
-        <dl><dt>本人</dt><dd id="person">尚未连接</dd><dt>公司</dt><dd id="company">连接后核对</dd><dt>设备</dt><dd id="device" class="identifier"></dd></dl>
+        <dl><dt>本人</dt><dd id="person">尚未连接</dd><dt>公司</dt><dd id="company">连接后核对</dd><dt>组件凭证到期</dt><dd id="expires">未连接</dd><dt>设备</dt><dd id="device" class="identifier"></dd></dl>
+        <p id="world-origin" class="account-message identifier" hidden></p>
+        <p id="account-message" class="account-message">正在读取连接状态。</p>
+        <div class="account-controls"><button id="connect" disabled>连接 world</button><button id="cancel-connect" class="secondary" hidden>取消登录</button><button id="disconnect" class="secondary" hidden>断开并删除本机凭证</button></div>
+        <p id="revocation" class="aside-note" hidden></p>
         <p class="aside-note">基础查询和主动记录可继续在 Agent 中使用；本机采集可按需要启用。</p>
       </aside>
       <section aria-labelledby="source-heading">

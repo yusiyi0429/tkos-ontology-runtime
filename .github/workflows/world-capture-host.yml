@@ -38,10 +38,40 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run runtime
       - run: npm test
+      # Windows only: with enterprise-style PowerShell auditing on, the credential bridge must leave no secret behind.
+      - if: runner.os == 'Windows'
+        name: Enable PowerShell module logging, script block logging and transcription
+        shell: pwsh
+        run: |
+          $base = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell'
+          New-Item "$base\ModuleLogging\ModuleNames" -Force | Out-Null
+          New-ItemProperty "$base\ModuleLogging" -Name EnableModuleLogging -Value 1 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty "$base\ModuleLogging\ModuleNames" -Name '*' -Value '*' -PropertyType String -Force | Out-Null
+          New-Item "$base\ScriptBlockLogging" -Force | Out-Null
+          New-ItemProperty "$base\ScriptBlockLogging" -Name EnableScriptBlockLogging -Value 1 -PropertyType DWord -Force | Out-Null
+          New-Item "$base\Transcription" -Force | Out-Null
+          New-ItemProperty "$base\Transcription" -Name EnableTranscripting -Value 1 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty "$base\Transcription" -Name EnableInvocationHeader -Value 1 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty "$base\Transcription" -Name OutputDirectory -Value "$env:RUNNER_TEMP\powershell-transcripts" -PropertyType String -Force | Out-Null
+          wevtutil sl Microsoft-Windows-PowerShell/Operational /ms:536870912
+          wevtutil sl "Windows PowerShell" /ms:536870912
+          "CAPTURE_POWERSHELL_AUDIT_SINCE=$((Get-Date).ToUniversalTime().ToString('o'))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - if: runner.os == 'Windows'
+        env:
+          CAPTURE_POWERSHELL_TRANSCRIPTS: ${{ runner.temp }}\powershell-transcripts
+        run: npm run test:audit
       - run: npm run test:desktop
       - run: npm run make
       - run: npm run test:packaged
       - run: npm run test:installed
+      # Windows only: Squirrel's uninstall hook must delete the stored component login.
+      - if: runner.os == 'Windows'
+        run: npm run test:uninstall
+      # Windows only: rescan the audit for bridge calls made by the desktop, packaged, installed and uninstall steps.
+      - if: runner.os == 'Windows'
+        env:
+          CAPTURE_POWERSHELL_TRANSCRIPTS: ${{ runner.temp }}\powershell-transcripts
+        run: npm run test:audit
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: world-capture-host-${{ matrix.os }}

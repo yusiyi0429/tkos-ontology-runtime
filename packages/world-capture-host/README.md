@@ -1,8 +1,8 @@
 # world 可选本机宿主：平台工程进展（#284 / #285）
 
-共享 Electron 宿主直接调用 `@tkos/world-capture`，包内带固定版本 Electron/Node。成员通过窗口选择目录和来源类型、关联已在 world 确认的本人来源、查看历史范围/本人/公司/设备/版本/覆盖截止、启用和停止。目录选择只取得位置元数据；登录、当前来源授权和明确的本地提炼能力均接通后才读取正文。授权失效或无法核对时暂停；更换目录清除原来源关联和覆盖显示。
+共享 Electron 宿主直接调用 `@tkos/world-capture`，包内带固定版本 Electron/Node。成员通过窗口连接本人 world 账号、选择目录和来源类型、关联已在 world 确认的本人来源、查看历史范围/本人/公司/凭证到期/设备/版本/覆盖截止、启用和停止。目录选择只取得位置元数据；登录、当前来源授权和明确的本地提炼能力均接通后才读取正文。授权失效或无法核对时暂停；更换目录清除原来源关联和覆盖显示。
 
-**本次工程不是完整 #284/#285 验收。** 生产入口没有连接提供者，明确显示登录未接通。没有 Keychain/Credential Manager、个人令牌文件、Agent secret 读取、后台注册、模型密钥、原始聊天上传或生产连接。独立 OAuth/OS 保存提案仍待决定；本包不替代该决定。测试显式注入短期合成身份与提炼函数，不能当作成员登录或后台理解能力。
+**本次工程不是完整 #284/#285 验收。** 组件已按获准的“独立 OAuth + OS 安全存储”方案接通自己的登录（见“登录与凭据”）；`app/release.json` 尚未配置 world 地址，生产入口因此显示“尚未配置 world 地址”，不连接生产 world。没有个人令牌文件、Agent secret 读取、后台注册、模型密钥或原始聊天上传。测试只用 127.0.0.1 合成授权服务或隔离 Runtime 与测试专用存储名，不能当作成员真实登录或后台理解能力。
 
 ## 工程命令
 
@@ -16,6 +16,8 @@ npm test
 npm run test:desktop
 npm run make
 npm run test:packaged
+npm run test:uninstall   # 仅一次性 Windows CI runner
+npm run test:audit       # 仅开启 PowerShell 审计的 Windows CI runner
 ```
 
 `runtime` 显式下载 lock 中 Electron 版本的官方运行时（Electron 45 不再使用 npm postinstall）。npm 的本项目 `allowScripts` 只允许固定版本的 Forge 原生打包依赖；没有更改全局 npm 安装策略。普通成员不运行上述命令，也不需要安装 Node、Python 或配置 PATH。
@@ -27,18 +29,43 @@ npm run test:packaged
 
 `.github/workflows/world-capture-host.yml` 分别在真实 Mac/Windows runner 上执行依赖安装、核心回归、原生 UI、打包、包内启动和临时安装启动。Windows CI 在一次性 runner 用户中执行真实 Setup；本机临时安装测试只在设置 `CAPTURE_ISOLATED_INSTALL=true` 时允许，复制到临时 Applications 后测试，不安装到本人 Applications。未运行的 CI 不记作已通过。
 
+## 登录与凭据
+
+**连接。** “连接 world”先探测本机安全存储是否真的可用（macOS 在单独的 `<service>.probe` 名下写、读、删一个随机值；Windows 只编译凭据桥，不写秘密），不可用就不发起 OAuth，避免签出无处保存的服务端凭证。随后读 `/.well-known/oauth-authorization-server`：`issuer` 去掉结尾斜杠后必须逐字等于配置的 world origin，授权/令牌/注册端点必须同源，且声明支持 S256。随后只在 `127.0.0.1` 的临时端口监听 `http://127.0.0.1:<端口>/oauth/callback`，以 `client_name=world-local-capture/<设备 id>`、`token_endpoint_auth_method=none` 动态注册一个 public client，用 `shell.openExternal` 打开授权页（主进程只放行配置的 world origin）。回调端口只接受 `Host: 127.0.0.1:<端口>` 的 `GET /oauth/callback`，state 按 SHA-256 摘要常量时间比较；Host、方法、路径或 state 不对的请求只拒绝该请求（不回显参数），不终止登录，避免本机其他进程或网页打断。登录完成、取消、5 分钟超时、浏览器打不开或校验失败时关闭端口并清掉计时器与取消监听；注册未原样保留 redirect_uri、issuer/端点不符、回跳 `iss` 不符都放弃本次登录；令牌端点的重定向不跟随。交换授权码时带原 redirect_uri、PKCE verifier 和 `resource=<world origin>`，再用 `/v1/whoami` 固定本人、scope、公司、access_level 与 expires_at。任何一步失败或取消都不保存、不启用；若失败发生在 world 已签出凭证之后（whoami 无法确认、存储写入失败、登录中被取消或断开），界面显示该次的 client_id 与签发时间，提示需管理员吊销。登录进行中点“断开”会取消并等待这次登录结束，再删除可能已写入的条目。
+
+**与提案不同、以 Runtime 代码为准的地方。**
+
+- Runtime（mcp 库）要求 redirect_uri 与登记值逐字相同，没有 RFC 8252 的回环端口放宽；临时端口每次不同，所以**每次登录登记一个新 client_id**，不是“本设备一个长期 client_id”。新登录写入成功后删除上一枚的本机秘密；服务端的旧凭证不会因此失效。
+- 授权回跳不带 `iss`（Runtime 未实现 RFC 9207）；防混淆依靠单一配置 issuer、元数据逐字核对和每次独立 state。若回跳带 `iss` 也会核对。
+- 每次登录签出独立的 90 天 access token，不替换其他客户端；没有 refresh token、没有 `/revoke`。`issued_to=world-local-capture/<设备 id>`，数据库 label 仍是 `remote-mcp`，没有新增权限类型或服务主体。
+
+**保存位置。** 令牌只在主进程内存和下表的 OS 条目中；`I=SHA256(去结尾斜杠的 issuer)`、`C=SHA256(client_id)`，S/P 为 whoami 读回的 scope/principal，D 为设备公开 id。非秘密元数据（issuer、client_id、签发时间、scope/principal/设备、access_level、expires_at，以及失效后的状态码 `login_required`）写在组件私有目录的 `account.json`。令牌不进命令行参数、stdout、日志、renderer IPC、`settings.json`、`account.json` 或进度文件；桌面测试逐文件扫描整个 Electron profile 与进程输出。
+
+| 平台 | 实际实现 | 与提案 exact target 的差异 |
+| --- | --- | --- |
+| macOS | 固定版本 `@napi-rs/keyring@2.1.2`（N-API 预编译，无安装脚本；后端 `apple-native-keyring-store` 的 keychain store）在宿主进程内写 generic password：service `com.example.world.capture.oauth.v1`，account `I:S:P:C:D`，value 只有该 token。 | 写入的是用户的**文件型 login keychain**，不是 Data Protection Keychain：`kSecUseDataProtectionKeychain` 需要签名与 keychain-access-groups entitlement，本包尚无签名配置；该库也不暴露 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`。因此**没有做到** ThisDeviceOnly 与私有访问组：条目随 login keychain 解锁可用，迁移/还原 login keychain 时可能随之迁移；文件型钥匙串不参与 iCloud 同步（等同 `kSecAttrSynchronizable=false`）。条目 ACL 信任创建它的宿主二进制；未签名包升级后读取可能弹出钥匙串授权。 |
+| Windows | 系统自带 Windows PowerShell 5.1 内 `Add-Type` 的 P/Invoke 调用 `CredWriteW/CredReadW/CredDeleteW`：`CRED_TYPE_GENERIC`，`TargetName=example-org/WorldCapture/OAuth/v1/I/S/P/C/D`，`CRED_PERSIST_LOCAL_MACHINE`，CredentialBlob 只有 token；读取时核对 Type/Persist。 | 与提案一致。实现差异：没有选 `@napi-rs/keyring` 的 Windows 后端，因为它固定 `CRED_PERSIST_ENTERPRISE`（会漫游）且不能改；Windows 包也不带它的 win32 二进制（packager 的 `ignore` 不作用于被剪枝保留的模块目录，改由 forge `packageAfterPrune` 删除）。秘密只在编译出的 C# 类里经 `Console.In`/`Console.Out` 的行协议进出（子进程 stdin/匿名管道），PowerShell 只执行 `Add-Type` 和一次无返回值的方法调用，任何 cmdlet、管道与转录都不接触秘密，因此开启 Module Logging（4103）、Script Block Logging 或 Transcription 也不会记录令牌；Windows CI 的 `npm run test:audit` 在开启这三项后分别要求凭据桥进程的 4103（`Add-Type`）、4104 事件和转录文件都存在（排除扫描进程自身），再核对其中没有令牌；Windows job 末尾再扫一次，覆盖桌面、打包、安装、卸载各步骤里的凭据桥调用。命令行只有固定脚本；企业机器若把 PowerShell 限为 Constrained Language Mode，`Add-Type` 会失败，连接时显示“无法写入本机安全存储”，不保存、不启用，也不降级到文件。 |
+
+OS 存储不能抵御本机同一用户下的恶意代码。打包后的程序只从自身 `release.json` 取 world 地址，忽略 `--world-origin`；该参数只在未打包的开发运行中生效且只接受 `http://127.0.0.1:<端口>`。打包/安装/卸载测试改为在一次性副本或测试安装里改写 `app.asar` 内的 `release.json`（`tests/release-override.mjs`），上传的构建产物不被改动。回环 world 一律使用测试存储名（`com.example.world.capture.oauth.test` / `example-org/WorldCaptureTest/OAuth/v1`）和单独的状态目录 `capture-test`，界面显示“测试 world：<地址>”，不会碰正式条目与正式状态。
+
+**失效与暂停。** 到期（本地按 whoami 的 expires_at 定时或 whoami 明确已过期）或任一请求 401：立即暂停新读取/传递，把 `login_required` 状态写入 `account.json`，删除该 exact target 的本机秘密，保留原计划和覆盖缺口，界面显示“需重新登录”；只有删除确认成功才显示“已删除”，失败则提示用“断开并删除本机凭证”重试，重启后仍显示需重新登录并再试删除。whoami 返回本版本不认识的结构（例如新的 access_level）按“连接中断”处理，不删除秘密。不自动续期，也不再重放旧凭证（服务端恢复后仍需重新连接）。403、角色收窄、来源选择撤回：停止相应来源，保留登录。网络或授权服务不明：暂停为“连接中断”，保留登录，由本人重试。
+
+**断开、停用与卸载。** “断开并删除本机凭证”先停止任务与新获取，再删除该 exact target 和 `account.json`。界面在断开或重新连接前就明确：删除或替换本机秘密**不等于**服务端吊销（world 尚无自助吊销），凭证在到期前仍有效，并列出涉及凭证的 client_id 与签发时间；需要立即收回时，由管理员用控制面 `tkos-governed-control list-credentials` 找到 `issued_to=world-local-capture/<设备 id>` 的凭证，再 `revoke-credential`。Windows 卸载时 Squirrel 以 `--squirrel-uninstall` 启动本程序，组件先按 `capture` 与 `capture-test` 中的 `account.json` 删除 exact target 与元数据再交给 Squirrel（尽力而为，失败不阻断卸载）；Windows CI 的 `npm run test:uninstall` 在一次性 runner 上登录后执行 `Update.exe --uninstall`，核对测试名条目被删除；CI 未运行前不算通过。macOS 把 app 拖进废纸篓不会运行任何代码：卸载前应先在组件内断开；否则钥匙串条目（service `com.example.world.capture.oauth.v1`）会留在 login keychain，可在“钥匙串访问”中删除，服务端凭证仍需管理员吊销。
+
+**后台运行。** 本次不注册 LaunchAgent / Task Scheduler；组件只在本身打开时运行，提案中的后台登录项另行实现与验收。
+
 ## 生命周期、隐私与更新
 
 宿主独立于 Agent 进程；仅在本组件打开、用户登录、本机来源可用且授权有效时运行。退出组件先停止监听和新读取，再等待在途请求落到原 checkpoint；不注册开机任务。注销/关机期间不获取新本机内容；重开后重新核对同人同公司和原选择，复用同一来源进度及原请求。每日 20:30 之后按来源已确认的时区做一次日终检查，不推定这一天有业务进展；无增量仅产生运行回执。历史补传范围仍由已确认的 Source 选择决定。
 
-设置仅保存设备公开 id、所选位置、格式和来源选择 id；必要增量计划沿原 checkpoint 私有保存。POSIX 用户目录 0700、文件 0600；Windows 用系统 `whoami /user` 与 `icacls` 将组件目录的继承权限收敛到当前用户和 SYSTEM。它们不用于业务身份、凭证保存或权限扩大。UI 不显示原文、内部错误、日志或秘密；主进程的有限 IPC 不允许远程导航、任意路径读取或 shell 执行。
+设置仅保存设备公开 id、所选位置、格式和来源选择 id；登录元数据见上节；必要增量计划沿原 checkpoint 私有保存。POSIX 用户目录 0700、文件 0600；Windows 用系统 `whoami /user` 与 `icacls` 将组件目录的继承权限收敛到当前用户和 SYSTEM。它们不用于业务身份、凭证保存或权限扩大。UI 不显示原文、内部错误、日志或秘密；主进程的有限 IPC 不允许远程导航、任意路径读取或 shell 执行。
 
 更新复用 Electron `autoUpdater` / Squirrel，不再写一套替换安装器；来源状态目录不属于更新目标。`app/release.json` 当前没有更新 feed，界面明确提示未接通签名更新。已下载更新仍要等采集空闲并停止后才能重启安装；下载/检查/安装失败保留原进度与当前版本。原生更新失败测试不是成功签名升级的证明。
 
 ## 自动化证据与剩余条件
 
-Node 行为回归覆盖真实所选文件监听、撤销前停止提炼、无登录/无提炼不读正文、原进度重开、来源变更不沿用旧覆盖、私有设置、更新失败和占用延后。桌面测试打开真实 Electron 窗口，走 renderer/preload/IPC，替换的只有系统目录选择结果；另用真实原生更新器制造失败。`tests/test_world_capture_host_db.py` 通过真实 Source HTTP、隔离 app-role PostgreSQL 验证提交后进程退出、原计划重放、独立读回、无重复业务效果及撤销/缺提炼时停止。
+Node 行为回归覆盖真实所选文件监听、撤销前停止提炼、无登录/无提炼不读正文、原进度重开、来源变更不沿用旧覆盖、私有设置、更新失败和占用延后；登录部分用 127.0.0.1 合成授权服务覆盖 state/PKCE/redirect/issuer 不符、取消、超时、回调端口关闭、独立 client、到期/401/403/连接不明、断开删除 exact target，并在 macOS/Windows 上对测试存储名实写、读、删 OS 条目（Windows 另核 Type/Persist）。桌面测试打开真实 Electron 窗口，走 renderer/preload/IPC 与真实 OS 存储，替换的只有系统目录选择结果和系统浏览器（改为直接请求授权地址）；另用真实原生更新器制造失败。`tests/test_world_capture_login_db.py` 让宿主在隔离 Runtime 的真实注册/授权/登录页/令牌端点上登录，核对 `issued_to`、其他客户端凭证不受影响，以及管理员吊销后暂停并删除本机秘密。`tests/test_world_capture_host_db.py` 通过真实 Source HTTP、隔离 app-role PostgreSQL 验证提交后进程退出、原计划重放、独立读回、无重复业务效果及撤销/缺提炼时停止。
 
-仍需：确定并批准组件自身登录/凭据保存方案、接通已获准的本地提炼能力、签名与分发/更新地址、实际支持架构的干净 Mac/Windows 成员安装、真实 OAuth/授权与后台运行条件、成功升级/卸载和故障恢复、三人真实材料与后续五工作日证据。没有发布、部署、安装到本人登录环境或真实 world 写入。
+仍需：配置生产 world 地址、签名后改用 Data Protection Keychain（如仍需要）、接通已获准的本地提炼能力、签名与分发/更新地址、实际支持架构的干净 Mac/Windows 成员安装、两平台系统浏览器真实回跳、Windows 卸载删除秘密、后台运行条件、成功升级/卸载和故障恢复、三人真实材料与后续五工作日证据。没有发布、部署、安装到本人登录环境或真实 world 写入。
 
 技术依据：[Electron 打包](https://www.electronjs.org/docs/latest/tutorial/tutorial-packaging)、[原生更新器](https://www.electronjs.org/docs/latest/api/auto-updater)、[Squirrel.Windows](https://www.electronforge.io/config/makers/squirrel.windows)、[DMG](https://www.electronforge.io/config/makers/dmg)、[原生目录选择](https://www.electronjs.org/docs/latest/api/dialog)、[Windows ACL](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/icacls)。

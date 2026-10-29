@@ -1,12 +1,20 @@
 import { selectedHistoryMatches } from '@tkos/world-capture';
 
-// The caller owns a transient connection. No token is read from or written to disk.
-export function runtimeConnection({ origin, credential, resolve = null }) {
+// One HTTPS world origin; plain HTTP only for a loopback test service.
+export function worldOrigin(origin) {
   const url = new URL(origin);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1'))
-    || url.username || url.password || url.search || url.hash || url.pathname !== '/' || typeof credential !== 'function') {
-    throw new TypeError('Use one world origin and an explicitly supplied in-memory connection.');
+    || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
+    throw new TypeError('Use one world origin.');
   }
+  return url;
+}
+
+// `credential` returns the component's token from memory or the OS store; this module never persists it.
+// `onLoginRequired` lets the owner drop a rejected credential instead of replaying it.
+export function runtimeConnection({ origin, credential, resolve = null, onLoginRequired = () => {} }) {
+  const url = worldOrigin(origin);
+  if (typeof credential !== 'function') throw new TypeError('Use an explicitly supplied in-memory connection.');
   const json = async (path, body) => {
     const token = await credential();
     if (typeof token !== 'string' || !token) throw new Error('not_connected');
@@ -14,19 +22,23 @@ export function runtimeConnection({ origin, credential, resolve = null }) {
       method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(15000),
       headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    if (!response.ok) throw new Error(response.status === 401 ? 'login_required' : response.status === 403 ? 'permission_denied' : 'connection_unavailable');
+    if (response.status === 401) { onLoginRequired(); throw new Error('login_required'); }
+    if (!response.ok) throw new Error(response.status === 403 ? 'permission_denied' : 'connection_unavailable');
     return response.json();
   };
   const identity = async () => {
     const value = await json('/v1/whoami');
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (value.principal?.principal_type !== 'human' || !uuid.test(value.principal.principal_id)
-      || !uuid.test(value.scope?.scope_id) || !['full', 'read'].includes(value.credential?.access_level)
-      || !Number.isFinite(Date.parse(value.credential.expires_at)) || Date.parse(value.credential.expires_at) <= Date.now()) {
-      throw new Error('login_required');
+    const expires = Date.parse(value?.credential?.expires_at);
+    // Only an explicit expiry ends the login here; an answer this version does not understand is not a logout.
+    if (Number.isFinite(expires) && expires <= Date.now()) { onLoginRequired(); throw new Error('login_required'); }
+    if (value?.principal?.principal_type !== 'human' || !uuid.test(value.principal.principal_id)
+      || !uuid.test(value.scope?.scope_id) || !['full', 'read'].includes(value.credential?.access_level) || !Number.isFinite(expires)) {
+      throw new Error('connection_unavailable');
     }
     return { principal_id: value.principal.principal_id, person: value.principal.display_name,
-      scope_id: value.scope.scope_id, company: value.scope.company_id, access_level: value.credential.access_level };
+      scope_id: value.scope.scope_id, company: value.scope.company_id, access_level: value.credential.access_level,
+      expires_at: value.credential.expires_at };
   };
   const selection = async id => (await json(`/v1/world-app/sources/${encodeURIComponent(id)}`)).selection;
   return {

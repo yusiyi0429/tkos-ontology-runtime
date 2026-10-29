@@ -34,6 +34,10 @@ APP_FUNCTIONS = (
     "gov_oauth_authorize(text,uuid,text,text,boolean,text,text,text)", "gov_oauth_code(text)",
     "gov_oauth_exchange(text,text,text,text)", "gov_oauth_client(text)", "gov_oauth_register(text,jsonb,text)",
     "gov_login_change_password(text,text,text,text,text,text)",
+    "gov_source_notice_oauth_claim(text)", "gov_source_notice_oauth_result(text,uuid,jsonb)",
+    "gov_source_notice_binding_confirm(uuid,uuid,uuid,jsonb)", "gov_source_notice_task_context(uuid,uuid)",
+    "gov_source_notice_task_append(uuid,uuid,integer,jsonb,uuid)",
+    "gov_source_notice_read_context(uuid,uuid)", "gov_source_notice_read(text,uuid,text,integer)",
 )
 RUNTIME_TABLES = {"runtime_tasks", "runtime_worker_heartbeats"}
 

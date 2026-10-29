@@ -17,7 +17,7 @@ pytestmark = [pytest.mark.db, pytest.mark.owner]
 
 def test_the_work_item_migration_does_not_promote_existing_reporting_readers(scratch):
     copy, url = scratch
-    paths = [copy / name for name in ("0045_world_app_work_items.sql", "0046_world_app_personal_work_items.sql")]
+    paths = [path for path in sorted(copy.glob("*.sql")) if path.name >= "0045_"]
     contents = {path: path.read_bytes() for path in paths}
     for path in paths:
         path.unlink()

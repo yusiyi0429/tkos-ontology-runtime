@@ -70,6 +70,7 @@ def request_sha256(
     task_type: str,
     payload: dict[str, Any],
     max_attempts: int,
+    delay_seconds: int = 0,
 ) -> str:
     """Hash one operational request using a stable, versioned local encoding."""
     envelope = {
@@ -80,6 +81,8 @@ def request_sha256(
         "taskType": task_type,
         "tenantId": tenant_id,
     }
+    if delay_seconds:
+        envelope["delaySeconds"] = delay_seconds
     try:
         encoded = json.dumps(
             envelope,
@@ -102,6 +105,7 @@ def enqueue_task(
     idempotency_key: str,
     payload: dict[str, Any] | None = None,
     max_attempts: int = 5,
+    delay_seconds: int = 0,
 ) -> EnqueueResult:
     """Create one task, or return the identical reservation for a repeated key."""
     tenant_id = tenant_id.strip()
@@ -119,14 +123,16 @@ def enqueue_task(
         raise ValueError("idempotency_key 长度必须在 1..200 范围内")
     if not 1 <= max_attempts <= 100:
         raise ValueError("max_attempts 必须在 1..100 范围内")
-    digest = request_sha256(tenant_id, organization_id, task_type, body, max_attempts)
+    if type(delay_seconds) is not int or not 0 <= delay_seconds <= 86400:
+        raise ValueError("delay_seconds 必须是 0..86400 的整数")
+    digest = request_sha256(tenant_id, organization_id, task_type, body, max_attempts,delay_seconds)
 
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """INSERT INTO runtime_tasks
                  (tenant_id, organization_id, task_type, idempotency_key,
-                  request_sha256, payload, max_attempts)
-               VALUES (%s, %s, %s, %s, %s, %s, %s)
+                  request_sha256, payload, max_attempts, available_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, now()+make_interval(secs=>%s))
                ON CONFLICT (tenant_id, organization_id, idempotency_key) DO NOTHING
                RETURNING *""",
             (
@@ -137,6 +143,7 @@ def enqueue_task(
                 digest,
                 Jsonb(body),
                 max_attempts,
+                delay_seconds,
             ),
         )
         row = cur.fetchone()

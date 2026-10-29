@@ -2,6 +2,7 @@
 from . import world_app_requests as work_items, world_v03_readers
 from .errors import GovernedError
 from .world_v03_models import parse_ref
+from .world_app_source_fields import review_fields
 
 
 _MESSAGES = {
@@ -27,9 +28,9 @@ def _state(task, block_id):
     return next((block["value"] for block in snapshot["blocks"] if block["id"] == block_id), None) if snapshot else None
 
 
-def _review_reason(conn, ctx, reference, row, active_sources):
-    saved = work_items.get(conn, ctx, reference["item_id"])
-    initial = work_items.get(conn, ctx, reference["item_id"], version=1)
+def _review_reason(conn, ctx, reference, row, active_sources,reader=None):
+    saved = reader.work_item(reference["item_id"]) if reader else work_items.get(conn, ctx, reference["item_id"])
+    initial = reader.work_item(reference["item_id"],version=1) if reader else work_items.get(conn, ctx, reference["item_id"], version=1)
     context = initial["payload"].get("source_change")
     if not context or str(row["import_id"]) not in {context["source_import_id"],
             *(item["import_id"] for item in context["related_requests"])} or context["field_key"] != row["field_key"]:
@@ -53,7 +54,9 @@ def _review_reason(conn, ctx, reference, row, active_sources):
     source = command["source"]["event_ref"]
     if source not in active_sources:
         return "review_basis_unrelated"
-    current = world_v03_readers.read_object(conn, ctx, task_id)
+    if not reader:
+        world_v03_readers.readable(conn,ctx,task_id)
+    read=lambda version=None:reader.task_fields(row,task_id,version) if reader else review_fields(conn,ctx,task_id,field,row["affected_component_id"],version)
     action = command["action"]
     if field["kind"] == "component":
         blocks = action["params"].get("payload", {}).get("blocks", {})
@@ -63,7 +66,8 @@ def _review_reason(conn, ctx, reference, row, active_sources):
         proposed = blocks[block_id]["components"][0]
         if proposed["id"] != component_id:
             return "review_field_mismatch"
-        baseline = world_v03_readers.read_object(conn, ctx, task_id, version=parse_ref(command["baseline"]["subject_ref"])["object_version"])
+        current=read()
+        baseline = read(parse_ref(command["baseline"]["subject_ref"])["object_version"])
         before, actual = _component(baseline, block_id, component_id), _component(current, block_id, component_id)
         attribute = field.get("attribute")
         value = lambda item: item["attributes"].get(attribute) if attribute else item["text"]
@@ -84,21 +88,23 @@ def _review_reason(conn, ctx, reference, row, active_sources):
         key = "artifacts" if block_id == "materials" else "text"
         if action["action_type"] != "world_refresh_state" or block_id not in blocks or key not in blocks[block_id]:
             return "review_field_mismatch"
+        current=read()
         actual = _state(current, block_id)
         if not actual or actual[key] != blocks[block_id][key] or source not in [ref["ref"] for ref in actual["refs"]]:
             return "review_current_field_unverified"
     else:
         if action["action_type"] != "world_relate" or action["params"]["field"] != "depends_on":
             return "review_field_mismatch"
+        current=read()
         actual = next(item["value"] or [] for item in current["business"]["relations"] if item["field"] == "depends_on")
         if [ref["ref"] for ref in actual] != action["params"]["refs"]:
             return "review_current_field_unverified"
     return None
 
 
-def review_verification(conn, ctx, reference, row, active_sources):
+def review_verification(conn, ctx, reference, row, active_sources,reader=None):
     try:
-        reason = _review_reason(conn, ctx, reference, row, active_sources)
+        reason = _review_reason(conn, ctx, reference, row, active_sources,reader)
     except GovernedError:
         reason = "review_read_unavailable"
     return {"status": "current_source_verification_incomplete" if reason else "verified",

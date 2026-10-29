@@ -74,9 +74,11 @@ def object_store_preflight(
 
 def default_handlers() -> dict[str, TaskHandler]:
     from memory_service_runtime.governed.effects import governance_dispatch
+    from memory_service_runtime.governed.world_source_notification_worker import dispatch as source_notification
 
     return {
         "system.noop": system_noop,
         "object_store.preflight": object_store_preflight,
         "governance.dispatch": governance_dispatch,
+        "world.source-notification": source_notification,
     }

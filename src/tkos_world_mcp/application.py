@@ -6,7 +6,7 @@ import httpx
 
 from .server import Face, RunLog, WorldTools, _OBJECT_ID, _schema
 from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
-from . import personal, work_items, world_app_sources, world_app_source_corrections, world_source_runs
+from . import personal, work_items, world_app_sources, world_app_source_corrections, world_source_runs, source_notifications
 
 
 TOOLS = {
@@ -39,9 +39,9 @@ POSTS = {"world_app_submit_task_change": "/v1/world-app/task-changes/actions"}
 def face(base: Face) -> Face:
     # 应用只提供读取、普通事件与明确接通的受控本人操作，不暴露任意业务动作。
     available = {name: tool for name, tool in base.tools.items() if name in base.reads or name == "world_record_event"}
-    return replace(base, tools={**available, **TOOLS, **personal.TOOLS, **work_items.TOOLS, **world_app_sources.TOOLS, **world_app_source_corrections.TOOLS, **world_source_runs.TOOLS},
-                   reads={**base.reads, **READS, **personal.READS, **work_items.READS, **world_app_sources.READS, **world_app_source_corrections.READS, **world_source_runs.READS},
-                   posts={**POSTS, **personal.POSTS, **work_items.POSTS, **world_app_sources.POSTS, **world_app_source_corrections.POSTS, **world_source_runs.POSTS},
+    return replace(base, tools={**available, **TOOLS, **personal.TOOLS, **work_items.TOOLS, **world_app_sources.TOOLS, **world_app_source_corrections.TOOLS, **world_source_runs.TOOLS, **source_notifications.TOOLS},
+                   reads={**base.reads, **READS, **personal.READS, **work_items.READS, **world_app_sources.READS, **world_app_source_corrections.READS, **world_source_runs.READS, **source_notifications.READS},
+                   posts={**POSTS, **personal.POSTS, **work_items.POSTS, **world_app_sources.POSTS, **world_app_source_corrections.POSTS, **world_source_runs.POSTS, **source_notifications.POSTS},
                    instructions="world 应用入口：复用本人身份，读取工作、记录普通事实，逐项准备/确认/提交/读回 Task 修改及有限本人动作。"
                    "原 world/0.3 Agent 面在另一条连接保持锁版；不支持委托、凭证或身份管理。登录或工具许可不等于业务确认。")
 
@@ -76,4 +76,15 @@ class ApplicationTools(WorldTools):
             "reason": "来源接口已接通；按本人已有选择分别核读取和转存许可，实际覆盖及处理结果仍须查来源回执。"}
         body["capabilities"]["source_corrections"] = {"status": status,
             "reason": "已接通真实来源更正链追溯和持久复核；只核对原依据与请求，替换字段仍需当前本人重新决定。"}
+        notification = "human_required"
+        if human:
+            notification = "unknown"
+            try:
+                current = await self.http.get("/v1/world-app/source-notifications/connection")
+                if current.status_code == 200:
+                    notification = current.json()["status"]
+            except (httpx.HTTPError, ValueError, KeyError):
+                pass
+        body["capabilities"]["source_notifications"] = {"status": notification,
+            "reason": "官方飞书适配与本人绑定按当前连接核对；identity_verified只证明身份，发送及业务完成分别核验。"}
         return httpx.Response(200, json=body)

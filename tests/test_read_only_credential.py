@@ -45,7 +45,11 @@ REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets", "/v1/wor
            "/v1/world-app/work-items/{item_id}/reject", "/v1/world-app/sources/prepare", "/v1/world-app/sources",
            "/v1/world-app/sources/{selection_id}/revoke", "/v1/world-app/sources/{selection_id}/imports",
            "/v1/world-app/sources/imports/{import_id}/reconcile",
-           "/v1/world-app/sources/{selection_id}/runs"}
+           "/v1/world-app/sources/{selection_id}/runs",
+           "/v1/world-app/source-notifications/bindings/prepare", "/v1/world-app/source-notifications/bindings",
+           "/v1/world-app/source-notifications/bindings/revoke", "/v1/world-app/source-notifications/selections/{selection_id}/enable",
+           "/v1/world-app/source-notifications/selections/{selection_id}/disable", "/v1/world-app/source-notifications/selections/{selection_id}/evaluate",
+           "/v1/world-app/source-notifications/selections/{selection_id}/retry"}
 ALLOWED = {"/v1/world/objects/{object_id}/context", "/v1/context-packs", "/v1/method/research-context-packs",
            "/v1/workspace-sources/contexts", "/v1/context-graph/narrative", "/v1/task-writeback/prepare", "/v1/task-writeback/verify",
            "/v1/world-app/task-changes/prepare", "/v1/world-app/task-changes/verify", "/v1/world-app/personal-actions/verify"}

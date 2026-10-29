@@ -48,6 +48,9 @@ export async function fixture(t, { semantic = true } = {}) {
   hosts.push(host);
   await host.chooseLocation(await realpath(local), 'codex-rollout-jsonl/1');
   await host.chooseSelection(selection.selection_id);
+  // macOS FSEvents can deliver the setup writes to a watcher opened right after them. fs.watch has no
+  // ready or flush event to wait on, so give the setup writes a fixed interval to pass first.
+  await new Promise(resolve => setTimeout(resolve, 200));
   return { root, directory, local, file, record, host, hosts, connection, binding, selection, reports, batches,
     resolved: () => resolved, revoke: () => { allowed = false; } };
 }

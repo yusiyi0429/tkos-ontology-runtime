@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const labels = { not_connected:'未连接', source_required:'待选择来源', semantic_not_connected:'提炼待接通', login_required:'需重新登录',
+const labels = { not_connected:'未连接', source_required:'待选择来源', awaiting_extraction:'待提炼', login_required:'需重新登录',
   permission_denied:'授权已变化', connection_unavailable:'连接中断', source_location_changed:'需重新选择', stopped:'已停止',
   ready:'已就绪', running:'正在处理', accepted:'正在采集', gap:'覆盖有缺口' };
 const date = (value, timeZone) => value ? new Date(value).toLocaleString('zh-CN', { hour12:false, ...(timeZone ? { timeZone } : {}) }) : '尚无覆盖回执';
@@ -42,6 +42,10 @@ function render(state) {
   $('stop').disabled = !state.enabled;
   $('cutoff').textContent = date(state.observed_at);
   $('coverage-state').textContent = state.enabled ? '仅证明回执时点' : '未在采集';
+  const pending = state.extraction;
+  $('extraction').textContent = !pending ? '提炼由在线 Agent 完成；启用后在此显示待提炼数量。'
+    : pending.pending || pending.submitted ? `待原来源 Agent 提炼 ${pending.pending} 项${pending.since ? `（最早自 ${date(pending.since)}）` : ''}`
+      + `${pending.submitted ? `，已交回待送出 ${pending.submitted} 项` : ''}；处理完成前覆盖不完整。` : '没有待提炼的变化。';
   $('conditions').textContent = state.background;
   $('update-message').textContent = state.updates.message;
   $('check-update').disabled = ['not_configured','checking','downloading'].includes(state.updates.status);

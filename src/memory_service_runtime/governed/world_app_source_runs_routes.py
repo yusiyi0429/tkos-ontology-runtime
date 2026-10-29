@@ -21,7 +21,7 @@ _ENDPOINT = "world_app_source_runs"
 def _handler(code, principal_id):
     personal = {"source_authorization_changed", "source_location_changed", "device_reselection_required",
                 "progress_selection_mismatch", "report_time_unknown", "future_report_time", "no_matching_files",
-                "symlink_not_selected", "previous_file_missing"}
+                "symlink_not_selected", "previous_file_missing", "extraction_pending"}
     return {"role": "current_person", "principal_id": principal_id} if code in personal else {"role": "component_maintainer"}
 
 

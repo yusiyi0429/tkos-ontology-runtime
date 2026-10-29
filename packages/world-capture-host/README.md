@@ -1,8 +1,8 @@
 # world 可选本机宿主：平台工程进展（#284 / #285）
 
-共享 Electron 宿主直接调用 `@tkos/world-capture`，包内带固定版本 Electron/Node。成员通过窗口连接本人 world 账号、选择目录和来源类型、关联已在 world 确认的本人来源、查看历史范围/本人/公司/凭证到期/设备/版本/覆盖截止、启用和停止。目录选择只取得位置元数据；登录、当前来源授权和明确的本地提炼能力均接通后才读取正文。授权失效或无法核对时暂停；更换目录清除原来源关联和覆盖显示。
+共享 Electron 宿主直接调用 `@tkos/world-capture`，包内带固定版本 Electron/Node。成员通过窗口连接本人 world 账号、选择目录和来源类型、关联已在 world 确认的本人来源、查看历史范围/本人/公司/凭证到期/设备/版本/覆盖截止、启用和停止。目录选择只取得位置元数据；登录和当前来源授权接通后才读取正文。提炼由原来源 Agent 在线完成，Agent 关闭时显示待提炼（见下文“来源提炼”）。授权失效或无法核对时暂停；更换目录清除原来源关联和覆盖显示。
 
-**本次工程不是完整 #284/#285 验收。** 组件已按获准的“独立 OAuth + OS 安全存储”方案接通自己的登录（见“登录与凭据”）；`app/release.json` 尚未配置 world 地址，生产入口因此显示“尚未配置 world 地址”，不连接生产 world。没有个人令牌文件、Agent secret 读取、后台注册、模型密钥或原始聊天上传。测试只用 127.0.0.1 合成授权服务或隔离 Runtime 与测试专用存储名，不能当作成员真实登录或后台理解能力。
+**本次工程不是完整 #284/#285 验收。** 组件已按获准的“独立 OAuth + OS 安全存储”方案接通自己的登录（见“登录与凭据”）；`app/release.json` 尚未配置 world 地址，生产入口因此显示“尚未配置 world 地址”，不连接生产 world。没有个人令牌文件、Agent secret 读取、后台注册、模型密钥或原始聊天上传。测试只用 127.0.0.1 合成授权服务或隔离 Runtime 与测试专用存储名，以及合成提炼函数或扮演 Agent 的本机通道调用方，不能当作成员真实登录或真实 Agent 已完成提炼。
 
 ## 工程命令
 
@@ -54,18 +54,27 @@ OS 存储不能抵御本机同一用户下的恶意代码。打包后的程序�
 
 **后台运行。** 本次不注册 LaunchAgent / Task Scheduler；组件只在本身打开时运行，提案中的后台登录项另行实现与验收。
 
+## 来源提炼
+
+本人决定提炼走“原来源 Agent 在线提炼”，设计、威胁边界与做不到的地方见 [EXTRACTION.md](EXTRACTION.md)。要点：
+
+- 宿主可直接启用。发现的变化如果还没有 Agent 结果，就记为本机“待提炼”：只存定位、条目 id/版本与来源格式，不存原文，也不发 `unknown` 占位去占用同一版本。运行回执如实报 `extraction_pending` 缺口，处理人是本人。
+- 在线 Agent 按插件技能 `world-source-extract`，经组件私有目录里的密钥调用只监听 127.0.0.1 的本机通道。它只取自己格式的条目原文（宿主按定位重读），交回 `null` 或有限 SourceItem。
+- 宿主用库已有的条目校验，加上对话照抄、本机路径和未来时点检查。同一版本只收一次，之后沿原 item_id/item_version 和原 source_ready_at，用宿主自己的连接送出并读回。Agent 不接触宿主令牌，宿主不读 Agent 凭据。
+- 窗口显示待提炼数量、最早等待时点和已交回待送出数，不显示原文。
+
 ## 生命周期、隐私与更新
 
 宿主独立于 Agent 进程；仅在本组件打开、用户登录、本机来源可用且授权有效时运行。退出组件先停止监听和新读取，再等待在途请求落到原 checkpoint；不注册开机任务。注销/关机期间不获取新本机内容；重开后重新核对同人同公司和原选择，复用同一来源进度及原请求。每日 20:30 之后按来源已确认的时区做一次日终检查，不推定这一天有业务进展；无增量仅产生运行回执。历史补传范围仍由已确认的 Source 选择决定。
 
-设置仅保存设备公开 id、所选位置、格式和来源选择 id；登录元数据见上节；必要增量计划沿原 checkpoint 私有保存。POSIX 用户目录 0700、文件 0600；Windows 用系统 `whoami /user` 与 `icacls` 将组件目录的继承权限收敛到当前用户和 SYSTEM。它们不用于业务身份、凭证保存或权限扩大。UI 不显示原文、内部错误、日志或秘密；主进程的有限 IPC 不允许远程导航、任意路径读取或 shell 执行。
+设置仅保存设备公开 id、所选位置、格式和来源选择 id；登录元数据见上节；必要增量计划沿原 checkpoint 私有保存，待提炼队列只存定位元数据与 Agent 交回的有限结果；本机通道描述与密钥文件只在采集启用期间存在。POSIX 用户目录 0700、文件 0600；Windows 用系统 `whoami /user` 与 `icacls` 将组件目录的继承权限收敛到当前用户和 SYSTEM。它们不用于业务身份、凭证保存或权限扩大。UI 不显示原文、内部错误、日志或秘密；主进程的有限 IPC 不允许远程导航、任意路径读取或 shell 执行。
 
 更新复用 Electron `autoUpdater` / Squirrel，不再写一套替换安装器；来源状态目录不属于更新目标。`app/release.json` 当前没有更新 feed，界面明确提示未接通签名更新。已下载更新仍要等采集空闲并停止后才能重启安装；下载/检查/安装失败保留原进度与当前版本。原生更新失败测试不是成功签名升级的证明。
 
 ## 自动化证据与剩余条件
 
-Node 行为回归覆盖真实所选文件监听、撤销前停止提炼、无登录/无提炼不读正文、原进度重开、来源变更不沿用旧覆盖、私有设置、更新失败和占用延后；登录部分用 127.0.0.1 合成授权服务覆盖 state/PKCE/redirect/issuer 不符、取消、超时、回调端口关闭、独立 client、到期/401/403/连接不明、断开删除 exact target，并在 macOS/Windows 上对测试存储名实写、读、删 OS 条目（Windows 另核 Type/Persist）。桌面测试打开真实 Electron 窗口，走 renderer/preload/IPC 与真实 OS 存储，替换的只有系统目录选择结果和系统浏览器（改为直接请求授权地址）；另用真实原生更新器制造失败。`tests/test_world_capture_login_db.py` 让宿主在隔离 Runtime 的真实注册/授权/登录页/令牌端点上登录，核对 `issued_to`、其他客户端凭证不受影响，以及管理员吊销后暂停并删除本机秘密。`tests/test_world_capture_host_db.py` 通过真实 Source HTTP、隔离 app-role PostgreSQL 验证提交后进程退出、原计划重放、独立读回、无重复业务效果及撤销/缺提炼时停止。
+Node 行为回归覆盖真实所选文件监听、撤销前停止提炼、无登录不读正文、无提炼器时进入待提炼且原文不入文件/回执/窗口状态、经真实回环通道的 Agent 交回与拒绝、同版本不可改写、Agent 关闭期间缺口累积、撤销后不送出、重启恢复队列不重复送出、原进度重开、来源变更不沿用旧覆盖、私有设置、更新失败和占用延后；登录部分用 127.0.0.1 合成授权服务覆盖 state/PKCE/redirect/issuer 不符、取消、超时、回调端口关闭、独立 client、到期/401/403/连接不明、断开删除 exact target，并在 macOS/Windows 上对测试存储名实写、读、删 OS 条目（Windows 另核 Type/Persist）。桌面测试打开真实 Electron 窗口，走 renderer/preload/IPC 与真实 OS 存储，替换的只有系统目录选择结果和系统浏览器（改为直接请求授权地址）；另用真实原生更新器制造失败。`tests/test_world_capture_login_db.py` 让宿主在隔离 Runtime 的真实注册/授权/登录页/令牌端点上登录，核对 `issued_to`、其他客户端凭证不受影响，以及管理员吊销后暂停并删除本机秘密。`tests/test_world_capture_host_db.py` 通过真实 Source HTTP、隔离 app-role PostgreSQL 验证提交后进程退出、原计划重放、独立读回、无重复业务效果；另验证无提炼器时只报待提炼回执、撤销后停止，以及 Agent 经本机通道交回后由宿主经真实 Source HTTP 送出、独立读回、重交被拒且不产生新导入。
 
-仍需：配置生产 world 地址、签名后改用 Data Protection Keychain（如仍需要）、接通已获准的本地提炼能力、签名与分发/更新地址、实际支持架构的干净 Mac/Windows 成员安装、两平台系统浏览器真实回跳、Windows 卸载删除秘密、后台运行条件、成功升级/卸载和故障恢复、三人真实材料与后续五工作日证据。没有发布、部署、安装到本人登录环境或真实 world 写入。
+仍需：配置生产 world 地址、签名后改用 Data Protection Keychain（如仍需要）、真实 Codex/Claude/Grok 按技能完成提炼的实测、签名与分发/更新地址、实际支持架构的干净 Mac/Windows 成员安装、两平台系统浏览器真实回跳、Windows 卸载删除秘密、后台运行条件、成功升级/卸载和故障恢复、三人真实材料与后续五工作日证据。没有发布、部署、安装到本人登录环境或真实 world 写入。
 
 技术依据：[Electron 打包](https://www.electronjs.org/docs/latest/tutorial/tutorial-packaging)、[原生更新器](https://www.electronjs.org/docs/latest/api/auto-updater)、[Squirrel.Windows](https://www.electronforge.io/config/makers/squirrel.windows)、[DMG](https://www.electronforge.io/config/makers/dmg)、[原生目录选择](https://www.electronjs.org/docs/latest/api/dialog)、[Windows ACL](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/icacls)。

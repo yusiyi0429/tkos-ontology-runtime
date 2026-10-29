@@ -1,5 +1,33 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { CaptureHost } from '../host.mjs';
 import { runtimeConnection } from '../connection.mjs';
+
+// Plays the original Agent against the real local channel; it reads only the channel files, never the world token.
+async function playAgent(host, input) {
+  const descriptor = JSON.parse(await readFile(join(input.directory, 'agent-channel.json'), 'utf8'));
+  const header = (await readFile(descriptor.header_file, 'utf8')).trim();
+  const call = async (path, body) => {
+    const response = await fetch(descriptor.base_url + path, { method: body ? 'POST' : 'GET',
+      headers: { Authorization: header.slice('Authorization: '.length), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(15000) });
+    return response.json();
+  };
+  const format = descriptor.source_format;
+  const listed = await call(`/v1/pending?format=${encodeURIComponent(format)}`);
+  const results = input.agent === 'resubmit' ? input.resubmit.map(entry => ({ ...entry, result: input.item }))
+    : listed.items.map(item => ({ item_id: item.item_id, item_version: item.item_version, result: item.role === 'assistant' ? input.item : null }));
+  const submitted = await call('/v1/results', { format, results });
+  const deadline = Date.now() + 15000;
+  while (host.busy || (submitted.accepted.length && host.view().extraction.submitted)) {
+    if (Date.now() > deadline) throw new Error('The host did not finish the extraction delivery.');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  await host.busy;
+  return { channel_has_token: header.includes(input.token) || JSON.stringify(descriptor).includes(input.token),
+    listed: listed.items.map(({ item_id, item_version, role }) => ({ item_id, item_version, role })),
+    accepted: submitted.accepted, rejected: submitted.rejected.map(entry => entry.code) };
+}
 
 try {
   let raw = '';
@@ -18,8 +46,9 @@ try {
     await host.chooseSelection(input.selection_id);
   }
   await host.start();
+  const agent = input.agent && host.enabled ? await playAgent(host, input) : null;
   const view = host.view();
   await host.stop();
   process.stdout.write(JSON.stringify({ status: view.status, enabled: view.enabled, device_id: view.device_id,
-    observed_at: view.observed_at, selection_id: view.selection_id }));
+    observed_at: view.observed_at, selection_id: view.selection_id, extraction: view.extraction, agent }));
 } catch { process.stderr.write('Isolated component run failed.\n'); process.exitCode = 1; }

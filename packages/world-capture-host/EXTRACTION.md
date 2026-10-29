@@ -1,0 +1,67 @@
+# 来源提炼：原来源 Agent 在线提炼（#284 / #285）
+
+本人决定（2026-10-29）：提炼由**原来源 Agent 在线**完成。原文留在原 Agent 的本机来源，只交有限结构化结果；不新增模型凭据和费用；Agent 全部关闭时停在“待提炼”并显示覆盖缺口；不采用独立提炼服务。
+
+## 没有提炼器时继续发现
+
+宿主没有注入 `connection.resolve` 时，向库传一个只做查表的 resolve：已有本条目版本的 Agent 结果就返回该结果，否则返回库导出的 `extractionPending`。库对 `extractionPending`：
+
+- 不产生批次条目，也**不**把该条目版本写入 `entries` 进度。版本保持未占用，下次扫描会再交给 resolve。文件读取进度照常前进。
+- coverage 记 issue `extraction_pending`，处理人 `current_person`（需要本人打开对应 Agent），pending 记同名原因。
+
+库原有“未提供 resolve 时输出 `classification: unknown`”的路径会把版本记为已接收；Runtime 对同一 item 版本的不同内容返回 `IDEMPOTENCY_CONFLICT`，后续真实提炼就送不出去。所以宿主从不走这条路径，也不发占位。
+
+本机待提炼队列 `extraction-<selection_id>.json`（组件私有目录，0600 原子替换）只存 `item_id`、`item_version`、`locator`、`reported_at`、`first_observed_at` 和来源格式，**不存原文**。Agent 交回的有限 SourceItem 也存在这里，等待送出。原文只在 Agent 请求时由 `capture` 按定位从所选原文件重读，经通道回给 Agent，不写入计划、进度、队列、日志或 IPC。
+
+队列按文件更新：只有本次读到末尾、没有缺口的文件才用新结果替换它的待提炼条目；`incomplete_tail`、解析或读取失败、Grok `incomplete_turn` 等被跳过的文件保留原条目和原 `first_observed_at`，已从所选位置消失的文件（`previous_file_missing`）才移除。授权未知、位置不可用等提前停止的运行不改队列。被跳过文件的原文暂时读不到，`/v1/pending` 用 `waiting_for_source` 如实计数；Grok 在同一会话内提炼时，本轮未结束前同一 `updates.jsonl` 的条目都属于这种情况。窗口的待提炼数不含已交回、等待送出的条目。
+
+运行回执沿用现有 report_run：`coverage_status: partial`、`coverage_code: coverage_incomplete`、`delivery_status: accepted_with_gaps`，issues/pending 写 `extraction_pending`。`last_complete_check_at` 只认 ready + accepted，因此待提炼期间不会前进，不会报成“无工作”或“已完成”。窗口显示待提炼数量、最早等待时点和已交回待送出数，不显示原文。只剩提炼缺口时，日终检查当天记一次即可，不每分钟重跑。
+
+## 本机通道
+
+宿主启用采集时打开一个**只监听 127.0.0.1、端口随机**的 HTTP 接口，每次启动生成 32 字节随机密钥：
+
+- `agent-channel.json`：`base_url`、`header_file`、`source_format`；
+- `agent-channel.header`：`Authorization: Bearer <密钥>`。
+
+两者都在组件私有目录（POSIX 目录 0700、文件 0600；Windows 沿用 `private-directory.mjs` 收敛到当前用户与 SYSTEM 的 ACL）。停止采集、授权撤销或运行异常而停用时关闭接口并删除；进程崩溃来不及删除时，下次打开组件先清理残留文件。Agent 用已有的 shell 调 `curl -H @<header_file>`（macOS 自带 curl，Windows 10 1803+ 自带 `curl.exe`），密钥不进命令行参数。普通成员不需要 Node 或 Python。
+
+| 接口 | 作用 |
+| --- | --- |
+| `GET /v1/pending?format=&limit=` | 本格式的待提炼条目：id、版本、定位、角色、报告时点和按定位重读的原文；`waiting_for_source` 是暂时读不到原文的条目数。重读中途停止时不返回空列表，而是授权撤销或位置变化返回 403，授权或来源暂不可核对返回 503，code 取覆盖原因 |
+| `POST /v1/results` | `{format, results:[{item_id,item_version,result}]}`，result 为 `null` 或有限 SourceItem，每次最多 20 条 |
+| `GET /v1/status` | 待提炼数、已交回待送出数、宿主状态 |
+
+接收时先用库导出的 `itemBody`（字段白名单、quote ≤ 2000、value ≤ 4000 / 50 项、链接与凭据形状）校验，再由宿主做几项机械检查：事实时点不能晚于现在；不能是两行以上的角色对话形状；原文超过 500 字时不能整段照抄；不能带本机路径。只接受当前确实待提炼、属于本来源格式、尚无结果的条目版本，其余分别返回 `not_pending`、`already_extracted`、`invalid_increment`、`conversation_copy`、`local_path` 或 403 `format_not_owned`。每次请求都重新核对当前来源授权；撤销后返回 403，已存结果也不会送出。
+
+取原文和交回校验都要按定位重扫所选来源，`capture` 会对每个文件、每个读取块和每条未送出条目重新核对授权（生产中每次是 whoami 加 selection 两个请求）。宿主为此传入 checkpoint 中已确认的进度，已送出的条目在核对前就被跳过，所以授权次数随文件数和待提炼数增长，不随已送出历史增长；大目录仍要整份重读文件。
+
+接受后宿主触发一次 `manual_retry` 运行。`capture` 再读原文件，resolve 返回存好的结果，条目沿库给出的原 `item_id`/`item_version`/`locator` 进批次，由 `runStoredSource` 用**宿主自己的连接**送出、独立读回、记运行回执。Agent 不接触宿主的 world 令牌，宿主也不读 Agent 的 secret；Agent 交回后用自己的 world 连接（`world_app_sources_imports` / `world_app_sources_result`）核对。
+
+## 同一版本不可改写
+
+一个条目版本的结果存下后，再交返回 `already_extracted`。送出并获得持久接收后，进度记下该版本，结果从队列删除，再交返回 `not_pending`。宿主重启后从队列文件恢复待提炼和未送出的结果；checkpoint 先重放原计划，送出的内容与原结果相同，Runtime 幂等，不会重复。来源改写同一条目会产生新版本，旧版本的未送结果随即丢弃；来源选择换版后旧队列不再沿用，需要重新提炼。已送出内容的更正走既有来源更正流程。
+
+## 计时
+
+`source_ready_at` 仍取批次内条目的原报告时点，等待 Agent 不会把它重置成提炼或送出时刻。不新增迁移：服务端只在现有 `CoverageCode` 和本机 pending 原因枚举里加 `extraction_pending`，并把它的处理人映射为本人（payload 本来就是 JSONB）。运行回执的 `extraction_pending` 待处理项带 `item_version`（其他原因的序列化不变，原报告仍可原样重放）。来源计时另有派生项 `durations.awaiting_local_extraction`：只取同一条目、同一版本、且 `observed_at` 不晚于送出运行 `started_at` 的回执，从最早一次算到该运行开始。它是下界；没有送出运行或属于工作项路径时为 unknown。
+
+## “原来源 Agent”约束能核对到什么程度
+
+每个宿主只绑定一个已选来源及其格式。请求必须声明 `format`，且要与该来源的格式相同，否则拒绝；技能写明 Codex 只处理 `codex-rollout-jsonl/1`，Claude Code 只处理 `claude-session-jsonl/1`，Grok 只处理 `grok-*`。**这只是声明加核对，不能证明调用者是谁**：同一 OS 用户下，任何能读私有目录的进程都可以冒充某个 Agent；宿主没有做进程溯源或签名校验。world 端看不到是哪个 Agent 提炼的，Task 字段写入仍走原治理路径与本人决定。
+
+## 威胁边界
+
+进程崩溃后到下次打开组件之前，旧描述文件仍指向一个已无人监听的端口；同机其他 OS 用户可能抢占这个端口，冒充组件向 Agent 下发伪造的“原文”或收取 Agent 交回的结果（它拿不到私有目录里的密钥，也拿不到 world 令牌）。技能要求 Agent 只连接当前描述文件里的端口，文件不存在或连接被拒绝就停止，不重试其他端口。这段窗口内冒充者仍能被连接，是残留风险。
+
+更换来源目录、改选来源，或刷新时发现来源选择已撤销，都会删除旧选择的 `extraction-<selection_id>.json`。已进入 prepared 计划的结果由 checkpoint 单独保存，不依赖这份队列：之后重新选择同一目录和同一来源时，原计划仍会沿原条目版本送出。只有已交回、尚未进入计划的结果会随队列一起丢失，需要原来源 Agent 重新提炼；这些结果从未送出，重新提炼不会与已接收版本冲突。运行中暂时 403（例如角色变化）不删，恢复后沿用。
+
+覆盖：其他 OS 用户（文件权限 / ACL）、网络上的其他主机（只监听回环）、浏览器页面与 DNS rebinding（有 `Origin` 头即拒，`Host` 必须是 `127.0.0.1:<端口>`，没有密钥返回 401，不应答 CORS）、旧密钥（每次启动轮换，停止即删）。
+
+不覆盖：同用户下的恶意程序。它本来就能直接读所选会话文件，通道没有扩大它能拿到的东西，但它可以提交越界但仍合规的错误结论。Agent 通过 shell 拿到的原文会进入它当前会话的工具输出；Codex/Claude 适配器不采集工具输出。显式调用 `world-source-extract` 的会话本身也被适配器排除，避免提炼会话再生成待提炼；用自然语言触发的提炼会话仍会出现，由下一次提炼交回 null。
+
+## 尚未验证
+
+Windows 实机的 ACL、`curl.exe` 与 PowerShell 写文件路径；真实 Codex/Claude/Grok 按技能完成提炼；成员机器上组件长期运行；大量待提炼时的性能（每次取原文都要重扫来源）。没有 `reported_at` 的 Grok 历史条目仍是 `time_unknown`，不会交给 Agent。
+
+已知边界：同一条目（相同 item_id 与版本）同时出现在两个文件里时（例如会话被复制而不是移动），队列会各记一次，窗口计数偏多；交回一次即可：同一次扫描里库按条目版本只送出第一次出现的那一处，Runtime 对同一版本也幂等，不会重复写入。

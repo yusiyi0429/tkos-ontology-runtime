@@ -17,6 +17,8 @@
 | `grok-updates-jsonl/1` | `updates.jsonl` 中 `params.update.sessionUpdate` 的消息块，以 `turn_completed` 收束；时间取该块的报告观测时点 | 未完成的流保留覆盖缺口；消息报告时刻不等于工作发生时刻 |
 | `grok-history-jsonl/1` | `chat_history.jsonl` 的用户/答复结构 | 当前实测格式没有逐条时间，输出 `report_time_unknown`，不拿 summary、mtime 或运行时刻填事实时间 |
 
+四种格式都排除显式调用 `world-source-extract` 技能的那一轮（用户请求与答复），Codex/Claude 另排除日进展自身。Claude 技能加载只认 `Base directory for this skill: …/<技能目录>` 这一行，正文只提到技能名的会话照常记录；这些会话是在报告其他会话，不是新工作。
+
 这是格式约定，不是 Agent 产品名称白名单。`defaultRegistry()` 返回上述实现；`new AdapterRegistry().register({format,suffixes,parse})` 可注册其他格式，`capabilities()` 返回实际格式与文件后缀。注册器不要求产品名称。
 
 `parse(rows)` 消费异步迭代器 `{value,line}`，返回 `{recognized,records,issues}`。必须读取完整输入；`records` 每项为 `{id,role,text,line,reported_at}`，role 为 `user`、`assistant` 或 `report`，时间为带时区字符串或 null。id 在同一来源内稳定且唯一；内容更正保持 id、改变版本。issues 只接受已知原因与行号，外部异常/额外正文不会进入覆盖回执。库在此边界一次校验未知适配结果。
@@ -53,9 +55,10 @@
 
 - `null`：已检查，未发现业务增量；只记录运行/覆盖信息。
 - 有限 SourceItem 内容：`classification,target_ref?,field_key?,value?,quote?,occurred_at?,links?,source_event_ref?,constraint?`。
-- 未提供 resolve：输出 `classification: unknown` 的待处理项，不猜目标、内容位置或事实时点。
+- 导出的 `extractionPending`：等待原来源 Agent 在线提炼。不产生条目，也不记该条目版本的进度（下次扫描再交给 resolve）。coverage 记 `extraction_pending` 缺口，处理人是本人，pending 记同名原因并带 `item_version` 与 `file_id`（运行回执只投影 `item_version`）。宿主接线见 `packages/world-capture-host/EXTRACTION.md`。
+- 未提供 resolve：输出 `classification: unknown` 的待处理项，不猜目标、内容位置或事实时点。注意这会把该版本记为已接收，之后同一版本不能再送出不同的提炼内容；等待后续提炼时应改用 `extractionPending`。
 
-`quote` 最长 2000 字符，`value` 为最长 4000 字符文本或不超过 50 个有界字符串，links 不超过 20。需要的是提炼结论及必要依据，不是截短整份聊天。整包 transcript、动作请求、confirmation、批准字段及其他未知字段拒绝；带凭据的链接或常见凭据形状拒绝。提炼异常只返回固定原因，不返回错误原文。
+`quote` 最长 2000 字符，`value` 为最长 4000 字符文本或不超过 50 个有界字符串，links 不超过 20。需要的是提炼结论及必要依据，不是截短整份聊天。整包 transcript、动作请求、confirmation、批准字段及其他未知字段拒绝；带凭据的链接或常见凭据形状拒绝。提炼异常只返回固定原因，不返回错误原文。同一校验以 `itemBody` 导出，宿主在接收外部提炼结果时复用。
 
 `reported_at` 是有人/Agent 说出该报告的时刻。`occurred_at` 必须是该结论的真实事实时点，不能自动使用 mtime、来源创建时间、扫描时间或报告时间。若只知道“Agent 在某时报告了某事”，可以明确提炼为这一**未经独立核验的报告事实**，内容和依据必须保留报告性质；它不证明所述工作在该时发生或正式完成。来源说“确认”从不成为当前本人对业务变更的批准。
 

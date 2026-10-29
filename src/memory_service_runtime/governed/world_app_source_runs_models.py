@@ -2,7 +2,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, StrictInt, model_validator
+from pydantic import AwareDatetime, Field, StrictInt, model_serializer, model_validator
 
 from .world_app_sources_models import Identifier, SourceModel
 
@@ -13,7 +13,7 @@ CoverageCode = Literal[
     "progress_selection_mismatch", "source_location_changed", "format_not_connected", "format_not_recognized",
     "selected_location_unavailable", "no_matching_files", "symlink_not_selected", "read_failed",
     "parse_failed", "incomplete_tail", "incomplete_turn", "report_time_unknown", "future_report_time",
-    "invalid_increment", "extraction_failed", "previous_file_missing", "invalid_adapter_result",
+    "invalid_increment", "extraction_failed", "previous_file_missing", "invalid_adapter_result", "extraction_pending",
 ]
 Count = Annotated[StrictInt, Field(ge=0, le=9007199254740991)]
 
@@ -26,7 +26,22 @@ class CoverageIssue(SourceModel):
 
 class LocalPending(SourceModel):
     item_id: Identifier
-    reason: Literal["semantic_unknown", "target_unknown", "time_unknown", "field_unknown", "source_incomplete"]
+    reason: Literal["semantic_unknown", "target_unknown", "time_unknown", "field_unknown", "source_incomplete", "extraction_pending"]
+    item_version: Identifier | None = None
+
+    @model_validator(mode="after")
+    def versioned_extraction_wait(self):
+        if (self.reason == "extraction_pending") != (self.item_version is not None):
+            raise ValueError("Only a pending extraction names the exact item version it waits for.")
+        return self
+
+    @model_serializer(mode="wrap")
+    def original_shape(self, handler):
+        # Reports without a version keep their original canonical form for exact replay.
+        data = handler(self)
+        if data.get("item_version") is None:
+            data.pop("item_version", None)
+        return data
 
 
 class SourceRun(SourceModel):

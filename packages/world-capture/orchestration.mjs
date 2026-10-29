@@ -39,7 +39,8 @@ export async function finishRun(plan, { trigger, request_key, started_at }, { au
     issue_count: coverage.issues.length,
     issues: coverage.issues.slice(0, 200).map(({ code, file_id, line }) => ({ code, ...(file_id ? { file_id } : {}), ...(line ? { line } : {}) })),
     pending_count: plan.pending.length,
-    pending: plan.pending.slice(0, 200).map(({ item_id, reason }) => ({ item_id, reason })),
+    pending: plan.pending.slice(0, 200).map(({ item_id, reason, item_version }) => ({ item_id, reason,
+      ...(reason === 'extraction_pending' ? { item_version } : {}) })),
     planned_batches: plan.batches.length, accepted_batches: delivery.accepted_batches,
     delivery_status: delivery.status, import_count: imports.size, import_ids: [...imports].slice(0, 1000),
   };

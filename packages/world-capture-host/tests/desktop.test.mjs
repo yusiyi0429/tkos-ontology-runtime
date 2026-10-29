@@ -77,6 +77,7 @@ test('the native application logs in through the system browser, keeps the token
     await page.getByText('请先连接本人 world 账号', { exact: false }).waitFor();
     await page.getByText(`测试 world：${world.origin}`, { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '启用采集' }).isDisabled(), true);
+    await page.getByText('提炼由在线 Agent 完成；启用后在此显示待提炼数量。', { exact: true }).waitFor();
     const isolation = await page.evaluate(() => ({ node: typeof process, require: typeof require, bridge: typeof window.worldCapture.state }));
     assert.deepEqual(isolation, { node: 'undefined', require: 'undefined', bridge: 'function' });
     // Only the OS chooser result and the system browser are substituted; IPC, OAuth, OS store and renderer are real.

@@ -11,7 +11,7 @@ module.exports = {
     appBundleId: 'com.example.world.capture',
     appCategoryType: 'public.app-category.productivity',
     // Signing and update feeds require a separately approved release configuration.
-    ignore: [/^\/tests(?:\/|$)/, /^\/README\.md$/, /^\/node_modules\/@tkos\/world-capture\/tests(?:\/|$)/],
+    ignore: [/^\/tests(?:\/|$)/, /^\/(?:README|EXTRACTION)\.md$/, /^\/node_modules\/@tkos\/world-capture\/tests(?:\/|$)/],
   },
   hooks: {
     // Windows stores credentials through its own bridge; the keyring binary is only loaded on macOS. Packager hands

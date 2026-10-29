@@ -35,23 +35,14 @@ test('a member can choose a directory without reading its contents; missing logi
   assert.equal((await readFile(join(f.directory, 'settings.json'), 'utf8')).includes('RAW_SYNTHETIC'), false);
 });
 
-test('current authorization without an extraction capability still stops before reading source text', async t => {
-  const f = await fixture(t, { semantic: false });
-  const view = await f.host.start();
-  assert.equal(view.status, 'semantic_not_connected');
-  assert.equal(view.enabled, false);
-  assert.equal(f.batches.length, 0);
-  assert.deepEqual(await readdir(f.directory), ['settings.json']);
-});
-
 test('the managed host actually watches selected files and persists acknowledged progress across a restart', async t => {
   const f = await fixture(t);
   assert.equal((await f.host.start()).status, 'accepted');
   assert.equal(f.batches.length, 1);
   assert.equal(f.host.view().enabled, true);
   await appendFile(f.file, f.record('turn-b'));
-  await until(() => f.reports.length === 2 && !f.host.busy);
-  assert.equal(f.batches.length, 2);
+  // FSEvents may also replay the fixture's pre-watch write, so wait for the appended change itself.
+  await until(() => f.batches.length === 2 && !f.host.busy);
   await f.host.stop();
   const original = JSON.parse(await readFile(join(f.directory, 'settings.json'), 'utf8'));
   const restarted = await CaptureHost.open({ directory: f.directory, version: '0.1.1', connection: f.connection });

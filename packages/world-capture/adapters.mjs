@@ -2,9 +2,15 @@ const textBlocks = (value, kinds) => typeof value === 'string' ? [value] : Array
   ? value.filter(block => block && kinds.includes(block.type) && typeof block.text === 'string').map(block => block.text) : [];
 const realRequest = text => text.trim() && !text.trim().startsWith('<')
   && !text.trim().startsWith('# AGENTS.md') && !text.trim().startsWith('[Request interrupted') && !text.trim().startsWith('Caveat:');
+// Claude writes a skill's directory line before its body; another skill's body may only mention the name.
+const skillDirectory = name => new RegExp(`^Base directory for this skill: .*[\\\\/]${name}\\s*$`, 'm');
 const dailyRequest = text => /^[$/]tkos-world-daily\b/.test(text.trim())
-  || text.includes('<command-name>/tkos-world-daily</command-name>')
-  || (text.includes('Base directory for this skill') && text.includes('tkos-world-daily'));
+  || text.includes('<command-name>/tkos-world-daily</command-name>') || skillDirectory('tkos-world-daily').test(text);
+// Explicit runs of the pending-extraction skill report on other sessions; they are not new work.
+const extractRequest = text => /^[$/](?:world:)?world-source-extract\b/.test(text.trim())
+  || /<command-name>\/(?:world:)?world-source-extract<\/command-name>/.test(text)
+  || skillDirectory('world-source-extract').test(text);
+const selfReport = text => dailyRequest(text) || extractRequest(text);
 const dailyWrite = (name, args) => typeof name === 'string' && name.endsWith('world_record_event')
   && (typeof args === 'string' ? args : JSON.stringify(args ?? {})).includes('【日进展');
 
@@ -44,7 +50,7 @@ async function codex(rows) {
   const assistantPriority = messages.reduce((n, m) => m.role === 'assistant' ? Math.max(n, m.priority) : n, -1);
   let daily = false;
   for (const m of messages) {
-    if (m.role === 'daily' || (m.role === 'user' && m.priority === userPriority && dailyRequest(m.text))) daily = true;
+    if (m.role === 'daily' || (m.role === 'user' && m.priority === userPriority && selfReport(m.text))) daily = true;
     else if (m.role === 'user' && m.priority === userPriority && realRequest(m.text)) {
       daily = false;
       records.push({ ...m, id: `${session}/user/${m.id}` });
@@ -73,7 +79,7 @@ async function claude(rows) {
     const texts = textBlocks(content, ['text']).filter(text => text.trim());
     const make = (role, text) => ({ role, text, line, reported_at: row.timestamp ?? null,
       id: `${row.sessionId}/${role}/${row.message?.id ?? row.uuid ?? row.timestamp ?? line}` });
-    const entersDaily = texts.some(dailyRequest) || (Array.isArray(content) && content.some(block =>
+    const entersDaily = texts.some(selfReport) || (Array.isArray(content) && content.some(block =>
       block?.type === 'tool_use' && dailyWrite(block.name, block.input)));
     if (entersDaily) {
       if (pending && !daily) records.push(pending);
@@ -123,7 +129,7 @@ async function grokUpdates(rows) {
     }
     if (kind === 'turn_completed') {
       turn += 1;
-      for (const role of ['user', 'assistant']) if (state[role]?.text.trim()) {
+      if (!selfReport(state.user?.text ?? '')) for (const role of ['user', 'assistant']) if (state[role]?.text.trim()) {
         records.push({ ...state[role], role, id: `${state.session}/${state.prompt ?? `turn-${turn}`}/${role}` });
       }
       state = {};
@@ -135,11 +141,13 @@ async function grokUpdates(rows) {
 async function grokHistory(rows) {
   const records = [];
   let recognized = false;
+  let skipping = false;
   for await (const { value: row, line } of rows) {
     if (!['user', 'assistant'].includes(row.type)) continue;
     recognized = true;
     const text = textBlocks(row.content, ['text']).join('\n');
-    if (text.trim() && (row.type !== 'user' || realRequest(text))) records.push({ role: row.type, text, line,
+    if (row.type === 'user' && (realRequest(text) || selfReport(text))) skipping = selfReport(text);
+    if (!skipping && text.trim() && (row.type !== 'user' || realRequest(text))) records.push({ role: row.type, text, line,
       id: `history/${row.id ?? line}`, reported_at: null });
   }
   return { recognized, records, issues: [] };

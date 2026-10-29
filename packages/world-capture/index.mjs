@@ -6,13 +6,18 @@ import { defaultRegistry } from './adapters.mjs';
 import { batchCopy, before, hash, itemBody, progressCopy, sourceContext, utc } from './contract.mjs';
 
 export { AdapterRegistry, defaultRegistry } from './adapters.mjs';
+export { itemBody } from './contract.mjs';
 export { selectedHistoryMatches, selectedSource } from './history.mjs';
 
 const problems = {
   semantic_unknown: '需在来源端明确这一变化的业务含义。', target_unknown: '需由本人明确获准的目标与版本。',
   time_unknown: '来源缺少可靠时点，不能用文件时间或处理时间补作事实时间。',
   field_unknown: '需明确这一变化应归到哪个实际内容位置。', source_incomplete: '必要依据尚不完整，保留来源核对。',
+  extraction_pending: '等待原来源 Agent 在线提炼这项变化；原文仍留在本机来源。',
 };
+
+// Returned by resolve while the entry waits for its original Agent; the version stays unclaimed.
+export const extractionPending = Symbol('world-capture.extraction-pending');
 
 const coverageMessages = {
   no_new_content: '已覆盖所选来源，未发现新的可处理消息。', no_business_increment: '已检查新消息，没有需要传递的业务增量。',
@@ -28,6 +33,7 @@ const coverageMessages = {
   extraction_failed: '本机提炼失败，原始材料留源，等待组件维护方处理。', previous_file_missing: '曾覆盖的材料不在当前所选位置，保留覆盖缺口。',
   invalid_adapter_result: '适配器没有返回完整且有效的来源读取结果，等待组件维护方修复。',
   source_location_changed: '来源实际位置与已选绑定不符，停止读取并等待本人重新选择。',
+  extraction_pending: '有变化等待原来源 Agent 在线提炼；Agent 关闭期间保留覆盖缺口，不能据此判断没有工作。',
 };
 
 export async function prepareSourceLocation(root) {
@@ -111,6 +117,7 @@ export async function capture({ source, device_id, authorize, observed_at, progr
   const explain = code => ({ message: coverageMessages[code], handler: [
     'source_authorization_changed', 'device_reselection_required', 'progress_selection_mismatch', 'report_time_unknown',
     'future_report_time', 'no_matching_files', 'symlink_not_selected', 'previous_file_missing', 'source_location_changed',
+    'extraction_pending',
   ].includes(code) ? { role: 'current_person', principal_id: context.binding.principal_id } : { role: 'component_maintainer' } });
   const finish = () => {
     Object.assign(result.coverage, explain(result.coverage.code));
@@ -207,6 +214,11 @@ export async function capture({ source, device_id, authorize, observed_at, progr
       let body;
       try { body = resolve ? await resolve(Object.freeze({ role: entry.role, text: entry.text, reported_at: reportedAt, locator })) : { classification: 'unknown' }; }
       catch { result.coverage.issues.push({ code: 'extraction_failed', file_id: fileId, line: entry.line }); continue; }
+      if (body === extractionPending) {
+        result.coverage.issues.push({ code: 'extraction_pending', file_id: fileId, line: entry.line });
+        result.pending.push({ item_id: itemId, item_version: version, file_id: fileId, locator, reason: 'extraction_pending', message: problems.extraction_pending, handler: { role: 'current_person', principal_id: context.binding.principal_id } });
+        continue;
+      }
       if (body === null) { next.entries[itemId] = version; continue; }
       try {
         body = itemBody(body);

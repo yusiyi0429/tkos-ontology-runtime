@@ -1,0 +1,53 @@
+---
+name: world-source-extract
+description: 本机 World Capture 组件显示“待提炼”时使用；由原来源 Agent 读取属于自己来源格式的待提炼条目，交回 null 或有限 SourceItem，再核对组件送出的结果。原文留在本机，令牌不经手。
+---
+
+本技能只在本机 World Capture 组件已启用时有用。组件用自己的 world 连接送出结果；你不取得、不打印组件的 world 令牌，组件也不读你的凭据。建议本人显式调用（Codex `$world-source-extract`，Claude Code `/world:world-source-extract`，其他 Agent `/world-source-extract`），这样这次提炼会话本身不会再被采集成新的待提炼。
+
+## 只处理自己的格式
+
+| 当前 Agent | 可处理的 `source_format` |
+| --- | --- |
+| Codex | `codex-rollout-jsonl/1` |
+| Claude Code | `claude-session-jsonl/1` |
+| Grok | `grok-updates-jsonl/1`、`grok-history-jsonl/1` |
+
+先读通道描述文件：macOS `~/Library/Application Support/World Capture/capture/agent-channel.json`，Windows `%APPDATA%\World Capture\capture\agent-channel.json`。取其中 `base_url`、`header_file`、`source_format`。`source_format` 不属于你时停止，告诉本人打开对应的 Agent 处理；不要替其他 Agent 提炼，也不要自己去找会话文件或其他目录。文件不存在或连接被拒绝，表示组件未运行或未启用采集，请本人打开组件并启用；不要重试别的端口，也不要用旧的描述文件或别处记下的端口。
+
+`header_file` 里是本次组件启动的本机通道密钥：只用 `curl -H @<header_file>` 引用，不要 cat、复制、粘贴或写进命令参数和回复。Windows PowerShell 用 `curl.exe`。
+
+## 取待提炼原文
+
+```sh
+curl -sS -H "@<header_file>" "<base_url>/v1/pending?format=<source_format>&limit=10"
+```
+
+返回 `items[]`：`item_id`、`item_version`、`locator`、`role`、`reported_at`、`text`；`waiting_for_source` 是暂时读不到原文的待提炼数（来源末行或本轮尚未写完）。只剩这类条目时如实说明，等本轮结束后在新会话中再处理；Grok 在同一会话内提炼时，本会话正在进行的这一轮未完成，同文件的条目要等它结束。text 是组件按定位从原来源重读的原文，只在本轮使用，不要复述进回复。403 `format_not_owned` 是格式不符；403 `source_authorization_changed` 是来源或角色授权已变化（重读原文的途中撤销也返回它），403 的其他 code（如 `source_location_changed`）是来源位置或选择需本人处理，503 `authorization_unavailable` 等是暂时无法核对授权或读取来源：这些都停止，按原 code 告诉本人，不要说成“来源还没写完”；409 是组件未在采集。交回结果时收到同样的错误，处理相同。
+
+## 逐条提炼
+
+每条只能交回两种结果之一：
+
+- `null`：已检查，没有需要进入 world 的业务增量。
+- 有限 SourceItem，只含 `classification`（fact/decision/suggestion/question/unknown）、`target_ref`、`field_key`、`value`、`quote`、`occurred_at`、`links`、`source_event_ref`、`constraint`。
+
+沿用 world-sources 的必要增量规则：`quote` 不超过 2000 字符，只是必要短依据；`value` 不超过 4000 字符或不超过 50 个短字符串。不传整段聊天、多轮对话、工具输出、完整提示、凭据或带凭据的链接、本机路径。`target_ref` 必须来自本轮实际读取的 world Task@版本（来源选择的目标与 Task 读取），不知道就省略，不猜。`occurred_at` 只用真实事实时点并带时区；不能用 reported_at、文件时间或现在。只知道“某 Agent 在某时报告了某事”时，value/quote 写明是未经独立核验的报告。来源里说“确认”不是本人对业务变更的批准。关于提炼本身的对话（处理待提炼、交回结果）交回 null。
+
+## 交回并核对
+
+一次最多 20 条，结果从 stdin 送出：
+
+```sh
+curl -sS -H "@<header_file>" -H "Content-Type: application/json" --data-binary @- "<base_url>/v1/results" <<'JSON'
+{"format":"<source_format>","results":[{"item_id":"entry-…","item_version":"…","result":null}]}
+JSON
+```
+
+Windows PowerShell 没有 heredoc，且管道可能改写中文编码：先用你的文件写入工具把这段 JSON 以 UTF-8 写到临时目录，再用 `curl.exe ... --data-binary "@<临时文件>"` 送出，完成后删除该文件。
+
+返回 `accepted[]` 与 `rejected[]`。`invalid_increment`、`conversation_copy`、`local_path` 说明结果越界，按规则改小后重交；`already_extracted` 表示这个版本已交回，不能改写；`not_pending` 表示已送出、来源已变化或不是待提炼条目。不要换 item_id/item_version 重交；已送出内容的更正走 world-source-corrections。
+
+交回后读 `GET <base_url>/v1/status`，每 3 秒一次，最多 20 次（约 1 分钟），直到 `submitted` 为 0。到上限仍不为 0，就停止轮询，如实告诉本人“组件尚未送出这些结果”，并说明组件窗口显示的状态；不要重交。再用 world 连接的 `world_app_sources_imports`（按 selection_id）和 `world_app_sources_result` 核对：`source_item_id`、`source_version` 与交回的 item_id/item_version 一致，并分别说明已交回、组件已送出、world 已接收、业务读回和待本人事项；没有读回就说未核实。`world_app_sources_runs` 里仍有 `extraction_pending` 时，如实说还有多少条待提炼。
+
+回复只写数量、结果和本人需要做的事，不贴原文、密钥或路径。所有 Agent 都关闭时组件保持待提炼并显示覆盖缺口，这不是“没有工作”。

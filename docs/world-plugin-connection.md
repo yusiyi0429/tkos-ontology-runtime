@@ -13,7 +13,7 @@
 维护方可在仓库的 `plugins` 目录运行标准 ZIP 构建：
 
 ```sh
-uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.10.0.zip world
+uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.11.0.zip world
 ```
 
 先创建输出目录。ZIP 只包含一个顶层 `world` 目录；成员安装交付包不需要运行此维护命令。安装验证应使用解压后的包，避免只检查源码目录。
@@ -37,3 +37,5 @@ uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.10.0.
 #289 的 `source_notifications` 能力随 0.9.0 包接入，连接查询从当前 HTTP 适配/本人绑定投影状态，不把工具存在当作飞书已连接。默认 not_configured；工程验证只假官方 Feishu HTTP，真实配置、本人绑定和发送另行验收。见 [来源异常提醒](world-source-notifications.md)。
 
 #290 的只读覆盖与阶段查询随 0.10.0 包接入：`world_app_sources_observability` 查覆盖与恢复，`world_app_sources_timing` 核原请求首次时点、试点目标及当前字段/来源。未知时点不补造，原回执不冒充实时覆盖；见 [阶段说明](world-plugin-source-observability.md) 和包内 `world-source-status` 技能。
+
+#284/#285 的来源提炼随 0.11.0 包接入：`world-source-extract` 技能指导原来源 Agent 经本机组件的回环通道取自己格式的待提炼原文，交回 null 或有限 SourceItem，由组件用自己的连接沿原条目版本送出。原文、Agent 凭据与组件令牌互不交换；见 `packages/world-capture-host/EXTRACTION.md`。

@@ -308,6 +308,8 @@ def test_a_linked_review_new_key_has_independent_direct_submission_timing_withou
     assert linked["times"]["source_ready"]["at"] is None
     assert linked["pilot"]["placement_or_actionable_pending"]["status"] == "unmeasured"
     assert linked["pilot"]["confirmation_to_readback_or_blocked"]["status"] == "success"
+    assert {key: linked["durations"]["awaiting_local_extraction"][key] for key in ("seconds", "basis")} == {
+        "seconds": None, "basis": linked["durations"]["reported_run"]["basis"]} == {"seconds": None, "basis": "unknown"}
     assert linked["current"]["readback"] == "verified"
     assert observed["times"]["human_confirmation"]["at"] is None
     before = _counts(client)

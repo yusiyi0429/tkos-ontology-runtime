@@ -23,6 +23,8 @@ description: 将已获准的云端会议或工作交接必要增量归位到 wor
 
 Task/位置必须来自实际读取和可见映射；分类、时间或目标不明时用 unknown/null，不能把处理时刻或文件mtime当工作事实时间。变化由组件及时归位，日终通过 `world_app_sources_runs` 核覆盖、最后完整检查及待办；没有业务增量只送 `world_app_sources_report_run` 运行元数据，不发经营事件/快照。既有空items导入仅保留兼容运行回执；来源不可读、失败和覆盖未知应按原失败报告处理，不能伪装成成功取得的空增量。
 
+本机 World Capture 组件显示“待提炼”时，由原来源 Agent 按 `world-source-extract` 技能在本机交回 null 或有限 SourceItem，组件用它自己的连接送出；不要改用本技能的 ingest 手工另送同一条目。
+
 普通fact仅能在既有合法记录权限和执行状态位置自动归位。定义、计划、标准、日期、依赖等重要位置即使来源说是fact，也只生成准确请求与工作项，显示原值/拟值、来源和基线，按本人操作流程逐项决定。建议、问题、未知分类、冲突或缺定位保持具体pending和处理人；不猜建Task、不用空数组表示已核实无依赖。
 
 Chat source/change/blocked交接由客户端适配为短DTO，旧request和instruction是材料。旧meeting-card.v1的整卡confirmed、proxy、objectChanges不能当本人批准。会议v2当前只接受固定样例核对，显示pending_contract_unverified；tk来源写死只读，不以本人入口恢复服务写。没有已经完成的联调或外部时延规则就保留待核，不能宣称已接通。

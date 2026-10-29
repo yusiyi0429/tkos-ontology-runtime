@@ -162,6 +162,12 @@ def import_timing(conn, ctx, current, now, *, work_item=None):
         WHERE scope_id=%s AND principal_id=%s AND selection_id=%s AND selection_version=%s
           AND payload->'import_ids' @> %s ORDER BY recorded_at,run_id LIMIT 1""",
         (ctx.scope_id, ctx.principal_id, current["selection_id"], current["selection_version"], Jsonb([str(current["import_id"])]))).fetchone() if work_item is None else None
+    waited = conn.execute("""SELECT min((payload->>'observed_at')::timestamptz) AS at FROM gov_world_app_source_runs
+        WHERE scope_id=%s AND principal_id=%s AND selection_id=%s AND selection_version=%s AND payload->'pending' @> %s
+          AND (payload->>'observed_at')::timestamptz <= %s::timestamptz""",
+        (ctx.scope_id, ctx.principal_id, current["selection_id"], current["selection_version"],
+         Jsonb([{"item_id": current["source_item_id"], "item_version": current["source_version"], "reason": "extraction_pending"}]),
+         run["payload"]["started_at"])).fetchone()["at"] if run else None
     pilot_placement = (_target(ready["at"], resolution[0] if resolution else None,
         resolution[1] if resolution else None, 300, now) if work_item or current["status"] != "empty" else
         {"status": "not_required", "target_seconds": 300, "production_sla": False})
@@ -180,6 +186,9 @@ def import_timing(conn, ctx, current, now, *, work_item=None):
                 "meaning": "包含本机发现、提炼、排队、离线与传递，现有证据不足以逐项归因。"},
             "reported_run": {**(_span(run["payload"]["started_at"], run["payload"]["finished_at"]) if run else _span(None, None)),
                 "basis": "reported_whole_run_interval" if run else "unknown", "run_id": str(run["run_id"]) if run else None},
+            "awaiting_local_extraction": {**(_span(waited, run["payload"]["started_at"]) if waited else
+                {"seconds": None, "basis": "no_extraction_wait_reported" if run else "unknown"}),
+                "meaning": "同一条目版本首次在运行回执中等待原来源 Agent 提炼，到送出它的运行开始；更早的发现延迟不计入。"},
             "machine_prepare": _span(received["at"], candidate["at"]),
             "human_decision": _span(candidate["at"], confirmed["at"]),
             "confirmation_to_submit": _span(confirmed["at"], submitted["at"]),

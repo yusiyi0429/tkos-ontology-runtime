@@ -10,6 +10,10 @@ provider，加上三张页：登录（/oauth/login）、凭邀请码设密码（
   1–65535、无前导零），其余部分逐字一致；localhost 与别的地址照旧逐字比；没登记跳转地址的客户端哪儿都跳不了。令牌交换仍按授权时实际用的地址逐字核对（库做）。
 - /revoke（RFC 7009）只吊销呈交的这一枚，且须是这个 client 领的；未知、已吊销或别人的令牌也答 200。public client
   不带 client_secret（元数据的吊销认证方式含 none），CORS 同 /token。控制面 revoke-credential 照旧可用。
+- 登录、设密码、选 scope 页都写明发起请求的客户端（客户端自报的名字，不能证明它是谁）和授权码要送到的
+  scheme://host[:port]（本机的写“本机”）。跳转地址不是本机的（回环 IP 字面量与 localhost 之外），密码对了、选好 scope 以后先出确认页，
+  本人点“允许”才落授权码（#311）：库把待办请求绑在一张一次性的确认票据上，落码时逐项核对（迁移 0057）；点“拒绝”
+  不跳往那个地址（RFC 9700 §4.11.2：不可信的跳转地址不自动跳转），只在本页说已拒绝。
 - 表单带防伪造的令牌（同值的 cookie 与隐藏字段），页面禁止被嵌入，不缓存。
 - 资源只认整个 world、/mcp 与独立本人应用 /app/mcp：令牌的受众是整个 world（ADR-0017 决定五、ADR-0018）。
 """
@@ -20,7 +24,8 @@ import re
 import secrets
 import time
 from typing import Any
-from urllib.parse import urlencode
+import unicodedata
+from urllib.parse import urlencode, urlsplit
 
 import anyio
 from mcp.server.auth.middleware.client_auth import AuthenticationError, ClientAuthenticator
@@ -51,7 +56,8 @@ _FAILED = {"LOGIN_FAILED": "邮箱或密码不对。连续输错 10 次会锁 15
            "INVITE_UNAVAILABLE": "邀请码用过、过期了，或者不是设密码用的码。找管理员重签一个。",
            "LOGIN_EXPIRED": "登录超时了，重新登录。",
            "CLIENT_UNAVAILABLE": "发起登录的客户端没登记，回到 Codex 或 Claude Code 重新连接。",
-           "SCOPE_UNAVAILABLE": "这个 scope 现在进不去（身份停用或角色到期），找管理员。"}
+           "SCOPE_UNAVAILABLE": "这个 scope 现在进不去（身份停用或角色到期），找管理员。",
+           "CONSENT_REQUIRED": "这个地址要你在确认页点“允许”才发授权码，重新登录一次。"}
 
 
 async def _off_loop(function, *args):
@@ -69,6 +75,62 @@ def loopback_redirect_matches(registered: str, requested: str) -> bool:
     """RFC 8252 §7.3：登记的是回环 IP 的 http 地址时，请求可以用任意端口，主机与端口之后的部分逐字相同。"""
     left, right = _LOOPBACK.match(registered), _LOOPBACK.match(requested)
     return bool(left and right and left.groups() == right.groups())
+
+
+# 免确认的本机跳转（#311）：上面的回环 IP 字面量，加上 localhost（主机名不分大小写，只认 ASCII 字母）；端口同上，
+# 主机与端口之后以 / ? # 开头。只管要不要确认页：跳转地址怎么比照旧是上面的规则，localhost 逐字比、不放宽端口。
+# 迁移 0057 的 gov_oauth_redirect_loopback 同一个式子；tests/test_oauth_consent_page.py 的 LOOPBACK_CASES 按原始字符串同时核两边。
+_LOCAL = re.compile(rf"http://(?:127\.0\.0\.1|\[::1\]|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]){_PORT}[/?#]")
+
+
+def loopback_redirect(uri: str) -> bool:
+    """本机的跳转地址（回环 IP 字面量或 localhost）：照旧直接落码，不出确认页。"""
+    return bool(_LOCAL.match(uri))
+
+
+# 自报的文字里不显示的：格式符（方向控制、零宽字符）、代理、私用与未分配；控制符与换行当空白。
+_INVISIBLE, _BLANK = {"Cf", "Cs", "Co", "Cn"}, {"Cc", "Zl", "Zp", "Zs"}
+
+
+# 名字里去掉的引号与引号类括号：免得把名字括起来、冒充页面自己的文字。
+_QUOTES = set("「」『』〈〉《》【】〔〕〖〗〘〙〚〛｢｣﹁﹂﹃﹄\"'`＂＇〝〞〟")
+# 显示为空白却算作字母的填充字符：名字可以借它们显得是空的。
+_FILLERS = set("\u115f\u1160\u2800\u3164\uffa0")
+
+
+def _plain(value: str, limit: int | None = None) -> str:
+    """去掉看不见的字符、空白并成一个空格；给了 limit 才限长。转义留给页面。"""
+    kept = "".join(" " if unicodedata.category(ch) in _BLANK else ch for ch in value
+                   if unicodedata.category(ch) not in _INVISIBLE)
+    text = " ".join(kept.split())
+    return text if limit is None or len(text) <= limit else text[:limit - 1] + "…"
+
+
+def client_label(info: dict | None, client_id: str) -> str:
+    """页面上的客户端名：登记时自报的 client_name（NFKC 折掉数学粗体、全角等形近字母，去掉引号类与填充字符），
+    没有就是 client_id。"""
+    name = "".join(ch for ch in unicodedata.normalize("NFKC", str((info or {}).get("client_name") or ""))
+                   if ch not in _QUOTES and ch not in _FILLERS and unicodedata.category(ch) not in ("Pi", "Pf"))
+    return _plain(name, 60) or _plain(client_id, 60)
+
+
+def destination(uri: str) -> str:
+    """授权码要送去的 scheme://host[:port]：不含 userinfo 与路径，主机转小写与 punycode；本机的写“本机”。
+    不截断：截掉右侧就看不到注册域（world.example.com.<长子域>.evil.example），长地址由页面换行显示。"""
+    try:
+        parts = urlsplit(uri)
+    except ValueError:  # 例如方括号不成对；登录页的查询串可以是手工拼的
+        return _plain(uri)
+    if not parts.netloc:
+        return _plain(uri)
+    host, port = re.fullmatch(r"(\[[^\]]*\]|[^:]*)(?::(.*))?", parts.netloc.rpartition("@")[2], re.DOTALL).groups()
+    host = host.lower()
+    try:
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        pass
+    shown = _plain(f"{parts.scheme}://{host}" + (f":{port}" if port else ""))
+    return f"本机 {shown}" if loopback_redirect(uri) else shown
 
 
 class WorldClient(OAuthClientInformationFull):
@@ -170,7 +232,9 @@ def _page(title: str, body: str, csrf: str, status: int = 200) -> HTMLResponse:
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)} · tkos.world</title>
 <style>body{{font:16px/1.6 system-ui,sans-serif;max-width:26rem;margin:3rem auto;padding:0 1rem;color:#222}}
 label{{display:block;margin:.8rem 0 .2rem}}input,select{{width:100%;padding:.5rem;font:inherit;box-sizing:border-box}}
-button{{margin-top:1.2rem;padding:.6rem 1.2rem;font:inherit}}.error{{color:#b00020}}.note{{color:#555;font-size:.9rem}}</style>
+button{{margin-top:1.2rem;padding:.6rem 1.2rem;font:inherit}}.error{{color:#b00020}}.note{{color:#555;font-size:.9rem}}
+.address{{overflow-wrap:anywhere}}.client{{font-family:ui-monospace,monospace;font-weight:normal;background:#f2f2f2;
+border:1px solid #ccc;border-radius:3px;padding:0 .3em;overflow-wrap:anywhere;unicode-bidi:isolate}}</style>
 </head><body><h1>{html.escape(title)}</h1>{body}</body></html>"""
     response = HTMLResponse(document, status_code=status, headers=_HEADERS)
     response.set_cookie(CSRF, csrf, httponly=True, samesite="strict", path="/oauth",
@@ -195,9 +259,27 @@ def _error(message: str | None) -> str:
     return f'<p class="error">{html.escape(message)}</p>' if message else ""
 
 
-def _login_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
+async def _requester(pending: dict[str, str]) -> str:
+    """授权流程里的每张页都写明谁在请求、授权码送到哪里（#311）。"""
+    if not pending.get("client_id"):
+        return ""
+    try:
+        info = await _off_loop(login_accounts.client, pending["client_id"])
+    except GovernedError:
+        info = None
+    note = ("查不到这个客户端的登记，这是它的 client_id" if not info else
+            "客户端自报的名字，不能证明它是谁" if client_label(info, "") else "没有自报名字，这是它的 client_id")
+    redirect = pending.get("redirect_uri", "")
+    remote = "" if loopback_redirect(redirect) else "<br>这不是本机地址：登录后还要你确认一次。"
+    # 地址在前、单独一行加粗；名字在后、放进不加粗的灰框，名字里的字样冒充不了地址。
+    return (f'<p class="destination">授权码将送到：<strong class="address">{html.escape(destination(redirect))}</strong>'
+            f'{remote}</p><p class="request">发起请求的客户端：<span class="client">'
+            f'{html.escape(client_label(info, pending["client_id"]))}</span><span class="note">（{note}）</span></p>')
+
+
+async def _login_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
     setup = f"/oauth/setup?{urlencode(pending)}" if pending else "/oauth/setup"
-    body = f"""{_error(message)}<form method="post" action="/oauth/login">{_hidden({**pending, "csrf": csrf})}
+    body = f"""{await _requester(pending)}{_error(message)}<form method="post" action="/oauth/login">{_hidden({**pending, "csrf": csrf})}
 <label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required>
 <label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required>
 <button type="submit">登录</button></form>
@@ -214,31 +296,86 @@ async def _csrf_ok(request: Request) -> tuple[Any, str] | None:
     return form, secrets.token_urlsafe(24)
 
 
+def _request(pending: dict[str, str], scope_id: str) -> tuple:
+    """落码或确认时交给库核对的待办请求：scope、client、跳转地址、是否显式、PKCE challenge、resource。"""
+    return (scope_id, pending.get("client_id", ""), pending.get("redirect_uri", ""),
+            pending.get("redirect_uri_provided_explicitly") == "1", pending.get("code_challenge", ""),
+            pending.get("resource") or None)
+
+
+def _redirect(pending: dict[str, str], code: str) -> Response:
+    target = construct_redirect_uri(pending["redirect_uri"], code=code, state=pending.get("state") or None)
+    return RedirectResponse(target, status_code=303, headers=_HEADERS)
+
+
+async def _failed(pending: dict[str, str], csrf: str, result: dict) -> HTMLResponse:
+    return await _login_form(pending, csrf, _FAILED.get(result["error"], "登录没成功，重新试一次。"), 400)
+
+
 async def _finish(request: Request, pending: dict[str, str], ticket: str, scope_id: str, csrf: str) -> Response:
-    """票据换授权码，跳回客户端。"""
+    """票据换授权码，跳回客户端；跳转地址不是本机的，先换一张确认票据、出确认页。库不可用答 503。"""
     if not pending.get("client_id") or not pending.get("code_challenge"):
         return _page("已登录", "<p>密码对了，但这次不是从 Codex 或 Claude Code 发起的登录，没有可以跳回去的地方。</p>", csrf)
-    result = await _off_loop(login_accounts.authorize, ticket, scope_id, pending["client_id"],
-                             pending.get("redirect_uri", ""), pending.get("redirect_uri_provided_explicitly") == "1",
-                             pending["code_challenge"], pending.get("resource") or None)
-    if "error" in result:
-        return _login_form(pending, csrf, _FAILED.get(result["error"], "登录没成功，重新试一次。"), 400)
-    target = construct_redirect_uri(pending["redirect_uri"], code=result["code"], state=pending.get("state") or None)
-    return RedirectResponse(target, status_code=303, headers=_HEADERS)
+    try:
+        if not loopback_redirect(pending.get("redirect_uri", "")):
+            result = await _off_loop(login_accounts.consent_prepare, ticket, *_request(pending, scope_id),
+                                     pending.get("state", ""))
+            return await _failed(pending, csrf, result) if "error" in result else _consent_form(pending, scope_id, result, csrf)
+        result = await _off_loop(login_accounts.authorize, ticket, *_request(pending, scope_id))
+    except GovernedError:
+        return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    return await _failed(pending, csrf, result) if "error" in result else _redirect(pending, result["code"])
+
+
+_LEVELS = {"full": "full，可读可写", "read": "read，只读"}
+
+
+def _consent_form(pending: dict[str, str], scope_id: str, prepared: dict, csrf: str) -> HTMLResponse:
+    name = html.escape(client_label({"client_name": prepared.get("client_name")}, pending["client_id"]))
+    level = html.escape(_LEVELS.get(str(prepared.get("access_level")), str(prepared.get("access_level"))))
+    shown = html.escape(destination(pending["redirect_uri"]))
+    body = f"""<p class="destination">授权码将送到：<strong class="address">{shown}</strong></p>
+<p><span class="client">{name}</span> 请求以你的身份访问 world（权限：{level}），授权码将送到 <strong class="address">{shown}</strong>。不认识这个地址就拒绝。</p>
+<p class="note">灰框里是客户端自报的名字，world 核实不了它是谁；加粗的地址是 world 按它登记的跳转地址核过的。
+允许以后，它能按上面的权限以你的身份用 world，直到这枚凭证到期（90 天）或被吊销。</p>
+<form method="post" action="/oauth/login/consent">{_hidden({**pending, "csrf": csrf, "consent": prepared["consent"],
+                                                            "scope_id": scope_id})}
+<button type="submit" name="decision" value="deny" autofocus>拒绝</button>
+<button type="submit" name="decision" value="allow">允许</button></form>"""
+    return _page("确认授权", body, csrf)
+
+
+async def consent(request: Request) -> Response:
+    """确认页的答复：只有明确点了“允许”才落授权码；别的一律当拒绝，用掉确认票据，不跳转。"""
+    checked = await _csrf_ok(request)
+    if checked is None:
+        return await _login_form({}, secrets.token_urlsafe(24), "页面过期了，重新登录。", 400)
+    form, csrf = checked
+    pending, ticket = _pending(form), str(form.get("consent", ""))
+    try:
+        if form.get("decision") != "allow":
+            await _off_loop(login_accounts.consent_deny, ticket)
+            return _page("已拒绝", "<p>已拒绝：没有发出授权码，也没有跳回发起请求的一方。可以关掉这个页面。</p>"
+                         '<p class="note">要是你本来就在 Codex 或 Claude Code 里登录，回到那里重新连接。</p>', csrf)
+        result = await _off_loop(login_accounts.consent_allow, ticket, *_request(pending, str(form.get("scope_id", ""))),
+                                 pending.get("state", ""))
+    except GovernedError:
+        return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    return await _failed(pending, csrf, result) if "error" in result else _redirect(pending, result["code"])
 
 
 async def _after_password(request: Request, pending: dict[str, str], result: dict, csrf: str) -> Response:
     if "error" in result:
-        return _login_form(pending, csrf, _FAILED.get(result["error"], "登录没成功，重新试一次。"), 400)
+        return await _failed(pending, csrf, result)
     scopes = result["scopes"]
     if not scopes:
-        return _login_form(pending, csrf, "这个账号现在没有能进的 scope（身份停用或角色到期），找管理员。", 403)
+        return await _login_form(pending, csrf, "这个账号现在没有能进的 scope（身份停用或角色到期），找管理员。", 403)
     if len(scopes) == 1:
         return await _finish(request, pending, result["ticket"], scopes[0]["scope_id"], csrf)
     options = "".join(f'<option value="{html.escape(item["scope_id"])}">{html.escape(str(item["tenant_id"]))}'
                       f'（{html.escape(str(item["display_name"]))}{"，只读" if item["access_level"] == "read" else ""}）'
                       "</option>" for item in scopes)
-    body = f"""<form method="post" action="/oauth/login/scope">{_hidden({**pending, "csrf": csrf, "ticket": result["ticket"]})}
+    body = f"""{await _requester(pending)}<form method="post" action="/oauth/login/scope">{_hidden({**pending, "csrf": csrf, "ticket": result["ticket"]})}
 <label for="scope_id">进哪个 scope</label><select id="scope_id" name="scope_id">{options}</select>
 <button type="submit">继续</button></form>"""
     return _page("选 scope", body, csrf)
@@ -246,33 +383,33 @@ async def _after_password(request: Request, pending: dict[str, str], result: dic
 
 async def login(request: Request) -> Response:
     if request.method == "GET":
-        return _login_form(_pending(request.query_params), secrets.token_urlsafe(24))
+        return await _login_form(_pending(request.query_params), secrets.token_urlsafe(24))
     checked = await _csrf_ok(request)
     if checked is None:
-        return _login_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
+        return await _login_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
     form, csrf = checked
     pending = _pending(form)
     try:
         result = await _off_loop(login_accounts.check, str(form.get("email", "")), str(form.get("password", "")),
                                  request.client.host if request.client else "unknown")
     except GovernedError:
-        return _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
+        return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
     return await _after_password(request, pending, result, csrf)
 
 
 async def choose_scope(request: Request) -> Response:
     checked = await _csrf_ok(request)
     if checked is None:
-        return _login_form({}, secrets.token_urlsafe(24), "页面过期了，重新登录。", 400)
+        return await _login_form({}, secrets.token_urlsafe(24), "页面过期了，重新登录。", 400)
     form, csrf = checked
     try:
         return await _finish(request, _pending(form), str(form.get("ticket", "")), str(form.get("scope_id", "")), csrf)
     except GovernedError:
-        return _login_form(_pending(form), csrf, "world 暂时不可用，过一会儿再试。", 503)
+        return await _login_form(_pending(form), csrf, "world 暂时不可用，过一会儿再试。", 503)
 
 
-def _setup_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
-    body = f"""{_error(message)}<form method="post" action="/oauth/setup">{_hidden({**pending, "csrf": csrf})}
+async def _setup_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
+    body = f"""{await _requester(pending)}{_error(message)}<form method="post" action="/oauth/setup">{_hidden({**pending, "csrf": csrf})}
 <label for="invite">邀请码（管理员给的）</label><input id="invite" name="invite" type="password" autocomplete="off" required>
 <label for="password">新密码（至少 8 个字符）</label>
 <input id="password" name="password" type="password" autocomplete="new-password" required>
@@ -284,27 +421,27 @@ def _setup_form(pending: dict[str, str], csrf: str, message: str | None = None, 
 
 async def setup(request: Request) -> Response:
     if request.method == "GET":
-        return _setup_form(_pending(request.query_params), secrets.token_urlsafe(24))
+        return await _setup_form(_pending(request.query_params), secrets.token_urlsafe(24))
     checked = await _csrf_ok(request)
     if checked is None:
-        return _setup_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
+        return await _setup_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
     form, csrf = checked
     pending, password = _pending(form), str(form.get("password", ""))
     if password != str(form.get("again", "")):
-        return _setup_form(pending, csrf, "两次输的密码不一样。", 400)
+        return await _setup_form(pending, csrf, "两次输的密码不一样。", 400)
     problem = login_accounts.password_problem(password)
     if problem:
-        return _setup_form(pending, csrf, problem, 400)
+        return await _setup_form(pending, csrf, problem, 400)
     host = request.client.host if request.client else "unknown"
     try:
         result = await _off_loop(login_accounts.setup, str(form.get("invite", "")), password, host)
         if "error" in result:
-            return _setup_form(pending, csrf, _FAILED.get(result["error"], "没设成，重新试一次。"), 400)
+            return await _setup_form(pending, csrf, _FAILED.get(result["error"], "没设成，重新试一次。"), 400)
         if not pending:
             return _page("密码设好了", f"<p>{html.escape(result['email'])} 的密码设好了。回到 Codex 或 Claude Code 登录即可。</p>", csrf)
         checked_in = await _off_loop(login_accounts.check, result["email"], password, host)
     except GovernedError:
-        return _setup_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
+        return await _setup_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
     return await _after_password(request, pending, checked_in, csrf)
 
 
@@ -343,7 +480,7 @@ async def change_password(request: Request) -> Response:
 
 
 def routes(public_url: str) -> list[Route]:
-    """挂进 API 的路由：mcp 库的授权服务（元数据、/authorize、/token、/register）、本模块的 /revoke 加三张页。"""
+    """挂进 API 的路由：mcp 库的授权服务（元数据、/authorize、/token、/register）、本模块的 /revoke、三张页与确认页。"""
     public = public_url.rstrip("/")
     _SETTINGS["https"] = public.startswith("https://")
     # issuer 按 RFC 8414 逐字比对：AnyUrl 会给没有路径的地址补结尾斜杠，和受保护资源元数据里的地址对不上；
@@ -364,5 +501,6 @@ def routes(public_url: str) -> list[Route]:
             Route(REVOCATION_PATH, _revocation(provider), methods=["POST", "OPTIONS"]),
             Route("/oauth/login", login, methods=["GET", "POST"]),
             Route("/oauth/login/scope", choose_scope, methods=["POST"]),
+            Route("/oauth/login/consent", consent, methods=["POST"]),
             Route("/oauth/setup", setup, methods=["GET", "POST"]),
             Route("/oauth/password", change_password, methods=["GET", "POST"])]

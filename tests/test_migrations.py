@@ -87,6 +87,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0054_source_notice_pending_metadata.sql",
             "0055_source_notice_execution_proof.sql",
             "0056_oauth_device_clients.sql",
+            "0057_oauth_consent.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []

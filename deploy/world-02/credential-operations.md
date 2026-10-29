@@ -44,8 +44,8 @@ tkos-governed-control rotate-credential --scope-id "$SCOPE" --credential-id "$CR
 
 ## 远程 MCP 的登录账号（ADR-0017，迁移 0044）
 
-部署迁移 `0044_login_accounts.sql` 后须执行发布流程的 grants/verify：应用角色只多了 9 个登录入口函数的执行权限，读不到、写不了账号、授权码、OAuth 客户端几张表。迁移 `0056_oauth_device_clients.sql` 再加 1 个（令牌自助吊销 `gov_oauth_revoke`），部署后同样要跑 grants/verify。
-只有 env 里设了 `TKOS_WORLD_PUBLIC_URL` 时，API 才挂登录页（`/oauth/login`、`/oauth/setup`、`/oauth/password`）与 `/authorize`、`/token`、`/register`、`/revoke`。
+部署迁移 `0044_login_accounts.sql` 后须执行发布流程的 grants/verify：应用角色只多了 9 个登录入口函数的执行权限，读不到、写不了账号、授权码、OAuth 客户端几张表。迁移 `0056_oauth_device_clients.sql` 再加 1 个（令牌自助吊销 `gov_oauth_revoke`），`0057_oauth_consent.sql` 再加 3 个（非回环跳转的确认：`gov_oauth_consent_prepare`、`gov_oauth_consent_allow`、`gov_oauth_consent_deny`，#311），部署后同样要跑 grants/verify。
+只有 env 里设了 `TKOS_WORLD_PUBLIC_URL` 时，API 才挂登录页（`/oauth/login`、`/oauth/login/scope`、`/oauth/login/consent`、`/oauth/setup`、`/oauth/password`）与 `/authorize`、`/token`、`/register`、`/revoke`。
 
 ```bash
 tkos-governed-control issue-invite --scope-id "$SCOPE" --principal-id "$PERSON" \

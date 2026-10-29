@@ -1,6 +1,6 @@
 """邮箱加密码登录（ADR-0017 决定二，#262）：远程 MCP 的授权服务经这里读写账号、授权码与凭证。
 
-密码在这里用 scrypt 拉长（OWASP 参数 N=2^17、r=8、p=1），库里只存盐、参数与派生键的 SHA-256；每一步都调迁移 0044（0056 改了其中两个、加了吊销）的
+密码在这里用 scrypt 拉长（OWASP 参数 N=2^17、r=8、p=1），库里只存盐、参数与派生键的 SHA-256；每一步都调迁移 0044（0056 改了其中两个、加了吊销，0057 加了非回环跳转的确认）的
 SECURITY DEFINER 入口，由库在一个事务里核派生键、一次性邀请码、票据或授权码，应用角色自己签不出凭证。
 连库的写法同 credential_invites：连接池或直连，失败一律当作服务不可用。
 """
@@ -103,10 +103,33 @@ def change_password(email: str, current: str, new: str, host: str) -> dict:
 
 def authorize(ticket: str, scope_id: str, client_id: str, redirect_uri: str, explicit: bool, challenge: str,
               resource: str | None) -> dict:
+    """密码票据换授权码；库只对本机的跳转地址（回环 IP 字面量或 localhost）这样落码，别的答 CONSENT_REQUIRED（迁移 0057）。"""
     code = secrets.token_urlsafe(32)
     result = _call("gov_oauth_authorize", _digest(ticket), scope_id, client_id, redirect_uri, explicit, challenge,
                    resource, _digest(code))
     return result if "error" in result else {**result, "code": code}
+
+
+def consent_prepare(ticket: str, scope_id: str, client_id: str, redirect_uri: str, explicit: bool, challenge: str,
+                    resource: str | None, state: str) -> dict:
+    """密码票据换一张绑定这次待办请求的一次性确认票据（5 分钟），连同确认页要显示的客户端自报名与访问级别。"""
+    consent = secrets.token_urlsafe(32)
+    result = _call("gov_oauth_consent_prepare", _digest(ticket), scope_id, client_id, redirect_uri, explicit, challenge,
+                   resource, state, _digest(consent))
+    return result if "error" in result else {**result, "consent": consent}
+
+
+def consent_allow(consent: str, scope_id: str, client_id: str, redirect_uri: str, explicit: bool, challenge: str,
+                  resource: str | None, state: str) -> dict:
+    """本人点了“允许”：确认票据用掉，待办参数与绑定的逐项一致才落授权码。"""
+    code = secrets.token_urlsafe(32)
+    result = _call("gov_oauth_consent_allow", _digest(consent), scope_id, client_id, redirect_uri, explicit, challenge,
+                   resource, state, _digest(code))
+    return result if "error" in result else {**result, "code": code}
+
+
+def consent_deny(consent: str) -> dict:
+    return _call("gov_oauth_consent_deny", _digest(consent))
 
 
 def authorization_code(code: str) -> dict | None:

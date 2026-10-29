@@ -17,9 +17,11 @@ from .routes import bearer
 from .task_writeback import prepare_change
 from .task_quality import inspect_task
 from .world_app_sources_guards import assert_managed_task_source
+from .world_app_receipt_mapping import record_mapping_proof, matches_mapping_proof
 
 
 INTERFACE_VERSION = "tkos.task-writeback/0.1"
+STATE_TITLE = "Task state from a meeting conclusion"
 router = APIRouter(prefix="/v1/task-writeback", tags=["task-writeback-0.1"])
 
 
@@ -151,6 +153,7 @@ class VerifyTaskChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     command: GuardedTaskAction
     receipt_id: UUID | None = None
+    expected_command: GuardedTaskAction | None = None
 
 
 def _task_context(conn, ctx, subject_id):
@@ -240,7 +243,7 @@ def prepare_task_change(body: PrepareChange, token: Annotated[str, Depends(beare
                     "source": body.source.model_dump(mode="json") | {"occurred_at": event["occurred_at"]},
                     "before": _written_block(previous), "after": after, "action": None if pending else {
                         "action_type": "world_refresh_state", "contract_version": "tkos.world/0.3", "target": None,
-                        "params": {"payload": {"subject_ref": baseline["subject_ref"], "title": "Task state from a meeting conclusion",
+                        "params": {"payload": {"subject_ref": baseline["subject_ref"], "title": STATE_TITLE,
                                                "as_of": datetime.now(timezone.utc).isoformat(), "payload_type": "execution_state",
                                                "source_event_refs": [body.source.event_ref], "blocks": {body.change.block_id: patch}},
                                    "declaration": {"scene": baseline["subject_ref"], "trigger": body.source.model_dump_json(),
@@ -333,6 +336,8 @@ def execute_task_change(body: GuardedTaskAction, token: str,
                         raise GovernedError("VERSION_CONFLICT", "An older conclusion cannot replace a later or unresolved field.")
 
         receipt = service.execute_action(conn, ctx, action, before_write=check)
+        if not db.ACTION.get()["replayed"]:
+            record_mapping_proof(conn, ctx, body, receipt)
     return _after_commit(token, action, body.source, receipt, subject_id)
 
 
@@ -375,7 +380,34 @@ def verify_change(body: VerifyTaskChange, token: str, authorize: Callable[[db.Au
                            (ctx.scope_id, str(receipt_id))).fetchone()
         if row["request_hash"] != digest:
             raise GovernedError("RECEIPT_MISMATCH", "The receipt does not belong to this exact reviewed command.", status=409)
+        if body.expected_command is not None:
+            _match_expected_change(conn, ctx, receipt_id, body.command, body.expected_command)
         return {"recorded": True, **_readback(conn, ctx, action, body.command.source, receipt, subject_id)}
+
+
+def _match_expected_change(conn, ctx, receipt_id, command, expected):
+    _bound_action(expected)
+    actual = command.model_dump(mode="json", exclude={"approval_digest"})
+    original = expected.model_dump(mode="json", exclude={"approval_digest"})
+    for value in (actual, original):
+        value["action"].pop("reason")
+        value["action"].pop("idempotency_key")
+    if command.action.action_type == expected.action.action_type == "world_refresh_state":
+        payload = original["action"]["params"]["payload"]
+        declaration = original["action"]["params"].get("declaration") or {}
+        if (payload["title"] == STATE_TITLE and payload["payload_type"] == "execution_state"
+                and payload["source_event_refs"] == [expected.source.event_ref]
+                and declaration.get("scene") == expected.baseline.subject_ref
+                and declaration.get("trigger") == expected.source.model_dump_json()):
+            actual["action"]["params"]["payload"]["as_of"] = payload["as_of"]
+    if actual != original and command.action.action_type == expected.action.action_type == "world_revise_object":
+        block_id, block = next(iter(original["action"]["params"]["payload"]["blocks"].items()))
+        component = block["components"][0]
+        actual_block = actual["action"]["params"]["payload"]["blocks"].get(block_id)
+        if actual_block and matches_mapping_proof(conn, ctx, receipt_id, command, block_id, component):
+            actual_block["components"][0]["id"] = component["id"]
+    if canon.digest(actual) != canon.digest(original):
+        raise GovernedError("RECEIPT_MISMATCH", "The recorded operation does not match the original Task, source, baseline and field change.", status=409)
 
 
 def _after_commit(token, action, source, receipt, subject_id):

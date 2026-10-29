@@ -1,15 +1,18 @@
 # Task quality integration acceptance
 
-Synthetic acceptance across actual Runtime, Chat and Tianshu HTTP servers,
-personal Tianshu MCP, and `tkos-task-writeback` import/apply/retry. It creates
-only randomized isolated scopes and temporary Chat/Tianshu databases.
+Synthetic engineering acceptance across real Runtime, Chat and Tianshu HTTP
+servers, personal Tianshu MCP, native World application MCP, and the legacy
+personal CLI. It uses randomized isolated scopes and temporary client databases.
+It does not count as the real three-person pilot or a deployment acceptance.
 
 Prerequisites: locked dependencies in all three checkouts, built Chat `dist`,
-and the Runtime isolated acceptance stack on PostgreSQL port 55212. The runner
-asserts loopback/55212 and never accepts the Clark-linked database. No real
-meeting, participant, production credential or live business scope is used.
-
-From a Runtime checkout with its own isolated stack:
+and a configured Runtime acceptance stack with its owner/app/admin roles. The
+runner compares every database URL to that stack's current configuration,
+requires its exact database and role names, and rejects non-loopback addresses
+and Clark ports 54350/54351. It never guesses another database on connection
+failure. Child processes receive the isolated stack configuration and a small
+system-environment allowlist; model/provider credentials are not inherited and
+LangSmith is disabled.
 
 ```sh
 TASK_QUALITY_CHAT_CHECKOUT=/path/to/Chat_Service \
@@ -18,18 +21,33 @@ python3 acceptance/runtime/infra.py run --migration -- \
   .venv/bin/python -m pytest acceptance/task_quality/test_services.py -q
 ```
 
-If the infra runner belongs to another checkout, explicitly set `PYTHONPATH`
-and change the child Python working directory to the checkout under test;
-otherwise Python may import the other checkout's `tests` package.
+When borrowing another checkout's infra wrapper, set `TASK_QUALITY_STACK_ROOT`
+to that configured stack checkout. Set the test child's `PYTHONPATH` explicitly
+after the wrapper's `--` so it imports the Runtime checkout under test. The
+stack must have that checkout's migrations applied with their existing hashes.
 
-The test provisions under the migration owner, runs Runtime under the isolated
-application role, issues a synthetic read-only Chat credential, and gives the
-synthetic Task owner to the local personal CLI. CLI output and temporary token
-files are never committed. Temporary integration files and client databases
-are removed; the ordinary Runtime fixture retains only isolated test records.
+The owner fixture provisions synthetic people and seeds business records through
+existing governance paths; Runtime HTTP runs under the distinct application
+role. Chat uses a synthetic read-only credential for a different person from the
+Task writer. Personal tokens and exact submissions remain in temporary private
+files and are never committed or sent to Chat. Client failures report only safe
+line locations; captured output is not printed.
 
-Assertions: missing outcome → private draft → separately recorded source →
-source receipt → exact field package → personal import/apply → identical retry
-returns the same receipt → read-only receipt recovery → fresh quality read no
-longer reports the outcome missing. This proves transport and persistence,
-not model interpretation quality, real participant acceptance or deployment.
+Three cases are exercised:
+
+- Legacy CLI: source receipt, exact import/apply, identical retry, read-only
+  receipt recovery and fresh quality read.
+- Direct personal plugin: exact prepare, refusal without the corresponding
+  confirmation, actual submission whose response is deliberately discarded,
+  another client's recovery from the saved original submission, identical retry,
+  and Tianshu receipt reporting with the actual `verification_command`.
+- Managed Source plugin: separate source read/transfer consent, reuse of the
+  exact Chat source event, a Source-created new component with a different ID,
+  the same loss/recovery/reporting chain and independent read-only verification.
+
+Both plugin cases read current fields on the next round, retain prior component
+text/attributes/materials and the unchanged state snapshot, and still show the
+pending business governance decision. Unit/HTTP regressions separately reject
+wrong sources, baselines, field effects, forged receipts, cross-scope reads,
+existing-component overwrite aliases and later corrected sources. No real model,
+Feishu call, participant confirmation or production business write is performed.

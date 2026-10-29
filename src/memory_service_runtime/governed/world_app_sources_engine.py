@@ -224,8 +224,9 @@ def _prepare_change(import_id, token):
 
 def _verify_state(current, token):
     request = TaskRequest.model_validate(current["payload"]["task_request"])
-    return task_writeback.verify_change(task_writeback.VerifyTaskChange(command=request.command), token,
-                                       expected_actor_id=str(request.binding.principal_id))
+    result = task_writeback.verify_change(task_writeback.VerifyTaskChange(command=request.command), token,
+                                         expected_actor_id=str(request.binding.principal_id))
+    return {**result, "verification_command": request.command.model_dump(mode="json")}
 
 
 def _write_state(import_id, token):
@@ -246,6 +247,7 @@ def _write_state(import_id, token):
     else:
         request = TaskRequest.model_validate(current["payload"]["task_request"])
         result = task_writeback.execute_task_change(request.command, token)
+    result = {**result, "verification_command": proof["verification_command"]}
     checkpoints.checkpoint("world_source_state_committed", {"import_id": import_id, "receipt_id": result["receipt"]["receipt_id"]})
     try:
         with db.transaction(token) as (conn, ctx):

@@ -90,13 +90,15 @@ def _submit_task(body, token, *, saved_work_item=False):
         note_outcome(observation, token, error=exc)
         raise
     note_outcome(observation, token, result=result)
-    return result
+    return {**result, "verification_command": command.model_dump(mode="json")}
 
 
 @router.post("/task-changes/verify")
 def verify_task(body: TaskVerification, token: Annotated[str, Depends(bearer)]):
     submission = body.submission
-    return task_writeback.verify_change(
-        task_writeback.VerifyTaskChange(command=_execution_command(submission), receipt_id=body.receipt_id), token,
+    command = _execution_command(submission)
+    result = task_writeback.verify_change(
+        task_writeback.VerifyTaskChange(command=command, receipt_id=body.receipt_id), token,
         authorize=lambda ctx: authorize_binding(ctx, submission.request.binding),
         expected_actor_id=str(submission.request.binding.principal_id))
+    return {**result, "verification_command": command.model_dump(mode="json")}

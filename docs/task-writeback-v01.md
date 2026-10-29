@@ -17,7 +17,7 @@ rollout.
 | `POST /v1/task-writeback/actions` | Submit one fingerprint-bound Task component change, dependency addition or state delta through existing world actions; independently read back after commit. |
 | `GET /v1/task-writeback/tasks/{task_id}` | Read current Task, governance status, state, consistent baseline and source-time coverage. |
 | `GET /v1/task-writeback/tasks/{task_id}?max_age_hours=24` | Also return `quality` findings and editable field choices. The explicit cadence applies to execution facts. Omit it to keep freshness unknown. |
-| `POST /v1/task-writeback/verify` | Read-only proof for `{command, receipt_id?}`. Reconstruct the exact submitted request, match its receipt hash, then read current fields and source status. |
+| `POST /v1/task-writeback/verify` | Read-only proof for `{command, receipt_id?, expected_command?}`. Match the actual submitted request hash, optionally bind it to the original prepared field change, then read current fields and source status. |
 
 There is one mutation endpoint and no business-gate operation. These are
 application interfaces outside the frozen world Agent face.
@@ -130,6 +130,24 @@ authorized scope. No match returns `recorded:false` plus `stale_baseline`; it
 does not prove no request is in flight. The client retains the same command
 unless its baseline/source has become unusable. State proof composes the same
 immutable baseline as execution. All ordinary current read permissions apply.
+
+The personal application submit/verify responses include `verification_command`,
+the exact execution command after binding the person's dialogue confirmation.
+A client reporting that command may include its original `expected_command`:
+verification requires identical source, baseline and full business effect;
+the actual key, reason and receipt hash remain exact. Re-preparing a state delta
+may regenerate only its adapter-owned composition `as_of`; comparison recognizes
+the adapter's exact title/type/source/declaration pattern. Actual receipt hashing
+and independent snapshot readback retain the real time. Custom snapshot dates,
+periods and dates inside business fields are never normalized. Ordinary Source
+state results also return their exact raw `verification_command`. A Source-created new
+component may use its recorded mapped ID. Migration 0053 stores only a digest
+bound to the actual receipt, atomically with the authorized write. The proof is
+created under the writing person's current identity and cannot represent an
+existing-component overwrite. A different authorized reader can compare that
+proof only after the ordinary target, receipt and request-hash checks. Personal
+Source/work-item rows keep their existing RLS; no mapping digest or private
+source material is returned. The original CLI path needs no mapping proof.
 
 ## Personal-client use
 

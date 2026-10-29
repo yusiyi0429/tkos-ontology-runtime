@@ -30,6 +30,8 @@ from typing import Any, Iterator, Optional
 
 MARKER = "tkos-world-daily"
 DAILY_EVENT = "【日进展"
+# Claude Code 载入 skill 时注入的目录行；别的 skill 正文提到本 skill 名字不算
+_SKILL_DIRECTORY = re.compile(rf"^Base directory for this skill: .*[\\/]{re.escape(MARKER)}[\\/]?\s*$", re.M)
 
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _SECRETS = [
@@ -133,7 +135,7 @@ def _calls_daily(text: str) -> bool:
     只是在对话里提到 skill 名字的不算。"""
     stripped = text.strip()
     return (stripped.startswith((f"${MARKER}", f"/{MARKER}")) or f"<command-name>/{MARKER}</command-name>" in stripped
-            or ("Base directory for this skill" in stripped and MARKER in stripped))
+            or bool(_SKILL_DIRECTORY.search(stripped)))
 
 
 def _writes_daily(name: Any, arguments: Any) -> bool:

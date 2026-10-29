@@ -307,6 +307,34 @@ def test_collect_sessions_cli_writes_utf8_file(homes, tmp_path):
     assert text.startswith("# 本机会话 2026-10-09（UTC+08:00）") and "把接入说明发给王五" in text
 
 
+@pytest.mark.parametrize("directory", ["/h/.claude/skills/tkos-world", "C:\\Users\\h\\.claude\\skills\\tkos-world"])
+def test_loading_another_skill_that_mentions_the_daily_task_keeps_the_answer(tmp_path, directory):
+    path = tmp_path / "s.jsonl"
+    _write(path, [
+        _claude("2026-10-09T02:00:00.000Z", "user", "这个 Mission 谁负责"),
+        _claude("2026-10-09T02:00:01.000Z", "user", [{"type": "text", "text":
+                f"Base directory for this skill: {directory}\n\n# world\n写进展请用 tkos-world-daily。"}], isMeta=True),
+        _claude("2026-10-09T02:01:00.000Z", "assistant", [{"type": "text", "text": "负责人是张三"}]),
+    ], datetime(2026, 10, 9, 12, tzinfo=TZ))
+    start, end = _collector().day_window(DAY, TZ)
+    session = _collector().claude_session(path, start, end)
+    assert [text for _, text in session.answers] == ["负责人是张三"]
+    assert session.daily_runs == 0
+
+
+@pytest.mark.parametrize("directory", ["/h/.claude/skills/tkos-world-daily", "C:\\Users\\h\\.claude\\skills\\tkos-world-daily"])
+def test_loading_the_daily_skill_itself_is_still_its_own_run(tmp_path, directory):
+    path = tmp_path / "s.jsonl"
+    _write(path, [
+        _claude("2026-10-09T02:00:01.000Z", "user", [{"type": "text", "text":
+                f"Base directory for this skill: {directory}\n\n# 每日进展写进本体"}], isMeta=True),
+        _claude("2026-10-09T02:01:00.000Z", "assistant", [{"type": "text", "text": "已写入事件 e1"}]),
+    ], datetime(2026, 10, 9, 12, tzinfo=TZ))
+    start, end = _collector().day_window(DAY, TZ)
+    session = _collector().claude_session(path, start, end)
+    assert session.answers == [] and session.daily_runs == 1
+
+
 def test_collect_sessions_without_any_history(tmp_path):
     module = _collector()
     text = module.render(module.collect(DAY, TZ, tmp_path / "none", tmp_path / "none"), DAY, TZ, 300, 12)

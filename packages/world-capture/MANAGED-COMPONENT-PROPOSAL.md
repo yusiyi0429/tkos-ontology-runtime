@@ -4,7 +4,7 @@
 
 ## 已核实的可复用边界
 
-当前 `oauth_routes.WorldProvider`、迁移 `0044_login_accounts.sql:329` 及 `tests/test_login_accounts.py` 已有授权码 + S256 PKCE、public client、loopback 回调先例。每次本人登录签出一枚**独立的 90 天 access token**，不替换其他客户端；没有 refresh token，OAuth `/revoke` 尚未开放，吊销由现有控制面完成。客户端用途可用 `client_name=world-local-capture/<device_id>` 标入 `issued_to`；当前数据库 label 仍是 `remote-mcp`，不能声称已经新增了后台专用权限类型。
+当前 `oauth_routes.WorldProvider`、迁移 `0044_login_accounts.sql:329` 及 `tests/test_login_accounts.py` 已有授权码 + S256 PKCE、public client、loopback 回调先例。每次本人登录签出一枚**独立的 90 天 access token**，不替换其他客户端；没有 refresh token，OAuth `/revoke` 尚未开放，吊销由现有控制面完成。（2026-10-29 起已变：回环 IP 跳转地址放宽端口、同一人经同一 client 再登录时服务端吊销该 client 的旧凭证、`/revoke` 已开放，见 `packages/world-capture-host/README.md`“登录与凭据”。）客户端用途可用 `client_name=world-local-capture/<device_id>` 标入 `issued_to`；当前数据库 label 仍是 `remote-mcp`，不能声称已经新增了后台专用权限类型。
 
 建议组件自己打开系统浏览器登录 world，注册本设备独立 client_id，以 `http://127.0.0.1:<临时端口>/oauth/callback` 接回一次性 code，校验 state、原 redirect_uri、PKCE 和 issuer/resource，交换后调用 `/v1/whoami` 固定本人、公司、access_level 与 expires_at；登录取消就不启用。回调只在授权期间监听本机地址，完成后关闭。此原生客户端方式符合 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html)；现有本地测试先例不代替两平台真实回调验收。
 
@@ -27,7 +27,7 @@
 - Windows：签名宿主 + 本用户任务 `ExampleOrg-WorldCapture-<SID摘要>`，`TASK_LOGON_INTERACTIVE_TOKEN`、`TASK_RUNLEVEL_LUA`；随用户登录运行，关闭 Agent 不影响。按 [Microsoft 用户任务上下文](https://learn.microsoft.com/en-us/windows/win32/taskschd/security-contexts-for-running-tasks) 使用当前用户，不保存 Windows 密码、不注册 SYSTEM 服务。用户注销、电脑关机时不承诺获取新本机内容；重新登录按原进度恢复。
 - 到期或 401：立即暂停新读取/传递，保留原计划及覆盖缺口，请本人重新登录；不伪造自动刷新，不循环重放旧凭证。网络/授权服务未知也暂停，不能依赖陈旧授权继续取新内容。
 - 403、角色收窄、source selection 撤回/换版：停止相应来源新读取和未执行传递，禁止借其他人/客户端凭据继续。已提交历史按原回执读回；恢复后先核当前绑定及原选择，再处理原准确条目。
-- 用户停用/卸载：先停止任务与新获取，再删除**该精确 target** 的本地秘密。现有 OAuth 没有自助 revoke，删除本地秘密不等于服务端吊销；需在界面明确管理员单独吊销该组件凭证的路径，不宣称已收回全部服务端凭证。
+- 用户停用/卸载：先停止任务与新获取，再删除**该精确 target** 的本地秘密。现有 OAuth 没有自助 revoke，删除本地秘密不等于服务端吊销；需在界面明确管理员单独吊销该组件凭证的路径，不宣称已收回全部服务端凭证。（实现已改为删除前先经 `/revoke` 吊销本机这一枚；吊销未确认时界面如实说明并给出管理员吊销路径。）
 
 ## 与仅在 Agent 在线时转发的差别
 

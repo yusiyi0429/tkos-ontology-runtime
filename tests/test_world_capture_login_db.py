@@ -1,7 +1,9 @@
-"""Managed desktop host -> the Runtime's real OAuth (register, /authorize, login page, /token) and /v1/whoami.
+"""Managed desktop host -> the Runtime's real OAuth (register, /authorize, login page, /token, /revoke) and /v1/whoami.
 
-The Node driver registers its own public client, logs in on the actual login page with a synthetic account and keeps
-the issued token in process memory (a test store, not the OS store). Only statuses and identifiers cross stdout.
+The Node driver registers one public client for its device (port-free loopback redirect), logs in on the actual login
+page with a synthetic account and keeps the issued token in process memory (a test store, not the OS store). Logging
+in again reuses that client and world revokes the earlier credential; disconnecting revokes the current one through
+/revoke. Only statuses and identifiers cross stdout.
 """
 import json
 import os
@@ -57,6 +59,13 @@ def _component_credentials(seeded, device_id):
     return [row for row in rows if row["issued_to"] == f"world-local-capture/{device_id}"]
 
 
+def _clients(seeded, issued_to):
+    with control._connect() as conn:
+        control._begin(conn, seeded["scope_id"])
+        return [row["client_id"] for row in conn.execute(
+            "SELECT client_id FROM gov_oauth_clients WHERE client_info->>'client_name'=%s", (issued_to,)).fetchall()]
+
+
 def test_component_login_issues_its_own_credential_and_stops_after_admin_revocation(seeded, login_runtime, tmp_path):
     node = shutil.which("node")
     if node is None:
@@ -69,11 +78,15 @@ def test_component_login_issues_its_own_credential_and_stops_after_admin_revocat
     environment = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG") if key in os.environ}
     driver = subprocess.Popen([node, "--stack-trace-limit=2", str(DRIVER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, text=True, cwd=ROOT, env=environment)
+    def send(command):
+        driver.stdin.write(command + "\n")
+        driver.stdin.flush()
+        return json.loads(driver.stdout.readline())
+
     try:
         driver.stdin.write(json.dumps({"origin": login_runtime.url, "email": seeded["email"], "password": PASSWORD,
                                        "directory": str(tmp_path / "component-private")}) + "\n")
-        driver.stdin.flush()
-        first = json.loads(driver.stdout.readline())
+        first = send("connect")
         assert first["account"] == "connected", first
         assert first["host"] == "source_required"
         assert first["principal_id"] == seeded["actors"]["ceo"]["principal_id"]
@@ -84,11 +97,30 @@ def test_component_login_issues_its_own_credential_and_stops_after_admin_revocat
         assert first["issued_to"] == f"world-local-capture/{first['device_id']}"
         api = _api()
         assert api.get("/v1/whoami", headers={"Authorization": f"Bearer {other_token}"}).status_code == 200
+        assert _clients(seeded, first["issued_to"]) == [first["client_id"]]
 
+        # Logging in again reuses the device client; world revokes the earlier credential (the row stays).
+        again = send("connect")
+        assert again["account"] == "connected" and again["client_id"] == first["client_id"] and again["stored"] == 1
+        mine = _component_credentials(seeded, first["device_id"])
+        assert len(mine) == 2 and [row["revoked_at"] is None for row in mine] == [False, True]
+        assert _clients(seeded, first["issued_to"]) == [first["client_id"]]
+
+        # Disconnecting revokes the current one through /revoke, deletes the secret and keeps only the client.
+        gone = send("disconnect")
+        assert gone["account"] == "disconnected" and gone["stored"] == 0
+        assert gone["revocation"] == "本机交还的凭证已在 world 服务端吊销。"
+        assert gone["saved"] == ["client_id", "device_id", "format", "issuer", "namespace"]
+        assert all(row["revoked_at"] is not None for row in _component_credentials(seeded, first["device_id"]))
+        assert api.get("/v1/whoami", headers={"Authorization": f"Bearer {other_token}"}).status_code == 200
+
+        # A later login still uses that client; an administrator's revocation stops it like before.
+        third = send("connect")
+        assert third["account"] == "connected" and third["client_id"] == first["client_id"]
+        mine = [row for row in _component_credentials(seeded, first["device_id"]) if row["revoked_at"] is None]
+        assert len(mine) == 1
         _run(control.revoke_credential, scope_id=seeded["scope_id"], credential_id=mine[0]["credential_id"])
-        driver.stdin.write("check\n")
-        driver.stdin.flush()
-        second = json.loads(driver.stdout.readline())
+        second = send("check")
         assert second == {"account": "login_required", "host": "login_required", "stored": 0}
         assert api.get("/v1/whoami", headers={"Authorization": f"Bearer {other_token}"}).status_code == 200
         driver.stdin.close()

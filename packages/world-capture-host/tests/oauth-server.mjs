@@ -1,8 +1,17 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 
-// A synthetic world on 127.0.0.1 with the Runtime's OAuth rules: public clients, exact redirect URIs, S256 PKCE,
-// one-time codes, 90-day access tokens, no refresh token and no revocation endpoint.
+// Same rule as the Runtime's oauth_routes.loopback_redirect_matches (RFC 8252 section 7.3).
+const loopback = /^http:\/\/(127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?([/?#].*)$/s;
+const redirectMatches = (registered, requested) => registered === requested || (() => {
+  const [left, right] = [loopback.exec(registered), loopback.exec(requested)];
+  return !!left && !!right && left[1] === right[1] && left[2] === right[2];
+})();
+
+// A synthetic world on 127.0.0.1 with the Runtime's OAuth rules: public clients, exact redirect URIs except any port
+// on a loopback IP, S256 PKCE, one-time codes, 90-day access tokens, no refresh token, a new token revokes the
+// earlier ones of the same client and person, and RFC 7009 revocation. Options model older or failing servers:
+// exactRedirect (no loopback port relaxation), noRevocation, revoke (another status for /revoke), authorize.
 export async function syntheticWorld(t, options = {}) {
   const clients = new Map();
   const codes = new Map();
@@ -24,6 +33,7 @@ export async function syntheticWorld(t, options = {}) {
     if (url.pathname === '/.well-known/oauth-authorization-server') {
       return send(200, { issuer: options.issuer ?? world.origin, authorization_endpoint: `${world.origin}/authorize`,
         token_endpoint: options.tokenEndpoint ?? `${world.origin}/token`, registration_endpoint: `${world.origin}/register`,
+        ...(options.noRevocation ? {} : { revocation_endpoint: options.revocationEndpoint ?? `${world.origin}/revoke` }),
         response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
         token_endpoint_auth_methods_supported: ['client_secret_post', 'none'], code_challenge_methods_supported: ['S256'] });
     }
@@ -36,8 +46,13 @@ export async function syntheticWorld(t, options = {}) {
     }
     if (url.pathname === '/authorize' && request.method === 'GET') {
       const query = Object.fromEntries(url.searchParams);
+      // options.authorize: another status to answer, or 'drop' to cut the connection.
+      const override = options.authorize?.(query);
+      if (override === 'drop') { request.socket.destroy(); return; }
+      if (override) return send(override, { error: 'synthetic' });
       const client = clients.get(query.client_id);
-      if (!client || !client.redirect_uris.includes(query.redirect_uri) || query.code_challenge_method !== 'S256'
+      const accepted = uri => options.exactRedirect ? uri === query.redirect_uri : redirectMatches(uri, query.redirect_uri);
+      if (!client || !client.redirect_uris.some(accepted) || query.code_challenge_method !== 'S256'
         || query.response_type !== 'code' || !query.code_challenge) return send(400, { error: 'invalid_request' });
       if (query.resource !== undefined && ![world.origin, `${world.origin}/mcp`, `${world.origin}/app/mcp`].includes(query.resource)) {
         return send(400, { error: 'invalid_target' });
@@ -62,11 +77,22 @@ export async function syntheticWorld(t, options = {}) {
         return send(400, { error: 'invalid_grant' });
       }
       code.used = true;
+      for (const earlier of tokens.values()) {
+        if (earlier.client_id === form.client_id) Object.assign(earlier, { status: 401, revoked: 'replaced' });
+      }
       const token = `SYNTHETIC_COMPONENT_TOKEN_${randomBytes(24).toString('base64url')}`;
       const lifetime = options.lifetime ?? 90 * 86400 * 1000;
       tokens.set(token, { client_id: form.client_id, issued_to: clients.get(form.client_id).client_name,
         expires_at: new Date(Date.now() + lifetime).toISOString(), status: 200 });
       return send(200, { access_token: token, token_type: 'Bearer', expires_in: Math.floor(lifetime / 1000) });
+    }
+    if (url.pathname === '/revoke' && request.method === 'POST') {
+      const form = Object.fromEntries(new URLSearchParams(raw));
+      if (options.revoke) return send(options.revoke, { error: 'temporarily_unavailable' });
+      if (!clients.has(form.client_id)) return send(401, { error: 'invalid_client' });
+      const presented = tokens.get(form.token);
+      if (presented && presented.client_id === form.client_id && !presented.revoked) Object.assign(presented, { status: 401, revoked: 'holder' });
+      return send(200);
     }
     const credential = tokens.get(bearer);
     const status = !credential ? 401 : Date.parse(credential.expires_at) <= Date.now() ? 401 : credential.status;
@@ -82,8 +108,10 @@ export async function syntheticWorld(t, options = {}) {
   await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
   world.origin = `http://127.0.0.1:${http.address().port}`;
   t.after(() => new Promise(resolve => { http.closeAllConnections(); http.close(resolve); }));
-  // Every token issued so far answers with this status (401 revoked/expired, 403 narrowed role, 200 restored).
-  world.respond = status => { for (const credential of tokens.values()) credential.status = status; };
+  // Every token issued and not revoked answers with this status (401 rejected/expired, 403 narrowed role, 200 restored).
+  world.respond = status => { for (const credential of tokens.values()) if (!credential.revoked) credential.status = status; };
+  // Tokens world still honours.
+  world.valid = () => [...tokens].filter(([, credential]) => !credential.revoked && credential.status === 200).map(([token]) => token);
   return world;
 }
 

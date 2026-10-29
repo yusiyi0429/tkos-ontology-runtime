@@ -98,7 +98,7 @@ test('the native application logs in through the system browser, keeps the token
     await page.getByRole('button', { name: '连接 world' }).click();
     await page.getByText('已连接。凭证只保存在本机系统安全存储', { exact: false }).waitFor();
     await page.getByText('合成测试成员', { exact: true }).waitFor();
-    await page.getByText('不等于在 world 服务端吊销', { exact: false }).waitFor();
+    await page.getByText('组件先请 world 在服务端吊销本机这枚凭证', { exact: false }).waitFor();
     const [token] = world.tokens.keys();
     assert.ok(token);
     const metadata = JSON.parse(await readFile(join(profile, 'capture-test/account.json'), 'utf8'));
@@ -119,18 +119,23 @@ test('the native application logs in through the system browser, keeps the token
     assert.equal(await page.locator('#status').textContent(), '需重新登录');
     // Deletion is confirmed in the UI only after the OS store has removed the target.
     await page.getByText('本机保存的凭证已删除', { exact: false }).waitFor();
+    await page.getByText('本机交还的凭证已在 world 服务端吊销。', { exact: true }).waitFor();
     if (['darwin', 'win32'].includes(process.platform)) assert.equal(await stored(metadata), false);
     world.respond(200);
 
     await page.getByRole('button', { name: '重新连接 world' }).click();
     await page.getByText('已连接。凭证只保存在本机系统安全存储', { exact: false }).waitFor();
+    // The same device client logs in again; world ends nothing else, the disconnect revokes the new token there.
     const again = JSON.parse(await readFile(join(profile, 'capture-test/account.json'), 'utf8'));
-    assert.notEqual(again.client_id, metadata.client_id);
+    assert.equal(again.client_id, metadata.client_id);
+    assert.equal(world.calls.filter(call => call.path === '/register').length, 1);
     await page.getByRole('button', { name: '断开并删除本机凭证' }).click();
     await page.getByText('已停止采集并删除本机保存的组件凭证。', { exact: true }).waitFor();
-    await page.getByText('不等于在 world 服务端吊销', { exact: false }).waitFor();
+    await page.getByText('本机交还的凭证已在 world 服务端吊销。', { exact: true }).waitFor();
     if (['darwin', 'win32'].includes(process.platform)) assert.equal(await stored(again), false);
-    await assert.rejects(readFile(join(profile, 'capture-test/account.json')));
+    assert.deepEqual(world.valid(), []);
+    const kept = JSON.parse(await readFile(join(profile, 'capture-test/account.json'), 'utf8'));
+    assert.deepEqual(Object.keys(kept).sort(), ['client_id', 'device_id', 'format', 'issuer', 'namespace']);
     assert.equal(await page.locator('#status').textContent(), '未连接');
 
     assert.equal(await page.getByRole('button', { name: '检查更新' }).isDisabled(), true);

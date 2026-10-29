@@ -4,7 +4,7 @@
 
 ## 远程 MCP（0.9.0 起）
 
-world 在 `https://world.example.com/mcp` 用 Streamable HTTP 提供同一套工具（`tkos-world-mcp-remote`，ADR-0017）。本机不装、不设环境变量；客户端按 MCP 授权规范自己找到登录页（`/.well-known/oauth-protected-resource/mcp` → `/.well-known/oauth-authorization-server`），在浏览器里用邮箱和密码登录，拿到的令牌就是你本人的一枚 world 凭证（90 天，不替换别的凭证，无刷新令牌）。接法见[接入说明第零节](world-onboarding.md)。
+world 在 `https://world.example.com/mcp` 用 Streamable HTTP 提供同一套工具（`tkos-world-mcp-remote`，ADR-0017）。本机不装、不设环境变量；客户端按 MCP 授权规范自己找到登录页（`/.well-known/oauth-protected-resource/mcp` → `/.well-known/oauth-authorization-server`），在浏览器里用邮箱和密码登录，拿到的令牌就是你本人的一枚 world 凭证（90 天，不替换别的客户端的凭证，同一 client 再登录则上一枚作废；无刷新令牌；可经 `/revoke` 吊销自己这枚）。接法见[接入说明第零节](world-onboarding.md)。
 
 和本机入口的差别：
 

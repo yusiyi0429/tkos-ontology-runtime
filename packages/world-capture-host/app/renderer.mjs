@@ -27,7 +27,7 @@ function render(state) {
   $('connect').disabled = !['disconnected', 'login_required', 'failed'].includes(account.status);
   $('cancel-connect').hidden = account.status !== 'connecting';
   $('disconnect').hidden = !account.stored;
-  $('revocation').hidden = !(account.stored || account.removed);
+  $('revocation').hidden = !account.revocation;
   $('revocation').textContent = account.revocation;
   $('format').value = state.source_format;
   $('format').disabled = state.enabled;

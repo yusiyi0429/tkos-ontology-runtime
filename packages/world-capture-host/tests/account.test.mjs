@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -41,6 +41,14 @@ async function noSecretOnDisk(directory, token) {
   for (const file of await readdir(directory)) assert.equal((await readFile(join(directory, file), 'utf8')).includes(token), false, file);
 }
 const bearerCalls = world => world.calls.filter(call => call.bearer).length;
+const registrations = world => world.calls.filter(call => call.path === '/register').length;
+// After a disconnect or a login that kept nothing, account.json only remembers this device's client.
+async function onlyClient(directory) {
+  assert.deepEqual((await readdir(directory)).filter(file => file.startsWith('account')), ['account.json']);
+  const saved = JSON.parse(await readFile(join(directory, 'account.json'), 'utf8'));
+  assert.deepEqual(Object.keys(saved).sort(), ['client_id', 'device_id', 'format', 'issuer', 'namespace']);
+  return saved;
+}
 
 test('before any login the component reports not connected and sends no credential', async t => {
   const c = await component(t);
@@ -84,6 +92,8 @@ test('a 401 pauses at once, deletes the local secret and never replays it even a
   await until(() => c.store.items.size === 0);
   assert.equal(c.account.view().status, 'login_required');
   assert.match(c.account.view().message, /已删除/);
+  assert.equal(c.account.view().revocation, '本机交还的凭证已在 world 服务端吊销。');
+  assert.ok(c.world.calls.some(call => call.path === '/revoke'));
   c.world.respond(200);
   const before = bearerCalls(c.world);
   assert.equal((await c.host.refresh()).status, 'login_required');
@@ -119,28 +129,44 @@ test('403 and an unknown authorization service pause capture but keep the compon
   assert.equal((await c.host.refresh()).status, 'source_required');
 });
 
-test('disconnect stops first, deletes the exact target and explains that the server credential is not revoked', async t => {
+test('disconnect stops first, revokes the token at world, then deletes the exact target and keeps only the client', async t => {
   const c = await component(t);
   await c.account.connect({ open: browser });
   await c.host.refresh();
   const { client_id, issued_at } = JSON.parse(await readFile(join(c.directory, 'account.json'), 'utf8'));
-  assert.ok(c.account.view().revocation.includes(client_id));
+  assert.ok(c.account.view().revocation.includes(client_id) && c.account.view().revocation.includes(issued_at));
+  assert.match(c.account.view().revocation, /先请 world 在服务端吊销/);
   const order = [];
   const stop = c.host.stop.bind(c.host);
   c.host.stop = async () => { order.push('stop'); return stop(); };
   const remove = c.store.remove;
-  c.store.remove = async binding => { order.push('remove'); return remove(binding); };
+  c.store.remove = async binding => {
+    order.push(c.world.valid().length ? 'remove before revocation' : 'remove'); return remove(binding);
+  };
   await c.host.stop();
   const view = await c.account.disconnect();
   assert.deepEqual(order, ['stop', 'remove']);
   assert.equal(view.status, 'disconnected');
   assert.equal(view.removed, true);
-  assert.match(view.revocation, /不等于.*吊销/);
-  assert.ok(view.revocation.includes(`world-local-capture/${c.host.settings.device_id}`));
-  assert.ok(view.revocation.includes(client_id) && view.revocation.includes(issued_at));
+  assert.equal(view.revocation, '本机交还的凭证已在 world 服务端吊销。');
   assert.equal(c.store.items.size, 0);
-  assert.deepEqual((await readdir(c.directory)).filter(file => file.startsWith('account')), []);
+  assert.deepEqual(c.world.valid(), []);
+  assert.equal((await onlyClient(c.directory)).client_id, client_id);
   assert.equal((await c.host.refresh()).status, 'not_connected');
+});
+
+test('when world does not confirm the revocation the local secret is still deleted and the credential is named', async t => {
+  const world = await syntheticWorld(t, { revoke: 503 });
+  const c = await component(t, { world });
+  await c.account.connect({ open: browser });
+  const { client_id, issued_at } = JSON.parse(await readFile(join(c.directory, 'account.json'), 'utf8'));
+  const view = await c.account.disconnect();
+  assert.equal(view.status, 'disconnected');
+  assert.equal(c.store.items.size, 0);
+  assert.match(view.revocation, /^服务端吊销未确认，凭证到期前可能仍有效，可请管理员吊销/);
+  assert.ok(view.revocation.includes(client_id) && view.revocation.includes(issued_at));
+  assert.ok(view.revocation.includes(`world-local-capture/${c.host.settings.device_id}`) && view.revocation.includes('revoke-credential'));
+  assert.equal(world.valid().length, 1);
 });
 
 test('a cancelled login or an unwritable store enables nothing', async t => {
@@ -153,18 +179,22 @@ test('a cancelled login or an unwritable store enables nothing', async t => {
   const d = await component(t, { store: broken });
   assert.equal((await d.account.connect({ open: browser })).failure, 'store_unavailable');
   for (const item of [c, d]) {
-    assert.deepEqual((await readdir(item.directory)).filter(file => file.startsWith('account')), []);
+    await onlyClient(item.directory);
     assert.equal((await item.host.refresh()).status, 'not_connected');
   }
 });
 
-test('a later login replaces the previous exact target instead of leaving it behind', async t => {
+test('a later login reuses the device client, replaces the stored token and leaves world one valid credential', async t => {
   const c = await component(t);
   await c.account.connect({ open: browser });
-  const [first] = c.store.items.keys();
+  const [[target, first]] = c.store.items;
   await c.account.connect({ open: browser });
   assert.equal(c.store.items.size, 1);
-  assert.notEqual([...c.store.items.keys()][0], first);
+  const [[again, second]] = c.store.items;
+  assert.equal(again, target);
+  assert.notEqual(second, first);
+  assert.deepEqual(c.world.valid(), [second]);
+  assert.equal(registrations(c.world), 1);
 });
 
 test('the actual OS store holds the login and loses it on disconnect', { skip: !['darwin', 'win32'].includes(process.platform) && 'OS store only on macOS and Windows.' }, async t => {
@@ -205,18 +235,26 @@ test('disconnect during a login waits for it and leaves nothing stored', async t
   assert.equal(view.status, 'disconnected');
   assert.equal(c.account.view().status, 'disconnected');
   assert.equal(c.store.items.size, 0);
-  assert.deepEqual((await readdir(c.directory)).filter(file => file.startsWith('account')), []);
+  await onlyClient(c.directory);
+  assert.deepEqual(c.world.valid(), []);
   assert.equal((await c.host.refresh()).status, 'not_connected');
 });
 
-test('cancel while the secret is being written removes what was written', async t => {
-  const c = await component(t);
-  const write = c.store.write;
-  c.store.write = async (binding, value) => { await write(binding, value); c.account.cancel(); };
-  const view = await c.account.connect({ open: browser });
-  assert.equal(view.failure, 'cancelled');
-  assert.equal(c.store.items.size, 0);
-  assert.ok(view.message.includes(view.orphan.client_id) && /管理员吊销/.test(view.message));
+test('cancel while the secret is being written removes what was written and revokes it at world', async t => {
+  for (const [options, confirmed] of [[{}, true], [{ revoke: 503 }, false]]) {
+    const world = await syntheticWorld(t, options);
+    const c = await component(t, { world });
+    const write = c.store.write;
+    c.store.write = async (binding, value) => { await write(binding, value); c.account.cancel(); };
+    const view = await c.account.connect({ open: browser });
+    assert.equal(view.failure, 'cancelled');
+    assert.equal(c.store.items.size, 0);
+    assert.equal(world.valid().length, confirmed ? 0 : 1);
+    if (confirmed) {
+      assert.equal(view.orphan, null);
+      assert.doesNotMatch(view.message, /管理员吊销/);
+    } else assert.ok(view.message.includes(view.orphan.client_id) && /吊销未确认.*管理员吊销/.test(view.message));
+  }
 });
 
 test('an unusable OS store is found before world issues any credential', async t => {
@@ -229,15 +267,22 @@ test('an unusable OS store is found before world issues any credential', async t
   assert.equal(c.world.tokens.size, 0);
 });
 
-test('a credential issued but not kept is named for administrator revocation', async t => {
-  const world = await syntheticWorld(t, { access_level: 'owner' });
-  const c = await component(t, { world });
-  const view = await c.account.connect({ open: browser });
-  assert.equal(view.status, 'failed');
-  const client_id = world.calls.find(call => call.path === '/authorize').query.client_id;
-  assert.equal(view.orphan.client_id, client_id);
-  assert.ok(view.message.includes(client_id) && /管理员吊销/.test(view.message));
-  assert.equal(c.store.items.size, 0);
+test('a credential issued but not kept is revoked, or named for an administrator when world does not confirm it', async t => {
+  for (const [options, confirmed] of [[{}, true], [{ revoke: 503 }, false]]) {
+    const world = await syntheticWorld(t, { access_level: 'owner', ...options });
+    const c = await component(t, { world });
+    const view = await c.account.connect({ open: browser });
+    assert.equal(view.status, 'failed');
+    assert.equal(c.store.items.size, 0);
+    assert.equal(world.valid().length, confirmed ? 0 : 1);
+    const client_id = world.calls.find(call => call.path === '/authorize').query.client_id;
+    if (confirmed) assert.equal(view.orphan, null);
+    else {
+      assert.equal(view.orphan.client_id, client_id);
+      assert.ok(view.message.includes(client_id) && /管理员吊销/.test(view.message));
+      assert.ok(view.revocation.includes(client_id));
+    }
+  }
 });
 
 test('a login loss whose local deletion fails says so and is still a login loss after restart', async t => {
@@ -263,16 +308,106 @@ test('a login loss whose local deletion fails says so and is still a login loss 
   assert.equal((await again.host.refresh()).status, 'login_required');
 });
 
-test('reconnecting names the replaced credential that stays valid until an administrator revokes it', async t => {
-  const c = await component(t);
-  await c.account.connect({ open: browser });
-  const first = JSON.parse(await readFile(join(c.directory, 'account.json'), 'utf8'));
-  await c.account.connect({ open: browser });
-  assert.ok(c.account.view().revocation.includes(first.client_id));
-  assert.match(c.account.view().revocation, /到期前仍然有效/);
+test('the registered client survives disconnect and restart, and is registered again once world forgets it', async t => {
+  const first = await component(t);
+  await first.account.connect({ open: browser });
+  const { client_id } = JSON.parse(await readFile(join(first.directory, 'account.json'), 'utf8'));
+  await first.account.disconnect();
+  first.account.close();
+  const again = await component(t, { world: first.world, store: first.store, directory: first.directory });
+  assert.equal(again.account.view().status, 'disconnected');
+  assert.equal((await again.account.connect({ open: browser })).status, 'connected');
+  assert.equal(JSON.parse(await readFile(join(first.directory, 'account.json'), 'utf8')).client_id, client_id);
+  assert.equal(registrations(first.world), 1);
+  await again.account.disconnect();
+  first.world.clients.clear();
+  assert.equal((await again.account.connect({ open: browser })).status, 'connected');
+  const renewed = JSON.parse(await readFile(join(first.directory, 'account.json'), 'utf8')).client_id;
+  assert.notEqual(renewed, client_id);
+  assert.equal(again.account.view().client_id, renewed);
+  assert.equal(registrations(first.world), 2);
 });
 
-test('disconnecting during a reconnect names both the stored and the discarded credential', async t => {
+test('an unconfirmed revocation older than the credential lifetime is no longer listed', async t => {
+  const world = await syntheticWorld(t, { revoke: 503 });
+  const first = await component(t, { world });
+  await first.account.connect({ open: browser });
+  await first.account.disconnect();
+  const file = join(first.directory, 'account.json');
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  saved.unrevoked = saved.unrevoked.map(entry => ({ ...entry, issued_at: new Date(Date.now() - 91 * 86400000).toISOString() }));
+  await writeFile(file, JSON.stringify(saved));
+  first.account.close();
+  const again = await component(t, { world, store: first.store, directory: first.directory });
+  assert.doesNotMatch(again.account.view().revocation ?? '', /未确认/);
+  again.account.close();
+});
+
+test('unconfirmed revocations stay in account.json across restarts until world confirms them', async t => {
+  const world = await syntheticWorld(t, { revoke: 503 });
+  const first = await component(t, { world });
+  await first.account.connect({ open: browser });
+  const [token] = first.store.items.values();
+  const { client_id, issued_at } = JSON.parse(await readFile(join(first.directory, 'account.json'), 'utf8'));
+  await first.account.disconnect();
+  const saved = JSON.parse(await readFile(join(first.directory, 'account.json'), 'utf8'));
+  assert.deepEqual(saved.unrevoked, [{ client_id, issued_at, scope_id: world.person.scope_id, principal_id: world.person.principal_id }]);
+  await noSecretOnDisk(first.directory, token);
+  first.account.close();
+  const again = await component(t, { world, store: first.store, directory: first.directory });
+  assert.equal(again.account.view().status, 'disconnected');
+  assert.match(again.account.view().revocation, /^服务端吊销未确认/);
+  assert.ok(again.account.view().revocation.includes(client_id) && again.account.view().revocation.includes(issued_at));
+  // The same person logs in again through the same client: world revokes the earlier credential, the entry goes.
+  delete world.options.revoke;
+  assert.equal((await again.account.connect({ open: browser })).status, 'connected');
+  assert.doesNotMatch(again.account.view().revocation, /未确认/);
+  assert.equal(JSON.parse(await readFile(join(first.directory, 'account.json'), 'utf8')).unrevoked, undefined);
+  again.account.close();
+  const third = await component(t, { world, store: first.store, directory: first.directory });
+  assert.equal(third.account.view().status, 'connected');
+  assert.doesNotMatch(third.account.view().revocation, /未确认/);
+});
+
+test('a revocation not confirmed during a login loss is retried after restart and dropped once confirmed', async t => {
+  const world = await syntheticWorld(t, { revoke: 503 });
+  const store = memoryStore();
+  const c = await component(t, { world, store });
+  await c.account.connect({ open: browser });
+  const { client_id } = JSON.parse(await readFile(join(c.directory, 'account.json'), 'utf8'));
+  const remove = store.remove;
+  store.remove = async () => { throw new Error('locked'); };
+  world.respond(401);
+  assert.equal((await c.host.refresh()).status, 'login_required');
+  await until(() => /未能删除/.test(c.account.view().message));
+  let saved = JSON.parse(await readFile(join(c.directory, 'account.json'), 'utf8'));
+  assert.equal(saved.state, 'login_required');
+  assert.deepEqual(saved.unrevoked.map(entry => entry.client_id), [client_id]);
+  c.account.close();
+  store.remove = remove;
+  delete world.options.revoke;
+  const again = await component(t, { world, store, directory: c.directory });
+  await until(() => store.items.size === 0 && again.account.view().revocation === '本机交还的凭证已在 world 服务端吊销。');
+  saved = JSON.parse(await readFile(join(c.directory, 'account.json'), 'utf8'));
+  assert.equal(saved.unrevoked, undefined);
+  assert.deepEqual(world.valid(), []);
+});
+
+test('a login world rejects is revoked before its local secret is deleted', async t => {
+  const store = memoryStore();
+  const c = await component(t, { store });
+  await c.account.connect({ open: browser });
+  const [token] = store.items.values();
+  const remove = store.remove;
+  const seen = [];
+  store.remove = async binding => { seen.push(c.world.calls.some(call => call.path === '/revoke' && call.raw.includes(token))); return remove(binding); };
+  c.world.respond(401);
+  assert.equal((await c.host.refresh()).status, 'login_required');
+  await until(() => store.items.size === 0);
+  assert.deepEqual(seen, [true]);
+});
+
+test('disconnecting during a reconnect leaves nothing stored and nothing valid at world', async t => {
   const c = await component(t);
   await c.account.connect({ open: browser });
   const first = JSON.parse(await readFile(join(c.directory, 'account.json'), 'utf8'));
@@ -283,11 +418,12 @@ test('disconnecting during a reconnect names both the stored and the discarded c
   const reconnecting = c.account.connect({ open: browser });
   await writing;
   const second = c.world.calls.filter(call => call.path === '/authorize').at(-1).query.client_id;
-  assert.notEqual(second, first.client_id);
+  assert.equal(second, first.client_id);
   const view = await c.account.disconnect();
   await reconnecting;
   assert.equal(view.status, 'disconnected');
   assert.equal(c.store.items.size, 0);
-  assert.ok(view.revocation.includes(first.client_id), 'the stored credential');
-  assert.ok(view.revocation.includes(second), 'the credential issued to the cancelled login');
+  assert.deepEqual(c.world.valid(), []);
+  assert.equal(c.world.tokens.size, 2);
+  assert.equal(view.revocation, '本机交还的凭证已在 world 服务端吊销。');
 });

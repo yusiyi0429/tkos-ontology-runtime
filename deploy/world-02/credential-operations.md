@@ -44,8 +44,8 @@ tkos-governed-control rotate-credential --scope-id "$SCOPE" --credential-id "$CR
 
 ## 远程 MCP 的登录账号（ADR-0017，迁移 0044）
 
-部署迁移 `0044_login_accounts.sql` 后须执行发布流程的 grants/verify：应用角色只多了 9 个登录入口函数的执行权限，读不到、写不了账号、授权码、OAuth 客户端几张表。
-只有 env 里设了 `TKOS_WORLD_PUBLIC_URL` 时，API 才挂登录页（`/oauth/login`、`/oauth/setup`、`/oauth/password`）与 `/authorize`、`/token`、`/register`。
+部署迁移 `0044_login_accounts.sql` 后须执行发布流程的 grants/verify：应用角色只多了 9 个登录入口函数的执行权限，读不到、写不了账号、授权码、OAuth 客户端几张表。迁移 `0056_oauth_device_clients.sql` 再加 1 个（令牌自助吊销 `gov_oauth_revoke`），部署后同样要跑 grants/verify。
+只有 env 里设了 `TKOS_WORLD_PUBLIC_URL` 时，API 才挂登录页（`/oauth/login`、`/oauth/setup`、`/oauth/password`）与 `/authorize`、`/token`、`/register`、`/revoke`。
 
 ```bash
 tkos-governed-control issue-invite --scope-id "$SCOPE" --principal-id "$PERSON" \
@@ -59,7 +59,7 @@ tkos-governed-control disable-account --scope-id "$SCOPE" --email "<邮箱>" --r
 - 带 `--email` 的码是**设密码用的**：本人在登录页凭它给这个邮箱设密码，同时把这个人连到这个邮箱的账号上（已有账号就连上新的 scope，并把密码换成这次设的）。码一次有效、24 小时过期；用过的码不能再经 `tkos-world claim` 领凭证。没用来设密码之前，它照样能被 `claim` 领取（会替换旧凭证，同上节）。
 - 忘记密码：再签一个带同一邮箱的码，本人凭它重设。重设只换密码，已签的凭证不动；怀疑泄露时另用 `revoke-credential`。
 - world 不发信，邮箱只当登录名；码照旧由管理员私下转交。只给人主体发；天枢等服务主体照旧用 `issue-credential`。
-- 登录签出的凭证 label 为 `remote-mcp`、`issued_to` 是客户端名、90 天，用 `list-credentials` 能看到；收回用 `revoke-credential`，OAuth 的吊销端点不开。
+- 登录签出的凭证 label 为 `remote-mcp`、`issued_to` 是客户端名、90 天，用 `list-credentials` 能看到；收回用 `revoke-credential`。迁移 0056 起：同一人经同一 OAuth client 再登录时，这个 client 先前签给他的凭证自动吊销（审计 `credential_login_issued` 记 `replaced_credential_ids`）；持有者也可经 OAuth `/revoke` 吊销自己那一枚（审计 `credential_revoked`，actor `login-oauth`）。别的客户端与控制面签的凭证不受影响。
 - 连续输错 10 次锁 15 分钟，`unlock-account` 立即解锁；`disable-account` 后登录不进任何 scope，已签的凭证另行吊销。
 - 登录与设密码按来源每分钟 10 次；API 在反向代理后面时来源多半都是代理，等于全站每分钟 10 次。
 

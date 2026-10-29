@@ -127,6 +127,7 @@ freeze-writes 按契约版本冻结（#102）：
   - 新凭证只写进 `--token-file`：0600，不覆盖已有文件。路径先占住，事务提交之后才写入，命令失败就删掉占位，同一路径可以重试。命令输出与审计事件里都没有凭证本身，列表也不显示摘要。
   - 轮换时，旧凭证在 `--grace-minutes` 之后过期；宽限为 0 就立即吊销。
   - 立即吊销（revoke-credential，或宽限为 0 的轮换）先推进 scope 的 `auth_epoch`，与撤角色一样锁住 scope 行：已过栅栏的在途事务先提交，吊销再生效，之后的请求一律认证不通过。审计事件记下推进后的 `auth_epoch`。
+  - 远程 MCP 登录签的凭证另有两条吊销路径，效果相同（迁移 0056）：同一人经同一 OAuth client 再登录时，这个 client 先前签给他的有效凭证在签新凭证的同一事务里吊销（记在 `credential_login_issued` 的 `replaced_credential_ids`）；持有者经 OAuth `/revoke`（RFC 7009）吊销自己呈交的那一枚（记 `credential_revoked`，actor `login-oauth`）。
 
 #174 追加的命令（world/0.3 分支，随 0.3 锁版）：
 

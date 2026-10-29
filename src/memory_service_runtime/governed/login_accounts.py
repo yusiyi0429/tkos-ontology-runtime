@@ -1,6 +1,6 @@
 """邮箱加密码登录（ADR-0017 决定二，#262）：远程 MCP 的授权服务经这里读写账号、授权码与凭证。
 
-密码在这里用 scrypt 拉长（OWASP 参数 N=2^17、r=8、p=1），库里只存盐、参数与派生键的 SHA-256；每一步都调迁移 0044 的
+密码在这里用 scrypt 拉长（OWASP 参数 N=2^17、r=8、p=1），库里只存盐、参数与派生键的 SHA-256；每一步都调迁移 0044（0056 改了其中两个、加了吊销）的
 SECURITY DEFINER 入口，由库在一个事务里核派生键、一次性邀请码、票据或授权码，应用角色自己签不出凭证。
 连库的写法同 credential_invites：连接池或直连，失败一律当作服务不可用。
 """
@@ -117,6 +117,11 @@ def exchange(code: str, client_id: str, issued_to: str | None) -> dict:
     token = secrets.token_urlsafe(48)
     result = _call("gov_oauth_exchange", _digest(code), client_id, _digest(token), issued_to)
     return result if "error" in result else {**result, "token": token}
+
+
+def revoke(token: str, client_id: str) -> dict:
+    """RFC 7009：只吊销这枚令牌，且它须是这个 client 领的（迁移 0056）。"""
+    return _call("gov_oauth_revoke", _digest(token), client_id)
 
 
 def client(client_id: str) -> dict | None:

@@ -16,13 +16,13 @@ world 插件应用通过独立 `/app/mcp` 提供本人对话操作、跨 Agent �
 
 ## 当前版本
 
-当前 Release 为 [v0.9.2](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.9.2)，是补丁版：远程 MCP 认凭证时报客户端、密码至少 8 个字符（#273），没有迁移，见[发布说明](docs/releases/v0.9.2.md)；v0.9.1 修了授权服务 issuer 的结尾斜杠（#270）。v0.9.0 在 v0.8.4 之上加远程 MCP 与邮箱加密码登录（ADR-0017），带一个追加迁移（迁移头 0043 → 0044）：
+当前 Release 为 [v0.10.0](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.10.0)，是功能版，带 13 个只追加迁移（迁移头 0044 → 0057）：
 
-- world 在 `/mcp` 用 Streamable HTTP 提供 MCP，同事在 Codex 或 Claude Code 里填地址、在浏览器里用邮箱和密码登录，本机不装客户端；
-- world 自己的 OAuth 授权服务，签出的令牌就是本人的一枚 world 凭证；设密码与重设用绑邮箱的一次性邀请码；
-- 部署多一个 `world-mcp` 容器（给了对外地址才起），镜像带 mcp 依赖。
+- world 插件产品化（#276）：插件连接包与 `/app/mcp` 入口，对话里准备核对事实、审阅 Task 改动与有限个人动作，跨 Agent 的持久工作项，获准来源归位与覆盖查询；
+- 可选本机采集组件：自己的 OAuth 客户端与系统安全存储，每台设备一个长期客户端，RFC 7009 自助吊销，原来源 Agent 在线提炼；
+- 授权码送往非本机地址前多一张确认页（#311）。
 
-冻结的契约、登记与 profile 钉定都没变，`tkos.world/0.3` 仍是 2026-10-15 的锁版。升级会应用 0044，回退要整库恢复。见[发布说明](docs/releases/v0.9.0.md)与[离线验收](docs/releases/v0.9.0-offline-acceptance.md)；Task 写回、邀请码领凭证见 [v0.8.4](docs/releases/v0.8.4.md)，更早的见各版发布说明。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
+冻结的契约、登记与 profile 钉定都没变，`tkos.world/0.3` 仍是 2026-10-15 的锁版。升级会应用 0045–0057，回退要整库恢复。见[发布说明](docs/releases/v0.10.0.md)；远程 MCP 与邮箱加密码登录见 [v0.9.0](docs/releases/v0.9.0.md)，更早的见各版发布说明。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
 
 ## World 0.2
 

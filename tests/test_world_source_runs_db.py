@@ -177,9 +177,14 @@ def test_runs_project_current_saved_work_and_actual_commit_without_reasking_for_
         changed = api.post(work_path + "/request", json={"expected_version": 1, "request": replacement["task_request"]})
         assert changed.status_code == 200, f"HTTP {changed.status_code}"
     else:
+        from memory_service_runtime.governed.world_app_routes import TaskSubmission, _execution_command
+        from memory_service_runtime.governed.task_writeback_routes import _bound_action
+
         confirmed = api.post(work_path + "/confirm", json={"expected_version": 1, "confirmation": confirmation})
         assert confirmed.status_code == 200, f"HTTP {confirmed.status_code}"
-        changed = api.post("/v1/world-app/task-changes/actions", json=confirmed.json()["item"]["submission"])
+        # A core commit has no independent app readback; direct App now preserves its real verification evidence.
+        command = _execution_command(TaskSubmission.model_validate(confirmed.json()["item"]["submission"]))
+        changed = api.post("/v1/actions", json=_bound_action(command).model_dump(mode="json"))
         assert changed.status_code == 200, f"HTTP {changed.status_code}"
     current = api.get(work_path).json()["item"]
     events, business = api.get(f"/v1/world/objects/{task}/events").json(), w.read(task)["business"]
@@ -195,7 +200,7 @@ def test_runs_project_current_saved_work_and_actual_commit_without_reasking_for_
     assert api.get(work_path).json()["item"]["version"] == current["version"]
     if state == "committed_unverified":
         assert actual[0]["business_status"] == "committed_unverified"
-        assert actual[0]["known_task_receipt_id"] == changed.json()["receipt"]["receipt_id"]
+        assert actual[0]["known_task_receipt_id"] == changed.json()["receipt_id"]
         recovered = api.post(work_path + "/recover", json={"expected_version": current["version"]})
         assert recovered.status_code == 200 and recovered.json()["item"]["status"] == "completed"
         assert api.get(path).json()["business"]["unresolved"] == []

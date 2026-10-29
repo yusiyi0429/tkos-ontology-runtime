@@ -22,6 +22,7 @@ from memory_service_runtime.governed.world_app_sources_routes import router as w
 from memory_service_runtime.governed.world_app_source_corrections_routes import router as world_app_source_corrections_router
 from memory_service_runtime.governed.world_app_source_runs_routes import router as world_app_source_runs_router
 from memory_service_runtime.governed.world_app_source_notifications_routes import router as source_notifications_router, RedactOAuthQuery
+from memory_service_runtime.governed.world_app_source_observability_routes import router as world_app_source_observability_router
 from memory_service_app import narrative
 from memory_service_runtime.governed.workspace_routes import router as workspace_router
 from memory_service_app.limits import BodyLimitMiddleware
@@ -51,6 +52,7 @@ app.include_router(world_app_sources_router)
 app.include_router(world_app_source_corrections_router)
 app.include_router(world_app_source_runs_router)
 app.include_router(source_notifications_router)
+app.include_router(world_app_source_observability_router)
 app.include_router(dashboard_router)
 app.include_router(workspace_router)
 from memory_service_runtime.governed.governance import router as governance_router

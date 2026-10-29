@@ -38,6 +38,7 @@ APP_FUNCTIONS = (
     "gov_source_notice_binding_confirm(uuid,uuid,uuid,jsonb)", "gov_source_notice_task_context(uuid,uuid)",
     "gov_source_notice_task_append(uuid,uuid,integer,jsonb,uuid)",
     "gov_source_notice_read_context(uuid,uuid)", "gov_source_notice_read(text,uuid,text,integer)",
+    "gov_source_notice_execution_proof(text,text,uuid)",
 )
 RUNTIME_TABLES = {"runtime_tasks", "runtime_worker_heartbeats"}
 

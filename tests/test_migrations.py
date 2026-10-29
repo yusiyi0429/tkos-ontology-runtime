@@ -84,6 +84,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0051_source_notice_snapshot_version.sql",
             "0052_source_notice_state_query_alias.sql",
             "0054_source_notice_pending_metadata.sql",
+            "0055_source_notice_execution_proof.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []

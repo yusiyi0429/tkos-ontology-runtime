@@ -41,6 +41,13 @@ class NoticeReader:
     def receipt(self,action_key=None,receipt_id=None):
         return self._data("receipt",str(receipt_id) if receipt_id else None,key=action_key)
 
+    def execution_proof(self,action_key,request_digest,receipt):
+        value=self.conn.execute("SELECT gov_source_notice_execution_proof(%s,%s,%s::uuid) AS result",
+            (action_key,request_digest,receipt["receipt_id"] if receipt else None)).fetchone()["result"]
+        if value is None:
+            self._data("context")
+        return value
+
     def event_links(self,event_id):
         return self._data("event_links",str(event_id))
 

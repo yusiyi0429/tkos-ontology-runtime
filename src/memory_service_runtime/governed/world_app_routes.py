@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from . import canon, task_writeback_routes as task_writeback
 from .routes import bearer
 from .world_app_common import Binding, DialogueConfirmation, authorize_binding, current_binding
+from .world_app_source_timing import note_submission, note_outcome
+from .errors import GovernedError
 
 
 INTERFACE_VERSION = "tkos.world-app/0.1"
@@ -71,8 +73,24 @@ def _execution_command(submission: TaskSubmission) -> task_writeback.GuardedTask
 
 @router.post("/task-changes/actions")
 def submit_task(body: TaskSubmission, token: Annotated[str, Depends(bearer)]):
-    return task_writeback.execute_task_change(
-        _execution_command(body), token, authorize=lambda ctx: authorize_binding(ctx, body.request.binding))
+    return _submit_task(body, token)
+
+
+def submit_saved_task(body: TaskSubmission, token):
+    return _submit_task(body, token, saved_work_item=True)
+
+
+def _submit_task(body, token, *, saved_work_item=False):
+    command = _execution_command(body)
+    observation = note_submission(body.request, body.confirmation, command, token, saved_work_item=saved_work_item)
+    try:
+        result = task_writeback.execute_task_change(
+            command, token, authorize=lambda ctx: authorize_binding(ctx, body.request.binding))
+    except GovernedError as exc:
+        note_outcome(observation, token, error=exc)
+        raise
+    note_outcome(observation, token, result=result)
+    return result
 
 
 @router.post("/task-changes/verify")

@@ -83,17 +83,23 @@ def read_runs(selection_id: UUID, request: Request, token: Annotated[str, Depend
               AND (%s::uuid IS NULL OR run_id>%s::uuid) ORDER BY run_id LIMIT %s""",
             (*args, key, key, limit + 1)).fetchall()
         more, rows = len(rows) > limit, rows[:limit]
-        latest = conn.execute("""SELECT * FROM gov_world_app_source_runs
-            WHERE scope_id=%s AND principal_id=%s AND selection_id=%s ORDER BY recorded_at DESC,run_id DESC LIMIT 1""", args).fetchone()
-        checked = conn.execute("""SELECT payload->>'observed_at' AS checked_at FROM gov_world_app_source_runs
-            WHERE scope_id=%s AND principal_id=%s AND selection_id=%s
-              AND payload->>'coverage_status'='ready' AND payload->>'delivery_status'='accepted'
-            ORDER BY (payload->>'observed_at')::timestamptz DESC LIMIT 1""", args).fetchone()
+        status = source_run_status(conn, ctx, selected)
         return db.jsonable({"items": [_view(row) for row in rows], "next_cursor": workbench.encode_cursor(
-            _ENDPOINT, ctx, filters, [str(rows[-1]["run_id"])]) if more and rows else None,
-            "selection_status": selected["status"], "selection_version": selected["version"],
-            "latest_observation": _view(latest) if latest else None,
-            "last_complete_check_at": checked["checked_at"] if checked else None,
-            "coverage_currently_observed": False,
-            "coverage_note": "回执只描述当时已覆盖内容；没有新观察或电脑离线时不能推断当前来源仍就绪。",
-            "business": _unresolved(conn, ctx, str(selection_id))})
+            _ENDPOINT, ctx, filters, [str(rows[-1]["run_id"])]) if more and rows else None, **status})
+
+
+def source_run_status(conn, ctx, selected):
+    selection_id = str(selected["selection_id"])
+    args = (ctx.scope_id, ctx.principal_id, selection_id)
+    latest = conn.execute("""SELECT * FROM gov_world_app_source_runs
+        WHERE scope_id=%s AND principal_id=%s AND selection_id=%s ORDER BY recorded_at DESC,run_id DESC LIMIT 1""", args).fetchone()
+    checked = conn.execute("""SELECT payload->>'observed_at' AS checked_at FROM gov_world_app_source_runs
+        WHERE scope_id=%s AND principal_id=%s AND selection_id=%s
+          AND payload->>'coverage_status'='ready' AND payload->>'delivery_status'='accepted'
+        ORDER BY (payload->>'observed_at')::timestamptz DESC LIMIT 1""", args).fetchone()
+    return db.jsonable({"selection_status": selected["status"], "selection_version": selected["version"],
+        "latest_observation": _view(latest) if latest else None,
+        "last_complete_check_at": checked["checked_at"] if checked else None,
+        "coverage_currently_observed": False,
+        "coverage_note": "回执只描述当时已覆盖内容；没有新观察或电脑离线时不能推断当前来源仍就绪。",
+        "business": _unresolved(conn, ctx, selection_id)})

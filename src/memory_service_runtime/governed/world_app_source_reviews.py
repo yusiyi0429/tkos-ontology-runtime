@@ -28,7 +28,7 @@ def _state(task, block_id):
     return next((block["value"] for block in snapshot["blocks"] if block["id"] == block_id), None) if snapshot else None
 
 
-def _review_reason(conn, ctx, reference, row, active_sources,reader=None):
+def _review_reason(conn, ctx, reference, row, active_sources,reader=None, *, direct_request_digest=None):
     saved = reader.work_item(reference["item_id"]) if reader else work_items.get(conn, ctx, reference["item_id"])
     initial = reader.work_item(reference["item_id"],version=1) if reader else work_items.get(conn, ctx, reference["item_id"], version=1)
     context = initial["payload"].get("source_change")
@@ -42,7 +42,8 @@ def _review_reason(conn, ctx, reference, row, active_sources,reader=None):
         return "review_context_mismatch"
     request = saved["payload"].get("request")
     submission = saved["payload"].get("submission")
-    if not request or request["interface_version"] != "tkos.world-app/0.1" or not submission or submission["request"]["digest"] != request["digest"]:
+    if not request or request["interface_version"] != "tkos.world-app/0.1" or not (
+            submission and submission["request"]["digest"] == request["digest"] or direct_request_digest == request["digest"]):
         return "review_request_unverified"
     field = row["affected_field"]
     if not field or not row["target_ref"] or not context["target_ref"]:
@@ -102,9 +103,10 @@ def _review_reason(conn, ctx, reference, row, active_sources,reader=None):
     return None
 
 
-def review_verification(conn, ctx, reference, row, active_sources,reader=None):
+def review_verification(conn, ctx, reference, row, active_sources,reader=None, *, direct_request_digest=None):
     try:
-        reason = _review_reason(conn, ctx, reference, row, active_sources,reader)
+        reason = _review_reason(conn, ctx, reference, row, active_sources,reader,
+            direct_request_digest=direct_request_digest)
     except GovernedError:
         reason = "review_read_unavailable"
     return {"status": "current_source_verification_incomplete" if reason else "verified",

@@ -404,7 +404,8 @@ def _readback(conn, ctx, action, source, receipt, subject_id):
         matches = all(actual.get(block_id, {}).get(item["id"]) == item
                       for block_id, block in action.params.payload["blocks"].items() for item in block["components"])
         readback = "verified" if matches else "mismatch"
-    return _result(receipt, readback, view, source_event)
+    return {**_result(receipt, readback, view, source_event),
+            "readback_checked_at": datetime.now(timezone.utc).isoformat()}
 
 
 def _result(receipt, readback, view, source_event):

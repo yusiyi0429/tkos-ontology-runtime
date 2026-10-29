@@ -13,7 +13,7 @@
 维护方可在仓库的 `plugins` 目录运行标准 ZIP 构建：
 
 ```sh
-uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.9.0.zip world
+uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.10.0.zip world
 ```
 
 先创建输出目录。ZIP 只包含一个顶层 `world` 目录；成员安装交付包不需要运行此维护命令。安装验证应使用解压后的包，避免只检查源码目录。
@@ -35,3 +35,5 @@ uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.9.0.z
 #287 的本机历史选择随 0.8.0 包接入：prepare 先显示本人日历的七工作日建议，实际 history 范围经本人确认才保存。多日恢复沿原范围与进度补齐，旧来源选择缺范围时保留可读历史并停止新受管理写入；详见 [来源历史与恢复](world-plugin-source-history.md)。
 
 #289 的 `source_notifications` 能力随 0.9.0 包接入，连接查询从当前 HTTP 适配/本人绑定投影状态，不把工具存在当作飞书已连接。默认 not_configured；工程验证只假官方 Feishu HTTP，真实配置、本人绑定和发送另行验收。见 [来源异常提醒](world-source-notifications.md)。
+
+#290 的只读覆盖与阶段查询随 0.10.0 包接入：`world_app_sources_observability` 查覆盖与恢复，`world_app_sources_timing` 核原请求首次时点、试点目标及当前字段/来源。未知时点不补造，原回执不冒充实时覆盖；见 [阶段说明](world-plugin-source-observability.md) 和包内 `world-source-status` 技能。

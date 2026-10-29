@@ -1,5 +1,5 @@
 """Bounded source increments reuse existing fact/state/Task paths; no background identity or executor."""
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 from uuid import UUID
 
@@ -45,6 +45,7 @@ def _pending(import_id, token, code, message, reason="source_incomplete", *, aut
             return current
         work = _work_item(conn, ctx, current, reason=reason, message=message)
         return sources.advance_import(conn, ctx, current, "pending", {**current["payload"],
+            "candidate_ready_at": current["payload"].get("candidate_ready_at") or datetime.now(timezone.utc).isoformat(),
             "pending": {"code": code, "reason": reason, "message": message}, "work_item": work,
             "handler": {"role": "current_person", "principal_id": ctx.principal_id},
             "required_authority": authority or current["payload"].get("required_authority"),
@@ -62,6 +63,7 @@ def receive_increment(selection_id, body, token):
         if choice.version_scope == "selected_snapshot" and choice.selected_snapshot != increment.snapshot_version:
             raise GovernedError("SOURCE_VERSION_NOT_SELECTED", "This source snapshot was not selected for transfer.", status=403)
         metadata = {"source": choice.source.model_dump(mode="json"), "snapshot_version": increment.snapshot_version,
+                    "received_at": datetime.now(timezone.utc).isoformat(),
                     "source_ready_at": increment.source_ready_at and increment.source_ready_at.isoformat(),
                     "source_status": "active"}
         made = []
@@ -209,6 +211,7 @@ def _prepare_change(import_id, token):
         if effective.action_type == "world_refresh_state":
             effective = task_writeback._state_action(conn, ctx, prepared.command.baseline, effective)
         payload = {**current["payload"], "task_request": prepared.model_dump(mode="json"),
+            "candidate_ready_at": datetime.now(timezone.utc).isoformat(),
             "managed_action_type": effective.action_type, "managed_target": effective.target and effective.target.model_dump(mode="json"),
             "managed_expected_versions": [entry.model_dump(mode="json") for entry in effective.expected_versions],
             "managed_params_hash": canon.digest(effective.params.model_dump(mode="json", exclude_none=True)),
@@ -347,10 +350,17 @@ def source_result(import_id, token):
                 submission = saved["payload"].get("submission")
         if request:
             action_key = request["command"]["action"]["idempotency_key"]
-            known = conn.execute("SELECT receipt_id FROM gov_action_receipts WHERE scope_id=%s AND principal_id=%s AND idempotency_key=%s",
+            known = conn.execute("SELECT receipt_id,request_hash FROM gov_action_receipts WHERE scope_id=%s AND principal_id=%s AND idempotency_key=%s",
                                 (ctx.scope_id, ctx.principal_id, action_key)).fetchone()
             if known:
                 response["known_task_receipt"] = readers.action_receipt(conn, ctx, str(known["receipt_id"]))["receipt"]
+                if not current["payload"]["mapping"]["ordinary_fact"]:
+                    recorded = conn.execute("""SELECT payload->'execution_timing' AS timing FROM gov_world_app_source_imports
+                        WHERE scope_id=%s AND principal_id=%s AND import_id=%s
+                          AND payload->'execution_timing'->>'execution_hash'=%s ORDER BY version DESC LIMIT 1""",
+                        (ctx.scope_id, ctx.principal_id, current["import_id"], known["request_hash"])).fetchone()
+                    if recorded:
+                        submission = {"request": request, "confirmation": recorded["timing"]["confirmation"]}
     response["source_evidence_status"] = evidence_status(response["source_record"]["event"]) if response["source_record"] else "unrecorded"
     if request:
         try:

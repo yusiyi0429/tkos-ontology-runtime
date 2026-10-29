@@ -93,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, {"receipt": next(iter(self.server.recorded.values()))["receipt"], "effects": []})
         if self.path.startswith("/v1/world/events?"):
             return self.answer(200, {"items": [record["event"] for record in self.server.recorded.values()], "next_cursor": None})
-        if self.path.startswith("/v1/world-app/sources"):
+        if self.path.startswith(("/v1/world-app/sources", "/v1/world-app/source-observations")):
             url = httpx.URL(self.path)
             self.server.source_requests.append(("GET", url.path, dict(url.params), None))
             return self.answer(200, {"actor_id": principal})

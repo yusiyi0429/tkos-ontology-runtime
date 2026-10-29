@@ -4,21 +4,28 @@ from .world_app_source_reviews import review_verification
 from .errors import GovernedError
 from .world_app_sources_guards import require_source_person
 from . import world_app_sources_store as sources
+from .world_app_source_timing import execution_proof
 
 
 def _saved_work(conn, ctx, reference, action_key=None, request_digest=None,reader=None):
     saved = reader.work_item(reference["item_id"]) if reader else work_items.get(conn, ctx, reference["item_id"])
     payload = saved["payload"]
     proof = payload.get("result") or payload.get("verification") or {}
-    receipt = None if reader else conn.execute("""SELECT receipt_id FROM gov_action_receipts
+    held = payload.get("request") or {}
+    effective_key = action_key or (held.get("command", {}).get("action", {}).get("idempotency_key")
+                                  if held.get("interface_version") == "tkos.world-app/0.1" else None)
+    effective_digest = request_digest or held.get("digest")
+    receipt = None if reader else conn.execute("""SELECT receipt_id,request_hash FROM gov_action_receipts
         WHERE scope_id=%s AND principal_id=%s AND
           ((%s::text IS NOT NULL AND idempotency_key=%s) OR (%s::text IS NULL AND receipt_id=%s::uuid))""",
-        (ctx.scope_id, ctx.principal_id, action_key, action_key, action_key, proof.get("receipt", {}).get("receipt_id"))).fetchone()
-    known = reader.receipt(action_key=action_key,receipt_id=proof.get("receipt",{}).get("receipt_id")) if reader else readers.action_receipt(conn, ctx, str(receipt["receipt_id"]))["receipt"] if receipt else None
+        (ctx.scope_id, ctx.principal_id, effective_key, effective_key, effective_key, proof.get("receipt", {}).get("receipt_id"))).fetchone()
+    known = reader.receipt(action_key=effective_key,receipt_id=proof.get("receipt",{}).get("receipt_id")) if reader else readers.action_receipt(conn, ctx, str(receipt["receipt_id"]))["receipt"] if receipt else None
     same_request = request_digest is None or (payload.get("request") or {}).get("digest") == request_digest
-    completed = same_request and saved["status"] == "completed" and known is not None and (
-        proof.get("readback") in {"verified", "verified_but_superseded"}
-        and proof.get("receipt", {}).get("receipt_id") == known["receipt_id"])
+    direct = (reader.execution_proof(effective_key, effective_digest, known) if reader else
+              execution_proof(conn, ctx, effective_key, effective_digest, receipt)) if known and same_request else None
+    completed = same_request and known is not None and (direct is not None or (saved["status"] == "completed"
+        and proof.get("readback") in {"verified", "verified_but_superseded"}
+        and proof.get("receipt", {}).get("receipt_id") == known["receipt_id"]))
     next_step = ("review_work_item_replacement" if not same_request else
                  "verify_original_result" if known or saved["status"] in {"submitting", "committed_unverified", "completed"} else
                  {"rejected": "respect_rejection", "stale": "review_changed_request", "confirmed": "submit_confirmed_request",
@@ -27,6 +34,7 @@ def _saved_work(conn, ctx, reference, action_key=None, request_digest=None,reade
         "completed": completed, "pending": payload.get("pending"), "next_step": next_step,
         "last_error_code": (payload.get("last_error") or {}).get("code"),
         "known_task_receipt_id": known["receipt_id"] if known else None,
+        "_direct_request_digest": effective_digest if direct else None,
         "business_status": "completed" if completed else "committed_unverified" if known else "not_recorded"}
 
 
@@ -46,7 +54,8 @@ def _source_review(conn, ctx, row,reader=None):
                 changes.add(changed)
                 pending.append(changed)
     if review and review["completed"]:
-        review["source_verification"] = review_verification(conn, ctx, reference, row, active_sources,reader)
+        review["source_verification"] = review_verification(conn, ctx, reference, row, active_sources,reader,
+            direct_request_digest=review.get("_direct_request_digest"))
         review["completed"] = review["source_verification"]["status"] == "verified"
     changed_again = {f"event:{event_id}" for event_id in changes} != set(group.get("change_event_refs", []))
     required = bool(changes or reference) and (review is None or not review["completed"] or changed_again)
@@ -97,7 +106,7 @@ def unresolved(conn, ctx, selection_id,reader=None):
             continue
         rows.append({key: value for key, value in row.items() if key not in {
             "managed_action_key", "source_event_id", "request_digest", "source_change_group", "source_reconciliation",
-            "affected_field", "affected_component_id"}})
+            "affected_field", "affected_component_id", "_direct_request_digest"}})
         if len(rows) == 101:
             break
     return {"meaning": "received_is_not_business_success", "unresolved": rows[:100], "more_unresolved": len(rows) > 100}

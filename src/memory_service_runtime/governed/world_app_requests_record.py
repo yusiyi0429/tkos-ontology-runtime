@@ -87,12 +87,11 @@ def bind_record(conn, ctx, command):
     return RecordRequest.model_validate({**value, "digest": canon.digest(value)})
 
 
-def _readback(conn, ctx, request, row):
+def readback_record(conn, ctx, command, row):
     proof = readers.action_receipt(conn, ctx, str(row["receipt_id"]))["receipt"]
     events = world_v03_readers.event_views(conn, ctx, world_v03_readers.event_rows(
         conn, ctx, "e.event_id=%s::uuid", [proof["result"]["event_id"]], about=None))
     event = next(iter(events), None)
-    command = request.command
     matches = event is not None and event["action_id"] == proof["receipt_id"] and event["action"] == "world_record_event"
     if matches:
         content = {**event["content"], "refs": [ref["ref"] for ref in event["content"]["refs"]]}
@@ -119,7 +118,7 @@ def verify_record(submission, token):
         authorize_binding(ctx, request.binding)
         row = _receipt(conn, ctx, request.command)
         if row is not None:
-            return {"recorded": True, **_readback(conn, ctx, request, row)}
+            return {"recorded": True, **readback_record(conn, ctx, request.command, row)}
         current = _source_events(conn, ctx, request.command)
         return {"recorded": False, "stale_baseline": current != [source.model_dump(mode="json") for source in request.source_events],
                 "status": "not_recorded", "source_events": current}
@@ -141,6 +140,6 @@ def submit_record(submission, token):
         with db.transaction(token) as (conn, ctx):
             authorize_binding(ctx, request.binding)
             row = _receipt(conn, ctx, request.command)
-            return _readback(conn, ctx, request, row)
+            return readback_record(conn, ctx, request.command, row)
     except (GovernedError, psycopg.Error):
         return {"receipt": receipt, "readback": "unavailable", "status": "committed_unverified", "formality": "unconfirmed_fact"}

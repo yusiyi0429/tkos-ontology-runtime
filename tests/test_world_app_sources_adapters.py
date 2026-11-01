@@ -7,6 +7,16 @@ import json
 import pytest
 
 
+def test_empty_mission_selection_preserves_existing_source_request_digest():
+    from memory_service_runtime.governed.world_app_sources_models import SourceChoice
+
+    legacy = {"source": {"adapter": "work-increment/0.1", "source_id": "legacy", "locator": "message:legacy", "instance": None},
+              "version_scope": "selected_snapshot", "selected_snapshot": "v1", "target_task_ids": [],
+              "audience": "current_scope_members", "read_evidence": None, "transfer_evidence": None}
+    assert SourceChoice.model_validate(legacy).model_dump(mode="json") == legacy
+    assert SourceChoice.model_validate({**legacy, "target_mission_ids": []}).model_dump(mode="json") == legacy
+
+
 def _chat_handoff():
     return {
         "scopeId": "10000000-0000-4000-8000-000000000001", "stage": "source",

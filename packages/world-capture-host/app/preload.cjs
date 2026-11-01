@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('worldCapture', {
   cancelConnect: () => ipcRenderer.invoke('capture:action', 'cancelConnect'),
   disconnect: () => ipcRenderer.invoke('capture:action', 'disconnect'),
   chooseFolder: format => ipcRenderer.invoke('capture:action', 'folder', format),
+  chooseFile: format => ipcRenderer.invoke('capture:action', 'file', format),
   chooseSelection: id => ipcRenderer.invoke('capture:action', 'select', id),
   start: () => ipcRenderer.invoke('capture:action', 'start'),
   stop: () => ipcRenderer.invoke('capture:action', 'stop'),

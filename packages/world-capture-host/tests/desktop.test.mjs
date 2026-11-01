@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, readdir, rm, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, mkdir, writeFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,6 +98,8 @@ test('the native application logs in through the system browser, keeps the token
     await page.getByRole('button', { name: '连接 world' }).click();
     await page.getByText('已连接。凭证只保存在本机系统安全存储', { exact: false }).waitFor();
     await page.getByText('合成测试成员', { exact: true }).waitFor();
+    assert.equal(await page.locator('#selection option').first().textContent(), '尚无获准来源，请在 Agent 中确认');
+    await page.getByText('已连接，但尚未登记获准来源。请在 Agent 中确认来源、历史范围和转存范围。', { exact: true }).waitFor();
     await page.getByText('组件先请 world 在服务端吊销本机这枚凭证', { exact: false }).waitFor();
     const [token] = world.tokens.keys();
     assert.ok(token);
@@ -110,11 +112,37 @@ test('the native application logs in through the system browser, keeps the token
     assert.equal(view.account.status, 'connected');
     assert.equal(JSON.stringify(view).includes(token), false);
     assert.equal(await page.getByRole('button', { name: '启用采集' }).isDisabled(), true);
+    const sessionFile = join(source, 'selected-session.jsonl');
+    await writeFile(sessionFile, '');
+    await application.evaluate(({ dialog }, selected) => {
+      dialog.showOpenDialog = async (_window, options) => {
+        if (!options.properties.includes('openFile') || options.properties.includes('openDirectory')) throw new Error('Expected a single-file picker.');
+        return { canceled: false, filePaths: [selected] };
+      };
+    }, sessionFile);
+    await page.getByRole('button', { name: '选择会话文件', exact: true }).click();
+    await page.getByText(sessionFile, { exact: true }).waitFor();
+    const fileSettings = JSON.parse(await readFile(join(profile, 'capture-test/settings.json'), 'utf8'));
+    assert.equal(fileSettings.location.root, sessionFile);
+    assert.equal(fileSettings.location.canonical_root, await realpath(sessionFile));
+    assert.equal(fileSettings.selection_id, null);
+    assert.equal(await page.getByRole('button', { name: '启用采集' }).isDisabled(), true);
+    world.respond(503);
+    await page.getByRole('button', { name: '选择会话文件', exact: true }).click();
+    await page.getByRole('option', { name: '暂时无法核对获准来源，请重试', exact: true, includeHidden: true }).waitFor({ state: 'attached', timeout: 5000 });
+    assert.equal(await page.locator('#selection option').first().textContent(), '暂时无法核对获准来源，请重试');
+    assert.equal((await page.locator('#source-hint').textContent()).includes('尚未登记'), false);
+    world.respond(403);
+    await page.getByRole('button', { name: '选择会话文件', exact: true }).click();
+    await page.getByRole('option', { name: '当前无法读取获准来源，请核实权限', exact: true, includeHidden: true }).waitFor({ state: 'attached', timeout: 5000 });
+    assert.equal(await page.locator('#selection option').first().textContent(), '当前无法读取获准来源，请核实权限');
+    assert.equal((await page.locator('#source-hint').textContent()).includes('尚未登记'), false);
+    world.respond(200);
     if (process.env.CAPTURE_SCREENSHOT) await page.screenshot({ path: process.env.CAPTURE_SCREENSHOT });
 
     // The server rejects the component credential: the next check pauses, deletes it and asks for a new login.
     world.respond(401);
-    await page.getByRole('button', { name: '选择目录' }).click();
+    await page.getByRole('button', { name: '选择会话文件', exact: true }).click();
     await page.getByRole('button', { name: '重新连接 world' }).waitFor();
     assert.equal(await page.locator('#status').textContent(), '需重新登录');
     // Deletion is confirmed in the UI only after the OS store has removed the target.

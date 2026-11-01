@@ -32,7 +32,7 @@ curl -sS -H "@<header_file>" "<base_url>/v1/pending?format=<source_format>&limit
 - `null`：已检查，没有需要进入 world 的业务增量。
 - 有限 SourceItem，只含 `classification`（fact/decision/suggestion/question/unknown）、`target_ref`、`field_key`、`value`、`quote`、`occurred_at`、`links`、`source_event_ref`、`constraint`。
 
-沿用 world-sources 的必要增量规则：`quote` 不超过 2000 字符，只是必要短依据；`value` 不超过 4000 字符或不超过 50 个短字符串。不传整段聊天、多轮对话、工具输出、完整提示、凭据或带凭据的链接、本机路径。`target_ref` 必须来自本轮实际读取的 world Task@版本（来源选择的目标与 Task 读取），不知道就省略，不猜。`occurred_at` 只用真实事实时点并带时区；不能用 reported_at、文件时间或现在。只知道“某 Agent 在某时报告了某事”时，value/quote 写明是未经独立核验的报告。来源里说“确认”不是本人对业务变更的批准。关于提炼本身的对话（处理待提炼、交回结果）交回 null。
+沿用 world-sources 的必要增量规则：`quote` 不超过 2000 字符，只是必要短依据；`value` 不超过 4000 字符或不超过 50 个短字符串。不传整段聊天、多轮对话、工具输出、完整提示、凭据或带凭据的链接、本机路径。`target_ref` 必须来自本轮实际读取、且已选入来源范围的 world Task@版本或 Mission@版本，不知道就省略，不猜。Mission 仅支持 world-sources 所述的普通进展事实位置。`occurred_at` 只用真实事实时点并带时区；不能用 reported_at、文件时间或现在。只知道“某 Agent 在某时报告了某事”时，value/quote 写明是未经独立核验的报告。来源里说“确认”不是本人对业务变更的批准。关于提炼本身的对话（处理待提炼、交回结果）交回 null。
 
 ## 交回并核对
 

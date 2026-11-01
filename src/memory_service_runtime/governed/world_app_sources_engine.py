@@ -13,6 +13,7 @@ from .world_app_routes import TaskRequest, prepare_task
 from .world_app_sources_guards import assert_selection_current, assert_source_history, assert_managed_record_source, require_source_person
 from .world_app_sources_mapping import map_item
 from .world_app_sources_models import SourceChoice, SourceItem
+from .world_app_requests_record import readback_record
 from .world_app_source_corrections import evidence_status
 from .world_v03_models import citation, parse_ref
 from . import world_app_sources_store as sources
@@ -67,8 +68,9 @@ def _placement(conn, ctx, current):
     target = parse_ref(item["target_ref"])["object_id"] if item.get("target_ref") else None
     candidates = []
     missing = [key for key in ("target_ref", "field_key", "quote", "occurred_at") if item.get(key) is None]
-    for task_id in choice["target_task_ids"]:
-        if target in choice["target_task_ids"] and task_id != target:
+    selected_ids = [*choice["target_task_ids"], *choice.get("target_mission_ids", [])]
+    for task_id in selected_ids:
+        if target in selected_ids and task_id != target:
             continue
         try:
             task = world_v03_readers.read_object(conn, ctx, task_id)
@@ -76,16 +78,18 @@ def _placement(conn, ctx, current):
             if exc.code in {"NOT_FOUND", "FORBIDDEN"}:
                 continue
             raise
+        mission = task["business"]["object_type"] == "Mission"
+        fields = [{"key": "record/progress", "label": "普通进展事实"}] if mission else repair_fields(task)
         base = {"target_ref": citation(task_id, task["business"]["version"]),
-                "task_title": task["business"]["title"]}
+                "mission_title" if mission else "task_title": task["business"]["title"]}
         if target != task_id:
-            candidates.append({**base, "label": base["task_title"], "reason": "此任务在已批准的来源范围内；请按材料确认归属。"})
-        elif not any(field["key"] == item.get("field_key") for field in repair_fields(task)):
+            candidates.append({**base, "label": task["business"]["title"], "reason": "此对象在已批准的来源范围内；请按材料确认归属。"})
+        elif not any(field["key"] == item.get("field_key") for field in fields):
             if "field_key" not in missing:
                 missing.append("field_key")
             candidates.extend({**base, "field_key": field["key"], "label": field["label"],
-                "reason": "这是任务当前的实际位置；按原话选择，选择本身不批准重要变更。"} for field in repair_fields(task))
-    if target not in choice["target_task_ids"] and "target_ref" not in missing:
+                "reason": "这是当前可用的内容位置；按原话选择，选择本身不批准重要变更。"} for field in fields)
+    if target not in selected_ids and "target_ref" not in missing:
         missing.insert(0, "target_ref")
     return {"missing_fields": missing, "candidates": candidates[:50], "candidates_truncated": len(candidates) > 50}
 
@@ -298,9 +302,15 @@ def _prepare_change(import_id, token):
         current = sources.imported(conn, ctx, import_id)
         if current["status"] != "event_recorded":
             return current
-        assert_selection_current(conn, ctx, current["selection_id"], current["selection_version"])
         item = SourceItem.model_validate(current["payload"]["item"])
         mapping = current["payload"]["mapping"]
+        if mapping.get("record_only"):
+            proof = readback_record(conn, ctx, ActionRequest.model_validate(current["payload"]["event_command"]),
+                                    current["payload"]["source_receipt"])
+            status = "completed" if proof["readback"] == "verified" else "committed_unverified"
+            result = {**proof, "status": "recorded_unconfirmed_fact" if status == "completed" else "committed_unverified"}
+            return sources.advance_import(conn, ctx, current, status, _finished_payload(conn, ctx, current, status, result))
+        assert_selection_current(conn, ctx, current["selection_id"], current["selection_version"])
         source_ref = f"event:{current['source_event_id']}"
     incoming = task_writeback.PrepareChange.model_validate({"task_id": parse_ref(item.target_ref)["object_id"],
         "source": {"event_ref": source_ref, "conclusion_id": item.item_id, "source_version": item.item_version,
@@ -399,8 +409,8 @@ def process_import(import_id, token):
                            ("pending_contract_unverified", "会议来源格式及逐项确认尚未完成接入，保留固定契约核对。", "source_incomplete"))
             elif item.constraint == "upstream_blocked" or item.classification in {"suggestion", "question", "unknown"}:
                 problem = ("needs_decision", "建议、问题或未明分类需先明确，尚未作字段决定。", "needs_decision")
-            elif not item.target_ref or parse_ref(item.target_ref)["object_id"] not in {str(value) for value in choice.target_task_ids}:
-                problem = ("target_unknown", "没有选择准确Task映射，不猜测创建或挂载。", "target_unknown")
+            elif not item.target_ref or parse_ref(item.target_ref)["object_id"] not in {str(value) for value in [*choice.target_task_ids, *choice.target_mission_ids]}:
+                problem = ("target_unknown", "没有选择准确目标映射，不猜测创建或挂载。", "target_unknown")
             elif item.quote is None or item.occurred_at is None:
                 problem = ("source_incomplete", "缺少必要依据或真实事实时点，不能用处理时刻补作事实时间。", "source_incomplete")
             elif sources.other_material_version(conn, ctx, current):
@@ -420,7 +430,8 @@ def process_import(import_id, token):
                 current = sources.advance_import(conn, ctx, current, "event_prepared", {
                     **current["payload"], "mapping": mapping, "event_command": command.model_dump(mode="json"),
                     "event_command_hash": canon.digest(command.model_dump(mode="json", exclude_none=True)),
-                    "required_authority": {"role": "Task DRI or Mission DRI", "principal_id": task["business"]["attributes"].get("responsible")}},
+                    "required_authority": {"role": "ordinary fact recording" if mapping.get("record_only") else "Task DRI or Mission DRI",
+                                           "principal_id": ctx.principal_id if mapping.get("record_only") else task["business"]["attributes"].get("responsible")}},
                     event_action_key=command.idempotency_key)
     if current["status"] == "received":
         return _pending(import_id, token, *problem)
@@ -454,6 +465,10 @@ def source_result(import_id, token):
         if current["source_event_id"]:
             event = _event(conn, ctx, str(current["source_event_id"]))
             response["source_record"] = {"receipt": readers.action_receipt(conn, ctx, event["action_id"])["receipt"], "event": event}
+            if current["payload"].get("mapping", {}).get("record_only"):
+                response["fact_verification"] = readback_record(conn, ctx, ActionRequest.model_validate(current["payload"]["event_command"]),
+                                                               current["payload"]["source_receipt"])
+                response["current_mission"] = world_v03_readers.read_object(conn, ctx, parse_ref(current["payload"]["item"]["target_ref"])["object_id"])
         elif current["payload"].get("event_command"):
             row = conn.execute("""SELECT * FROM gov_action_receipts WHERE scope_id=%s AND principal_id=%s AND idempotency_key=%s""",
                 (ctx.scope_id, ctx.principal_id, current["event_action_key"])).fetchone()

@@ -31,9 +31,23 @@ function render(state) {
   $('revocation').textContent = account.revocation;
   $('format').value = state.source_format;
   $('format').disabled = state.enabled;
-  $('location').textContent = state.location ?? '尚未选择目录';
+  $('location').textContent = state.location ?? '尚未选择目录或会话文件';
   $('folder').disabled = state.enabled;
-  $('selection').replaceChildren(...[new Option(state.choices.length ? '选择已确认的来源' : '连接后选择获准来源', ''),
+  $('file').disabled = state.enabled;
+  const sourceError = {
+    connection_unavailable: { prompt: '暂时无法核对获准来源，请重试', hint: '来源列表暂时不可用。请稍后重试，原来源设置与处理进度已保留。' },
+    permission_denied: { prompt: '当前无法读取获准来源，请核实权限', hint: '当前来源权限核对未通过，采集已暂停。请在 Agent 中核实当前权限。' },
+  }[state.status];
+  const selectionPrompt = account.status !== 'connected' ? '连接后选择获准来源'
+    : sourceError ? sourceError.prompt
+    : !state.choices.length ? '尚无获准来源，请在 Agent 中确认'
+      : !state.location ? '请先选择本机目录或会话文件' : '选择已确认的来源';
+  $('source-hint').textContent = account.status !== 'connected' ? '连接本人账号后，才能关联已确认的来源。'
+    : sourceError ? sourceError.hint
+    : !state.choices.length ? '已连接，但尚未登记获准来源。请在 Agent 中确认来源、历史范围和转存范围。'
+      : !state.location ? '已有获准来源。请先选择本机目录或单个会话文件；目录包含的其他会话也在读取范围内。'
+        : '只处理已选位置与获准历史范围内的工作变化；重要业务动作仍由本人确认。';
+  $('selection').replaceChildren(...[new Option(selectionPrompt, ''),
     ...state.choices.map(item => new Option(item.title, item.id))]);
   $('selection').value = state.selection_id ?? '';
   $('selection').disabled = state.enabled || !state.location || !state.choices.length;
@@ -60,6 +74,7 @@ $('connect').onclick = () => action(window.worldCapture.connect);
 $('cancel-connect').onclick = () => action(window.worldCapture.cancelConnect);
 $('disconnect').onclick = () => action(window.worldCapture.disconnect);
 $('folder').onclick = () => action(() => window.worldCapture.chooseFolder($('format').value));
+$('file').onclick = () => action(() => window.worldCapture.chooseFile($('format').value));
 $('selection').onchange = () => action(() => window.worldCapture.chooseSelection($('selection').value));
 $('start').onclick = () => action(window.worldCapture.start);
 $('stop').onclick = () => action(window.worldCapture.stop);

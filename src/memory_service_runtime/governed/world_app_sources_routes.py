@@ -20,10 +20,11 @@ _CHOICE_ENDPOINT = "world_app_source_choices"
 
 
 def _selected_targets(conn, ctx, choice):
-    for task_id in choice.target_task_ids:
-        view = world_v03_readers.read_object(conn, ctx, str(task_id))
-        if view.get("business", {}).get("object_type") != "Task" or view["protocol"]["contract_version"] != "tkos.world/0.3":
-            raise GovernedError("INVALID_REQUEST", "A selected target must be a readable world0.3 Task in this company.", status=422)
+    for kind, ids in (("Task", choice.target_task_ids), ("Mission", choice.target_mission_ids)):
+        for object_id in ids:
+            view = world_v03_readers.read_object(conn, ctx, str(object_id))
+            if view.get("business", {}).get("object_type") != kind or view["protocol"]["contract_version"] != "tkos.world/0.3":
+                raise GovernedError("INVALID_REQUEST", f"A selected {kind} target must be a readable world0.3 {kind} in this company.", status=422)
 
 
 def _missing_permissions(choice):
@@ -37,6 +38,8 @@ def prepare_source_choice(body: PrepareSourceChoice, token: Annotated[str, Depen
         missing = _missing_permissions(body.choice)
         destination = {"scope_id": ctx.scope_id, "audience": body.choice.audience,
                        "target_task_ids": [str(value) for value in body.choice.target_task_ids]}
+        if body.choice.target_mission_ids:
+            destination["target_mission_ids"] = [str(value) for value in body.choice.target_mission_ids]
         if missing:
             return {"status": "source_permission_missing", "missing": missing, "request": None, "destination": destination}
         _selected_targets(conn, ctx, body.choice)

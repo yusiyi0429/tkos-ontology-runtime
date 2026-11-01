@@ -10,6 +10,14 @@
 
 #292 的观察起点仍按已核实的真实验收及确认窗口确定，不从本轮改代码、CI 或构建日倒推；未新增监控或消息订阅。
 
+## 来源页的作用与首次设置
+
+来源页负责连接本机账号、选择实际读取位置、关联本人已确认的来源与历史范围，以及查看采集覆盖和暂停状态。首次配置和异常恢复在这里处理；工作提炼、业务决定及后续问答在 Agent 中完成。组件保持打开才发现变化，退出后暂停；原文由对应 Agent 在线提炼，只传必要结论。
+
+“账号已连接”与“来源已获准”是两项状态。已连接但获准来源为零时，页面应提示在 Agent 中确认来源、历史范围和转存范围；来源已有记录而未选位置时，提示选择位置。选择目录会包含其中全部受支持会话，不按项目工作目录过滤；单条工作对话可用“选择会话文件”限定，沿用库已有的文件位置绑定与恢复规则。
+
+来源可单独选择 Mission 普通进展：`target_mission_ids`、`classification: fact`、`field_key: record/progress`。通过现有事实记录权限追加事件并独立读回，保留未正式确认性质；不改 Mission 正文、状态快照或生命周期。旧 Task 来源及请求摘要保持兼容；定义、决定等 Mission 内容仍待处理。
+
 ## 本机组件内部构建
 
 维护方在 `packages/world-capture-host` 设置 `WORLD_CAPTURE_BUILD=internal`、非秘密的 `WORLD_CAPTURE_ORIGIN` 为已批准的 HTTPS world origin，再运行 `npm run make`。构建不要求商业证书、不接原生自动更新 feed，产物在 `artifacts/world-capture-internal/`。`npm run test:trial-package` 核对实际产物内的地址、试用标记及包类型；Forge CLI 不支持用 `--config` 切换配置。

@@ -67,6 +67,12 @@ else {
       if (target.origin !== origin) throw new Error('Only the configured world can be opened.');
       await shell.openExternal(target.href);
     };
+    const chooseLocation = async (format, kind) => {
+      const properties = [kind, ...(process.platform === 'win32' ? ['dontAddToRecent'] : [])];
+      const result = await dialog.showOpenDialog(window, { title: kind === 'openFile' ? '选择一个公司工作会话文件' : '选择与公司工作有关的来源目录', buttonLabel: '选择这个来源', properties });
+      if (!result.canceled) await host.chooseLocation(result.filePaths[0], format);
+      return state();
+    };
     const actions = {
       state,
       connect: async () => {
@@ -80,12 +86,8 @@ else {
       cancelConnect: () => { account.cancel(); return state(); },
       // Stop tasks and new reads first, then delete the exact stored target.
       disconnect: async () => { await host.stop(); await account.disconnect(); await host.refresh(); return state(); },
-      folder: async format => {
-        const properties = ['openDirectory', ...(process.platform === 'win32' ? ['dontAddToRecent'] : [])];
-        const result = await dialog.showOpenDialog(window, { title: '选择与公司工作有关的来源目录', buttonLabel: '选择这个来源', properties });
-        if (!result.canceled) await host.chooseLocation(result.filePaths[0], format);
-        return state();
-      },
+      folder: format => chooseLocation(format, 'openDirectory'),
+      file: format => chooseLocation(format, 'openFile'),
       select: async id => { await host.chooseSelection(id); return state(); },
       start: async () => { await host.start(); return state(); },
       stop: async () => { await host.stop(); return state(); },

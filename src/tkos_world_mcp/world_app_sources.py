@@ -16,7 +16,8 @@ TOOLS = {
     "world_app_sources_prepare": (
         "world 来源应用：只用来源定位/版本、必要指纹、目标映射和分别的读取/转存依据准备选择。"
         "所有持续来源先展示按本人calendar计算的七工作日建议，缺日历不猜；本人可选择实际history范围，建议本身不授权。"
-        "此阶段不传材料正文。展示目标公司及可见人群；应用同意记录不授平台ACL或world角色，也不批准Task字段。",
+        "此阶段不传材料正文。target_task_ids选择Task；target_mission_ids仅选择Mission普通事实记录，不改正文、状态或门。"
+        "展示目标公司及可见人群；应用同意记录不授平台ACL或world角色，也不批准Task字段。",
         PrepareSourceChoice.model_json_schema()),
     "world_app_sources_select": (
         "world 来源应用：本人在当前对话明确同意准确来源选择后提交原request和confirmation。"
@@ -41,7 +42,7 @@ TOOLS = {
         _schema({"selection_id": _OBJECT_ID, "limit": {"type": "integer", "minimum": 1, "maximum": 100},
                  "cursor": {"type": "string"}}, [])),
     "world_app_sources_result": (
-        "world 来源应用：只读核对原来源处理回执、真实事件及当前Task字段/业务状态。"
+        "world 来源应用：只读核对原来源处理回执、真实事件及当前Task字段/业务状态或Mission普通事实。"
         "已提交、独立核验、待本人、未经确认状态和后续新知识分开；旧回执不批准另一项新动作。",
         _schema({"import_id": _OBJECT_ID}, ["import_id"])),
     "world_app_sources_retry": (

@@ -13,7 +13,7 @@ export const formats = [
 ];
 export const messages = {
   not_connected: '请先连接本人 world 账号。连接前不读取来源内容。',
-  source_required: '选择本机目录，再关联已在 world 确认的来源与历史范围。',
+  source_required: '选择本机目录或单个会话文件，再关联已在 world 确认的来源与历史范围。',
   login_required: '本人登录已失效，采集已暂停。请重新连接 world。',
   permission_denied: '来源授权或本人权限已变化，采集已暂停。',
   connection_unavailable: '暂时无法核对 world 授权，采集已暂停。连接恢复后可重试。',

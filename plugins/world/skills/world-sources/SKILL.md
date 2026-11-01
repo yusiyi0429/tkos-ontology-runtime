@@ -1,6 +1,6 @@
 ---
 name: world-sources
-description: 将已获准的云端会议或工作交接必要增量归位到 world 的 Task、待办和本人决定流程时使用；原始聊天和完整纪要留源。
+description: 将已获准的工作增量归位到 world 的 Task 或记录 Mission 普通进展时使用；原始聊天和完整纪要留源。
 ---
 
 先核对 `world_get_connection` 的本人、公司和接通能力。来源读取权、资料转存到该公司及本人业务决定分别成立；来源提取、会议确认或工具许可均不批准 Task 字段。
@@ -8,6 +8,8 @@ description: 将已获准的云端会议或工作交接必要增量归位到 wor
 ## 选择时只传元数据
 
 用 `world_app_sources_prepare` 准备来源选择：adapter、source_id、canonical locator、版本范围、已选目标 Task、current_scope_members 可见范围，以及 read_evidence/transfer_evidence 的实际引用。此阶段不传材料正文、完整handoff或摘要全文；缺许可就说明缺口，不先复制材料去待办。
+
+Mission 普通进展以 `target_mission_ids` 单独选择，使用实际读取的 Mission@内容版本、`classification: fact` 和 `field_key: record/progress`。它只沿原事实记录路径追加未经正式确认的事件；正文、状态快照和生命周期保持原样。其他 Mission 字段或决定类材料停在待处理，不借 Task 路径办理。
 
 向本人展示当前公司、可见范围和映射。取得本轮针对这项来源选择的明确同意后，以原 request 与实际 confirmation 调 `world_app_sources_select`。选择记录不授平台 ACL 或 world 角色；实际读取继续走原系统已授权连接器，不借服务身份或个人凭证填权限缺口。缺失能力明确显示，不要求成员用业务CLI补正常路径。
 

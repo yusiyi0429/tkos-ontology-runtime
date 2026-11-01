@@ -12,6 +12,14 @@ _DEPENDENCIES = TypeAdapter(list[ObjectRefText])
 
 
 def map_item(task, item):
+    if task["business"]["object_type"] == "Mission":
+        if item.classification != "fact" or item.field_key != "record/progress":
+            return {"status": "pending", "reason": "field_unknown", "message": "Mission sources support ordinary progress facts only; no business fields or gates are changed."}
+        if parse_ref(item.target_ref)["object_version"] != task["business"]["version"]:
+            return {"status": "pending", "reason": "target_version_changed", "message": "Review the current Mission content version before recording this fact."}
+        if not isinstance(item.value, str) or not item.value.strip():
+            return {"status": "pending", "reason": "field_value_conflict", "message": "A Mission progress fact needs a concrete, bounded statement."}
+        return {"status": "mapped", "ordinary_fact": True, "record_only": True}
     field = next((entry for entry in repair_fields(task) if entry["key"] == item.field_key), None)
     if field is None:
         return {"status": "pending", "reason": "field_unknown", "message": "Choose an actual Task content position; no field was guessed."}

@@ -79,6 +79,15 @@ def _prepared_definition(world, name):
     return task, selected, body, record
 
 
+def _select_mission(client, mission):
+    choice = {**_choice(mission), "target_task_ids": [], "target_mission_ids": [mission]}
+    preview = client.post("/v1/world-app/sources/prepare", json={"choice": choice})
+    assert preview.status_code == 200, preview.text
+    selected = client.post("/v1/world-app/sources", json=_confirm(preview.json()["request"]))
+    assert selected.status_code == 200, selected.text
+    return selected.json()["selection"]
+
+
 def test_source_read_transfer_and_business_decisions_are_separate_and_selection_is_person_bound(world):
     client, task = world.w.clients["ic"], world.made["T_assigned"]
     choice = _choice(task)
@@ -659,3 +668,84 @@ def test_unnegotiated_meeting_samples_and_tk_read_only_cannot_be_promoted_by_cla
     assert imported["status"] == "pending" and imported["pending"]["code"] == code
     assert result.json()["business_successes"] == 0
     assert client.get(f"/v1/world/objects/{task}/events").json()["events"] == before
+
+def test_mission_source_fact_records_once_without_changing_business_or_lifecycle(world):
+    client, w, mission = world.w.clients["ic"], world.w, world.made["M_est"]
+    before = w.read(mission)
+    selected = _select_mission(client, mission)
+    body = _increment(w, mission, item_id="mission-engineering-progress", field="record/progress")
+    path = f"/v1/world-app/sources/{selected['selection_id']}/imports"
+    response = client.post(path, json=body)
+    assert response.status_code == 200, response.text
+    imported = response.json()["imports"][0]
+    assert imported["status"] == "completed"
+    assert imported["result"]["status"] == "recorded_unconfirmed_fact"
+    event_id = imported["source_receipt"]["result"]["event_id"]
+    after = w.read(mission)
+    assert after["business"] == before["business"]
+    assert after["records"]["lifecycle"] == before["records"]["lifecycle"]
+    assert after["records"]["latest_state"] == before["records"]["latest_state"]
+    replay = client.post(path, json=body).json()["imports"][0]
+    assert replay["source_receipt"]["receipt_id"] == imported["source_receipt"]["receipt_id"]
+    proof_path = f"/v1/world-app/sources/imports/{imported['import_id']}/result"
+    proof = client.get(proof_path).json()
+    assert proof["fact_verification"]["readback"] == "verified"
+    assert proof["fact_verification"]["formality"] == "unconfirmed_fact"
+    assert proof["source_record"]["event"]["event_id"] == event_id
+    assert proof["current_mission"]["business"] == before["business"]
+    another = _select_mission(client, mission)
+    reused = client.post(f"/v1/world-app/sources/{another['selection_id']}/imports", json=body).json()["imports"][0]
+    assert reused["status"] == "completed" and reused["source_record_reused"] is True
+    assert reused["source_receipt"]["receipt_id"] == imported["source_receipt"]["receipt_id"]
+    assert client.post(f"/v1/world-app/sources/{selected['selection_id']}/revoke", json={"expected_version": 1}).status_code == 200
+    assert client.get(proof_path).json()["source_authorization_current"] is False
+    blocked = _increment(w, mission, item_id="mission-after-revoke", field="record/progress")
+    assert client.post(path, json=blocked).status_code == 403
+
+
+@pytest.mark.parametrize("classification,field", [("decision", "record/progress"), ("fact", "definition"), ("fact", "state/current_state")])
+def test_mission_source_does_not_change_a_definition_state_or_make_a_gate_decision(world, classification, field):
+    client, w, mission = world.w.clients["ic"], world.w, world.made["M_est"]
+    selected = _select_mission(client, mission)
+    before = w.read(mission)
+    body = _increment(w, mission, item_id="mission-bounded-" + canon.digest([classification, field])[:12],
+                      field=field, classification=classification)
+    response = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert response.status_code == 200, response.text
+    imported = response.json()["imports"][0]
+    assert imported["status"] == "pending" and imported.get("source_receipt") is None
+    assert w.read(mission)["business"] == before["business"]
+    assert w.read(mission)["records"] == before["records"]
+
+
+def test_mission_source_selection_checks_type_and_current_target_version(world):
+    client, w, mission = world.w.clients["ic"], world.w, world.made["M_cand"]
+    wrong = {**_choice(mission), "target_task_ids": [], "target_mission_ids": [world.made["T_prog"]]}
+    assert client.post("/v1/world-app/sources/prepare", json={"choice": wrong}).status_code == 422
+    selected = _select_mission(client, mission)
+    body = _increment(w, mission, item_id="mission-stale-version", field="record/progress")
+    body["increment"]["items"][0]["target_ref"] = f"{mission}@999"
+    response = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert response.status_code == 200, response.text
+    imported = response.json()["imports"][0]
+    assert imported["status"] == "pending" and imported["pending"]["code"] == "target_version_changed"
+    assert imported.get("source_receipt") is None
+
+
+def test_mission_source_revocation_before_recording_prevents_the_actual_fact_write(world, monkeypatch):
+    client, mission = world.w.clients["ic"], world.made["M_cand"]
+    selected = _select_mission(client, mission)
+    body = _increment(world.w, mission, item_id="mission-revocation-window", field="record/progress")
+    before = client.get(f"/v1/world/objects/{mission}/events").json()["events"]
+
+    def boundary(name, metadata=None):
+        if name == "world_source_event_intent_saved":
+            assert client.post(f"/v1/world-app/sources/{selected['selection_id']}/revoke", json={"expected_version": 1}).status_code == 200
+
+    monkeypatch.setattr(checkpoints, "checkpoint", boundary)
+    response = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert response.status_code == 200, response.text
+    imported = response.json()["imports"][0]
+    assert imported["status"] == "pending" and imported["pending"]["code"] == "SOURCE_AUTHORIZATION_CHANGED"
+    assert imported.get("source_receipt") is None
+    assert client.get(f"/v1/world/objects/{mission}/events").json()["events"] == before

@@ -1,7 +1,7 @@
 {
   "name": "world-capture-host",
   "productName": "World Capture",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Optional local source component for world",
   "author": "ExampleOrg",
   "private": true,

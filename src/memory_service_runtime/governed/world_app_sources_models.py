@@ -140,6 +140,7 @@ class SourceChoice(SourceModel):
     version_scope: Literal["selected_snapshot", "authorized_increments"]
     selected_snapshot: Identifier | None = None
     target_task_ids: list[UUID] = Field(default_factory=list, max_length=50)
+    target_mission_ids: list[UUID] = Field(default_factory=list, max_length=50)
     audience: Literal["current_scope_members"]
     read_evidence: PermissionEvidence | None = None
     transfer_evidence: PermissionEvidence | None = None
@@ -150,6 +151,8 @@ class SourceChoice(SourceModel):
         result = serialize(self)
         if self.history is None:
             result.pop("history", None)
+        if not self.target_mission_ids:
+            result.pop("target_mission_ids", None)
         return result
 
     @model_validator(mode="after")
@@ -158,6 +161,8 @@ class SourceChoice(SourceModel):
             raise ValueError("An exact snapshot selection names the selected source version.")
         if len(set(self.target_task_ids)) != len(self.target_task_ids):
             raise ValueError("Each selected Task is listed once.")
+        if len(set(self.target_mission_ids)) != len(self.target_mission_ids):
+            raise ValueError("Each selected Mission is listed once.")
         return self
 
 

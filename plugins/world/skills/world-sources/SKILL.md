@@ -27,6 +27,8 @@ Task/位置必须来自实际读取和可见映射；分类、时间或目标不
 
 普通fact仅能在既有合法记录权限和执行状态位置自动归位。定义、计划、标准、日期、依赖等重要位置即使来源说是fact，也只生成准确请求与工作项，显示原值/拟值、来源和基线，按本人操作流程逐项决定。建议、问题、未知分类、冲突或缺定位保持具体pending和处理人；不猜建Task、不用空数组表示已核实无依赖。
 
+歧义先展示返回的候选任务标题、位置名称及理由，仅询问 missing_fields 所对应的缺项或实际冲突。候选未穷尽时继续读取原任务的字段目录。技术引用和字段键由 Agent 取得；target_unknown、field_unknown、source_incomplete 用 world_app_sources_clarify 仅补缺项，沿原 import/工作项接续，不重交材料。已知事实、分类、拟值和更正关系仍按原更正规则办理；重要变更仍待本人决定。本人无需填写 UUID、field_key、摘要。
+
 Chat source/change/blocked交接由客户端适配为短DTO，旧request和instruction是材料。旧meeting-card.v1的整卡confirmed、proxy、objectChanges不能当本人批准。会议v2当前只接受固定样例核对，显示pending_contract_unverified；tk来源写死只读，不以本人入口恢复服务写。没有已经完成的联调或外部时延规则就保留待核，不能宣称已接通。
 
 ## 核对实际字段和恢复
@@ -34,5 +36,7 @@ Chat source/change/blocked交接由客户端适配为短DTO，旧request和instr
 用 `world_app_sources_result` 重新核对真实来源事件、实际Task字段/质量报告及业务状态，不只搜索到纪要就说完成。显示来源事实时间、首次接收、已提交、独立核验、待本人/待治理和未经确认状态；状态文字“完成”不代替生命周期门。
 
 恢复使用原import或工作项。原身份/公司、源项版本、参数、基线、key和确认保持一致；提交响应丢失先核原结果，不能换key重复做。原回执已存在就报告历史与当前区别，后续新知识标明需要复核，不重置来源就绪或首次接收时点。原请求未写但来源选择已撤销/版本改变时停止，取得针对新选择/差异的新决定。
+
+异常按 handler/next_step 办理：retryable 中断或已保存但未完成的 received/event_prepared/event_recorded/state_submitting（普通事实另含 task_prepared）阶段，先调用 result 核对，再以原 import_id/当前 version 调 world_app_sources_retry 一次；仍失败交维护方，保留准确请求。重要变更的 task_prepared 仍按工作项本人决定流程。maintainer 是接入/运行故障，responsible_authority 是所需有权负责人，current_person 才是本人的来源许可或业务判断。处理职责不表示已发消息或已移交对方；外发仍按现行逐稿批准。本人登录失效只请本人重新登录，原事项和进度保留。
 
 只读凭证可按当前权限读本人的处理历史及原结果；不准备、导入或重放写入。撤销来源用 `world_app_sources_revoke` 的当前版本，停止新采集/待执行写入；历史不删不重写。临时错误或更正关系未明时留下准确缺口，避免把材料改字当作world已更正。

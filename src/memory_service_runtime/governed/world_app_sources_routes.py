@@ -10,7 +10,7 @@ from . import canon, db, workbench, world_v03_readers
 from .errors import GovernedError
 from .routes import bearer
 from .world_app_common import authorize_binding
-from .world_app_sources_models import INTERFACE_VERSION, PrepareSourceChoice, SourceChoiceSubmission, SourceVersion, ImportSource
+from .world_app_sources_models import INTERFACE_VERSION, PrepareSourceChoice, SourceChoiceSubmission, SourceVersion, ImportSource, ClarifySource
 from . import world_app_sources_store as sources
 from .world_app_sources_guards import require_source_person as _personal
 
@@ -125,6 +125,20 @@ def read_import_result(import_id: UUID, request: Request, token: Annotated[str, 
 
     workbench.strict_query(request.query_params, set())
     return source_result(str(import_id), token)
+
+
+@router.post("/imports/{import_id}/retry")
+def retry_source_import(import_id: UUID, body: SourceVersion, token: Annotated[str, Depends(bearer)]):
+    from .world_app_sources_engine import retry_import
+
+    return {"import": retry_import(str(import_id), body.expected_version, token)}
+
+
+@router.post("/imports/{import_id}/clarify")
+def clarify_source_import(import_id: UUID, body: ClarifySource, token: Annotated[str, Depends(bearer)]):
+    from .world_app_sources_engine import clarify_import
+
+    return {"import": clarify_import(str(import_id), body, token)}
 
 
 @router.get("/{selection_id}")

@@ -261,3 +261,16 @@ class ImportSource(SourceModel):
 
 class SourceVersion(SourceModel):
     expected_version: Annotated[StrictInt, Field(ge=1)]
+
+
+class ClarifySource(SourceVersion):
+    target_ref: ObjectRefText | None = None
+    field_key: str | None = Field(default=None, min_length=1, max_length=300)
+    quote: str | None = Field(default=None, min_length=1, max_length=2000)
+    occurred_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def has_clarification(self):
+        if not any(getattr(self, key) is not None for key in ("target_ref", "field_key", "quote", "occurred_at")):
+            raise ValueError("Supply only the missing placement or source evidence.")
+        return self

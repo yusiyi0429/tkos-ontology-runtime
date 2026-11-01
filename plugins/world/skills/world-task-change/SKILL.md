@@ -28,7 +28,7 @@ description: 本人在当前对话审阅一项 Task 组件、依赖或状态的�
 
 保留原 `request`。仅明确确认时组成一份准确 `submission`：原 `request` 加 `confirmation`，其中 `mode=current_dialogue`、`decision=confirm`、`approved_digest=request.digest`、`text=本人原话`、`confirmed_at=实际收到决定的带时区时刻`。不要求本人复制指纹或操作终端。摘要只关联请求，转述和时间都不是独立人类签名。
 
-已同步事项用 `world_app_submit_work_item(item_id, expected_version, confirmation)` 提交；它先持久保存准确意图再沿原 Task 写回执行。服务按当时本人、公司、权限、对象/状态基线和来源有效性判断。失败说明实际原因；不能换身份或绕过受控入口。
+已同步事项按 `world-requests` 的确认一次流程提交并独立读回；已保存的同一准确确认由服务复用，Agent 接续技术步骤。服务按当时本人、公司、权限、对象/状态基线和来源有效性判断。失败说明实际原因；不能换身份或绕过受控入口。
 
 ## 独立读回和恢复
 

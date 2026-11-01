@@ -386,6 +386,8 @@ def test_authorized_source_tools_forward_exact_requests_only_on_the_application_
         ("world_app_sources_ingest", {"selection_id": OBJ, "selection_version": "3", "increment": increment}),
         ("world_app_sources_imports", {"selection_id": OBJ, "limit": "2", "cursor": "page:3"}),
         ("world_app_sources_result", {"import_id": RECEIPT}),
+        ("world_app_sources_retry", {"import_id": RECEIPT, "expected_version": "3"}),
+        ("world_app_sources_clarify", {"import_id": RECEIPT, "expected_version": "3", "field_key": "state/current_state"}),
         ("world_app_sources_report_run", {"selection_id": OBJ, **run}),
         ("world_app_sources_runs", {"selection_id": OBJ, "limit": "2"}),
     ]
@@ -417,13 +419,15 @@ def test_authorized_source_tools_forward_exact_requests_only_on_the_application_
         ("POST", f"/v1/world-app/sources/{OBJ}/imports", {}, {"selection_version": 3, "increment": increment}),
         ("GET", "/v1/world-app/sources/imports", {"limit": "2", "cursor": "page:3", "selection_id": OBJ}, None),
         ("GET", f"/v1/world-app/sources/imports/{RECEIPT}/result", {}, None),
+        ("POST", f"/v1/world-app/sources/imports/{RECEIPT}/retry", {}, {"expected_version": 3}),
+        ("POST", f"/v1/world-app/sources/imports/{RECEIPT}/clarify", {}, {"expected_version": 3, "field_key": "state/current_state"}),
         ("POST", f"/v1/world-app/sources/{OBJ}/runs", {}, run),
         ("GET", f"/v1/world-app/sources/{OBJ}/runs", {"limit": "2"}, None),
     ]
     readonly = anyio.run(application, READ)
     assert {"world_app_sources_list", "world_app_sources_read", "world_app_sources_imports", "world_app_sources_result", "world_app_sources_runs"} <= readonly
-    assert not {"world_app_sources_prepare", "world_app_sources_select", "world_app_sources_revoke", "world_app_sources_ingest", "world_app_sources_report_run"} & readonly
-    assert len(api.source_requests) == 10
+    assert not {"world_app_sources_prepare", "world_app_sources_select", "world_app_sources_revoke", "world_app_sources_ingest", "world_app_sources_report_run", "world_app_sources_retry", "world_app_sources_clarify"} & readonly
+    assert len(api.source_requests) == 12
     legacy, _ = anyio.run(_session, public, FULL)
     assert not any(name.startswith("world_app_sources_") for name in legacy)
 

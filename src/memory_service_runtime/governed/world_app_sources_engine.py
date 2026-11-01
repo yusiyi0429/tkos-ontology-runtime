@@ -14,7 +14,7 @@ from .world_app_sources_guards import assert_selection_current, assert_source_hi
 from .world_app_sources_mapping import map_item
 from .world_app_sources_models import SourceChoice, SourceItem
 from .world_app_source_corrections import evidence_status
-from .world_v03_models import parse_ref
+from .world_v03_models import citation, parse_ref
 from . import world_app_sources_store as sources
 
 
@@ -25,31 +25,149 @@ def _fingerprint(item):
     return canon.digest(item.model_dump(mode="json", exclude={"source_event_ref"}))
 
 
-def _work_item(conn, ctx, current, *, request=None, reason=None, message=None):
+def _work_item(conn, ctx, current, *, request=None, pending=None, handler=None):
     # #281 is an explicit delivery dependency, not a second business store.
     from . import world_app_requests as work_items
 
-    item = current["payload"].get("item") or {}
-    pending = None if request else {"summary": f"来源增量待处理：{message} 处理人：{ctx.principal_id}",
-        "reason": reason, "source_ref": f"source-import:{current['import_id']}", "target_ref": item.get("target_ref")}
-    saved = work_items.create(conn, ctx, f"source-work:{current['import_id']}", "来源增量待处理", {
-        "pending": pending, "request": request.model_dump(mode="json") if request else None}, "task_request" if request else "pending")
+    payload = {
+        "pending": pending, "request": request.model_dump(mode="json") if request else None,
+        "handler": handler, "source_import_id": str(current["import_id"])}
+    kind = "task_request" if request else "pending"
+    held = current["payload"].get("work_item")
+    if held:
+        previous = work_items.get(conn, ctx, held["item_id"])
+        if previous["status"] != "pending":
+            raise GovernedError("INVALID_STATE", "The original work item is no longer waiting for clarification.")
+        saved = work_items.append(conn, ctx, previous, previous["version"], "prepared" if request else "pending", payload, kind=kind)
+    else:
+        saved = work_items.create(conn, ctx, f"source-work:{current['import_id']}", "来源增量待处理", payload, kind)
     return {"item_id": str(saved["item_id"]), "version": saved["version"], "status": saved["status"]}
 
 
-def _pending(import_id, token, code, message, reason="source_incomplete", *, authority=None):
+def _finished_payload(conn, ctx, current, status, result):
+    from . import world_app_requests as work_items
+
+    payload = {**current["payload"], "result": result}
+    linked = current["payload"].get("work_item")
+    if linked:
+        held = work_items.get(conn, ctx, linked["item_id"])
+        if (held["version"] != linked["version"] or held["status"] != "pending" or held["payload"].get("request")
+            or held["payload"].get("source_import_id") != str(current["import_id"])):
+            payload["work_item_changed"] = True
+            return payload
+        saved = work_items.append(conn, ctx, held, held["version"], status,
+            {**held["payload"], "pending": None, "handler": None, "result": result})
+        payload["work_item"] = {"item_id": str(saved["item_id"]), "version": saved["version"], "status": status}
+    return payload
+
+
+def _placement(conn, ctx, current):
+    item = current["payload"]["item"]
+    choice = sources.selection(conn, ctx, current["selection_id"])["payload"]["choice"]
+    target = parse_ref(item["target_ref"])["object_id"] if item.get("target_ref") else None
+    candidates = []
+    missing = [key for key in ("target_ref", "field_key", "quote", "occurred_at") if item.get(key) is None]
+    for task_id in choice["target_task_ids"]:
+        if target in choice["target_task_ids"] and task_id != target:
+            continue
+        try:
+            task = world_v03_readers.read_object(conn, ctx, task_id)
+        except GovernedError as exc:
+            if exc.code in {"NOT_FOUND", "FORBIDDEN"}:
+                continue
+            raise
+        base = {"target_ref": citation(task_id, task["business"]["version"]),
+                "task_title": task["business"]["title"]}
+        if target != task_id:
+            candidates.append({**base, "label": base["task_title"], "reason": "此任务在已批准的来源范围内；请按材料确认归属。"})
+        elif not any(field["key"] == item.get("field_key") for field in repair_fields(task)):
+            if "field_key" not in missing:
+                missing.append("field_key")
+            candidates.extend({**base, "field_key": field["key"], "label": field["label"],
+                "reason": "这是任务当前的实际位置；按原话选择，选择本身不批准重要变更。"} for field in repair_fields(task))
+    if target not in choice["target_task_ids"] and "target_ref" not in missing:
+        missing.insert(0, "target_ref")
+    return {"missing_fields": missing, "candidates": candidates[:50], "candidates_truncated": len(candidates) > 50}
+
+
+def _pending(import_id, token, code, message, reason="source_incomplete", *, retryable=False):
     with db.transaction(token) as (conn, ctx):
         require_source_person(conn, ctx, write=True)
         current = sources.imported(conn, ctx, import_id)
-        if current["status"] in _TERMINAL:
+        if current["status"] in _TERMINAL and not (
+            current["status"] == "task_prepared" and current["payload"]["mapping"]["ordinary_fact"]
+        ):
             return current
-        work = _work_item(conn, ctx, current, reason=reason, message=message)
-        return sources.advance_import(conn, ctx, current, "pending", {**current["payload"],
+        authority = current["payload"].get("required_authority")
+        if retryable or code in {"source_instance_read_only", "pending_contract_unverified"}:
+            handler = {"role": "maintainer", "principal_id": None,
+                "next_step": "先按原来源事项核对结果并恢复；仍失败时由维护方处理接入，不要求成员重交材料。"}
+        elif code == "FORBIDDEN":
+            handler = {"role": "responsible_authority", "principal_id": (authority or {}).get("principal_id"),
+                "next_step": "交实际有权负责人核对所需角色；不换身份或扩大当前授权。"}
+        else:
+            handler = {"role": "current_person", "principal_id": ctx.principal_id,
+                "next_step": "仅补充缺失的来源许可、事实依据或业务判断；技术标识由 Agent 从实际对象取得。"}
+        pending = {"code": code, "reason": reason, "message": message,
+            "summary": f"来源增量待处理：{message}", "source_ref": f"source-import:{import_id}",
+            "target_ref": current["payload"]["item"].get("target_ref")}
+        if reason in {"target_unknown", "source_incomplete", "semantic_conflict"} and handler["role"] == "current_person":
+            pending.update(_placement(conn, ctx, current))
+        # A recoverable transport failure retains the original processing stage, not a new human decision.
+        work = current["payload"].get("work_item") if retryable else _work_item(conn, ctx, current, pending=pending, handler=handler)
+        return sources.advance_import(conn, ctx, current, "blocked" if retryable else "pending", {**current["payload"],
             "candidate_ready_at": current["payload"].get("candidate_ready_at") or datetime.now(timezone.utc).isoformat(),
-            "pending": {"code": code, "reason": reason, "message": message}, "work_item": work,
-            "handler": {"role": "current_person", "principal_id": ctx.principal_id},
-            "required_authority": authority or current["payload"].get("required_authority"),
+            "pending": pending, "work_item": work, "handler": handler,
+            "retryable": retryable, "resume_status": current["status"] if retryable else None,
             "source_status": "version_unresolved" if code == "source_version_relation_unknown" else current["payload"].get("source_status", "active")})
+
+
+def retry_import(import_id, expected_version, token):
+    with db.transaction(token) as (conn, ctx):
+        require_source_person(conn, ctx, write=True)
+        current = sources.imported(conn, ctx, import_id)
+        if current["version"] != expected_version:
+            raise GovernedError("VERSION_CONFLICT", "Read the current source result before recovery.")
+        resumable = current["status"] in {"received", "event_prepared", "event_recorded", "state_submitting"} or (
+            current["status"] == "task_prepared" and current["payload"]["mapping"]["ordinary_fact"])
+        if not resumable and not (current["status"] == "blocked" and current["payload"].get("retryable")):
+            raise GovernedError("INVALID_STATE", "Only an interrupted original request can be retried.")
+        assert_selection_current(conn, ctx, current["selection_id"], current["selection_version"])
+        payload = {key: value for key, value in current["payload"].items()
+                   if key not in {"pending", "handler", "retryable", "resume_status"}}
+        sources.advance_import(conn, ctx, current, current["status"] if resumable else current["payload"]["resume_status"], payload)
+    return sources.import_view(process_import(import_id, token))
+
+
+def clarify_import(import_id, body, token):
+    from . import world_app_requests as work_items
+
+    with db.transaction(token) as (conn, ctx):
+        require_source_person(conn, ctx, write=True)
+        current = sources.imported(conn, ctx, import_id)
+        if current["version"] != body.expected_version:
+            raise GovernedError("VERSION_CONFLICT", "Read the current pending item before clarifying it.")
+        code = (current["payload"].get("pending") or {}).get("code")
+        if current["status"] != "pending" or code not in {"target_unknown", "field_unknown", "source_incomplete"}:
+            raise GovernedError("INVALID_STATE", "Only missing placement or source evidence can be clarified here.")
+        assert_selection_current(conn, ctx, current["selection_id"], current["selection_version"])
+        work = work_items.get(conn, ctx, current["payload"]["work_item"]["item_id"])
+        if work["status"] != "pending":
+            raise GovernedError("INVALID_STATE", "The original work item is no longer pending.")
+        original = current["payload"]["item"]
+        patch = body.model_dump(mode="json", exclude={"expected_version"}, exclude_none=True)
+        for key, value in patch.items():
+            if original.get(key) is not None and original[key] != value and not (
+                key == "target_ref" and code == "target_unknown" or key == "field_key" and code == "field_unknown"
+            ):
+                raise GovernedError("INVALID_REQUEST", "Clarification cannot replace known source facts or approved placement.")
+        item = SourceItem.model_validate({**original, **patch})
+        payload = {**current["payload"], "original_item": current["payload"].get("original_item", original),
+            "item": item.model_dump(mode="json"), "clarification": patch}
+        for key in ("pending", "handler", "retryable", "resume_status"):
+            payload.pop(key, None)
+        sources.advance_import(conn, ctx, current, "received", payload)
+    return sources.import_view(process_import(import_id, token))
 
 
 def receive_increment(selection_id, body, token):
@@ -124,7 +242,9 @@ def _existing_fact(conn, ctx, current, item):
         ORDER BY recorded_at LIMIT 1""", (ctx.scope_id, ctx.principal_id, current["import_id"], item.item_id, item.item_version,
         current["payload"]["source"]["adapter"], current["payload"]["source"]["source_id"])).fetchone()
     if previous:
-        if previous["source_hash"] != current["source_hash"]:
+        if previous["source_hash"] != current["source_hash"] or (
+            _fingerprint(SourceItem.model_validate(previous["payload"]["item"])) != _fingerprint(item)
+        ):
             raise GovernedError("SOURCE_VERSION_CONFLICT", "An already recorded item version has different facts or placement.", status=409)
         return _event(conn, ctx, str(previous["source_event_id"]))
     if item.source_event_ref:
@@ -191,7 +311,8 @@ def _prepare_change(import_id, token):
             with db.transaction(token) as (conn, ctx):
                 require_source_person(conn, ctx, write=True)
                 current = sources.imported(conn, ctx, import_id)
-                return sources.advance_import(conn, ctx, current, "completed", {**current["payload"], "meaning": "already_present", "card": card})
+                payload = _finished_payload(conn, ctx, current, "completed", {"status": "already_present", "recorded": False})
+                return sources.advance_import(conn, ctx, current, "completed", {**payload, "meaning": "already_present", "card": card})
         return _pending(import_id, token, card.get("reason", card["status"]), "当前来源或字段差异仍需明确处理。", "semantic_conflict")
     request = card["request"]
     command = request["command"]
@@ -254,7 +375,8 @@ def _write_state(import_id, token):
             require_source_person(conn, ctx, write=True)
             current = sources.imported(conn, ctx, import_id)
             status = "completed" if result["readback"] in {"verified", "verified_but_superseded"} else "committed_unverified"
-            return sources.advance_import(conn, ctx, current, status, {**current["payload"], "result": result})
+            payload = _finished_payload(conn, ctx, current, status, result)
+            return sources.advance_import(conn, ctx, current, status, payload)
     except (GovernedError, psycopg.Error):
         return {**current, "status": "committed_unverified", "payload": {**current["payload"], "result": result, "receipt_synced": False}}
 
@@ -317,7 +439,7 @@ def process_import(import_id, token):
         return current
     except GovernedError as exc:
         reason = "authority_missing" if exc.code in {"FORBIDDEN", "READ_ONLY_CREDENTIAL", "SOURCE_AUTHORIZATION_CHANGED", "SOURCE_READ_ONLY", "SOURCE_HISTORY_REQUIRED", "SOURCE_HISTORY_UNVERIFIED", "SOURCE_HISTORY_OUTSIDE"} else "semantic_conflict"
-        return _pending(import_id, token, exc.code, exc.message, reason)
+        return _pending(import_id, token, exc.code, exc.message, reason, retryable=exc.status >= 500)
 
 
 def source_result(import_id, token):

@@ -118,6 +118,7 @@ else {
     app.on('second-instance', () => { if (window.isMinimized()) window.restore(); window.focus(); });
     app.on('window-all-closed', () => app.quit());
     await window.loadFile(join(here, 'index.html'));
+    updates.check();
     if (!startupFailed && account.view().status === 'connected') await host.refresh();
   }).catch(error => {
     process.stderr.write(`World Capture failed to start: ${error?.stack ?? error}\n`);

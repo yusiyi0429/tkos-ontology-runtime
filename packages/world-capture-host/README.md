@@ -70,7 +70,19 @@ OS 存储不能抵御本机同一用户下的恶意代码。打包后的程序�
 
 设置仅保存设备公开 id、所选位置、格式和来源选择 id；登录元数据见上节；必要增量计划沿原 checkpoint 私有保存，待提炼队列只存定位元数据与 Agent 交回的有限结果；本机通道描述与密钥文件只在采集启用期间存在。POSIX 用户目录 0700、文件 0600；Windows 用系统 `whoami /user` 与 `icacls` 将组件目录的继承权限收敛到当前用户和 SYSTEM。它们不用于业务身份、凭证保存或权限扩大。UI 不显示原文、内部错误、日志或秘密；主进程的有限 IPC 不允许远程导航、任意路径读取或 shell 执行。
 
-更新复用 Electron `autoUpdater` / Squirrel，不再写一套替换安装器；来源状态目录不属于更新目标。`app/release.json` 当前没有更新 feed，界面明确提示未接通签名更新。已下载更新仍要等采集空闲并停止后才能重启安装；下载/检查/安装失败保留原进度与当前版本。原生更新失败测试不是成功签名升级的证明。
+更新复用 Electron `autoUpdater` / Squirrel；来源状态目录不属于更新目标。启动时自动检查已配置的 feed；成员选择安装后，忙时先等在途请求及 checkpoint 完成，再自动重启安装，无需再点一次。检查/下载失败保持当前运行；安装失败后重新核对授权并恢复原已启用的采集。原生失败测试不是成功签名升级的证明。开发构建的 `app/release.json` 仍未配置 feed，明确显示未接通。
+
+### 发布负责人配置
+
+签名和发布由于斯一负责；成员无需配置这些项目。发布负责人在目标操作系统使用 `npm run make -- --config release.config.cjs`，通过安全环境配置提供以下非秘密引用：
+
+- 两端：`WORLD_CAPTURE_ORIGIN` 为已批准的 world HTTPS origin；`WORLD_CAPTURE_UPDATE_FEED` 为该平台/架构的可信 HTTPS 更新 feed。两者均不接受凭据、query 或 fragment。
+- Mac：`WORLD_MAC_SIGN_IDENTITY` 指向已安装的 Developer ID Application 身份，`WORLD_MAC_NOTARY_PROFILE` 指向已配置的 notarytool 钥匙串 profile。密钥及公证凭证留在钥匙串。
+- Windows：`WORLD_WINDOWS_CERT_SHA1` 指定证书存储中的签名身份，`WORLD_WINDOWS_TIMESTAMP_URL` 指定该签名方案的 HTTPS 时间戳服务。私钥由 OS/硬件签名提供方保管；本配置不传证书密码。
+
+配置缺失时构建直接失败，不降级成成员发布包。生产地址只写入构建暂存目录，不改源码中的开发配置。Forge 对应用和 Squirrel 安装器使用原生签名配置；Mac 打包同时公证。配置入口本身不导入证书、不签发身份、不上传或发布。
+
+发布前须由负责人核对实际签名/公证、两平台原生 feed 格式及下载包绑定，再批准分发。更新渠道不能要求把 GitHub 或其他发布令牌装进成员客户端。真实验收需一对不同版本的签名构建：保留已登录账号、来源选择、checkpoint、待办/准确请求/回执；从旧版通过原生入口升级，独立核对新版本、原任务继续及无重复效果，并实测下载失败和忙时延后。目前无签名身份或正式 feed 的可用证据，不能将本轮工程回归记作升级成功。
 
 ## 自动化证据与剩余条件
 

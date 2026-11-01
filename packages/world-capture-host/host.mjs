@@ -61,6 +61,7 @@ export class CaptureHost {
     this.source = null;
     this.enabled = false;
     this.busy = null;
+    this.draining = false;
     this.coverage = null;
     this.extraction = null;
     this.channel = null;
@@ -176,7 +177,7 @@ export class CaptureHost {
   async authorize(context) { return this.enabled && await this.connection.authorize(context); }
 
   async run(trigger) {
-    if (!this.enabled) return this.view();
+    if (!this.enabled || this.draining) return this.view();
     this.pendingTrigger = this.pendingTrigger === 'end_of_day' ? this.pendingTrigger : trigger;
     if (this.busy) return this.busy;
     this.busy = (async () => {
@@ -229,7 +230,14 @@ export class CaptureHost {
     }
   }
 
-  async stop() {
+  async stop({ finishCurrent = false } = {}) {
+    if (finishCurrent) {
+      this.draining = true;
+      this.watcher?.close();
+      clearInterval(this.timer);
+      try { await this.busy; }
+      finally { this.draining = false; }
+    }
     this.enabled = false;
     this.pendingTrigger = null;
     this.watcher?.close();

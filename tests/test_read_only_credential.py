@@ -45,6 +45,7 @@ REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets", "/v1/wor
            "/v1/world-app/work-items/{item_id}/reject", "/v1/world-app/sources/prepare", "/v1/world-app/sources",
            "/v1/world-app/sources/{selection_id}/revoke", "/v1/world-app/sources/{selection_id}/imports",
            "/v1/world-app/sources/imports/{import_id}/reconcile",
+           "/v1/world-app/sources/imports/{import_id}/clarify", "/v1/world-app/sources/imports/{import_id}/retry",
            "/v1/world-app/sources/{selection_id}/runs",
            "/v1/world-app/source-notifications/bindings/prepare", "/v1/world-app/source-notifications/bindings",
            "/v1/world-app/source-notifications/bindings/revoke", "/v1/world-app/source-notifications/selections/{selection_id}/enable",
@@ -97,6 +98,8 @@ def test_every_write_operation_of_the_app_is_classified_as_refused_or_allowed():
 
 
 @pytest.mark.parametrize("path, body", [("/v1/actions", ACTION), ("/v1/actions/prepare", ACTION),
+    (f"/v1/world-app/sources/imports/{uuid4()}/clarify", {"expected_version": 1, "field_key": "state/current_state"}),
+    (f"/v1/world-app/sources/imports/{uuid4()}/retry", {"expected_version": 1}),
                                         ("/v1/evidence-assets", EVIDENCE), ("/v1/workspace-scenes/events", SCENE)])
 def test_a_read_only_credential_is_refused_at_every_write_entry_before_anything_runs(api, calls, path, body):
     response = api.post(path, json=body)

@@ -180,6 +180,30 @@ def test_another_client_recovers_a_committed_result_without_the_lost_response(wo
     assert world.w.read(task)["business"]["object_version"] == version
 
 
+@pytest.mark.parametrize("kind", ["task", "personal"])
+def test_a_saved_exact_confirmation_submits_in_another_client_without_asking_again(world, kind):
+    if kind == "task":
+        task, _event, request, confirmation = prepared_task(world)
+    else:
+        task, request, confirmation = personal_plan_request(world)
+    first, second = client(world), client(world, agent="agent-b")
+    item = first.post("/v1/world-app/work-items", json={
+        "idempotency_key": f"confirm-once-{kind}-0001", "title": "Continue the confirmed decision", "request": request,
+    }).json()["item"]
+    path = f"/v1/world-app/work-items/{item['item_id']}"
+    approved = first.post(path + "/confirm", json={"expected_version": 1, "confirmation": confirmation}).json()["item"]
+    submitted = second.post(path + "/submit", json={"expected_version": approved["version"]})
+    assert submitted.status_code == 200, submitted.text
+    completed = submitted.json()["item"]
+    assert completed["status"] == "completed"
+    assert completed["submission"] == {"request": request, "confirmation": confirmation}
+    version = world.w.read(task)["business"]["object_version"]
+    recovered = first.post(path + "/recover", json={"expected_version": completed["version"]})
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["item"]["result"]["receipt"] == completed["result"]["receipt"]
+    assert world.w.read(task)["business"]["object_version"] == version
+
+
 def test_a_pending_item_gets_an_exact_request_and_only_an_explicit_confirmation_can_submit_it(world):
     task, _event, request, confirmation = prepared_task(world)
     api = client(world)

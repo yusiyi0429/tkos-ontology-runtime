@@ -144,6 +144,11 @@ def _submission(current, confirmation):
             if confirmation is not None:
                 raise GovernedError("INVALID_REQUEST", "Ordinary facts use their original recording intent, not governance confirmation.")
             return RecordSubmission(request=request)
+        if confirmation is None and current["payload"].get("submission"):
+            saved = _stored_submission(current["payload"]["submission"])
+            if saved.request != request:
+                raise GovernedError("INVALID_REQUEST", "The saved confirmation belongs to another request.")
+            return saved
         model = TaskSubmission if isinstance(request, TaskRequest) else PersonalSubmission
         return model(request=request, confirmation=confirmation)
     except ValidationError as exc:
@@ -288,6 +293,11 @@ def read_result(item_id: UUID, request: Request, token: Annotated[str, Depends(b
     with db.transaction(token) as (conn, ctx):
         _personal(ctx)
         current = work_items.get(conn, ctx, str(item_id))
+    if not current["payload"].get("request") and current["payload"].get("source_import_id"):
+        from .world_app_sources_engine import source_result
+
+        result = source_result(current["payload"]["source_import_id"], token)
+        return {"synced": True, "item_id": str(item_id), "verification": result["task_verification"], "source_result": result}
     submission = _read_submission(current)
     return {"synced": True, "item_id": str(item_id), "verification": _verify(submission, token)}
 

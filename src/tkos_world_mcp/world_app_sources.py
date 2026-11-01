@@ -1,7 +1,7 @@
 """Source application schemas share the public bounded DTOs; authorization stays in HTTP."""
 from copy import deepcopy
 
-from memory_service_runtime.governed.world_app_sources_models import PrepareSourceChoice, SourceChoiceSubmission, ImportSource, SourceVersion
+from memory_service_runtime.governed.world_app_sources_models import PrepareSourceChoice, SourceChoiceSubmission, ImportSource, SourceVersion, ClarifySource
 from .server import _OBJECT_ID, _schema
 
 
@@ -44,6 +44,14 @@ TOOLS = {
         "world 来源应用：只读核对原来源处理回执、真实事件及当前Task字段/业务状态。"
         "已提交、独立核验、待本人、未经确认状态和后续新知识分开；旧回执不批准另一项新动作。",
         _schema({"import_id": _OBJECT_ID}, ["import_id"])),
+    "world_app_sources_retry": (
+        "world 来源应用：先读原结果，对 retryable 中断或已持久保存的未完成处理阶段，按当前版本恢复原事项。"
+        "不重交材料、不换业务键、身份、来源版本或权限；仍失败交维护方，不让成员重复确认。",
+        _with_path(SourceVersion, "import_id")),
+    "world_app_sources_clarify": (
+        "world 来源应用：仅补原 pending 事项缺少的准确任务/位置或来源依据，沿原 import 和工作项接续。"
+        "保留原材料和来源指纹，不能改已知事实、分类或值；重要变更仍只准备待本人决定。",
+        _with_path(ClarifySource, "import_id")),
 }
 READS = {
     "world_app_sources_list": ("GET", "/v1/world-app/sources", ("limit", "cursor")),
@@ -56,4 +64,6 @@ POSTS = {
     "world_app_sources_select": "/v1/world-app/sources",
     "world_app_sources_revoke": "/v1/world-app/sources/{selection_id}/revoke",
     "world_app_sources_ingest": "/v1/world-app/sources/{selection_id}/imports",
+    "world_app_sources_retry": "/v1/world-app/sources/imports/{import_id}/retry",
+    "world_app_sources_clarify": "/v1/world-app/sources/imports/{import_id}/clarify",
 }

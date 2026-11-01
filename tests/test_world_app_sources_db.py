@@ -8,6 +8,7 @@ import pytest
 from tests.test_task_writeback_db import world, seeded_world  # noqa: F401
 from tests.test_world_v03_lifecycle_db import _run
 from memory_service_runtime.governed import canon, checkpoints, control
+from memory_service_runtime.governed.errors import GovernedError
 
 
 pytestmark = [pytest.mark.db, pytest.mark.owner]
@@ -138,6 +139,223 @@ def test_an_authorized_ordinary_increment_updates_actual_task_state_without_conf
     current = client.get(f"/v1/world-app/sources/imports/{imported['import_id']}/result")
     assert current.status_code == 200
     assert current.json()["observation_status"] == "later_knowledge_requires_review"
+
+
+def test_unknown_placement_offers_actual_readable_candidates_without_copying_the_source_again(world):
+    client, w, task = world.w.clients["ic"], world.w, world.made["T_prog"]
+    selected = _select(client, task)
+    body = _increment(w, task, item_id="locate-readable-field", field=None)
+    imported = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body).json()["imports"][0]
+    assert imported["status"] == "pending"
+    candidate = next(c for c in imported["pending"]["candidates"] if c.get("field_key") == "state/current_state")
+    assert candidate["task_title"] == w.read(task)["business"]["title"]
+    assert candidate["target_ref"] == w.ref(task)
+    assert candidate["label"] == "当前进展" and candidate["reason"]
+    assert imported["pending"]["missing_fields"] == ["field_key"]
+    work = client.get(f"/v1/world-app/work-items/{imported['work_item']['item_id']}").json()["item"]
+    assert world.pid["ic"] not in work["pending"]["summary"]
+    assert work["pending"]["candidates"] == imported["pending"]["candidates"]
+    assert work["handler"]["role"] == "current_person"
+    assert imported["item"]["quote"] == body["increment"]["items"][0]["quote"]
+    assert imported["item"]["field_key"] is None
+
+
+@pytest.mark.parametrize("field,status", [("state/current_state", "completed"), ("new:definition/outcome", "task_prepared")])
+def test_clarification_supplies_only_the_missing_position_and_continues_the_original_work_item(world, field, status):
+    client, w = world.w.clients["ic"], world.w
+    task = w.create("owner", "Task", "eo", {"title": "Synthetic source clarification",
+        "parent_ref": w.ref(world.made["M_est"])})["object_id"]
+    w.act("owner", "world_assign", task, {"principal_id": world.pid["ic"]})
+    selected = _select(client, task)
+    body = _increment(w, task, item_id="clarify-position-" + canon.digest(field)[:12], field=None)
+    held = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body).json()["imports"][0]
+    path = f"/v1/world-app/sources/imports/{held['import_id']}"
+    assert client.post(path + "/clarify", json={"expected_version": held["version"], "field_key": "x" * 301}).status_code == 422
+    refused = client.post(path + "/clarify", json={"expected_version": held["version"], "field_key": field,
+                                                   "quote": "A different invented quotation."})
+    assert refused.status_code == 422
+    clarified = client.post(path + "/clarify", json={"expected_version": held["version"], "field_key": field})
+    assert clarified.status_code == 200, clarified.text
+    actual = clarified.json()["import"]
+    assert actual["import_id"] == held["import_id"] and actual["source_hash"] == held["source_hash"]
+    assert actual["original_item"] == held["item"] and actual["status"] == status
+    assert actual["work_item"]["item_id"] == held["work_item"]["item_id"]
+    work_path = f"/v1/world-app/work-items/{held['work_item']['item_id']}"
+    work = client.get(work_path).json()["item"]
+    if status == "completed":
+        assert work["status"] == "completed" and work["pending"] is None
+        verified = client.get(work_path + "/result")
+        assert verified.status_code == 200 and verified.json()["verification"]["recorded"] is True
+    else:
+        assert work["status"] == "prepared" and work["request"] == actual["task_request"]
+        assert work.get("submission") is None
+    assert client.post(path + "/clarify", json={"expected_version": held["version"], "field_key": field}).status_code == 409
+
+
+@pytest.mark.parametrize("code,status,handler", [
+    ("TEMPORARILY_UNAVAILABLE", 503, "maintainer"), ("FORBIDDEN", 403, "responsible_authority"),
+    ("SOURCE_HISTORY_REQUIRED", 403, "current_person"),
+])
+def test_source_failures_retain_intent_and_name_the_real_handler(world, monkeypatch, code, status, handler):
+    client, w, task = world.w.clients["ic"], world.w, world.made["T_prog"]
+    selected = _select(client, task)
+    body = _increment(w, task, item_id=f"handler-{code}")
+
+    def fail(name, _context):
+        if name == "world_source_event_intent_saved":
+            raise GovernedError(code, "Synthetic interrupted source processing.", status=status)
+
+    monkeypatch.setattr(checkpoints, "checkpoint", fail)
+    response = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body)
+    assert response.status_code == 200, response.text
+    imported = response.json()["imports"][0]
+    assert imported["handler"]["role"] == handler
+    assert imported["status"] in {"blocked", "pending"} and response.json()["business_successes"] == 0
+    assert datetime.fromisoformat(imported["item"]["occurred_at"]) == datetime.fromisoformat(body["increment"]["items"][0]["occurred_at"])
+    assert imported["handler"]["next_step"]
+    if handler == "responsible_authority":
+        assert imported["handler"]["principal_id"] == world.pid["ic"]
+    elif handler == "maintainer":
+        assert imported["handler"].get("principal_id") is None
+    if imported.get("work_item"):
+        work = client.get(f"/v1/world-app/work-items/{imported['work_item']['item_id']}").json()["item"]
+        assert work["handler"] == imported["handler"]
+    if handler == "maintainer":
+        assert imported["retryable"] is True
+        monkeypatch.setattr(checkpoints, "checkpoint", lambda *_args: None)
+        retry = client.post(f"/v1/world-app/sources/imports/{imported['import_id']}/retry",
+                            json={"expected_version": imported["version"]})
+        assert retry.status_code == 200, retry.text
+        resumed = retry.json()["import"]
+        assert resumed["status"] == "completed" and resumed["source_hash"] == imported["source_hash"]
+        replay = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body).json()["imports"][0]
+        assert replay["source_receipt"] == resumed["source_receipt"]
+
+
+@pytest.mark.parametrize("window", ["world_source_fact_recorded", "world_source_task_prepared", "world_source_state_committed"])
+def test_interrupted_source_recovery_keeps_the_original_receipts_and_never_repeats_business_effects(world, monkeypatch, window):
+    client, w, task = world.w.clients["ic"], world.w, world.made["T_prog"]
+    selected = _select(client, task)
+    body = _increment(w, task, item_id=f"recover-original-{window}")
+
+    def interrupt(name, _context):
+        if name == window:
+            raise GovernedError("TEMPORARILY_UNAVAILABLE", "Synthetic interrupted response.", status=503)
+
+    monkeypatch.setattr(checkpoints, "checkpoint", interrupt)
+    held = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body).json()["imports"][0]
+    assert held["status"] == "blocked" and held["retryable"] is True
+    path = f"/v1/world-app/sources/imports/{held['import_id']}"
+    if window == "world_source_state_committed":
+        assert client.get(path + "/result").json()["task_verification"]["recorded"] is True
+    monkeypatch.setattr(checkpoints, "checkpoint", lambda *_args: None)
+    result = client.post(path + "/retry", json={"expected_version": held["version"]})
+    assert result.status_code == 200, result.text
+    actual = result.json()["import"]
+    assert actual["status"] == "completed" and actual["source_receipt"] == held["source_receipt"]
+    if held.get("task_request"):
+        assert actual["task_request"] == held["task_request"]
+    events = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+    replay = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body).json()["imports"][0]
+    assert replay["result"]["receipt"] == actual["result"]["receipt"]
+    assert client.get(f"/v1/world/objects/{task}/events").json()["events"] == events
+
+
+def test_source_clarification_rechecks_selection_and_current_person(world):
+    client, w, task = world.w.clients["ic"], world.w, world.made["T_prog"]
+    selected = _select(client, task)
+    body = _increment(w, task, item_id="clarification-revoked", field=None)
+    held = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body).json()["imports"][0]
+    path = f"/v1/world-app/sources/imports/{held['import_id']}"
+    assert w.clients["owner"].post(path + "/clarify", json={"expected_version": held["version"], "field_key": "state/current_state"}).status_code == 404
+    client.post(f"/v1/world-app/sources/{selected['selection_id']}/revoke", json={"expected_version": 1})
+    assert client.post(path + "/clarify", json={"expected_version": held["version"], "field_key": "state/current_state"}).status_code == 403
+
+
+def test_another_authorized_selection_can_reuse_the_same_fact_with_its_known_event_pointer(world):
+    client, w, task = world.w.clients["ic"], world.w, world.made["T_prog"]
+    selected = _select(client, task)
+    body = _increment(w, task, item_id="event-pointer-reuse", value="Synthetic stable source fact.")
+    original = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body).json()["imports"][0]
+    assert original["status"] == "completed"
+    history = {**selected["choice"]["history"], "calendar_reference": "dialogue:another-authorized-selection"}
+    another = _select(client, task, history=history)
+    assert another["selection_id"] != selected["selection_id"]
+    body["increment"]["items"][0]["source_event_ref"] = f"event:{original['source_receipt']['result']['event_id']}"
+    events = client.get(f"/v1/world/objects/{task}/events").json()["events"]
+    reused = client.post(f"/v1/world-app/sources/{another['selection_id']}/imports", json=body)
+    assert reused.status_code == 200, reused.text
+    actual = reused.json()["imports"][0]
+    assert actual["status"] == "completed" and actual["source_record_reused"] is True
+    assert actual["source_receipt"] == original["source_receipt"]
+    assert client.get(f"/v1/world/objects/{task}/events").json()["events"] == events
+
+
+def test_clarifying_an_existing_dependency_finishes_the_original_pending_item_without_modifying_it(world):
+    client, w, task = world.w.clients["ic"], world.w, world.made["T_assigned"]
+    dependency = w.ref(world.made["T_unassigned"])
+    w.act("ic", "world_relate", task, {"field": "depends_on", "refs": [dependency]})
+    selected = _select(client, task)
+    body = _increment(w, task, item_id="clarify-existing-dependency", field=None, value=[dependency])
+    held = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body).json()["imports"][0]
+    version = w.read(task)["business"]["object_version"]
+    response = client.post(f"/v1/world-app/sources/imports/{held['import_id']}/clarify",
+        json={"expected_version": held["version"], "field_key": "depends_on"})
+    assert response.status_code == 200, response.text
+    actual = response.json()["import"]
+    assert actual["status"] == "completed" and actual["meaning"] == "already_present"
+    assert w.read(task)["business"]["object_version"] == version
+    work = client.get(f"/v1/world-app/work-items/{held['work_item']['item_id']}").json()["item"]
+    assert work["status"] == "completed" and work["pending"] is None
+    assert work.get("submission") is None and work["result"]["recorded"] is False
+
+
+def test_a_durable_clarification_can_resume_by_id_after_the_process_stops(world, monkeypatch):
+    from memory_service_runtime.governed import world_app_sources_engine as engine
+
+    client, w, task = world.w.clients["ic"], world.w, world.made["T_prog"]
+    selected = _select(client, task)
+    body = _increment(w, task, item_id="clarify-process-stopped", field=None, value="Synthetic resumed clarification.")
+    held = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body).json()["imports"][0]
+    path = f"/v1/world-app/sources/imports/{held['import_id']}"
+    with monkeypatch.context() as patch:
+        def stopped(*_args):
+            raise RuntimeError("Synthetic process exited after the durable clarification.")
+        patch.setattr(engine, "process_import", stopped)
+        with pytest.raises(RuntimeError, match="Synthetic process exited"):
+            client.post(path + "/clarify", json={"expected_version": held["version"], "field_key": "state/current_state"})
+    saved = client.get(path + "/result").json()["import"]
+    assert saved["status"] == "received"
+    response = client.post(path + "/retry", json={"expected_version": saved["version"]})
+    assert response.status_code == 200, response.text
+    assert response.json()["import"]["status"] == "completed"
+    assert response.json()["import"]["work_item"]["item_id"] == held["work_item"]["item_id"]
+
+
+def test_source_completion_does_not_overwrite_another_clients_replacement_request(world, monkeypatch):
+    from tests.test_world_app_requests_db import personal_plan_request
+
+    client, w, task = world.w.clients["ic"], world.w, world.made["T_prog"]
+    _other_task, replacement, _confirmation = personal_plan_request(world)
+    selected = _select(client, task)
+    body = _increment(w, task, item_id="clarify-replaced-concurrently", field=None, value="Synthetic independent progress.")
+    held = client.post(f"/v1/world-app/sources/{selected['selection_id']}/imports", json=body).json()["imports"][0]
+    work_path = f"/v1/world-app/work-items/{held['work_item']['item_id']}"
+
+    def replace(name, _context):
+        if name == "world_source_state_committed":
+            changed = client.post(work_path + "/request", json={"expected_version": held["work_item"]["version"], "request": replacement})
+            assert changed.status_code == 200, changed.text
+
+    monkeypatch.setattr(checkpoints, "checkpoint", replace)
+    response = client.post(f"/v1/world-app/sources/imports/{held['import_id']}/clarify",
+        json={"expected_version": held["version"], "field_key": "state/current_state"})
+    assert response.status_code == 200, response.text
+    assert response.json()["import"]["status"] == "completed"
+    assert response.json()["import"]["work_item_changed"] is True
+    work = client.get(work_path).json()["item"]
+    assert work["status"] == "prepared" and work["request"] == replacement
+    assert work.get("result") is None and work.get("submission") is None
 
 
 @pytest.mark.parametrize("field,status", [("state/blockers", "pending"), ("state/current_state", "completed")])

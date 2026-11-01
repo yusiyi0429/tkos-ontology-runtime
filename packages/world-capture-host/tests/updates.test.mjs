@@ -21,6 +21,20 @@ test('without an approved release feed no update network or installation is atte
   assert.equal(native.installs, 0);
 });
 
+test('internal trials display manual replacement and never use a native update feed', async t => {
+  const f = await fixture(t);
+  const native = updater();
+  const updates = new Updates({ updater: native, feed: 'https://updates.example.invalid/ignored', host: f.host, internalTrial: true });
+  assert.equal(updates.check().status, 'manual');
+  assert.match(updates.view().message, /内部试用版/);
+  native.emit('update-downloaded');
+  native.emit('error', new Error('A stale native updater event must not change trial mode.'));
+  assert.equal(updates.view().status, 'manual');
+  await updates.install();
+  assert.equal(native.checks, 0);
+  assert.equal(native.installs, 0);
+});
+
 test('a failed update and retry preserve the actual settings and source checkpoint', async t => {
   const f = await fixture(t);
   await f.host.start();

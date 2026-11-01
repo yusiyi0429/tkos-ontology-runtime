@@ -2,7 +2,7 @@
 
 共享 Electron 宿主直接调用 `@tkos/world-capture`，包内带固定版本 Electron/Node。成员通过窗口连接本人 world 账号、选择目录和来源类型、关联已在 world 确认的本人来源、查看历史范围/本人/公司/凭证到期/设备/版本/覆盖截止、启用和停止。目录选择只取得位置元数据；登录和当前来源授权接通后才读取正文。提炼由原来源 Agent 在线完成，Agent 关闭时显示待提炼（见下文“来源提炼”）。授权失效或无法核对时暂停；更换目录清除原来源关联和覆盖显示。
 
-**本次工程不是完整 #284/#285 验收。** 组件已按获准的“独立 OAuth + OS 安全存储”方案接通自己的登录（见“登录与凭据”）；`app/release.json` 尚未配置 world 地址，生产入口因此显示“尚未配置 world 地址”，不连接生产 world。没有个人令牌文件、Agent secret 读取、后台注册、模型密钥或原始聊天上传。测试只用 127.0.0.1 合成授权服务或隔离 Runtime 与测试专用存储名，以及合成提炼函数或扮演 Agent 的本机通道调用方，不能当作成员真实登录或真实 Agent 已完成提炼。
+**本次工程不是完整 #284/#285 验收。** 组件已按获准的“独立 OAuth + OS 安全存储”方案接通自己的登录（见“登录与凭据”）；默认开发构建的 `app/release.json` 未配置 world 地址，显示“尚未配置 world 地址”。内部试用构建由 `trial.config.cjs` 写入明确获准的 HTTPS world 地址。没有个人令牌文件、Agent secret 读取、后台注册、模型密钥或原始聊天上传。自动化测试只用 127.0.0.1 合成授权服务或隔离 Runtime 与测试专用存储名，以及合成提炼函数或扮演 Agent 的本机通道调用方，不能当作成员真实登录或真实 Agent 已完成提炼。
 
 ## 工程命令
 
@@ -66,6 +66,8 @@ OS 存储不能抵御本机同一用户下的恶意代码。打包后的程序�
 
 ## 生命周期、隐私与更新
 
+当前获准先按[内部试用方案](../../docs/world-internal-trial.md)推进，不以付费证书为安装试用前置。维护方设置 `WORLD_CAPTURE_BUILD=internal`、`WORLD_CAPTURE_ORIGIN` 为获准 HTTPS world，再运行 `npm run make`，得到 Mac DMG/ZIP、Windows ZIP；用 `npm run test:trial-package` 核实际包内配置。应用显示内部试用和退出后替换方式，不使用原生自动更新 feed；退出先等待在途工作落盘。正式签名构建配置仍单独保留。
+
 宿主独立于 Agent 进程；仅在本组件打开、用户登录、本机来源可用且授权有效时运行。退出组件先停止监听和新读取，再等待在途请求落到原 checkpoint；不注册开机任务。注销/关机期间不获取新本机内容；重开后重新核对同人同公司和原选择，复用同一来源进度及原请求。每日 20:30 之后按来源已确认的时区做一次日终检查，不推定这一天有业务进展；无增量仅产生运行回执。历史补传范围仍由已确认的 Source 选择决定。
 
 设置仅保存设备公开 id、所选位置、格式和来源选择 id；登录元数据见上节；必要增量计划沿原 checkpoint 私有保存，待提炼队列只存定位元数据与 Agent 交回的有限结果；本机通道描述与密钥文件只在采集启用期间存在。POSIX 用户目录 0700、文件 0600；Windows 用系统 `whoami /user` 与 `icacls` 将组件目录的继承权限收敛到当前用户和 SYSTEM。它们不用于业务身份、凭证保存或权限扩大。UI 不显示原文、内部错误、日志或秘密；主进程的有限 IPC 不允许远程导航、任意路径读取或 shell 执行。
@@ -74,7 +76,7 @@ OS 存储不能抵御本机同一用户下的恶意代码。打包后的程序�
 
 ### 发布负责人配置
 
-签名和发布由于斯一负责；成员无需配置这些项目。发布负责人在目标操作系统使用 `npm run make -- --config release.config.cjs`，通过安全环境配置提供以下非秘密引用：
+签名和发布由于斯一负责；成员无需配置这些项目。正式发布负责人在目标操作系统设置 `WORLD_CAPTURE_BUILD=release` 再运行 `npm run make`，通过安全环境配置提供以下非秘密引用：
 
 - 两端：`WORLD_CAPTURE_ORIGIN` 为已批准的 world HTTPS origin；`WORLD_CAPTURE_UPDATE_FEED` 为该平台/架构的可信 HTTPS 更新 feed。两者均不接受凭据、query 或 fragment。
 - Mac：`WORLD_MAC_SIGN_IDENTITY` 指向已安装的 Developer ID Application 身份，`WORLD_MAC_NOTARY_PROFILE` 指向已配置的 notarytool 钥匙串 profile。密钥及公证凭证留在钥匙串。

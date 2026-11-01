@@ -1,7 +1,7 @@
 // Publisher-only configuration; no credentials are copied into the application.
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const base = require('./forge.config.cjs');
+const base = require('./forge-base.cjs');
 
 function required(name) {
   const value = process.env[name];

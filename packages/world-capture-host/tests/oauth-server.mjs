@@ -102,6 +102,10 @@ export async function syntheticWorld(t, options = {}) {
         credential: { access_level: options.access_level ?? 'full', expires_at: credential.expires_at },
         scope: { scope_id: person.scope_id, tenant_id: person.tenant_id, company_id: person.company_id }, assignments: [] });
     }
+    if (options.source) {
+      const result = await options.source(url.pathname, request.method, raw ? JSON.parse(raw) : null);
+      if (result) return send(200, result);
+    }
     if (url.pathname === '/v1/world-app/sources') return send(200, { items: [], next_cursor: null });
     return send(404, { detail: 'not found' });
   });

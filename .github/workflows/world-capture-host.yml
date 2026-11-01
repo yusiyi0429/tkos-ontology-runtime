@@ -64,9 +64,27 @@ jobs:
       - run: npm run make
       - run: npm run test:packaged
       - run: npm run test:installed
+      - run: npm run test:manual-update
       # Windows only: Squirrel's uninstall hook must delete the stored component login.
       - if: runner.os == 'Windows'
         run: npm run test:uninstall
+      - name: Build internal trial through the actual Forge entry point
+        env:
+          WORLD_CAPTURE_BUILD: internal
+          WORLD_CAPTURE_ORIGIN: https://world.example.com
+        run: npm run make
+      - name: Verify internal distributables and embedded public configuration
+        env:
+          WORLD_CAPTURE_ORIGIN: https://world.example.com
+        run: npm run test:trial-package
+      - name: Retain internal trial packages for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: world-capture-internal-${{ runner.os }}-${{ runner.arch }}
+          path: artifacts/world-capture-internal/make/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
       # Windows only: rescan the audit for bridge calls made by the desktop, packaged, installed and uninstall steps.
       - if: runner.os == 'Windows'
         env:

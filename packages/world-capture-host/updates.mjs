@@ -1,16 +1,17 @@
 // Electron/Squirrel owns package installation and signing checks. Source state is never an update target.
 export class Updates {
-  constructor({ updater, feed, host, onChange = () => {} }) {
+  constructor({ updater, feed, host, internalTrial = false, onChange = () => {} }) {
     this.updater = updater;
-    this.feed = feed;
+    this.feed = internalTrial ? null : feed;
     this.host = host;
     this.onChange = onChange;
     this.installing = null;
     this.resumeCapture = false;
-    this.status = feed ? 'idle' : 'not_configured';
+    this.status = internalTrial ? 'manual' : feed ? 'idle' : 'not_configured';
     for (const [event, status] of Object.entries({ 'checking-for-update': 'checking', 'update-available': 'downloading',
       'update-not-available': 'current', 'update-downloaded': 'ready', error: 'failed' })) {
       updater.on(event, () => {
+        if (internalTrial) return;
         this.status = status;
         if (event === 'error' && !this.installing) void this.resume();
         onChange(this.view());
@@ -19,6 +20,7 @@ export class Updates {
   }
   view() {
     return { status: this.status, message: {
+      manual: '内部试用版。更新请退出后安装或替换新版；保留原账号、来源选择和处理进度。',
       not_configured: '此版本尚未接通签名更新。当前版本与来源进度保持原样。', idle: '可检查产品更新。',
       checking: '正在检查更新。', downloading: '正在准备更新，当前版本继续运行。', current: '当前已是可用版本。',
       ready: '更新已就绪，可重启安装。', busy: '已安排更新，正在完成本次处理，随后自动重启安装。',

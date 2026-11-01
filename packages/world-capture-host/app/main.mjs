@@ -53,7 +53,7 @@ else {
       process.stderr.write(`World Capture state could not be opened: ${error?.stack ?? error}\n`);
       startupFailed = true;
     }
-    const updates = new Updates({ updater: autoUpdater, feed: release.update_feed, host, onChange: notify });
+    const updates = new Updates({ updater: autoUpdater, feed: release.update_feed, internalTrial: release.internal_trial === true, host, onChange: notify });
     const capture = () => {
       const view = host.view();
       // The library reports a login lost during capture as unavailable authorization; the account knows it was the login.
@@ -112,7 +112,7 @@ else {
         event.preventDefault();
         quitting = true;
         account?.close();
-        void host.stop().then(() => app.quit());
+        void host.stop({ finishCurrent: true }).then(() => app.quit());
       }
     });
     app.on('second-instance', () => { if (window.isMinimized()) window.restore(); window.focus(); });

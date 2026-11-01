@@ -1,7 +1,7 @@
 {
   "name": "world-capture-host",
   "productName": "World Capture",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Optional local source component for world",
   "author": "ExampleOrg",
   "private": true,
@@ -19,6 +19,8 @@
     "test:desktop": "node --test tests/desktop.test.mjs",
     "test:packaged": "node --test tests/packaged.test.mjs",
     "test:installed": "node --test tests/installed.test.mjs",
+    "test:manual-update": "node --test tests/manual-update.test.mjs",
+    "test:trial-package": "node --test tests/trial-package.test.mjs",
     "test:uninstall": "node --test tests/uninstall.test.mjs",
     "test:audit": "node --test tests/powershell-audit.test.mjs",
     "runtime": "install-electron",

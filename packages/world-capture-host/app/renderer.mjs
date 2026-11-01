@@ -48,7 +48,7 @@ function render(state) {
       + `${pending.submitted ? `，已交回待送出 ${pending.submitted} 项` : ''}；处理完成前覆盖不完整。` : '没有待提炼的变化。';
   $('conditions').textContent = state.background;
   $('update-message').textContent = state.updates.message;
-  $('check-update').disabled = ['not_configured','checking','downloading','ready','busy','installing'].includes(state.updates.status);
+  $('check-update').disabled = ['manual','not_configured','checking','downloading','ready','busy','installing'].includes(state.updates.status);
   $('install-update').hidden = !['ready','busy'].includes(state.updates.status);
 }
 

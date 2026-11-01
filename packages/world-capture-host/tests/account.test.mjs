@@ -380,6 +380,8 @@ test('a revocation not confirmed during a login loss is retried after restart an
   world.respond(401);
   assert.equal((await c.host.refresh()).status, 'login_required');
   await until(() => /未能删除/.test(c.account.view().message));
+  // The failure message can appear before the revocation metadata finishes persisting.
+  await c.account.pending;
   let saved = JSON.parse(await readFile(join(c.directory, 'account.json'), 'utf8'));
   assert.equal(saved.state, 'login_required');
   assert.deepEqual(saved.unrevoked.map(entry => entry.client_id), [client_id]);
@@ -388,6 +390,7 @@ test('a revocation not confirmed during a login loss is retried after restart an
   delete world.options.revoke;
   const again = await component(t, { world, store, directory: c.directory });
   await until(() => store.items.size === 0 && again.account.view().revocation === '本机交还的凭证已在 world 服务端吊销。');
+  await again.account.pending;
   saved = JSON.parse(await readFile(join(c.directory, 'account.json'), 'utf8'));
   assert.equal(saved.unrevoked, undefined);
   assert.deepEqual(world.valid(), []);

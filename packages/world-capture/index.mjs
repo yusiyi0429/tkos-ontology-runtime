@@ -76,7 +76,8 @@ async function* rows(path, metadata, allowed) {
   let offset = 0;
   let line = 0;
   const digest = createHash('sha256');
-  for await (const chunk of createReadStream(path)) {
+  // Bound remote checks for long sessions while checking current permission for every block.
+  for await (const chunk of createReadStream(path, { highWaterMark: 1024 * 1024 })) {
     if (!await allowed()) throw new Error('capture_authorization_changed');
     digest.update(chunk);
     metadata.bytes += chunk.length;

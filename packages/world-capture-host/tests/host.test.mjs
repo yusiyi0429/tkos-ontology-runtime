@@ -161,6 +161,29 @@ test('source revocation stops the actual watcher before extracting or uploading 
   await until(() => f.host.view().status === 'permission_denied');
 });
 
+for (const failure of ['refused', 'unavailable']) {
+  test(`authorization ${failure} inside a file scan pauses capture and closes its watcher`, async t => {
+    const f = await fixture(t);
+    let checks = 0;
+    f.connection.authorize = async context => {
+      if (context.stage === 'read' && ++checks >= 4) {
+        if (failure === 'unavailable') throw new Error('Synthetic transport failure');
+        return false;
+      }
+      return true;
+    };
+    await f.host.start();
+    assert.equal(f.reports.at(-1).coverage_code, failure === 'unavailable' ? 'authorization_unavailable' : 'source_authorization_changed');
+    assert.equal(f.host.view().enabled, false);
+    assert.equal(f.host.view().status, failure === 'unavailable' ? 'connection_unavailable' : 'permission_denied');
+    assert.equal(f.batches.length, 0);
+    const stopped = checks;
+    await appendFile(f.file, f.record('after-read-failure'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(checks, stopped);
+  });
+}
+
 test('source changes never inherit the previous source coverage or history', async t => {
   const f = await fixture(t);
   await f.host.start();

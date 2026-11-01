@@ -18,6 +18,8 @@
 
 来源可单独选择 Mission 普通进展：`target_mission_ids`、`classification: fact`、`field_key: record/progress`。通过现有事实记录权限追加事件并独立读回，保留未正式确认性质；不改 Mission 正文、状态快照或生命周期。旧 Task 来源及请求摘要保持兼容；定义、决定等 Mission 内容仍待处理。
 
+长会话按 1 MiB 有界块读取，每块继续核对当前权限和实际位置。本人连接的只读请求遇到 socket 中断或超时时，沿原地址核对一次；401、403、重定向与业务 POST 不自动重试，未知写入仍查原回执。文件扫描中途失权或核验不可用也会暂停组件、关闭监听与本机通道，保留原进度供恢复。该改进减少首次回溯的核验往返，不承诺离线提炼或持续运行已验收。
+
 ## 本机组件内部构建
 
 维护方在 `packages/world-capture-host` 设置 `WORLD_CAPTURE_BUILD=internal`、非秘密的 `WORLD_CAPTURE_ORIGIN` 为已批准的 HTTPS world origin，再运行 `npm run make`。构建不要求商业证书、不接原生自动更新 feed，产物在 `artifacts/world-capture-internal/`。`npm run test:trial-package` 核对实际产物内的地址、试用标记及包类型；Forge CLI 不支持用 `--config` 切换配置。

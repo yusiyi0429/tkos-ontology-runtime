@@ -90,6 +90,8 @@ test('the native application logs in through the system browser, keeps the token
     }, source);
     await page.getByRole('button', { name: '选择目录' }).click();
     await page.getByText(source, { exact: true }).waitFor();
+    // The stop notification can render the new path while its settings rename is still pending.
+    await page.waitForFunction(async root => { const state = await window.worldCapture.state(); return state.location === root && state.status === 'not_connected'; }, source);
     const settings = JSON.parse(await readFile(join(profile, 'capture-test/settings.json'), 'utf8'));
     assert.equal(settings.location.root, source);
     assert.equal(settings.selection_id, null);
@@ -122,6 +124,7 @@ test('the native application logs in through the system browser, keeps the token
     }, sessionFile);
     await page.getByRole('button', { name: '选择会话文件', exact: true }).click();
     await page.getByText(sessionFile, { exact: true }).waitFor();
+    await page.waitForFunction(async root => { const state = await window.worldCapture.state(); return state.location === root && state.status === 'source_required'; }, sessionFile);
     const fileSettings = JSON.parse(await readFile(join(profile, 'capture-test/settings.json'), 'utf8'));
     assert.equal(fileSettings.location.root, sessionFile);
     assert.equal(fileSettings.location.canonical_root, await realpath(sessionFile));

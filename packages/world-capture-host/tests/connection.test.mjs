@@ -11,6 +11,7 @@ async function server(t, answer) {
     for await (const chunk of request) body += chunk;
     calls.push({ path: request.url, body: body ? JSON.parse(body) : null, authorized: request.headers.authorization === 'Bearer SYNTHETIC_IN_MEMORY_ONLY' });
     const result = answer(request.url, calls.at(-1).body);
+    if (result.drop) { request.socket.destroy(); return; }
     response.writeHead(result.status ?? 200, { 'Content-Type': 'application/json', ...result.headers });
     response.end(JSON.stringify(result.body));
   });
@@ -32,6 +33,37 @@ test('the transient HTTP connector reads back each exact imported source version
   assert.ok(s.calls.every(call => call.authorized));
   assert.equal(s.calls.length, 2);
   assert.equal('business_success' in result, false);
+});
+
+test('a dropped read is retried once while a dropped source POST keeps its original uncertain outcome', async t => {
+  let reads = 0;
+  const s = await server(t, path => {
+    if (path === '/v1/whoami' && reads++ > 0) return { body: {
+      principal: { principal_type: 'human', principal_id: randomUUID(), display_name: 'Synthetic member' },
+      scope: { scope_id: randomUUID(), company_id: randomUUID() },
+      credential: { access_level: 'full', expires_at: '2099-01-01T00:00:00Z' },
+    } };
+    return { drop: true };
+  });
+  const connection = runtimeConnection({ origin: s.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY' });
+  assert.equal((await connection.identity()).person, 'Synthetic member');
+  assert.equal(reads, 2);
+  await assert.rejects(connection.receive({ selection_id: randomUUID(), selection_version: 1, increment: { items: [] } }));
+  assert.equal(s.calls.filter(call => call.path.endsWith('/imports')).length, 1);
+});
+
+test('repeated read transport failures stop after one retry and authorization refusals are never retried', async t => {
+  const broken = await server(t, () => ({ drop: true }));
+  await assert.rejects(runtimeConnection({ origin: broken.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY' }).identity());
+  assert.equal(broken.calls.length, 2);
+  for (const status of [401, 403]) {
+    const s = await server(t, () => ({ status, body: {} }));
+    let invalidated = 0;
+    const connection = runtimeConnection({ origin: s.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY', onLoginRequired: () => { invalidated += 1; } });
+    await assert.rejects(connection.identity(), new RegExp(status === 401 ? 'login_required' : 'permission_denied'));
+    assert.equal(s.calls.length, 1);
+    assert.equal(invalidated, status === 401 ? 1 : 0);
+  }
 });
 
 test('a mismatched persisted source version cannot acknowledge the checkpoint', async t => {

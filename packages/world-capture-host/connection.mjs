@@ -16,15 +16,25 @@ export function runtimeConnection({ origin, credential, resolve = null, onLoginR
   const url = worldOrigin(origin);
   if (typeof credential !== 'function') throw new TypeError('Use an explicitly supplied in-memory connection.');
   const json = async (path, body) => {
-    const token = await credential();
-    if (typeof token !== 'string' || !token) throw new Error('not_connected');
-    const response = await fetch(url.origin + path, { redirect: 'error',
-      method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(15000),
-      headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    if (response.status === 401) { onLoginRequired(); throw new Error('login_required'); }
-    if (!response.ok) throw new Error(response.status === 403 ? 'permission_denied' : 'connection_unavailable');
-    return response.json();
+    const request = async () => {
+      const token = await credential();
+      if (typeof token !== 'string' || !token) throw new Error('not_connected');
+      const response = await fetch(url.origin + path, { redirect: 'error',
+        method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(15000),
+        headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      if (response.status === 401) { onLoginRequired(); throw new Error('login_required'); }
+      if (!response.ok) throw new Error(response.status === 403 ? 'permission_denied' : 'connection_unavailable');
+      return response.json();
+    };
+    try { return await request(); }
+    catch (error) {
+      const transient = error?.name === 'TimeoutError'
+        || ['ECONNRESET', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT'].includes(error?.cause?.code);
+      // Reads can recover a lost socket; uncertain POSTs retain their original receipt-recovery path.
+      if (body !== undefined || !transient) throw error;
+      return request();
+    }
   };
   const identity = async () => {
     const value = await json('/v1/whoami');

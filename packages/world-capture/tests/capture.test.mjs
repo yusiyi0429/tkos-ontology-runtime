@@ -31,6 +31,24 @@ const report = entry => entry.role === 'assistant' ? {
   quote: '本地回归通过；尚未发布。', value: '合成回归通过', occurred_at: '2026-10-28T02:01:00Z',
 } : null;
 
+test('large session blocks keep authorization bounded without one remote check per 64 KiB', async t => {
+  const { source, path } = await sourceFiles(t);
+  await appendFile(path, JSON.stringify({ type: 'response_item', payload: { type: 'function_call_output', output: 'x'.repeat(8 * 1024 * 1024) } }) + '\n');
+  let checks = 0;
+  const ready = await capture({ source, device_id: 'device-a', observed_at: now,
+    authorize: async () => { checks += 1; return true; }, resolve: report });
+  assert.equal(ready.coverage.status, 'ready');
+  assert.ok(checks > 8 && checks <= 24, `Expected bounded block checks, got ${checks}`);
+  t.diagnostic(`Authorization checks for the synthetic 8 MiB session: ${checks}`);
+  let deniedChecks = 0;
+  const denied = await capture({ source, device_id: 'device-a', observed_at: now,
+    authorize: async () => ++deniedChecks < 4, resolve: () => assert.fail('Revoked read cannot reach extraction') });
+  assert.equal(denied.coverage.code, 'source_authorization_changed');
+  assert.equal(deniedChecks, 4);
+  assert.equal(denied.coverage.read_files, 0);
+  assert.deepEqual(denied.batches, []);
+});
+
 test('旧日期建立的会话今天仍活跃：只交必要结论，报告时间不替代事实时间', async t => {
   const { source } = await sourceFiles(t);
   const result = await capture({ source, device_id: 'device-a', authorize, observed_at: now, resolve: report });

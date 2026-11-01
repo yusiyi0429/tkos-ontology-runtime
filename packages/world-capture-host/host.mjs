@@ -196,12 +196,13 @@ export class CaptureHost {
           { receive: this.connection.receive, report: this.connection.report });
           await this.extraction?.settle(result);
           this.coverage = await this.connection.runs(this.source.selection_id);
-          if (['permission_denied', 'authorization_unavailable'].includes(result.status)) {
+          const unavailable = result.status === 'authorization_unavailable' || result.coverage?.code === 'authorization_unavailable';
+          if (result.status === 'permission_denied' || result.coverage?.status === 'permission_denied' || unavailable) {
             this.enabled = false;
             this.watcher?.close();
             clearInterval(this.timer);
             await this.closeChannel();
-            this.changed(result.status === 'permission_denied' ? 'permission_denied' : 'connection_unavailable');
+            this.changed(unavailable ? 'connection_unavailable' : result.coverage?.code === 'source_location_changed' ? 'source_location_changed' : 'permission_denied');
           } else this.changed(result.status === 'accepted' ? 'accepted' : result.status === 'accepted_with_gaps'
             && result.coverage.issues.every(issue => issue.code === 'extraction_pending') ? 'awaiting_extraction' : 'gap');
         } catch (error) {

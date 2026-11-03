@@ -40,7 +40,7 @@ PEOPLE = {"remote-full-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9
 FULL, READ, OTHER, EMPTY = PEOPLE
 READ_TOOLS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state", "world_list_objects",
               "world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record",
-              "world_get_action_receipt"}
+              "world_get_action_receipt", "world_get_company_context"}
 
 
 class FakeApi(ThreadingHTTPServer):

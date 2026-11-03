@@ -2,6 +2,7 @@
 from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlsplit
 from datetime import date, timezone
+import json
 import re
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -196,10 +197,20 @@ class SourceChoiceSubmission(SourceModel):
         return self
 
 
+class SourceAssignment(SourceModel):
+    action_type: Literal["world_assign"]
+    principal_id: UUID
+
+
+class SourceCompletion(SourceModel):
+    action_type: Literal["world_confirm_completion"]
+
+
 class SourceItem(SourceModel):
     item_id: Identifier
     item_version: Identifier
     classification: Literal["fact", "decision", "suggestion", "question", "unknown"]
+    operation: Annotated[SourceAssignment | SourceCompletion, Field(discriminator="action_type")] | None = None
     target_ref: ObjectRefText | None = None
     field_key: StrictStr | None = Field(default=None, min_length=1, max_length=300)
     value: Annotated[StrictStr, Field(max_length=4000)] | list[Annotated[StrictStr, Field(max_length=2048)]] | None = None
@@ -209,6 +220,19 @@ class SourceItem(SourceModel):
     links: list[Annotated[StrictStr, Field(max_length=2048)]] = Field(default_factory=list, max_length=20)
     source_event_ref: EventRefText | None = None
     constraint: Literal["none", "upstream_blocked", "pending_contract_unverified"] = "none"
+
+    @model_serializer(mode="wrap")
+    def preserve_existing_item_digest(self, serialize):
+        result = serialize(self)
+        if self.operation is None:
+            result.pop("operation", None)
+        return result
+
+    @model_validator(mode="after")
+    def operation_is_a_decision_proposal(self):
+        if self.operation is not None and (self.classification != "decision" or not isinstance(self.value, str) or not self.value.strip()):
+            raise ValueError("A personal operation proposes a decision and retains its concrete business conclusion in value.")
+        return self
 
     @field_validator("occurred_at")
     @classmethod
@@ -235,6 +259,18 @@ class SourceItem(SourceModel):
     @classmethod
     def canonical_locator(cls, value):
         return safe_reference(value) if value is not None else None
+
+
+def source_item_from_event(event):
+    content = json.loads((event["content"] or {}).get("text", ""))
+    if not isinstance(content, dict) or content.get("format") != "world-source-evidence/0.1" or not content.get("service"):
+        raise ValueError("Use a recorded bounded service source event.")
+    source = content["source"]
+    return SourceItem.model_validate({"item_id": source["item_id"], "item_version": source["item_version"],
+        "classification": content["classification"], "operation": content.get("operation"),
+        "target_ref": event["subject_refs"][0]["ref"], "field_key": content["field_key"], "value": content["value"],
+        "quote": content["quote"], "occurred_at": event["occurred_at"], "locator": source["locator"],
+        "links": event["content"]["artifacts"]})
 
 
 class SourceIncrement(SourceModel):

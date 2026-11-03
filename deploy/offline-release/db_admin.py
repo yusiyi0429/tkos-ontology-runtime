@@ -23,6 +23,7 @@ CONTROL_PLANE_TABLES = {
     "gov_method_profile_revisions", "gov_protocol_policies",
     "gov_protocol_support_registry", "gov_protocol_control_events",
     "gov_method_agent_bindings",
+    "gov_world_source_services",
     "gov_credential_invites", "runtime_credential_claim_limits",
     "gov_login_accounts", "gov_login_account_principals", "gov_login_tickets",
     "gov_oauth_clients", "gov_oauth_codes", "gov_login_secrets",
@@ -43,6 +44,7 @@ APP_FUNCTIONS = (
     "gov_source_notice_task_append(uuid,uuid,integer,jsonb,uuid)",
     "gov_source_notice_read_context(uuid,uuid)", "gov_source_notice_read(text,uuid,text,integer)",
     "gov_source_notice_execution_proof(text,text,uuid)",
+    "gov_world_service_source_status(uuid)",
 )
 RUNTIME_TABLES = {"runtime_tasks", "runtime_worker_heartbeats"}
 

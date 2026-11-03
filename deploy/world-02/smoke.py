@@ -59,7 +59,7 @@ MCP_TOOLS = ["world_deliver", "world_get_context", "world_get_events", "world_ge
              "world_return_issue", "world_revise_object", "world_route_issue", "world_start"]
 # 0.3 的面另有锁版契约之外的非业务写入工具（ADR-0012），不在登记的 agent_face 里。
 MCP_TOOLS_V03 = sorted([*MCP_TOOLS, "world_find_events", "world_pending_gates", "world_get_connection",
-                        "world_prepare_record", "world_get_action_receipt"])
+                        "world_prepare_record", "world_get_action_receipt", "world_get_company_context"])
 
 
 def check(name, ok, detail="", quiet=False):

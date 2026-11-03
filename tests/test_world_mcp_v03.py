@@ -43,7 +43,15 @@ RECORD = {"category": "meeting", "subject_refs": [f"{TASK}@3"], "occurred_at": "
 # 0.3 里不在 Agent 面上的动作（登记 agent_face 为否），加上 0.2 才有、0.3 去掉了的验收通过与退回。
 OUTSIDE = {item["action"] for item in REGISTRY["actions"] if not item["agent_face"]} | {"world_accept", "world_reject"}
 # 契约之外的非业务写入工具（ADR-0012），只在 0.3 的面上。
-BEYOND = {"world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record", "world_get_action_receipt"}
+BEYOND = {"world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record", "world_get_action_receipt",
+          "world_get_company_context"}
+COMPANY_CONTEXT = {"interface_version": "tkos.world-company-context/0.1", "scope": {"scope_id": AGENT},
+                   "observed_at": "2026-11-02T01:00:00Z",
+                   "context_pack": {"markdown": "跨人进展正文；普通快照未经确认。", "chars": 19, "max_chars": 60000,
+                                    "materials": [{"ref": f"{TASK}@3", "title": "真实读到的 Task", "blocks": [
+                                        {"ref": f"{TASK}@3#definition", "empty": False, "text": "实际正文"}], "events": [EVENT_VIEW]}]},
+                   "retrieval": {"inventory_complete": False, "page_materials_complete": False, "next_cursor": "company-page-2"},
+                   "gaps": [{"reason": "character_budget", "omitted_refs": [f"{MISSION}@2"]}]}
 # 事件检索的一页（world_event_search）：每条同取事件。
 FOUND = {"items": [{**EVENT_VIEW, "content": {**EVENT_VIEW["content"], "text": "灯塔周会：定了 ModelHub 的接口"}}],
          "next_cursor": "cursor-3"}
@@ -85,6 +93,8 @@ class FakeApi(FakeApiV02):
             return 200, FOUND
         if path == "/v1/world/gates/pending":
             return 200, PENDING
+        if path == "/v1/world/company-context":
+            return 200, COMPANY_CONTEXT
         if path == f"/v1/action-receipts/{EVENT}":
             return 200, {"receipt": {"receipt_id": EVENT, "action_type": "world_record_event", "status": "committed",
                                      "actor_id": AGENT, "result": {"event_id": EVENT}}, "effects": []}
@@ -262,6 +272,24 @@ def test_pending_gates_reads_the_named_persons_list_and_needs_the_principal(api,
     assert lines[0]["read_refs"] == [] and f"{TASK}@3" in lines[0]["refs"] and EVENT in lines[0]["event_ids"]
 
 
+def test_company_context_is_a_read_only_post_with_model_materials_and_honest_read_log(api, tmp_path):
+    api.identity = (200, {**IDENTITY, "credential": {"access_level": "read", "expires_at": None}})
+    given = {"question": "谁的接口阻塞了谁？", "max_chars": 9000, "object_limit": 20,
+             "recent_days": 10, "max_events_per_object": 3, "cursor": "company-page-1"}
+    tools, results = run_session(api, tmp_path, [
+        ("world_get_company_context", given), ("world_get_company_context", {**given, "scope_id": AGENT})], version=V03)
+    assert "world_get_company_context" in tools and not results[0].is_error and results[1].is_error
+    assert len(api.requests) == 1 and api.requests[0]["path"] == "/v1/world/company-context"
+    assert api.requests[0]["method"] == "POST" and api.requests[0]["body"] == given
+    visible = json.loads(text(results[0]))
+    assert visible["markdown"] == COMPANY_CONTEXT["context_pack"]["markdown"]
+    assert visible["retrieval"]["next_cursor"] == "company-page-2"
+    assert visible["gaps"] == COMPANY_CONTEXT["gaps"] and "materials" not in visible
+    logged = log_lines(tmp_path)[0]
+    assert logged["read_refs"] == sorted([f"{TASK}@3", f"{TASK}@3#definition"])
+    assert logged["read_event_ids"] == [EVENT] and f"{MISSION}@2" not in logged["refs"]
+
+
 # ------------------------------------------------------------------ auto：跟随 scope
 def test_auto_lists_one_object_after_the_self_check_and_declares_the_version_it_is_bound_to(api, tmp_path):
     tools, results = run_session(api, tmp_path, [("world_record_event", RECORD)], version=AUTO)
@@ -322,7 +350,7 @@ def test_auto_stops_at_start_when_the_http_face_goes_away_after_the_self_check(a
     assert "Traceback" not in run.stderr
 
 
-@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 18)])  # 0.3 另有契约之外的五个非业务写入工具。
+@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 19)])  # 0.3 另有契约之外的六个非业务写入工具。
 def test_a_pinned_version_does_not_ask_for_the_scope_version(api, tmp_path, version, count):
     tools, _ = run_session(api, tmp_path, [], version=version)
     assert len(tools) == count and api.requests == []

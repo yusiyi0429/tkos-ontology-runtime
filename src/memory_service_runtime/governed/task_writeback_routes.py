@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime, timezone
+import re
 from typing import Annotated, Any, Callable, Literal
 from uuid import UUID
 
@@ -17,7 +18,8 @@ from .routes import bearer
 from .task_writeback import prepare_change
 from .task_quality import inspect_task
 from .world_app_sources_guards import assert_managed_task_source
-from .world_app_receipt_mapping import record_mapping_proof, matches_mapping_proof
+from .world_app_receipt_mapping import (record_mapping_proof, matches_mapping_proof,
+                                      prepare_service_decision_proof, record_service_decision_proof)
 
 
 INTERFACE_VERSION = "tkos.task-writeback/0.1"
@@ -178,6 +180,44 @@ def _source(events, source):
     return event
 
 
+def _service_source_status(conn, event_ref):
+    result = conn.execute("SELECT gov_world_service_source_status(%s::uuid) AS status",
+                          (event_ref.removeprefix("event:"),)).fetchone()["status"]
+    if result is None:
+        return result
+    grant = conn.execute("""SELECT s.selection_id,s.selection_version,s.reviewer_id,s.maintainer_id,
+            s.enabled AND s.valid_until>clock_timestamp() AND p.active AND EXISTS (
+              SELECT 1 FROM gov_role_assignments a WHERE a.scope_id=s.scope_id AND a.principal_id=s.principal_id
+                AND a.active AND a.valid_from<=clock_timestamp() AND (a.valid_to IS NULL OR a.valid_to>clock_timestamp())
+            ) AS currently_valid FROM gov_world_source_services s
+        JOIN gov_world_events e ON e.scope_id=s.scope_id AND e.principal_id=s.principal_id
+        JOIN gov_principals p ON p.scope_id=s.scope_id AND p.principal_id=s.principal_id
+        WHERE e.scope_id=NULLIF(current_setting('app.governed_scope_id',true),'')::uuid
+          AND e.event_id=%s::uuid ORDER BY s.version DESC LIMIT 1""",
+        (event_ref.removeprefix("event:"),)).fetchone()
+    if grant is None or not grant["currently_valid"]:
+        return {"status": "authorization_changed", "handler": {"role": "maintainer",
+            "principal_id": str(grant["maintainer_id"]) if grant else None, "handoff_status": "not_notified"}}
+    if result["status"] != "active":
+        maintainer = result["status"] == "authorization_changed"
+        return {**result, "handler": {"role": "maintainer" if maintainer else "source_reviewer",
+            "principal_id": str(grant["maintainer_id"] if maintainer else grant["reviewer_id"]), "handoff_status": "not_notified"}}
+    return {**result, "binding_digest": canon.digest({"selection_id": str(grant["selection_id"]),
+                                                       "selection_version": grant["selection_version"]})}
+
+
+def _current_service_source(conn, source, reason=None):
+    result = _service_source_status(conn, source.event_ref)
+    if result is None:
+        return None
+    if result["status"] != "active":
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "The shared source changed or lost its authorization; review the current evidence before this new decision.", status=409)
+    digest = result["binding_digest"]
+    if reason is not None and re.findall(r" \[world-service-source:([0-9a-f]{64})\]", reason) != [digest]:
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "The source authorization changed after this exact request was prepared.", status=409)
+    return digest
+
+
 def _source_precedes_field(event, refs, events):
     cited = {ref["ref"] if isinstance(ref, dict) else ref for ref in refs}
     known = [item for item in events if f"event:{item['event_id']}" in cited]
@@ -227,17 +267,52 @@ def task_read(task_id: UUID, token: Annotated[str, Depends(bearer)],
 
 @router.post("/prepare")
 def prepare_task_change(body: PrepareChange, token: Annotated[str, Depends(bearer)]):
+    return _prepare_task_change(body, token)
+
+
+def _prepare_task_change(body: PrepareChange, token: str, *, append_fact=False, replace_fragment=None):
     with db.transaction(token) as (conn, ctx):
         view, events, baseline = _task_context(conn, ctx, str(body.task_id))
         event = _source(events, body.source)
+        source_binding = _current_service_source(conn, body.source)
         if body.change.kind == "state":
             state = view["records"]["latest_state"]
             previous = next((b["value"] for b in state["blocks"] if b["id"] == body.change.block_id), None) if state else None
             patch = body.change.value.model_dump(mode="json", exclude_none=True, exclude_unset=True)
+            if append_fact and "text" in patch:
+                old_text = previous["text"] if previous else ""
+                fragment = patch["text"]
+                if replace_fragment:
+                    original = replace_fragment["text"]
+                    refs = {value["ref"] for value in previous["refs"]} if previous else set()
+                    matches = list(re.finditer(r"(^|\n\n)" + re.escape(original) + r"(?=\n\n|$)", old_text))
+                    if replace_fragment["event_ref"] not in refs or len(matches) != 1:
+                        raise GovernedError("SOURCE_CORRECTION_CONFLICT", "The original ordinary fact is no longer an unambiguous current-state segment; preserve later content for review.", status=409)
+                    match = matches[0]
+                    patch["text"] = old_text[:match.start()] + match.group(1) + fragment + old_text[match.end():]
+                else:
+                    patch["text"] = "\n\n".join(value for value in (old_text, fragment) if value)
             patch["refs"] = list(dict.fromkeys([*patch.get("refs", []), body.source.event_ref]))
             for component in patch.get("components", []):
                 component["refs"] = list(dict.fromkeys([*component.get("refs", []), body.source.event_ref]))
             after = _merge_block(_written_block(previous), patch)
+            if append_fact and replace_fragment:
+                after["refs"] = [ref for ref in after["refs"] if ref != replace_fragment["event_ref"]]
+            removed_materials = []
+            if append_fact and replace_fragment and body.change.block_id == "materials":
+                introduced = set(replace_fragment.get("introduced_artifacts", []))
+                wanted = set(body.change.value.artifacts)
+                supported = set()
+                for recorded in events:
+                    if f"event:{recorded['event_id']}" == replace_fragment["event_ref"] or recorded["corrected_by"] or recorded["withdrawn_by"]:
+                        continue
+                    content = recorded["content"] or {}
+                    supported.update(content.get("artifacts", []))
+                    for link in introduced:
+                        if link in (content.get("text") or ""):
+                            supported.add(link)
+                removed_materials = sorted(introduced - wanted - supported)
+                after["artifacts"] = [link for link in after["artifacts"] if link not in removed_materials]
             pending = body.source.classification in {"suggestion", "question"}
             card = {"status": "pending_decision" if pending else "requires_confirmation",
                     "source": body.source.model_dump(mode="json") | {"occurred_at": event["occurred_at"]},
@@ -256,9 +331,16 @@ def prepare_task_change(body: PrepareChange, token: Annotated[str, Depends(beare
         card["baseline"] = baseline
         card["source_event"] = event
         card["prepared_at"] = datetime.now(timezone.utc).isoformat()
+        if body.change.kind == "state" and append_fact:
+            card["source_fragment"] = {"block_id": body.change.block_id,
+                "text": body.change.value.text, "artifacts": body.change.value.artifacts,
+                "introduced_artifacts": [link for link in body.change.value.artifacts if not previous or link not in previous["artifacts"]
+                    or replace_fragment and link in replace_fragment.get("introduced_artifacts", [])],
+                "event_ref": body.source.event_ref}
+            card["removed_materials"] = removed_materials
         if event["corrected_by"] or event["withdrawn_by"]:
             card.update(status="source_superseded", reason="source_corrected_or_withdrawn", action=None)
-        elif isinstance(card.get("before"), dict) and _source_precedes_field(event, card["before"].get("refs", []), events):
+        elif not replace_fragment and isinstance(card.get("before"), dict) and _source_precedes_field(event, card["before"].get("refs", []), events):
             card.update(status="conflict", reason="source_precedes_current_field", action=None)
         elif card.get("action") and (card.get("unchanged") or card["before"] == card["after"]):
             card.update(status="already_present", action=None)
@@ -273,6 +355,8 @@ def prepare_task_change(body: PrepareChange, token: Annotated[str, Depends(beare
                     raise GovernedError("INVALID_REQUEST", "The proposed Task component does not satisfy its registered schema.") from exc
             action = {**card["action"], "expected_versions": [],
                       "reason": "Meeting conclusion: " + body.source.model_dump_json()}
+            if source_binding:
+                action["reason"] += f" [world-service-source:{source_binding}]"
             action["idempotency_key"] = "task-writeback:" + canon.digest({"baseline": baseline, "action": action})
             action = ActionRequest.model_validate(action).model_dump(mode="json")
             if body.change.kind == "state":
@@ -313,15 +397,20 @@ def execute_task_change(body: GuardedTaskAction, token: str,
         if authorize:
             authorize(ctx)
 
+        source_proof = None
+
         def check():
+            nonlocal source_proof
             view, events = _baseline_check(conn, ctx, body.baseline)
             source = _source(events, body.source)
+            source_binding = _current_service_source(conn, body.source, body.action.reason)
             assert_managed_task_source(conn, ctx, action, body.source.event_ref, body.source.source_version,
                                        body.baseline.model_dump(mode="json"))
             if source["corrected_by"] or source["withdrawn_by"]:
                 raise GovernedError("VERSION_CONFLICT", "The source was corrected or withdrawn.")
             if body.source.classification not in {"fact", "decision"}:
                 raise GovernedError("INVALID_REQUEST", "A suggestion or question is still a pending decision.")
+            source_proof = prepare_service_decision_proof(conn, ctx, action, body.source.event_ref, conclusion=body.source) if source_binding else None
             if body.action.action_type == "world_relate":
                 previous = next((r["value"] or [] for r in view["business"]["relations"] if r["field"] == "depends_on"), [])
                 params = body.action.params
@@ -337,7 +426,10 @@ def execute_task_change(body: GuardedTaskAction, token: str,
 
         receipt = service.execute_action(conn, ctx, action, before_write=check)
         if not db.ACTION.get()["replayed"]:
-            record_mapping_proof(conn, ctx, body, receipt)
+            if source_proof is not None:
+                record_service_decision_proof(conn, ctx, receipt, source_proof)
+            else:
+                record_mapping_proof(conn, ctx, body, receipt)
     return _after_commit(token, action, body.source, receipt, subject_id)
 
 
@@ -354,14 +446,14 @@ def verify_task_change(body: VerifyTaskChange, token: Annotated[str, Depends(bea
 
 
 def verify_change(body: VerifyTaskChange, token: str, authorize: Callable[[db.AuthContext], None] | None = None,
-                  expected_actor_id: str | None = None):
+                  expected_actor_id: str | None = None, *, composed_action: ActionRequest | None = None):
     with db.transaction(token) as (conn, ctx):
         if authorize:
             authorize(ctx)
         subject_id = world_v03_models.parse_ref(body.command.baseline.subject_ref)["object_id"]
         _view, events, baseline = _task_context(conn, ctx, subject_id)
-        action = _bound_action(body.command)
-        if action.action_type == "world_refresh_state":
+        action = composed_action or _bound_action(body.command)
+        if composed_action is None and action.action_type == "world_refresh_state":
             action = _state_action(conn, ctx, body.command.baseline, action)
         digest = canon.digest(action.model_dump(mode="json", exclude_none=True))
         receipt_id = body.receipt_id
@@ -545,18 +637,21 @@ def _state_action(conn, ctx, baseline, original_action):
     return action
 
 
-def _execute_state(body, bound_action, token, authorize=None):
+def _execute_state(body, bound_action, token, authorize=None, *, composed=False):
     subject_id = world_v03_models.parse_ref(body.baseline.subject_ref)["object_id"]
     source = body.source
     with db.transaction(token) as (conn, ctx):
         db.require_write(ctx)
         if authorize:
             authorize(ctx)
-        action = _state_action(conn, ctx, body.baseline, bound_action)
+        action = bound_action if composed else _state_action(conn, ctx, body.baseline, bound_action)
+        source_proof = None
 
         def check_baseline():
+            nonlocal source_proof
             view, events = _baseline_check(conn, ctx, body.baseline)
             event = _source(events, source)
+            source_binding = _current_service_source(conn, source, body.action.reason)
             assert_managed_task_source(conn, ctx, action, source.event_ref, source.source_version,
                                        body.baseline.model_dump(mode="json"))
             if event["corrected_by"] or event["withdrawn_by"] or source.classification not in {"fact", "decision"}:
@@ -564,8 +659,12 @@ def _execute_state(body, bound_action, token, authorize=None):
             state = view["records"]["latest_state"]
             for block_id in body.action.params.payload.get("blocks", {}):
                 current = next((b["value"] for b in state["blocks"] if b["id"] == block_id), None) if state else None
-                if current and _source_precedes_field(event, current["refs"], events):
+                own_service_correction = ctx.source_service is not None and event["category"] == "correction"
+                if current and not own_service_correction and _source_precedes_field(event, current["refs"], events):
                     raise GovernedError("VERSION_CONFLICT", "An older conclusion cannot replace later state.")
+            source_proof = prepare_service_decision_proof(conn, ctx, action, source.event_ref, conclusion=source) if source_binding else None
 
         receipt = service.execute_action(conn, ctx, action, before_write=check_baseline)
+        if not db.ACTION.get()["replayed"]:
+            record_service_decision_proof(conn, ctx, receipt, source_proof)
     return _after_commit(token, action, source, receipt, subject_id)

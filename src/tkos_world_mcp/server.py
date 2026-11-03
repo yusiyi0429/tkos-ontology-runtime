@@ -303,7 +303,7 @@ class RunLog:
               chars_override: int | None = None) -> None:
         self.seq += 1
         # 取上下文：引用只取上下文包本身；检索计划记的是裁掉的条目与钉定的出处，不是返回的内容。
-        taken = body["context_pack"] if tool == "world_get_context" and isinstance(body, dict) \
+        taken = body["context_pack"] if tool in {"world_get_context", "world_get_company_context"} and isinstance(body, dict) \
             and isinstance(body.get("context_pack"), dict) else None
         line = {"at": _utc_now(), "session": self.session, "seq": self.seq, "tool": tool, "arguments": arguments,
                 "coerced": coerced, "client": client, "status": status, "error_code": error_code,
@@ -317,7 +317,7 @@ class RunLog:
             line["read_refs"], line["read_event_ids"] = sorted(read_refs), sorted(read_event_ids)
         if idempotency_key is not None:
             line["idempotency_key"] = idempotency_key
-        if taken is not None:
+        if taken is not None and tool == "world_get_context":
             line["context_pack_id"] = body.get("context_pack_id")
             line["used_chars"] = (body.get("budget") or {}).get("used_chars")
         try:
@@ -378,8 +378,13 @@ def _error(code: str, message: str, **detail: Any) -> str:
 def _shown(name: str, body: Any) -> dict[str, Any] | None:
     """取上下文成功时交给调用方的部分：包 id、Markdown、六问覆盖，以及预算加上按原因、按类计的裁剪条数。
     其余工具与不成形的返回为 None，原样交出。"""
-    if name != "world_get_context" or not isinstance(body, dict) or not isinstance(body.get("context_pack"), dict):
+    if name not in {"world_get_context", "world_get_company_context"} or not isinstance(body, dict) or not isinstance(body.get("context_pack"), dict):
         return None
+    if name == "world_get_company_context":
+        return {"interface_version": body.get("interface_version"), "scope": body.get("scope"),
+                "observed_at": body.get("observed_at"), "markdown": body["context_pack"].get("markdown"),
+                "retrieval": body.get("retrieval"), "gaps": body.get("gaps"),
+                "budget": {"used_chars": body["context_pack"].get("chars"), "max_chars": body["context_pack"].get("max_chars")}}
     trimmed: dict[str, dict[str, int]] = {}
     for entry in (body.get("plan") or {}).get("trimmed") or []:
         counted = trimmed.setdefault(str(entry.get("reason")), {})

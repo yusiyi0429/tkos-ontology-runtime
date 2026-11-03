@@ -55,6 +55,7 @@ class AuthContext:
     credential_expires_at: datetime | None = None
     # 重放回执时回执里的契约版本（service._replay 设，其余判权为 None）：authorize_domain 据此取写给这个版本的激活策略。
     replay_contract_version: str | None = None
+    source_service: dict[str, Any] | None = None
 
 
 def jsonable(value: Any) -> Any:
@@ -163,13 +164,19 @@ def authenticate(conn: psycopg.Connection, token: str) -> AuthContext:
     base = AuthContext(scope_id, scope["tenant_id"], scope["company_id"], principal_id,
                        principal["principal_type"], int(scope["auth_epoch"]), [],
                        current["access_level"], current["expires_at"])
-    return replace(base, assignments=_assignments(conn, base))
+    from .world_source_services import current_grant
+
+    return replace(base, assignments=_assignments(conn, base), source_service=current_grant(conn, base))
 
 
 def require_write(ctx: AuthContext) -> None:
     """写入口的第一步（#161）：只读凭证在这里被拒，早于判权、幂等重放与任何业务读写；不认识的级别同样按只读拒。"""
     if ctx.access_level != "full":
         raise GovernedError("READ_ONLY_CREDENTIAL")
+    if ctx.source_service is not None:
+        from .world_source_services import require_write_context
+
+        require_write_context(ctx)
 
 
 def authorize_domain(conn: psycopg.Connection, ctx: AuthContext, domain_id: str,

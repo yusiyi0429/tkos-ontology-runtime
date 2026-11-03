@@ -100,6 +100,19 @@ _EVENT_ID = {"type": "string", "pattern": f"^(?:event:)?(?i:{_UUID})$", "maxLeng
 # 锁版契约之外的读（ADR-0012）：不在登记的 agent_face 里，只在 0.3 的面上；只读凭证也有。事件检索见上，等我记的门见
 # #204、ADR-0013。
 BEYOND: dict[str, tuple[str, dict[str, Any]]] = {
+    "world_get_company_context": (
+        "公司全局会议取材（POST /v1/world/company-context，锁版契约之外的只读辅助接口）："
+        "按具体问题读取当前公司跨人、跨责任单元的目标、工作、状态、依赖与近期事件，返回带出处和时点的 Markdown。"
+        "不限定为试点 Task；不读取未授权私人资料或外部知识库。按 retrieval.next_cursor 接着取页，保持原问题和参数。"
+        "inventory_complete 仅说明对象清单是否完整；另核 page_materials_complete 和 gaps。预算遗漏用 world_get_context，"
+        "历史事件缺口用 world_get_events 补读，不能把缺失说成没有工作。快照未经确认，事实与原因推断分开，"
+        "不从读取能力推导写入授权。",
+        _schema({"question": {"type": "string", "minLength": 1, "maxLength": 2000},
+                 "max_chars": {"type": "integer", "minimum": 4000, "maximum": 200000},
+                 "object_limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                 "recent_days": {"type": "integer", "minimum": 1, "maximum": 365},
+                 "max_events_per_object": {"type": "integer", "minimum": 1, "maximum": 20},
+                 "cursor": {"type": "string", "maxLength": 4096}}, ["question"])),
     "world_get_action_receipt": (
         "只读找回一张动作回执（GET /v1/action-receipts/{receipt_id}，锁版契约之外）：按当前凭证重新核验读取权限，返回 receipt 和 effects。"
         "回执证明原动作的提交结果；还应独立读回事件或对象并核对是否被更正，不能只凭同样文字认定是原请求。",
@@ -141,6 +154,7 @@ TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
     **BEYOND}
 # 读工具 -> (方法, 路径, 查询参数)：0.2 的五读加契约之外的读（只读凭证收窄时按这里留工具）。
 READS = {**READS_V02, "world_get_connection": ("GET", "/v1/whoami", ()),
+         "world_get_company_context": ("POST", "/v1/world/company-context", ()),
          "world_get_action_receipt": ("GET", "/v1/action-receipts/{receipt_id}", ()),
          "world_prepare_record": ("POST", "/v1/actions/prepare", ()),
          "world_find_events": ("GET", "/v1/world/events", (
@@ -151,5 +165,5 @@ FACE = Face(CONTRACT_VERSION, TOOLS, READS, REF, COMPONENT,
             "tkos.world/0.3 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
             "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明；另有契约之外的读：连接状态（world_get_connection）、"
             "事件检索（world_find_events）、等我记的门（world_pending_gates）、记录准备（world_prepare_record，仅校验）"
-            "与回执读取（world_get_action_receipt）。准备不是提交或本人批准；实际记录仍走原 world_record_event。Activity 交付即关闭；确认完成与各道门"
+            "与回执读取（world_get_action_receipt）、公司全局会议取材（world_get_company_context）。准备不是提交或本人批准；实际记录仍走原 world_record_event。Activity 交付即关闭；确认完成与各道门"
             "只由人记，不在这里。回答「为什么」按主干逐层引到公司。")

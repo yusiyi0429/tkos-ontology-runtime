@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -739,6 +740,103 @@ def _advance_epoch(conn: psycopg.Connection, scope_id: str) -> int:
                         (scope_id,)).fetchone()["auth_epoch"]
 
 
+def _revoke_service_selection(conn, scope_id, principal_id, selection_id):
+    selected = conn.execute("""SELECT * FROM gov_world_app_source_selections
+        WHERE scope_id=%s AND principal_id=%s AND selection_id=%s ORDER BY version DESC LIMIT 1""",
+        (scope_id, principal_id, selection_id)).fetchone()
+    if selected["status"] != "revoked":
+        conn.execute("""INSERT INTO gov_world_app_source_selections
+            (scope_id,principal_id,selection_id,version,idempotency_key,status,payload,created_at)
+            VALUES (%s,%s,%s,%s,%s,'revoked',%s,%s)""", (scope_id, principal_id,
+            selected["selection_id"], selected["version"] + 1, selected["idempotency_key"], Jsonb(selected["payload"]), selected["created_at"]))
+
+
+def configure_source_service(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """Create an agent-owned source selection and an exact, expiring service binding."""
+    from .world_app_sources_models import SourceChoice
+
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id, lock=True)
+    principal = conn.execute("SELECT principal_type,active FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
+                             (args.scope_id, args.principal_id)).fetchone()
+    if principal is None or not principal["active"] or principal["principal_type"] != "agent":
+        _fail("INVALID_REQUEST", "A source service requires an active agent in this company.")
+    current = conn.execute("SELECT * FROM gov_world_source_services WHERE scope_id=%s AND principal_id=%s ORDER BY version DESC LIMIT 1",
+                           (args.scope_id, args.principal_id)).fetchone()
+    version = current["version"] if current else 0
+    if args.expected_version != version:
+        _fail("VERSION_CONFLICT", "Read the current service binding before changing it.")
+    try:
+        choice = SourceChoice.model_validate(_load_strict_json(args.choice_json))
+        valid_until = datetime.fromisoformat(args.valid_until)
+    except ValueError:
+        _fail("INVALID_REQUEST", "Provide a valid source choice and an explicit future, timezone-aware expiry.")
+    if (valid_until.utcoffset() is None or not conn.execute("SELECT %s::timestamptz>clock_timestamp() AS valid", (valid_until,)).fetchone()["valid"]
+            or choice.source.adapter != "work-increment/0.1" or choice.read_evidence is None or choice.transfer_evidence is None
+            or choice.version_scope == "authorized_increments" and choice.history is None
+            or not choice.target_task_ids and not choice.target_mission_ids):
+        _fail("INVALID_REQUEST", "Declare a bounded work-increment source, read/transfer evidence, actual history and targets, and a future expiry.")
+    for person_id in {args.reviewer_id, args.maintainer_id}:
+        person = conn.execute("""SELECT p.principal_id FROM gov_principals p
+            WHERE p.scope_id=%s AND p.principal_id=%s AND p.active AND p.principal_type='human'
+              AND EXISTS (SELECT 1 FROM gov_role_assignments a WHERE a.scope_id=p.scope_id AND a.principal_id=p.principal_id
+                  AND a.active AND a.valid_from<=clock_timestamp() AND (a.valid_to IS NULL OR a.valid_to>clock_timestamp()))""",
+            (args.scope_id, person_id)).fetchone()
+        if person is None:
+            _fail("INVALID_REQUEST", "Name active in-company people for source review and service maintenance.")
+    for kind, ids in (("Task", choice.target_task_ids), ("Mission", choice.target_mission_ids)):
+        for object_id in ids:
+            target = conn.execute("SELECT object_type FROM gov_objects WHERE scope_id=%s AND object_id=%s", (args.scope_id, object_id)).fetchone()
+            binding = protocol.current_binding(conn, args.scope_id, str(object_id)) if target else None
+            if (target is None or target["object_type"] != kind or binding is None
+                    or binding["protocol_id"] != "tkos.world" or binding["contract_version"] != "tkos.world/0.3"):
+                _fail("INVALID_REQUEST", "Each target must be an existing world0.3 Task or Mission of this company.")
+    if not args.reason.strip():
+        _fail("INVALID_REQUEST", "Retain the reason for this exact source service authorization.")
+    previous_choice = conn.execute("""SELECT * FROM gov_world_app_source_selections
+        WHERE scope_id=%s AND principal_id=%s AND selection_id=%s ORDER BY version DESC LIMIT 1""",
+        (args.scope_id, args.principal_id, current["selection_id"])).fetchone() if current else None
+    unchanged = previous_choice and previous_choice["status"] == "active" and previous_choice["payload"]["choice"] == choice.model_dump(mode="json")
+    selection_id = str(previous_choice["selection_id"]) if unchanged else str(uuid4())
+    selection_version = previous_choice["version"] if unchanged else 1
+    payload = {"choice": choice.model_dump(mode="json"), "authorization_basis": "control_plane_approved_service",
+               "reviewer_id": args.reviewer_id, "reason": args.reason}
+    if not unchanged:
+        if current:
+            _revoke_service_selection(conn, args.scope_id, args.principal_id, current["selection_id"])
+        conn.execute("""INSERT INTO gov_world_app_source_selections
+            (scope_id,principal_id,selection_id,version,idempotency_key,status,payload)
+            VALUES (%s,%s,%s,1,%s,'active',%s)""", (args.scope_id, args.principal_id, selection_id,
+            f"source-service-choice:{selection_id}", Jsonb(payload)))
+    row = conn.execute("""INSERT INTO gov_world_source_services
+        (scope_id,principal_id,version,selection_id,selection_version,enabled,valid_until,reviewer_id,maintainer_id,reason)
+        VALUES (%s,%s,%s,%s,%s,true,%s,%s,%s,%s) RETURNING *""", (args.scope_id, args.principal_id, version + 1,
+        selection_id, selection_version, valid_until, args.reviewer_id, args.maintainer_id, args.reason)).fetchone()
+    epoch = _advance_epoch(conn, args.scope_id)
+    event = _audit(conn, args.scope_id, "source_service.configured", {**jsonable(row), "auth_epoch": epoch}, args.actor)
+    return {**jsonable(row), "event_id": event, "auth_epoch": epoch}
+
+
+def disable_source_service(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """Revoke new writes and unexecuted source requests; keep history and prior business decisions."""
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id, lock=True)
+    current = conn.execute("SELECT * FROM gov_world_source_services WHERE scope_id=%s AND principal_id=%s ORDER BY version DESC LIMIT 1",
+                           (args.scope_id, args.principal_id)).fetchone()
+    if current is None or current["version"] != args.expected_version:
+        _fail("VERSION_CONFLICT", "Read the current service binding before disabling it.")
+    if not args.reason.strip():
+        _fail("INVALID_REQUEST", "Retain the reason for disabling this service authorization.")
+    _revoke_service_selection(conn, args.scope_id, args.principal_id, current["selection_id"])
+    row = conn.execute("""INSERT INTO gov_world_source_services
+        (scope_id,principal_id,version,selection_id,selection_version,enabled,valid_until,reviewer_id,maintainer_id,reason)
+        VALUES (%s,%s,%s,%s,%s,false,%s,%s,%s,%s) RETURNING *""", (args.scope_id, args.principal_id, current["version"] + 1,
+        current["selection_id"], current["selection_version"], current["valid_until"], current["reviewer_id"], current["maintainer_id"], args.reason)).fetchone()
+    epoch = _advance_epoch(conn, args.scope_id)
+    event = _audit(conn, args.scope_id, "source_service.disabled", {**jsonable(row), "auth_epoch": epoch}, args.actor)
+    return {**jsonable(row), "event_id": event, "auth_epoch": epoch}
+
+
 def _check_credential_terms(expires_in_days: int | None, issued_to: str | None, purpose: str | None) -> None:
     if expires_in_days is not None and expires_in_days < 1:
         _fail("INVALID_REQUEST", "expires_in_days must be at least 1.")
@@ -1117,6 +1215,22 @@ def main() -> None:
     p.add_argument("--credential-id", required=True)
     p.add_argument("--reason", required=True)
 
+    p = base("configure-source-service", help="按已批准来源创建 Agent 服务选择及有期限绑定；不发凭据或角色")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--principal-id", required=True)
+    p.add_argument("--expected-version", required=True, type=int, help="当前服务绑定版本；首次为 0")
+    p.add_argument("--choice-json", required=True, help="准确 SourceChoice JSON：来源、读/转存依据、历史与目标")
+    p.add_argument("--valid-until", required=True, help="明确到期时刻，必须带时区")
+    p.add_argument("--reviewer-id", required=True)
+    p.add_argument("--maintainer-id", required=True)
+    p.add_argument("--reason", required=True)
+
+    p = base("disable-source-service", help="撤销服务选择的新写许可与未执行请求；保留历史和已作决定，区别于只停进程；主体继续受限")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--principal-id", required=True)
+    p.add_argument("--expected-version", required=True, type=int)
+    p.add_argument("--reason", required=True)
+
     p = base("list-credentials", help="列出凭证的标识、主体、访问级别与日期，不含摘要")
     p.add_argument("--scope-id", required=True)
     p.add_argument("--principal-id", default=None)
@@ -1139,6 +1253,8 @@ def main() -> None:
         "rotate-credential": rotate_credential,
         "revoke-credential": revoke_credential,
         "list-credentials": list_credentials,
+        "configure-source-service": configure_source_service,
+        "disable-source-service": disable_source_service,
         "unlock-account": unlock_account,
         "disable-account": disable_account,
     }[args.command]

@@ -1,6 +1,7 @@
 """Finite personal operations in the dialogue application, beside the frozen Agent face."""
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any, Literal, get_args
 from uuid import UUID, uuid4
 
@@ -124,6 +125,43 @@ def _target_state(conn, ctx, command):
     return view, baseline, target
 
 
+def _check_service_source(conn, ctx, command):
+    if "[world-service-event:" not in command.reason and "[world-service-source:" not in command.reason:
+        return None
+    from . import task_writeback_routes as task_writeback
+    from .world_app_sources_mapping import source_operation_params
+    from .world_app_sources_models import source_item_from_event
+
+    markers = re.findall(r" \[world-service-event:([0-9a-f-]{36})\]", command.reason)
+    if len(markers) != 1:
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "This personal request must retain one exact managed service event.", status=409)
+    try:
+        UUID(markers[0])
+    except ValueError as exc:
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "The managed service event marker is invalid.", status=409) from exc
+    rows = world_v03_readers.event_rows(conn, ctx, "e.event_id=%s::uuid", [markers[0]], about=None)
+    events = world_v03_readers.event_views(conn, ctx, rows)
+    try:
+        event = events[0]
+        item = source_item_from_event(event)
+    except (ValueError, TypeError, KeyError, IndexError) as exc:
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "The personal request has no valid managed source proposal.", status=409) from exc
+    if (item.operation is None or item.quote is None or item.operation.action_type != command.action_type or command.target is None
+            or event["subject_refs"][0]["object_id"] != command.target.object_id
+            or event["subject_refs"][0]["revision_id"] != command.target.revision_id):
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "The personal action no longer matches its source proposal and target.", status=409)
+    expected = ActionRequest.model_validate({**command.model_dump(mode="json"),
+        "params": source_operation_params(item, f"event:{markers[0]}")})
+    if command.params.model_dump(mode="json", exclude_none=True) != expected.params.model_dump(mode="json", exclude_none=True):
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "The personal action parameters differ from the exact source proposal.", status=409)
+    source = task_writeback.Conclusion(event_ref=f"event:{markers[0]}", conclusion_id=item.item_id,
+        source_version=item.item_version, classification=item.classification, quote=item.quote, locator=item.locator)
+    binding = task_writeback._current_service_source(conn, source, command.reason)
+    if binding is None:
+        raise GovernedError("SOURCE_REQUEST_CHANGED", "The service event is not managed by the bounded source workflow.", status=409)
+    return binding
+
+
 @router.post("/prepare")
 def prepare_personal(body: PreparePersonalAction, token: Annotated[str, Depends(bearer)]):
     try:
@@ -140,6 +178,7 @@ def prepare_personal(body: PreparePersonalAction, token: Annotated[str, Depends(
     with db.transaction(token) as (conn, ctx):
         binding = Binding(scope_id=ctx.scope_id, principal_id=ctx.principal_id)
         authorize_binding(ctx, binding)
+        _check_service_source(conn, ctx, command)
         prepared = service.prepare_action(conn, ctx, command)
         before, baseline, current_target = _target_state(conn, ctx, command)
         if command.target and command.target.model_dump(mode="json") != current_target:
@@ -149,9 +188,12 @@ def prepare_personal(body: PreparePersonalAction, token: Annotated[str, Depends(
                    "command": command.model_dump(mode="json"), "baseline": baseline and baseline.model_dump(mode="json")}
         request["digest"] = canon.digest(request)
         spec = world_v03_registry.action_spec(command.action_type)
+        assignee = conn.execute("SELECT principal_id,display_name FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
+            (ctx.scope_id, command.params.principal_id)).fetchone() if command.action_type == "world_assign" else None
         return {"status": "requires_confirmation", "request": request, "before": before,
                 "proposed": command.params.model_dump(mode="json"), "required_authority": _authority(command.action_type),
                 "impact": {"action": spec["display_name"], "event_kind": spec["event_kind"], "class": spec["class"]},
+                **({"assignee": db.jsonable(assignee)} if assignee else {}),
                 "requires_current_dialogue_confirmation": True}
 
 
@@ -166,14 +208,26 @@ def _check_baseline(conn, ctx, request):
     _view, current, _target = _target_state(conn, ctx, request.command)
     if current != request.baseline:
         raise GovernedError("VERSION_CONFLICT", "The reviewed target, state or related events changed; prepare and review the new difference.", status=409)
+    _check_service_source(conn, ctx, request.command)
 
 
 @router.post("/actions")
 def submit_personal(body: PersonalSubmission, token: Annotated[str, Depends(bearer)]):
+    from .world_app_receipt_mapping import prepare_service_decision_proof, record_service_decision_proof
+
     command = _execution_command(body)
     with db.transaction(token) as (conn, ctx):
         authorize_binding(ctx, body.request.binding)
-        receipt = service.execute_action(conn, ctx, command, before_write=lambda: _check_baseline(conn, ctx, body.request))
+        source_proof = None
+
+        def check():
+            nonlocal source_proof
+            _check_baseline(conn, ctx, body.request)
+            source_proof = prepare_service_decision_proof(conn, ctx, body.request.command)
+
+        receipt = service.execute_action(conn, ctx, command, before_write=check)
+        if not db.ACTION.get()["replayed"]:
+            record_service_decision_proof(conn, ctx, receipt, source_proof)
     try:
         with db.transaction(token) as (conn, ctx):
             authorize_binding(ctx, body.request.binding)
@@ -233,6 +287,12 @@ def verify_personal(body: PersonalVerification, token: Annotated[str, Depends(be
             if body.receipt_id is not None:
                 raise GovernedError("NOT_FOUND", "The requested receipt was not found in this company.", status=404)
             _view, current, _target = _target_state(conn, ctx, submission.request.command)
+            try:
+                _check_service_source(conn, ctx, submission.request.command)
+            except GovernedError as exc:
+                if exc.code != "SOURCE_REQUEST_CHANGED":
+                    raise
+                return {"recorded": False, "status": "source_changed", "stale_baseline": True}
             return {"recorded": False, "status": "not_recorded", "stale_baseline": current != submission.request.baseline}
         if str(row["principal_id"]) != ctx.principal_id or row["request_hash"] != digest:
             raise GovernedError("RECEIPT_MISMATCH", "The receipt does not belong to this person's exact confirmed operation.", status=409)

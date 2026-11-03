@@ -71,7 +71,9 @@ EXAMPLES_02 = {  # 0.3 契约 Agent 面上的工具与参数逐个同 0.2（test
                           "declaration": v02.DECLARATION},
     "world_return_issue": {"issue_ref": _ISSUE, "content": _CONTENT, "declaration": v02.DECLARATION},
 }
-EXAMPLES_03 = {**EXAMPLES_02,  # 0.3 另有五个契约外工具；limit 是整数，Codex 会传成字符串
+EXAMPLES_03 = {**EXAMPLES_02,  # 契约外读工具的整数参数也可能被客户端传成字符串。
+               "world_get_company_context": {"question": "跨人卡点", "max_chars": 9000, "object_limit": 20,
+                                             "recent_days": 10, "max_events_per_object": 3, "cursor": "company-page-1"},
                "world_get_connection": {},
                "world_prepare_record": {**EXAMPLES_02["world_record_event"], "idempotency_key": "coercion-record-prepare-0001"},
                "world_get_action_receipt": {"receipt_id": v03.EVENT},

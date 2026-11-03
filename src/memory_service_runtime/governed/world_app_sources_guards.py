@@ -12,6 +12,10 @@ from .world_app_common import Binding, authorize_binding
 def require_source_person(conn, ctx, *, write=False):
     if write:
         db.require_write(ctx)
+    if ctx.principal_type == "agent":
+        from .world_source_services import require_service
+
+        return require_service(conn, ctx, write=write)
     binding = Binding(scope_id=ctx.scope_id, principal_id=ctx.principal_id)
     authorize_binding(ctx, binding)
     db._assignments(conn, ctx)
@@ -49,6 +53,12 @@ def assert_selection_writable(conn, ctx, selection_id, selection_version, *, sou
     return selected
 
 
+def _unresolved_version(conn, ctx, current):
+    other = sources.other_material_version(conn, ctx, current, include_unresolved=True)
+    correction = current["payload"].get("correction")
+    return other is not None and not (correction and str(other["import_id"]) == correction["import_id"])
+
+
 def assert_managed_task_source(conn, ctx, action, source_event_ref, source_version, baseline=None):
     """Call only before a *new* Task write; core replay/history lookup keeps its existing current-read rules."""
     row = conn.execute("""SELECT * FROM gov_world_app_source_imports
@@ -60,7 +70,7 @@ def assert_managed_task_source(conn, ctx, action, source_event_ref, source_versi
     current = sources.imported(conn, ctx, row["import_id"])
     if current["managed_action_key"] != action.idempotency_key or current["payload"].get("source_status") in {"superseded", "revoked"}:
         raise GovernedError("SOURCE_REQUEST_CHANGED", "The managed source request has been replaced; review its current increment.", status=409)
-    if current["payload"].get("source_status") == "version_unresolved" or sources.other_material_version(conn, ctx, current, include_unresolved=True):
+    if current["payload"].get("source_status") == "version_unresolved" or _unresolved_version(conn, ctx, current):
         raise GovernedError("SOURCE_VERSION_UNRESOLVED", "Another source version requires reconciliation before this pending write.", status=409)
     event_id = str(UUID(source_event_ref.removeprefix("event:")))
     if str(current["source_event_id"]) != event_id or current["source_version"] != source_version:
@@ -89,7 +99,7 @@ def assert_managed_record_source(conn, ctx, action):
         raise GovernedError("SOURCE_REQUEST_CHANGED", "The managed source record request has been replaced.", status=409)
     if current["payload"].get("source_status") in {"superseded", "revoked"}:
         raise GovernedError("SOURCE_REQUEST_CHANGED", "The managed source fact was corrected or withdrawn before this new write.", status=409)
-    if current["payload"].get("source_status") == "version_unresolved" or sources.other_material_version(conn, ctx, current, include_unresolved=True):
+    if current["payload"].get("source_status") == "version_unresolved" or _unresolved_version(conn, ctx, current):
         raise GovernedError("SOURCE_VERSION_UNRESOLVED", "Reconcile the source versions before recording this pending fact.", status=409)
     if current["payload"].get("source_record_reused"):
         raise GovernedError("SOURCE_ALREADY_RECORDED", "Read the original source receipt; a reconciled fact is not another write.", status=409)

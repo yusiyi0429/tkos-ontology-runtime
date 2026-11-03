@@ -1123,6 +1123,10 @@ def execute_action(conn: Any, ctx: Any, request: ActionRequest, *,
     digest = _hash(request.model_dump(mode="json", exclude_none=True))
     # 只读凭证在这里拒（#161）：重放按主体取回执、不看是哪枚凭证，所以判定必须在 _replay 之前。
     db.require_write(ctx)
+    if ctx.source_service is not None:
+        from .world_source_services import assert_service_action
+
+        assert_service_action(conn, ctx, request)
     replay = _replay(conn, ctx, request, digest)
     if replay is not None:
         return db.record_action(replay, replayed=True)

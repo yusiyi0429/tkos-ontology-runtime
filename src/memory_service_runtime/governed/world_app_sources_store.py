@@ -92,11 +92,13 @@ def other_material_version(conn, ctx, current, *, include_unresolved=False):
         SELECT DISTINCT ON (import_id) * FROM gov_world_app_source_imports
         WHERE scope_id=%s AND principal_id=%s ORDER BY import_id,version DESC
     ) SELECT * FROM latest WHERE source_item_id=%s AND source_version<>%s
+        AND (NOT %s OR COALESCE(payload->>'source_status','active') NOT IN ('superseded','revoked'))
         AND payload->'source'->>'source_id'=%s AND payload->'source'->>'adapter'=%s
         AND (source_event_id IS NOT NULL OR event_action_key IS NOT NULL OR managed_action_key IS NOT NULL
              OR (%s AND payload->>'source_status'='version_unresolved'))
         ORDER BY recorded_at DESC LIMIT 1""", (ctx.scope_id, ctx.principal_id,
-        current["source_item_id"], current["source_version"], current["payload"]["source"]["source_id"],
+        current["source_item_id"], current["source_version"], ctx.principal_type == "agent" and ctx.source_service is not None,
+        current["payload"]["source"]["source_id"],
         current["payload"]["source"]["adapter"], include_unresolved)).fetchone()
 
 

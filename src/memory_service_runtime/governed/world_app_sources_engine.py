@@ -112,10 +112,19 @@ def _pending(import_id, token, code, message, reason="source_incomplete", *, ret
         else:
             handler = {"role": "current_person", "principal_id": ctx.principal_id,
                 "next_step": "仅补充缺失的来源许可、事实依据或业务判断；技术标识由 Agent 从实际对象取得。"}
+        if ctx.principal_type == "agent":
+            if handler["role"] == "responsible_authority":
+                handler = {"role": "maintainer", "principal_id": None,
+                    "next_step": "维护方核对该服务在已批准目标上的实际权限，并交有权管理员办理；不借业务成员身份代写。"}
+            if handler["role"] == "maintainer":
+                handler["principal_id"] = str(ctx.source_service["maintainer_id"])
+            elif handler["role"] == "current_person":
+                handler.update(role="source_reviewer", principal_id=str(ctx.source_service["reviewer_id"]))
+            handler["handoff_status"] = "not_notified"
         pending = {"code": code, "reason": reason, "message": message,
             "summary": f"来源增量待处理：{message}", "source_ref": f"source-import:{import_id}",
             "target_ref": current["payload"]["item"].get("target_ref")}
-        if reason in {"target_unknown", "source_incomplete", "semantic_conflict"} and handler["role"] == "current_person":
+        if reason in {"target_unknown", "source_incomplete", "semantic_conflict"} and handler["role"] in {"current_person", "source_reviewer"}:
             pending.update(_placement(conn, ctx, current))
         # A recoverable transport failure retains the original processing stage, not a new human decision.
         work = current["payload"].get("work_item") if retryable else _work_item(conn, ctx, current, pending=pending, handler=handler)
@@ -174,7 +183,7 @@ def clarify_import(import_id, body, token):
     return sources.import_view(process_import(import_id, token))
 
 
-def receive_increment(selection_id, body, token):
+def receive_increment(selection_id, body, token, *, correction=None):
     increment = body.increment
     with db.transaction(token) as (conn, ctx):
         require_source_person(conn, ctx, write=True)
@@ -188,6 +197,9 @@ def receive_increment(selection_id, body, token):
                     "received_at": datetime.now(timezone.utc).isoformat(),
                     "source_ready_at": increment.source_ready_at and increment.source_ready_at.isoformat(),
                     "source_status": "active"}
+        if ctx.principal_type == "agent":
+            metadata["source"]["service"] = {"principal_id": ctx.principal_id,
+                "selection_id": str(selected["selection_id"]), "selection_version": selected["version"]}
         made = []
         if not increment.items:
             key = "source-empty:" + canon.digest({"selection": selection_id, "version": body.selection_version, "batch": increment.batch_id})
@@ -199,10 +211,47 @@ def receive_increment(selection_id, body, token):
                 current = sources.advance_import(conn, ctx, current, "empty", {**current["payload"], "meaning": "no_business_increment"})
             return [sources.import_view(current)]
         for item in increment.items:
+            if item.operation is not None and ctx.principal_type != "agent":
+                raise GovernedError("SOURCE_SERVICE_RESTRICTED", "Personal operation proposals require the bounded service intake.", status=403)
+            if item.operation is not None and item.target_ref is not None and parse_ref(item.target_ref)["object_id"] not in {
+                    str(value) for value in [*choice.target_task_ids, *choice.target_mission_ids]}:
+                raise GovernedError("SOURCE_SERVICE_RESTRICTED", "The personal operation proposal targets an unapproved object.", status=403)
+            if ctx.principal_type == "agent" and item.source_event_ref:
+                recorded = _event(conn, ctx, item.source_event_ref.removeprefix("event:"))
+                if recorded["principal"]["principal_id"] != ctx.principal_id:
+                    raise GovernedError("SOURCE_EVIDENCE_MISMATCH", "A bounded service may reuse only its own recorded source event.", status=403)
             key = "source-import:" + canon.digest({"selection": selection_id, "version": body.selection_version,
                                                  "item": item.item_id, "item_version": item.item_version})
             current = sources.create_import(conn, ctx, selected, key, item.item_id, item.item_version,
                                             _fingerprint(item), {**metadata, "item": item.model_dump(mode="json")})
+            if correction:
+                if ctx.principal_type != "agent":
+                    raise GovernedError("FORBIDDEN", "This bounded correction belongs to its service source.", status=403)
+                held = current["payload"].get("correction")
+                if held is not None and held != correction:
+                    raise GovernedError("IDEMPOTENCY_CONFLICT", "The item version already identifies another exact correction.", status=409)
+                original = sources.imported(conn, ctx, correction["import_id"])
+                old_item = original["payload"]["item"]
+                old_source = {key: value for key, value in original["payload"]["source"].items() if key != "service"}
+                if (not original["source_event_id"] or old_source != choice.source.model_dump(mode="json")
+                        or old_item["item_id"] != item.item_id or old_item["item_version"] == item.item_version
+                        or old_item["field_key"] != item.field_key or item.target_ref is None
+                        or parse_ref(old_item["target_ref"])["object_id"] != parse_ref(item.target_ref)["object_id"]):
+                    raise GovernedError("SOURCE_CORRECTION_MISMATCH", "Correct only this source's original conclusion and content position.", status=403)
+                if held is None:
+                    if original["version"] != correction["expected_version"]:
+                        raise GovernedError("VERSION_CONFLICT", "Read the original source result before correcting it.", status=409)
+                    event = _event(conn, ctx, str(original["source_event_id"]))
+                    if event["corrected_by"] or event["withdrawn_by"]:
+                        raise GovernedError("SOURCE_REQUEST_CHANGED", "Correct the current source version, not an already replaced event.", status=409)
+                    if current["source_event_id"] or current["managed_action_key"]:
+                        raise GovernedError("SOURCE_CORRECTION_MISMATCH", "An existing recorded version cannot be repurposed as a correction.", status=409)
+                    payload = {**current["payload"], "correction": correction,
+                        "corrects_event_id": str(original["source_event_id"]), "source_status": "active",
+                        "replaces_fragment": original["payload"].get("service_fragment")}
+                    for field in ("pending", "handler", "retryable", "resume_status", "event_command", "event_command_hash"):
+                        payload.pop(field, None)
+                    current = sources.advance_import(conn, ctx, current, "received", payload)
             if current["status"] == "received":
                 assert_source_history(selected["payload"]["choice"], current["payload"].get("source_ready_at"))
             made.append(str(current["import_id"]))
@@ -210,10 +259,15 @@ def receive_increment(selection_id, body, token):
 
 
 def _source_content(source, item):
-    return {"format": "world-source-evidence/0.1", "source": {"adapter": source["adapter"], "source_id": source["source_id"],
+    content = {"format": "world-source-evidence/0.1", "source": {"adapter": source["adapter"], "source_id": source["source_id"],
                 "item_id": item.item_id, "item_version": item.item_version, "locator": item.locator or source["locator"]},
             "classification": item.classification, "quote": item.quote, "field_key": item.field_key, "value": item.value,
             "formal_business_approval": False}
+    if source.get("service"):
+        content["service"] = source["service"]
+    if item.operation is not None:
+        content["operation"] = item.operation.model_dump(mode="json")
+    return content
 
 
 def _record_command(current, item):
@@ -221,12 +275,18 @@ def _record_command(current, item):
     key = "source-event:" + canon.digest({"selection": str(current["selection_id"]), "version": current["selection_version"],
                                           "item": item.item_id, "item_version": item.item_version})
     links = list(dict.fromkeys([*item.links, *([source["locator"]] if source["locator"].startswith(("https://", "http://")) else [])]))
-    return ActionRequest.model_validate({"contract_version": "tkos.world/0.3", "action_type": "world_record_event", "target": None,
+    command = {"contract_version": "tkos.world/0.3", "action_type": "world_record_event", "target": None,
         "expected_versions": [], "idempotency_key": key, "reason": "获准来源必要增量，尚无字段业务批准",
-        "params": {"category": "other", "subject_refs": [item.target_ref], "occurred_at": item.occurred_at.isoformat(),
+        "params": {"category": "meeting" if source.get("service") else "other", "subject_refs": [item.target_ref], "occurred_at": item.occurred_at.isoformat(),
                    "content": {"text": canon.canonicalize(_source_content(source, item)).decode("utf-8"), "refs": [], "artifacts": links},
                    "declaration": {"scene": item.target_ref, "trigger": f"来源增量 {current['import_id']}",
-                                   "human_acceptance": {"required": False}}}})
+                                   "human_acceptance": {"required": False}}}}
+    if current["payload"].get("correction"):
+        command["params"].update(category="correction", supersedes_event_id=current["payload"]["corrects_event_id"])
+        content = json.loads(command["params"]["content"]["text"])
+        content["correction_reference"] = current["payload"]["correction"]["reference"]
+        command["params"]["content"]["text"] = canon.canonicalize(content).decode("utf-8")
+    return ActionRequest.model_validate(command)
 
 
 def _event(conn, ctx, event_id):
@@ -288,10 +348,27 @@ def _record_source(import_id, token):
         existing = _existing_fact(conn, ctx, current, item)
         if existing:
             proof = readers.action_receipt(conn, ctx, existing["action_id"])["receipt"]
+            placement = None
+            if ctx.principal_type == "agent":
+                placement = conn.execute("""WITH latest AS (
+                    SELECT DISTINCT ON (import_id) * FROM gov_world_app_source_imports
+                    WHERE scope_id=%s AND principal_id=%s ORDER BY import_id,version DESC
+                ) SELECT i.* FROM latest i JOIN gov_action_receipts r
+                    ON r.scope_id=i.scope_id AND r.principal_id=i.principal_id
+                      AND r.idempotency_key=i.payload->'service_action'->>'idempotency_key'
+                    WHERE i.import_id<>%s AND i.source_event_id=%s AND i.source_hash=%s
+                      AND i.payload->'mapping'->>'ordinary_fact'='true'
+                    ORDER BY i.recorded_at DESC,i.import_id LIMIT 1""",
+                    (ctx.scope_id, ctx.principal_id, current["import_id"], existing["event_id"], current["source_hash"])).fetchone()
             return sources.advance_import(conn, ctx, current, "event_recorded", {
-                **current["payload"], "source_receipt": proof, "source_record_reused": True}, source_event_id=existing["event_id"])
+                **current["payload"], "source_receipt": proof, "source_record_reused": True,
+                **({"placement_origin_import": str(placement["import_id"])} if placement else {})}, source_event_id=existing["event_id"])
         action = ActionRequest.model_validate(current["payload"]["event_command"])
         receipt = service.execute_action(conn, ctx, action, before_write=lambda: assert_managed_record_source(conn, ctx, action))
+        if current["payload"].get("correction"):
+            original = sources.imported(conn, ctx, current["payload"]["correction"]["import_id"])
+            sources.advance_import(conn, ctx, original, original["status"], {**original["payload"],
+                "source_status": "superseded", "corrected_by_import": str(current["import_id"])})
         return sources.advance_import(conn, ctx, current, "event_recorded", {
             **current["payload"], "source_receipt": receipt, "source_record_reused": False}, source_event_id=receipt["result"]["event_id"])
 
@@ -312,10 +389,38 @@ def _prepare_change(import_id, token):
             return sources.advance_import(conn, ctx, current, status, _finished_payload(conn, ctx, current, status, result))
         assert_selection_current(conn, ctx, current["selection_id"], current["selection_version"])
         source_ref = f"event:{current['source_event_id']}"
+        service_source = ctx.principal_type == "agent"
+        if service_source and current["payload"].get("placement_origin_import"):
+            previous = sources.imported(conn, ctx, current["payload"]["placement_origin_import"])
+            # A changed source choice does not turn an already placed fact into a new state delta.
+            saved = {key: previous["payload"][key] for key in ("task_request", "service_action", "service_fragment")
+                     if key in previous["payload"]}
+            return sources.advance_import(conn, ctx, current, "state_submitting", {**current["payload"], **saved,
+                "placement_reused": True})
+        if service_source and not mapping["ordinary_fact"]:
+            # A service publishes evidence and a candidate, never a person's private approval/request.
+            candidate = {"event_ref": source_ref, "target_ref": item.target_ref,
+                "field_key": item.field_key, "classification": item.classification,
+                "source_version": item.item_version,
+                "operation" if item.operation is not None else "change": mapping["operation"] if item.operation is not None else mapping["change"],
+                "required_handler": {"role": "Parent responsible person" if item.operation is not None and item.operation.action_type == "world_assign" else "Object DRI" if item.operation is not None else "Task DRI or Mission DRI",
+                    "principal_id": None if item.operation is not None and item.operation.action_type == "world_assign" else world_v03_readers.read_object(conn, ctx, parse_ref(item.target_ref)["object_id"])["business"]["attributes"].get("responsible")},
+                "business_approval": "not_granted"}
+            return sources.advance_import(conn, ctx, current, "task_prepared", {
+                **current["payload"], "candidate": candidate, "handler": candidate["required_handler"]})
     incoming = task_writeback.PrepareChange.model_validate({"task_id": parse_ref(item.target_ref)["object_id"],
         "source": {"event_ref": source_ref, "conclusion_id": item.item_id, "source_version": item.item_version,
                    "classification": item.classification, "quote": item.quote, "locator": item.locator}, "change": mapping["change"]})
-    card = prepare_task(incoming, token)
+    if service_source:
+        card = task_writeback._prepare_task_change(incoming, token, append_fact=True,
+            replace_fragment=current["payload"].get("replaces_fragment"))
+        request = {"interface_version": "tkos.world-app/0.1", "binding": {
+            "principal_id": ctx.principal_id, "scope_id": ctx.scope_id}, "command": card["command"]} if card["command"] else None
+        if request:
+            request["digest"] = canon.digest(request)
+        card["request"] = request
+    else:
+        card = prepare_task(incoming, token)
     if not card["request"]:
         if card["status"] == "already_present":
             with db.transaction(token) as (conn, ctx):
@@ -341,12 +446,27 @@ def _prepare_change(import_id, token):
         effective = task_writeback._bound_action(prepared.command)
         if effective.action_type == "world_refresh_state":
             effective = task_writeback._state_action(conn, ctx, prepared.command.baseline, effective)
+        if service_source and card.get("removed_materials"):
+            exact = effective.model_dump(mode="json")
+            materials = exact["params"]["payload"]["blocks"]["materials"]
+            materials["artifacts"] = [link for link in materials["artifacts"] if link not in card["removed_materials"]]
+            effective = ActionRequest.model_validate(exact)
+            service.prepare_action(conn, ctx, effective)
+        if service_source and current["payload"].get("replaces_fragment"):
+            original = current["payload"]["replaces_fragment"]
+            exact = effective.model_dump(mode="json")
+            block = exact["params"]["payload"]["blocks"][original["block_id"]]
+            block["refs"] = [ref for ref in block.get("refs", []) if ref != original["event_ref"]]
+            effective = ActionRequest.model_validate(exact)
         payload = {**current["payload"], "task_request": prepared.model_dump(mode="json"),
             "candidate_ready_at": datetime.now(timezone.utc).isoformat(),
             "managed_action_type": effective.action_type, "managed_target": effective.target and effective.target.model_dump(mode="json"),
             "managed_expected_versions": [entry.model_dump(mode="json") for entry in effective.expected_versions],
             "managed_params_hash": canon.digest(effective.params.model_dump(mode="json", exclude_none=True)),
             "handler": {"role": "current_person", "principal_id": ctx.principal_id}, "required_authority": card["required_handler"]}
+        if service_source:
+            payload["service_fragment"] = card.get("source_fragment")
+            payload["service_action"] = effective.model_dump(mode="json")
         if not mapping["ordinary_fact"]:
             payload["work_item"] = _work_item(conn, ctx, current, request=prepared)
         return sources.advance_import(conn, ctx, current, "task_prepared", payload,
@@ -355,8 +475,9 @@ def _prepare_change(import_id, token):
 
 def _verify_state(current, token):
     request = TaskRequest.model_validate(current["payload"]["task_request"])
+    composed = current["payload"].get("service_action")
     result = task_writeback.verify_change(task_writeback.VerifyTaskChange(command=request.command), token,
-                                         expected_actor_id=str(request.binding.principal_id))
+        expected_actor_id=str(request.binding.principal_id), composed_action=ActionRequest.model_validate(composed) if composed else None)
     return {**result, "verification_command": request.command.model_dump(mode="json")}
 
 
@@ -375,9 +496,13 @@ def _write_state(import_id, token):
         result = proof
     elif proof["stale_baseline"]:
         return _pending(import_id, token, "target_or_state_changed", "任务或状态已改变，保留原请求等待重新审阅。", "semantic_conflict")
+    elif current["payload"].get("placement_reused"):
+        return _pending(import_id, token, "SOURCE_RECEIPT_UNVERIFIED", "原普通事实已有字段回执，当前无法准确核验；保留原结果交维护方处理，不重复写入。", "authority_missing", retryable=True)
     else:
         request = TaskRequest.model_validate(current["payload"]["task_request"])
-        result = task_writeback.execute_task_change(request.command, token)
+        composed = current["payload"].get("service_action")
+        result = (task_writeback._execute_state(request.command, ActionRequest.model_validate(composed), token, composed=True)
+                  if composed else task_writeback.execute_task_change(request.command, token))
     result = {**result, "verification_command": proof["verification_command"]}
     checkpoints.checkpoint("world_source_state_committed", {"import_id": import_id, "receipt_id": result["receipt"]["receipt_id"]})
     try:
@@ -413,12 +538,12 @@ def process_import(import_id, token):
                 problem = ("target_unknown", "没有选择准确目标映射，不猜测创建或挂载。", "target_unknown")
             elif item.quote is None or item.occurred_at is None:
                 problem = ("source_incomplete", "缺少必要依据或真实事实时点，不能用处理时刻补作事实时间。", "source_incomplete")
-            elif sources.other_material_version(conn, ctx, current):
+            elif not current["payload"].get("correction") and sources.other_material_version(conn, ctx, current):
                 problem = ("source_version_relation_unknown", "同一来源项已有另一版本记录，须明确更正/版本关系，不自动覆盖。", "semantic_conflict")
             if not problem:
                 try:
                     task = world_v03_readers.read_object(conn, ctx, parse_ref(item.target_ref)["object_id"])
-                    mapping = map_item(task, item)
+                    mapping = map_item(task, item, incremental=ctx.principal_type == "agent")
                 except GovernedError as exc:
                     if exc.code != "NOT_FOUND":
                         raise
@@ -462,9 +587,18 @@ def source_result(import_id, token):
         response = {"import": sources.import_view(current), "source_authorization_current": (
             selected["status"] == "active" and selected["version"] == current["selection_version"]),
             "source_record": None, "task_verification": None}
+        if ctx.principal_type == "agent":
+            grant = ctx.source_service
+            response["service_authorization_current"] = bool(grant["currently_valid"] and
+                str(grant["selection_id"]) == str(current["selection_id"]) and grant["selection_version"] == current["selection_version"])
+            response["source_authorization_current"] &= response["service_authorization_current"]
         if current["source_event_id"]:
             event = _event(conn, ctx, str(current["source_event_id"]))
             response["source_record"] = {"receipt": readers.action_receipt(conn, ctx, event["action_id"])["receipt"], "event": event}
+            if ctx.principal_type == "agent" and not current["payload"].get("mapping", {}).get("ordinary_fact", True):
+                from .world_app_receipt_mapping import service_decision_result
+
+                response["decision_verification"] = service_decision_result(conn, ctx, event)
             if current["payload"].get("mapping", {}).get("record_only"):
                 response["fact_verification"] = readback_record(conn, ctx, ActionRequest.model_validate(current["payload"]["event_command"]),
                                                                current["payload"]["source_receipt"])

@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('worldCapture', {
   chooseSelection: id => ipcRenderer.invoke('capture:action', 'select', id),
   start: () => ipcRenderer.invoke('capture:action', 'start'),
   stop: () => ipcRenderer.invoke('capture:action', 'stop'),
+  openAtLogin: value => ipcRenderer.invoke('capture:action', 'openAtLogin', value),
   checkUpdate: () => ipcRenderer.invoke('capture:action', 'checkUpdate'),
   installUpdate: () => ipcRenderer.invoke('capture:action', 'installUpdate'),
   onChange: callback => ipcRenderer.on('capture:changed', () => callback()),

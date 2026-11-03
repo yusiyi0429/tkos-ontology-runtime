@@ -53,7 +53,8 @@ function render(state) {
   $('selection').disabled = state.enabled || !state.location || !state.choices.length;
   $('history').textContent = state.history ? `${date(state.history.start_at, state.history.time_zone)} → ${state.history.end_at ? date(state.history.end_at, state.history.time_zone) : '持续增量'} (${state.history.time_zone})` : '尚未确认';
   $('start').disabled = state.enabled || !state.can_start;
-  $('stop').disabled = !state.enabled;
+  $('stop').disabled = !state.enabled && !state.capture_enabled;
+  $('open-at-login').checked = state.open_at_login;
   $('cutoff').textContent = date(state.observed_at);
   $('coverage-state').textContent = state.enabled ? '仅证明回执时点' : '未在采集';
   const pending = state.extraction;
@@ -78,6 +79,7 @@ $('file').onclick = () => action(() => window.worldCapture.chooseFile($('format'
 $('selection').onchange = () => action(() => window.worldCapture.chooseSelection($('selection').value));
 $('start').onclick = () => action(window.worldCapture.start);
 $('stop').onclick = () => action(window.worldCapture.stop);
+$('open-at-login').onchange = () => action(() => window.worldCapture.openAtLogin($('open-at-login').checked));
 $('check-update').onclick = () => action(window.worldCapture.checkUpdate);
 $('install-update').onclick = () => action(window.worldCapture.installUpdate);
 window.worldCapture.onChange(() => action(window.worldCapture.state));

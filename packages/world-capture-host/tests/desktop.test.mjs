@@ -195,3 +195,27 @@ test('the native application logs in through the system browser, keeps the token
     await rm(temporary, { recursive: true, force: true });
   }
 });
+
+test('closing the settings window keeps the component running; only quitting from its menu ends it', { timeout: 60000 }, async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'world-native-tray-'));
+  const application = await electron.launch({ executablePath: electronPath, args: [root, `--user-data-dir=${profile}`], timeout: 20000 });
+  try {
+    const page = await application.firstWindow();
+    await page.getByRole('heading', { name: '让工作变化有去处。' }).waitFor();
+    // Setup is incomplete, so the window opens by itself.
+    assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
+    assert.equal(await page.getByLabel('开机时在后台自动运行').isChecked(), true);
+    let exited = false;
+    application.process().once('exit', () => { exited = true; });
+    await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    assert.equal(exited, false);
+    assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(window => window.isVisible())).then(String), 'false');
+    // Opening again shows the same window and state.
+    await application.evaluate(({ app }) => app.emit('second-instance'));
+    assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), true);
+  } finally {
+    await application.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});

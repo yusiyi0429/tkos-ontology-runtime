@@ -138,9 +138,10 @@ test('an internal app replacement preserves OS login, source choice and a pendin
     assert.equal(JSON.parse(await readFile(join(stateDirectory, checkpointName), 'utf8')).pending, null);
     application = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`] });
     page = await application.firstWindow();
-    await page.getByText('合成测试成员', { exact: true }).waitFor();
-    await page.getByRole('button', { name: '启用采集' }).click();
+    // Capture the person enabled before quitting resumes by itself, without opening the window or a click.
     await page.getByText('本次覆盖已读回。', { exact: false }).waitFor();
+    assert.equal((await page.evaluate(() => window.worldCapture.state())).enabled, true);
+    assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
     assert.equal(deliveries, 1);
   } finally {
     releaseImport();

@@ -55,6 +55,56 @@ test('the managed host actually watches selected files and persists acknowledged
   assert.equal((await readFile(join(f.directory, `source-${f.selection.selection_id}.json`), 'utf8')).includes('RAW_SYNTHETIC'), false);
 });
 
+test('enabled capture resumes after a restart or replacement until the person stops it', async t => {
+  const f = await fixture(t);
+  const reopen = async version => {
+    const host = await CaptureHost.open({ directory: f.directory, version, connection: f.connection });
+    f.hosts.push(host);
+    return host;
+  };
+  assert.equal(f.host.view().capture_enabled, false);
+  assert.equal(f.host.view().open_at_login, true);
+  assert.equal((await f.host.enable()).status, 'accepted');
+  // Quitting or a manual replacement drains the request; it is not the person's stop.
+  await f.host.stop({ finishCurrent: true });
+  const replaced = await reopen('0.1.1');
+  assert.equal((await replaced.resume()).enabled, true);
+  assert.equal(replaced.view().capture_enabled, true);
+
+  // A pause the person did not choose keeps the intent; the next resume rechecks authorization first.
+  f.revoke();
+  await appendFile(f.file, f.record('after-revocation'));
+  await until(() => !replaced.view().enabled && replaced.view().status === 'permission_denied');
+  assert.equal(replaced.view().capture_enabled, true);
+  const paused = await reopen('0.1.1');
+  assert.equal((await paused.resume()).enabled, false);
+  assert.equal(paused.view().status, 'permission_denied');
+  assert.equal(paused.view().capture_enabled, true);
+
+  // After the person stops, a restart stays stopped.
+  assert.equal((await paused.disable()).capture_enabled, false);
+  const stopped = await reopen('0.1.1');
+  assert.equal((await stopped.resume()).enabled, false);
+  const saved = JSON.parse(await readFile(join(f.directory, 'settings.json'), 'utf8'));
+  assert.equal(saved.capture_enabled, false);
+});
+
+test('a changed location or selection must be enabled again; preferences survive in the private settings', async t => {
+  const f = await fixture(t);
+  await f.host.enable();
+  await f.host.remember({ open_at_login: false });
+  await f.host.chooseSelection(f.selection.selection_id);
+  assert.equal(f.host.view().capture_enabled, false);
+  assert.equal(f.host.view().enabled, false);
+  await f.host.enable();
+  await f.host.chooseLocation(f.local, 'codex-rollout-jsonl/1');
+  assert.equal(f.host.view().capture_enabled, false);
+  const reopened = await CaptureHost.open({ directory: f.directory, version: '0.1.0', connection: f.connection });
+  f.hosts.push(reopened);
+  assert.equal(reopened.view().open_at_login, false);
+  assert.equal((await reopened.resume()).enabled, false);
+});
+
 test('the last real file change during the first external receive is processed without another event', async t => {
   const f = await fixture(t);
   const blocked = blockedReceive(f);
@@ -228,6 +278,16 @@ test('invalid component settings are preserved for recovery instead of silently 
   await writeFile(file, invalid);
   await assert.rejects(CaptureHost.open({ directory: f.directory, version: '0.1.0' }));
   assert.equal(await readFile(file, 'utf8'), invalid);
+  // Settings written before 0.1.4 have no capture or login preference; an unreadable preference is still invalid.
+  const earlier = { format: 'world-capture-host/1', device_id: f.host.settings.device_id, location: null,
+    source_format: 'codex-rollout-jsonl/1', selection_id: null };
+  await writeFile(file, JSON.stringify(earlier));
+  const upgraded = await CaptureHost.open({ directory: f.directory, version: '0.1.4' });
+  assert.deepEqual([upgraded.view().capture_enabled, upgraded.view().open_at_login], [false, true]);
+  const wrong = JSON.stringify({ ...earlier, capture_enabled: 'yes' });
+  await writeFile(file, wrong);
+  await assert.rejects(CaptureHost.open({ directory: f.directory, version: '0.1.4' }));
+  assert.equal(await readFile(file, 'utf8'), wrong);
 });
 
 test('component state is private to the OS user on the actual platform', async t => {

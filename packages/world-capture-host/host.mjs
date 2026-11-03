@@ -37,7 +37,9 @@ export class CaptureHost {
     try {
       const saved = JSON.parse(await readFile(join(host.directory, 'settings.json'), 'utf8'));
       if (saved.format !== 'world-capture-host/1' || !/^[0-9a-f-]{36}$/.test(saved.device_id)
-        || Object.keys(saved).some(key => !['format', 'device_id', 'location', 'source_format', 'selection_id'].includes(key))) {
+        || Object.keys(saved).some(key => !['format', 'device_id', 'location', 'source_format', 'selection_id',
+          'capture_enabled', 'open_at_login'].includes(key))
+        || ['capture_enabled', 'open_at_login'].some(key => Object.hasOwn(saved, key) && typeof saved[key] !== 'boolean')) {
         throw new Error('Invalid component settings; preserve the original file for recovery.');
       }
       host.settings = saved;
@@ -54,7 +56,7 @@ export class CaptureHost {
     this.connection = connection;
     this.onChange = onChange;
     this.settings = { format: 'world-capture-host/1', device_id: randomUUID(), location: null,
-      source_format: formats[0][0], selection_id: null };
+      source_format: formats[0][0], selection_id: null, capture_enabled: false, open_at_login: true };
     this.status = 'not_connected';
     this.person = null;
     this.choices = [];
@@ -78,11 +80,12 @@ export class CaptureHost {
       source_format: this.settings.source_format, selection_id: this.settings.selection_id,
       person: this.person, choices: this.choices.map(item => ({ id: item.selection_id, title: item.choice.source.source_id,
         history: item.choice.history, targets: item.choice.target_task_ids })), history: this.selection?.choice.history ?? null,
-      enabled: this.enabled, busy: this.busy !== null, status: this.status, message: messages[this.status] ?? messages.gap,
+      enabled: this.enabled, capture_enabled: this.settings.capture_enabled === true,
+      open_at_login: this.settings.open_at_login !== false, busy: this.busy !== null, status: this.status, message: messages[this.status] ?? messages.gap,
       observed_at: this.coverage?.last_complete_check_at ?? null, coverage_current: false,
       can_start: !!(this.source && this.person?.access_level === 'full'),
       extraction: this.extraction?.view() ?? null,
-      background: '保持本组件打开时运行；关闭聊天或 Agent 不影响。退出本组件、注销或关机后暂停。' };
+      background: '启用后在后台运行，关闭本窗口或 Agent 不影响；重启、换版或开机后自动恢复，恢复前重新核对登录与来源授权。本人停止或退出本组件后暂停。' };
   }
 
   changed(status) { this.status = status; this.onChange(this.view()); }
@@ -127,7 +130,7 @@ export class CaptureHost {
     await this.stop();
     const location = await prepareSourceLocation(root);
     await AgentExtraction.discard(this.directory, this.settings.selection_id);
-    this.settings = { ...this.settings, location, source_format: format, selection_id: null };
+    this.settings = { ...this.settings, location, source_format: format, selection_id: null, capture_enabled: false };
     await this.save();
     return this.refresh();
   }
@@ -141,10 +144,32 @@ export class CaptureHost {
       device_id: this.settings.device_id, format: this.settings.source_format });
     if (!await this.connection.authorize(source)) throw new Error('permission_denied');
     if (this.settings.selection_id !== id) await AgentExtraction.discard(this.directory, this.settings.selection_id);
-    this.settings.selection_id = id;
+    this.settings = { ...this.settings, selection_id: id, capture_enabled: false };
     await this.save();
     return this.refresh();
   }
+
+  // Only the person's own enable and stop change whether capture resumes; pauses for login, authorization or
+  // connection keep it, and a changed location or selection must be enabled again.
+  async remember(settings) {
+    if (Object.entries(settings).every(([key, value]) => this.settings[key] === value)) return;
+    this.settings = { ...this.settings, ...settings };
+    await this.save();
+  }
+
+  async enable() {
+    await this.remember({ capture_enabled: true });
+    return this.start();
+  }
+
+  async disable() {
+    try { await this.remember({ capture_enabled: false }); }
+    finally { await this.stop(); }
+    return this.view();
+  }
+
+  // Startup, reconnect and retry: start() rechecks the current login and source authorization before reading.
+  async resume() { return this.settings.capture_enabled ? this.start() : this.refresh(); }
 
   async start() {
     await this.stop();

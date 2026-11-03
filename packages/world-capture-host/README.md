@@ -55,7 +55,7 @@ OS 存储不能抵御本机同一用户下的恶意代码。打包后的程序�
 
 **断开、停用与卸载。** “断开并删除本机凭证”先停止任务与新获取，再尽力经 `/revoke` 吊销本机持有的令牌（10 秒超时），然后删除该 exact target；`account.json` 只留注册的 client。重新连接成功、替换上一枚之前，也先这样吊销上一枚再删它的本机秘密。吊销失败（网络、world 不可用等）不阻止删除本机秘密，界面如实说明“服务端吊销未确认，凭证到期前可能仍有效，可请管理员吊销”，并列出 client_id 与签发时间；管理员用控制面 `tkos-governed-control list-credentials` 找到 `issued_to=world-local-capture/<设备 id>` 的凭证，再 `revoke-credential`。吊销确认后界面只说已在服务端吊销，不再提示找管理员。未确认的清单（只有 client_id、签发时间、scope 与 principal，没有令牌）写在 `account.json` 的 `unrevoked` 里，重启后照样显示；之后吊销得到确认（重启后重试本机仍留着的那枚，或同一人经同一 client 再登录、由 world 吊销旧的）才从清单移除。Windows 卸载时 Squirrel 以 `--squirrel-uninstall` 启动本程序，组件先按 `capture` 与 `capture-test` 中的 `account.json` 删除 exact target 与元数据再交给 Squirrel（尽力而为，失败不阻断卸载；卸载不联网，不调 `/revoke`）；Windows CI 的 `npm run test:uninstall` 在一次性 runner 上登录后执行 `Update.exe --uninstall`，核对测试名条目被删除；CI 未运行前不算通过。macOS 把 app 拖进废纸篓不会运行任何代码：卸载前应先在组件内断开；否则钥匙串条目（service `com.example.world.capture.oauth.v1`）会留在 login keychain，可在“钥匙串访问”中删除，服务端凭证仍需管理员吊销（或等这台设备上同一人用同一 client 再登录时由 world 吊销）。
 
-**后台运行。** 本次不注册 LaunchAgent / Task Scheduler；组件只在本身打开时运行，提案中的后台登录项另行实现与验收。
+**后台运行。** 窗口只是设置入口：关闭窗口只隐藏，采集继续；菜单栏（Windows 为任务栏通知区域）留一个入口，显示一行状态，可打开设置、停止采集、退出。本人点“启用采集”后，`settings.json` 记下 `capture_enabled`；之后重启、换版（含内部试用手动替换）、签名更新重启或开机，组件都先按原规则核对登录与来源授权再自动续采，窗口不弹出。只有本人点“停止采集”（窗口或菜单）、断开账号，或更换目录、来源选择才清除它；登录失效、授权变化、连接中断等暂停不清除，连接中断时每分钟重试一次，重新连接成功后自动续采。开机运行（`open_at_login`）默认开启，窗口里可关；只在打包后的正式地址构建上用 Electron `setLoginItemSettings` 登记（macOS 登录项；Windows 当前用户 Run 项，Squirrel 安装经 `Update.exe --processStart`），回环测试 world 和开发运行不登记。登录失效、来源授权或位置变化需要本人处理时，若窗口不在前台，组件发一次系统通知（同一问题不重复），点击打开设置，登录失效时直接开始重新连接；这是飞书提醒（#289）接通前的兜底。未签名构建在 macOS 上登记登录项与通知的系统提示、Windows 组织策略的影响需在真实电脑验收。
 
 ## 来源提炼
 
@@ -70,7 +70,7 @@ OS 存储不能抵御本机同一用户下的恶意代码。打包后的程序�
 
 当前获准先按[内部试用方案](../../docs/world-internal-trial.md)推进，不以付费证书为安装试用前置。维护方设置 `WORLD_CAPTURE_BUILD=internal`、`WORLD_CAPTURE_ORIGIN` 为获准 HTTPS world，再运行 `npm run make`，得到 Mac DMG/ZIP、Windows ZIP；用 `npm run test:trial-package` 核实际包内配置。应用显示内部试用和退出后替换方式，不使用原生自动更新 feed；退出先等待在途工作落盘。正式签名构建配置仍单独保留。
 
-宿主独立于 Agent 进程；仅在本组件打开、用户登录、本机来源可用且授权有效时运行。退出组件先停止监听和新读取，再等待在途请求落到原 checkpoint；不注册开机任务。注销/关机期间不获取新本机内容；重开后重新核对同人同公司和原选择，复用同一来源进度及原请求。每日 20:30 之后按来源已确认的时区做一次日终检查，不推定这一天有业务进展；无增量仅产生运行回执。历史补传范围仍由已确认的 Source 选择决定。
+宿主独立于 Agent 进程；在组件进程运行（关闭窗口不算退出）、用户登录、本机来源可用且授权有效时运行。退出组件先停止监听和新读取，再等待在途请求落到原 checkpoint。注销/关机期间不获取新本机内容；重开或开机后重新核对同人同公司和原选择，复用同一来源进度及原请求，本人启用过的采集自动续采。每日 20:30 之后按来源已确认的时区做一次日终检查，不推定这一天有业务进展；无增量仅产生运行回执。历史补传范围仍由已确认的 Source 选择决定。
 
 设置仅保存设备公开 id、所选位置、格式和来源选择 id；登录元数据见上节；必要增量计划沿原 checkpoint 私有保存，待提炼队列只存定位元数据与 Agent 交回的有限结果；本机通道描述与密钥文件只在采集启用期间存在。POSIX 用户目录 0700、文件 0600；Windows 用系统 `whoami /user` 与 `icacls` 将组件目录的继承权限收敛到当前用户和 SYSTEM。它们不用于业务身份、凭证保存或权限扩大。UI 不显示原文、内部错误、日志或秘密；主进程的有限 IPC 不允许远程导航、任意路径读取或 shell 执行。
 

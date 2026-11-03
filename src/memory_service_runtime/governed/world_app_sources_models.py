@@ -186,15 +186,29 @@ class PrepareSourceChoice(SourceModel):
     calendar: SourceWorkCalendar | None = None
 
 
+class ComponentWindowConfirmation(DialogueConfirmation):
+    """本人在 World Capture 窗口点「确认并开始采集」：同样是本人凭证下的自述，只是确认的地方不在 Agent 对话里。"""
+    mode: Literal["component_window"]
+
+
+# 选择记录里的确认依据按确认的地方记，不把窗口里的点击说成对话里的确认。
+AUTHORIZATION_BASIS = {"current_dialogue": "reported_current_dialogue", "component_window": "reported_component_window"}
+
+
 class SourceChoiceSubmission(SourceModel):
     request: SourceChoiceRequest
-    confirmation: DialogueConfirmation
+    confirmation: Annotated[DialogueConfirmation | ComponentWindowConfirmation, Field(discriminator="mode")]
 
     @model_validator(mode="after")
     def same_choice(self):
         if self.confirmation.approved_digest != self.request.digest:
             raise ValueError("The decision must name this exact source choice.")
         return self
+
+
+class DialogueSourceChoiceSubmission(SourceChoiceSubmission):
+    """Agent 入口只代交本人在对话里的确认；窗口确认只由组件自己提交。"""
+    confirmation: DialogueConfirmation
 
 
 class SourceAssignment(SourceModel):

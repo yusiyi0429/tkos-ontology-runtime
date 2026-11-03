@@ -60,3 +60,46 @@ test('a new caller replays only the original lost run report then checks current
     binding: { ...source.binding, principal_id: randomUUID() } } }, callbacks), /different person/);
   assert.equal(writes, 1);
 });
+
+test('when the replayed report shows its delivery failed, the same call sends that plan again and then checks the source', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'world-run-state-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const sourceFile = join(root, 'session.jsonl');
+  const statePath = join(root, 'component', 'state.json');
+  const at = '2026-10-28T12:00:00.000Z';
+  const source = { source_id: 'source:checkpoint', device_id: 'device:a', root: sourceFile, canonical_root: sourceFile,
+    format: 'codex-rollout-jsonl/1', selection_id: randomUUID(), selection_version: 1,
+    binding: { scope_id: randomUUID(), principal_id: randomUUID() }, history: { from: '2026-10-20T00:00:00Z', to: null } };
+  await writeFile(sourceFile, [
+    { type: 'session_meta', payload: { id: 'synthetic-checkpoint' } },
+    { type: 'event_msg', timestamp: at, payload: { type: 'task_complete', turn_id: 'turn-a', last_agent_message: '本机合成结论' } },
+  ].map(JSON.stringify).join('\n') + '\n');
+  source.canonical_root = await realpath(sourceFile);
+  const options = { source, device_id: source.device_id, state_path: statePath, trigger: 'source_change',
+    request_key: `source-run:${randomUUID()}`, authorize: async () => true, observed_at: at,
+    resolve: () => ({ classification: 'fact', target_ref: `${randomUUID()}@1`, field_key: 'state/current_state',
+      quote: '本机合成结论', value: '一次真实必要增量', occurred_at: at }) };
+  // The login expires mid-run: both the delivery and the run report are refused.
+  let online = false;
+  let writes = 0;
+  const reports = [];
+  const callbacks = { now: () => at,
+    receive: async () => { if (!online) throw new Error('Login expired.'); writes += 1; return { accepted: true, import_ids: [randomUUID()] }; },
+    report: async (id, body) => {
+      if (!online) throw new Error('Login expired.');
+      reports.push(body);
+      return { run: { ...body, run_id: randomUUID(), selection_id: id, binding: source.binding } };
+    } };
+  const lost = await runStoredSource(options, callbacks);
+  assert.equal(lost.status, 'run_receipt_unknown');
+  assert.equal(JSON.parse(await readFile(statePath, 'utf8')).pending.phase, 'report');
+  online = true;
+  const resumed = await runStoredSource({ ...options, request_key: `source-run:${randomUUID()}` }, callbacks);
+  assert.equal(resumed.status, 'accepted');
+  assert.equal(writes, 1);
+  assert.equal(reports[0].delivery_status, 'unknown');
+  assert.equal(reports[1].accepted_batches, 1);
+  assert.equal(resumed.report.planned_batches, 0);
+  assert.equal(new Set(reports.map(report => report.request_key)).size, 3);
+  assert.equal(JSON.parse(await readFile(statePath, 'utf8')).pending, null);
+});

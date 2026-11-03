@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CaptureHost } from '../host.mjs';
@@ -60,5 +60,27 @@ export async function until(predicate) {
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error('The expected component state was not observed.');
     await new Promise(resolve => setTimeout(resolve, 20));
+  }
+}
+
+// Polls the window's component state from the test process: page.waitForFunction does not wait for a promise.
+export async function stateUntil(page, predicate, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const state = await page.evaluate(() => window.worldCapture.state());
+    if (predicate(state)) return state;
+    if (Date.now() > deadline) throw new Error(`The expected component state was not observed (status ${state.status}, account ${state.account?.status}).`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
+
+// account.json first records only the registered client; a connected login is reported before its metadata lands.
+export async function savedLogin(file, timeout = 10000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const text = await readFile(file, 'utf8').catch(() => '');
+    if (text.includes('"scope_id"')) return text;
+    if (Date.now() > deadline) throw new Error('The connected login was not saved.');
+    await new Promise(resolve => setTimeout(resolve, 50));
   }
 }

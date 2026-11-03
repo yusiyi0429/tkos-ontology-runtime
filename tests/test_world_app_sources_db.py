@@ -115,6 +115,28 @@ def test_source_read_transfer_and_business_decisions_are_separate_and_selection_
     assert revoked.json()["selection"]["status"] == "revoked" and revoked.json()["selection"]["version"] == 2
 
 
+def test_a_window_confirmation_is_recorded_as_the_component_window_not_as_a_dialogue(world):
+    client, task = world.w.clients["ic"], world.made["T_assigned"]
+    choice = {**_choice(task), "source": {"adapter": "work-increment/0.1", "source_id": "local-capture-codex-window",
+                                          "locator": "local-capture:local-capture-codex-window"},
+              "transfer_evidence": {"kind": "own_material", "reference": "world-capture:window/transfer"}}
+    request = client.post("/v1/world-app/sources/prepare", json={"choice": choice}).json()["request"]
+    submission = _confirm(request)
+    submission["confirmation"].update(mode="component_window", text="在 World Capture 窗口点了「确认并开始采集」。")
+    saved = client.post("/v1/world-app/sources", json=submission)
+    assert saved.status_code == 200, f"HTTP {saved.status_code}"
+    selected = saved.json()["selection"]
+    assert selected["authorization_basis"] == "reported_component_window"
+    assert selected["confirmation"]["mode"] == "component_window"
+    assert client.post("/v1/world-app/sources", json=submission).json()["selection"]["selection_id"] == selected["selection_id"]
+    # The same request confirmed elsewhere is another decision, not a replay of the window confirmation.
+    submission["confirmation"]["mode"] = "current_dialogue"
+    assert client.post("/v1/world-app/sources", json=submission).status_code != 200
+    unknown = _confirm(request)
+    unknown["confirmation"]["mode"] = "agent_claimed"
+    assert client.post("/v1/world-app/sources", json=unknown).status_code == 422
+
+
 def test_an_authorized_ordinary_increment_updates_actual_task_state_without_confirming_completion(world):
     client, task = world.w.clients["ic"], world.made["T_prog"]
     selected = _select(client, task)

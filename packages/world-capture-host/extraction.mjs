@@ -112,8 +112,9 @@ export class AgentExtraction {
 
   view() {
     const waiting = this.waiting();
-    const since = waiting.map(entry => entry.first_observed_at).filter(Boolean).sort()[0] ?? null;
-    return { pending: waiting.length, submitted: this.state.results.length, since, source_format: this.state.source_format };
+    const observed = waiting.map(entry => entry.first_observed_at).filter(Boolean).sort();
+    return { pending: waiting.length, submitted: this.state.results.length, since: observed[0] ?? null, latest: observed.at(-1) ?? null,
+      source_format: this.state.source_format };
   }
 
   async progress() {
@@ -195,8 +196,11 @@ export async function openChannel({ directory, host }) {
       const extraction = host.extraction;
       if (!host.enabled || !extraction) return reply(response, 409, { code: 'capture_not_running' });
       const authorize = context => host.authorize(context);
-      if (route === 'GET /v1/status') return reply(response, 200, { status: host.status, ...extraction.view() });
-      const input = route === 'POST /v1/results' ? await body(request) : null;
+      if (route === 'GET /v1/status') return reply(response, 200, { status: host.status, ...extraction.view(), auto: host.rounds?.view() ?? null });
+      const input = request.method === 'POST' ? await body(request) : null;
+      // The plugin's Agent hook: whether a background round is due now, and how the one it started ended.
+      if (route === 'POST /v1/auto/claim') return reply(response, 200, await host.autoClaim(input?.trigger));
+      if (route === 'POST /v1/auto/finish') return reply(response, 200, { recorded: await host.rounds.finish(input ?? {}) });
       const format = route === 'GET /v1/pending' ? url.searchParams.get('format') : input?.format;
       if (!['GET /v1/pending', 'POST /v1/results'].includes(route)) return reply(response, 404, { code: 'not_found' });
       if (format !== host.source.format) return reply(response, 403, { code: 'format_not_owned' });
@@ -208,11 +212,14 @@ export async function openChannel({ directory, host }) {
           .map(({ item_id, item_version, locator }) => ({ item_id, item_version, locator, ...originals.get(locator) }));
         const waiting = extraction.waiting();
         return reply(response, 200, { format, source_id: host.source.source_id, pending: waiting.length,
-          waiting_for_source: waiting.filter(entry => !originals.has(entry.locator)).length, items });
+          waiting_for_source: waiting.filter(entry => !originals.has(entry.locator)).length, items,
+          time_zone: host.selection?.choice.history?.time_zone ?? null,
+          targets: await host.targetRefs().catch(() => []) });
       }
       if (!Array.isArray(input.results) || !input.results.length || input.results.length > 20
         || Object.keys(input).some(field => !['format', 'results'].includes(field))) return reply(response, 422, { code: 'invalid_request' });
       const outcome = await extraction.submit(input.results, authorize);
+      await host.rounds?.accepted(outcome.accepted.length);
       if (outcome.accepted.length) void host.run('manual_retry');
       return reply(response, 200, { ...outcome, delivery: outcome.accepted.length ? 'scheduled' : 'none' });
     } catch (error) {

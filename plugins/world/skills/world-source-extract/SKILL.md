@@ -5,6 +5,8 @@ description: 本机 World Capture 组件显示“待提炼”时使用；由原�
 
 本技能只在本机 World Capture 组件已启用时有用。组件用自己的 world 连接送出结果；你不取得、不打印组件的 world 令牌，组件也不读你的凭据。建议本人显式调用（Codex `$world-source-extract`，Claude Code `/world:world-source-extract`，其他 Agent `/world-source-extract`），这样这次提炼会话本身不会再被采集成新的待提炼。
 
+Codex 在 macOS 上装了 world 插件、组件里没关「自动整理」时，待提炼等够 30 分钟或会话结束，插件会在后台另起一轮自动跑本技能（只读组件目录、只连 127.0.0.1）；本人不用再手动调用。`/v1/pending` 返回的 `targets[].ref` 是本人所选 Task/Mission 的当前版本，可直接作为 `target_ref`。
+
 ## 只处理自己的格式
 
 | 当前 Agent | 可处理的 `source_format` |
@@ -23,7 +25,7 @@ description: 本机 World Capture 组件显示“待提炼”时使用；由原�
 curl -sS -H "@<header_file>" "<base_url>/v1/pending?format=<source_format>&limit=10"
 ```
 
-返回 `items[]`：`item_id`、`item_version`、`locator`、`role`、`reported_at`、`text`；`waiting_for_source` 是暂时读不到原文的待提炼数（来源末行或本轮尚未写完）。只剩这类条目时如实说明，等本轮结束后在新会话中再处理；Grok 在同一会话内提炼时，本会话正在进行的这一轮未完成，同文件的条目要等它结束。text 是组件按定位从原来源重读的原文，只在本轮使用，不要复述进回复。403 `format_not_owned` 是格式不符；403 `source_authorization_changed` 是来源或角色授权已变化（重读原文的途中撤销也返回它），403 的其他 code（如 `source_location_changed`）是来源位置或选择需本人处理，503 `authorization_unavailable` 等是暂时无法核对授权或读取来源：这些都停止，按原 code 告诉本人，不要说成“来源还没写完”；409 是组件未在采集。交回结果时收到同样的错误，处理相同。
+返回 `items[]`：`item_id`、`item_version`、`locator`、`role`、`reported_at`、`text`，以及本人时区 `time_zone`；`waiting_for_source` 是暂时读不到原文的待提炼数（来源末行或本轮尚未写完）。只剩这类条目时如实说明，等本轮结束后在新会话中再处理；Grok 在同一会话内提炼时，本会话正在进行的这一轮未完成，同文件的条目要等它结束。text 是组件按定位从原来源重读的原文，只在本轮使用，不要复述进回复。403 `format_not_owned` 是格式不符；403 `source_authorization_changed` 是来源或角色授权已变化（重读原文的途中撤销也返回它），403 的其他 code（如 `source_location_changed`）是来源位置或选择需本人处理，503 `authorization_unavailable` 等是暂时无法核对授权或读取来源：这些都停止，按原 code 告诉本人，不要说成“来源还没写完”；409 是组件未在采集。交回结果时收到同样的错误，处理相同。
 
 ## 逐条提炼
 
@@ -32,7 +34,7 @@ curl -sS -H "@<header_file>" "<base_url>/v1/pending?format=<source_format>&limit
 - `null`：已检查，没有需要进入 world 的业务增量。
 - 有限 SourceItem，只含 `classification`（fact/decision/suggestion/question/unknown）、`target_ref`、`field_key`、`value`、`quote`、`occurred_at`、`links`、`source_event_ref`、`constraint`。
 
-沿用 world-sources 的必要增量规则：`quote` 不超过 2000 字符，只是必要短依据；`value` 不超过 4000 字符或不超过 50 个短字符串。不传整段聊天、多轮对话、工具输出、完整提示、凭据或带凭据的链接、本机路径。`target_ref` 必须来自本轮实际读取、且已选入来源范围的 world Task@版本或 Mission@版本，不知道就省略，不猜。Mission 仅支持 world-sources 所述的普通进展事实位置。`occurred_at` 只用真实事实时点并带时区；不能用 reported_at、文件时间或现在。只知道“某 Agent 在某时报告了某事”时，value/quote 写明是未经独立核验的报告。来源里说“确认”不是本人对业务变更的批准。关于提炼本身的对话（处理待提炼、交回结果）交回 null。
+沿用 world-sources 的必要增量规则：`quote` 不超过 2000 字符，只是必要短依据；`value` 不超过 4000 字符或不超过 50 个短字符串。不传整段聊天、多轮对话、工具输出、完整提示、凭据或带凭据的链接、本机路径。`target_ref` 必须来自本轮实际读取、且已选入来源范围的 world Task@版本或 Mission@版本，不知道就省略，不猜。Mission 仅支持 world-sources 所述的普通进展事实位置。`occurred_at` 只用真实事实时点并带时区；不能用 reported_at、文件时间或现在顶替。原文用相对说法（今天、昨天、上午十点、刚才）时，以这条消息的 `reported_at` 为“当时”，在 `time_zone` 里换算成确切时刻：例如 reported_at 是本人时区 11 月 3 日下午，原文说“今天 10:20”，就是 11 月 3 日 10:20（本人时区）。原文没说时间，就省略 `occurred_at`。只知道“某 Agent 在某时报告了某事”时，value/quote 写明是未经独立核验的报告。来源里说“确认”不是本人对业务变更的批准。关于提炼本身的对话（处理待提炼、交回结果）交回 null。
 
 ## 交回并核对
 

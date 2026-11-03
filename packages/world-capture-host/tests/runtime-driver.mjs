@@ -40,7 +40,22 @@ try {
     const receive = connection.receive;
     connection.receive = async batch => { await receive(batch); process.exit(74); };
   }
-  const host = await CaptureHost.open({ directory: input.directory, version: '0.1.0', connection });
+  const host = await CaptureHost.open({ directory: input.directory, version: '0.1.0', connection,
+    locations: [{ format: 'codex-rollout-jsonl/1', path: input.root }] });
+  if (input.window) {
+    // The first-run window: list the person's tasks, ask world for the suggested date, then confirm in the window.
+    await host.refresh();
+    const { targets } = await host.setupOptions();
+    const suggested = await host.suggest({ format: 'codex-rollout-jsonl/1', workdays: input.window.workdays, time_zone: input.window.time_zone });
+    const view = await host.setup({ format: 'codex-rollout-jsonl/1', root: null, task_ids: input.window.task_ids,
+      start_date: input.window.start_date ?? suggested.start_date, time_zone: input.window.time_zone, workdays: input.window.workdays });
+    await host.busy;
+    const final = host.view();
+    await host.stop();
+    process.stdout.write(JSON.stringify({ targets, suggested, status: view.status, final: final.status, enabled: final.enabled,
+      selection_id: final.selection_id, extraction: final.extraction }));
+    process.exit(0);
+  }
   if (!input.resume) {
     await host.chooseLocation(input.root, 'codex-rollout-jsonl/1');
     await host.chooseSelection(input.selection_id);

@@ -54,8 +54,9 @@ export async function runStoredSource({ state_path, ...options }, callbacks) {
     if (!runAcknowledged(stored, context, report)) return { status: 'run_receipt_unknown', report, progress: null };
     await commit(plan, delivery);
     recovered = stored;
-    if (!delivery.progress) return { status: delivery.status, run: stored, progress: null };
-  } else if (state.pending) {
+  }
+  // A plan that was prepared, or whose replayed report shows its delivery did not finish, is sent again first.
+  if (state.pending) {
     if (state.pending.phase !== 'prepared') throw new TypeError('The component checkpoint has an unknown phase.');
     const run = state.pending.run ?? { trigger: options.trigger, request_key: options.request_key, started_at: options.observed_at };
     const result = await finishRun(state.pending.plan, run, io);

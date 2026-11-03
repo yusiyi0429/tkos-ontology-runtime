@@ -83,3 +83,28 @@ test('credentials cannot follow HTTP redirects to another service', async t => {
   assert.equal(s.calls.length, 1);
   assert.throws(() => runtimeConnection({ origin: 'http://example.com', credential: async () => 'unused' }));
 });
+
+test('the setup list holds only in-progress Tasks and Missions the person is responsible for; a 422 is a refusal, not an outage', async t => {
+  const me = randomUUID();
+  const ids = { mine: randomUUID(), other: randomUUID(), closed: randomUUID(), mission: randomUUID() };
+  const object = (id, type, owner) => ({ object_id: id, business: { object_type: type, title: `${type} ${id.slice(0, 4)}` },
+    identity: { responsible: { principals: [{ principal_id: owner }] } } });
+  const s = await server(t, path => {
+    if (path.startsWith('/v1/world/objects?type=Task')) {
+      return { body: { items: [{ object_id: ids.mine, lifecycle: { status: 'in_progress' } }, { object_id: ids.other, lifecycle: { status: 'in_progress' } },
+        { object_id: ids.closed, lifecycle: { status: 'closed' } }], next_cursor: null } };
+    }
+    if (path.startsWith('/v1/world/objects?type=Mission')) return { body: { items: [{ object_id: ids.mission, lifecycle: { status: 'in_progress' } }], next_cursor: null } };
+    if (path === `/v1/world/objects/${ids.mine}`) return { body: object(ids.mine, 'Task', me) };
+    if (path === `/v1/world/objects/${ids.other}`) return { body: object(ids.other, 'Task', randomUUID()) };
+    if (path === `/v1/world/objects/${ids.mission}`) return { body: object(ids.mission, 'Mission', me) };
+    if (path === '/v1/world-app/sources') return { status: 422, body: { detail: 'synthetic refusal' } };
+    return { status: 404, body: {} };
+  });
+  const connection = runtimeConnection({ origin: s.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY' });
+  const targets = await connection.targets(me);
+  assert.deepEqual(targets.map(item => [item.id, item.type]), [[ids.mine, 'Task'], [ids.mission, 'Mission']]);
+  // A closed Task's object is never read.
+  assert.equal(s.calls.some(call => call.path === `/v1/world/objects/${ids.closed}`), false);
+  await assert.rejects(connection.choose({}), /request_refused/);
+});

@@ -10,7 +10,7 @@ from . import canon, db, workbench, world_v03_readers
 from .errors import GovernedError
 from .routes import bearer
 from .world_app_common import authorize_binding
-from .world_app_sources_models import INTERFACE_VERSION, PrepareSourceChoice, SourceChoiceSubmission, SourceVersion, ImportSource, ClarifySource
+from .world_app_sources_models import AUTHORIZATION_BASIS, INTERFACE_VERSION, PrepareSourceChoice, SourceChoiceSubmission, SourceVersion, ImportSource, ClarifySource
 from . import world_app_sources_store as sources
 from .world_app_sources_guards import require_source_person as _personal
 
@@ -65,7 +65,7 @@ def select_source(body: SourceChoiceSubmission, token: Annotated[str, Depends(be
         authorize_binding(ctx, body.request.binding)
         payload = {"choice": body.request.choice.model_dump(mode="json"),
                    "confirmation": body.confirmation.model_dump(mode="json"),
-                   "authorization_basis": "reported_current_dialogue"}
+                   "authorization_basis": AUTHORIZATION_BASIS[body.confirmation.mode]}
         existing = sources.selection_for_request(conn, ctx, body.request.request_key, payload)
         if existing:
             return {"selection": sources.selection_view(existing)}

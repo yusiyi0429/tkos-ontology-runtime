@@ -155,3 +155,29 @@ def test_extraction_wait_counts_only_the_delivered_version_up_to_its_delivering_
     timing = api.get("/v1/world-app/source-observations/imports", params={"import_id": import_id}).json()["items"][0]
     waited = timing["durations"]["awaiting_local_extraction"]
     assert waited["basis"] == "recorded_endpoints" and waited["seconds"] == 15 * 60, waited
+
+
+def test_window_setup_confirms_in_the_component_and_lists_only_the_persons_in_progress_work(world, capture_runtime, tmp_path):
+    api, task, source, item, _ = _selected_capture(world, tmp_path)
+    directory = tmp_path / "window-private"
+    code, result = _host(capture_runtime, api, source, item, directory, semantic=False,
+                         window={"task_ids": [task], "workdays": [1, 2, 3, 4, 5], "time_zone": "Asia/Shanghai"})
+    assert code == 0, result
+    listed = {entry["id"]: entry["type"] for entry in result["targets"]}
+    assert listed.get(task) == "Task"
+    # Only objects the person is responsible for: every listed one reads back with this person as DRI.
+    for object_id in listed:
+        principals = api.get(f"/v1/world/objects/{object_id}").json()["identity"]["responsible"]["principals"]
+        assert world.pid["ic"] in [person["principal_id"] for person in principals]
+    assert len(result["suggested"]["working_dates"]) == 7
+    selected = api.get(f"/v1/world-app/sources/{result['selection_id']}").json()["selection"]
+    assert selected["authorization_basis"] == "reported_component_window"
+    assert selected["confirmation"]["mode"] == "component_window"
+    assert selected["choice"]["target_task_ids"] == [task]
+    assert selected["choice"]["read_evidence"]["kind"] == "own_material"
+    assert selected["choice"]["history"]["time_zone"] == "Asia/Shanghai"
+    assert result["enabled"] is True and result["final"] == "awaiting_extraction"
+    runs = api.get(f"/v1/world-app/sources/{result['selection_id']}/runs").json()
+    assert runs["latest_observation"]["coverage_status"] == "partial"
+    for file in directory.iterdir():
+        assert api.headers["authorization"].removeprefix("Bearer ") not in file.read_text()

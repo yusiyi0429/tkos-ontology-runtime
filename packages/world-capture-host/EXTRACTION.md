@@ -28,9 +28,11 @@
 
 | 接口 | 作用 |
 | --- | --- |
-| `GET /v1/pending?format=&limit=` | 本格式的待提炼条目：id、版本、定位、角色、报告时点和按定位重读的原文；`waiting_for_source` 是暂时读不到原文的条目数。重读中途停止时不返回空列表，而是授权撤销或位置变化返回 403，授权或来源暂不可核对返回 503，code 取覆盖原因 |
+| `GET /v1/pending?format=&limit=` | 本格式的待提炼条目：id、版本、定位、角色、报告时点和按定位重读的原文；`time_zone` 是本人确认来源时的时区，用来把原文里的相对时间按该条 `reported_at` 换算成事实时刻；`targets` 是本人来源选择里的 Task/Mission 及当前内容版本（`<id>@<版本>`，组件用自己的连接读），没有 world 连接的后台轮只从这里取 `target_ref`；`waiting_for_source` 是暂时读不到原文的条目数。重读中途停止时不返回空列表，而是授权撤销或位置变化返回 403，授权或来源暂不可核对返回 503，code 取覆盖原因 |
 | `POST /v1/results` | `{format, results:[{item_id,item_version,result}]}`，result 为 `null` 或有限 SourceItem，每次最多 20 条 |
-| `GET /v1/status` | 待提炼数、已交回待送出数、宿主状态 |
+| `GET /v1/status` | 待提炼数、已交回待送出数、宿主状态；`auto` 是后台整理轮的最近一次与今天的轮数、交回条数和用量 |
+| `POST /v1/auto/claim` | 插件 hook 问「现在该不该起后台轮」：`{trigger: session_start|stop|session_end}`。设置里关了、没有待提炼、已有一轮在跑（租约 15 分钟）、离上一轮开始不到间隔（30 分钟；连续没有产出的轮次每次加倍，最多 4 小时；会话结束也要等）、或还没到期（最早一条未满 30 分钟且不是会话结束）都答 `run:false`，否则登记一轮并给 `round_id`。每次来问都记下时刻：新的待提炼出现 10 分钟后 hook 仍没问过，窗口按「自动整理没在运行」提示本人 |
+| `POST /v1/auto/finish` | 后台轮结束后 hook 回报 `round_id`、退出码和 `turn.completed` 的用量；只存数字，不存 Agent 输出 |
 
 接收时先用库导出的 `itemBody`（字段白名单、quote ≤ 2000、value ≤ 4000 / 50 项、链接与凭据形状）校验，再由宿主做几项机械检查：事实时点不能晚于现在；不能是两行以上的角色对话形状；原文超过 500 字时不能整段照抄；不能带本机路径。只接受当前确实待提炼、属于本来源格式、尚无结果的条目版本，其余分别返回 `not_pending`、`already_extracted`、`invalid_increment`、`conversation_copy`、`local_path` 或 403 `format_not_owned`。每次请求都重新核对当前来源授权；撤销后返回 403，已存结果也不会送出。
 
@@ -59,6 +61,15 @@
 覆盖：其他 OS 用户（文件权限 / ACL）、网络上的其他主机（只监听回环）、浏览器页面与 DNS rebinding（有 `Origin` 头即拒，`Host` 必须是 `127.0.0.1:<端口>`，没有密钥返回 401，不应答 CORS）、旧密钥（每次启动轮换，停止即删）。
 
 不覆盖：同用户下的恶意程序。它本来就能直接读所选会话文件，通道没有扩大它能拿到的东西，但它可以提交越界但仍合规的错误结论。Agent 通过 shell 拿到的原文会进入它当前会话的工具输出；Codex/Claude 适配器不采集工具输出。显式调用 `world-source-extract` 的会话本身也被适配器排除，避免提炼会话再生成待提炼；用自然语言触发的提炼会话仍会出现，由下一次提炼交回 null。
+
+## 后台自动整理（Codex，macOS）
+
+插件的 Codex hook（`plugins/world/codex-hooks/`）按上面的 `claim` 决定是否起一轮，起了就脱离当前会话运行 `codex exec --ephemeral --ignore-user-config --json`，提示词是本技能加后台限制（`round-prompt.md`）。2026-11-03 本机实测（codex-cli 0.165.0）：
+
+- 权限配置 `default_permissions` + `features.network_proxy=true` + `network.domains={"127.0.0.1"="allow"}`：127.0.0.1 可达；`example.com`、`localhost`、局域网地址都被拦。文件系统 `":minimal"` 读 + 组件目录读 + 临时目录拒绝：读主目录别处、写任何位置都被拒。
+- 本人 config 里的 `sandbox_mode` 会让权限配置失效，所以后台轮必须带 `--ignore-user-config`（认证仍用本人的 `CODEX_HOME`）。
+- `--ephemeral` 不写会话文件，后台轮不会被采集；它不加载插件，也就不会再触发 hook，脚本另用 `WORLD_AUTO_EXTRACT_ROUND` 防自触发。
+- 真实一轮（合成会话 2 条）：hook 38 毫秒返回，后台轮 26 秒交回 2 条（1 条普通事实，目标为所选 Task@版本；1 条 null），组件随即送出、待提炼清零；用量输入 14.3 万 token（其中缓存 12.6 万），输出约 1 千。
 
 ## 尚未验证
 

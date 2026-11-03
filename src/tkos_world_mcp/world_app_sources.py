@@ -1,7 +1,7 @@
 """Source application schemas share the public bounded DTOs; authorization stays in HTTP."""
 from copy import deepcopy
 
-from memory_service_runtime.governed.world_app_sources_models import PrepareSourceChoice, SourceChoiceSubmission, ImportSource, SourceVersion, ClarifySource
+from memory_service_runtime.governed.world_app_sources_models import PrepareSourceChoice, DialogueSourceChoiceSubmission, ImportSource, SourceVersion, ClarifySource
 from .server import _OBJECT_ID, _schema
 
 
@@ -22,7 +22,7 @@ TOOLS = {
     "world_app_sources_select": (
         "world 来源应用：本人在当前对话明确同意准确来源选择后提交原request和confirmation。"
         "read/transfer两项依据分别保留，只接受元数据与实际同意原话，不传聊天/纪要原文。",
-        SourceChoiceSubmission.model_json_schema()),
+        DialogueSourceChoiceSubmission.model_json_schema()),
     "world_app_sources_list": (
         "world 来源应用：读取本人当前公司已保存来源选择，包含当前版本、目标、授权依据及撤销状态。",
         _schema({"limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}, [])),

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { appendFile, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { appendFile, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CaptureHost } from '../host.mjs';
+import { CaptureHost, defaultLocations, zonedDate, zonedMidnight } from '../host.mjs';
 import { fixture, until } from './fixture.mjs';
 
 function blockedReceive(f) {
@@ -302,4 +303,124 @@ test('component state is private to the OS user on the actual platform', async t
   const sddl = (await readFile(acl)).toString('utf16le');
   assert.match(sddl, /D:P/);
   assert.doesNotMatch(sddl, /;;;(?:BU|WD|AU)\)/);
+});
+
+test('default session folders follow CODEX_HOME and CLAUDE_CONFIG_DIR; the window only learns whether each exists', async t => {
+  assert.deepEqual(defaultLocations({ home: '/home/member', env: {} }).map(item => item.path),
+    [join('/home/member', '.codex', 'sessions'), join('/home/member', '.claude', 'projects')]);
+  assert.deepEqual(defaultLocations({ home: '/home/member', env: { CODEX_HOME: '/data/codex', CLAUDE_CONFIG_DIR: '/data/claude' } }).map(item => item.path),
+    [join('/data/codex', 'sessions'), join('/data/claude', 'projects')]);
+  const f = await fixture(t);
+  const host = await CaptureHost.open({ directory: join(f.root, 'other-private'), version: '0.1.0', connection: f.connection,
+    locations: [{ format: 'codex-rollout-jsonl/1', path: f.local }, { format: 'claude-session-jsonl/1', path: join(f.root, 'absent') }] });
+  f.hosts.push(host);
+  const view = await host.refresh();
+  assert.deepEqual(view.locations, [{ format: 'codex-rollout-jsonl/1', label: 'Codex', found: true },
+    { format: 'claude-session-jsonl/1', label: 'Claude Code', found: false }]);
+  assert.equal(JSON.stringify(view.locations).includes(f.local), false);
+});
+
+test('a start date is local midnight in the person\'s own time zone, including across a daylight-saving change', () => {
+  assert.equal(zonedMidnight('2026-10-23', 'Asia/Shanghai'), '2026-10-22T16:00:00.000Z');
+  assert.equal(zonedMidnight('2026-03-08', 'America/New_York'), '2026-03-08T05:00:00.000Z');
+  assert.equal(zonedMidnight('2026-03-09', 'America/New_York'), '2026-03-09T04:00:00.000Z');
+  assert.equal(zonedDate('2026-10-26T16:00:00+00:00', 'Asia/Shanghai'), '2026-10-27');
+});
+
+function windowConnection(f, { refuse = false } = {}) {
+  const calls = { prepare: [], choose: [], revoke: [] };
+  let selection = null;
+  const connection = { ...f.connection,
+    targets: async () => [{ id: f.selection.choice.target_task_ids[0], type: 'Task', title: '合成任务' }],
+    prepare: async body => {
+      calls.prepare.push(body);
+      if (body.calendar) {
+        return { status: 'source_history_requires_confirmation', request: null, history_suggestion: { status: 'suggested',
+          working_dates: ['2026-10-27'], history: { start_at: '2026-10-26T16:00:00+00:00', end_at: null, time_zone: body.calendar.time_zone } } };
+      }
+      return { status: 'source_choice_requires_confirmation', request: { choice: body.choice, digest: 'a'.repeat(64) } };
+    },
+    choose: async body => {
+      calls.choose.push(body);
+      if (refuse) throw new Error('request_refused');
+      selection = { ...f.selection, selection_id: randomUUID(), choice: { ...body.request.choice, history: { ...body.request.choice.history, start_at: '2026-01-01T00:00:00Z' } } };
+      return selection;
+    },
+    revoke: async (...args) => { calls.revoke.push(args); },
+    selections: async () => [f.selection, ...(selection ? [selection] : [])],
+    selection: async id => id === selection?.selection_id ? selection : f.selection,
+  };
+  return { connection, calls };
+}
+
+test('「确认并开始采集」 submits the person\'s own window confirmation, then enables capture without visiting an Agent', async t => {
+  const f = await fixture(t);
+  const { connection, calls } = windowConnection(f);
+  const host = await CaptureHost.open({ directory: join(f.root, 'window-private'), version: '0.1.0', connection,
+    locations: [{ format: 'codex-rollout-jsonl/1', path: f.local }] });
+  f.hosts.push(host);
+  await host.refresh();
+  assert.deepEqual((await host.setupOptions()).targets.map(item => item.type), ['Task']);
+  const suggested = await host.suggest({ format: 'codex-rollout-jsonl/1', workdays: [6, 1, 2, 3, 4, 5], time_zone: 'Asia/Shanghai' });
+  assert.equal(suggested.start_date, '2026-10-27');
+  assert.deepEqual(calls.prepare[0].calendar.working_weekdays, [1, 2, 3, 4, 5, 6]);
+  assert.equal(calls.prepare[0].calendar.time_zone, 'Asia/Shanghai');
+  const task = f.selection.choice.target_task_ids[0];
+  const view = await host.setup({ format: 'codex-rollout-jsonl/1', root: null, task_ids: [task], start_date: '2026-10-27',
+    time_zone: 'Asia/Shanghai', workdays: [1, 2, 3, 4, 5, 6] });
+  const [{ choice }] = calls.prepare.slice(-1);
+  assert.deepEqual(choice.target_task_ids, [task]);
+  assert.equal(choice.read_evidence.kind, 'own_material');
+  assert.equal(choice.transfer_evidence.kind, 'own_material');
+  assert.equal(choice.history.start_at, '2026-10-26T16:00:00.000Z');
+  assert.equal(choice.source.locator, `local-capture:${choice.source.source_id}`);
+  const [submitted] = calls.choose;
+  assert.equal(submitted.confirmation.mode, 'component_window');
+  assert.equal(submitted.confirmation.approved_digest, submitted.request.digest);
+  assert.equal(view.capture_enabled, true);
+  assert.equal(view.enabled, true);
+  assert.equal(view.status, 'accepted');
+  const saved = JSON.parse(await readFile(join(f.root, 'window-private', 'settings.json'), 'utf8'));
+  assert.deepEqual(saved.workdays, [1, 2, 3, 4, 5, 6]);
+  assert.equal(saved.capture_enabled, true);
+  // Replacing the window's own earlier choice on this device revokes it; the Agent's choice is never touched.
+  await host.setup({ format: 'codex-rollout-jsonl/1', root: f.local, task_ids: [task], start_date: '2026-10-28', time_zone: 'Asia/Shanghai', workdays: [1, 2] });
+  assert.deepEqual(calls.revoke.map(([id]) => id), [view.selection_id]);
+});
+
+test('an older world that refuses window confirmation leaves the original settings and points to the Agent', async t => {
+  const f = await fixture(t);
+  const { connection } = windowConnection(f, { refuse: true });
+  const host = await CaptureHost.open({ directory: join(f.root, 'refused-private'), version: '0.1.0', connection,
+    locations: [{ format: 'codex-rollout-jsonl/1', path: f.local }] });
+  f.hosts.push(host);
+  await host.refresh();
+  const before = await readFile(join(f.root, 'refused-private', 'settings.json'), 'utf8');
+  const view = await host.setup({ format: 'codex-rollout-jsonl/1', root: null, task_ids: [f.selection.choice.target_task_ids[0]],
+    start_date: '2026-10-27', time_zone: 'Asia/Shanghai', workdays: [1, 2, 3, 4, 5] });
+  assert.equal(view.status, 'confirmation_unsupported');
+  assert.match(view.message, /Agent/);
+  assert.equal(view.capture_enabled, false);
+  assert.equal(await readFile(join(f.root, 'refused-private', 'settings.json'), 'utf8'), before);
+  await assert.rejects(host.setup({ format: 'codex-rollout-jsonl/1', root: null, task_ids: [], start_date: '2026-10-27',
+    time_zone: 'Asia/Shanghai', workdays: [1] }), /Task or Mission/);
+});
+
+test('a moved source folder keeps the confirmed choice: no new confirmation, the same entries, capture resumes', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.host.enable()).status, 'accepted');
+  const delivered = f.batches.flatMap(batch => batch.increment.items.map(item => item.item_id));
+  const moved = join(f.root, 'moved');
+  await rename(f.local, moved);
+  const view = await f.host.relocate({ root: moved });
+  assert.equal(view.selection_id, f.selection.selection_id);
+  assert.equal(view.capture_enabled, true);
+  assert.equal(view.enabled, true);
+  assert.equal(view.status, 'accepted');
+  assert.equal(view.location, moved);
+  // Reading the new folder starts over with the same entry identities, so world can answer with its original receipts.
+  assert.deepEqual(f.batches.at(-1).increment.items.map(item => item.item_id), delivered);
+  const saved = JSON.parse(await readFile(join(f.directory, 'settings.json'), 'utf8'));
+  assert.equal(saved.selection_id, f.selection.selection_id);
+  assert.equal(saved.location.root, moved);
 });

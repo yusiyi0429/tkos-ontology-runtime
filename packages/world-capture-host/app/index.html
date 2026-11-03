@@ -4,46 +4,104 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
-  <title>world · 来源采集</title>
+  <title>world 本机采集</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./renderer.mjs"></script>
 </head>
 <body>
   <main>
-    <header><div class="brand"><span class="mark" aria-hidden="true">w</span><span>world <small>本机组件</small></span></div><span id="version" class="muted"></span></header>
-    <div class="heading"><div><p class="eyebrow">获准来源 · 持续跟进</p><h1>让工作变化有去处。</h1></div><span id="status" class="status">未连接</span></div>
-    <p id="message" class="notice" role="status" aria-live="polite">正在读取组件状态。</p>
-    <div class="workspace">
-      <aside aria-label="本人和设备">
-        <h2>此设备的连接</h2>
-        <dl><dt>本人</dt><dd id="person">尚未连接</dd><dt>公司</dt><dd id="company">连接后核对</dd><dt>组件凭证到期</dt><dd id="expires">未连接</dd><dt>设备</dt><dd id="device" class="identifier"></dd></dl>
-        <p id="world-origin" class="account-message identifier" hidden></p>
-        <p id="account-message" class="account-message">正在读取连接状态。</p>
-        <div class="account-controls"><button id="connect" disabled>连接 world</button><button id="cancel-connect" class="secondary" hidden>取消登录</button><button id="disconnect" class="secondary" hidden>断开并删除本机凭证</button></div>
-        <p id="revocation" class="aside-note" hidden></p>
-        <p class="aside-note">基础查询和主动记录可继续在 Agent 中使用；本机采集可按需要启用。</p>
-      </aside>
-      <section aria-labelledby="source-heading">
-        <h2 id="source-heading">工作来源</h2>
-        <p class="muted">仅选择与公司工作有关的目录，原始聊天保留在来源端。</p>
-        <label for="format">来源类型</label>
-        <select id="format"><option value="codex-rollout-jsonl/1">Codex</option><option value="claude-session-jsonl/1">Claude Code</option><option value="grok-history-jsonl/1">Grok 历史导出</option><option value="grok-updates-jsonl/1">Grok 增量</option></select>
-        <div class="folder"><span id="location">尚未选择目录或会话文件</span><button id="folder" class="secondary">选择目录</button><button id="file" class="secondary">选择会话文件</button></div>
-        <label for="selection">已确认的来源范围</label>
-        <select id="selection" disabled><option value="">连接后选择获准来源</option></select>
-        <p id="source-hint" class="hint"></p>
-        <div class="history"><span>历史范围</span><strong id="history">尚未确认</strong></div>
-        <p class="hint">首次建议七个工作日；实际范围须由本人在 world 确认。更换设备后重新选择本机目录。</p>
-        <div class="controls"><button id="start" disabled>启用采集</button><button id="stop" class="secondary" disabled>停止采集</button></div>
-        <label class="option"><input type="checkbox" id="open-at-login" checked> 启用采集后，开机时在后台自动运行</label>
-        <p class="hint">启用一次后，关闭本窗口不停止采集；重启、换版或开机后自动恢复，需要你处理时会发系统通知。平时从菜单栏（Windows 为任务栏通知区域）的 world 图标打开设置或停止。</p>
-      </section>
-    </div>
-    <section class="coverage" aria-label="来源覆盖">
-      <span class="coverage-dot" aria-hidden="true"></span><div><h2>已核对的覆盖截止</h2><p id="cutoff">尚无覆盖回执</p><p id="extraction" class="muted">提炼由在线 Agent 完成；启用后在此显示待提炼数量。</p></div><span id="coverage-state" class="muted">未在采集</span>
+    <p id="startup" class="line tone-orange" role="alert" hidden></p>
+
+    <section id="setup" aria-labelledby="setup-heading" hidden>
+      <h1 id="setup-heading">设置本机采集</h1>
+      <p class="muted">设置一次，之后在后台运行，不用常开这个窗口。</p>
+
+      <div class="step" id="step-connect">
+        <h2><span class="num" id="num-connect">1</span>连接 world</h2>
+        <div class="row" id="account-row">
+          <span id="setup-account">尚未连接</span>
+          <button id="connect" class="link">连接 world</button>
+          <button id="cancel-connect" class="link" hidden>取消登录</button>
+        </div>
+        <p id="account-problem" class="note warn" hidden></p>
+      </div>
+
+      <div class="step" id="step-source">
+        <h2><span class="num">2</span>从哪里采集</h2>
+        <div id="locations" role="radiogroup" aria-label="采集来源"></div>
+        <button id="other" class="link" aria-expanded="false">其他位置…</button>
+        <div id="other-panel" hidden>
+          <label for="other-format" class="small">这是哪种会话</label>
+          <div class="row">
+            <select id="other-format"><option value="codex-rollout-jsonl/1">Codex</option><option value="claude-session-jsonl/1">Claude Code</option><option value="grok-history-jsonl/1">Grok 历史导出</option><option value="grok-updates-jsonl/1">Grok 增量</option></select>
+            <button id="other-choose" class="secondary">选择位置</button>
+          </div>
+          <p id="other-path" class="note path" hidden></p>
+        </div>
+        <p class="note">确认前只看文件夹在不在，不读内容。原文留在本机，送出的是整理后的进展。</p>
+      </div>
+
+      <div class="step" id="step-scope">
+        <h2><span class="num">3</span>记到哪里、从哪天开始</h2>
+        <div id="agent-choice" hidden>
+          <label class="option"><input type="radio" name="scope-mode" value="reuse" checked> <span id="agent-choice-text">用你在 Agent 里确认过的设置</span></label>
+          <label class="option"><input type="radio" name="scope-mode" value="new"> 在这里重新选</label>
+        </div>
+        <div id="scope-new">
+          <div class="row">
+            <span id="targets-summary">正在读取你负责的任务…</span>
+            <button id="targets-toggle" class="link" aria-expanded="false" hidden>查看 / 修改</button>
+          </div>
+          <ul id="targets" class="targets" hidden></ul>
+          <div class="row workdays-row">
+            <span class="small">你的工作日</span>
+            <div id="workdays" class="workdays" role="group" aria-label="你的工作日"></div>
+          </div>
+          <div class="row">
+            <input type="date" id="start-date" aria-label="开始日期" disabled>
+            <span id="date-hint" class="small muted">先选你的工作日</span>
+          </div>
+        </div>
+        <p id="company-line" class="note"></p>
+      </div>
+
+      <p id="setup-problem" class="note warn" role="alert" hidden></p>
+      <button id="confirm" class="primary" disabled>确认并开始采集</button>
+      <p class="note center">点确认即本人同意：读取所选来源，进展记到这些任务。</p>
+      <button id="cancel-setup" class="link center-block" hidden>取消，保留原设置</button>
     </section>
-    <p id="conditions" class="conditions"></p>
-    <footer><div><strong>组件更新</strong><p id="update-message">正在读取更新状态。</p></div><button id="check-update" class="secondary">检查更新</button><button id="install-update" hidden>重启并更新</button></footer>
+
+    <section id="daily" aria-label="采集状态" hidden>
+      <div id="line" class="line" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="line-text"><strong id="line-title">正在读取状态</strong><p id="line-detail" class="small"></p></div>
+        <button id="line-action" hidden></button>
+      </div>
+      <dl class="settings">
+        <div><dt>采集来源</dt><dd><span id="source-value"></span><button id="change-source" class="link">修改</button></dd></div>
+        <div><dt>记到的任务</dt><dd><span id="targets-value"></span></dd></div>
+        <div><dt><label for="open-at-login">开机时在后台运行</label></dt><dd><input type="checkbox" id="open-at-login" class="switch" role="switch"></dd></div>
+        <div><dt>账号</dt><dd><span id="account-value"></span><button id="disconnect" class="link">断开</button></dd></div>
+      </dl>
+      <div class="row">
+        <button id="stop" class="secondary">停止采集</button>
+        <details id="details">
+          <summary>详细信息</summary>
+          <dl class="details">
+            <dt>版本</dt><dd id="version"></dd>
+            <dt>更新</dt><dd><span id="update-message"></span> <button id="check-update" class="link">检查更新</button><button id="install-update" class="link" hidden>重启并更新</button></dd>
+            <dt>设备</dt><dd id="device" class="identifier"></dd>
+            <dt>凭证到期</dt><dd id="expires"></dd>
+            <dt><label for="auto-extract">自动整理</label></dt><dd><label class="inline"><input type="checkbox" id="auto-extract"> 用 Codex 时在后台整理待提炼</label><span id="auto-last" class="block muted"></span></dd>
+            <dt>来源标识</dt><dd id="source-id" class="identifier"></dd>
+            <dt>采集位置</dt><dd id="location" class="identifier"></dd>
+            <dt id="world-origin-label" hidden>测试 world</dt><dd id="world-origin" class="identifier" hidden></dd>
+          </dl>
+          <p id="revocation" class="note" hidden></p>
+        </details>
+      </div>
+      <p class="foot">今天记了什么、记对没有：在 Agent 里问「world 同步情况」。</p>
+    </section>
   </main>
 </body>
 </html>

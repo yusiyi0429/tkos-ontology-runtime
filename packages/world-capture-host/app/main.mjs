@@ -1,11 +1,12 @@
-import { app, autoUpdater, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron';
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { removeLocalLogin, WorldAccount } from '../account.mjs';
 import { runtimeConnection } from '../connection.mjs';
-import { CaptureHost, messages } from '../host.mjs';
+import { CaptureHost, defaultLocations, formats, messages } from '../host.mjs';
 import { Updates } from '../updates.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -18,7 +19,7 @@ const stateDirectory = test => join(app.getPath('userData'), test ? 'capture-tes
 const reminders = {
   login_required: ['world 登录已失效，采集已暂停', '点此重新连接 world，完成后自动恢复采集。'],
   permission_denied: ['来源授权已变化，采集已暂停', '点此打开设置，核对来源选择与本人权限。'],
-  source_location_changed: ['来源位置已变化，采集已暂停', '点此打开设置，重新选择本机目录或会话文件。'],
+  source_location_changed: ['来源位置已变化，采集已暂停', '点此打开设置，重新选择采集位置。'],
 };
 // A plain disk drawn in code: a macOS template image for the menu bar, the brand colour in the Windows tray.
 function trayIcon() {
@@ -57,8 +58,11 @@ else {
     const loopback = isLoopback(configured);
     const origin = loopback ? configured : configured && new URL(configured).protocol === 'https:' ? new URL(configured).origin : null;
     const directory = stateDirectory(loopback);
-    const window = new BrowserWindow({ width: 960, height: 840, minWidth: 780, minHeight: 650, show: false,
-      title: 'world · 来源采集', backgroundColor: '#eff5f8',
+    // Test runs (unpackaged, or a packaged copy pointed at a loopback test world) may put the default session folders
+    // in a disposable home; a build for a real world always uses the person's own home.
+    const home = (!app.isPackaged || loopback) && app.commandLine.getSwitchValue('capture-home') || homedir();
+    const window = new BrowserWindow({ width: 460, height: 660, minWidth: 400, minHeight: 520, show: false,
+      title: 'world 本机采集', backgroundColor: '#eff5f8',
       webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     let tray;
     const notify = () => {
@@ -76,7 +80,7 @@ else {
     const connection = origin ? runtimeConnection({ origin, credential: () => account.credential(),
       onLoginRequired: () => account.loginRequired() }) : null;
     try {
-      host = await CaptureHost.open({ directory, version: app.getVersion(), connection, onChange: notify });
+      host = await CaptureHost.open({ directory, version: app.getVersion(), connection, onChange: notify, locations: defaultLocations({ home }) });
       account = await WorldAccount.open({ directory, origin, device_id: host.settings.device_id, namespace: loopback ? 'test' : 'production',
         onChange: notify, onExpired: () => { void host.stop().then(() => host.changed('login_required')); } });
     } catch (error) {
@@ -98,11 +102,15 @@ else {
       if (target.origin !== origin) throw new Error('Only the configured world can be opened.');
       await shell.openExternal(target.href);
     };
-    const chooseLocation = async (format, kind) => {
-      const properties = [kind, ...(process.platform === 'win32' ? ['dontAddToRecent'] : [])];
-      const result = await dialog.showOpenDialog(window, { title: kind === 'openFile' ? '选择一个公司工作会话文件' : '选择与公司工作有关的来源目录', buttonLabel: '选择这个来源', properties });
-      if (!result.canceled) await host.chooseLocation(result.filePaths[0], format);
-      return state();
+    // 「其他位置…」: Codex and Claude Code keep sessions in a folder, a Grok export is one file. Hidden folders such as
+    // ~/.codex are shown; the choice is only remembered once the person confirms.
+    const chooseOther = async format => {
+      if (!formats.some(item => item[0] === format)) throw new TypeError('Select a supported local format.');
+      const file = format.startsWith('grok-');
+      const properties = [file ? 'openFile' : 'openDirectory', 'showHiddenFiles', ...(process.platform === 'win32' ? ['dontAddToRecent'] : [])];
+      const result = await dialog.showOpenDialog(window, { title: file ? '选择 Grok 导出的会话文件' : '选择会话所在的文件夹',
+        buttonLabel: '选择这个位置', defaultPath: home, properties });
+      return result.canceled ? null : { format, path: result.filePaths[0] };
     };
     const showWindow = () => {
       if (window.isDestroyed()) return;
@@ -167,12 +175,22 @@ else {
       cancelConnect: () => { account.cancel(); return state(); },
       // Stop tasks and new reads first, then delete the exact stored target.
       disconnect: async () => { await host.disable(); await account.disconnect(); await host.refresh(); return state(); },
-      folder: format => chooseLocation(format, 'openDirectory'),
-      file: format => chooseLocation(format, 'openFile'),
-      select: async id => { await host.chooseSelection(id); return state(); },
+      setupOptions: () => host.setupOptions(),
+      suggest: value => host.suggest(value),
+      setup: async value => { await host.setup(value); return state(); },
+      adopt: async value => { await host.adopt(value); return state(); },
+      relocate: async value => { await host.relocate(value); return state(); },
+      chooseOther,
+      copyExtract: () => {
+        const command = { 'codex-rollout-jsonl/1': '$world-source-extract', 'claude-session-jsonl/1': '/world:world-source-extract' }[host.settings.source_format];
+        if (command) clipboard.writeText(command);
+        return state();
+      },
+      retry: async () => { await host.resume(); return state(); },
       start: async () => { await host.enable(); return state(); },
       stop: async () => { await host.disable(); return state(); },
       openAtLogin: async value => { await host.remember({ open_at_login: value === true }); applyLoginItem(); return state(); },
+      autoExtract: async value => { await host.remember({ auto_extract: value === true }); return state(); },
       checkUpdate: () => { updates.check(); return state(); },
       installUpdate: async () => { await updates.install(); return state(); },
     };

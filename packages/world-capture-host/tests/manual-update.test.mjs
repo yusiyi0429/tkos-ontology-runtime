@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { packager } from '@electron/packager';
 import { _electron as electron } from 'playwright-core';
-import { fixture } from './fixture.mjs';
+import { fixture, savedLogin, stateUntil } from './fixture.mjs';
 import { syntheticWorld } from './oauth-server.mjs';
 import { osSecretStore, testNames } from '../secret-store.mjs';
 
@@ -97,13 +97,19 @@ test('an internal app replacement preserves OS login, source choice and a pendin
   let application = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`] });
   try {
     let page = await application.firstWindow();
-    await page.getByText('内部试用版。', { exact: false }).waitFor();
+    await stateUntil(page, state => state.updates.message.startsWith('内部试用版。'));
     assert.equal(await page.locator('#version').textContent(), 'v0.1.0');
     await application.evaluate(({ shell }) => { shell.openExternal = async url => { await fetch(url); }; });
     await page.getByRole('button', { name: '连接 world', exact: true }).click();
-    await page.getByText('已连接。凭证只保存在本机系统安全存储', { exact: false }).waitFor();
+    await stateUntil(page, state => state.account.status === 'connected');
+    await savedLogin(join(stateDirectory, 'account.json'));
     const before = await page.evaluate(() => window.worldCapture.state());
     assert.equal(before.selection_id, selection_id);
+    // The registered client is written first; the login itself is reported before its metadata is renamed into place.
+    for (const deadline = Date.now() + 10000; !(await readFile(join(stateDirectory, 'account.json'), 'utf8').catch(() => '')).includes('"scope_id"');) {
+      if (Date.now() > deadline) assert.fail('The connected login was not saved.');
+      await new Promise(done => setTimeout(done, 50));
+    }
     const account = await readFile(join(stateDirectory, 'account.json'), 'utf8');
     const settings = await readFile(join(stateDirectory, 'settings.json'), 'utf8');
     const pending = await readFile(join(stateDirectory, checkpointName), 'utf8');
@@ -115,14 +121,14 @@ test('an internal app replacement preserves OS login, source choice and a pendin
     await cp(bundles[1], installed, { recursive: true, verbatimSymlinks: true });
     application = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`] });
     page = await application.firstWindow();
-    await page.getByText('合成测试成员', { exact: true }).waitFor();
+    await page.getByText('合成测试成员 · synthetic-company', { exact: true }).waitFor();
     assert.equal(await page.locator('#version').textContent(), 'v0.1.1');
     assert.equal((await page.evaluate(() => window.worldCapture.state())).account.status, 'connected');
     assert.equal(world.calls.filter(call => call.path === '/register').length, 1);
     for (const [file, content] of [['account.json', account], ['settings.json', settings], [checkpointName, pending]]) {
       assert.equal(await readFile(join(stateDirectory, file), 'utf8'), content);
     }
-    await page.getByRole('button', { name: '启用采集' }).click();
+    await page.getByRole('button', { name: '开始采集' }).click();
     await importing;
     const quitStarted = new Promise(done => application.process().stdout.on('data', chunk => {
       if (chunk.toString().includes('MANUAL_TRIAL_QUITTING')) done();
@@ -139,8 +145,7 @@ test('an internal app replacement preserves OS login, source choice and a pendin
     application = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`] });
     page = await application.firstWindow();
     // Capture the person enabled before quitting resumes by itself, without opening the window or a click.
-    await page.getByText('本次覆盖已读回。', { exact: false }).waitFor();
-    assert.equal((await page.evaluate(() => window.worldCapture.state())).enabled, true);
+    assert.equal((await stateUntil(page, state => state.status === 'accepted')).enabled, true);
     assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
     assert.equal(deliveries, 1);
   } finally {

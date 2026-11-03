@@ -24,7 +24,8 @@ export function runtimeConnection({ origin, credential, resolve = null, onLoginR
         headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       if (response.status === 401) { onLoginRequired(); throw new Error('login_required'); }
-      if (!response.ok) throw new Error(response.status === 403 ? 'permission_denied' : 'connection_unavailable');
+      // 422 is world refusing this exact request (e.g. an older world without window confirmation), not an outage.
+      if (!response.ok) throw new Error(response.status === 403 ? 'permission_denied' : response.status === 422 ? 'request_refused' : 'connection_unavailable');
       return response.json();
     };
     try { return await request(); }
@@ -51,8 +52,40 @@ export function runtimeConnection({ origin, credential, resolve = null, onLoginR
       expires_at: value.credential.expires_at };
   };
   const selection = async id => (await json(`/v1/world-app/sources/${encodeURIComponent(id)}`)).selection;
+  const pages = async path => {
+    const items = [];
+    let cursor;
+    do {
+      const page = await json(path + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''));
+      items.push(...page.items);
+      cursor = page.next_cursor;
+    } while (cursor && items.length < 1000);
+    return items;
+  };
   return {
     identity, selection, resolve,
+    // In-progress Tasks and Missions this person is responsible for, read with the person's own existing world reads:
+    // ordinary progress lands on a Task only for its DRI and on a Mission only as a progress fact.
+    targets: async principal_id => {
+      const listed = [];
+      for (const type of ['Task', 'Mission']) {
+        listed.push(...(await pages(`/v1/world/objects?type=${type}&limit=100`)).filter(item => item.lifecycle?.status === 'in_progress'));
+      }
+      const mine = [];
+      for (let index = 0; index < listed.length; index += 6) {
+        const read = await Promise.all(listed.slice(index, index + 6).map(item => json(`/v1/world/objects/${encodeURIComponent(item.object_id)}`)));
+        for (const object of read) {
+          if (object?.identity?.responsible?.principals?.some(person => person.principal_id === principal_id)) {
+            mine.push({ id: object.object_id, type: object.business.object_type, title: object.business.title ?? '' });
+          }
+        }
+      }
+      return mine;
+    },
+    object: id => json(`/v1/world/objects/${encodeURIComponent(id)}`),
+    prepare: body => json('/v1/world-app/sources/prepare', body),
+    choose: async body => (await json('/v1/world-app/sources', body)).selection,
+    revoke: (id, expected_version) => json(`/v1/world-app/sources/${encodeURIComponent(id)}/revoke`, { expected_version }),
     selections: async () => {
       const items = [];
       let cursor;

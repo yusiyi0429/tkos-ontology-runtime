@@ -1,0 +1,43 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/codex-hooks/auto-extract.sh\" SessionStart",
+            "commandWindows": "cmd.exe /d /c exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/codex-hooks/auto-extract.sh\" Stop",
+            "commandWindows": "cmd.exe /d /c exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/codex-hooks/auto-extract.sh\" SessionEnd",
+            "commandWindows": "cmd.exe /d /c exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

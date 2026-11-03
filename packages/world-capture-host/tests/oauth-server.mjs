@@ -103,7 +103,7 @@ export async function syntheticWorld(t, options = {}) {
         scope: { scope_id: person.scope_id, tenant_id: person.tenant_id, company_id: person.company_id }, assignments: [] });
     }
     if (options.source) {
-      const result = await options.source(url.pathname, request.method, raw ? JSON.parse(raw) : null);
+      const result = await options.source(url.pathname, request.method, raw ? JSON.parse(raw) : null, url.searchParams);
       if (result) return send(200, result);
     }
     if (url.pathname === '/v1/world-app/sources') return send(200, { items: [], next_cursor: null });

@@ -8,6 +8,7 @@ import { _electron as electron } from 'playwright-core';
 import { osSecretStore, testNames } from '../secret-store.mjs';
 import { syntheticWorld } from './oauth-server.mjs';
 import { overrideRelease } from './release-override.mjs';
+import { savedLogin, stateUntil } from './fixture.mjs';
 
 // Only on the disposable Windows CI runner, after test:installed has run the real Squirrel Setup.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,8 +28,8 @@ test('Squirrel uninstall deletes the stored component login before the applicati
     const page = await application.firstWindow();
     await application.evaluate(({ shell }) => { shell.openExternal = async url => { await fetch(url); }; });
     await page.getByRole('button', { name: '连接 world' }).click();
-    await page.getByText('已连接。凭证只保存在本机系统安全存储', { exact: false }).waitFor();
-    metadata = JSON.parse(await readFile(join(process.env.APPDATA, 'World Capture/capture-test/account.json'), 'utf8'));
+    await stateUntil(page, state => state.account.status === 'connected');
+    metadata = JSON.parse(await savedLogin(join(process.env.APPDATA, 'World Capture/capture-test/account.json')));
   } finally { await application.close(); }
   const store = osSecretStore(testNames);
   assert.notEqual(await store.read(metadata), null);

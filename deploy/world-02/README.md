@@ -8,7 +8,7 @@
 
 复用 `deploy/offline-release/` 的 compose 与 `start-offline.sh`，只换 env、端口、项目名与镜像标签。主机不通 GitHub 与 Docker Hub（PyPI、daocloud 通），镜像在本机构建后传过去；三个基础镜像沿用主机上已有的 `tkos/offline-postgres-pgvector|offline-minio|offline-minio-mc`（10/29 起是 `v0.10.0-amd64`，之前是 `v0.5.0-amd64`），只自建 `tkos/ontology-runtime` 与 `tkos/ontology-worker` 两个。
 
-下文 `C=<短提交>`（构建提交的前 7 位，本机 `C=$(git rev-parse origin/world/0.2 | cut -c1-7)`）、`APP=/srv/app/apps/tkos-world-02`、`SRC=$APP/releases/world-02-$C`（源码）、`LAB=$APP/world-02`（env 与输出）、`B=world-02-$C-amd64`（构建产物目录名）。
+下文 `R=<发布号>`（构建日期加当日序号，如 `R=20261110.1`，见「镜像标签与回滚镜像」一节）、`C=<短提交>`（本机 `C=$(git rev-parse --short=7 origin/main)`，只用于示例文档里标注出处，不进镜像标签）、`APP=/srv/app/apps/tkos-world-02`、`SRC=$APP/releases/world-02-$R`（源码）、`LAB=$APP/world-02`（env 与输出）、`B=world-02-$R-amd64`（构建产物目录名）。
 
 本目录的文件：`build_images.py`（本机构建两个镜像并打包）、`world-02.env.example`（env 模板）、`spec.example.json`（冒烟 scope 的域、主体与角色）、`spec.eo.example.json`（实验 scope 的名单，第 11 节）、`provision.py`（建 scope、域、主体、角色并生成 0.2 或 0.3 的策略文件）、`provision-and-install.sh`（第 4–5 步整段，每个 scope 跑一遍，可重跑）、`smoke.py`（第 7 步：实验 scope 只探活，冒烟 scope 跑整条链，可重跑）、`examples.py`（第 7.5 节：在冒烟 scope 上实跑、生成给天枢的请求与返回示例）、`seed-eo-2026-10.json` 与 `seed_eo.py`（第 11 节：实验 scope 的 E&O 十月起点，按人分段播种）、`add_principals.py`、`add-principals.sh` 与 `principals-add.example.json`（第 12 节：给已在运行的 scope 加主体）、`add_domains.py`、`add-domains.sh` 与 `domains-add.example.json`（第 13 节：给已在运行的 scope 加域）、`change_roles.py`、`change-roles.sh` 与 `roles-change.example.json`（第 14 节：调整已有主体的角色）、`nginx/world-02.conf`。
 
@@ -19,12 +19,35 @@
 | 域名 → 端口 | `world-lab.example.com` → 127.0.0.1:8040 | `world.example.com`、`world-02.example.com` → 127.0.0.1:8050 |
 | compose 项目（容器与卷的前缀） | `tkos-world-lab` | `tkos-world-02` |
 | 应用目录 | `/srv/app/apps/tkos-world-lab` | `/srv/app/apps/tkos-world-02` |
-| 源码与 MinIO 应用密钥（`private/`） | `releases/v0.5.0/deploy/offline-release/private` | `releases/world-02-<C>/deploy/offline-release/private` |
-| 自建镜像 | `v0.5.0-amd64` | `world-02-<C>-amd64` |
+| 源码与 MinIO 应用密钥（`private/`） | `releases/v0.5.0/deploy/offline-release/private` | `releases/world-02-<R>/deploy/offline-release/private`（11/04 前的目录用短提交号，如 `world-02-2195811`） |
+| 自建镜像 | `v0.5.0-amd64` | `world-02-<R>-amd64`（11/04 前是 `world-02-<短提交>-amd64`） |
 | 库、角色、桶 | `tkos_worldlab*`、`tkos-worldlab-*` | `tkos_world02*`、`tkos-world02-*` |
 | Nginx | `sites-available/world-lab.conf` | `sites-available/world-02.conf` |
 
 三个基础镜像两边共用，只读，不要删。所有 compose 命令都带 `--env-file $LAB/.env`：项目名从它来，漏了它 compose 会落到默认项目 `tkos-ontology-runtime`，`down -v` 之类的命令就会打到别处。
+
+## 镜像标签与回滚镜像
+
+**命名（11/04 起，按部署规范）**：自建的两个镜像标签是 `world-02-<发布号>-<架构>`，发布号是「构建日期.当日序号」，如 `world-02-20261110.1-amd64`。
+
+- 标签里不放 Git 提交号，短提交做后缀也不行。完整提交号只写在镜像的 OCI 标签 `org.opencontainers.image.revision` 和 `build-manifest.json` 里，后者同时记发布号、镜像 ID 和架构。
+- 同一个发布号只构建一次，不重新指向。`build_images.py` 遇到已存在的输出目录、或本机已有同名镜像标签都拒绝；当天第二次构建用下一个序号。
+- 源码目录、构建产物目录跟着用发布号：`releases/world-02-<R>`、`world-02-<R>-amd64/`。
+- 11/04 以前的标签和目录用短提交号（如 `world-02-2195811-amd64`、`world-02-f142f48-amd64`）。它们是回滚要用的引用，保留原名，不改不删。
+
+**回滚要用的镜像**：清理主机镜像之前，先对照这张表和 `$LAB/.env`，表里的不删。每次换版当天更新这张表，并在下面的换版记录里写一句。
+
+| 用途 | 镜像标签 | 镜像 ID | 完整提交号 | 包版本 | 来源 |
+| --- | --- | --- | --- | --- | --- |
+| 现行：API、world-mcp、migrate、db-admin | `tkos/ontology-runtime:world-02-2195811-amd64` | `sha256:43a4c1c3e5144e30fc54691494f752300b52551aeeddbdaf7396460c63771a32` | `2195811db8b6db728ec42349f7892f2ec8969fa0` | 0.10.0 | 构建清单；主机实测一致 |
+| 现行：Worker | `tkos/ontology-worker:world-02-2195811-amd64` | `sha256:ac8a7bff01faa851acd31e45b9d1b60df983632815d70c061590117851748d20` | 同上 | 0.10.0 | 构建清单；主机实测一致 |
+| 回滚：API、world-mcp（11/01 用 override 换上的那份） | `tkos/ontology-runtime:world-02-f142f48-amd64` | `sha256:48675eb1eb7e70f61320afc56301029bce269c1939a91cfa36f3734be059326f` | `f142f487c7b01cf80f12eb42772667e58964becf` | 0.10.0 | 主机实测 |
+| 回滚：Worker | `tkos/ontology-worker:v0.10.0-amd64` | `sha256:5fd89430cdb24962c8ca77be92b940465f49a7ab626a759b904107ea94856cf2` | `ca15ba5447597c9c5588743bbba493f70732125e`（v0.10.0 的发布附件由这个提交构建，见 `docs/releases/v0.10.0.md`；`v0.10.0` 标签本身指向 f356f7e） | 0.10.0 | 主机实测 |
+| 基础：PostgreSQL | `tkos/offline-postgres-pgvector:v0.10.0-amd64` | `sha256:f193b9c848deb27b0e892f85ed07b53fd83ccb1feb634ba415b1cdc44411bedc` | — | — | `deploy/offline-release/images.json`；主机实测一致 |
+| 基础：MinIO | `tkos/offline-minio:v0.10.0-amd64` | `sha256:3f97c5651cb6662b880c787a232b6b34fec8d8922e08d6617b25d241a21164bb` | — | — | 同上；主机实测一致 |
+| 基础：MinIO 客户端 | `tkos/offline-minio-mc:v0.10.0-amd64` | `sha256:2582c2f48b1e31545143ba5285c67d7b38c8b8f6912142d0630686dc7aaac28b` | — | — | 同上；主机实测一致 |
+
+2026-11-04 20:11（UTC+8）在主机上用只读的 `docker image inspect` 逐个核过：七个镜像都在，ID 与表里一致；`.env` 指向的五个镜像、运行中五个容器用的镜像都在表里。以后换版或清理后，用同样的命令重核，再改这张表。
 
 ## 0. 前提
 
@@ -36,11 +59,11 @@
 
 ```bash
 git fetch origin
-python3 deploy/world-02/build_images.py --commit origin/world/0.2 --arch amd64 --output-dir ~/tkos-world-02-build \
+python3 deploy/world-02/build_images.py --commit origin/main --release $R --arch amd64 --output-dir ~/tkos-world-02-build \
   [--wheel-cache <已有的 amd64 wheelhouse 目录>]
 ```
 
-脚本用 `git archive` 取提交源码（不看工作区），按提交里的 `requirements.lock` 取第三方 wheel（`--wheel-cache` 里架构与哈希对得上的直接复用，缺的在 Docker 里用 pip 下载，与发布工具同一个镜像与平台标签）、从提交源码构建项目 wheel，再按提交里的 Dockerfile 构建两个镜像（标签 `world-02-<C>-amd64`，版本标签是包版本，修订标签是完整提交号）。构建后在镜像里核对 `/opt/tkos/docs` 下 0.2 的 profile、契约、登记与支持登记和提交源码逐字节一致、协议支持集合含 `tkos.world/0.2`。产物在 `~/tkos-world-02-build/$B/`：`world-02-$C-src.tar.gz`、`$B-images.tar.gz`、`build-manifest.json`、`SHA256SUMS`。输出目录已存在就拒绝。
+脚本用 `git archive` 取提交源码（不看工作区），按提交里的 `requirements.lock` 取第三方 wheel（`--wheel-cache` 里架构与哈希对得上的直接复用，缺的在 Docker 里用 pip 下载，与发布工具同一个镜像与平台标签）、从提交源码构建项目 wheel，再按提交里的 Dockerfile 构建两个镜像（标签 `world-02-<R>-amd64`，版本标签是包版本，修订标签是完整提交号）。构建后在镜像里核对 `/opt/tkos/docs` 下 0.2 的 profile、契约、登记与支持登记和提交源码逐字节一致、协议支持集合含 `tkos.world/0.2`。产物在 `~/tkos-world-02-build/$B/`：`world-02-$R-src.tar.gz`、`$B-images.tar.gz`、`build-manifest.json`、`SHA256SUMS`。输出目录已存在就拒绝。
 
 ```bash
 (cd ~/tkos-world-02-build/$B && shasum -a 256 -c SHA256SUMS)
@@ -53,12 +76,12 @@ rsync -a --partial --timeout=60 ~/tkos-world-02-build/$B prod-host:$APP/world-02
 ```bash
 cd $LAB/$B && sha256sum -c SHA256SUMS
 gunzip -c $B-images.tar.gz | docker load
-docker images | grep -E "world-02-$C-amd64|offline-.*v0.5.0-amd64"     # 两个自建、三个基础
-mkdir -p $SRC && tar -xzf world-02-$C-src.tar.gz -C $SRC
+docker images | grep -E "world-02-$R-amd64|offline-.*v0.5.0-amd64"     # 两个自建、三个基础
+mkdir -p $SRC && tar -xzf world-02-$R-src.tar.gz -C $SRC
 test -f $SRC/deploy/world-02/provision-and-install.sh
 
 cp $SRC/deploy/world-02/world-02.env.example $LAB/.env && chmod 600 $LAB/.env
-sed -i "s/__COMMIT__/$C/g" $LAB/.env
+sed -i "s/__RELEASE__/$R/g" $LAB/.env
 python3 - $LAB/.env <<'PY'
 import re, secrets, sys, pathlib
 p = pathlib.Path(sys.argv[1]); s = p.read_text()
@@ -212,16 +235,16 @@ sudo rm -rf $LAB/out $LAB/out-smoke
 0039 在锁版（2026-09-30）前反复重写，实例上已应用的是锁版前的某一版，再迁移会报「已应用的迁移文件被改动过」，所以换提交一律重建，不原地升级；10 月 8 日切到锁版后的提交同样按本节重建。新提交记作 `C2`：
 
 ```bash
-# 本机：按第 1 节构建 C2 并传包；主机：按第 2 节校验、加载、解到 releases/world-02-$C2（记作 SRC2）
+# 本机：按第 1 节以新发布号 R2 构建并传包；主机：按第 2 节校验、加载、解到 releases/world-02-$R2（记作 SRC2）
 cd $SRC/deploy/offline-release && docker compose --env-file $LAB/.env -f compose.yaml down -v   # 用旧发布目录停并删卷
 sudo rm -rf $LAB/out $LAB/out-smoke
 sudo cp -a $SRC/deploy/offline-release/private $SRC2/deploy/offline-release/                  # 带属主 10001:0 与 440
-sed -i -E "s#(tkos/ontology-(runtime|worker)):world-02-[0-9a-f]+-amd64#\1:world-02-$C2-amd64#" $LAB/.env
+sed -i -E "s#(tkos/ontology-(runtime|worker)):world-02-[0-9a-f.]+-amd64#\1:world-02-$R2-amd64#" $LAB/.env   # 旧的短提交标签和发布号标签都能换
 cd $SRC2/deploy/offline-release && ./start-offline.sh $LAB/.env
 # 之后按第 4–5 节（SRC=$SRC2）与第 7 节，再按第 10 节重新归档
 ```
 
-Nginx 配置不随版本变时不用动（`cmp $SRC2/deploy/world-02/nginx/world-02.conf /etc/nginx/sites-available/world-02.conf`）。旧镜像与旧发布目录确认不用回退后再删（`docker image rm tkos/ontology-{runtime,worker}:world-02-$C-amd64`，旧 `private/` 是密钥副本）。
+Nginx 配置不随版本变时不用动（`cmp $SRC2/deploy/world-02/nginx/world-02.conf /etc/nginx/sites-available/world-02.conf`）。旧镜像与旧发布目录确认不用回退后再删（`docker image rm tkos/ontology-{runtime,worker}:world-02-<旧发布号或旧短提交>-amd64`，旧 `private/` 是密钥副本）；删之前对照「镜像标签与回滚镜像」那张表，表里的不删，删完更新表。
 
 ## 10. 归档到 tkos-secrets
 

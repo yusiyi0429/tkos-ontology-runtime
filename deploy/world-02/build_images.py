@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """world-02 实验实例的镜像构建：按指定提交构建 tkos/ontology-runtime 与 tkos/ontology-worker 两个镜像，
-标签 world-02-<短提交>-<架构>，打成可传到主机的包并写 SHA256SUMS。
+标签 world-02-<发布号>-<架构>，打成可传到主机的包并写 SHA256SUMS。
+
+发布号是「构建日期.当日序号」，例如 20261110.1，由构建人在 --release 给出；标签里不放提交号
+（部署规范禁止镜像标签含 Git 短 SHA），完整提交号只写进 OCI 标签 org.opencontainers.image.revision
+和 build-manifest.json。同一个发布号只构建一次、不重新指向：输出目录已存在、或本机已有同名镜像标签都拒绝。
 
 源码一律是 git archive 出来的那个提交，不用工作区。第三方 wheel 按提交里 requirements.lock 的哈希取：
 --wheel-cache 给的目录里有、架构对得上、哈希在锁里的直接复用，缺的在 Docker 里用 pip 下载（与
 deploy/offline-release/prepare_wheelhouse.py 同一个镜像与平台标签）；项目 wheel 从提交源码构建。
-镜像按提交里的 Dockerfile 构建（与 prepare_images.py 同样的 target 与 build-arg），不打发布号标签，
+镜像按提交里的 Dockerfile 构建（与 prepare_images.py 同样的 target 与 build-arg），不打 vX.Y.Z 的正式版本标签，
 也不碰三个基础镜像（主机上沿用离线包的 v0.5.0-amd64）。
 
 用法：
-  python3 deploy/world-02/build_images.py --commit origin/world/0.2 --arch amd64 \\
+  python3 deploy/world-02/build_images.py --commit origin/main --release 20261110.1 --arch amd64 \\
       --output-dir ~/tkos-world-02-build [--wheel-cache <已有 wheelhouse 目录>]
-产物在 <输出目录>/world-02-<短提交>-<架构>/：
-  world-02-<短提交>-src.tar.gz            提交源码，主机上解到 releases/world-02-<短提交>/
-  world-02-<短提交>-<架构>-images.tar.gz   两个镜像的 docker save（gzip）
-  build-manifest.json                     提交、版本、镜像 id 与标签、镜像内 0.2 安装材料的核对
+产物在 <输出目录>/world-02-<发布号>-<架构>/：
+  world-02-<发布号>-src.tar.gz            提交源码，主机上解到 releases/world-02-<发布号>/
+  world-02-<发布号>-<架构>-images.tar.gz   两个镜像的 docker save（gzip）
+  build-manifest.json                     发布号、完整提交号、版本、镜像 id 与标签、镜像内 0.2 安装材料的核对
   SHA256SUMS                              以上三个文件
 """
 from __future__ import annotations
@@ -35,6 +39,18 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORIES = {"runtime": "tkos/ontology-runtime", "worker": "tkos/ontology-worker"}
 ARCH_TOKENS = {"amd64": "x86_64", "arm64": "aarch64"}
+RELEASE = re.compile(r"(?P<date>[0-9]{8})\.(?P<seq>[1-9][0-9]*)")
+
+
+def release_tag(release: str, arch: str) -> str:
+    """world-02-<构建日期.当日序号>-<架构>；日期必须是真实日期，标签里没有提交号。"""
+    match = RELEASE.fullmatch(release)
+    if not match:
+        raise ValueError(f"RELEASE_FORMAT:{release}（应为 YYYYMMDD.N，例如 20261110.1）")
+    datetime.strptime(match["date"], "%Y%m%d")
+    if arch not in ARCH_TOKENS:
+        raise ValueError(f"ARCH:{arch}")
+    return f"world-02-{release}-{arch}"
 # 镜像里必须带上、且与提交源码逐字节一致的 0.2 安装材料（install-profile、set-registry 要读）。
 WORLD_02_DOCS = {
     "/opt/tkos/docs/contracts/world-profile-0.2.json": "docs/contracts/world-profile-0.2.json",
@@ -135,18 +151,22 @@ def wheelhouse(source: Path, arch: str, cache: Path | None, out: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--commit", required=True, help="要构建的提交（分支名、标签或提交号）")
+    parser.add_argument("--release", required=True, help="发布号：构建日期.当日序号，例如 20261110.1")
     parser.add_argument("--arch", choices=sorted(ARCH_TOKENS), default="amd64")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--wheel-cache", type=Path, help="已有的 wheelhouse 目录，架构与哈希对得上的第三方 wheel 直接复用")
     args = parser.parse_args()
 
     commit = run(["git", "-C", str(ROOT), "rev-parse", "--verify", f"{args.commit}^{{commit}}"])
-    short = commit[:7]
-    tag = f"world-02-{short}-{args.arch}"
+    tag = release_tag(args.release, args.arch)
     out = args.output_dir.expanduser().resolve() / tag
     if out.exists():
         raise RuntimeError(f"OUTPUT_ALREADY_EXISTS:{out}")
-    src_package = out / f"world-02-{short}-src.tar.gz"
+    for repository in REPOSITORIES.values():
+        # 发布号不重新指向：本机已有同名标签（哪怕换了输出目录）也拒绝，当天再构建用下一个序号。
+        if subprocess.run(["docker", "image", "inspect", f"{repository}:{tag}"], capture_output=True).returncode == 0:
+            raise RuntimeError(f"TAG_ALREADY_EXISTS:{repository}:{tag}")
+    src_package = out / f"world-02-{args.release}-src.tar.gz"
     images_package = out / f"{tag}-images.tar.gz"
 
     with tempfile.TemporaryDirectory(prefix="world-02-build-") as temporary:
@@ -196,7 +216,8 @@ def main() -> None:
         if saver.wait():
             raise RuntimeError("DOCKER_SAVE_FAILED")
 
-    manifest = {"schema_version": "tkos.world-02-build/1", "commit": commit, "tag": tag, "architecture": args.arch,
+    manifest = {"schema_version": "tkos.world-02-build/2", "release": args.release, "commit": commit, "tag": tag,
+                "architecture": args.arch,
                 "version": version, "build_date": build_date, "images": images,
                 "world_0_2_docs_sha256": expected, "world_0_2_supported": True,
                 "deploy_scripts_included": deploy_scripts,
@@ -209,7 +230,8 @@ def main() -> None:
     if not deploy_scripts:
         print(f"WARNING: {commit} 不含 {DEPLOY_SCRIPTS}：主机上的源码包里没有 world-02 的部署脚本，"
               "部署要用合入 deploy/world-02 之后的提交构建", file=sys.stderr)
-    print(json.dumps({"ok": True, "output": str(out), "tag": tag, "commit": commit, **manifest["files"]},
+    print(json.dumps({"ok": True, "output": str(out), "tag": tag, "release": args.release, "commit": commit,
+                      **manifest["files"]},
                      ensure_ascii=False, indent=1))
 
 

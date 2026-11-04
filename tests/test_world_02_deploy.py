@@ -351,8 +351,8 @@ def test_the_env_template_gives_every_variable_the_compose_file_needs() -> None:
     compose = (ROOT / "deploy/offline-release/compose.yaml").read_text()
     assert set(re.findall(r"(?<!\$)\$\{([A-Z_]+)\}", compose)) <= set(env)
     assert (env["COMPOSE_PROJECT_NAME"], env["RUNTIME_HTTP_PORT"], env["TARGET_ARCH"]) == ("tkos-world-02", "8050", "amd64")
-    assert env["RUNTIME_API_IMAGE"] == "tkos/ontology-runtime:world-02-__COMMIT__-amd64"
-    assert env["RUNTIME_WORKER_IMAGE"] == "tkos/ontology-worker:world-02-__COMMIT__-amd64"
+    assert env["RUNTIME_API_IMAGE"] == "tkos/ontology-runtime:world-02-__RELEASE__-amd64"
+    assert env["RUNTIME_WORKER_IMAGE"] == "tkos/ontology-worker:world-02-__RELEASE__-amd64"
     assert all(env[name].endswith(":v0.5.0-amd64") for name in ("POSTGRES_IMAGE", "MINIO_IMAGE", "MINIO_MC_IMAGE"))
 
 

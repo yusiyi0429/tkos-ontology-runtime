@@ -1,12 +1,12 @@
 # world：tkos.world 实例
 
-2026-10-27 下午起主机跑 v0.8.4（带迁移 0042、0043；10/21 晚起是 v0.8.3，当天先后换过 v0.8.0、v0.8.2；10/20 起是 v0.7.1，10/15 起是 v0.7.0），五个 scope 都已原地升级到 tkos.world/0.3（见文末记录，做法见第 17 节）。供给、加域、冒烟、示例与播种的脚本跟随 scope 的契约版本（#178）：升级过的 scope 加域装 0.3 的策略，冒烟与示例按 0.3 走；新建 scope 默认仍按 0.2，加 `CONTRACT_VERSION=tkos.world/0.3` 直接按 0.3 供给。主机 `$SRC` 是 `releases/v0.7.1`，里面的脚本就是 v0.7.1 源码里的那一份。
+2026-11-04 12:46 起主机跑 main `2195811` 的内部构建 `world-02-2195811-amd64`（不打 tag、不发版，包版本号仍是 0.10.0）：API、Worker、world-mcp 三个容器用同一份镜像，迁移头 `0060`（54 个），97 张表、67 张 FORCE RLS（11/04 换版核对的实测）。常驻五个容器：`runtime-api`（127.0.0.1:8050）、`runtime-worker`、`world-mcp`（127.0.0.1:8051）、`postgres`、`minio`；compose 的工作目录是 `releases/world-02-2195811`，`.env` 的五个镜像标签与 tkos-secrets 的 `compose.env` 逐字节一致。此前依次是：10/29 晚起 v0.10.0；11/01 23:59 起 API 与 world-mcp 换成 `f142f48` 内部构建（Worker 仍是 v0.10.0）；10/28 先后 v0.9.1、v0.9.2；10/27 晚 v0.9.0；10/27 下午 v0.8.4（带迁移 0042、0043；10/21 晚起是 v0.8.3，当天先后换过 v0.8.0、v0.8.2；10/20 起是 v0.7.1，10/15 起是 v0.7.0）。五个 scope 都已原地升级到 tkos.world/0.3（见文末记录，做法见第 17 节）。供给、加域、冒烟、示例与播种的脚本跟随 scope 的契约版本（#178）：升级过的 scope 加域装 0.3 的策略，冒烟与示例按 0.3 走；新建 scope 默认仍按 0.2，加 `CONTRACT_VERSION=tkos.world/0.3` 直接按 0.3 供给。主机 `$SRC` 是 `releases/world-02-2195811`，里面的脚本就是 2195811 源码里的那一份。
 
 实例叫 world，原代号 world-02；部署目录、compose 项目、数据卷、主机目录与 tkos-secrets 里的目录都沿用原代号，不改。对外地址是 `https://world.example.com`（2026-10-19 起，不带版本号；文档与说明只写这个）。原地址 `https://world-02.example.com` 指向同一套服务、永久保留，只为兼容已经配了它的客户端，两者互不跳转（第 6.5 节）。
 
 在火山主机 `prod-host`（203.0.113.10，x86_64，Ubuntu 22.04，部署用户 deploy）上，与 world-lab（0.1 联调，8040）并排再起一套独立的 compose 项目，对外走宿主机 Nginx。它有自己的 PostgreSQL 与 MinIO 卷。2026-09-28 为 `world/0.2` 分支建，0.2 锁版前迁移 0039 会重写（ADR-0009），那时换版本即重建（第 9.5 节）；9/30 起跑发布版，之后换版本都是原地换镜像，10/15 五个 scope 原地升到 0.3（文末记录、第 17 节）。现在上面有正在用的数据，第 9、9.5 节的清空重建只留作当时的记录。
 
-复用 `deploy/offline-release/` 的 compose 与 `start-offline.sh`，只换 env、端口、项目名与镜像标签。主机不通 GitHub 与 Docker Hub（PyPI、daocloud 通），镜像在本机构建后传过去；三个基础镜像沿用主机上已有的 `tkos/offline-postgres-pgvector|offline-minio|offline-minio-mc:v0.5.0-amd64`，只自建 `tkos/ontology-runtime` 与 `tkos/ontology-worker` 两个。
+复用 `deploy/offline-release/` 的 compose 与 `start-offline.sh`，只换 env、端口、项目名与镜像标签。主机不通 GitHub 与 Docker Hub（PyPI、daocloud 通），镜像在本机构建后传过去；三个基础镜像沿用主机上已有的 `tkos/offline-postgres-pgvector|offline-minio|offline-minio-mc`（10/29 起是 `v0.10.0-amd64`，之前是 `v0.5.0-amd64`），只自建 `tkos/ontology-runtime` 与 `tkos/ontology-worker` 两个。
 
 下文 `C=<短提交>`（构建提交的前 7 位，本机 `C=$(git rev-parse origin/world/0.2 | cut -c1-7)`）、`APP=/srv/app/apps/tkos-world-02`、`SRC=$APP/releases/world-02-$C`（源码）、`LAB=$APP/world-02`（env 与输出）、`B=world-02-$C-amd64`（构建产物目录名）。
 
@@ -1011,3 +1011,125 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - 副作用与 10/20 实测相同：代录身份持 CEO 期间，集团的 Company、Strategy 与三个长期目标的「负责人」里会列出「TK 代录（E&O）」。
 - 回退：把加角色的清单当撤角色的清单，再跑一次 `change_roles.py`。
 - `out-formal/ids.json` 变了；tkos-secrets `formal/` 里的那份还没换。
+
+以下是 10/27 晚到 11/04 的上主机记录，2026-11-04 补记。依据是各趟的交接回执、主机输出（不入库），以及 11/04 在主机上的只读读回。主机脚本与清单照旧不入库。没注明「推断」的都是实测。
+
+2026-10-27 下午 14:50（补记，时间早于上面两条），只读核对天枢服务主体的写入权限后，签一枚生产写凭证。没改角色，旧凭证也没作废。凭证正文按第 8 节交付，不在这里。
+
+2026-10-27 晚（21:45、21:51），按用户定，给三位同事（Agents 域的一位 Mission Owner、Method DRI、E&O Mission Owner）在灯塔域（`lighthouse`）加角色，不到期，只加不撤。没签、没吊销凭证。
+
+- 21:45:17 加 OWNER，之前备份 `backups/world-02-20261027T134454Z`；21:51:24 加 IC，之前备份 `…T135021Z`。两份备份导出前后指纹都一致。
+- 走第 14 节 `change-roles.sh`（v0.8.4 源码）。`auth_epoch` 32 → 33 → 34。读回库里的指派与 `ids.json` 一致。
+- 回退：把加角色的清单当撤角色的清单，再跑一次。
+- 归档：tkos-secrets `d6f3d95`。
+
+2026-10-27 晚（22:45–22:52），**原地换 v0.9.0**：迁移 0044，登录账号，远程 MCP。
+
+- 换前备份 `backups/world-02-20261027T144545Z`；`.env` 改前存为 `.env.bak-20261028-v090`。
+- 22:51:17 开始，22:51:49 完成。迁移 37 → 38 行，原来的行不变；81 → 87 张表；`gov_credentials` 69 行不变。
+- Nginx 按 `nginx/world-02.conf` 加了远程 MCP 的转发（第 19 节），`nginx -t` 通过。
+- 核对 `VERIFY_OK`：客户端 0.9.0 与 Release 附件一致；不带凭证 401，whoami 200；openapi 0.9.0。
+- 回滚：只能整库恢复（v0.8.4 的 migrate 拒绝带 0044 的库）。
+
+2026-10-28 上午（10:04–10:16），**原地换 v0.9.1**：授权服务的 issuer 与对外地址逐字一致，没有迁移。
+
+- 换前备份 `backups/world-02-20261028T020446Z`。10:15:09 开始，10:15:45 完成。
+- h7 报 `VERIFY_FAILED`，两处差异都查明与换版无关：
+  - `gov_credentials` 的整行摘要因使用采样而变，去掉 0042 的四列后相同（脚本漏排除，本机已改）；
+  - 一个 Mission 由本人在 10:17 修订，连带一个单元的读取也变了。
+- 其余全过：迁移 38 行不变，客户端 0.9.1，对外 issuer 等于 `https://world.example.com`。
+
+2026-10-28 上午 10:33，按协调员转来的要求加 Agent `modelhub-metering`，只在 ModelHub 域持 AGENT，签 90 天凭证。
+
+- 走第 12 节，之前备份 `backups/world-02-20261028T023344Z`。
+- 10:46 另签了一枚设密码码，用来试远程 MCP 登录，给的是本人的测试治理身份；签前备份 `…T024624Z`。
+
+2026-10-28 中午（12:16–12:20），**原地换 v0.9.2**：远程 MCP 上报客户端，密码至少 8 位，没有迁移。
+
+- 换前备份 `backups/world-02-20261028T041647Z`。12:18:58 开始，12:19:31 完成。
+- 核对 `VERIFY_OK`，客户端 0.9.2。
+
+2026-10-28 下午 14:07，给 8 位同事各签一枚设密码用的码，绑定公司邮箱，24 小时有效。
+
+- 签前备份 `backups/world-02-20261028T060704Z`。
+- 码只放在本机私有目录，主机上的副本已删，由协调员转交。名单见 tkos-coord 交接 `from-kaifa-1028-1408-remote-mcp-invites.md`。
+
+2026-10-28 下午 14:18，按用户定作废 `modelhub-metering`。
+
+- 作废前备份 `backups/world-02-20261028T061816Z`。
+- 用控制面吊销唯一一枚凭证：吊销前 whoami 200，吊销后 401。
+- 主体保留，撤掉它唯一的 AGENT 指派；主机上的凭证文件已销毁。
+- 所以它留在 `ids.json` 里、`assignments` 为空；`smoke.py --probe-only` 会因为缺凭证文件报 FAIL，`m2-decoding`（10/20 吊销）也一样（11/04 实测）。
+
+2026-10-29 下午 14:27，按协调员转来的要求，给 Method DRI 重签一枚设密码用的码（上一枚已过期）。签前备份 `backups/world-02-20261029T062740Z`。
+
+2026-10-29 晚（22:30–22:33），**原地换 v0.10.0**：迁移 0045–0057，见 Release 说明。
+
+- 换前备份 `backups/world-02-20261029T143032Z`。
+- 停机 22:31:49–22:32:24。迁移 38 → 51 行。
+- 核对 `VERIFY_OK`：客户端 0.10.0，openapi 0.10.0。
+- 回滚：只能整库恢复。
+
+2026-10-30 上午 10:35，给本人的 E&O DRI 人主体签一枚设密码用的码。本人 10:50 前已设好密码、完成 OAuth（本人回报）。
+
+2026-10-30 下午（13:55 办完），给本体管家建数据库只读角色 `tkos_world02_steward_ro`。
+
+- 只能查结构和权限元数据，读不到业务行，也读不到账号、凭证表的内容；没有 super、createrole、bypassRLS 等任何特权。
+- 到期 2027-01-28。
+- 经本机 SSH 隧道接入，主机没开新的公网端口。
+
+2026-10-30 下午 16:36，给 6 位同事重签设密码用的码（10/28 那批过期，他们都还没设密码）。
+
+- 签前备份 `backups/world-invites-20261030T083656Z`（部署用户读不了）。
+- 码只放在本机私有目录，主机上的副本已删。
+
+2026-11-01 中午（12:48、13:21）有两次改主体，执行记录没有留在本机。下面是 11/04 只读读回的结果，原因和执行人都是推断：
+
+- 12:48 前备份 `backups/…-20261101T044821Z`（测试治理身份续期前）。之后测试治理身份（10/23 建，见上文）在 11 个域各持 CEO、DOMAIN_DRI、IC、OWNER，共 44 条，都到 2026-12-31 23:59（+08:00）为止；10/27 归档时是 16 条。
+- 13:21 前备份 `backups/…-20261101T052123Z`。之后 `eo-owner` 在 Agents 域多了 OWNER，共 6 条。
+- `out/ids.json` 改于 11/01 13:21。这两份备份都没有 `SHA256SUMS`。tkos-secrets 11/04 才补归档（`5612e8d`）。
+
+2026-11-01 深夜 23:59，用 override 把 API 与 world-mcp 换成内部构建 `world-02-f142f48-amd64`。Worker 仍是 v0.10.0，没有迁移。
+
+- 镜像建于 11/01 23:19（北京时间），代码树与 main `01fe71c`（#317）相同。
+- 解包目录是 `releases/world-02-f142f48`。
+- 执行记录不在本机；版本是 11/02、11/04 读回的。
+
+2026-11-03 中午 12:17，只读核对（换版套件的 h1），没写任何东西。13:47–13:55 生产故障期间只读观察：world 和天枢都返回 502，内存和 IO 压力打满，13:55:07 有人重启了 docker daemon，不是我们做的（见 `nexus-enablement-20261103/PLAN.md`）。17:08 只读盘点容器与镜像：下午有人清过一轮镜像和构建缓存，`offline-minio-mc:v0.10.0` 和 `ontology-runtime:v0.10.0` 也被清掉了。
+
+2026-11-04 中午（12:10–12:48），**原地换到 main `2195811` 的内部构建**：#321、#322、#323，迁移 0058–0060。
+
+- 只读核对 `READONLY_OK`。
+- 备份：`backups/world-02-20261104T044511Z`，已拉回本机核过。
+  - 这次 h2 要用的两个镜像 11/03 已被清掉，改用环境变量临时指定，脚本本身没改。
+  - 前几次不完整或作废的备份，11/04 下午已删。
+- 第一次 h6 在 12:30 停在换前读取：`out-test` 三枚凭证 10/31 就过期了。服务和库都没动，`.env` 拷回。读取清单去掉 `out-test` 后重做备份。
+- 停机 12:46:09–12:46:44。迁移 51 → 54 行，head `0060`；`db-admin` 核出 97 张表、67 张 FORCE RLS。
+- `.env` 只改两个应用镜像标签，不再依赖 11/01 的 override；改前存为 `.env.bak-20261104-f142f48`。
+- h7 只有一项不过：`out-demo` 里四枚凭证 10/31 就过期了，换前就认证不了。其余全过：四个 scope 换前换后零差异，新接口和远程 MCP 正常，`/v1/world/company-context` 返回 200。按核对通过处理。
+- 回滚：迁移只追加，`f142f48` 在 0060 的库上能跑（本机演练过），所以库不回退；把 `.env` 拷回，用 `releases/v0.10.0` 按 11/01 的 override 起 API、Worker、world-mcp 即可。前提是还没配置服务绑定。
+- 归档：tkos-secrets `0c7edc3`（`compose.env` 的两行）。
+- 套件和教训见 `artifacts/nexus-enablement-20261103/world-swap-2195811/CHECKLIST.md`（不入库）。
+
+2026-11-04 中午 12:48–12:57，只读：文件与备份盘点、容量实测、#245 取证。
+
+- 读了 API 和 Nginx 的日志与配置。
+- 用测试治理身份按 Nexus 的参数读了几轮 company-context：324 个对象分 4 页，一轮 1.7–1.9 秒，超过 1.5 秒的预算。
+- 盘点回执在 tkos-coord 交接 `to-kaifa-1103-1700-host-cleanup-inventory.md`。
+
+2026-11-04 下午（14:05–14:13），按用户逐项点名清理，并补回一个镜像：
+
+- 删了 21 项：
+  - v0.8.4–v0.9.2 的离线包、解包目录和对应的 `SHA256SUMS-*`；
+  - `releases/` 下的 v0.8.4–v0.9.2，以及 `world-02-2195811.aborted-1230`；
+  - 今天作废的四份备份。
+  - `/srv/app` 已用 61G → 59G。
+- 补回镜像：从主机上 v0.10.0 离线包的 `images.tar.gz` 执行 `docker load`，两层哈希都核过。`offline-minio-mc:v0.10.0-amd64` 的 ID 与 `images.json` 一致；`ontology-runtime:v0.10.0-amd64` 也一起回来了。
+- `out/ids.json` 补归档到 tkos-secrets `5612e8d`。
+
+2026-11-04 下午 14:30，按用户定接入一位 Agents 域的新同事：加一个人主体（身份键见主机 `ids.json` 与 tkos-secrets），Agents 域 OWNER 与 IC，不到期，和该域另一位 Mission Owner 一样。
+
+- 加前备份 `backups/…-20261104T062958Z`，用 `pg_restore --list` 核过，已拉回本机。
+- 走第 12 节，只跑了 `add_principals.py`：用 `add-principals.sh` 会给人签本机凭证，这位同事不用本机凭证。
+- 读回：只多了这一个键，其余 31 个主体前后一致。前后两次探活都通过（按名单跳过上面两个已作废的 Agent）。
+- 14:37 签了一枚设密码用的码，绑定公司邮箱，一次有效，到 11/05 14:37 为止。签码在 `migrate` 容器里执行控制面的 `issue-invite --email`。码只放在本机私有目录，主机上的副本核过哈希后已删，由协调员转交。

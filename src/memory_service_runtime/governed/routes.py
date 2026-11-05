@@ -19,7 +19,7 @@ from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.method_versions import METHOD_VERSIONS, SINCE_V02
 from memory_service_runtime.governed.models import ActionRequest
 from .a2_models import ObjectRef
-from .world_v01_models import WorldContextRequest
+from .world_common import WorldContextRequest
 
 
 router = APIRouter(prefix="/v1", tags=["governed-runtime"])

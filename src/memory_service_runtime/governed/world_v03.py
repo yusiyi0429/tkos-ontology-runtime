@@ -80,7 +80,7 @@ from . import world_v03_registry as world_registry
 from . import world_v03_strategy as world_strategy
 from .errors import GovernedError
 from .service import ActionExecution
-from .world_v01_readers import holds_role
+from .world_common import holds_role
 from .world_v03_readers import (ERAS, cited, confirmed_company_review, delegations_in_force, head_and_binding,
                                 issue_events, issue_holders, judged_context, lifecycle, lifecycle_events,
                                 pending_task_change, responsible_principals, review_confirmed, task_plan_confirmed,

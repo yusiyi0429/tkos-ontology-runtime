@@ -21,8 +21,7 @@ from . import world_v02_lifecycle as world_lifecycle
 from . import world_v02_registry as world_registry
 from . import world_v02_strategy as world_strategy
 from .errors import GovernedError
-from .world_v01_models import utc_text
-from .world_v01_readers import holds_role
+from .world_common import holds_role, utc_text
 from .world_v02_models import CONTRACT_VERSION, citation, cite, payload_spec
 
 # 空块的标准句在投影层配置（契约第 4 节）。

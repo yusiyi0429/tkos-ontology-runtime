@@ -14,7 +14,6 @@ trim、cover 与 guide 是纯函数：裁剪时每层条数上限先生效（每
 """
 from __future__ import annotations
 
-from datetime import datetime
 import math
 from typing import Any, Callable
 
@@ -22,8 +21,9 @@ from psycopg.types.json import Jsonb
 
 from . import db
 from . import world_v01_registry as world_registry
-from .world_v01_models import RESPONSIBLE_ROLES, WorldContextRequest, citation, utc_text
-from .world_v01_readers import (block_view, cited, event_view, events_about, holds_role, latest_snapshot, lifecycle,
+from .world_common import WorldContextRequest, holds_role, markdown, moment, utc_text
+from .world_v01_models import RESPONSIBLE_ROLES, citation
+from .world_v01_readers import (block_view, cited, event_view, events_about, latest_snapshot, lifecycle,
                                 readable, referenced_by)
 
 # 暂定默认值，实验后再定（规格 #17 未决项）。
@@ -45,18 +45,6 @@ _GAPS = {"why": "主干上层没有取到非空的定义类块", "what": "当前
 
 
 # ------------------------------------------------------------ pure: budget and coverage
-def _markdown(items: list[dict[str, Any]], lead: Callable[[set[str]], str] | None = None) -> str:
-    texts = [item["text"] for item in items]
-    if lead is not None:  # 紧跟标题，由留下的条目渲染
-        texts.insert(sum(item["kind"] == "title" for item in items), lead({item["key"] for item in items}))
-    return "\n\n".join(texts)
-
-
-def _moment(item: dict[str, Any]) -> tuple[datetime, str]:
-    # UTC 规范文本按字符串比较不保序（同一秒里 …00Z 排在 …00.5Z 之后），比较前先解析。
-    return datetime.fromisoformat(item["occurred_at"].replace("Z", "+00:00")), item["key"]
-
-
 def trim(items: list[dict[str, Any]], *, max_chars: int, max_events_per_object: int,
          lead: Callable[[set[str]], str] | None = None) -> dict[str, Any]:
     """按文档顺序给出的条目裁到预算内；返回留下的条目、裁掉的条目（带原因）、渲染结果与字符数。
@@ -69,23 +57,23 @@ def trim(items: list[dict[str, Any]], *, max_chars: int, max_events_per_object: 
         trimmed.append({"key": item["key"], "kind": item["kind"], "level": item["level"], "reason": reason})
 
     counted: dict[str, int] = {}
-    for item in sorted((item for item in items if item["kind"] == "event"), key=_moment, reverse=True):
+    for item in sorted((item for item in items if item["kind"] == "event"), key=moment, reverse=True):
         counted[item["object_id"]] = counted.get(item["object_id"], 0) + 1
         if counted[item["object_id"]] > max_events_per_object:
             drop(item, "over_level_cap")
-    order = sorted((item for item in kept if item["kind"] == "event"), key=_moment)
+    order = sorted((item for item in kept if item["kind"] == "event"), key=moment)
     for level in sorted({item["level"] for item in items if item["level"] > 0}, reverse=True):
         order += [item for item in kept if item["level"] == level and item["kind"] in {"relations", "hop"}]
         order += [item for item in reversed(kept) if item["level"] == level and item["kind"] == "block"]
         order += [item for item in kept if item["level"] == level and item["kind"] == "snapshot"]
     order += [item for item in kept if item["level"] == 0 and item["kind"] in {"relations", "hop"}]
     for item in order:
-        if len(_markdown(kept, lead)) <= max_chars:
+        if len(markdown(kept, lead)) <= max_chars:
             break
         drop(item, "over_budget")
-    markdown = _markdown(kept, lead)
-    return {"kept": kept, "trimmed": trimmed, "markdown": markdown, "chars": len(markdown),
-            "over_budget": len(markdown) > max_chars}
+    rendered = markdown(kept, lead)
+    return {"kept": kept, "trimmed": trimmed, "markdown": rendered, "chars": len(rendered),
+            "over_budget": len(rendered) > max_chars}
 
 
 def _reach(layers: list[dict[str, Any]]) -> list[dict[str, Any]]:

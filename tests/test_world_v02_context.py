@@ -25,7 +25,7 @@ from memory_service_runtime.governed import world_v02_context as context
 from memory_service_runtime.governed import world_v02_readers as readers
 from memory_service_runtime.governed import world_v02_registry as registry
 from memory_service_runtime.governed.errors import GovernedError
-from memory_service_runtime.governed.world_v01_models import WorldContextRequest
+from memory_service_runtime.governed.world_common import WorldContextRequest, moment
 
 V02 = "tkos.world/0.2"
 
@@ -686,7 +686,7 @@ def in_the_0_2_order(whole: dict, result: dict) -> bool:
     """裁剪记录按四步排列：步号不减；事件由旧到新；其余三步各自由远及近（当前对象的跨链关系在第 3 步最后）；
     当前对象的块与快照不在其中。"""
     why = why_chain(whole["context_pack"])
-    moments = {item["ref"]: context._moment({"occurred_at": item["occurred_at"], "key": item["ref"]})
+    moments = {item["ref"]: moment({"occurred_at": item["occurred_at"], "key": item["ref"]})
                for layer in whole["context_pack"]["layers"] for item in layer["events"]}
     over = [entry for entry in result["plan"]["trimmed"] if entry["reason"] == "over_budget"]
     steps = [step(entry, why) for entry in over]

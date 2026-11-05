@@ -14,7 +14,8 @@ from . import db, protocol
 from . import world_v01_lifecycle as world_lifecycle
 from . import world_v01_registry as world_registry
 from .errors import GovernedError
-from .world_v01_models import ACTION_PARAMS, SCOPE_ACTIONS, citation, utc_text
+from .world_common import utc_text
+from .world_v01_models import ACTION_PARAMS, SCOPE_ACTIONS, citation
 
 # 空块的标准句在投影层配置（契约第 3 节）。
 EMPTY_BLOCK_SENTENCE = "当前没有{name}"
@@ -47,15 +48,6 @@ def event_view(row: dict[str, Any]) -> dict[str, Any]:
             "occurred_at": utc_text(row["occurred_at"]), "recorded_at": utc_text(row["recorded_at"]),
             "subject_refs": cited(row["subject_refs"]),
             "content": row["content"] and {**row["content"], "refs": cited(row["content"]["refs"])}}
-
-
-def holds_role(conn: Any, ctx: Any, principal_id: str, domain_id: str, role: str) -> bool:
-    """该身份当前在该域持有这个角色（生效中的指派）。"""
-    return conn.execute(
-        """SELECT 1 FROM gov_role_assignments
-            WHERE scope_id=%s AND principal_id=%s AND domain_id=%s AND role=%s AND active
-              AND valid_from<=clock_timestamp() AND (valid_to IS NULL OR clock_timestamp()<valid_to)""",
-        (ctx.scope_id, principal_id, domain_id, role)).fetchone() is not None
 
 
 def object_view(head: dict[str, Any], revision: dict[str, Any], metadata: dict[str, Any],

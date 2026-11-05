@@ -20,9 +20,10 @@ from . import world_v01_profile as world_profile
 from . import world_v01_registry as world_registry
 from .errors import GovernedError
 from .service import ActionExecution
+from .world_common import holds_role
 from .world_v01_models import citation
-from .world_v01_readers import (SNAPSHOTS_OF_SUBJECT, cited, committed_candidate, holds_role, lifecycle,
-                                lifecycle_events, world_head)
+from .world_v01_readers import (SNAPSHOTS_OF_SUBJECT, cited, committed_candidate, lifecycle, lifecycle_events,
+                                world_head)
 
 
 def _fail(code: str, message: str = "", status: int | None = None) -> None:

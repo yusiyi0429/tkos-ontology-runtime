@@ -30,7 +30,7 @@ from psycopg.types.json import Jsonb
 from . import db, list_query
 from . import world_v03_registry as world_registry
 from .errors import GovernedError
-from .world_v01_models import utc_text
+from .world_common import utc_text
 from .world_v03_readers import ERAS, event_rows, event_views, head_and_binding, mentions
 
 ENDPOINT = "world_events"

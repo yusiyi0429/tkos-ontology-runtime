@@ -12,10 +12,10 @@ from types import SimpleNamespace
 import pytest
 
 from memory_service_runtime.governed import world_v01_context as context
-from memory_service_runtime.governed import world_v01_models as models
 from memory_service_runtime.governed import world_v01_readers as readers
 from memory_service_runtime.governed import world_v01_registry as registry
 from memory_service_runtime.governed.errors import GovernedError
+from memory_service_runtime.governed.world_common import WorldContextRequest
 from memory_service_runtime.governed.world_v01_context import cover, trim
 
 
@@ -103,7 +103,7 @@ def test_a_question_the_pack_cannot_answer_is_a_gap_with_its_reason():
     {"question": "为什么要做这件事？"},
 ])
 def test_a_context_request_names_a_question_and_optionally_its_budget(body):
-    assert models.WorldContextRequest.model_validate(body).model_dump(mode="json", exclude_none=True) == body
+    assert WorldContextRequest.model_validate(body).model_dump(mode="json", exclude_none=True) == body
 
 
 @pytest.mark.parametrize("body", [
@@ -113,7 +113,7 @@ def test_a_context_request_names_a_question_and_optionally_its_budget(body):
 ])
 def test_a_context_request_outside_its_shape_is_refused(body):
     with pytest.raises(ValueError):
-        models.WorldContextRequest.model_validate(body)
+        WorldContextRequest.model_validate(body)
 
 
 def test_relation_lines_are_trimmed_with_their_level_and_the_current_objects_last():
@@ -313,7 +313,7 @@ def world(monkeypatch):
 
 def build(conn, question="为什么要做这条 Activity？", **request):
     return context.build(conn, SimpleNamespace(scope_id=uid(0), principal_id=AGENT), ACTIVITY,
-                         models.WorldContextRequest.model_validate({"question": question, **request}))
+                         WorldContextRequest.model_validate({"question": question, **request}))
 
 
 def test_a_unit_goal_takes_one_hop_along_goal_ref_to_the_company_goals_definition_blocks(world):
@@ -391,7 +391,7 @@ def test_the_guide_counts_toward_the_budget_and_points_only_at_what_the_pack_sti
 
 def test_without_a_goal_above_it_the_guide_points_why_at_the_upper_levels_and_names_its_gaps(world):
     result = context.build(world, SimpleNamespace(scope_id=uid(0), principal_id=AGENT), UNIT,
-                           models.WorldContextRequest.model_validate({"question": "为什么有这个单元？"}))
+                           WorldContextRequest.model_validate({"question": "为什么有这个单元？"}))
     lines = guide_of(result["context_pack"]["markdown"]).splitlines()
     assert lines[2] == f"- 为什么：战略 `{STRATEGY}@1#responsibility_structure` → 公司 `{COMPANY}@1#identity`"
     assert lines[4:] == [f"- 谁负责：当前对象 `{UNIT}@1`：E&O DRI", "- 现在怎样：（缺口）没有取到状态快照",

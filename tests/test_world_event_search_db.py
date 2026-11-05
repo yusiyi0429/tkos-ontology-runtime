@@ -40,7 +40,7 @@ import anyio
 import pytest
 
 from memory_service_runtime.governed import control, db
-from memory_service_runtime.governed.world_v01_models import utc_text
+from memory_service_runtime.governed.world_common import utc_text
 from tests.test_world_agent_face_v03_db import _serve
 from tests.test_world_v03_lifecycle_db import _run, provision
 from tests.world_v03_fixture import DOCS, V03, World03

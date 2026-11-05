@@ -65,8 +65,7 @@ from . import world_v02_registry
 from . import world_v03_lifecycle as world_lifecycle
 from . import world_v03_readers as readers
 from . import world_v03_registry as world_registry
-from .world_v01_context import _markdown, _moment
-from .world_v01_models import WorldContextRequest, utc_text
+from .world_common import WorldContextRequest, markdown, moment, utc_text
 from .world_v03_models import CONTRACT_VERSION, citation, component_spec, listed
 
 # 契约第 15.3 节（决 18）：0.2 预算只报成本、不作门，默认 100000 字符；0.1 的 12000 是为预算作门定的。每个对象的
@@ -168,7 +167,7 @@ def trim(items: list[dict[str, Any]], *, max_chars: int, max_events_per_object: 
 
     counted: dict[str, int] = {}
     for item in sorted((item for item in items if item["kind"] == "event" and item["key"] not in uncapped),
-                       key=_moment, reverse=True):
+                       key=moment, reverse=True):
         counted[item["object_id"]] = counted.get(item["object_id"], 0) + 1
         if counted[item["object_id"]] > max_events_per_object:
             drop(item, "over_level_cap")
@@ -179,18 +178,18 @@ def trim(items: list[dict[str, Any]], *, max_chars: int, max_events_per_object: 
                 if item["level"] == level and item["kind"] in kinds and (item["key"] in why) is chosen]
     far = sorted({item["level"] for item in items if item["level"] > 0}, reverse=True)
     order = [item for level in far for item in at(level, {"block"}, False, backwards=True)]
-    order += sorted((item for item in kept if item["kind"] == "event"), key=_moment)
+    order += sorted((item for item in kept if item["kind"] == "event"), key=moment)
     order += [item for level in far for kinds in ({"relations", "hop"}, {"snapshot"}) for item in at(level, kinds, False)]
     order += at(0, {"relations", "hop"}, False)
     order += [item for level in far for item in at(level, {"hop"}, True) + at(level, {"block"}, True, backwards=True)]
     order += at(0, {"hop"}, True)
     for item in order:
-        if len(_markdown(kept, lead)) <= max_chars:
+        if len(markdown(kept, lead)) <= max_chars:
             break
         drop(item, "over_budget")
-    markdown = _markdown(kept, lead)
-    return {"kept": kept, "trimmed": trimmed, "markdown": markdown, "chars": len(markdown),
-            "over_budget": len(markdown) > max_chars}
+    rendered = markdown(kept, lead)
+    return {"kept": kept, "trimmed": trimmed, "markdown": rendered, "chars": len(rendered),
+            "over_budget": len(rendered) > max_chars}
 
 
 # ------------------------------------------------------------ pure: coverage and the guide

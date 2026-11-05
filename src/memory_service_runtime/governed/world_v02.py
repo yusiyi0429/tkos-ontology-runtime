@@ -53,7 +53,7 @@ from . import world_v02_registry as world_registry
 from . import world_v02_strategy as world_strategy
 from .errors import GovernedError
 from .service import ActionExecution
-from .world_v01_readers import holds_role
+from .world_common import holds_role
 from .world_v02_readers import (cited, confirmed_company_review, delegations_in_force, head_and_binding, issue_events,
                                 issue_holders, judged_context, lifecycle, lifecycle_events, review_confirmed)
 

@@ -20,7 +20,8 @@ from . import world_v01_readers as v01
 from . import world_v01_registry as v01_registry
 from . import world_v02_registry as world_registry
 from .errors import GovernedError
-from .world_v01_models import RESPONSIBLE_ROLES, utc_text
+from .world_common import utc_text
+from .world_v01_models import RESPONSIBLE_ROLES
 from .world_v02_models import citation
 from .world_v02_readers import block_view, cited, principal, responsible_principals, supersedes
 

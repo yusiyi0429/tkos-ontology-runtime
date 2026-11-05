@@ -70,7 +70,7 @@ layers = [
     : workspace_readers : workspace_v02_readers : world_v01_readers : world_v02_readers : world_v03_readers \
     : world_v01_lifecycle : world_v02_lifecycle : world_v03_lifecycle \
     : world_v01_context : world_v02_context : world_v03_context : world_v02_list : world_v03_list : task_writeback : task_quality""",
-    "db : canon : errors : models : strict_types : list_query",
+    "db : canon : errors : models : strict_types : list_query : world_common",
 ]
 # 读取层直接调服务层或工作台；workspace_v02_guard（未分层）调 workspace_v02_service 那一条，是 method_access、
 # readers 等经它够到服务层的那一步。
@@ -145,17 +145,11 @@ forbidden_modules = [
     "memory_service_runtime.governed.world_v03_upgrade",
 ]
 ignore_imports = [
-    "memory_service_runtime.governed.world_v02 -> memory_service_runtime.governed.world_v01_readers",
-    "memory_service_runtime.governed.world_v02_context -> memory_service_runtime.governed.world_v01_context",
-    "memory_service_runtime.governed.world_v02_context -> memory_service_runtime.governed.world_v01_models",
     "memory_service_runtime.governed.world_v02_legacy -> memory_service_runtime.governed.world_v01_models",
     "memory_service_runtime.governed.world_v02_legacy -> memory_service_runtime.governed.world_v01_readers",
     "memory_service_runtime.governed.world_v02_legacy -> memory_service_runtime.governed.world_v01_registry",
     "memory_service_runtime.governed.world_v02_list -> memory_service_runtime.governed.world_v01_readers",
     "memory_service_runtime.governed.world_v02_list -> memory_service_runtime.governed.world_v01_registry",
-    "memory_service_runtime.governed.world_v02_models -> memory_service_runtime.governed.world_v01_models",
-    "memory_service_runtime.governed.world_v02_readers -> memory_service_runtime.governed.world_v01_models",
-    "memory_service_runtime.governed.world_v02_readers -> memory_service_runtime.governed.world_v01_readers",
 ]
 
 # 0.3 → 0.2 的 7 条是 ADR-0011 有意保留的只读依赖（冻结的 0.2 登记、0.2 引擎的 derive/admit、readers.lifecycle），
@@ -185,20 +179,13 @@ forbidden_modules = [
     "memory_service_runtime.governed.world_v02_registry_check", "memory_service_runtime.governed.world_v02_strategy",
 ]
 ignore_imports = [
-    "memory_service_runtime.governed.world_v03 -> memory_service_runtime.governed.world_v01_readers",
     "memory_service_runtime.governed.world_v03 -> memory_service_runtime.governed.world_v02_registry",
-    "memory_service_runtime.governed.world_v03_context -> memory_service_runtime.governed.world_v01_context",
-    "memory_service_runtime.governed.world_v03_context -> memory_service_runtime.governed.world_v01_models",
     "memory_service_runtime.governed.world_v03_context -> memory_service_runtime.governed.world_v02_registry",
-    "memory_service_runtime.governed.world_v03_gates -> memory_service_runtime.governed.world_v01_models",
     "memory_service_runtime.governed.world_v03_lifecycle -> memory_service_runtime.governed.world_v02_lifecycle",
     "memory_service_runtime.governed.world_v03_list -> memory_service_runtime.governed.world_v01_readers",
     "memory_service_runtime.governed.world_v03_list -> memory_service_runtime.governed.world_v01_registry",
     "memory_service_runtime.governed.world_v03_list -> memory_service_runtime.governed.world_v02_readers",
     "memory_service_runtime.governed.world_v03_list -> memory_service_runtime.governed.world_v02_registry",
-    "memory_service_runtime.governed.world_v03_models -> memory_service_runtime.governed.world_v01_models",
-    "memory_service_runtime.governed.world_v03_readers -> memory_service_runtime.governed.world_v01_models",
-    "memory_service_runtime.governed.world_v03_readers -> memory_service_runtime.governed.world_v01_readers",
     "memory_service_runtime.governed.world_v03_readers -> memory_service_runtime.governed.world_v02_registry",
     "memory_service_runtime.governed.world_v03_upgrade -> memory_service_runtime.governed.world_v02_registry",
 ]

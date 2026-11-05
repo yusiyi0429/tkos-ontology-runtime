@@ -10,7 +10,6 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from functools import lru_cache
 import re
 from typing import Annotated, Any, Literal, NamedTuple, Optional
@@ -20,6 +19,7 @@ from pydantic import (AfterValidator, BaseModel, Field, StrictBool, StrictStr, S
 
 from . import world_v01_registry as world_registry
 from .strict_types import CanonicalUUID, NEStr, PositiveInt, StrictModel
+from .world_common import Timestamp
 
 ArtifactUrl = Annotated[str, StringConstraints(pattern=r"^https?://\S+$", max_length=2048)]
 BlockId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
@@ -78,17 +78,7 @@ class StoredBlock(_BlockBase):
     refs: list[PinnedRef] = Field(default_factory=list)
 
 
-def utc_text(value: str) -> str:
-    """时间戳规范成 UTC 文本 `YYYY-MM-DDTHH:MM:SS[.ffffff]Z`，同一时刻只有一种写法（契约第 7 节）。"""
-    moment = datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
-    text = moment.strftime("%Y-%m-%dT%H:%M:%S")
-    return text + (f".{moment.microsecond:06d}" if moment.microsecond else "") + "Z"
-
-
 Month = Annotated[str, StringConstraints(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")]
-Timestamp = Annotated[str, StringConstraints(
-    pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$"),
-    AfterValidator(utc_text)]
 
 
 def _value_type(attribute: dict[str, Any], *, stored: bool) -> Any:
@@ -319,19 +309,6 @@ class WorldRecordEventParams(StrictModel):
         if (self.category == "correction") != (self.supersedes_event_id is not None):
             raise ValueError("a correction, and only a correction, references the event it corrects")
         return self
-
-
-class ContextBudget(StrictModel):
-    """取上下文的预算：渲染后 Markdown 的字符数与每个对象的事件条数上限；不给按默认。"""
-    max_chars: Optional[PositiveInt] = None
-    max_events_per_object: Optional[PositiveInt] = None
-
-
-class WorldContextRequest(StrictModel):
-    """取上下文（票 #25）：要回答的问题必填；预算与近期事件的天数不给按默认。每次调用落一行，问题与窗口都有上限。"""
-    question: Annotated[NEStr, StringConstraints(max_length=2000)]
-    budget: Optional[ContextBudget] = None
-    recent_days: Optional[Annotated[PositiveInt, Field(le=3650)]] = None
 
 
 class _GateParams(StrictModel):

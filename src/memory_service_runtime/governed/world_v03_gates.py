@@ -42,7 +42,7 @@ from . import world_v03_registry as world_registry
 from . import world_v03_strategy as world_strategy
 from .errors import GovernedError
 from .models import ActionRequest
-from .world_v01_models import utc_text
+from .world_common import utc_text
 from .world_v03_list import header
 from .world_v03_models import CONTRACT_VERSION, GATE_ACTIONS, citation
 from .world_v03_readers import (confirmed_company_review, judged_context, latest_snapshot, lifecycle, mentions,

@@ -41,8 +41,7 @@ from . import world_v03_registry as world_registry
 from . import world_v03_strategy as world_strategy
 from .errors import GovernedError
 from .world_event_subjects import mentions
-from .world_v01_models import utc_text
-from .world_v01_readers import holds_role
+from .world_common import holds_role, utc_text
 from .world_v03_lifecycle import V02, V03
 from .world_v03_models import CONTRACT_VERSION, citation, cite, payload_spec
 

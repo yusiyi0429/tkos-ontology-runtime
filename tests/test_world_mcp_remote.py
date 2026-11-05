@@ -27,6 +27,7 @@ from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 import anyio  # noqa: E402
 from starlette.applications import Starlette  # noqa: E402
 
+from memory_service_runtime.governed.errors import GovernedError  # noqa: E402
 from tkos_world_mcp.remote import KEEP_SECONDS, RemoteTools, create_app  # noqa: E402
 
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -47,6 +48,8 @@ class FakeApi(ThreadingHTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), Handler)
         self.seen: list[tuple[str, str, str]] = []  # (路径, Authorization, User-Agent)
+        self.busy = False  # 认凭证的 whoami 回 503 SERVICE_BUSY
+        self.list_busy = 0  # 接下来这么多次列对象回 503 SERVICE_BUSY
         self.assignments = [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
         self.recorded: dict[str, dict] = {}
         self.lose_record_reply = False
@@ -64,9 +67,11 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
 
-    def answer(self, status: int, body: object) -> None:
+    def answer(self, status: int, body: object, headers: dict[str, str] | None = None) -> None:
         data = json.dumps(body).encode()
         self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -79,11 +84,16 @@ class Handler(BaseHTTPRequestHandler):
         if person is None:
             return self.answer(401, {"error": {"code": "UNAUTHENTICATED", "message": "no"}})
         kind, level, principal = person
+        if self.path == "/v1/whoami" and self.server.busy:
+            return self.answer(503, GovernedError("SERVICE_BUSY", retry_after=2).body(), {"Retry-After": "2"})
         if self.path == "/v1/whoami":
             return self.answer(200, {"principal": {"principal_id": principal, "principal_type": kind, "display_name": kind},
                                      "credential": {"access_level": level, "expires_at": "2027-01-01T00:00:00+00:00"},
                                      "scope": {"scope_id": SCOPE, "tenant_id": TENANT, "company_id": COMPANY},
                                      "assignments": self.server.assignments})
+        if self.path.startswith("/v1/world/objects?") and self.server.list_busy:
+            self.server.list_busy -= 1
+            return self.answer(503, GovernedError("SERVICE_BUSY", retry_after=2).body(), {"Retry-After": "2"})
         if self.path.startswith("/v1/world/objects?"):
             items = [] if principal == PEOPLE[EMPTY][2] else [{"object_id": OBJ, "contract_version": "tkos.world/0.3"}]
             return self.answer(200, {"items": items})
@@ -478,6 +488,29 @@ def test_when_world_is_unreachable_the_answer_is_503_not_a_login_prompt(world) -
                           json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "HTTP_UNAVAILABLE"
+
+
+def test_when_world_is_busy_the_answer_says_so_and_passes_the_wait_on(world) -> None:
+    api, public, _ = world
+    api.busy = True
+    response = httpx.post(f"{public}/mcp", headers={"Authorization": f"Bearer {FULL}",
+                                                    "Accept": "application/json, text/event-stream"},
+                          json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert response.status_code == 503 and response.headers["Retry-After"] == "2"
+    assert response.json()["error"] == {"code": "SERVICE_BUSY", "message": "world is busy; retry later.",
+                                        "retryable": True, "retry_after_seconds": 2}
+
+
+def test_busy_while_telling_the_contract_says_busy_and_is_not_remembered(world) -> None:
+    api, public, _ = world
+    api.list_busy = 2  # 列工具、第一次调工具都撞上忙
+    names, result = anyio.run(_session, public, FULL, "world_get_object")
+    assert names == set()
+    assert result["error"] == {"code": "SERVICE_BUSY", "message": "world is busy; retry later.",
+                               "retryable": True, "retry_after_seconds": 2}
+    api.list_busy = 1  # 只有列工具撞上忙：同一会话里调工具时重新认出契约
+    names, result = anyio.run(_session, public, FULL, "world_get_object")
+    assert names == set() and result == {"object_id": OBJ, "seen_by": PEOPLE[FULL][2]}
 
 
 def test_a_scope_whose_contract_cannot_be_told_gets_no_tools(world) -> None:

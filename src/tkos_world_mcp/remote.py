@@ -7,8 +7,9 @@
   HTTP 面连不上或答非所问是 503，不让客户端以为要重新登录。
 - 会话绑定凭证：mcp 库按 (client_id, subject) 把会话绑到开它的那枚凭证上，换一枚凭证拿同一个会话 id 是 404。
   client_id 取凭证的 SHA-256，subject 是 <scope>/<主体>。
-- 选面：每个会话第一次列工具或调用工具时选一次。TKOS_WORLD_CONTRACT_VERSION 默认 auto，按 scope 选 0.2 或 0.3；
-  只读凭证只留读工具。认不出 scope 的版本时这个会话没有工具，调用报 CONTRACT_UNKNOWN。服务端和 MCP 是同一个版本，
+- 选面：每个会话第一次列工具或调用工具时选一次，选出来就沿用。TKOS_WORLD_CONTRACT_VERSION 默认 auto，按 scope 选 0.2 或 0.3；
+  只读凭证只留读工具。认不出 scope 的版本时这次没有工具，调用报 CONTRACT_UNKNOWN；列对象时 HTTP 面答忙，调用报
+  SERVICE_BUSY 并带要等的秒数。认不出不记住，下次列工具或调用时再认。服务端和 MCP 是同一个版本，
   不比客户端版本（#233 的提示只给本机入口）。
 - 运行日志同本机入口，每个会话一个文件，另记调用的主体。只留 30 天（ADR-0017 决定六）：开新会话时顺手删掉 30 天前的
   文件，至多一小时查一次。
@@ -50,7 +51,7 @@ from starlette.routing import Mount, Route
 from tkos_world_cli import user_agent
 from tkos_world_cli.cli import AUTO, listed_contract
 
-from .server import CONTRACT_VERSIONS, Face, RunLog, WorldTools, _error, face_for, narrowed
+from .server import BUSY, CONTRACT_VERSIONS, Face, RunLog, WorldTools, _error, face_for, narrowed
 from .application import ApplicationRunLog, ApplicationTools, face as application_face
 
 TOOL = "tkos-world-mcp-remote"
@@ -59,7 +60,21 @@ INSTRUCTIONS = "tkos.world 业务世界：工具随你的凭证与 scope 的契�
 
 
 class WorldUnavailable(Exception):
-    """HTTP 面连不上或答非所问：认不了凭证，但也不是凭证的错。"""
+    """HTTP 面连不上或答非所问：认不了凭证，但也不是凭证的错。HTTP 面自己说忙（503 SERVICE_BUSY）时带着它要求等的秒数。"""
+
+    def __init__(self, reason: str, retry_after: int | None = None) -> None:
+        super().__init__(reason)
+        self.retry_after = retry_after
+
+
+def _busy_seconds(response: httpx.Response) -> int | None:
+    """HTTP 面答 503 SERVICE_BUSY 时它要求等的秒数；别的答复为 None。"""
+    try:
+        error, wait = response.json()["error"], int(response.headers["Retry-After"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    busy = response.status_code == 503 and isinstance(error, dict) and error.get("code") == "SERVICE_BUSY"
+    return wait if busy and wait > 0 else None
 
 
 def _expires(value: Any) -> int | None:
@@ -92,7 +107,7 @@ class WorldTokens:
         except ValueError:
             body = None
         if not isinstance(body, dict):
-            raise WorldUnavailable(f"whoami answered HTTP {response.status_code}")
+            raise WorldUnavailable(f"whoami answered HTTP {response.status_code}", _busy_seconds(response))
         principal = body.get("principal") if isinstance(body.get("principal"), dict) else {}
         credential = body.get("credential") if isinstance(body.get("credential"), dict) else {}
         scope = body.get("scope") if isinstance(body.get("scope"), dict) else {}
@@ -159,26 +174,38 @@ class RemoteTools:
         handler = ApplicationTools if self.application else WorldTools
         logger = ApplicationRunLog if self.application else RunLog
         tools = face and handler(http, logger(self.log_dir, face, principal=token.subject), face)  # type: ignore[arg-type]
-        self.sessions[ctx.session] = tools
+        if tools is not None:  # 认不出就下次再认：scope 后来有了对象、HTTP 面恢复，同一会话照样能用
+            self.sessions[ctx.session] = tools
         return tools
 
     async def face(self, http: _Bearer, level: Any) -> Face | None:
         selected = face_for(self.version)
         if self.version == AUTO:
             try:
-                selected = face_for(listed_contract(await http.get("/v1/world/objects", params={"limit": 1})) or "")
+                listed = await http.get("/v1/world/objects", params={"limit": 1})
             except (httpx.HTTPError, httpx.InvalidURL):
-                selected = None
+                listed = None
+            busy = listed is not None and _busy_seconds(listed)
+            if busy:
+                raise WorldUnavailable("listing objects answered busy", busy)
+            selected = face_for((listed is not None and listed_contract(listed)) or "")
         if selected and self.application:
             selected = application_face(selected) if selected.contract_version == "tkos.world/0.3" else None
         return selected and narrowed(selected, level)
 
     async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
-        tools = await self.tools_for(ctx)
+        try:
+            tools = await self.tools_for(ctx)
+        except WorldUnavailable:
+            tools = None
         return await tools.list_tools(ctx, params) if tools else types.ListToolsResult(tools=[])
 
     async def call_tool(self, ctx: ServerRequestContext, params: types.CallToolRequestParams) -> types.CallToolResult:
-        tools = await self.tools_for(ctx)
+        try:
+            tools = await self.tools_for(ctx)
+        except WorldUnavailable as exc:
+            text = _error("SERVICE_BUSY", "world is busy; retry later.", retryable=True, retry_after_seconds=exc.retry_after)
+            return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
         if tools is None:
             text = _error("CONTRACT_UNKNOWN", "Could not tell this scope's contract version (tkos.world/0.2 or 0.3); "
                                               "the scope may have no objects yet.")
@@ -187,6 +214,11 @@ class RemoteTools:
 
 
 async def _unavailable(request: Request, exc: Exception) -> JSONResponse:
+    if isinstance(exc, WorldUnavailable) and exc.retry_after:
+        # 认凭证这一步最先撞上忙：忙就照实说并转交 Retry-After，不说成连不上。
+        return JSONResponse({"error": {"code": "SERVICE_BUSY", "message": "world is busy; retry later.",
+                                       "retryable": True, "retry_after_seconds": exc.retry_after}},
+                            status_code=503, headers={"Retry-After": str(exc.retry_after)})
     if isinstance(exc, WorldUnavailable):
         return JSONResponse({"error": {"code": "HTTP_UNAVAILABLE", "message": "world is unavailable; try again."}},
                             status_code=503)
@@ -199,7 +231,7 @@ def _channel(api_url: str, public_url: str, log_dir: Path, version: str, applica
     tokens = WorldTokens(http)
     tools = RemoteTools(http, log_dir, version, tokens, application)
     instructions = "world 本人应用：逐项准备、明确确认、提交与读回；准备不是批准，动作以支持清单为准。" if application else INSTRUCTIONS
-    server = Server("tkos-world-app" if application else "tkos-world", instructions=instructions, on_list_tools=tools.list_tools,
+    server = Server("tkos-world-app" if application else "tkos-world", instructions=f"{instructions} {BUSY}", on_list_tools=tools.list_tools,
                     on_call_tool=tools.call_tool)
     host = urlsplit(public).netloc
     path = "/app/mcp" if application else "/mcp"

@@ -13,6 +13,8 @@ import pytest
 
 from memory_service_runtime.governed.routes import install_errors
 from memory_service_runtime.governed import bootstrap, control
+from memory_service_runtime.governed import world_app_requests_routes as requests_routes
+from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.world_app_requests_routes import router
 from tests.test_task_writeback_db import world, seeded_world  # noqa: F401
 from tests.test_world_v03_lifecycle_db import _run
@@ -200,6 +202,42 @@ def test_a_saved_exact_confirmation_submits_in_another_client_without_asking_aga
     version = world.w.read(task)["business"]["object_version"]
     recovered = first.post(path + "/recover", json={"expected_version": completed["version"]})
     assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["item"]["result"]["receipt"] == completed["result"]["receipt"]
+    assert world.w.read(task)["business"]["object_version"] == version
+
+
+@pytest.mark.parametrize("kind", ["task", "personal"])
+def test_after_a_busy_submission_the_blocked_item_is_submitted_again_with_its_saved_confirmation(world, kind, monkeypatch):
+    if kind == "task":
+        task, _event, request, confirmation = prepared_task(world)
+    else:
+        task, request, confirmation = personal_plan_request(world)
+    api = client(world)
+    item = api.post("/v1/world-app/work-items", json={
+        "idempotency_key": f"busy-resubmit-{kind}-0001", "title": "Submit after the service was busy", "request": request,
+    }).json()["item"]
+    path = f"/v1/world-app/work-items/{item['item_id']}"
+    approved = api.post(path + "/confirm", json={"expected_version": 1, "confirmation": confirmation}).json()["item"]
+    name = "submit_task" if kind == "task" else "submit_personal"
+    original = getattr(requests_routes, name)
+
+    def busy_once(*args, **kwargs):
+        monkeypatch.setattr(requests_routes, name, original)
+        raise GovernedError("SERVICE_BUSY")
+
+    monkeypatch.setattr(requests_routes, name, busy_once)
+    refused = api.post(path + "/submit", json={"expected_version": approved["version"]})
+    assert refused.status_code == 503 and refused.json()["error"]["code"] == "SERVICE_BUSY", refused.text
+    blocked = api.get(path).json()["item"]
+    assert blocked["status"] == "blocked" and blocked["last_error"]["code"] == "SERVICE_BUSY"
+    assert api.post(path + "/retry", json={"expected_version": blocked["version"]}).status_code == 409
+    submitted = api.post(path + "/submit", json={"expected_version": blocked["version"]})
+    assert submitted.status_code == 200, submitted.text
+    completed = submitted.json()["item"]
+    assert completed["status"] == "completed"
+    assert completed["submission"] == {"request": request, "confirmation": confirmation}
+    version = world.w.read(task)["business"]["object_version"]
+    recovered = api.post(path + "/recover", json={"expected_version": completed["version"]})
     assert recovered.json()["item"]["result"]["receipt"] == completed["result"]["receipt"]
     assert world.w.read(task)["business"]["object_version"] == version
 

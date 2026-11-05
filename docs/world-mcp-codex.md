@@ -8,8 +8,8 @@ world 在 `https://world.example.com/mcp` 用 Streamable HTTP 提供同一套工
 
 和本机入口的差别：
 
-- 每个会话用你自己的凭证；凭证无效、过期、被吊销是 401，客户端会提示重新登录；world 不可用是 503。
-- 每个会话按 scope 自动选 0.2 或 0.3 的工具（相当于 `auto`），只读凭证只有读工具；认不出 scope 的版本时没有工具，调用报 `CONTRACT_UNKNOWN`。
+- 每个会话用你自己的凭证；凭证无效、过期、被吊销是 401，客户端会提示重新登录；world 忙是 503 `SERVICE_BUSY`，带 `Retry-After` 和要等的秒数；world 连不上是 503 `HTTP_UNAVAILABLE`。
+- 每个会话按 scope 自动选 0.2 或 0.3 的工具（相当于 `auto`），只读凭证只有读工具；认不出 scope 的版本时没有工具，调用报 `CONTRACT_UNKNOWN`；认的时候 world 正忙，调用报 `SERVICE_BUSY`。认不出不记住，下次调用再认。
 - 不做客户端版本比对（服务端和工具同一个版本）。
 - 运行日志写在 world 主机上，字段同下文「运行日志」，另记主体，保留 30 天。
 

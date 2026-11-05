@@ -28,7 +28,14 @@ Creation support actions have `target:null`; existing-object actions require exa
 
 Success: `{receipt_id, action_type, actor_id, auth_epoch, status:"committed", result:{...}, object_versions:[{object_id,object_version}], effect_task_ids:[], recorded_at}`. Persist the immutable receipt in the same transaction as state, history and queue reservations. Replays return the same receipt after current read authorization; same principal/scope/key with a different payload or action returns 409 IDEMPOTENCY_CONFLICT. Do not include current mutable task status in the frozen receipt; expose it separately when reading receipt status.
 
-Errors: `{error:{code,message}}`, with 401 UNAUTHENTICATED, 403 FORBIDDEN, 404 NOT_FOUND (also inaccessible cross-scope objects), 409 VERSION_CONFLICT/IDEMPOTENCY_CONFLICT/INVALID_STATE/DEPENDENCY_MISSING/STALE_DEPENDENCY, 422 INVALID_REQUEST, 413 REQUEST_TOO_LARGE (body over `GOVERNED_MAX_BODY_BYTES`, default 1 MiB; evidence uploads 3 MiB), 503 EVIDENCE_UNAVAILABLE (also a timed-out wait on the scope fence or a statement over its limit; retryable). No raw SQL, credentials or external responses in errors.
+Errors: `{error:{code,message}}`, with 401 UNAUTHENTICATED, 403 FORBIDDEN, 404 NOT_FOUND (also inaccessible cross-scope objects), 409 VERSION_CONFLICT/IDEMPOTENCY_CONFLICT/INVALID_STATE/DEPENDENCY_MISSING/STALE_DEPENDENCY, 422 INVALID_REQUEST, 413 REQUEST_TOO_LARGE (body over `GOVERNED_MAX_BODY_BYTES`, default 1 MiB; evidence uploads 3 MiB), 503 SERVICE_BUSY (a wait on the scope fence or a statement over its limit, or no free pooled connection; nothing was committed; see below), 503 EVIDENCE_UNAVAILABLE (evidence storage or the database cannot be used; no wait is implied). No raw SQL, credentials or external responses in errors.
+
+`SERVICE_BUSY` answers with a `Retry-After` header in whole seconds, and the body repeats it: `{error:{code,message,retryable:true,retry_after_seconds,retry:{read,write}}}`. The interval is the limit the request just waited out, because asking again sooner only rejoins the same queue: `GOVERNED_LOCK_TIMEOUT_MS` (default 5000, so 5) for a fence wait or statement timeout, `GOVERNED_POOL_TIMEOUT_SECONDS` (default 10) for an exhausted pool. Nothing was committed, so both retries are safe:
+
+- Read: Retry the same request after retry_after_seconds.
+- Write: Replay the same command, with its original idempotency_key, after retry_after_seconds.
+
+`EVIDENCE_UNAVAILABLE` keeps its old body, `{error:{code,message}}`, and never carries `Retry-After`. Clients installed before `SERVICE_BUSY` existed treat every 503 alike and do not read the code, so they are unaffected ([ADR-0020](adr/0020-service-busy-error-code.md)). The registry in `governed/errors.py` (`RETRY`) generates the header, the body and the two sentences above; `tests/test_service_busy_docs.py` fails when they drift.
 
 Read endpoints:
 

@@ -13,7 +13,7 @@
 维护方可在仓库的 `plugins` 目录运行标准 ZIP 构建：
 
 ```sh
-uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.11.0.zip world
+uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.11.1.zip world
 ```
 
 先创建输出目录。ZIP 只包含一个顶层 `world` 目录；成员安装交付包不需要运行此维护命令。安装验证应使用解压后的包，避免只检查源码目录。

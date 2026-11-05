@@ -98,7 +98,7 @@ description: 用 tkos.world 本体（world 业务世界）回答经营问题、�
 - `occurred_at` 是事情发生的时刻，可以是过去，不能晚于现在；带时区。
 - `content` 写事实与结论，不整段照抄聊天；长内容放链接（`artifacts` 只能是 `http://` 或 `https://` 链接）。
 - 写入声明三项不能少：`scene` 是主要对象的引用；`trigger` 写谁要求记的；`human_acceptance` 写 `{"required": false}`。
-- 写完告诉用户事件 id。不要给 `idempotency_key`；只有返回 `HTTP_UNAVAILABLE` 时，用它交回的键原样重放一次。
+- 写完告诉用户事件 id。不要给 `idempotency_key`；只有返回 `HTTP_UNAVAILABLE` 或 `SERVICE_BUSY` 时，用它交回的键原样重放一次（`SERVICE_BUSY` 先等够 `retry_after_seconds` 秒，见「另外四条」）。
 
 记错了不能改，只能再记一条更正，指向原事件：
 
@@ -177,8 +177,9 @@ description: 用 tkos.world 本体（world 业务世界）回答经营问题、�
 - **改有门对象的正式内容**：草稿时可以直接改（`world_revise_object`）；有了正式内容以后要重新过门（带候选承诺）。0.3 的 Mission 计划成立后只有 Mission DRI 本人能改。0.3 的 Task 计划确认之后，删掉治理点或改它的判断人，要先由 DRI 本人确认治理点变更（门），没确认就修订会被拒（409）。
 - **在别人负责的分区写**：凭证是谁的，就只能在他有角色的分区写；快照也一样。写每天的进展用 `tkos-world-daily`。
 
-另外三条：
+另外四条：
 
 - 不碰凭证。凭证由 MCP 配置提供，不读取、不打印 `agent.token`，回答与写入里都不出现任何凭证。
 - 工具报 401、403、404 时如实告诉用户。401 是凭证无效或过期；403 是这个身份没有权限；404 是对象不存在或看不到。不要换身份重试。
+- 工具报 503 `SERVICE_BUSY`：服务忙，什么都没提交，返回里有 `retry_after_seconds`。读请求等够这些秒后原样重试；写入等同样的秒数，用返回里交回的 `idempotency_key` 原样重放，不换键。仍忙就按新给的秒数再等，最多三轮，之后如实告诉用户服务忙。503 `EVIDENCE_UNAVAILABLE` 不是忙（证据存储或数据库不可用），没有等多久的说法：重试一次仍不行就如实告诉用户，不要连续重试。
 - 写入返回 `PROTOCOL_BINDING_CONFLICT`、`PROTOCOL_NOT_SUPPORTED` 或 `PROTOCOL_WRITE_DISABLED`：MCP 声明的契约版本和这个 scope 的对不上，多半是 scope 刚升级到 0.3。不要重试，告诉用户：MCP 配置里 `TKOS_WORLD_CONTRACT_VERSION` 是 `auto` 的，重启 Codex 或 Claude Code；写死成 `tkos.world/0.2` 的，改成 `auto` 再重启。

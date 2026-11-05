@@ -66,6 +66,18 @@ test('repeated read transport failures stop after one retry and authorization re
   }
 });
 
+test('a busy 503 is the same outage to the host as an evidence-unavailable 503 and is not retried inside the call', async t => {
+  const busy = { error: { code: 'SERVICE_BUSY', retryable: true, retry_after_seconds: 5 } };
+  const unavailable = { error: { code: 'EVIDENCE_UNAVAILABLE', message: 'Required evidence could not be verified.' } };
+  for (const [body, headers] of [[busy, { 'Retry-After': '5' }], [unavailable, {}]]) {
+    const s = await server(t, () => ({ status: 503, headers, body }));
+    const connection = runtimeConnection({ origin: s.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY' });
+    await assert.rejects(connection.identity(), /connection_unavailable/);
+    await assert.rejects(connection.selection(randomUUID()), /connection_unavailable/);
+    assert.equal(s.calls.length, 2);
+  }
+});
+
 test('a mismatched persisted source version cannot acknowledge the checkpoint', async t => {
   const id = randomUUID();
   const s = await server(t, path => path.endsWith('/imports') ? { body: { imports: [{ import_id: id }] } } : {

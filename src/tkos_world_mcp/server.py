@@ -71,6 +71,10 @@ _OBJECT_ID = {"type": "string", "pattern": f"^(?i:{_UUID})$", "maxLength": 36, "
 _DECLARATION = {"type": ["object", "null"], "description": "写入声明三项：scene（所属 Mission 或 Task 的引用 <id>@<版本>）、"
                 "trigger（触发事件的文字）、human_acceptance（{required, acceptor}）。Agent 写入必须带齐，缺一项由 HTTP 面拒绝。"}
 _KEY = {"type": "string", "minLength": 16, "maxLength": 128, "description": "幂等键；不给则每次调用生成一个。"}
+# 服务忙（503 SERVICE_BUSY）与证据存储坏了（503 EVIDENCE_UNAVAILABLE）是两回事，附在每个入口的 instructions 后面。
+BUSY = ("服务忙时 HTTP 面答 503 SERVICE_BUSY，什么都没有提交，返回里有 retry_after_seconds：读请求等这么多秒后原样重试；"
+        "写入等同样的秒数，用返回里交回的 idempotency_key 原样重放同一条命令，不要换键。"
+        "503 EVIDENCE_UNAVAILABLE 不是忙（证据存储或数据库不可用），没有等多久的说法：重试一次仍不行就如实告诉用户，不要连续重试。")
 
 
 def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -506,6 +510,10 @@ class WorldTools:
         error = body.get("error") if isinstance(body, dict) else None
         code = error.get("code") if isinstance(error, dict) else None
         failed = status is None or status >= 400 or code is not None
+        if failed and idempotency_key and isinstance(error, dict) and error.get("retryable") is True:
+            # 调用方没给过键（工具生成的），重放全靠这里交回；HTTP 连不上的那条（HTTP_UNAVAILABLE）早就这样做。
+            error["idempotency_key"] = idempotency_key
+            text = json.dumps(body, ensure_ascii=False)
         shown = None if failed else _shown(name, body)
         if shown is not None:
             text = json.dumps(shown, ensure_ascii=False, separators=(",", ":"))
@@ -523,7 +531,7 @@ async def _serve(url: str, token: str, log_dir: Path, face: Face, note: str | No
     async with httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {token}",
                                  "User-Agent": user_agent("tkos-world-mcp")}, timeout=60) as http:
         tools = WorldTools(http, RunLog(log_dir, face), face, note)
-        server = Server("tkos-world", instructions=face.instructions,
+        server = Server("tkos-world", instructions=f"{face.instructions} {BUSY}",
                         on_list_tools=tools.list_tools, on_call_tool=tools.call_tool)
         async with stdio_server() as (read, write):
             await server.run(read, write, server.create_initialization_options())

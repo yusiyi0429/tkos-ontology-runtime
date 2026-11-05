@@ -35,6 +35,8 @@ description: 在当前 Agent 对话办理本人有权的业务门、创建/指�
 
 提交响应丢失时先读同一工作项的最新 version，用 `world_app_recover_work_item` 核对原 submission。找到原回执就报告其真实历史结果；当前已有后续变化或事件被撤回时同时说明，不把旧回执当作对新动作的批准。只有仍为 submitting、未找到原结果且基线有效时才用 `world_app_retry_work_item` 至多原样重试一次；原身份、公司、业务键、参数和确认不变。仍不确定就保留原事项和未知结果，不重新准备、换键或换时刻。
 
+返回 `SERVICE_BUSY`（503，服务忙，这次调用什么都没提交，带 `retry_after_seconds`）时，先等够这些秒，再读该工作项的最新 version，按状态接着做：仍是 `prepared` 或 `confirmed`（忙在提交之前），照原样再 `world_app_submit_work_item`，`prepared` 要带同一份原确认；已是 `blocked` 且 `last_error.code` 为 `SERVICE_BUSY`，用这个 version 再 `world_app_submit_work_item`，不带新确认，服务复用已保存的原确认；仍是 `submitting`，用 `world_app_retry_work_item`。请求、键和确认都不变。忙时什么都没提交，这几次不算上面「至多一次」的原样重试；仍忙最多再等三轮，之后保留原事项并如实说明服务忙。读请求同样等够秒数后原样重试。`EVIDENCE_UNAVAILABLE`（证据存储或数据库不可用）不是忙，没有等多久的说法，不连续重试。
+
 已提交但独立读回不可用时显示“已提交，尚未独立核验”，后续只核对原请求。401/403、回执不匹配、基线变化或明确拒绝时停止该提交路径。只读凭证可以按当前权限核对本人的历史回执，不能准备或重放写入；不借他人身份恢复。
 
 只有事项和准确请求确已同步到 world 应用后，才宣称可在其他 Agent 继续；当前聊天里留着内容不表示已同步。

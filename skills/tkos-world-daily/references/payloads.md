@@ -8,7 +8,7 @@
 - 时刻带时区，例如 `2026-10-09T16:40:00+08:00`。`occurred_at` 保留已核实的事实原时刻，`as_of` 保留事实截至时刻，均不能晚于写入；来源时间未知时留待核，不用运行时间或固定补写钟点代替。
 - 空块不要写成 `{"text": ""}`，整个块省掉。
 - `artifacts` 与条目的 `url` 只能是 `http://` 或 `https://` 链接。
-- 不要给 `idempotency_key`：工具会生成；只有返回 `HTTP_UNAVAILABLE` 时，用它交回的键原样重放。
+- 不要给 `idempotency_key`：工具会生成；只有返回 `HTTP_UNAVAILABLE` 或 `SERVICE_BUSY` 时，用它交回的键原样重放。
 
 ## 1. 记外部事件：world_record_event
 

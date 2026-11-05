@@ -24,6 +24,7 @@ pytest.importorskip("mcp")
 from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 
+from memory_service_runtime.governed.errors import GovernedError  # noqa: E402
 from tkos_world_cli import update  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,6 +111,7 @@ class FakeApi:
         self.client_checks: list[str | None] = []
         self.client_manifest: tuple[int, dict | str] = (404, {"error": {"code": "NOT_FOUND"}})
         self.unreachable = False  # 自检之后 HTTP 面断开：不回任何答复就关连接
+        self.busy: set[str] = set()  # 这些路径回 503 SERVICE_BUSY（真错误处理器给出的形状）
         api = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -156,6 +158,8 @@ class FakeApi:
 
     def reply(self, method: str, path: str, body: dict | None) -> tuple[int, dict | str]:
         base = f"/v1/world/objects/{OBJ}"
+        if path in self.busy:
+            return 503, GovernedError("SERVICE_BUSY", retry_after=2).body()
         if path == f"/v1/world/objects/{BROKEN}":
             return 502, "<html>bad gateway</html>"
         if path == f"/v1/world/objects/{BROKEN}/state":
@@ -352,6 +356,40 @@ def test_a_write_whose_http_call_breaks_returns_the_generated_key_so_it_can_be_r
     _, results = run_session(api, tmp_path, [("world_refresh_state", {"payload": {"title": "x"}, "declaration": DECLARATION})])
     error = json.loads(text(results[0]))["error"]
     assert results[0].is_error and error["code"] == "HTTP_UNAVAILABLE" and len(error["idempotency_key"]) >= 16
+
+
+def test_a_busy_answer_to_a_write_returns_the_generated_key_and_replaying_it_sends_the_same_key(api, tmp_path):
+    api.busy = {"/v1/actions"}
+    call = ("world_refresh_state", {"payload": {"title": "x"}, "declaration": DECLARATION})
+    _, results = run_session(api, tmp_path, [call])
+    error = json.loads(text(results[0]))["error"]
+    assert results[0].is_error and error["code"] == "SERVICE_BUSY" and error["retry_after_seconds"] == 2
+    assert error["retryable"] is True and set(error["retry"]) == {"read", "write"}
+    key = error["idempotency_key"]
+    assert len(key) >= 16 and api.requests[-1]["body"]["idempotency_key"] == key
+
+    api.busy, api.requests[:] = set(), []
+    _, results = run_session(api, tmp_path, [(call[0], {**call[1], "idempotency_key": key})])
+    assert not results[0].is_error
+    assert [r["body"]["idempotency_key"] for r in api.requests] == [key, key]
+
+
+def test_a_busy_answer_to_a_read_is_relayed_as_it_came_without_a_key(api, tmp_path):
+    api.busy = {f"/v1/world/objects/{OBJ}"}
+    _, results = run_session(api, tmp_path, [("world_get_object", {"object_id": OBJ})])
+    assert results[0].is_error and json.loads(text(results[0])) == GovernedError("SERVICE_BUSY", retry_after=2).body()
+
+
+def test_the_instructions_tell_an_agent_what_to_do_when_the_service_is_busy(api, tmp_path):
+    params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT),
+                                   env={"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": api.url,
+                                        "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path)})
+
+    async def main():
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+            return (await session.initialize()).instructions
+    instructions = anyio.run(main)
+    assert all(word in instructions for word in ("SERVICE_BUSY", "retry_after_seconds", "idempotency_key", "EVIDENCE_UNAVAILABLE"))
 
 
 def test_a_log_that_cannot_be_written_does_not_turn_a_committed_write_into_an_error(api, tmp_path):

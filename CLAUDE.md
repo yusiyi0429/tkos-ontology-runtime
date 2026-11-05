@@ -53,6 +53,8 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 因此：**任何治理代码都不得中途 commit、切换连接，或把 `AuthContext` 留到下一个事务用**（`governed/db.py` 顶部有明确说明）。
 
+两种 503 不要混：等栅栏超时、语句超时、连接池借满是 `SERVICE_BUSY`（带 `Retry-After`，什么都没提交，登记在 `governed/errors.py` 的 `RETRY`）；数据库连不上、证据存储失败是 `EVIDENCE_UNAVAILABLE`。池这一边要看池状态才分得开：`psycopg_pool` 连不上数据库时也抛 `PoolTimeout`（且它是 `OperationalError` 的子类），见 `db._pool_saturated` 与 ADR-0020。
+
 ### 并存协议，语义各自独立
 
 `SUPPORTED_PROTOCOL_CONTRACTS`（`governed/protocol.py`）是本进程编译期支持的 `(protocol_id, contract_version)` 全集——legacy v0.2、Contract-A，以及从 `tkos.method/0.1` 起的各个 Method 版本（当前清单以该常量为准）。控制面登记**不能**扩大这个集合；新增协议支持必须改代码并发版。

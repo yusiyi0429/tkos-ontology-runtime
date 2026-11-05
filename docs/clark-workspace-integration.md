@@ -135,6 +135,7 @@ PeriodReview 的 `effective_revision` 表示当前可用分析版本，不表示
 | 409 INVALID_STATE／DEPENDENCY_MISSING | 显示缺失的业务前提，不自动补造或确认 |
 | 422 INVALID_REQUEST | 字段、引用类型、问题 ID、原话、分流完整性或严格 schema 不符 |
 | 503 EVIDENCE_UNAVAILABLE | 原始证据存储不可验证；不发布成功 |
+| 503 SERVICE_BUSY | 服务忙，什么都没提交。读按响应头 `Retry-After`（同样的秒数也在 `retry_after_seconds`）稍后原样重试；写用原幂等键原样重放，不换键。只认 5xx 的页面照旧当作结果不明、走幂等恢复，也是对的 |
 | 网络断连／5xx／响应无法解析 | 结果不明；保存原请求并按幂等恢复流程核对 |
 
 正式评论与 Method 业务读写的完整 schema 和错误仍见 [Method 接入契约](method-clark-contract.md)。可复跑的全部成功、拒绝及恢复样例见 [验收入口](../acceptance/workspace_scenes/README.md)。验收材料必须区分 Runtime 接口、伙伴接线、Clark 浏览器闭环和真实模型，不以本地 API 测试替代后面三项。

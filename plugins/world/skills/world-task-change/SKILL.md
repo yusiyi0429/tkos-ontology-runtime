@@ -36,4 +36,6 @@ description: 本人在当前对话审阅一项 Task 组件、依赖或状态的�
 
 仅丢失响应时先重新取工作项的最新 version，再按原提交核对；不要拿提交前的旧工作项版本循环重试。可用 `world_app_recover_work_item` 保存核验结果；已找到原回执就报告原结果。只有仍为 submitting、未找到原结果且基线仍有效时，才用 `world_app_retry_work_item` 至多原样重放一次。原参数、业务键、确认原话与时刻不变。仍未知就保留同一服务端事项和未知状态，不重新准备或换键。
 
+返回 `SERVICE_BUSY`（503，服务忙，这次调用什么都没提交，带 `retry_after_seconds`）时，先等够这些秒，再读该工作项的最新 version，按状态接着做：仍是 `prepared` 或 `confirmed`（忙在提交之前），照原样再 `world_app_submit_work_item`，`prepared` 要带同一份原确认；已是 `blocked` 且 `last_error.code` 为 `SERVICE_BUSY`，用这个 version 再 `world_app_submit_work_item`，不带新确认，服务复用已保存的原确认；仍是 `submitting`，用 `world_app_retry_work_item`。请求、键和确认都不变。忙时什么都没提交，这几次不算上面「至多一次」的原样重试；仍忙最多再等三轮，之后保留同一服务端事项并如实说明服务忙。读请求同样等够秒数后原样重试。`EVIDENCE_UNAVAILABLE`（证据存储或数据库不可用）不是忙，没有等多久的说法，不连续重试。
+
 版本/来源冲突且未找到原提交时，重新准备并让本人重新决定。已提交但未独立核验、来源已取代、待治理与失败分别报告。只读本人可以在当前权限内核对自己的既有提交，不能执行或重放写入；不跨人或公司复用请求及批准。

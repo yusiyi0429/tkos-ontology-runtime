@@ -43,6 +43,6 @@ Nexus 等受限服务的来源选择、凭据及普通回流由维护方配置�
 
 恢复使用原import或工作项。原身份/公司、源项版本、参数、基线、key和确认保持一致；提交响应丢失先核原结果，不能换key重复做。原回执已存在就报告历史与当前区别，后续新知识标明需要复核，不重置来源就绪或首次接收时点。原请求未写但来源选择已撤销/版本改变时停止，取得针对新选择/差异的新决定。
 
-异常按 handler/next_step 办理：retryable 中断或已保存但未完成的 received/event_prepared/event_recorded/state_submitting（普通事实另含 task_prepared）阶段，先调用 result 核对，再以原 import_id/当前 version 调 world_app_sources_retry 一次；仍失败交维护方，保留准确请求。重要变更的 task_prepared 仍按工作项本人决定流程。maintainer 是接入/运行故障，responsible_authority 是所需有权负责人，current_person 才是本人的来源许可或业务判断。处理职责不表示已发消息或已移交对方；外发仍按现行逐稿批准。本人登录失效只请本人重新登录，原事项和进度保留。
+异常按 handler/next_step 办理：retryable 中断或已保存但未完成的 received/event_prepared/event_recorded/state_submitting（普通事实另含 task_prepared）阶段，先调用 result 核对，再以原 import_id/当前 version 调 world_app_sources_retry 一次；仍失败交维护方，保留准确请求。重要变更的 task_prepared 仍按工作项本人决定流程。返回 `SERVICE_BUSY`（503，服务忙，什么都没提交，带 `retry_after_seconds`）时，先等够这些秒，再以原 import_id 调 result 核对并按上面办理，不换 key；仍忙最多再等三轮，之后保留准确请求并如实说明服务忙。`EVIDENCE_UNAVAILABLE`（证据存储或数据库不可用）不是忙，不连续重试。maintainer 是接入/运行故障，responsible_authority 是所需有权负责人，current_person 才是本人的来源许可或业务判断。处理职责不表示已发消息或已移交对方；外发仍按现行逐稿批准。本人登录失效只请本人重新登录，原事项和进度保留。
 
 只读凭证可按当前权限读本人的处理历史及原结果；不准备、导入或重放写入。撤销来源用 `world_app_sources_revoke` 的当前版本，停止新采集/待执行写入；历史不删不重写。临时错误或更正关系未明时留下准确缺口，避免把材料改字当作world已更正。

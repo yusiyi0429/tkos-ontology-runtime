@@ -1,4 +1,4 @@
-"""治理事务的锁等待与语句超时：等 scope 栅栏超过上限就返回可重试的 503，不无限挂着。
+"""治理事务的锁等待与语句超时：等 scope 栅栏超过上限就返回可重试的 503（SERVICE_BUSY），不无限挂着。
 
 需要迁移所有者身份经 bootstrap 播种 scope，所以标 owner，只在迁移所有者那一轮跑。
 """
@@ -59,10 +59,11 @@ def test_a_request_waiting_on_a_held_scope_fence_gives_up_with_a_retryable_503(s
     finally:
         holder.rollback()
         holder.close()
-    assert (caught.value.code, caught.value.status) == ("EVIDENCE_UNAVAILABLE", 503)
+    assert (caught.value.code, caught.value.status) == ("SERVICE_BUSY", 503)
+    assert caught.value.retry_after == 1  # the 300 ms lock limit, rounded up to a whole second
     assert waited < 3
     [line] = _lines(caplog, "governed_transaction")
-    assert line["outcome"] == "EVIDENCE_UNAVAILABLE" and line["lock_wait_ms"] is None
+    assert line["outcome"] == "SERVICE_BUSY" and line["lock_wait_ms"] is None
 
 
 def test_a_second_waiter_in_the_queue_is_bounded_by_one_lock_timeout(seeded, monkeypatch):
@@ -92,7 +93,7 @@ def test_a_second_waiter_in_the_queue_is_bounded_by_one_lock_timeout(seeded, mon
     finally:
         holder.rollback()
         holder.close()
-    assert outcomes["first"][0] == outcomes["second"][0] == "EVIDENCE_UNAVAILABLE"
+    assert outcomes["first"][0] == outcomes["second"][0] == "SERVICE_BUSY"
     assert outcomes["second"][1] < 1.6, outcomes
 
 
@@ -101,7 +102,8 @@ def test_a_statement_over_the_statement_timeout_is_a_retryable_503(seeded, monke
     with pytest.raises(GovernedError) as caught:
         with db.transaction(seeded["actors"]["ceo"]["token"]) as (conn, _):
             conn.execute("SELECT pg_sleep(2)")
-    assert (caught.value.code, caught.value.status) == ("EVIDENCE_UNAVAILABLE", 503)
+    assert (caught.value.code, caught.value.status) == ("SERVICE_BUSY", 503)
+    assert caught.value.retry_after == 5  # no lock limit configured here: the default 5 s
 
 
 def test_a_committed_transaction_records_pool_wait_lock_wait_and_hold(seeded, caplog):

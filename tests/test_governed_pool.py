@@ -4,6 +4,8 @@ The pool reuses physical backends across requests, so these tests assert the
 two properties that reuse could otherwise break: a returned connection carries
 no identity or scope state into the next caller, and an exhausted pool or an
 unreachable server surfaces as a retryable 503 rather than an unhandled 500.
+The two 503s carry different codes: an exhausted pool is SERVICE_BUSY with a Retry-After, an unreachable
+server stays EVIDENCE_UNAVAILABLE.  psycopg_pool raises PoolTimeout for both, so the pool state decides.
 """
 from __future__ import annotations
 
@@ -55,7 +57,7 @@ def test_returned_connection_carries_no_governance_state():
 
 
 @pytest.mark.db
-def test_exhausted_pool_is_a_retryable_503(monkeypatch):
+def test_exhausted_pool_is_a_busy_503_that_says_when_to_retry(monkeypatch):
     monkeypatch.setenv("GOVERNED_POOL_MAX_SIZE", "1")
     monkeypatch.setenv("GOVERNED_POOL_TIMEOUT_SECONDS", "1")
     pool = db._pool(os.environ["DATABASE_URL"], 1, 5)
@@ -63,19 +65,21 @@ def test_exhausted_pool_is_a_retryable_503(monkeypatch):
         with pytest.raises(GovernedError) as caught:
             with db.transaction("x" * 40):
                 pass
-    assert caught.value.code == "EVIDENCE_UNAVAILABLE"
-    assert caught.value.status == 503
+    assert (caught.value.code, caught.value.status) == ("SERVICE_BUSY", 503)
+    assert caught.value.retry_after == 1
 
 
-def test_unreachable_server_is_a_retryable_503(monkeypatch):
+@pytest.mark.parametrize("max_size", ["1", "10"])
+def test_unreachable_server_is_still_an_unavailable_503(monkeypatch, max_size):
+    """A pool of one is full while it retries its only connection, so size alone cannot tell it from a busy pool."""
     monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/absent")
-    monkeypatch.setenv("GOVERNED_POOL_MAX_SIZE", "1")
+    monkeypatch.setenv("GOVERNED_POOL_MAX_SIZE", max_size)
     monkeypatch.setenv("GOVERNED_POOL_TIMEOUT_SECONDS", "1")
     with pytest.raises(GovernedError) as caught:
         with db.transaction("x" * 40):
             pass
-    assert caught.value.code == "EVIDENCE_UNAVAILABLE"
-    assert caught.value.status == 503
+    assert (caught.value.code, caught.value.status) == ("EVIDENCE_UNAVAILABLE", 503)
+    assert caught.value.retry_after is None
 
 
 def test_zero_max_size_opens_a_direct_connection(monkeypatch):

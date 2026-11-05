@@ -587,7 +587,7 @@ def evidence_download(object_id: uuid.UUID, revision_id: uuid.UUID, token: Annot
 def install_errors(app):
     @app.exception_handler(GovernedError)
     async def governed_error(_request: Request, exc: GovernedError):
-        return JSONResponse(status_code=exc.status, content={"error": {"code": exc.code, "message": exc.message}}, headers={"Cache-Control": "no-store"})
+        return JSONResponse(status_code=exc.status, content=exc.body(), headers=exc.headers())
 
     # Keep compatibility routes' existing validation format unchanged.
     @app.exception_handler(RequestValidationError)

@@ -20,6 +20,7 @@ from datetime import date, datetime
 from decimal import Decimal
 import atexit
 import hashlib
+import math
 import os
 import threading
 import time
@@ -38,7 +39,6 @@ from .errors import GovernedError
 LOCK_WAIT_MS: ContextVar[float | None] = ContextVar("governed_lock_wait_ms", default=None)
 # 本事务提交的动作（动作类型、回执、效果任务）：只在事务提交后随运行记录写出。
 ACTION: ContextVar[dict[str, Any] | None] = ContextVar("governed_action", default=None)
-_BUSY = "The governed database is busy; retry later."
 
 
 @dataclass(frozen=True)
@@ -373,10 +373,29 @@ def _record_credential_usage(conn: psycopg.Connection, token: str) -> None:
         observability.log("credential_usage_failed", error=exc.__class__.__name__)
 
 
+def _busy(waited_seconds: float) -> GovernedError:
+    """排队等了一个上限还没轮到：Retry-After 取这个上限，更早再来只会重新排进同一个队。上限关掉（0）时用登记的默认值。"""
+    return GovernedError("SERVICE_BUSY", retry_after=max(1, math.ceil(waited_seconds)) if waited_seconds else None)
+
+
+def _unavailable() -> GovernedError:
+    return GovernedError("EVIDENCE_UNAVAILABLE", "The governed database is unavailable.")
+
+
+def _pool_saturated(pool: ConnectionPool, refused_before: int) -> bool:
+    """借不到连接是池里的连接都借出去了（忙），还是数据库连不上（不可用）？
+
+    PoolTimeout 两种都是：连不上时 psycopg_pool 在后台重试、只记日志，借连接照样以 PoolTimeout 超时，
+    异常类型分不出来。所以看池：池已满额，且这段等待里没有新增的连接失败，才是别的请求占着。
+    """
+    stats = pool.get_stats()
+    return stats["pool_size"] >= stats["pool_max"] and stats.get("connections_errors", 0) == refused_before
+
+
 @contextmanager
 def _governed(conn: psycopg.Connection, token: str,
               pool_wait_ms: float) -> Iterator[tuple[psycopg.Connection, AuthContext]]:
-    """一个治理事务：设超时、认证并拿 scope 栅栏；超时是可重试的 503；结束后记一行运行记录。"""
+    """一个治理事务：设超时、认证并拿 scope 栅栏；超时是可重试的 503（SERVICE_BUSY）；结束后记一行运行记录。"""
     LOCK_WAIT_MS.set(None)
     ACTION.set(None)
     started, scope_id, outcome = time.perf_counter(), None, "error"
@@ -388,8 +407,9 @@ def _governed(conn: psycopg.Connection, token: str,
                 scope_id = ctx.scope_id
                 yield conn, ctx
             except (psycopg.errors.LockNotAvailable, psycopg.errors.QueryCanceled) as exc:
-                # Same public code as an exhausted pool: the error set has no overload signal yet.
-                raise GovernedError("EVIDENCE_UNAVAILABLE", _BUSY) from exc
+                # Both are the limits set_timeouts installed. acquire_fence also caps the fence statement's
+                # statement_timeout at the lock limit, so a queued fence wait can surface as either one.
+                raise _busy(_timeouts()[0] / 1000) from exc
         outcome = "committed"
     except GovernedError as exc:
         outcome = exc.code
@@ -408,7 +428,7 @@ def _governed(conn: psycopg.Connection, token: str,
 def transaction(token: str) -> Iterator[tuple[psycopg.Connection, AuthContext]]:
     url, max_size, timeout, connect_timeout = _pool_config()
     if not url:
-        raise GovernedError("EVIDENCE_UNAVAILABLE", "The governed database is unavailable.")
+        raise _unavailable()
     if max_size == 0:
         with psycopg.connect(url, row_factory=dict_row, connect_timeout=connect_timeout) as conn:
             with _governed(conn, token, 0.0) as bound:
@@ -416,14 +436,13 @@ def transaction(token: str) -> Iterator[tuple[psycopg.Connection, AuthContext]]:
         return
     pool = _pool(url, max_size, connect_timeout)
     with ExitStack() as stack:
+        refused_before = pool.get_stats().get("connections_errors", 0)
         started = time.perf_counter()
         try:
             conn = stack.enter_context(pool.connection(timeout=timeout))
-        except (PoolTimeout, psycopg.OperationalError) as exc:
-            # Exhausted pool or an unreachable server: a 503 the caller can
-            # retry, not an unhandled 500.  The code is shared with evidence
-            # storage because the public error set has no overload signal yet.
-            raise GovernedError("EVIDENCE_UNAVAILABLE",
-                                "The governed database is unavailable.") from exc
+        except PoolTimeout as exc:
+            raise (_busy(timeout) if _pool_saturated(pool, refused_before) else _unavailable()) from exc
+        except psycopg.OperationalError as exc:
+            raise _unavailable() from exc
         with _governed(conn, token, (time.perf_counter() - started) * 1000) as bound:
             yield bound

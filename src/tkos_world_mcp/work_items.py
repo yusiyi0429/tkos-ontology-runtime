@@ -37,7 +37,7 @@ TOOLS = {
         _schema({**_ITEM, "confirmation": {"type": "object"}}, ["item_id", "expected_version", "confirmation"])),
     "world_app_submit_work_item": (
         "world 应用工作项：提交准确已保存请求，先持久保存意图，再走原动作并读回。"
-        "重要Task/个人动作必须给本轮具体confirmation；普通Record不要求重要审批，须沿原明确记录意图和当前合法来源/目标权限，"
+        "重要Task/个人动作首次提交须给本轮具体confirmation，工作项已保存同一准确请求的确认时可不带，服务复用原确认；普通Record不要求重要审批，须沿原明确记录意图和当前合法来源/目标权限，"
         "不能仅因已保存或一句含糊的继续推造记录授权。"
         "不得从保存过的批准合成新决定；请求、公司、本人或来源/基线变化时重新准备和审阅。",
         _schema({**_ITEM, "confirmation": {"type": ["object", "null"]}}, ["item_id", "expected_version"])),

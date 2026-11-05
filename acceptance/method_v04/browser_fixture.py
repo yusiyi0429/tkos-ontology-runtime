@@ -31,8 +31,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.protocol_a1_independent.support import private_json, public_json
+from acceptance.world_common.harness import MethodHarness
 from .fixture import register_v04, seed_v04
 from .flow import Flow, period
 

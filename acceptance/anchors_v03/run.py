@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from acceptance.method_independent.m1b_flow import MethodFlow
 from acceptance.method_independent.flow import Flow as BaseFlow, exact, uid
-from acceptance.method_independent.harness import MethodHarness
+from acceptance.world_common.harness import MethodHarness
 from acceptance.protocol_a1_independent.support import public_json, source_manifest
 from .fixture import seed_v03, register_v03
 

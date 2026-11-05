@@ -21,7 +21,7 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
-from acceptance.method_independent.fixture import uid
+from acceptance.world_common.fixture import uid
 
 V02 = 'tkos.world/0.2'
 AGENTS = {'agent', 'agent_a', 'agent_company', 'agent_ceo_a', 'tianshu'}

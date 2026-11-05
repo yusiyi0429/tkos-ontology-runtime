@@ -19,10 +19,10 @@ import subprocess
 
 from psycopg.conninfo import conninfo_to_dict
 
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.protocol_a1_independent.support import now, public_json, safe_traceback_frames, source_manifest
 from acceptance.runtime.client import Client
-from acceptance.world_v01.flow import Flow as V01Flow
+from acceptance.world_common.flow import Flow as V01Flow
+from acceptance.world_common.harness import MethodHarness
 from .agent_face import agent_face
 from .features import delegation, guards, records, structured_fields
 from .fixture import CONTRACT, PROFILE, REGISTRY, ROOT, V01, V02, V03, owner
@@ -241,7 +241,7 @@ def main():
     parser.add_argument('--private', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--upgrade-evidence', type=Path, required=True,
-                        help='method_v05 的 database upgrade 或同库回归的升级（regress.py upgrade）写的 upgrade.json')
+                        help='isolated_db 的 database upgrade 或同库回归的升级（regress.py upgrade）写的 upgrade.json')
     parser.add_argument('--commit', help='钉定验收的提交（工作区必须与它一致）；不给是开发运行，报告不写验收通过')
     parser.add_argument('--regress-reads', type=Path, help='同库回归：regress.py capture 存下的读回（私有文件）')
     parser.add_argument('--regress-identities', type=Path, help='同库回归：0.2 验收私有目录里的 identities.json')

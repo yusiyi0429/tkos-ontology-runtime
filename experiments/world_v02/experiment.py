@@ -58,8 +58,8 @@ import time
 
 import jsonschema
 
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.protocol_a1_independent.support import public_json
+from acceptance.world_common.harness import MethodHarness
 from experiments.world_v01.experiment import ATTEMPTS, DISABLED, RETRIES, TIMEOUT, contamination
 from tkos_world_mcp.server import _content, _shown
 from tkos_world_mcp.tools_v02 import FACE

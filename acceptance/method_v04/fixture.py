@@ -10,9 +10,10 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from acceptance.method_independent.fixture import METHOD_ROLES, seed_authority, uid
+from acceptance.method_independent.fixture import METHOD_ROLES, seed_authority
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import private_json
+from acceptance.world_common.fixture import uid
 
 ROOT = Path(__file__).resolve().parents[2]
 V04_ACTIONS = list(json.loads((ROOT / 'docs/runtime-method-registry-0.4.json').read_text())['actions'])

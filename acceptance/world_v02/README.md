@@ -192,7 +192,7 @@
 | W09-03 不存在的版本 404 | `revise_relate` | `a_version_that_does_not_exist_is_not_found` |
 | W09-08、W09-14 取上下文 | `context_packs` | `every_block_is_cited_to_the_version_read_and_an_empty_block_reads_the_standard_sentence`、`coverage_follows_what_survived_the_trim` |
 | W12-04 MCP 的三个写工具 | `mcp_end_to_end` | `a_write_missing_its_declaration_or_any_of_its_three_items_is_refused_by_http_and_returned_verbatim` |
-| W01-02 升级应用的迁移 | `migration` | `the_upgrade_applied_exactly_the_world_migrations_of_the_accepted_source`（method_v05 的 `upgrade.json` 不记 SHA256，改对库的迁移记录） |
+| W01-02 升级应用的迁移 | `migration` | `the_upgrade_applied_exactly_the_world_migrations_of_the_accepted_source`（isolated_db 的 `upgrade.json` 不记 SHA256，改对库的迁移记录） |
 | W02-02 契约字节不符 | `control_plane` | `a_profile_install_with_other_contract_bytes_is_refused_and_nothing_is_left_behind` |
 | META-02 每个动作的错期望版本与错引用 | 见下 | 状态表里的 25 个动作在 `state_cells` 逐个驱动（上面 W03-67、W03-68 那一行的写法）；其余 7 个：建对象（`a_wrong_expected_version_is_refused`、`a_reference_to_a_version_that_does_not_exist_is_refused`）、修订（`a_wrong_expected_version_is_refused_for_a_revision`、`a_target_that_is_not_the_latest_revision_is_refused`）、建关系（`revise_relate` 的三条）、写快照与记外部事件（`state_events` 的两条）、登记与撤销委托（`delegation` 的两条） |
 | META-04 账本守卫 | `tests/test_world_v02_acceptance_matrix.py` | 同名检查不能记两次、失败的检查记账即中止、失败的场景与运行错误不被通过的检查掩盖、矩阵外的检查让报告不通过 |

@@ -12,8 +12,10 @@ from psycopg.conninfo import make_conninfo
 from acceptance.protocol_a1_independent.support import (
     private_json, public_json, source_manifest, safe_traceback_frames,
 )
+from acceptance.world_common.fixture import seed_authority
+from acceptance.world_common.harness import immutable_owner_probe
 from .harness import A2Harness, A2Book
-from .fixture import seed_authority, register_contract
+from .fixture import register_contract
 from .flow import Flow
 from . import cases_versions as versions, cases_members as members
 from . import cases_dependencies as dependencies, cases_authority as authority
@@ -139,7 +141,7 @@ def execute(args):
                 table='gov_formation_round_state', column='input_set_version',
                 key_column='object_id', key=normal_round)
             book.gates['write_capability'] = {'passed': True, 'evidence': proof}
-            proof = storage.immutable_owner_probe(h, normal_fixture,
+            proof = immutable_owner_probe(h, normal_fixture,
                 table='gov_activation_records', column='manifest_hash',
                 key_column='round_object_id', key=normal_round)
             book.gates['immutable_history'] = {'passed': True, 'evidence': proof}

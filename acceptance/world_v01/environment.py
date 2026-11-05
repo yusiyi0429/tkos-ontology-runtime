@@ -18,7 +18,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from acceptance.composition_a2_independent.storage import immutable_owner_probe
+from acceptance.world_common.harness import immutable_owner_probe
 
 from .database import BASE_COMMIT, extract
 

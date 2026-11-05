@@ -92,10 +92,11 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 `tests/` 的 pytest 不能代替独立验收矩阵，主要有：
 
-- `acceptance/method_independent/`——M1A+M1B，18 组 98 项检查 + 8 个环境门槛，只有全通过才写 `method_api_accepted: true`。它固定在 2026-09-11 那次运行（只升级 0021），HEAD 上不能原样复跑，其 README 保留为执行记录；该目录的 `MethodHarness`、`uid` 等仍被后续版本复用（建库与授权件已挪到 `acceptance/isolated_db/`）。
+- `acceptance/method_independent/`——M1A+M1B，18 组 98 项检查 + 8 个环境门槛，只有全通过才写 `method_api_accepted: true`。它固定在 2026-09-11 那次运行（只升级 0021），HEAD 上不能原样复跑，其 README 保留为执行记录。原来被后续版本复用的 `MethodHarness`、`uid` 等已挪到 `acceptance/world_common/`，建库与授权件在 `acceptance/isolated_db/`。
 - 新建隔离验收库统一用 `acceptance/isolated_db/database.py`（`create` 再 `upgrade` 到当前源码）：它只接受 `infra.py` 起的隔离验收栈，不连 54350/54351 的 Clark 联动栈；应用角色权限取自发布规则 `deploy/offline-release/db_admin.py`。
 - 之后的 Method 版本用按版本命名的目录，例如 `acceptance/method_v04/`、`acceptance/method_v05/`（0.5 实际驱动了哪些路径见其 README）。
 - `acceptance/composition_a2_independent/`、`acceptance/execution_a3_independent/`、`acceptance/protocol_a1_independent/`——各协议独立矩阵。
+- `acceptance/world_common/`——world 0.2、0.3 验收与 `experiments/world_v02` 共用的夹具、Flow 与进程控制，不随任何退役家族移走。
 - `acceptance/runtime/`——v0.2 的 HTTP/DB/S3/故障与恢复验收（`infra.py up` 后跑 `run.py`）。
 - `acceptance/narrative/`、`acceptance/clark_v02/`——叙述兼容与 Clark 联调；`acceptance/workbench/`——工作台读取接口的独立 QA（见其 `INDEPENDENT.md`）。
 

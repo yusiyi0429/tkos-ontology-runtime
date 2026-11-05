@@ -14,8 +14,7 @@ import json
 from pathlib import Path
 import sys
 
-from acceptance.method_independent.fixture import uid
-from acceptance.world_v01.fixture import ROOT
+from acceptance.world_common.fixture import ROOT, uid
 
 V02 = 'tkos.world/0.2'
 TOOLS = ['world_deliver', 'world_get_context', 'world_get_events', 'world_get_object', 'world_get_state',

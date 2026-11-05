@@ -8,10 +8,9 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from acceptance.method_independent.fixture import uid
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import private_json
-from acceptance.world_v01.fixture import ROOT, WORLD_ROLES, owner_rows
+from acceptance.world_common.fixture import ROOT, WORLD_ROLES, owner_rows, uid
 
 CONTRACT = ROOT / 'docs/contracts/tkos-world-0.2.md'
 REGISTRY = ROOT / 'docs/contracts/world-registry-0.2.json'

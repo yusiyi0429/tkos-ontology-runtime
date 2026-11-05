@@ -66,25 +66,3 @@ def guarded_no_capability(h,f,*, table: str, column: str, key_column: str, key: 
         assert failure == '55000','write without implementation capability did not fail closed'
     finally:conn.rollback();conn.close()
     return {'table':table,'sqlstate':failure,'existing_row_matched':True,'probe_transaction_rolled_back':True}
-
-
-def immutable_owner_probe(h,f,*, table: str, column: str, key_column: str, key: str):
-    before=h.snapshot(f);failure=None
-    conn=psycopg.connect(h.env.values['MIGRATION_DATABASE_URL'])
-    try:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
-        conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
-        conn.execute("SELECT set_config('app.governed_scope_id',%s,true)",(f['scope_id'],))
-        count=conn.execute(sql.SQL('SELECT count(*) FROM {} WHERE scope_id=%s AND {}=%s').format(
-            sql.Identifier(table),sql.Identifier(key_column)),(f['scope_id'],key)).fetchone()[0]
-        assert count==1
-        try:
-            conn.execute(sql.SQL('UPDATE {} SET {}={} WHERE scope_id=%s AND {}=%s').format(
-                sql.Identifier(table),sql.Identifier(column),sql.Identifier(column),sql.Identifier(key_column)),
-                (f['scope_id'],key))
-        except psycopg.Error as error:failure=error.sqlstate
-        # gov_reject_mutation (0016) deliberately returns object_not_in_prerequisite_state.
-        assert failure == '55000','immutable history accepted an owner UPDATE'
-    finally:conn.rollback();conn.close()
-    assert h.snapshot(f)==before
-    return {'table':table,'owner_write_rejected':True,'sqlstate':failure,'all_state_unchanged':True}

@@ -14,6 +14,7 @@ from acceptance.protocol_a1_independent import golden
 from acceptance.protocol_a1_independent.support import (
     private_json, public_json, safe_traceback_frames, source_manifest,
 )
+from acceptance.world_common.harness import immutable_owner_probe
 
 from .harness import A3Harness, A3Book
 from .fixture import seed_authority, register_contract
@@ -132,7 +133,7 @@ def execute(args):
                     ('gov_execution_state', 'current_execution_epoch', 'commitment_object_id', normal_ec),
                     ('gov_a3_work_item_state', 'execution_epoch', 'object_id', normal_work)]]
             book.gates['write_capability'] = {'passed': True, 'evidence': probes}
-            probes = [storage.immutable_owner_probe(h, normal_fixture, table=table, column=column,
+            probes = [immutable_owner_probe(h, normal_fixture, table=table, column=column,
                 key_column=key_column, key=normal_ec) for table, column, key_column in [
                     ('gov_execution_authorities', 'execution_epoch', 'commitment_object_id'),
                     ('gov_acceptance_appointments', 'appointment_version', 'commitment_object_id')]]

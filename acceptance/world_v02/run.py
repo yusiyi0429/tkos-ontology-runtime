@@ -6,7 +6,7 @@
 没有未覆盖的格、没有矩阵外的检查、源码运行中不变时 passed 为 true、退出码为 0。只有 passed 为 true、且用
 --commit 钉在一个提交上（工作区开跑前与跑完后都与该提交一致）时，才写 world_v02_accepted: true。
 报告同目录另写中文的 report.md。
-库可以是 method_v05 工具新建的，也可以是刚跑完 0.1 独立验收的同一个库（同库回归，0.1 先跑）。
+库可以是 isolated_db 工具新建的，也可以是刚跑完 0.1 独立验收的同一个库（同库回归，0.1 先跑）。
 """
 from __future__ import annotations
 
@@ -23,13 +23,11 @@ import time
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
 
-from acceptance.composition_a2_independent.storage import immutable_owner_probe
-from acceptance.method_independent.fixture import uid
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.protocol_a1_independent.support import now, public_json, safe_traceback_frames, source_manifest
 from acceptance.runtime.client import Client
-from acceptance.world_v01.fixture import ROOT, _grant, _seed_actor, register_world, revoke_assignment, seed_world
-from acceptance.world_v01.flow import Flow as V01Flow
+from acceptance.world_common.fixture import ROOT, grant, register_world, revoke_assignment, seed_actor, seed_world, uid
+from acceptance.world_common.flow import Flow as V01Flow
+from acceptance.world_common.harness import MethodHarness, immutable_owner_probe
 from .agent_face import mcp_end_to_end
 from .context_fill import context_fill, sections, trim_step, trimmed_in_the_0_2_order, why_chain
 from .experiment_b import experiment_b
@@ -3193,19 +3191,19 @@ def run(book, h, source, upgrade_evidence):
         migration(book, h, source, upgrade_evidence)
     f = seed_world(h.env, h.private / 'identities.json', 'runtime-acceptance-world-v02')
     # 在公司域持 AGENT 的 Agent：为 Strategy 写快照（#52）。
-    f['actors']['agent_company'] = _seed_actor(h.env, f, 'AGENT', f['domains']['company'], principal_type='agent')
+    f['actors']['agent_company'] = seed_actor(h.env, f, 'AGENT', f['domains']['company'], principal_type='agent')
     # 单元 a 里另一位持 OWNER 的人：Mission 的承诺只由它的 Owner 本人记（#54）。
-    f['actors']['owner_a2'] = _seed_actor(h.env, f, 'OWNER', f['domains']['a'])
+    f['actors']['owner_a2'] = seed_actor(h.env, f, 'OWNER', f['domains']['a'])
     # 单元 a 里持 CEO 角色的 Agent：关注标记只由人记，Agent 持角色也不能记（#55）。
-    f['actors']['agent_ceo_a'] = _seed_actor(h.env, f, 'CEO', f['domains']['a'], principal_type='agent')
+    f['actors']['agent_ceo_a'] = seed_actor(h.env, f, 'CEO', f['domains']['a'], principal_type='agent')
     # 天枢的服务主体（在公司域与单元 a 持 AGENT，代记的受托人）与一位之后会被撤掉指派的委托人（#62）。
-    f['actors']['tianshu'] = _seed_actor(h.env, f, 'AGENT', f['domains']['company'], principal_type='agent')
-    _grant(h.env, f, f['actors']['tianshu']['principal_id'], 'AGENT', f['domains']['a'])
-    f['actors']['leaver'] = _seed_actor(h.env, f, 'IC', f['domains']['a'])
+    f['actors']['tianshu'] = seed_actor(h.env, f, 'AGENT', f['domains']['company'], principal_type='agent')
+    grant(h.env, f, f['actors']['tianshu']['principal_id'], 'AGENT', f['domains']['a'])
+    f['actors']['leaver'] = seed_actor(h.env, f, 'IC', f['domains']['a'])
     # 单元 a 里一位之后会被撤掉 OWNER 的人：按属性解析的责任人撤了角色就不算（#93）。
-    f['actors']['owner_leaving'] = _seed_actor(h.env, f, 'OWNER', f['domains']['a'])
+    f['actors']['owner_leaving'] = seed_actor(h.env, f, 'OWNER', f['domains']['a'])
     # 他在单元 a 另有 IC：撤掉 OWNER 后仍在 scope 里，只是不再是 Owner（#103，同 0.1 的 owner_a）。
-    _grant(h.env, f, f['actors']['owner_leaving']['principal_id'], 'IC', f['domains']['a'])
+    grant(h.env, f, f['actors']['owner_leaving']['principal_id'], 'IC', f['domains']['a'])
     with scenario('control_plane'):
         control_plane(book, h, source, f)
     process, url, _ = h.start_api(source)
@@ -3267,7 +3265,7 @@ def main():
     parser.add_argument('--private', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--upgrade-evidence', type=Path, required=True,
-                        help='method_v05 或 world_v01 的 database upgrade 写的 upgrade.json')
+                        help='isolated_db 或 world_v01 的 database upgrade 写的 upgrade.json')
     parser.add_argument('--commit', help='钉定验收的提交（工作区必须与它一致）；不给是开发运行，报告不写验收通过')
     args = parser.parse_args()
     if not __debug__:

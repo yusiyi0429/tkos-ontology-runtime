@@ -1,34 +1,7 @@
-"""Independent Method reporting and source-pinned real HTTP process control."""
-from pathlib import Path
-import json
-import sys
-import uuid
-
-from acceptance.protocol_a1_independent.support import CaseBook, Harness, now, public_json, wait
+"""Independent Method reporting."""
+from acceptance.protocol_a1_independent.support import CaseBook, now, public_json
 
 from .matrix import EXCLUDED, MATRIX, REQUIRED_GATES, SOURCES
-
-
-class MethodHarness(Harness):
-    def start_api(self, source: Path, *, old=False, updates=None):
-        if old:
-            return super().start_api(source, old=True, updates=updates)
-        ready = self.private / ('api-ready-' + uuid.uuid4().hex + '.json')
-        args = [sys.executable, '-I', str(Path(__file__).with_name('api_process.py')),
-                '--source', str(source.resolve()), '--ready-file', str(ready),
-                '--control-dir', str(self.control), '--key-file', str(self.key_file)]
-        process = self.spawn('method-api', args, updates=updates)
-
-        def started():
-            if ready.exists():
-                return json.loads(ready.read_text())
-            if process.poll() is not None:
-                raise AssertionError('Method API exited before readiness; inspect redacted process log')
-            return None
-
-        info = wait(started)
-        assert Path(info['application_source']).resolve().is_relative_to(source.resolve())
-        return process, info['url'], ready
 
 
 class MethodBook(CaseBook):

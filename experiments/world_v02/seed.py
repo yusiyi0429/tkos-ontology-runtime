@@ -2,7 +2,7 @@
 
 身份只由 owner SQL 播种（沿用 0.1 实验的 seed_scope），控制面经维护 CLI 装各域激活策略与 world 0.2 的 profile、默认
 策略、支持登记，业务记录一律经 HTTP 的 prepare 与 commit 写入。每次运行新开 scope，可以在同一个库里重复运行。库用
-method_v05 的建库工具新建并升级到工作区源码（见 README）。
+isolated_db 的建库工具新建并升级到工作区源码（见 README）。
 
     python -m experiments.world_v02.seed --env-file P/env.json --private P2 --output O2
 
@@ -16,9 +16,9 @@ import json
 from pathlib import Path
 import uuid
 
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import private_json, public_json
+from acceptance.world_common.harness import MethodHarness
 from acceptance.world_v02.fixture import action_roles, register_world_v02
 from experiments.world_v01.seed import seed_scope
 

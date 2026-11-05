@@ -8,10 +8,11 @@ from pathlib import Path
 from psycopg.conninfo import conninfo_to_dict
 
 from acceptance.protocol_a1_independent.support import private_json, public_json, safe_traceback_frames, source_manifest
+from acceptance.world_common.harness import MethodHarness
 
 from . import cases_chain, cases_compatibility, cases_m1a_boundaries, cases_permissions, cases_recovery, gates
 from .fixture import register_method, seed_authority
-from .harness import MethodBook, MethodHarness
+from .harness import MethodBook
 from .m1b_flow import MethodFlow
 
 ROOT = Path(__file__).resolve().parents[2]

@@ -31,8 +31,8 @@ import time
 import anyio
 import jsonschema
 
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.protocol_a1_independent.support import public_json
+from acceptance.world_common.harness import MethodHarness
 
 from . import gold, metrics
 

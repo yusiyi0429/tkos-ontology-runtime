@@ -1,9 +1,9 @@
 """Independent versioned registration through the control CLI."""
 import json
 from pathlib import Path
-from acceptance.method_independent.fixture import uid
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import private_json
+from acceptance.world_common.fixture import uid
 ROOT = Path(__file__).resolve().parents[2]
 
 

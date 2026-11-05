@@ -12,9 +12,9 @@ import json
 from pathlib import Path
 
 from acceptance.method_independent.flow import exact
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.method_v04.run import _change, candidate_refs
 from acceptance.protocol_a1_independent.support import public_json, source_manifest
+from acceptance.world_common.harness import MethodHarness
 from .fixture import ROOT, register_v05, seed_v05
 from .flow import Flow, period
 

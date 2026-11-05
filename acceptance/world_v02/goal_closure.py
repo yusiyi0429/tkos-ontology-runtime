@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
-from acceptance.method_independent.fixture import uid
+from acceptance.world_common.fixture import uid
 
 REVIEW = 'world_confirm_review'
 

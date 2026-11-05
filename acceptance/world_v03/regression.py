@@ -14,7 +14,7 @@ from copy import deepcopy
 import hashlib
 import json
 
-from acceptance.world_v01.fixture import revoke_assignment
+from acceptance.world_common.fixture import revoke_assignment
 
 from .fixture import V01, V02, V03, owner
 from .regress import read_scopes

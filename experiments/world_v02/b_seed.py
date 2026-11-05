@@ -394,7 +394,7 @@ def smoke(env_file: Path, private: Path, output: Path, script_path: Path = SMOKE
           lines_path: Path = SMOKE_LINES_FILE) -> dict:
     """隔离库上的一键冒烟：两条线各开一个 scope，播种、读回核对、按脚本驱动、取证，再算五项观测。
     输出 --output 下 <线>.json（运行日志，不含凭证）与 observations.json；两条线的 Mission 都关闭、核对无问题才算过。"""
-    from acceptance.method_independent.harness import MethodHarness
+    from acceptance.world_common.harness import MethodHarness
     from acceptance.protocol_a1_independent.support import public_json
 
     if private.exists() or output.exists():

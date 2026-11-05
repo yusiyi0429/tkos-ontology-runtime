@@ -12,9 +12,9 @@ from pathlib import Path
 
 import psycopg
 
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.method_independent.cases_recovery import _fail_after_write
 from acceptance.protocol_a1_independent.support import public_json, source_manifest
+from acceptance.world_common.harness import MethodHarness
 from .fixture import register_v04, seed_v04
 from .flow import Flow, period
 

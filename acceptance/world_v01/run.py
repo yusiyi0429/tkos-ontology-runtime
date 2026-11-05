@@ -17,16 +17,15 @@ import sys
 
 from psycopg.conninfo import conninfo_to_dict
 
-from acceptance.method_independent.fixture import uid
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import private_json, public_json, safe_traceback_frames, source_manifest
+from acceptance.world_common.fixture import ROOT, owner_rows, register_world, revoke_assignment, seed_world, uid
+from acceptance.world_common.flow import Flow
+from acceptance.world_common.harness import MethodHarness
 from . import environment
 from .book import WorldBook
 from .database import BASE_COMMIT, BASELINE, world_migrations
-from .fixture import (GATE_ROLES, ROOT, activation_policy, install_activation_policies, owner_rows,
-                      probe_binding_gate, register_world, revoke_assignment, seed_world)
-from .flow import Flow
+from .fixture import GATE_ROLES, activation_policy, install_activation_policies, probe_binding_gate
 
 PROFILE = json.loads((ROOT / 'docs/contracts/world-profile-0.1.json').read_text())
 SCENARIOS = ['migration', 'control_plane', 'company_root', 'objects_and_refs', 'revise_and_relate', 'state_and_events',

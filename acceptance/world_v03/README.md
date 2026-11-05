@@ -91,7 +91,7 @@ IDS=$LOCKED/.runtime-acceptance/world-v02-regress/identities.json
 git worktree remove "$LOCKED"
 ```
 
-报告的 `same_database` 写开跑前已有的 scope 数、事件数、比过的读回数与不一致的对象。读回只比 0.2 验收留下身份的两个 scope（0.2 scope 的 outsider、0.1 scope 的 CEO）；0.2 验收里实验 E、B、R 另建的 scope 只核对行没被改写。0.1 独立矩阵要 world_v01 的建库工具（基线 0029 的库），method_v05 建的库跑不了，所以同库回归里的 0.1 只有 0.2 验收留下的 0.1 scope。
+报告的 `same_database` 写开跑前已有的 scope 数、事件数、比过的读回数与不一致的对象。读回只比 0.2 验收留下身份的两个 scope（0.2 scope 的 outsider、0.1 scope 的 CEO）；0.2 验收里实验 E、B、R 另建的 scope 只核对行没被改写。0.1 独立矩阵要 world_v01 的建库工具（基线 0029 的库），isolated_db 建的库跑不了，所以同库回归里的 0.1 只有 0.2 验收留下的 0.1 scope。
 
 ## 执行记录（开发运行，不钉提交）
 

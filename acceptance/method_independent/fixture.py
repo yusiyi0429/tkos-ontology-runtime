@@ -5,15 +5,14 @@ import hashlib
 import json
 from pathlib import Path
 import secrets
-import uuid
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from acceptance.composition_a2_independent.fixture import seed_authority as seed_base_authority
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import private_json
+from acceptance.world_common.fixture import seed_authority as seed_base_authority, uid
 
 ROOT = Path(__file__).resolve().parents[2]
 METHOD_ROLES = ['CEO', 'DOMAIN_DRI', 'IC', 'CEO_AGENT', 'CO_AGENT', 'PERSONAL_AGENT']
@@ -33,10 +32,6 @@ METHOD_ACTIONS = [
     'm1b_confirm_candidates', 'm1b_reopen_candidates', 'm1b_reopen_window',
     'method_open_run', 'method_attach_run', 'method_pause_run', 'method_resume_run', 'method_record_attempt',
 ]
-
-
-def uid():
-    return str(uuid.uuid4())
 
 
 def seed_authority(env, path: Path, label: str):

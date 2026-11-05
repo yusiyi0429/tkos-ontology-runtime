@@ -195,7 +195,7 @@ RUN=$(date +%Y%m%d-%H%M%S)
 
 ### 隔离库上的试用回放预演（#75）
 
-前提同上，库同上（`$STAMP` 是 method_v05 database create/upgrade 用的那次）：
+前提同上，库同上（`$STAMP` 是 isolated_db 的 database create/upgrade 用的那次）：
 
 ```sh
 RUN=$(date +%Y%m%d-%H%M%S)

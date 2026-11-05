@@ -221,7 +221,7 @@ RUN=$(date +%Y%m%d-%H%M%S)
 | `b_rehearse.py` | 隔离库上的试用回放预演：仿一个真实 scope、按天枢的写法造一段试用记录，转写，再两条线回放 |
 
 ```sh
-# 隔离库上的冒烟（建库同 0.2 验收，STAMP 为 method_v05 database create/upgrade 用的那次）
+# 隔离库上的冒烟（建库同 0.2 验收，STAMP 为 isolated_db 的 database create/upgrade 用的那次）
 .venv/bin/python -m experiments.world_v02.b_seed smoke --env-file .runtime-acceptance/world-v02-db-$STAMP/env.json \
   --private .runtime-acceptance/world-v02-b-$RUN --output artifacts/runtime-acceptance/world-v02-b-$RUN
 # 隔离库上的试用回放预演：仿真实 scope → 转写 → 两条线播种、驱动、取证、观测

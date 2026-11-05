@@ -14,9 +14,9 @@ import hashlib
 import json
 from urllib.parse import urlencode
 
-from acceptance.method_independent.fixture import uid
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import private_json
+from acceptance.world_common.fixture import uid
 
 from .agent_face import before_upgrade
 from .fixture import (CLI, CONTRACT, CONTROL_02, PROFILE, PROFILE_02, REGISTRY, REHEARSAL, SCOPE_01, SUPPORT, SUPPORT_02,

@@ -23,10 +23,9 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from acceptance.method_independent.fixture import uid
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import private_json, public_json
-from acceptance.world_v01.fixture import ROOT, WORLD_ROLES, owner_rows, register_world
+from acceptance.world_common.fixture import ROOT, WORLD_ROLES, owner_rows, register_world, uid
 from acceptance.world_v02.fixture import register_world_v02
 
 V01, V02, V03 = 'tkos.world/0.1', 'tkos.world/0.2', 'tkos.world/0.3'

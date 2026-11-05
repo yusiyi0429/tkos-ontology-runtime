@@ -281,7 +281,7 @@ def principal_table(ids: dict) -> dict:
 
 # ------------------------------------------------------------------ rehearsal
 def rehearse(env_file: Path, private: Path, output: Path) -> dict:
-    from acceptance.method_independent.harness import MethodHarness
+    from acceptance.world_common.harness import MethodHarness
     from acceptance.protocol_a1_independent.support import public_json
 
     if private.exists() or output.exists():

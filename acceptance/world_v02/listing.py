@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
-from acceptance.method_independent.fixture import uid
+from acceptance.world_common.fixture import uid
 
 V01, V02 = 'tkos.world/0.1', 'tkos.world/0.2'
 VIEW = {'view': V02}

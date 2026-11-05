@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from urllib.parse import urlencode
 
-from acceptance.method_independent.fixture import uid
+from acceptance.world_common.fixture import uid
 from .fixture import REGISTRY
 
 V02 = 'tkos.world/0.2'

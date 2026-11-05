@@ -6,7 +6,7 @@
 - upgrade：把这个库从锁版副本的源码升级到这份源码：应用排在库里最新迁移之后的那些（0040、0041），重复为空，再按发布规则
   授予应用角色权限，写下 upgrade.json 交给 0.3 的跑器（--upgrade-evidence）。
 
-只接受 method_v05 的 create/upgrade 建的库（tkos_a1_method_*），端点必须是隔离验收容器的回环端口；不打印凭据，不动别的库与容器。
+只接受 isolated_db 的 create/upgrade 建的库（tkos_a1_method_*），端点必须是隔离验收容器的回环端口；不打印凭据，不动别的库与容器。
 导入不做任何事。
 """
 from __future__ import annotations
@@ -19,10 +19,10 @@ import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
 from acceptance.isolated_db.database import DATABASE, grants, same_instance
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.protocol_a1_independent.database import source_migrate
 from acceptance.protocol_a1_independent.support import Environment, private_json, public_json
 from acceptance.runtime.client import Client
+from acceptance.world_common.harness import MethodHarness
 
 READERS = (('scope_id', 'outsider'), ('foreign_scope_id', 'foreign_ceo'))  # 0.2 scope 与 0.1 scope 各一位读者
 

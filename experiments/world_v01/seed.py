@@ -22,11 +22,12 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 from acceptance.isolated_db.database import CONTAINER, socket_sql
-from acceptance.method_independent.harness import MethodHarness
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import Environment, private_json, public_json
+from acceptance.world_common.fixture import WORLD_ROLES, register_world
+from acceptance.world_common.harness import MethodHarness
 from acceptance.world_v01 import database
-from acceptance.world_v01.fixture import GATE_ROLES, WORLD_ACTIONS, WORLD_ROLES, register_world
+from acceptance.world_v01.fixture import GATE_ROLES, WORLD_ACTIONS
 
 from . import gold, replay, spec
 

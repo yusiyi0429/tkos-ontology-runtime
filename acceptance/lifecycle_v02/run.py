@@ -6,7 +6,7 @@ from pathlib import Path
 from acceptance.method_independent.m1b_flow import MethodFlow
 from acceptance.method_independent.flow import exact, uid
 from acceptance.method_independent.fixture import register_method
-from acceptance.method_independent.harness import MethodHarness
+from acceptance.world_common.harness import MethodHarness
 from acceptance.protocol_a1_independent.support import public_json, source_manifest
 from .fixture import seed_v02, register_v02
 

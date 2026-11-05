@@ -19,7 +19,7 @@ from pydantic import (AfterValidator, BaseModel, Field, StrictBool, StrictStr, S
                       field_validator, model_validator)
 
 from . import world_v02_registry as world_registry
-from .a2_models import CanonicalUUID, NEStr, PositiveInt, StrictModel
+from .strict_types import CanonicalUUID, NEStr, PositiveInt, StrictModel
 from .world_v01_models import Timestamp
 
 CONTRACT_VERSION = "tkos.world/0.2"

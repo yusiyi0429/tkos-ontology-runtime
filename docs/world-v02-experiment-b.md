@@ -182,9 +182,9 @@ Task 之上的对象在两条线上同形（验收逐块核对）；两条线只
 
 ```sh
 STAMP=$(date +%Y%m%d-%H%M%S)
-.venv/bin/python -m acceptance.method_v05.database create --env-file .runtime-acceptance/env.json \
+.venv/bin/python -m acceptance.isolated_db.database create --env-file .runtime-acceptance/env.json \
   --private .runtime-acceptance/world-v02-db-$STAMP --output artifacts/runtime-acceptance/world-v02-db-$STAMP
-.venv/bin/python -m acceptance.method_v05.database upgrade --env-file .runtime-acceptance/world-v02-db-$STAMP/env.json \
+.venv/bin/python -m acceptance.isolated_db.database upgrade --env-file .runtime-acceptance/world-v02-db-$STAMP/env.json \
   --output artifacts/runtime-acceptance/world-v02-db-$STAMP-upgrade
 RUN=$(date +%Y%m%d-%H%M%S)
 .venv/bin/python -m experiments.world_v02.b_seed smoke --env-file .runtime-acceptance/world-v02-db-$STAMP/env.json \

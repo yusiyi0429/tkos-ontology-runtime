@@ -13,7 +13,7 @@ import pytest
 from memory_service_runtime.governed import dashboard
 from memory_service_runtime.governed.db import AuthContext
 from memory_service_runtime.governed.errors import GovernedError
-from memory_service_runtime.governed.workbench import encode_cursor
+from memory_service_runtime.governed.list_query import encode_cursor
 
 from dashboard_fakes import CTX, Result, head, revision, ts, uid
 

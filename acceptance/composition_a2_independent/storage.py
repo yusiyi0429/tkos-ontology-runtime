@@ -8,7 +8,7 @@ from __future__ import annotations
 import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
-from acceptance.execution_a3_independent.database import PRIVILEGE_VERBS, release_rules
+from acceptance.isolated_db.database import PRIVILEGE_VERBS, release_rules
 
 
 def catalog(h, *, new_tables: set[str], mutable_tables: set[str]):

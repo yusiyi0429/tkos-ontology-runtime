@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from . import db, workbench
+from . import db, list_query
 from .errors import GovernedError
 
 
@@ -62,11 +62,11 @@ def create(conn, ctx, key, title, payload, kind):
 
 
 def listing(conn, ctx, limit, cursor):
-    key = workbench.decode_cursor(cursor, ENDPOINT, ctx, {})
+    key = list_query.decode_cursor(cursor, ENDPOINT, ctx, {})
     if key is not None:
         if len(key) != 1:
             raise GovernedError("INVALID_REQUEST", "The supplied cursor is not valid for this read.", status=422)
-        key = workbench._key_uuid(key[0])
+        key = list_query.key_uuid(key[0])
     rows = conn.execute(
         """WITH latest AS (
              SELECT DISTINCT ON (item_id) * FROM gov_world_app_work_items
@@ -74,5 +74,5 @@ def listing(conn, ctx, limit, cursor):
            ) SELECT * FROM latest WHERE (%s::uuid IS NULL OR item_id>%s::uuid)
            ORDER BY item_id LIMIT %s""", (ctx.scope_id, ctx.principal_id, key, key, limit + 1)).fetchall()
     more, rows = len(rows) > limit, rows[:limit]
-    return {"items": [view(row) for row in rows], "next_cursor": workbench.encode_cursor(
+    return {"items": [view(row) for row in rows], "next_cursor": list_query.encode_cursor(
         ENDPOINT, ctx, {}, [str(rows[-1]["item_id"])]) if more and rows else None}

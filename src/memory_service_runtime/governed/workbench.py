@@ -9,23 +9,18 @@ objects, authority, reviews, receipts or the outbox; the pre-existing
 ``POST /v1/context-packs`` audit snapshot remains the single documented
 exception and is not part of this module.
 
-Cursors are unsigned opaque bookmarks: they bind endpoint, principal, scope,
-filters and the source revision where applicable, and every page re-checks
-current authorization.  A leaked or replayed bookmark therefore cannot widen
-access, but it is not a tamper-proof audit credential (see
-docs/workbench-read-api.md).
+Cursors and query-parameter checks live in ``list_query`` (see
+docs/workbench-read-api.md for the bookmark semantics).
 """
 from __future__ import annotations
 
-import base64
-import binascii
-from datetime import datetime
 import json
 from typing import Any, Callable
 from uuid import UUID
 
 from memory_service_runtime.governed import db, delivery, protocol, readers
 from memory_service_runtime.governed.errors import GovernedError
+from .list_query import decode_cursor, encode_cursor, invalid_cursor, key_timestamp, key_uuid
 from .method_versions import METHOD_VERSIONS
 from memory_service_runtime.governed.models import (
     A2_OBJECT_TYPE_NAMES,
@@ -33,7 +28,6 @@ from memory_service_runtime.governed.models import (
 )
 
 SCHEMA_VERSION = "workbench-read/0.1"
-MAX_CURSOR_LENGTH = 4096
 
 GENERIC_TYPES = tuple(PAYLOAD_MODELS)
 DEDICATED_TYPES = ("EvidenceAsset", "Deliverable")
@@ -185,67 +179,6 @@ def catalog_items() -> list[dict[str, Any]]:
     return items
 
 
-def _invalid_cursor() -> GovernedError:
-    return GovernedError("INVALID_REQUEST", "The supplied cursor is not valid for this read.", status=422)
-
-
-def encode_cursor(endpoint: str, ctx: Any, filters: dict[str, Any], key: list[Any]) -> str:
-    body = {"v": 1, "ep": endpoint, "scope": ctx.scope_id, "pid": ctx.principal_id,
-            "f": filters, "k": key}
-    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    return base64.urlsafe_b64encode(raw).decode()
-
-
-def decode_cursor(cursor: str | None, endpoint: str, ctx: Any, filters: dict[str, Any]) -> list[Any] | None:
-    """Return the raw key list, or None for the first page; never leaks why it failed."""
-    if cursor is None:
-        return None
-    if not isinstance(cursor, str) or not cursor or len(cursor) > MAX_CURSOR_LENGTH:
-        raise _invalid_cursor()
-    try:
-        raw = base64.b64decode(cursor.encode("ascii"), altchars=b"-_", validate=True)
-        body = json.loads(raw)
-    except (ValueError, binascii.Error, UnicodeDecodeError, UnicodeEncodeError):
-        raise _invalid_cursor() from None
-    if (not isinstance(body, dict) or set(body) != {"v", "ep", "scope", "pid", "f", "k"}
-            or type(body["v"]) is not int or body["v"] != 1
-            or not isinstance(body["ep"], str) or body["ep"] != endpoint
-            or body["scope"] != ctx.scope_id or body["pid"] != ctx.principal_id
-            or body["f"] != filters or not isinstance(body["k"], list)):
-        raise _invalid_cursor()
-    return body["k"]
-
-
-def _key_uuid(value: Any) -> str:
-    if not isinstance(value, str):
-        raise _invalid_cursor()
-    try:
-        return str(UUID(value))
-    except (ValueError, TypeError, AttributeError):
-        raise _invalid_cursor() from None
-
-
-def _key_timestamp(value: Any) -> datetime:
-    if not isinstance(value, str):
-        raise _invalid_cursor()
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except (ValueError, TypeError):
-        raise _invalid_cursor() from None
-    if parsed.tzinfo is None:
-        raise _invalid_cursor()
-    return parsed
-
-
-def strict_query(raw_params: Any, allowed: set[str]) -> None:
-    """Reject unknown or repeated query parameters; allowlist only."""
-    seen: set[str] = set()
-    for key, _value in raw_params.multi_items():
-        if key not in allowed or key in seen:
-            raise GovernedError("INVALID_REQUEST", "The request does not satisfy the command schema.", status=422)
-        seen.add(key)
-
-
 def _page(fetch: Callable[[Any, int], list[Any]], keep: Callable[[Any], bool],
           keyfn: Callable[[Any], Any], limit: int, key: Any):
     """Keyset page with authorization filtering inside the pagination semantics.
@@ -306,8 +239,8 @@ def domains(conn: Any, ctx: Any, limit: int, cursor: str | None) -> dict[str, An
     key = None
     if raw is not None:
         if len(raw) != 1:
-            raise _invalid_cursor()
-        key = [_key_uuid(raw[0])]
+            raise invalid_cursor()
+        key = [key_uuid(raw[0])]
 
     def fetch(after, need):
         if after is None:
@@ -347,8 +280,8 @@ def objects(conn: Any, ctx: Any, domain_id: str, object_type: str | None,
     key = None
     if raw is not None:
         if len(raw) != 2:
-            raise _invalid_cursor()
-        key = [_key_timestamp(raw[0]), _key_uuid(raw[1])]
+            raise invalid_cursor()
+        key = [key_timestamp(raw[0]), key_uuid(raw[1])]
 
     def fetch(after, need):
         sql = ("SELECT /*workbench:objects*/ o.object_id, o.domain_id, o.object_type,"
@@ -399,8 +332,8 @@ def revisions(conn: Any, ctx: Any, object_id: str, limit: int, cursor: str | Non
     key = None
     if raw is not None:
         if len(raw) != 2:
-            raise _invalid_cursor()
-        key = [_key_timestamp(raw[0]), _key_uuid(raw[1])]
+            raise invalid_cursor()
+        key = [key_timestamp(raw[0]), key_uuid(raw[1])]
 
     def fetch(after, need):
         sql = ("SELECT /*workbench:revisions*/ revision_id, object_id, object_version,"
@@ -489,7 +422,7 @@ def relations(conn: Any, ctx: Any, object_id: str, revision_id: str | None,
         filters = {"object_id": object_id, "revision_id": rid, "contract_version": "tkos.method/0.1"}
         key = decode_cursor(cursor, "method-relations", ctx, filters)
         if key is not None and (len(key) != 2 or any(not isinstance(item, str) for item in key)):
-            raise _invalid_cursor()
+            raise invalid_cursor()
         items = sorted(result["items"], key=lambda item: (item["target_object_id"], item["target_revision_id"]))
         if key:
             items = [item for item in items if [item["target_object_id"], item["target_revision_id"]] > key]
@@ -522,8 +455,8 @@ def relations(conn: Any, ctx: Any, object_id: str, revision_id: str | None,
     key = None
     if raw is not None:
         if len(raw) != 2:
-            raise _invalid_cursor()
-        key = [_key_uuid(raw[0]), _key_uuid(raw[1])]
+            raise invalid_cursor()
+        key = [key_uuid(raw[0]), key_uuid(raw[1])]
 
     edges = sorted(set(relation_refs(conn, ctx, source["payload"])))
     if key is not None:
@@ -562,8 +495,8 @@ def action_receipts(conn: Any, ctx: Any, object_id: str, limit: int, cursor: str
     key = None
     if raw is not None:
         if len(raw) != 2:
-            raise _invalid_cursor()
-        key = [_key_timestamp(raw[0]), _key_uuid(raw[1])]
+            raise invalid_cursor()
+        key = [key_timestamp(raw[0]), key_uuid(raw[1])]
 
     def fetch(after, need):
         sql = ("SELECT /*workbench:action-receipts*/ receipt_id, action_type, principal_id,"
@@ -650,5 +583,4 @@ def responsibility(conn: Any, ctx: Any, object_id: str) -> dict[str, Any]:
 
 
 __all__ = ["SCHEMA_VERSION", "KNOWN_TYPES", "object_types", "domains", "objects", "revisions",
-           "relations", "action_receipts", "responsibility", "relation_refs",
-           "encode_cursor", "decode_cursor", "strict_query", "catalog_items"]
+           "relations", "action_receipts", "responsibility", "relation_refs", "catalog_items"]

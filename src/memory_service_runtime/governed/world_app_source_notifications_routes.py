@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from starlette.responses import HTMLResponse
 
-from . import workbench
+from . import list_query
 from .routes import bearer
 from .world_app_source_notifications_models import Empty, ConfirmBinding, Version, Enable
 from . import world_app_source_notifications as notifications
@@ -35,7 +35,7 @@ class RedactOAuthQuery:
 
 @router.get("/connection")
 def connection(request:Request,token:Annotated[str,Depends(bearer)]):
-    workbench.strict_query(request.query_params,set())
+    list_query.strict_query(request.query_params,set())
     return notifications.connection(token)
 
 
@@ -46,7 +46,7 @@ def prepare_binding(body:Empty,token:Annotated[str,Depends(bearer)]):
 
 @router.get("/bindings/challenges/{challenge_id}")
 def challenge(challenge_id:UUID,request:Request,token:Annotated[str,Depends(bearer)]):
-    workbench.strict_query(request.query_params,set())
+    list_query.strict_query(request.query_params,set())
     return notifications.read_challenge(token,str(challenge_id))
 
 
@@ -65,7 +65,7 @@ def oauth_callback(request:Request):
     from starlette.datastructures import QueryParams
 
     query = QueryParams(parse_qsl(request.scope.get("source_notification_oauth_query",b"").decode("utf-8",errors="replace"),keep_blank_values=True))
-    workbench.strict_query(query,{"state","code","error","error_description"})
+    list_query.strict_query(query,{"state","code","error","error_description"})
     verified = notifications.complete_oauth(query.get("state"),query.get("code"),denied=query.get("error") is not None)
     return HTMLResponse("飞书身份已核验，请返回 world 查看并确认具体提醒绑定。" if verified else "飞书身份未完成核验，请返回 world 重新发起。",
         headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'","X-Frame-Options":"DENY"})
@@ -73,13 +73,13 @@ def oauth_callback(request:Request):
 
 @router.get("/watches")
 def watches(request:Request,token:Annotated[str,Depends(bearer)]):
-    workbench.strict_query(request.query_params,set())
+    list_query.strict_query(request.query_params,set())
     return notifications.list_watches(token)
 
 
 @router.get("/selections/{selection_id}")
 def read_watch(selection_id:UUID,request:Request,token:Annotated[str,Depends(bearer)]):
-    workbench.strict_query(request.query_params,set())
+    list_query.strict_query(request.query_params,set())
     return notifications.read_watch(token,str(selection_id))
 
 

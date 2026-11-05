@@ -103,7 +103,7 @@ TABLES = ["gov_method_agent_bindings", "gov_objects", "gov_object_revisions", "r
 
 
 def test_independent_harness_grants_follow_the_release(monkeypatch) -> None:
-    from acceptance.execution_a3_independent import database
+    from acceptance.isolated_db import database
 
     server = _FakeServer(TABLES)
     monkeypatch.setattr(database.psycopg, "connect", server.connect)
@@ -119,7 +119,7 @@ def test_independent_harness_grants_follow_the_release(monkeypatch) -> None:
 
 def test_independent_harness_grants_reject_privileges_the_release_does_not_give(monkeypatch) -> None:
     import pytest
-    from acceptance.execution_a3_independent import database
+    from acceptance.isolated_db import database
 
     server = _FakeServer(TABLES, extra={"runtime_tasks": {"DELETE"}})
     monkeypatch.setattr(database.psycopg, "connect", server.connect)

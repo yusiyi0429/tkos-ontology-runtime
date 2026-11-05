@@ -2,9 +2,9 @@
 
 语义对齐契约包 A §5/§6 与 docs/runtime-a3-engineering.md §1–§4 的字段映射。
 本模块独立于 governed/models.py（不 import，避免循环；信封/ActionRequest 集成
-不在本轮范围）。标量类型复用 governed/a2_models.py 的共享定义（NEStr、
-CanonicalUUID、Sha256Hex、IsoDateTime、PositiveInt、StrictModel、
-AcceptanceCriterion），规范化/摘要约定沿用 tkos-json-v1（governed/canon.py，
+不在本轮范围）。标量类型复用 governed/strict_types.py（NEStr、CanonicalUUID、
+PositiveInt、StrictModel）与 governed/a2_models.py（Sha256Hex、IsoDateTime、
+AcceptanceCriterion）的共享定义，规范化/摘要约定沿用 tkos-json-v1（governed/canon.py，
 本模块不重复实现）。
 
 本模块只做结构与静态不变量校验。它不证明：服务端 actor 身份、任职当前有效性、
@@ -22,15 +22,8 @@ from typing import Any, Literal, Union
 from pydantic import Field, StringConstraints, model_validator
 from typing_extensions import Annotated as TypingAnnotated
 
-from .a2_models import (
-    AcceptanceCriterion,
-    CanonicalUUID,
-    IsoDateTime,
-    NEStr,
-    PositiveInt,
-    Sha256Hex,
-    StrictModel,
-)
+from .a2_models import AcceptanceCriterion, IsoDateTime, Sha256Hex
+from .strict_types import CanonicalUUID, NEStr, PositiveInt, StrictModel
 
 # ---------------------------------------------------------------- constants
 

@@ -2,7 +2,8 @@
 from typing import Literal
 from pydantic import Field, model_validator
 from . import method_m1a_models as a, method_m1b_models as b
-from .a2_models import CanonicalUUID, IsoDateTime, NEStr, StrictModel
+from .a2_models import IsoDateTime
+from .strict_types import CanonicalUUID, NEStr, StrictModel
 from .method_models import METHOD_ACTION_PARAMS, METHOD_ACTION_TARGETS, METHOD_PAYLOAD_MODELS
 
 CONTRACT_VERSION = "tkos.method/0.2"

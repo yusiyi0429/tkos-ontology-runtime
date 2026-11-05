@@ -1,7 +1,8 @@
 """Anchor and Agent-intake contract; older Method schemas remain frozen."""
 from typing import Literal
 from pydantic import Field, model_validator
-from .a2_models import StrictModel, CanonicalUUID, NEStr, IsoDateTime
+from .a2_models import IsoDateTime
+from .strict_types import CanonicalUUID, NEStr, StrictModel
 from . import method_v02_models as v2, method_m1a_models as a, method_m1b_models as b
 
 CONTRACT_VERSION = 'tkos.method/0.3'

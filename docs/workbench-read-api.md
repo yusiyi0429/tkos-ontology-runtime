@@ -1,7 +1,8 @@
 # 工作台读取 API（workbench v0.1）
 
 本文档描述为四页工作台原型新增的七个只读接口及其与既有接口的页面映射。
-实现位于 `src/memory_service_runtime/governed/workbench.py`（读取逻辑）与
+实现位于 `src/memory_service_runtime/governed/workbench.py`（读取逻辑）、
+`src/memory_service_runtime/governed/list_query.py`（cursor 编解码与查询参数白名单）与
 `src/memory_service_runtime/governed/routes.py`（HTTP 接入），契约见
 `contracts/openapi.json`。示例中的 `display_name`/`name` 为便于阅读的别名；
 所有 id 字段在真实响应中均为服务端生成的 UUID。

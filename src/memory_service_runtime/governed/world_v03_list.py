@@ -16,7 +16,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-from . import db, workbench
+from . import db, list_query
 from . import world_v01_readers as v01
 from . import world_v01_registry as v01_registry
 from . import world_v02_readers as v02
@@ -63,7 +63,7 @@ _PERIOD = f"""CASE o.object_type
 
 def _cursor_key(ctx: Any, given: dict[str, Any], cursor: str | None) -> list[str] | None:
     """游标里是上一页最后一项的（建立时刻, 对象 id）；游标须是本端点、本 scope、本调用者、同一组筛选签出的。"""
-    raw = workbench.decode_cursor(cursor, ENDPOINT, ctx, given)
+    raw = list_query.decode_cursor(cursor, ENDPOINT, ctx, given)
     if raw is None:
         return None
     try:
@@ -128,7 +128,7 @@ def list_objects(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor:
     derived = {row["object_id"]: _LIFECYCLE[row["contract_version"]](conn, ctx, row) for row in rows}
     last = rows[-1] if rows else None
     return {"items": [header(row, derived[row["object_id"]]) for row in rows],
-            "next_cursor": workbench.encode_cursor(ENDPOINT, ctx, given, [last["created_at"], last["object_id"]])
+            "next_cursor": list_query.encode_cursor(ENDPOINT, ctx, given, [last["created_at"], last["object_id"]])
             if more and last else None}
 
 

@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import canon, workbench, world_v03_list, world_v03_readers as readers
+from . import canon, list_query, world_v03_list, world_v03_readers as readers
 from .errors import GovernedError
 
 
@@ -22,7 +22,7 @@ class CompanyContextRequest(BaseModel):
     object_limit: int = Field(default=50, ge=1, le=100)
     recent_days: int = Field(default=30, ge=1, le=365)
     max_events_per_object: int = Field(default=5, ge=1, le=20)
-    cursor: str | None = Field(default=None, max_length=workbench.MAX_CURSOR_LENGTH)
+    cursor: str | None = Field(default=None, max_length=list_query.MAX_CURSOR_LENGTH)
 
     @field_validator("question")
     @classmethod
@@ -81,7 +81,7 @@ def _rank(materials, question):
 
 def build(conn: Any, ctx: Any, request: CompanyContextRequest) -> dict[str, Any]:
     filters = {**request.model_dump(exclude={"cursor", "question"}), "question_hash": canon.digest(request.question)}
-    key = workbench.decode_cursor(request.cursor, _ENDPOINT, ctx, filters)
+    key = list_query.decode_cursor(request.cursor, _ENDPOINT, ctx, filters)
     if key is not None and (len(key) != 1 or not isinstance(key[0], str)):
         raise GovernedError("INVALID_REQUEST", "The company context cursor is invalid.", status=422)
     page = world_v03_list.list_objects(conn, ctx, _FILTERS, request.object_limit, key[0] if key else None)
@@ -104,7 +104,7 @@ def build(conn: Any, ctx: Any, request: CompanyContextRequest) -> dict[str, Any]
             gaps.append({"ref": ref, "reason": "no_recorded_state"})
         if not view["identity"]["responsible"]["principals"]:
             gaps.append({"ref": ref, "reason": "responsible_unknown"})
-    next_cursor = workbench.encode_cursor(_ENDPOINT, ctx, filters, [page["next_cursor"]]) if page["next_cursor"] else None
+    next_cursor = list_query.encode_cursor(_ENDPOINT, ctx, filters, [page["next_cursor"]]) if page["next_cursor"] else None
     if request.cursor or next_cursor:
         gaps.append({"reason": "company_page_only", "message": "Combine all pages before claiming company coverage."})
     lead = (f"# 公司会议取材\n问题：{request.question}\n读取时点：{observed.isoformat()}\n"

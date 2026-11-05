@@ -15,7 +15,7 @@ import re
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
-from acceptance.method_independent.database import method_grants
+from acceptance.isolated_db.database import grants
 from acceptance.protocol_a1_independent.database import source_migrate
 from acceptance.protocol_a1_independent.support import Environment, public_json
 
@@ -91,7 +91,7 @@ def main():
         applied = first["applied"]
     repeat = source_migrate(env, args.source.resolve(), output / "repeat.json")
     assert repeat["applied"] == []
-    method_grants(env)
+    grants(env)
     _verify(env)
     public_json(output / "summary.json", {
         "database": database, "applied": applied,

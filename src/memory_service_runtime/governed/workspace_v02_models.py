@@ -11,7 +11,8 @@ from typing import Annotated, Literal, Union
 
 from pydantic import Field, JsonValue, StrictBool, model_validator
 
-from .a2_models import CanonicalUUID, IsoDateTime, NEStr, Sha256Hex, StrictModel
+from .a2_models import IsoDateTime, Sha256Hex
+from .strict_types import CanonicalUUID, NEStr, StrictModel
 from .workspace_models import WorkspaceCommand
 
 ContractV02 = Literal["tkos.workspace/0.2"]

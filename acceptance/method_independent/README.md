@@ -13,7 +13,7 @@
 
 ## 保留环境和创建基线
 
-注意：本矩阵固定在 2026-09-11 那次运行，升级只应用 0021，`gates.py` 也按此断言，所以在 HEAD 上不能原样复跑。原来的 `acceptance.method_independent.database create/upgrade` 把端口钉死在 54350，并断言旧的迁移清单，已删除。新建隔离库改用 `acceptance/method_v05/database.py`（见 `acceptance/method_v05/README.md`）。以下步骤保留为当时的执行记录。
+注意：本矩阵固定在 2026-09-11 那次运行，升级只应用 0021，`gates.py` 也按此断言，所以在 HEAD 上不能原样复跑。原来的 `acceptance.method_independent.database create/upgrade` 把端口钉死在 54350，并断言旧的迁移清单，已删除。新建隔离库改用 `acceptance/isolated_db/database.py`（见 `acceptance/isolated_db/README.md`）。以下步骤保留为当时的执行记录。
 
 ```sh
 .venv/bin/python -m acceptance.method_independent.baseline \

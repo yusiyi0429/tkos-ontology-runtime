@@ -14,17 +14,17 @@
 
 ```sh
 STAMP=$(date +%Y%m%d-%H%M%S)
-.venv/bin/python -m acceptance.method_v05.database create \
+.venv/bin/python -m acceptance.isolated_db.database create \
   --env-file .runtime-acceptance/env.json \
   --private .runtime-acceptance/method-v05-db-$STAMP \
   --output artifacts/runtime-acceptance/method-v05-db-$STAMP
-.venv/bin/python -m acceptance.method_v05.database upgrade \
+.venv/bin/python -m acceptance.isolated_db.database upgrade \
   --env-file .runtime-acceptance/method-v05-db-$STAMP/env.json \
   --source src \
   --output artifacts/runtime-acceptance/method-v05-db-$STAMP-upgrade
 ```
 
-`create` 在隔离容器内新建 `tkos_a1_method_*` 库，从接受基线 `1b8cec9` 迁移到 0020（重复迁移为空），私有 env 写入 `--private` 目录（0600）。`upgrade` 必须恰好应用给定源码中 0020 之后的全部迁移（含 `0029_method_v05.sql`），重复迁移为空，再授予应用角色运行时表权限。两者都不打印凭据，不改动已有数据库。原 `acceptance/method_independent/database.py` 的 create/upgrade 写死 54350 端口、只接受升级 0021，已删除；各验收目录统一用本工具建库。
+建库工具不属于 Method，放在 `acceptance/isolated_db/`，说明见 [`acceptance/isolated_db/README.md`](../isolated_db/README.md)。`upgrade` 会应用 0020 之后的全部迁移（含 `0029_method_v05.sql`）。
 
 ## 运行
 

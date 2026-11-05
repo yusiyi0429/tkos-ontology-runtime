@@ -223,11 +223,11 @@
 ```sh
 COMMIT=$(git rev-parse HEAD)   # 要验收的提交；工作区必须与它一致
 STAMP=$(date +%Y%m%d-%H%M%S)
-.venv/bin/python -m acceptance.method_v05.database create \
+.venv/bin/python -m acceptance.isolated_db.database create \
   --env-file .runtime-acceptance/env.json \
   --private .runtime-acceptance/world-v02-db-$STAMP \
   --output artifacts/runtime-acceptance/world-v02-db-$STAMP
-.venv/bin/python -m acceptance.method_v05.database upgrade \
+.venv/bin/python -m acceptance.isolated_db.database upgrade \
   --env-file .runtime-acceptance/world-v02-db-$STAMP/env.json \
   --output artifacts/runtime-acceptance/world-v02-db-$STAMP-upgrade
 RUN=$(date +%Y%m%d-%H%M%S)

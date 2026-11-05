@@ -15,8 +15,6 @@ from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
-    BaseModel,
-    ConfigDict,
     Field,
     JsonValue,
     StrictBool,
@@ -27,6 +25,7 @@ from pydantic import (
 from typing_extensions import Annotated as TypingAnnotated
 
 from . import canon
+from .strict_types import CanonicalUUID, NEStr, PositiveInt, StrictModel
 
 A2_ACTIONS = frozenset({
     "open_formation_round",
@@ -66,43 +65,8 @@ def _fail(code: str, message: str) -> None:
     raise CompositionValidationError(code, message)
 
 
-def _reject_blank(value: str) -> str:
-    if not value.strip():
-        raise ValueError("all-whitespace string is not allowed")
-    return value
-
-
-NEStr = TypingAnnotated[
-    str,
-    StringConstraints(min_length=1, pattern=r"\S"),
-    AfterValidator(_reject_blank),
-]
 Sha256Hex = TypingAnnotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
-PositiveInt = TypingAnnotated[StrictInt, Field(ge=1)]
 NonNegativeInt = TypingAnnotated[StrictInt, Field(ge=0)]
-
-
-def _canonical_uuid(value: str) -> str:
-    from uuid import UUID
-    try:
-        parsed = UUID(value)
-    except (ValueError, AttributeError, TypeError) as exc:
-        raise ValueError(f"invalid UUID: {value!r}") from exc
-    if str(parsed) != value:
-        raise ValueError(
-            f"non-canonical UUID representation {value!r}; expected {str(parsed)!r}"
-        )
-    return value
-
-
-# 只接受小写连字符规范形 UUID，避免摘要输入被模型无声改写（对齐冻结 C05/C14）。
-CanonicalUUID = TypingAnnotated[
-    str,
-    StringConstraints(
-        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-    ),
-    AfterValidator(_canonical_uuid),
-]
 
 _DATETIME_RE = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$"
 
@@ -121,12 +85,6 @@ IsoDateTime = TypingAnnotated[
     AfterValidator(_valid_datetime),
     Field(json_schema_extra={"format": "date-time"}),
 ]
-
-_STRICT = ConfigDict(extra="forbid", allow_inf_nan=False)
-
-
-class StrictModel(BaseModel):
-    model_config = _STRICT
 
 
 # ------------------------------------------------------------------ refs

@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from . import db, workbench, workspace_readers, workspace_service
+from . import db, list_query, workspace_readers, workspace_service
 from . import workspace_v02_readers, workspace_v02_service
 from .routes import bearer
 from .workspace_models import IdentityView, SceneList, SceneReceipt, SceneView, WorkspaceView
@@ -24,7 +24,7 @@ Limit = Annotated[int, Query(ge=1, le=100)]
 
 @router.get("/identity", response_model=IdentityView)
 def identity(request: Request, response: Response, token: Token):
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
         result = workspace_readers.identity(conn, ctx)
     response.headers["Cache-Control"] = "no-store"
@@ -47,7 +47,7 @@ def write(command: WorkspaceCommandEnvelope, response: Response, token: Token):
 def list_scenes(request: Request, response: Response, token: Token,
                 scene_type: Literal["monthly", "weekly", "meeting"] | None = None,
                 after: UUID | None = None, limit: Limit = 25):
-    workbench.strict_query(request.query_params, {"scene_type", "after", "limit"})
+    list_query.strict_query(request.query_params, {"scene_type", "after", "limit"})
     with db.transaction(token) as (conn, ctx):
         result = workspace_readers.list_scenes(conn, ctx, scene_type, str(after) if after else None, limit)
     response.headers["Cache-Control"] = "no-store"
@@ -56,7 +56,7 @@ def list_scenes(request: Request, response: Response, token: Token,
 
 @router.get("/workspace-scenes/{scene_id}", response_model=SceneView)
 def read_scene(scene_id: UUID, request: Request, response: Response, token: Token):
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
         result = workspace_readers.read(conn, ctx, str(scene_id))
     response.headers["Cache-Control"] = "no-store"
@@ -73,7 +73,7 @@ def create_source_context(body: SourceContextCreate, response: Response, token: 
 
 @router.get("/workspace-sources/contexts/{context_id}", response_model=SourceContextView)
 def read_source_context(context_id: UUID, request: Request, response: Response, token: Token):
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
         result = workspace_v02_readers.read_context(conn, ctx, str(context_id))
     response.headers["Cache-Control"] = "no-store"
@@ -84,7 +84,7 @@ def read_source_context(context_id: UUID, request: Request, response: Response, 
 def list_source_scenes(request: Request, response: Response, token: Token,
                        scene_type: Literal["meeting", "document", "selected_conversation"] | None = None,
                        after: UUID | None = None, limit: Limit = 25):
-    workbench.strict_query(request.query_params, {"scene_type", "after", "limit"})
+    list_query.strict_query(request.query_params, {"scene_type", "after", "limit"})
     with db.transaction(token) as (conn, ctx):
         result = workspace_v02_readers.list_scenes(conn, ctx, scene_type, str(after) if after else None, limit)
     response.headers["Cache-Control"] = "no-store"
@@ -93,7 +93,7 @@ def list_source_scenes(request: Request, response: Response, token: Token,
 
 @router.get("/workspace-sources/{scene_id}", response_model=SourceSceneView)
 def read_source_scene(scene_id: UUID, request: Request, response: Response, token: Token):
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
         result = workspace_v02_readers.read(conn, ctx, str(scene_id))
     response.headers["Cache-Control"] = "no-store"
@@ -103,7 +103,7 @@ def read_source_scene(scene_id: UUID, request: Request, response: Response, toke
 @router.get("/workspaces/{view}", response_model=WorkspaceView)
 def workspace(view: Literal["ceo", "dri"], request: Request, response: Response, token: Token,
               collection: str = "review-windows", after: UUID | None = None, limit: Limit = 25):
-    workbench.strict_query(request.query_params, {"collection", "after", "limit"})
+    list_query.strict_query(request.query_params, {"collection", "after", "limit"})
     with db.transaction(token) as (conn, ctx):
         result = workspace_readers.workspace(conn, ctx, view, collection, str(after) if after else None, limit)
     response.headers["Cache-Control"] = "no-store"

@@ -25,9 +25,7 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from acceptance.execution_a3_independent.database import socket_sql
-from acceptance.method_independent.database import CONTAINER, method_grants
-from acceptance.method_v05.database import same_instance
+from acceptance.isolated_db.database import CONTAINER, grants, same_instance, socket_sql
 from acceptance.protocol_a1_independent.database import source_migrate
 from acceptance.protocol_a1_independent.support import Environment, private_json, public_json
 
@@ -84,7 +82,7 @@ def create(env_file: Path, private: Path, output: Path) -> dict:
     first = source_migrate(env, source_root / 'src', output / 'base-migrate-first.json')
     second = source_migrate(env, source_root / 'src', output / 'base-migrate-repeat.json')
     assert first['applied'][-1] == BASELINE and second['applied'] == [], (first['applied'][-1:], second)
-    method_grants(env)
+    grants(env)
     result = {'database': database, 'base_commit': BASE_COMMIT, 'private_environment': str(env_path),
               'baseline_last_migration': first['applied'][-1], 'repeat_applied': second['applied'],
               'existing_databases_modified': False, 'containers_modified': False}
@@ -113,7 +111,7 @@ def upgrade(env_file: Path, source: Path, output: Path, commit: str | None = Non
             " has_table_privilege(%s,'gov_world_events','UPDATE'), has_table_privilege(%s,'gov_world_events','DELETE')",
             (app, app, app, app)).fetchone()
     assert tuple(privileges) == (True, True, False, False), privileges
-    method_grants(env)
+    grants(env)
     result = {'database': database, 'source': f'git archive {commit}' if commit else str(source), 'commit': commit,
               'applied': first['applied'],
               'migration_sha256': migrations,

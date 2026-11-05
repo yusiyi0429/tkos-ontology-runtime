@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from . import canon, db, workbench, world_v03_readers
+from . import canon, db, list_query, world_v03_readers
 from .errors import GovernedError
 from .routes import bearer
 from .world_app_common import authorize_binding
@@ -79,21 +79,21 @@ def select_source(body: SourceChoiceSubmission, token: Annotated[str, Depends(be
 @router.get("")
 def list_sources(request: Request, token: Annotated[str, Depends(bearer)],
                  limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
-    workbench.strict_query(request.query_params, {"limit", "cursor"})
+    list_query.strict_query(request.query_params, {"limit", "cursor"})
     with db.transaction(token) as (conn, ctx):
         _personal(conn, ctx)
-        key = workbench.decode_cursor(cursor, _CHOICE_ENDPOINT, ctx, {})
+        key = list_query.decode_cursor(cursor, _CHOICE_ENDPOINT, ctx, {})
         if key is not None:
             if len(key) != 1:
                 raise GovernedError("INVALID_REQUEST", "The source choice cursor is invalid.", status=422)
-            key = workbench._key_uuid(key[0])
+            key = list_query.key_uuid(key[0])
         rows = conn.execute("""WITH latest AS (
             SELECT DISTINCT ON (selection_id) * FROM gov_world_app_source_selections
             WHERE scope_id=%s AND principal_id=%s ORDER BY selection_id,version DESC
         ) SELECT * FROM latest WHERE (%s::uuid IS NULL OR selection_id>%s::uuid)
           ORDER BY selection_id LIMIT %s""", (ctx.scope_id, ctx.principal_id, key, key, limit + 1)).fetchall()
         more, rows = len(rows) > limit, rows[:limit]
-        return {"items": [sources.selection_view(row) for row in rows], "next_cursor": workbench.encode_cursor(
+        return {"items": [sources.selection_view(row) for row in rows], "next_cursor": list_query.encode_cursor(
             _CHOICE_ENDPOINT, ctx, {}, [str(rows[-1]["selection_id"])]) if more and rows else None}
 
 
@@ -101,16 +101,16 @@ def list_sources(request: Request, token: Annotated[str, Depends(bearer)],
 def list_imports(request: Request, token: Annotated[str, Depends(bearer)],
                  limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None,
                  selection_id: UUID | None = None):
-    workbench.strict_query(request.query_params, {"limit", "cursor", "selection_id"})
+    list_query.strict_query(request.query_params, {"limit", "cursor", "selection_id"})
     filters = {"selection_id": str(selection_id) if selection_id else None}
     with db.transaction(token) as (conn, ctx):
         _personal(conn, ctx)
         endpoint = "world_app_source_imports"
-        key = workbench.decode_cursor(cursor, endpoint, ctx, filters)
+        key = list_query.decode_cursor(cursor, endpoint, ctx, filters)
         if key is not None:
             if len(key) != 1:
                 raise GovernedError("INVALID_REQUEST", "The source import cursor is invalid.", status=422)
-            key = workbench._key_uuid(key[0])
+            key = list_query.key_uuid(key[0])
         rows = conn.execute("""WITH latest AS (
             SELECT DISTINCT ON (import_id) * FROM gov_world_app_source_imports
             WHERE scope_id=%s AND principal_id=%s ORDER BY import_id,version DESC
@@ -118,7 +118,7 @@ def list_imports(request: Request, token: Annotated[str, Depends(bearer)],
           AND (%s::uuid IS NULL OR selection_id=%s::uuid) ORDER BY import_id LIMIT %s""",
           (ctx.scope_id, ctx.principal_id, key, key, selection_id, selection_id, limit + 1)).fetchall()
         more, rows = len(rows) > limit, rows[:limit]
-        return {"items": [sources.import_view(row) for row in rows], "next_cursor": workbench.encode_cursor(
+        return {"items": [sources.import_view(row) for row in rows], "next_cursor": list_query.encode_cursor(
             endpoint, ctx, filters, [str(rows[-1]["import_id"])]) if more and rows else None}
 
 
@@ -126,7 +126,7 @@ def list_imports(request: Request, token: Annotated[str, Depends(bearer)],
 def read_import_result(import_id: UUID, request: Request, token: Annotated[str, Depends(bearer)]):
     from .world_app_sources_engine import source_result
 
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     return source_result(str(import_id), token)
 
 
@@ -147,7 +147,7 @@ def clarify_source_import(import_id: UUID, body: ClarifySource, token: Annotated
 @router.get("/{selection_id}")
 def read_source(selection_id: UUID, request: Request, token: Annotated[str, Depends(bearer)],
                 version: Annotated[int | None, Query(ge=1)] = None):
-    workbench.strict_query(request.query_params, {"version"})
+    list_query.strict_query(request.query_params, {"version"})
     with db.transaction(token) as (conn, ctx):
         _personal(conn, ctx)
         return {"selection": sources.selection_view(sources.selection(conn, ctx, str(selection_id), version))}

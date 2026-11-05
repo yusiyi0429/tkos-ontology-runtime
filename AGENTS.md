@@ -34,7 +34,7 @@ Use four-space Python indentation, type hints, `snake_case` functions/modules, a
 
 Use pytest (`test_*.py`, `test_*` functions) and Node's built-in runner (`*.test.mjs`). There is no configured coverage-percentage gate. Cover relevant permission, version-conflict, idempotency, and recovery cases. Use randomized tenant/organization scopes, never `local/local-org`; seed business records through governance paths.
 
-For Method changes, run the independent acceptance for the affected version in its version-named directory, such as `acceptance/method_v04/` or `acceptance/method_v05/`, on a fresh isolated database built with `acceptance/method_v05/database.py` (it only accepts the isolated acceptance stack; never the Clark-linked stack on 54350/54351). `acceptance/method_independent/` records the 2026-09-11 M1A/M1B run and cannot be rerun as-is at HEAD. Unit tests do not replace independent acceptance. Report executed checks, skips, and unverified deployment boundaries separately.
+For Method changes, run the independent acceptance for the affected version in its version-named directory, such as `acceptance/method_v04/` or `acceptance/method_v05/`, on a fresh isolated database built with `acceptance/isolated_db/database.py` (it only accepts the isolated acceptance stack; never the Clark-linked stack on 54350/54351). `acceptance/method_independent/` records the 2026-09-11 M1A/M1B run and cannot be rerun as-is at HEAD. Unit tests do not replace independent acceptance. Report executed checks, skips, and unverified deployment boundaries separately.
 
 ## Commit & Pull Request Guidelines
 

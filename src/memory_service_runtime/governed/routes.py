@@ -14,7 +14,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, St
 from typing import Literal
 from psycopg.types.json import Jsonb
 
-from memory_service_runtime.governed import canon, credential_invites, db, evidence, protocol, readers, service, workbench, workspace_v02_guard
+from memory_service_runtime.governed import canon, credential_invites, db, evidence, list_query, protocol, readers, service, workbench, workspace_v02_guard
 from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.method_versions import METHOD_VERSIONS, SINCE_V02
 from memory_service_runtime.governed.models import ActionRequest
@@ -118,7 +118,7 @@ def prepare(body: ActionRequest, token: Annotated[str, Depends(bearer)]):
 def whoami(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
     """调用者是谁（#161 R3）：主体、本凭证的访问级别与到期时间、scope、当前生效的角色指派，不含凭证与摘要。
     任何有效凭证都能取，只读凭证也能；没有生效指派照旧 403。不放在 /v1/world 下，不属于 0.2 契约的五读。"""
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
         result = readers.whoami(conn, ctx)
     response.headers["Cache-Control"] = "no-store"
@@ -140,11 +140,11 @@ def world_object_list(request: Request, response: Response, token: Annotated[str
                       external_system: Annotated[str | None, Query(min_length=1, max_length=256, pattern=r"\S")] = None,
                       external_id: Annotated[str | None, Query(min_length=1, max_length=256, pattern=r"\S")] = None,
                       limit: Annotated[int, Query(ge=1, le=100)] = 50,
-                      cursor: Annotated[str | None, Query(max_length=workbench.MAX_CURSOR_LENGTH)] = None):
+                      cursor: Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)] = None):
     """列对象与按外部引用查找（票 #63，契约第 15.2 节）：筛选与分页见 world_v02_list；有对象绑定在 0.3 的 scope
     按 world_v03_list 列（ADR-0011 决定 1），筛选照 0.2 校验。"""
     from . import world_v02_list, world_v03_list
-    workbench.strict_query(request.query_params, world_v02_list.QUERY)
+    list_query.strict_query(request.query_params, world_v02_list.QUERY)
     given = world_v02_list.filters(unit_id=unit_id, domain_id=domain_id, object_type=object_type, period=period,
                                    external_system=external_system, external_id=external_id)
     with db.transaction(token) as (conn, ctx):
@@ -213,11 +213,11 @@ def world_events_find(request: Request, response: Response, token: Annotated[str
                       cites: Annotated[str | None, Query(max_length=64)] = None,
                       q: Annotated[str | None, Query(min_length=1, max_length=256, pattern=r"\S")] = None,
                       limit: Annotated[int, Query(ge=1, le=100)] = 50,
-                      cursor: Annotated[str | None, Query(max_length=workbench.MAX_CURSOR_LENGTH)] = None):
+                      cursor: Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)] = None):
     """事件检索（#201，锁版契约之外，ADR-0012）：跨对象按类别、发生时刻、对象、记录者、被代记的人、引用与正文子串查事件，
     分页；每条事件同取事件。筛选、读权限与分页见 world_event_search；不认识的参数 422，不学取事件静默忽略。"""
     from . import world_event_search
-    workbench.strict_query(request.query_params, world_event_search.QUERY)
+    list_query.strict_query(request.query_params, world_event_search.QUERY)
     given = world_event_search.filters(category=category, occurred_from=occurred_from, occurred_to=occurred_to,
                                        subject=subject, principal=principal, on_behalf_of=on_behalf_of, cites=cites, q=q)
     with db.transaction(token) as (conn, ctx):
@@ -260,7 +260,7 @@ def world_object_children(object_id: uuid.UUID, token: Annotated[str, Depends(be
 def world_client_manifest(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
     """tkos-world 客户端的版本、wheel 文件名与 sha256（world_client）：scope 内有生效指派的主体可取。"""
     from . import world_client
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
         db._assignments(conn, ctx)
     response.headers["Cache-Control"] = "no-store"
@@ -271,7 +271,7 @@ def world_client_manifest(request: Request, response: Response, token: Annotated
 def world_client_wheel(request: Request, token: Annotated[str, Depends(bearer)]):
     """下载那个 wheel：判权同上，文件在事务之外读。"""
     from . import world_client
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
         db._assignments(conn, ctx)
     path = world_client.wheel_path()
@@ -285,7 +285,7 @@ def world_pending_gates(request: Request, response: Response, token: Annotated[s
     """等我记的门（#204，锁版契约之外，ADR-0013）：这个人（不给 principal 时是调用者本人，要是人）现在能记的门与被守卫
     拦着的门，另列再确认与关注标记；判定走 0.3 执行类真实的判权，只读、不提交，见 world_v03_gates。不认识的参数 422。"""
     from . import world_v03_gates
-    workbench.strict_query(request.query_params, {"principal"})
+    list_query.strict_query(request.query_params, {"principal"})
     with db.transaction(token) as (conn, ctx):
         result = world_v03_gates.pending(conn, ctx, str(principal) if principal else None)
     response.headers["Cache-Control"] = "no-store"
@@ -308,7 +308,7 @@ def receipt_get(receipt_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
 def method_profiles_get(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
     """Read-only registration view: profiles, creation policies and the support
     registry installed for the caller's current scope (A1)."""
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
         if not ctx.assignments:
             raise GovernedError("FORBIDDEN", "No current read assignment", status=403)
@@ -383,13 +383,13 @@ def research_context_get(snapshot_id: uuid.UUID, response: Response,
         result = method_readers.snapshot(conn, ctx, row, research=True)
     response.headers["Cache-Control"] = "no-store"
     return result
-Cursor = Annotated[str | None, Query(max_length=workbench.MAX_CURSOR_LENGTH)]
+Cursor = Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)]
 
 
 @router.get("/object-types")
 def object_types_list(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
                       contract_version: Literal[METHOD_VERSIONS] | None = None):
-    workbench.strict_query(request.query_params, {"contract_version"})
+    list_query.strict_query(request.query_params, {"contract_version"})
     with db.transaction(token) as (conn, ctx):
         result = workbench.object_types(conn, ctx, contract_version) if contract_version else workbench.object_types(conn, ctx)
     response.headers["Cache-Control"] = "no-store"
@@ -399,7 +399,7 @@ def object_types_list(request: Request, response: Response, token: Annotated[str
 @router.get("/domains")
 def domain_list(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
                 limit: Limit = 50, cursor: Cursor = None):
-    workbench.strict_query(request.query_params, {"limit", "cursor"})
+    list_query.strict_query(request.query_params, {"limit", "cursor"})
     with db.transaction(token) as (conn, ctx):
         result = workbench.domains(conn, ctx, limit, cursor)
     response.headers["Cache-Control"] = "no-store"
@@ -411,7 +411,7 @@ def object_list(request: Request, response: Response, token: Annotated[str, Depe
                 domain_id: Annotated[uuid.UUID, Query()],
                 object_type: Annotated[str | None, Query()] = None,
                 limit: Limit = 50, cursor: Cursor = None):
-    workbench.strict_query(request.query_params, {"domain_id", "object_type", "limit", "cursor"})
+    list_query.strict_query(request.query_params, {"domain_id", "object_type", "limit", "cursor"})
     with db.transaction(token) as (conn, ctx):
         result = workbench.objects(conn, ctx, str(domain_id), object_type, limit, cursor)
     response.headers["Cache-Control"] = "no-store"
@@ -421,7 +421,7 @@ def object_list(request: Request, response: Response, token: Annotated[str, Depe
 @router.get("/objects/{object_id}/revisions")
 def revision_list(request: Request, response: Response, object_id: uuid.UUID,
                   token: Annotated[str, Depends(bearer)], limit: Limit = 50, cursor: Cursor = None):
-    workbench.strict_query(request.query_params, {"limit", "cursor"})
+    list_query.strict_query(request.query_params, {"limit", "cursor"})
     with db.transaction(token) as (conn, ctx):
         result = workbench.revisions(conn, ctx, str(object_id), limit, cursor)
     response.headers["Cache-Control"] = "no-store"
@@ -433,7 +433,7 @@ def relation_list(request: Request, response: Response, object_id: uuid.UUID,
                   token: Annotated[str, Depends(bearer)],
                   revision_id: Annotated[uuid.UUID | None, Query()] = None,
                   limit: Limit = 50, cursor: Cursor = None):
-    workbench.strict_query(request.query_params, {"revision_id", "limit", "cursor"})
+    list_query.strict_query(request.query_params, {"revision_id", "limit", "cursor"})
     with db.transaction(token) as (conn, ctx):
         result = workbench.relations(conn, ctx, str(object_id),
                                      str(revision_id) if revision_id else None, limit, cursor)
@@ -444,7 +444,7 @@ def relation_list(request: Request, response: Response, object_id: uuid.UUID,
 @router.get("/objects/{object_id}/action-receipts")
 def action_receipt_list(request: Request, response: Response, object_id: uuid.UUID,
                         token: Annotated[str, Depends(bearer)], limit: Limit = 50, cursor: Cursor = None):
-    workbench.strict_query(request.query_params, {"limit", "cursor"})
+    list_query.strict_query(request.query_params, {"limit", "cursor"})
     with db.transaction(token) as (conn, ctx):
         result = workbench.action_receipts(conn, ctx, str(object_id), limit, cursor)
     response.headers["Cache-Control"] = "no-store"
@@ -454,7 +454,7 @@ def action_receipt_list(request: Request, response: Response, object_id: uuid.UU
 @router.get("/objects/{object_id}/responsibility")
 def responsibility_get(request: Request, response: Response, object_id: uuid.UUID,
                        token: Annotated[str, Depends(bearer)]):
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
         result = workbench.responsibility(conn, ctx, str(object_id))
     response.headers["Cache-Control"] = "no-store"
@@ -602,7 +602,7 @@ def install_errors(app):
 def method_company_view(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
                         period_start: AwareDatetime, period_end: AwareDatetime):
     from . import method_readers
-    workbench.strict_query(request.query_params, {"period_start", "period_end"})
+    list_query.strict_query(request.query_params, {"period_start", "period_end"})
     if period_start >= period_end:
         raise GovernedError("INVALID_REQUEST", "period_start must precede period_end", status=422)
     with db.transaction(token) as (conn, ctx):
@@ -622,7 +622,7 @@ def method_list(collection: str, request: Request, response: Response,
              "ltcos": "LTCO", "pcos": "PCO", "missions": "Mission", "constraints": "Constraint", "operating-states": "OperatingState"}
     if collection not in kinds:
         raise GovernedError("NOT_FOUND")
-    workbench.strict_query(request.query_params, {"domain_id", "after", "limit"})
+    list_query.strict_query(request.query_params, {"domain_id", "after", "limit"})
     with db.transaction(token) as (conn, ctx):
         result = method_readers.list_typed(conn, ctx, kinds[collection], str(domain_id) if domain_id else None,
                                           str(after) if after else None, limit)
@@ -634,7 +634,7 @@ def method_list(collection: str, request: Request, response: Response,
 def method_reviews(object_id: uuid.UUID, request: Request, response: Response,
                    token: Annotated[str, Depends(bearer)], effective_only: bool = False):
     from . import method_readers
-    workbench.strict_query(request.query_params, {"effective_only"})
+    list_query.strict_query(request.query_params, {"effective_only"})
     with db.transaction(token) as (conn, ctx):
         result = method_readers.review_records(conn, ctx, str(object_id), effective_only=effective_only)
     response.headers["Cache-Control"] = "no-store"

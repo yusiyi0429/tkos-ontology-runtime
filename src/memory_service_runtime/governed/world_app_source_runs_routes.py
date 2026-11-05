@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, Query, Request
 from psycopg.types.json import Jsonb
 
-from . import canon, db, workbench
+from . import canon, db, list_query
 from .errors import GovernedError
 from .routes import bearer
 from .world_app_source_runs_models import SourceRun
@@ -67,16 +67,16 @@ def report_run(selection_id: UUID, body: SourceRun, token: Annotated[str, Depend
 @router.get("/{selection_id}/runs")
 def read_runs(selection_id: UUID, request: Request, token: Annotated[str, Depends(bearer)],
               limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
-    workbench.strict_query(request.query_params, {"limit", "cursor"})
+    list_query.strict_query(request.query_params, {"limit", "cursor"})
     with db.transaction(token) as (conn, ctx):
         require_source_person(conn, ctx)
         selected = sources.selection(conn, ctx, str(selection_id))
         filters = {"selection_id": str(selection_id)}
-        key = workbench.decode_cursor(cursor, _ENDPOINT, ctx, filters)
+        key = list_query.decode_cursor(cursor, _ENDPOINT, ctx, filters)
         if key is not None:
             if len(key) != 1:
                 raise GovernedError("INVALID_REQUEST", "The source run cursor is invalid.", status=422)
-            key = workbench._key_uuid(key[0])
+            key = list_query.key_uuid(key[0])
         args = (ctx.scope_id, ctx.principal_id, str(selection_id))
         rows = conn.execute("""SELECT * FROM gov_world_app_source_runs
             WHERE scope_id=%s AND principal_id=%s AND selection_id=%s
@@ -84,7 +84,7 @@ def read_runs(selection_id: UUID, request: Request, token: Annotated[str, Depend
             (*args, key, key, limit + 1)).fetchall()
         more, rows = len(rows) > limit, rows[:limit]
         status = source_run_status(conn, ctx, selected)
-        return db.jsonable({"items": [_view(row) for row in rows], "next_cursor": workbench.encode_cursor(
+        return db.jsonable({"items": [_view(row) for row in rows], "next_cursor": list_query.encode_cursor(
             _ENDPOINT, ctx, filters, [str(rows[-1]["run_id"])]) if more and rows else None, **status})
 
 

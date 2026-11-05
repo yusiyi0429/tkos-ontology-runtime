@@ -156,9 +156,9 @@
 
 ```sh
 STAMP=$(date +%Y%m%d-%H%M%S)
-.venv/bin/python -m acceptance.method_v05.database create --env-file .runtime-acceptance/env.json \
+.venv/bin/python -m acceptance.isolated_db.database create --env-file .runtime-acceptance/env.json \
   --private .runtime-acceptance/world-e-db-$STAMP --output artifacts/runtime-acceptance/world-e-db-$STAMP
-.venv/bin/python -m acceptance.method_v05.database upgrade --env-file .runtime-acceptance/world-e-db-$STAMP/env.json \
+.venv/bin/python -m acceptance.isolated_db.database upgrade --env-file .runtime-acceptance/world-e-db-$STAMP/env.json \
   --output artifacts/runtime-acceptance/world-e-db-$STAMP-upgrade
 RUN=$(date +%Y%m%d-%H%M%S)
 .venv/bin/python -m experiments.world_v02.seed --env-file .runtime-acceptance/world-e-db-$STAMP/env.json \
@@ -280,7 +280,7 @@ python3 -m experiments.world_v02.b_observe $B/task-only/b-run.json $B/task-activ
 
 ### 命令
 
-前提与「播种与回放检查」相同：隔离验收栈在运行，库用 method_v05 的工具新建并升级到工作区源码，先用 `experiments.world_v02.seed` 播种一次（下面的 `$STAMP` 与 `$RUN` 是那两步的）。不要打印 env、DSN 或凭据。
+前提与「播种与回放检查」相同：隔离验收栈在运行，库用 isolated_db 的工具新建并升级到工作区源码，先用 `experiments.world_v02.seed` 播种一次（下面的 `$STAMP` 与 `$RUN` 是那两步的）。不要打印 env、DSN 或凭据。
 
 ```sh
 # 准备：不调模型，批准前也能跑。生成三组的上下文，核对引用，做读投影扫描；核对全部通过退出码才为 0

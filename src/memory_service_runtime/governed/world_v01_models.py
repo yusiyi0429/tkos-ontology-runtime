@@ -19,7 +19,7 @@ from pydantic import (AfterValidator, BaseModel, Field, StrictBool, StrictStr, S
                       field_validator, model_validator)
 
 from . import world_v01_registry as world_registry
-from .a2_models import CanonicalUUID, NEStr, PositiveInt, StrictModel
+from .strict_types import CanonicalUUID, NEStr, PositiveInt, StrictModel
 
 ArtifactUrl = Annotated[str, StringConstraints(pattern=r"^https?://\S+$", max_length=2048)]
 BlockId = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]

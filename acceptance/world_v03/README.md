@@ -46,16 +46,16 @@
 ## 前提
 
 - 隔离验收栈正在运行（项目 `tkos-ontology-runtime-acceptance`），不连 54350/54351。基础 env 为仅本人可读的 `.runtime-acceptance/env.json`（下面写作 `$BASE_ENV`），不要打印 env、DSN 或令牌。
-- 库用 `acceptance.method_v05.database` 新建：迁移到这份源码的全部迁移，私有 env 与 `upgrade.json` 交给跑器。开跑前库里不能有 0.3 的行（第 1 场景的检查），所以每次运行换一个新库（同库回归除外）。
+- 库用 `acceptance.isolated_db.database` 新建：迁移到这份源码的全部迁移，私有 env 与 `upgrade.json` 交给跑器。开跑前库里不能有 0.3 的行（第 1 场景的检查），所以每次运行换一个新库（同库回归除外）。
 - 输出放在被忽略的目录（`.runtime-acceptance/`、`artifacts/`），不提交。
 
 ## 建库并运行
 
 ```sh
 STAMP=$(date +%Y%m%d-%H%M%S)
-.venv/bin/python -m acceptance.method_v05.database create --env-file "$BASE_ENV" \
+.venv/bin/python -m acceptance.isolated_db.database create --env-file "$BASE_ENV" \
   --private .runtime-acceptance/world-v03-db-$STAMP --output artifacts/runtime-acceptance/world-v03-db-$STAMP
-.venv/bin/python -m acceptance.method_v05.database upgrade --env-file .runtime-acceptance/world-v03-db-$STAMP/env.json \
+.venv/bin/python -m acceptance.isolated_db.database upgrade --env-file .runtime-acceptance/world-v03-db-$STAMP/env.json \
   --output artifacts/runtime-acceptance/world-v03-db-$STAMP-upgrade
 .venv/bin/python -m acceptance.world_v03.run \
   --env-file .runtime-acceptance/world-v03-db-$STAMP/env.json \
@@ -73,9 +73,9 @@ LOCKED=<临时目录>/locked-0.2
 git worktree add --detach "$LOCKED" d4a43d4          # main 上 0040 之前的最后一个提交：world_v02*、0.2 登记与两版验收都同 main
 (cd "$LOCKED" && uv sync --frozen --extra s3)
 DB=$PWD/.runtime-acceptance/world-v03-regress-db; OUT=$PWD/artifacts/runtime-acceptance
-(cd "$LOCKED" && .venv/bin/python -m acceptance.method_v05.database create --env-file "$BASE_ENV" --private "$DB" \
+(cd "$LOCKED" && .venv/bin/python -m acceptance.isolated_db.database create --env-file "$BASE_ENV" --private "$DB" \
    --output "$OUT/regress-db" \
- && .venv/bin/python -m acceptance.method_v05.database upgrade --env-file "$DB/env.json" --output "$OUT/regress-db-upgrade" \
+ && .venv/bin/python -m acceptance.isolated_db.database upgrade --env-file "$DB/env.json" --output "$OUT/regress-db-upgrade" \
  && .venv/bin/python -m acceptance.world_v02.run --env-file "$DB/env.json" --upgrade-evidence "$OUT/regress-db-upgrade/upgrade.json" \
       --private .runtime-acceptance/world-v02-regress --output artifacts/runtime-acceptance/world-v02-regress)
 IDS=$LOCKED/.runtime-acceptance/world-v02-regress/identities.json

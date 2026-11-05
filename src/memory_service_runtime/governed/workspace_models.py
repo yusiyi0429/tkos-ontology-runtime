@@ -3,7 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue, StrictBool, model_validator
 
-from .a2_models import CanonicalUUID, IsoDateTime, NEStr, StrictModel
+from .a2_models import IsoDateTime
+from .strict_types import CanonicalUUID, NEStr, StrictModel
 from .method_m1b_models import ExactRef, Period
 
 Refs = Annotated[list[ExactRef], Field(max_length=100)]

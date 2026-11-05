@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from memory_service_runtime.governed import workbench
+from memory_service_runtime.governed import list_query, workbench
 from memory_service_runtime.governed.errors import GovernedError
 
 from fakes import CTX, FakeConn, domain_row, object_row, revision_row, ts, uid
@@ -301,7 +301,7 @@ def _reader_key_cases(endpoint, filters, invoke, monkeypatch):
         cases = [[], [uid(2)], [123, uid(2)], ["not-a-uuid", uid(2)], [uid(2), 123],
                  [uid(2), uid(3), uid(4)]]
     for key in cases:
-        cursor = workbench.encode_cursor(endpoint, CTX, filters, key)
+        cursor = list_query.encode_cursor(endpoint, CTX, filters, key)
         with pytest.raises(GovernedError) as caught:
             invoke(cursor)
         assert caught.value.code == "INVALID_REQUEST", (endpoint, key)

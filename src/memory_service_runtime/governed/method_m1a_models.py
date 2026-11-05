@@ -10,7 +10,8 @@ from typing import Literal
 
 from pydantic import Field, StrictBool, model_validator
 
-from .a2_models import CanonicalUUID, IsoDateTime, NEStr, ObjectRef, StrictModel
+from .a2_models import IsoDateTime, ObjectRef
+from .strict_types import CanonicalUUID, NEStr, StrictModel
 
 ExactRef = ObjectRef
 

@@ -25,7 +25,8 @@ from typing import Literal
 from pydantic import TypeAdapter, ValidationError, model_validator
 
 from . import canon
-from .a2_models import CanonicalUUID, IsoDateTime, NEStr, PositiveInt, StrictModel
+from .a2_models import IsoDateTime
+from .strict_types import CanonicalUUID, NEStr, PositiveInt, StrictModel
 from .a3_models import ExactRef
 from .errors import GovernedError
 

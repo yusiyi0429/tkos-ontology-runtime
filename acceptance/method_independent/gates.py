@@ -6,10 +6,9 @@ from psycopg.conninfo import conninfo_to_dict
 
 from acceptance.composition_a2_independent.storage import guarded_no_capability, immutable_owner_probe
 from acceptance.execution_a3_independent.oracle import evidence_bytes, no_effects
-from acceptance.execution_a3_independent.database import MUTABLE_A1, CONTROL
 
 from .baseline import capture, compare
-from .database import BASE_COMMIT, BASE_MUTABLE, METHOD_MUTABLE, METHOD_TABLES
+from .database import BASE_COMMIT, BASE_MUTABLE, CONTROL, METHOD_MUTABLE, METHOD_TABLES, MUTABLE_A1
 
 
 def schema(h):

@@ -12,7 +12,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from . import method_v04_models as v4
-from .a2_models import CanonicalUUID, IsoDateTime, NEStr, StrictModel
+from .a2_models import IsoDateTime
+from .strict_types import CanonicalUUID, NEStr, StrictModel
 from .method_m1a_models import ExactRef
 from .method_m1b_models import Period, distinct
 

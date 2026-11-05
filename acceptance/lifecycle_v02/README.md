@@ -1,14 +1,14 @@
 # Lifecycle 0.2 independent acceptance
 
-从仓库根目录运行。使用隔离验收栈，不连 54350/54351 的 Clark 联动栈。建库统一用 `acceptance/method_v05/database.py`：只接受隔离验收栈（`python3 acceptance/runtime/infra.py up`），迁移到当前源码的全部迁移。原先的建库脚本会把目标容器改写为 Clark 联动栈（54350）并断言旧的迁移清单，已删除。本 runner 在迁移到 HEAD 的库上尚未重新验证。APP 与 MIGRATION 身份必须分离，凭据仅从权限受限的私有 env.json 读取。
+从仓库根目录运行。使用隔离验收栈，不连 54350/54351 的 Clark 联动栈。建库统一用 `acceptance/isolated_db/database.py`：只接受隔离验收栈（`python3 acceptance/runtime/infra.py up`），迁移到当前源码的全部迁移。原先的建库脚本会把目标容器改写为 Clark 联动栈（54350）并断言旧的迁移清单，已删除。本 runner 在迁移到 HEAD 的库上尚未重新验证。APP 与 MIGRATION 身份必须分离，凭据仅从权限受限的私有 env.json 读取。
 
 ```sh
 STAMP=$(date +%Y%m%d-%H%M%S)
-.venv/bin/python -m acceptance.method_v05.database create \
+.venv/bin/python -m acceptance.isolated_db.database create \
   --env-file .runtime-acceptance/env.json \
   --private .runtime-acceptance/lifecycle-v02-db-$STAMP \
   --output artifacts/runtime-acceptance/lifecycle-v02-db-$STAMP
-.venv/bin/python -m acceptance.method_v05.database upgrade \
+.venv/bin/python -m acceptance.isolated_db.database upgrade \
   --env-file .runtime-acceptance/lifecycle-v02-db-$STAMP/env.json \
   --source src \
   --output artifacts/runtime-acceptance/lifecycle-v02-db-$STAMP-upgrade

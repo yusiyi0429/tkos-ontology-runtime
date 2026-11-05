@@ -21,8 +21,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
-from acceptance.execution_a3_independent.database import socket_sql
-from acceptance.method_independent.database import CONTAINER
+from acceptance.isolated_db.database import CONTAINER, socket_sql
 from acceptance.method_independent.harness import MethodHarness
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import Environment, private_json, public_json

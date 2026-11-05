@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from memory_service_runtime.governed import workbench, world_event_search
+from memory_service_runtime.governed import list_query, world_event_search
 from memory_service_runtime.governed.errors import GovernedError
 
 EMPTY = {"category": None, "occurred_from": None, "occurred_to": None, "subject": None, "principal": None,
@@ -78,7 +78,7 @@ def test_each_filter_reaches_the_search_in_canonical_form(api):
     {"subject": "not-a-uuid"}, {"principal": "x"}, {"on_behalf_of": "1"},
     {"cites": "event:x"}, {"cites": f"evt:{uid(4)}"}, {"cites": f"EVENT:{uid(4)}"}, {"cites": f"{uid(4)}@1"},
     {"q": ""}, {"q": "   "}, {"q": "字" * 257},
-    {"limit": 0}, {"limit": 101}, {"limit": "many"}, {"cursor": "c" * (workbench.MAX_CURSOR_LENGTH + 1)},
+    {"limit": 0}, {"limit": 101}, {"limit": "many"}, {"cursor": "c" * (list_query.MAX_CURSOR_LENGTH + 1)},
 ])
 def test_a_malformed_search_is_refused_before_touching_the_database(api, query):
     client, calls = api
@@ -98,15 +98,15 @@ def test_a_cursor_is_honoured_only_for_the_endpoint_scope_caller_and_filters_it_
     ctx = SimpleNamespace(scope_id=uid(0), principal_id=uid(9))
     given = {**EMPTY, "category": "meeting"}
     key = ["2026-10-20T01:00:00.000001+00:00", "2026-10-20T02:00:00+00:00", uid(5)]
-    cursor = workbench.encode_cursor(world_event_search.ENDPOINT, ctx, given, key)
+    cursor = list_query.encode_cursor(world_event_search.ENDPOINT, ctx, given, key)
     occurred, recorded, event_id = world_event_search._cursor_key(ctx, given, cursor)
     assert (occurred.isoformat(), recorded.isoformat(), event_id) == tuple(key)
-    signed = [workbench.encode_cursor(world_event_search.ENDPOINT, ctx, given, bad) for bad in (
+    signed = [list_query.encode_cursor(world_event_search.ENDPOINT, ctx, given, bad) for bad in (
         key[:2], [*key, uid(6)], ["2026-10-20T01:00:00", *key[1:]], [*key[:2], "x"])]  # 键不成形（少、多、不带时区、不是 UUID）
     refused_cases = [(SimpleNamespace(scope_id=uid(1), principal_id=uid(9)), given, cursor),  # 别的 scope
                      (SimpleNamespace(scope_id=uid(0), principal_id=uid(8)), given, cursor),  # 别的调用者
                      (ctx, {**given, "category": "review"}, cursor),                          # 换了筛选
-                     (ctx, given, workbench.encode_cursor("world_objects", ctx, given, key)),  # 列对象签出的
+                     (ctx, given, list_query.encode_cursor("world_objects", ctx, given, key)),  # 列对象签出的
                      *[(ctx, given, bad) for bad in signed]]
     for other_ctx, other_given, other_cursor in refused_cases:
         with pytest.raises(GovernedError) as refused:

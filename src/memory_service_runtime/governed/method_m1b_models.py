@@ -11,7 +11,8 @@ from typing import Literal
 
 from pydantic import Field, JsonValue, model_validator
 
-from .a2_models import CanonicalUUID, IsoDateTime, NEStr, Sha256Hex, StrictModel
+from .a2_models import IsoDateTime, Sha256Hex
+from .strict_types import CanonicalUUID, NEStr, StrictModel
 
 
 class ExactRef(StrictModel):

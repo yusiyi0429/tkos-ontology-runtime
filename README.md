@@ -80,7 +80,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 uv build
 ```
 
-要数据库的测试都标了 `db`，没有 `DATABASE_URL` 时直接失败。应用角色那一轮在 RLS 生效下跑全部数据库测试，迁移所有者那一轮只跑标了 `owner` 的。这些测试不代替各协议的独立验收矩阵：矩阵按 `acceptance/` 下各目录的 README 运行，新建隔离库统一用 [`acceptance/method_v05/database.py`](acceptance/method_v05/README.md)，不连 54350/54351 的 Clark 联动栈。本地凭据（`.runtime-acceptance/`）与运行产物（`artifacts/`）不提交。
+要数据库的测试都标了 `db`，没有 `DATABASE_URL` 时直接失败。应用角色那一轮在 RLS 生效下跑全部数据库测试，迁移所有者那一轮只跑标了 `owner` 的。这些测试不代替各协议的独立验收矩阵：矩阵按 `acceptance/` 下各目录的 README 运行，新建隔离库统一用 [`acceptance/isolated_db/database.py`](acceptance/isolated_db/README.md)，不连 54350/54351 的 Clark 联动栈。本地凭据（`.runtime-acceptance/`）与运行产物（`artifacts/`）不提交。
 
 ## 部署与来源
 

@@ -41,11 +41,11 @@
 5. 确认人读不到 Constraint 的某条证据时无法确认该 Constraint（返回 NOT_FOUND），是否放宽待产品决定。
 6. 候选 Mission 的 Owner 永久离任时，该候选集合无法激活（沿用 0.4 行为），只能恢复其任职。
 7. Constraint 动作引用了错误类型的 Architecture / Mission 时，现返回 NOT_FOUND（原为 INVALID_REQUEST）。
-8. `acceptance/execution_a3_independent/database.py` 固定端口 54350 的建库入口已删除（#87），`acceptance/method_independent/database.py` 的 create/upgrade 此前已删除，建库统一使用 `acceptance/method_v05/database.py`。
+8. `acceptance/execution_a3_independent/database.py` 固定端口 54350 的建库入口已删除（#87，该文件后来整个并入建库工具），`acceptance/method_independent/database.py` 的 create/upgrade 此前已删除，建库统一使用 `acceptance/isolated_db/database.py`。
 9. Mission 的激活记录列在其 CandidateSet 的确认记录投影里；Mission 通过 `owner_effective_from` 指向它。
 10. Scope DRI 经按范围回退本人登记的 Constraint 落在调用人所选的 `domain_id`（与 0.4 State 的回退同一模式），0.5 不约束该域。
 11. CEO 确认复盘时会按 `v4._canonical_state` 重新解析每个被引用 State 的 DRI / Owner；任一席位空缺，确认返回 FORBIDDEN，须先补任。
 12. 已确认的复盘被重新生成后，在 CEO 重新确认之前不能起草下一期 PCO（刻意从严，T7-c）。
 13. 在任何复盘确认之前起草的候选 PCO，复盘确认后不能直接收拢，须重开窗口、修订该 PCO 引用已确认复盘后再收拢（刻意从严，T7-d）。
-14. `acceptance/method_v05/database.py` 要求 Docker 上下文为 `desktop-linux`（仅 Docker Desktop），其他环境会被拒绝。
+14. `acceptance/isolated_db/database.py` 要求 Docker 上下文为 `desktop-linux`（仅 Docker Desktop），其他环境会被拒绝。
 15. 在真实 scope 启用 0.5 前，须把 `m1b_record_constraint`、`m1b_revise_constraint`、`m1b_confirm_constraint`、`m1b_confirm_review` 四个动作名写入 `gov_activation_policies.action_roles`：company 域给 CEO 与 CO_AGENT；各授权域给 DOMAIN_DRI（Constraint 按范围确认与本人登记 / 修订的回退在授权域重新判权）。

@@ -6,21 +6,21 @@
 
 首版仅支持实验 Profile 下正常交接：DRI／IC／验收者三位不同自然人，固定持续有效验收任命；Plan 必需且只表达 How。旧 v0.2 与 A2 的当前能力和历史必须保持。
 
-全部业务状态由授权 HTTP 创建；SQL 仅受控初始化 synthetic 主体／策略、迁移、读取判定与明确的负向授权夹具。新库由 `acceptance/method_v05/database.py` 在隔离验收栈上新建（`tkos_a1_method_*`），不改原演示数据库、容器或 Clark。来源凭据及测试密钥仅存本机忽略的私有目录。
+全部业务状态由授权 HTTP 创建；SQL 仅受控初始化 synthetic 主体／策略、迁移、读取判定与明确的负向授权夹具。新库由 `acceptance/isolated_db/database.py` 在隔离验收栈上新建（`tkos_a1_method_*`），不改原演示数据库、容器或 Clark。来源凭据及测试密钥仅存本机忽略的私有目录。
 
 不包含替岗、临时代理、验收人变更、暂停／恢复、Profile 迁移、正式调整、外部业务派发、Clark 页面或部署。阶段通过与旧交付回归、A2 回归分别报告，不把缺失或未执行检查计作通过。
 
 ## 运行入口
 
-建库统一用 `acceptance/method_v05/database.py`：只接受隔离验收栈（`python3 acceptance/runtime/infra.py up`），`create` 从接受基线迁移到 0020，`upgrade` 再应用当前源码 0020 之后的全部迁移，应用角色权限取自发布规则（`deploy/offline-release/db_admin.py`）。原先 `database.py` 的建库入口把端口写死为 54350（现为 Clark 联动栈）、从 A2 源码只迁移到 0019，已删除；该文件只保留各验收共用的 `socket_sql` 与 `grants`。开跑时 `storage.catalog` 以应用角色核对 A3 新表存在，且每张 governed 表的应用角色权限与发布规则一致。不得将本矩阵指向演示或生产库。入口自身不会迁移、启动容器或伪造成功业务记录。
+建库统一用 `acceptance/isolated_db/database.py`：只接受隔离验收栈（`python3 acceptance/runtime/infra.py up`），`create` 从接受基线迁移到 0020，`upgrade` 再应用当前源码 0020 之后的全部迁移，应用角色权限取自发布规则（`deploy/offline-release/db_admin.py`）。原先 `database.py` 的建库入口把端口写死为 54350（现为 Clark 联动栈）、从 A2 源码只迁移到 0019，已删除；`socket_sql` 与 `grants` 等各验收共用的件现在和建库入口放在同一个模块（`acceptance/isolated_db/database.py`）。开跑时 `storage.catalog` 以应用角色核对 A3 新表存在，且每张 governed 表的应用角色权限与发布规则一致。不得将本矩阵指向演示或生产库。入口自身不会迁移、启动容器或伪造成功业务记录。
 
 ```sh
 STAMP=$(date +%Y%m%d-%H%M%S)
-.venv/bin/python -m acceptance.method_v05.database create \
+.venv/bin/python -m acceptance.isolated_db.database create \
   --env-file .runtime-acceptance/env.json \
   --private .runtime-acceptance/a3-db-$STAMP \
   --output artifacts/runtime-acceptance/a3-db-$STAMP
-.venv/bin/python -m acceptance.method_v05.database upgrade \
+.venv/bin/python -m acceptance.isolated_db.database upgrade \
   --env-file .runtime-acceptance/a3-db-$STAMP/env.json \
   --source src \
   --output artifacts/runtime-acceptance/a3-db-$STAMP-upgrade

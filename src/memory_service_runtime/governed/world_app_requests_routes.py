@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, ValidationError, model_validator
 
-from . import db, workbench, world_app_requests as work_items
+from . import db, list_query, world_app_requests as work_items
 from .routes import bearer
 from .errors import GovernedError
 from .world_app_common import Binding, DialogueConfirmation, authorize_binding
@@ -204,7 +204,7 @@ def save_item(body: SaveItem, token: Annotated[str, Depends(bearer)]):
 @router.get("")
 def list_items(request: Request, token: Annotated[str, Depends(bearer)],
                limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
-    workbench.strict_query(request.query_params, {"limit", "cursor"})
+    list_query.strict_query(request.query_params, {"limit", "cursor"})
     with db.transaction(token) as (conn, ctx):
         _personal(ctx)
         return work_items.listing(conn, ctx, limit, cursor)
@@ -213,7 +213,7 @@ def list_items(request: Request, token: Annotated[str, Depends(bearer)],
 @router.get("/{item_id}")
 def read_item(item_id: UUID, request: Request, token: Annotated[str, Depends(bearer)],
               version: Annotated[int | None, Query(ge=1)] = None):
-    workbench.strict_query(request.query_params, {"version"})
+    list_query.strict_query(request.query_params, {"version"})
     with db.transaction(token) as (conn, ctx):
         _personal(ctx)
         return {"synced": True, "item": work_items.view(work_items.get(conn, ctx, str(item_id), version))}
@@ -289,7 +289,7 @@ def submit_item(item_id: UUID, body: SubmitItem, token: Annotated[str, Depends(b
 
 @router.get("/{item_id}/result")
 def read_result(item_id: UUID, request: Request, token: Annotated[str, Depends(bearer)]):
-    workbench.strict_query(request.query_params, set())
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
         _personal(ctx)
         current = work_items.get(conn, ctx, str(item_id))

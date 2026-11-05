@@ -5,7 +5,7 @@ tkos-governed-control upgrade-world（经安装后的命令入口）。每个拒
 检查记下所在的场景，按矩阵（matrix.py）判覆盖：检查全过、场景全跑完、矩阵没有未覆盖的格、没有矩阵外的检查、源码运行中
 不变时 passed 为 true、退出码为 0。只有 passed 为 true、且用 --commit 钉在一个提交上（工作区开跑前与跑完后
 都与该提交一致）时，才写 world_v03_accepted: true。报告同目录另写中文的 report.md。
-库可以是 method_v05 的工具（acceptance.method_v05.database）新建的，也可以是刚跑完 0.2 独立验收、再升级到本分支的同一个库（同库回归，见 README）。
+库可以是 isolated_db 的工具（acceptance.isolated_db.database）新建的，也可以是刚跑完 0.2 独立验收、再升级到本分支的同一个库（同库回归，见 README）。
 """
 from __future__ import annotations
 

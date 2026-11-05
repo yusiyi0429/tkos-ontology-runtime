@@ -28,7 +28,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 ## 架构
 
-`governed/` 的 import 分层（路由 → 服务 → 协议、生命周期与读取 → 库与基础件）和「各版本模块不直接互引」由 import-linter 守：`uv run lint-imports`，CI 也跑；规则与例外在 `pyproject.toml` 的 `[tool.importlinter]`。例外只减不加；新增版本模块要加进对应清单。
+`governed/` 的 import 分层（路由 → 服务 → 协议、生命周期与读取 → 库与基础件）和「各版本模块不直接互引」由 import-linter 守：`uv run lint-imports`，CI 也跑；规则与例外在 `pyproject.toml` 的 `[tool.importlinter]`。例外只减不加；新增版本模块要加进对应清单。各协议版本共用的严格标量与模型基类（`CanonicalUUID`、`NEStr`、`PositiveInt`、`StrictModel`）放在基础件层的 `strict_types.py`，不属于任何一个家族；游标编解码和查询参数白名单（`encode_cursor`、`decode_cursor`、`strict_query` 等）放在同一层的 `list_query.py`。World 0.2/0.3 的模型、列表和各 world 路由只从这两处取，不引 `a2_models`，也不经 `workbench`（它带 Method、A2、A3 的分派）。
 
 ### 进程与 HTTP 边界
 
@@ -92,8 +92,8 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 `tests/` 的 pytest 不能代替独立验收矩阵，主要有：
 
-- `acceptance/method_independent/`——M1A+M1B，18 组 98 项检查 + 8 个环境门槛，只有全通过才写 `method_api_accepted: true`。它固定在 2026-09-11 那次运行（只升级 0021），HEAD 上不能原样复跑，其 README 保留为执行记录；该目录的常量与 `method_grants` 仍被后续版本复用。
-- 新建隔离验收库统一用 `acceptance/method_v05/database.py`（`create` 再 `upgrade` 到当前源码）：它只接受 `infra.py` 起的隔离验收栈，不连 54350/54351 的 Clark 联动栈；应用角色权限取自发布规则 `deploy/offline-release/db_admin.py`。
+- `acceptance/method_independent/`——M1A+M1B，18 组 98 项检查 + 8 个环境门槛，只有全通过才写 `method_api_accepted: true`。它固定在 2026-09-11 那次运行（只升级 0021），HEAD 上不能原样复跑，其 README 保留为执行记录；该目录的 `MethodHarness`、`uid` 等仍被后续版本复用（建库与授权件已挪到 `acceptance/isolated_db/`）。
+- 新建隔离验收库统一用 `acceptance/isolated_db/database.py`（`create` 再 `upgrade` 到当前源码）：它只接受 `infra.py` 起的隔离验收栈，不连 54350/54351 的 Clark 联动栈；应用角色权限取自发布规则 `deploy/offline-release/db_admin.py`。
 - 之后的 Method 版本用按版本命名的目录，例如 `acceptance/method_v04/`、`acceptance/method_v05/`（0.5 实际驱动了哪些路径见其 README）。
 - `acceptance/composition_a2_independent/`、`acceptance/execution_a3_independent/`、`acceptance/protocol_a1_independent/`——各协议独立矩阵。
 - `acceptance/runtime/`——v0.2 的 HTTP/DB/S3/故障与恢复验收（`infra.py up` 后跑 `run.py`）。

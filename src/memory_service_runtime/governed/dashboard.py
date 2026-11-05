@@ -41,7 +41,7 @@ import json
 import uuid
 from typing import Any, Callable
 
-from . import db, method_access as access, method_readers, readers, protocol, workbench
+from . import db, method_access as access, method_readers, readers, protocol, list_query, workbench
 from .errors import GovernedError
 
 SCHEMA_VERSION = "tkos.dashboard/0.1"
@@ -1428,19 +1428,19 @@ def _scan(conn: Any, ctx: Any, types: tuple[str, ...],
 
 
 def _cursor_key(cursor: str | None, ctx: Any, filters: dict[str, Any]) -> Any:
-    raw = workbench.decode_cursor(cursor, "dashboard-objects", ctx, filters)
+    raw = list_query.decode_cursor(cursor, "dashboard-objects", ctx, filters)
     if raw is None:
         return None
     if (not isinstance(raw, list) or len(raw) != 2 or not isinstance(raw[0], str)
             or not isinstance(raw[1], str)):
-        raise workbench._invalid_cursor()
+        raise list_query.invalid_cursor()
     try:
         parsed = datetime.fromisoformat(raw[0].replace("Z", "+00:00"))
         uuid.UUID(raw[1])
     except (ValueError, TypeError, AttributeError):
-        raise workbench._invalid_cursor() from None
+        raise list_query.invalid_cursor() from None
     if parsed.tzinfo is None:
-        raise workbench._invalid_cursor()
+        raise list_query.invalid_cursor()
     return [parsed, raw[1]]
 
 
@@ -1500,7 +1500,7 @@ def objects(conn: Any, ctx: Any, *, group: str, strategy_id: str | None = None,
     next_cursor = None
     if more and len(found) > limit:
         emitted_key = found[limit - 1][1]
-        next_cursor = workbench.encode_cursor("dashboard-objects", ctx, filters,
+        next_cursor = list_query.encode_cursor("dashboard-objects", ctx, filters,
                                               [db.jsonable(emitted_key[0]), str(emitted_key[1])])
     return db.jsonable({
         "schema_version": SCHEMA_VERSION, "read_at": _read_at(conn),
@@ -1569,19 +1569,19 @@ def ontology_catalog(conn: Any, ctx: Any) -> dict[str, Any]:
 
 
 def _catalog_cursor_key(cursor: str | None, ctx: Any, filters: dict[str, Any]) -> Any:
-    raw = workbench.decode_cursor(cursor, "dashboard-catalog", ctx, filters)
+    raw = list_query.decode_cursor(cursor, "dashboard-catalog", ctx, filters)
     if raw is None:
         return None
     if (not isinstance(raw, list) or len(raw) != 2 or not isinstance(raw[0], str)
             or not isinstance(raw[1], str)):
-        raise workbench._invalid_cursor()
+        raise list_query.invalid_cursor()
     try:
         parsed = datetime.fromisoformat(raw[0].replace("Z", "+00:00"))
         uuid.UUID(raw[1])
     except (ValueError, TypeError, AttributeError):
-        raise workbench._invalid_cursor() from None
+        raise list_query.invalid_cursor() from None
     if parsed.tzinfo is None:
-        raise workbench._invalid_cursor()
+        raise list_query.invalid_cursor()
     return [parsed, raw[1]]
 
 
@@ -1658,7 +1658,7 @@ def catalog_objects(conn: Any, ctx: Any, *, object_type: str, domain_id: str | N
     next_cursor = None
     if more and len(found) > limit:
         emitted_key = found[limit - 1][1]
-        next_cursor = workbench.encode_cursor("dashboard-catalog", ctx, filters,
+        next_cursor = list_query.encode_cursor("dashboard-catalog", ctx, filters,
                                               [db.jsonable(emitted_key[0]), str(emitted_key[1])])
     return db.jsonable({
         "schema_version": SCHEMA_VERSION, "read_at": _read_at(conn),
@@ -1839,17 +1839,17 @@ def _refs_in_payload(payload: Any, field: str, ref: dict[str, Any]) -> list[dict
 
 
 def _downstream_cursor_key(cursor: str | None, ctx: Any, filters: dict[str, Any]) -> list[str] | None:
-    raw = workbench.decode_cursor(cursor, "dashboard-downstream", ctx, filters)
+    raw = list_query.decode_cursor(cursor, "dashboard-downstream", ctx, filters)
     if raw is None:
         return None
     if (not isinstance(raw, list) or len(raw) != 3
             or any(not isinstance(item, str) or not item for item in raw)):
-        raise workbench._invalid_cursor()
+        raise list_query.invalid_cursor()
     try:
         for value in raw[1:]:
             uuid.UUID(value)
     except (ValueError, TypeError, AttributeError):
-        raise workbench._invalid_cursor() from None
+        raise list_query.invalid_cursor() from None
     return raw
 
 
@@ -1953,7 +1953,7 @@ def downstream(conn: Any, ctx: Any, selected: dict[str, Any], *, limit: int = DO
     next_cursor = None
     if more and page:
         last = page[-1]
-        next_cursor = workbench.encode_cursor("dashboard-downstream", ctx, filters,
+        next_cursor = list_query.encode_cursor("dashboard-downstream", ctx, filters,
                                               [last["object_type"], last["object_id"],
                                                last["ref"]["revision_id"]])
     return {"items": page, "next_cursor": next_cursor, "has_more": more,

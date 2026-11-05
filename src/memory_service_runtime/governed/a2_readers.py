@@ -51,7 +51,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from memory_service_runtime.governed import db, protocol, readers, workbench
+from memory_service_runtime.governed import db, list_query, protocol, readers, workbench
 from memory_service_runtime.governed.a2_models import (
     A2_OBJECT_TYPES,
     A2_SOURCE_TYPES,
@@ -1083,7 +1083,7 @@ def relations(conn: Any, ctx: Any, object_id: str,
     source = visible_revision(conn, ctx, head["object_id"], str(source_rid))
     source_ref = {"object_id": str(head["object_id"]),
                   "revision_id": str(source["revision_id"])}
-    cursor_key = workbench.decode_cursor(cursor, "relations", ctx, dict(source_ref))
+    cursor_key = list_query.decode_cursor(cursor, "relations", ctx, dict(source_ref))
     if cursor_key is not None:
         if not isinstance(cursor_key, list) or len(cursor_key) != 2 or not all(
                 isinstance(value, str) and _uuid_str(value) == value for value in cursor_key):
@@ -1151,7 +1151,7 @@ def relations(conn: Any, ctx: Any, object_id: str,
     next_cursor = None
     if more and items:
         last = items[-1]["target_ref"]
-        next_cursor = workbench.encode_cursor(
+        next_cursor = list_query.encode_cursor(
             "relations", ctx, dict(source_ref),
             [last["object_id"], last["revision_id"]],
         )

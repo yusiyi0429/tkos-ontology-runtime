@@ -139,7 +139,7 @@ def _dependency_id(pool_key: tuple[str, str, str]) -> str:
 
 
 def _ensure_signed_int(value: Any, *, field: str) -> int:
-    """严格 int，不接受 bool / float / str；遵循 a2_models NonNegativeInt/PositiveInt。"""
+    """严格 int，不接受 bool / float / str；遵循 a2_models.NonNegativeInt 与 strict_types.PositiveInt。"""
     if isinstance(value, bool) or not isinstance(value, int):
         _fail("INVALID_REQUEST",
               f"{field} must be a strict non-negative integer, got {type(value).__name__}.",

@@ -711,7 +711,7 @@ def relations(conn: Any, ctx: Any, object_id: str,
     responsibility trace; only currently readable endpoints appear and hidden
     counts are never returned.
     """
-    from . import workbench
+    from . import list_query
 
     oid = _uuid_str(object_id)
     if oid is None or not is_a3_object(conn, ctx, oid):
@@ -731,7 +731,7 @@ def relations(conn: Any, ctx: Any, object_id: str,
                             status=422)
     source = db.revision_row(conn, ctx, oid, str(source_rid))
     source_ref = {"object_id": oid, "revision_id": str(source["revision_id"])}
-    cursor_key = workbench.decode_cursor(cursor, "relations", ctx, dict(source_ref))
+    cursor_key = list_query.decode_cursor(cursor, "relations", ctx, dict(source_ref))
     if cursor_key is not None:
         if not isinstance(cursor_key, list) or len(cursor_key) != 2 or not all(
                 isinstance(value, str) and _uuid_str(value) == value for value in cursor_key):
@@ -761,7 +761,7 @@ def relations(conn: Any, ctx: Any, object_id: str,
     next_cursor = None
     if more and items:
         last = items[-1]["target_ref"]
-        next_cursor = workbench.encode_cursor(
+        next_cursor = list_query.encode_cursor(
             "relations", ctx, dict(source_ref),
             [last["object_id"], last["revision_id"]],
         )

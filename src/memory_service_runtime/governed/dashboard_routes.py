@@ -17,10 +17,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import AwareDatetime
 
-from . import dashboard, db, method_map, method_readers, readers, workbench, workspace_readers
+from . import dashboard, db, list_query, method_map, method_readers, readers, workbench, workspace_readers
 from .errors import GovernedError
 from .routes import bearer
-from .workbench import strict_query
+from .list_query import strict_query
 
 
 router = APIRouter(prefix="/v1/dashboard", tags=["dashboard"])
@@ -143,7 +143,7 @@ def objects_route(request: Request, response: Response, token: Annotated[str, De
                   owner_id: Annotated[uuid.UUID | None, Query()] = None,
                   scope_id: Annotated[str | None, Query(max_length=200)] = None,
                   limit: Limit = dashboard.DEFAULT_LIMIT,
-                  cursor: Annotated[str | None, Query(max_length=workbench.MAX_CURSOR_LENGTH)] = None):
+                  cursor: Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)] = None):
     strict_query(request.query_params, {"group", "strategy_id", "object_type", "basis", "domain_id",
                                         "period_from", "period_to", "owner_id", "scope_id",
                                         "limit", "cursor"})
@@ -174,7 +174,7 @@ def object_route(request: Request, response: Response, object_id: uuid.UUID,
 @router.get("/objects/{object_id}/revisions")
 def revisions_route(request: Request, response: Response, object_id: uuid.UUID,
                     token: Annotated[str, Depends(bearer)], limit: Limit = 50,
-                    cursor: Annotated[str | None, Query(max_length=workbench.MAX_CURSOR_LENGTH)] = None):
+                    cursor: Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)] = None):
     strict_query(request.query_params, {"limit", "cursor"})
     result = read_revisions(token, str(object_id), limit=limit, cursor=cursor)
     response.headers["Cache-Control"] = "no-store"
@@ -203,7 +203,7 @@ def reviews_route(request: Request, response: Response, object_id: uuid.UUID,
 @router.get("/objects/{object_id}/receipts")
 def receipt_list_route(request: Request, response: Response, object_id: uuid.UUID,
                        token: Annotated[str, Depends(bearer)], limit: Limit = 25,
-                       cursor: Annotated[str | None, Query(max_length=workbench.MAX_CURSOR_LENGTH)] = None):
+                       cursor: Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)] = None):
     strict_query(request.query_params, {"limit", "cursor"})
     result = read_object_receipts(token, str(object_id), limit=limit, cursor=cursor)
     response.headers["Cache-Control"] = "no-store"
@@ -215,7 +215,7 @@ def downstream_route(request: Request, response: Response, object_id: uuid.UUID,
                      token: Annotated[str, Depends(bearer)],
                      revision_id: Annotated[uuid.UUID, Query()],
                      limit: Annotated[int, Query(ge=1, le=dashboard.DOWNSTREAM_MAX_LIMIT)] = dashboard.DOWNSTREAM_LIMIT,
-                     cursor: Annotated[str | None, Query(max_length=workbench.MAX_CURSOR_LENGTH)] = None):
+                     cursor: Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)] = None):
     strict_query(request.query_params, {"revision_id", "limit", "cursor"})
     result = read_downstream(token, str(object_id), str(revision_id), limit=limit, cursor=cursor)
     response.headers["Cache-Control"] = "no-store"
@@ -247,7 +247,7 @@ def catalog_objects_route(request: Request, response: Response,
                           object_type: Annotated[str, Query(min_length=1, max_length=64)],
                           domain_id: Annotated[uuid.UUID | None, Query()] = None,
                           limit: Limit = dashboard.DEFAULT_LIMIT,
-                          cursor: Annotated[str | None, Query(max_length=workbench.MAX_CURSOR_LENGTH)] = None):
+                          cursor: Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)] = None):
     strict_query(request.query_params, {"object_type", "domain_id", "limit", "cursor"})
     result = read_catalog_objects(token, object_type=object_type,
                                   domain_id=str(domain_id) if domain_id else None,

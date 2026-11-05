@@ -9,7 +9,7 @@ import uuid
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from acceptance.composition_a2_independent import storage
-from acceptance.method_v05.database import DATABASE
+from acceptance.isolated_db.database import DATABASE
 from acceptance.protocol_a1_independent import golden
 from acceptance.protocol_a1_independent.support import (
     private_json, public_json, safe_traceback_frames, source_manifest,

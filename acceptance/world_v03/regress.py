@@ -18,9 +18,8 @@ from pathlib import Path
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
-from acceptance.execution_a3_independent.database import grants
+from acceptance.isolated_db.database import DATABASE, grants, same_instance
 from acceptance.method_independent.harness import MethodHarness
-from acceptance.method_v05.database import DATABASE, same_instance
 from acceptance.protocol_a1_independent.database import source_migrate
 from acceptance.protocol_a1_independent.support import Environment, private_json, public_json
 from acceptance.runtime.client import Client
@@ -82,7 +81,7 @@ def upgrade(args):
     env = Environment(args.env_file)
     database = conninfo_to_dict(env.values['MIGRATION_DATABASE_URL'])['dbname']
     if not DATABASE.fullmatch(database):
-        raise ValueError('upgrade requires a database made by acceptance.method_v05.database')
+        raise ValueError('upgrade requires a database made by acceptance.isolated_db.database')
     same_instance(env)
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL']) as conn:
         newest = max(row[0] for row in conn.execute('SELECT name FROM schema_migrations').fetchall())

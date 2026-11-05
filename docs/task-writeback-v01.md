@@ -137,7 +137,8 @@ A client reporting that command may include its original `expected_command`:
 verification requires identical source, baseline and full business effect;
 the actual key, reason and receipt hash remain exact. Re-preparing a state delta
 may regenerate only its adapter-owned composition `as_of`; comparison recognizes
-the adapter's exact title/type/source/declaration pattern. Actual receipt hashing
+the adapter's exact title/type/source/declaration pattern, where the title is
+the current Chinese one or the English one used before the rename. Actual receipt hashing
 and independent snapshot readback retain the real time. Custom snapshot dates,
 periods and dates inside business fields are never normalized. Ordinary Source
 state results also return their exact raw `verification_command`. A Source-created new

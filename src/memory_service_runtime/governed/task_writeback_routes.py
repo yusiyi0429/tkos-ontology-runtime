@@ -23,7 +23,10 @@ from .world_app_receipt_mapping import (record_mapping_proof, matches_mapping_pr
 
 
 INTERFACE_VERSION = "tkos.task-writeback/0.1"
-STATE_TITLE = "Task state from a meeting conclusion"
+STATE_TITLE = "按会议结论更新的进展"
+# 改名前已批准、尚未执行或尚未核对的卡片仍带这个标题，核对时要继续认得。
+LEGACY_STATE_TITLE = "Task state from a meeting conclusion"
+ADAPTER_STATE_TITLES = frozenset({STATE_TITLE, LEGACY_STATE_TITLE})
 router = APIRouter(prefix="/v1/task-writeback", tags=["task-writeback-0.1"])
 
 
@@ -487,11 +490,14 @@ def _match_expected_change(conn, ctx, receipt_id, command, expected):
     if command.action.action_type == expected.action.action_type == "world_refresh_state":
         payload = original["action"]["params"]["payload"]
         declaration = original["action"]["params"].get("declaration") or {}
-        if (payload["title"] == STATE_TITLE and payload["payload_type"] == "execution_state"
+        if (payload["title"] in ADAPTER_STATE_TITLES and payload["payload_type"] == "execution_state"
                 and payload["source_event_refs"] == [expected.source.event_ref]
                 and declaration.get("scene") == expected.baseline.subject_ref
                 and declaration.get("trigger") == expected.source.model_dump_json()):
-            actual["action"]["params"]["payload"]["as_of"] = payload["as_of"]
+            actual_payload = actual["action"]["params"]["payload"]
+            actual_payload["as_of"] = payload["as_of"]
+            if actual_payload["title"] in ADAPTER_STATE_TITLES:
+                actual_payload["title"] = payload["title"]
     if actual != original and command.action.action_type == expected.action.action_type == "world_revise_object":
         block_id, block = next(iter(original["action"]["params"]["payload"]["blocks"].items()))
         component = block["components"][0]

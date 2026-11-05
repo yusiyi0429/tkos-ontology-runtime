@@ -218,3 +218,92 @@ def test_a_custom_snapshot_date_is_not_treated_as_generated_composition_metadata
     assert exact.status_code == 200 and exact.json()["recorded"] is True
     refused = human.post("/v1/task-writeback/verify", json={"command": actual, "expected_command": original})
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "RECEIPT_MISMATCH"
+
+
+LEGACY_STATE_TITLE = "Task state from a meeting conclusion"
+
+
+def _redigested(command):
+    command["approval_digest"] = canon.digest({key: value for key, value in command.items() if key != "approval_digest"})
+    return command
+
+
+def _prepared_state(world, label):
+    w, human = world.w, world.w.clients["ic"]
+    task = w.create("owner", "Task", "eo", {"title": f"Synthetic state title {label}", "parent_ref": w.ref(world.made["M_est"])})["object_id"]
+    w.act("owner", "world_assign", task, {"principal_id": world.pid["ic"]})
+    quote = "The activity is scheduled for 2026-10-31."
+    event = w.act("ic", "world_record_event", params={"category": "other", "subject_refs": [w.ref(task)],
+        "occurred_at": datetime.now(timezone.utc).isoformat(), "content": {"text": canon.canonicalize({
+            "taskRepair": label, "taskId": task, "source": {"version": "v1", "quote": quote},
+            "proposedChange": {"field": "当前进展", "value": quote}, "classification": "fact"}).decode()}})["event_id"]
+    incoming = {"task_id": task, "source": {"event_ref": f"event:{event}", "conclusion_id": label,
+        "source_version": "v1", "classification": "fact", "quote": quote, "locator": None},
+        "change": {"kind": "state", "block_id": "current_state", "value": {"text": quote}}}
+    prepare = lambda: human.post("/v1/task-writeback/prepare", json=incoming).json()["command"]
+    return task, prepare
+
+
+def _has_han(text):
+    return any("一" <= char <= "鿿" for char in text)
+
+
+def test_a_new_state_snapshot_has_a_chinese_title_that_members_read_back(world):
+    human = world.w.clients["ic"]
+    task, prepare = _prepared_state(world, "title-zh")
+    command = prepare()
+    title = command["action"]["params"]["payload"]["title"]
+    assert _has_han(title) and title != LEGACY_STATE_TITLE
+    written = human.post("/v1/task-writeback/actions", json=command)
+    assert written.status_code == 200 and written.json()["readback"] == "verified"
+    state = human.get(f"/v1/task-writeback/tasks/{task}").json()["task"]["records"]["latest_state"]
+    assert state["title"] == title
+
+
+def test_a_state_card_approved_under_the_english_title_still_verifies_after_the_rename(world):
+    w, human = world.w, world.w.clients["ic"]
+    _, prepare = _prepared_state(world, "title-legacy-reprepared")
+    legacy = prepare()
+    legacy["action"]["params"]["payload"]["title"] = LEGACY_STATE_TITLE
+    _redigested(legacy)
+    current = prepare()
+    assert current["action"]["params"]["payload"]["as_of"] != legacy["action"]["params"]["payload"]["as_of"]
+    assert current["action"]["params"]["payload"]["title"] != LEGACY_STATE_TITLE
+    written = human.post("/v1/task-writeback/actions", json=current)
+    assert written.status_code == 200 and written.json()["readback"] == "verified"
+    observed = w.clients["owner"].post("/v1/task-writeback/verify", json={"command": current, "expected_command": legacy})
+    assert observed.status_code == 200
+    assert observed.json()["recorded"] is True and observed.json()["readback"] == "verified"
+
+
+def test_a_state_command_approved_and_executed_under_the_english_title_still_verifies_after_the_rename(world):
+    w, human = world.w, world.w.clients["ic"]
+    _, prepare = _prepared_state(world, "title-legacy-executed")
+    legacy = prepare()
+    legacy["action"]["params"]["payload"]["title"] = LEGACY_STATE_TITLE
+    _redigested(legacy)
+    executed = deepcopy(legacy)
+    executed["action"]["params"]["payload"]["as_of"] = datetime.now(timezone.utc).isoformat()
+    _redigested(executed)
+    assert executed["action"]["params"]["payload"]["as_of"] != legacy["action"]["params"]["payload"]["as_of"]
+    written = human.post("/v1/task-writeback/actions", json=executed)
+    assert written.status_code == 200 and written.json()["readback"] == "verified"
+    observed = w.clients["owner"].post("/v1/task-writeback/verify", json={"command": executed, "expected_command": legacy})
+    assert observed.status_code == 200
+    assert observed.json()["recorded"] is True and observed.json()["readback"] == "verified"
+
+
+def test_a_state_command_under_any_other_title_does_not_match_the_english_title_card(world):
+    human = world.w.clients["ic"]
+    _, prepare = _prepared_state(world, "title-forged")
+    legacy = prepare()
+    legacy["action"]["params"]["payload"]["title"] = LEGACY_STATE_TITLE
+    _redigested(legacy)
+    forged = deepcopy(legacy)
+    forged["action"]["params"]["payload"]["title"] = "Something the reviewer never approved"
+    forged["action"]["params"]["payload"]["as_of"] = datetime.now(timezone.utc).isoformat()
+    _redigested(forged)
+    written = human.post("/v1/task-writeback/actions", json=forged)
+    assert written.status_code == 200 and written.json()["readback"] == "verified"
+    refused = human.post("/v1/task-writeback/verify", json={"command": forged, "expected_command": legacy})
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "RECEIPT_MISMATCH"

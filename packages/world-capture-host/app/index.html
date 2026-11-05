@@ -38,7 +38,7 @@
           </div>
           <p id="other-path" class="note path" hidden></p>
         </div>
-        <p class="note">确认前只看文件夹和文件名，不读内容。原文留在本机，送出的是整理后的进展。</p>
+        <p class="note">确认前只看默认文件夹在不在（选 Grok 的位置时才找文件名），不读内容。原文留在本机，送出的是整理后的进展。</p>
       </div>
 
       <div class="step" id="step-scope">
@@ -47,6 +47,7 @@
           <label class="option"><input type="radio" name="scope-mode" value="reuse" checked> <span id="reuse-choice-text">沿用当前设置</span></label>
           <label class="option"><input type="radio" name="scope-mode" value="new"> 在这里重新选</label>
         </div>
+        <p id="archive-hint-setup" class="note warn" hidden></p>
         <div id="scope-new">
           <div class="row">
             <span id="targets-summary">正在读取你负责的任务…</span>
@@ -69,7 +70,7 @@
 
       <p id="setup-problem" class="note warn" role="alert" hidden></p>
       <button id="confirm" class="primary" disabled>确认并开始采集</button>
-      <p class="note center">点确认即本人同意：读取所选来源，进展记到这些任务。</p>
+      <p id="consent" class="note center">点确认即本人同意：读取所选来源，进展记到这些任务。</p>
       <button id="cancel-setup" class="link center-block" hidden>取消，保留原设置</button>
     </section>
 
@@ -79,6 +80,7 @@
         <div class="line-text"><strong id="line-title">正在读取状态</strong><p id="line-detail" class="small"></p></div>
         <button id="line-action" hidden></button>
       </div>
+      <p id="archive-hint" class="note" hidden></p>
       <dl class="settings">
         <div><dt>采集来源</dt><dd><span id="source-value"></span><button id="change-source" class="link">修改</button></dd></div>
         <div><dt>记到的任务</dt><dd><span id="targets-value"></span></dd></div>

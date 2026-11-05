@@ -170,7 +170,8 @@ export class AdapterRegistry {
 
 export function defaultRegistry() {
   return new AdapterRegistry()
-    .register({ format: 'codex-rollout-jsonl/1', suffixes: ['.jsonl'], parse: codex })
+    // Codex compresses idle sessions to .jsonl.zst, in place or after archiving them; the rows inside are the same.
+    .register({ format: 'codex-rollout-jsonl/1', suffixes: ['.jsonl', '.jsonl.zst'], parse: codex })
     .register({ format: 'claude-session-jsonl/1', suffixes: ['.jsonl'], parse: claude })
     .register({ format: 'grok-updates-jsonl/1', suffixes: ['updates.jsonl'], parse: grokUpdates })
     .register({ format: 'grok-history-jsonl/1', suffixes: ['chat_history.jsonl'], parse: grokHistory });

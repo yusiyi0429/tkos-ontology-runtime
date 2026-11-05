@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { leased } from '@tkos/world-capture';
 import { runSource, watchSource } from '@tkos/world-capture/orchestration';
 
 const at = '2026-10-28T12:00:00Z';
@@ -90,7 +91,7 @@ test('real source filesystem changes enter the public runner, with no parallel r
   let complete;
   const completed = new Promise(resolve => { complete = resolve; });
   const errors = [];
-  const watcher = await watchSource({ source: f.source, authorize: f.options.authorize,
+  const watcher = await watchSource({ source: f.source, authorize: f.options.authorize, settle_ms: 20, gap_ms: 20,
     onError: value => { errors.push(value); complete(); }, onChange: async () => {
     maximum = Math.max(maximum, ++active);
     const result = await runSource({ ...f.options, request_key: `run:${randomUUID()}`, progress }, f.callbacks);
@@ -113,7 +114,8 @@ test('source revocation stops an existing watcher before processing the next cha
   let changes = 0;
   let complete;
   const done = new Promise(resolve => { complete = resolve; });
-  const watcher = await watchSource({ source: f.source, authorize: async () => allowed,
+  // A lease shorter than the time the first change takes to settle, so the next change finds the revocation.
+  const watcher = await watchSource({ source: f.source, authorize: leased(async () => allowed, { ttl_ms: 10 }), settle_ms: 40, gap_ms: 40,
     onChange: async () => { changes += 1; }, onError: complete });
   t.after(() => watcher.close());
   allowed = false;

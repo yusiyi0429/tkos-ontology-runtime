@@ -90,8 +90,10 @@ export class AgentExtraction {
   async settle(result) {
     const coverage = result?.coverage;
     if (!Array.isArray(result?.pending) || !['ready', 'partial'].includes(coverage?.status)) return;
+    // A file compressed in place or moved into the archive is read under its new name, so its old entry is replaced too.
     const replaced = new Set([...coverage.files.filter(file => !file.issues.length).map(file => file.file_id),
-      ...coverage.issues.filter(issue => issue.code === 'previous_file_missing').map(issue => issue.file_id)]);
+      ...coverage.issues.filter(issue => issue.code === 'previous_file_missing').map(issue => issue.file_id),
+      ...(coverage.moved_files ?? [])]);
     const previous = new Map(this.state.pending.map(entry => [key(entry.item_id, entry.item_version), entry]));
     const fresh = result.pending.filter(entry => entry.reason === 'extraction_pending').map(entry => {
       const known = previous.get(key(entry.item_id, entry.item_version));
@@ -195,7 +197,7 @@ export async function openChannel({ directory, host }) {
       const route = `${request.method} ${url.pathname}`;
       const extraction = host.extraction;
       if (!host.enabled || !extraction) return reply(response, 409, { code: 'capture_not_running' });
-      const authorize = context => host.authorize(context);
+      const authorize = context => host.authorizeNow(context);
       if (route === 'GET /v1/status') return reply(response, 200, { status: host.status, ...extraction.view(), auto: host.rounds?.view() ?? null });
       const input = request.method === 'POST' ? await body(request) : null;
       // The plugin's Agent hook: whether a background round is due now, and how the one it started ended.

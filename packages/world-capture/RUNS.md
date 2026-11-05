@@ -1,6 +1,6 @@
 # 变化触发与日终检查
 
-`orchestration.mjs` 的 `runSource` 用公开 capture/deliver 处理一次来源变化、日终检查或人工重试。`watchSource` 只监视本人选定的 `canonical_root`，逐次检查当前授权及实际位置，串行处理变化；来源改指、撤销或原生监听失败交具体处理职责。平台组件负责安装、登录、启动/停止和日终钟点，这些接口不会自行安装后台任务。
+`orchestration.mjs` 的 `runSource` 用公开 capture/deliver 处理一次来源变化、日终检查或人工重试。`watchSource` 只监视本人选定的 `canonical_root`（以及随它一起读的 `extra_roots`），检查当前授权（租约内的肯定答复可复用，见 README）及实际位置，串行处理变化；一串文件事件算一次变化：文件安静 `SETTLE_MS`（2 秒）后才开始一轮，且离上一轮**结束**至少 `GAP_MS`（10 秒），上一轮用得更久就等它的两倍（轮次最多占三分之一的时间），所以正在被写的 Codex 会话不会让组件一轮接一轮地重读它越来越大的文件；来源改指、撤销或原生监听失败交具体处理职责。平台组件负责安装、登录、启动/停止和日终钟点，这些接口不会自行安装后台任务。
 
 托管组件用 `checkpoint.mjs` 的 `runStoredSource`，传入同一 source、device_id、authorize、resolve、observed_at，以及 `trigger`、稳定的单次 `request_key` 和组件私有 `state_path`。`receive` 沿既有 Source imports 提交并独立读回，返回 `{accepted:true, import_ids:[...]}`；`report(selection_id, body)` 调运行回执接口并返回原 `{run:...}`。凭证只属于宿主连接器，不进入参数中的 source、增量或状态文件。
 

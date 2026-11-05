@@ -13,7 +13,7 @@
 
 本机待提炼队列 `extraction-<selection_id>.json`（组件私有目录，0600 原子替换）只存 `item_id`、`item_version`、`locator`、`reported_at`、`first_observed_at` 和来源格式，**不存原文**。Agent 交回的有限 SourceItem 也存在这里，等待送出。原文只在 Agent 请求时由 `capture` 按定位从所选原文件重读，经通道回给 Agent，不写入计划、进度、队列、日志或 IPC。
 
-队列按文件更新：只有本次读到末尾、没有缺口的文件才用新结果替换它的待提炼条目；`incomplete_tail`、解析或读取失败、Grok `incomplete_turn` 等被跳过的文件保留原条目和原 `first_observed_at`，已从所选位置消失的文件（`previous_file_missing`）才移除。授权未知、位置不可用等提前停止的运行不改队列。被跳过文件的原文暂时读不到，`/v1/pending` 用 `waiting_for_source` 如实计数；Grok 在同一会话内提炼时，本轮未结束前同一 `updates.jsonl` 的条目都属于这种情况。窗口的待提炼数不含已交回、等待送出的条目。
+队列按文件更新：只有本次读到末尾、没有缺口的文件才用新结果替换它的待提炼条目；`incomplete_tail`、解析或读取失败、Grok `incomplete_turn` 等被跳过的文件保留原条目和原 `first_observed_at`，已从所选位置消失的文件（`previous_file_missing`）才移除。被压缩成 `.jsonl.zst` 或挪进归档而仍读得到的文件（库的 `moved_files`）不算消失：它的待提炼条目带着原身份和等待时间换到新文件上。授权未知、位置不可用等提前停止的运行不改队列。被跳过文件的原文暂时读不到，`/v1/pending` 用 `waiting_for_source` 如实计数；Grok 在同一会话内提炼时，本轮未结束前同一 `updates.jsonl` 的条目都属于这种情况。窗口的待提炼数不含已交回、等待送出的条目。
 
 运行回执沿用现有 report_run：`coverage_status: partial`、`coverage_code: coverage_incomplete`、`delivery_status: accepted_with_gaps`，issues/pending 写 `extraction_pending`。`last_complete_check_at` 只认 ready + accepted，因此待提炼期间不会前进，不会报成“无工作”或“已完成”。窗口显示待提炼数量、最早等待时点和已交回待送出数，不显示原文。只剩提炼缺口时，日终检查当天记一次即可，不每分钟重跑。
 
@@ -36,7 +36,7 @@
 
 接收时先用库导出的 `itemBody`（字段白名单、quote ≤ 2000、value ≤ 4000 / 50 项、链接与凭据形状）校验，再由宿主做几项机械检查：事实时点不能晚于现在；不能是两行以上的角色对话形状；原文超过 500 字时不能整段照抄；不能带本机路径。只接受当前确实待提炼、属于本来源格式、尚无结果的条目版本，其余分别返回 `not_pending`、`already_extracted`、`invalid_increment`、`conversation_copy`、`local_path` 或 403 `format_not_owned`。每次请求都重新核对当前来源授权；撤销后返回 403，已存结果也不会送出。
 
-取原文和交回校验都要按定位重扫所选来源，`capture` 会对每个文件、每个读取块和每条未送出条目重新核对授权（生产中每次是 whoami 加 selection 两个请求）。宿主为此传入 checkpoint 中已确认的进度，已送出的条目在核对前就被跳过，所以授权次数随文件数和待提炼数增长，不随已送出历史增长；大目录仍要整份重读文件。
+取原文和交回校验都要按定位重扫所选来源。Agent 的每个请求先直接问一次 world 当前授权（`authorizeNow`，不走轮次用的租约，所以撤销后下一个请求就是 403），重扫里的 `capture` 再按库的租约核对：一次请求的核对次数是个小常数，不随文件、块、条目增长（生产中每次核对是 whoami 加 selection 两个请求）。宿主传入 checkpoint 中已确认的进度，已送出的条目被跳过；大目录仍要整份重读文件。
 
 接受后宿主触发一次 `manual_retry` 运行。`capture` 再读原文件，resolve 返回存好的结果，条目沿库给出的原 `item_id`/`item_version`/`locator` 进批次，由 `runStoredSource` 用**宿主自己的连接**送出、独立读回、记运行回执。Agent 不接触宿主的 world 令牌，宿主也不读 Agent 的 secret；Agent 交回后用自己的 world 连接（`world_app_sources_imports` / `world_app_sources_result`）核对。
 

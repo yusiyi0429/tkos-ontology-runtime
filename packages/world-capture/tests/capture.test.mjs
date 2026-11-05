@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { capture, deliver, AdapterRegistry, prepareSourceLocation } from '../index.mjs';
+import { capture, deliver, leased, AdapterRegistry, prepareSourceLocation } from '../index.mjs';
 
 const fixture = name => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 const target = '1d067f23-0dc5-4c36-b50f-c094c8b1e481@1';
@@ -31,22 +31,34 @@ const report = entry => entry.role === 'assistant' ? {
   quote: '本地回归通过；尚未发布。', value: '合成回归通过', occurred_at: '2026-10-28T02:01:00Z',
 } : null;
 
-test('large session blocks keep authorization bounded without one remote check per 64 KiB', async t => {
+// A lease of no length asks at every gate, which is how the gates themselves are exercised here.
+const everyGate = check => leased(check, { ttl_ms: 0 });
+
+test('a large session passes its gate once per block, and a refusal at a gate stops the read', async t => {
+  const { source, path } = await sourceFiles(t);
+  await appendFile(path, JSON.stringify({ type: 'response_item', payload: { type: 'function_call_output', output: 'x'.repeat(8 * 1024 * 1024) } }) + '\n');
+  let checks = 0;
+  const ready = await capture({ source, device_id: 'device-a', observed_at: now,
+    authorize: everyGate(async () => { checks += 1; return true; }), resolve: report });
+  assert.equal(ready.coverage.status, 'ready');
+  assert.ok(checks > 8 && checks <= 24, `Expected bounded block checks, got ${checks}`);
+  let deniedChecks = 0;
+  const denied = await capture({ source, device_id: 'device-a', observed_at: now,
+    authorize: everyGate(async () => ++deniedChecks < 4), resolve: () => assert.fail('Revoked read cannot reach extraction') });
+  assert.equal(denied.coverage.code, 'source_authorization_changed');
+  assert.equal(deniedChecks, 4);
+  assert.equal(denied.coverage.read_files, 0);
+  assert.deepEqual(denied.batches, []);
+});
+
+test('a large session costs one remote check, not one per block', async t => {
   const { source, path } = await sourceFiles(t);
   await appendFile(path, JSON.stringify({ type: 'response_item', payload: { type: 'function_call_output', output: 'x'.repeat(8 * 1024 * 1024) } }) + '\n');
   let checks = 0;
   const ready = await capture({ source, device_id: 'device-a', observed_at: now,
     authorize: async () => { checks += 1; return true; }, resolve: report });
   assert.equal(ready.coverage.status, 'ready');
-  assert.ok(checks > 8 && checks <= 24, `Expected bounded block checks, got ${checks}`);
-  t.diagnostic(`Authorization checks for the synthetic 8 MiB session: ${checks}`);
-  let deniedChecks = 0;
-  const denied = await capture({ source, device_id: 'device-a', observed_at: now,
-    authorize: async () => ++deniedChecks < 4, resolve: () => assert.fail('Revoked read cannot reach extraction') });
-  assert.equal(denied.coverage.code, 'source_authorization_changed');
-  assert.equal(deniedChecks, 4);
-  assert.equal(denied.coverage.read_files, 0);
-  assert.deepEqual(denied.batches, []);
+  assert.equal(checks, 1);
 });
 
 test('旧日期建立的会话今天仍活跃：只交必要结论，报告时间不替代事实时间', async t => {

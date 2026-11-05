@@ -8,6 +8,6 @@
     "./orchestration": "./orchestration.mjs",
     "./checkpoint": "./checkpoint.mjs"
   },
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.15.0" },
   "scripts": { "test": "node --stack-trace-limit=2 --test --test-reporter=dot tests/*.test.mjs" }
 }

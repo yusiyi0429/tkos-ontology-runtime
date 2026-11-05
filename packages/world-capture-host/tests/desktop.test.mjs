@@ -4,9 +4,10 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, readdir, realpath, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import { test } from 'node:test';
 import { _electron as electron } from 'playwright-core';
 import electronPath from 'electron';
@@ -205,6 +206,10 @@ test('a new member sets up capture entirely in the window: one browser login, a 
     // Step 2: the default folders are only checked for existence.
     assert.equal(await page.getByRole('radio', { name: /Codex/ }).isChecked(), true);
     await page.getByText('在默认位置找到', { exact: true }).waitFor();
+    // Only sessions exists in this home: the window still names both folders, as the confirmation will, and says what
+    // happens when the archive appears.
+    await page.getByText('读取 sessions 和 archived_sessions 两个文件夹里的会话，包括压缩过的（.jsonl.zst）。archived_sessions 现在还没有，有了之后重启本组件才会一起读。', { exact: true }).waitFor();
+    await page.getByText('点确认即本人同意：读取本机 Codex 会话（Codex 数据目录（$CODEX_HOME，默认 ~/.codex）下的 sessions 和 archived_sessions 两个文件夹，包括压缩过的 .jsonl.zst 会话文件），进展记到这些任务。', { exact: true }).waitFor();
     assert.equal(await page.getByRole('radio', { name: /Claude Code/ }).isDisabled(), true);
     // Step 3: the person's open Tasks and Missions, all selected; another person's Task is not listed.
     await page.getByText('你负责的 2 个未关闭任务，已选 2 个', { exact: true }).waitFor();
@@ -230,6 +235,8 @@ test('a new member sets up capture entirely in the window: one browser login, a 
     const [submission] = sources.submissions;
     assert.equal(submission.confirmation.mode, 'component_window');
     assert.match(submission.confirmation.text, /确认并开始采集/);
+    assert.match(submission.confirmation.text, /读取本机 Codex 会话（Codex 数据目录（\$CODEX_HOME，默认 ~\/\.codex）下的 sessions 和 archived_sessions 两个文件夹，包括压缩过的 \.jsonl\.zst 会话文件），从 /);
+    assert.equal(submission.confirmation.text.includes(home), false, 'the confirmation names folders, not the person\'s paths');
     assert.equal(submission.request.choice.target_task_ids.length, 1);
     assert.equal(submission.request.choice.target_mission_ids.length, 1);
     assert.equal(submission.request.choice.read_evidence.kind, 'own_material');
@@ -317,6 +324,46 @@ test('a new member sets up capture entirely in the window: one browser login, a 
     await application.close();
     await rm(temporary, { recursive: true, force: true });
   }
+});
+
+test('the Codex row names both folders and compressed files, and a compressed archived session is read in the window\'s own Node', { timeout: 120000 }, async t => {
+  const at = new Date(Date.now() - 1000).toISOString();
+  const session = (id, turn) => [{ type: 'session_meta', timestamp: at, payload: { id } },
+    { type: 'event_msg', timestamp: at, payload: { type: 'task_complete', turn_id: turn, last_agent_message: 'RAW_SYNTHETIC_CONTENT_STAYS_LOCAL' } }]
+    .map(row => JSON.stringify(row)).join('\n') + '\n';
+  const opened = await connectedWindow(t, { prepare: async ({ home }) => {
+    const codex = join(home, '.codex');
+    await mkdir(join(codex, 'sessions', '2026', '11', '03'), { recursive: true });
+    await mkdir(join(codex, 'archived_sessions'));
+    await writeFile(join(codex, 'sessions', '2026', '11', '03', 'rollout-a.jsonl'), session('synthetic-a', 'turn-a'));
+    await writeFile(join(codex, 'archived_sessions', 'rollout-b.jsonl.zst'), zlib.zstdCompressSync(Buffer.from(session('synthetic-b', 'turn-b'))));
+  } });
+  const { application, page, sources, home } = opened;
+  try {
+    await page.getByText('读取 sessions 和 archived_sessions 两个文件夹里的会话，包括压缩过的（.jsonl.zst）。', { exact: true }).waitFor();
+    await page.getByText('点确认即本人同意：读取本机 Codex 会话（Codex 数据目录（$CODEX_HOME，默认 ~/.codex）下的 sessions 和 archived_sessions 两个文件夹，包括压缩过的 .jsonl.zst 会话文件），进展记到这些任务。', { exact: true }).waitFor();
+    assert.equal((await page.locator('body').innerText()).includes(home), false, 'step 2 shows folder names, not the person\'s paths');
+    await shot(page, 'step2-codex-folders');
+    // A folder picked under 「其他位置…」 is read alone, and the sentence beside the button says so.
+    const custom = join(home, 'my-codex-sessions');
+    await mkdir(custom);
+    await page.getByRole('button', { name: '其他位置…' }).click();
+    await application.evaluate(({ dialog }, picked) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] }); }, custom);
+    await page.getByRole('button', { name: '选择位置' }).click();
+    await page.getByText(`已选：${custom}`, { exact: true }).waitFor();
+    await page.getByText('点确认即本人同意：读取本机 Codex 会话（你选的那个文件夹，包括压缩过的 .jsonl.zst 会话文件），进展记到这些任务。', { exact: true }).waitFor();
+    await shot(page, 'step2-codex-picked');
+    // Back to the default location, then confirm: both entries wait for extraction, one of them inside a .zst.
+    await page.getByRole('radio', { name: /Codex/ }).check();
+    for (const name of ['周一', '周二', '周三', '周四', '周五']) await page.getByRole('button', { name, exact: true }).click();
+    await page.getByText('最近 7 个工作日，可改', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '确认并开始采集' }).click();
+    const state = await stateUntil(page, view => view.enabled && view.extraction?.pending === 2);
+    assert.equal(state.also_locations.length, 1);
+    assert.equal(basename(state.also_locations[0]), 'archived_sessions');
+    assert.match(sources.submissions[0].confirmation.text, /sessions 和 archived_sessions 两个文件夹，包括压缩过的 \.jsonl\.zst 会话文件/);
+    t.diagnostic(`Node in this Electron: ${await application.evaluate(() => process.versions.node)}`);
+  } finally { await opened.close(); }
 });
 
 test('an established Mission the person leads is listed with its state, can be ticked, and capture starts on it', { timeout: 60000 }, async t => {
@@ -407,6 +454,64 @@ test('settings an earlier window built on an Agent\'s one-session choice pause a
     assert.equal(submission.confirmation.mode, 'component_window');
     assert.match(submission.request.choice.source.source_id, /^local-capture-claude-/);
     assert.equal(world.calls.some(call => call.path === `/v1/world-app/sources/${agent}/revoke`), false);
+  } finally { await opened.close(); }
+});
+
+test('a Codex setting confirmed before the archive was read keeps capturing without it, the window says how to add it, and confirming again reads it', { timeout: 90000 }, async t => {
+  const at = new Date(Date.now() - 1000).toISOString();
+  const session = (id, turn) => [{ type: 'session_meta', timestamp: at, payload: { id } },
+    { type: 'event_msg', timestamp: at, payload: { type: 'task_complete', turn_id: turn, last_agent_message: 'RAW_SYNTHETIC_CONTENT_STAYS_LOCAL' } }]
+    .map(row => JSON.stringify(row)).join('\n') + '\n';
+  const old = randomUUID();
+  const device = randomUUID();
+  const opened = await connectedWindow(t, { prepare: async ({ world, sources, profile, home }) => {
+    const codex = join(home, '.codex');
+    await mkdir(join(codex, 'archived_sessions'), { recursive: true });
+    await writeFile(join(codex, 'sessions', 'rollout-a.jsonl'), session('synthetic-a', 'turn-a'));
+    await writeFile(join(codex, 'archived_sessions', 'rollout-b.jsonl.zst'), zlib.zstdCompressSync(Buffer.from(session('synthetic-b', 'turn-b'))));
+    const source_id = `local-capture-codex-${device}`;
+    // What 0.1.4 stored for the default location: the window's own confirmation, in words that name no folder.
+    sources.selections.set(old, { selection_id: old, version: 1, status: 'active',
+      binding: { scope_id: world.person.scope_id, principal_id: world.person.principal_id },
+      confirmation: { mode: 'component_window', decision: 'confirm', text: '在 World Capture 窗口点了「确认并开始采集」：读取本机 Codex 会话，从 2026-10-27 起把必要进展送到 synthetic-company（公司成员可见），记到所选 1 个任务。' },
+      authorization_basis: 'reported_component_window',
+      choice: { source: { adapter: 'work-increment/0.1', source_id, locator: `local-capture:${source_id}` }, version_scope: 'authorized_increments',
+        target_task_ids: [sources.tasks[0].id], audience: 'current_scope_members',
+        read_evidence: { kind: 'own_material', reference: `world-capture:window/${device}/read` },
+        transfer_evidence: { kind: 'own_material', reference: `world-capture:window/${device}/transfer` },
+        history: { start_at: '2026-10-26T16:00:00Z', end_at: null, time_zone: 'Asia/Shanghai' } } });
+    const state = join(profile, 'capture-test');
+    await mkdir(state, { recursive: true });
+    const sessions = join(codex, 'sessions');
+    await writeFile(join(state, 'settings.json'), JSON.stringify({ format: 'world-capture-host/1', device_id: device,
+      location: { root: sessions, canonical_root: await realpath(sessions) }, source_format: 'codex-rollout-jsonl/1',
+      selection_id: old, capture_enabled: true, open_at_login: true, workdays: [1, 2, 3, 4, 5] }));
+  } });
+  const { page, sources } = opened;
+  try {
+    await capturing(page, opened.world);
+    const running = await page.evaluate(() => window.worldCapture.state());
+    assert.deepEqual([running.status === 'reconfirm_required', running.enabled, running.selection_id], [false, true, old], 'nothing pauses');
+    assert.deepEqual(running.also_locations, [], 'only the confirmed folder is read');
+    const hint = page.locator('#archive-hint');
+    await hint.waitFor();
+    assert.equal(await hint.textContent(), '现在只读 sessions 文件夹，不含 archived_sessions。要连 archived_sessions 里的会话一起读，请点「修改」，在第 3 步选「在这里重新选」并确认。');
+    await shot(page, 'archive-hint-daily');
+    await page.getByRole('button', { name: '修改' }).click();
+    await page.getByText('沿用当前设置只读 sessions 文件夹，不含 archived_sessions。要一起读，请选「在这里重新选」并确认。', { exact: true }).waitFor();
+    await page.getByText('点确认：沿用原来的确认，读取范围和任务都不变。', { exact: true }).waitFor();
+    await shot(page, 'archive-hint-step3');
+    await page.getByRole('radio', { name: /在这里重新选/ }).check();
+    assert.equal(await page.locator('#archive-hint-setup').isHidden(), true);
+    await page.getByText('点确认即本人同意：读取本机 Codex 会话（Codex 数据目录（$CODEX_HOME，默认 ~/.codex）下的 sessions 和 archived_sessions 两个文件夹，包括压缩过的 .jsonl.zst 会话文件），进展记到这些任务。', { exact: true }).waitFor();
+    await page.getByText('最近 7 个工作日，可改', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '确认并开始采集' }).click();
+    const reading = await stateUntil(page, view => view.enabled && view.selection_id !== old && view.also_locations.length === 1);
+    assert.equal(basename(reading.also_locations[0]), 'archived_sessions');
+    assert.match(sources.submissions.at(-1).confirmation.text, /sessions 和 archived_sessions 两个文件夹/);
+    assert.equal(reading.archive_hint, null);
+    await capturing(page, opened.world);
+    assert.equal(await page.locator('#archive-hint').isHidden(), true);
   } finally { await opened.close(); }
 });
 

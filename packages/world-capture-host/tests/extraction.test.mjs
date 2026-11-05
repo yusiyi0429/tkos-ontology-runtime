@@ -204,6 +204,19 @@ test('after source revocation stored or new extraction results are not sent', as
   assert.equal(f.batches.length, 0);
 });
 
+test('the Agent\'s own requests ask world directly: a revocation is refused to them at once, though the rounds hold a lease', async t => {
+  const f = await fixture(t, { semantic: false, timing: { settle_ms: 20, gap_ms: 20 } });
+  await f.host.start();
+  const a = await agent(f);
+  assert.equal((await a.call('/v1/pending?format=codex-rollout-jsonl%2F1')).status, 200);
+  const asked = f.authorizations();
+  f.revoke();
+  assert.equal((await a.call('/v1/pending?format=codex-rollout-jsonl%2F1')).status, 403);
+  assert.ok(f.authorizations() > asked, 'the request reached world');
+  const refused = await a.submit([{ item_id: 'entry-x', item_version: 'y', result: fact(f) }]);
+  assert.equal(refused.status, 403);
+});
+
 test('a restarted host restores the pending queue and sends a stored extraction exactly once', async t => {
   const f = await fixture(t, { semantic: false });
   await f.host.start();
@@ -383,9 +396,10 @@ test('a renamed or archived session file moves its pending entry to the new file
   }
   const [moved] = (await queue(f)).pending;
   assert.deepEqual({ ...moved, file_id: before.file_id }, before, 'only the file changes; identity and waiting time stay');
+  assert.equal(f.reports.at(-1).issues.some(issue => issue.code === 'previous_file_missing'), false, 'the same file in another folder is not a missing one');
   await changed(f, () => appendFile(archived, '{"type":"event_msg","timestamp":"'));
   assert.ok(f.reports.at(-1).issues.some(issue => issue.code === 'incomplete_tail'));
-  assert.ok(f.reports.at(-1).issues.some(issue => issue.code === 'previous_file_missing'));
+  assert.equal(f.reports.at(-1).issues.some(issue => issue.code === 'previous_file_missing'), false);
   assert.deepEqual((await queue(f)).pending, [moved]);
   assert.equal(f.host.view().extraction.pending, 1);
 });

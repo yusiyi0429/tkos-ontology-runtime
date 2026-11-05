@@ -65,7 +65,8 @@ details[open] summary::after { content:" ▾"; }
 .details { text-align:left; display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:10px 0 0; font-size:11.5px; }
 .details dt { color:var(--muted); }
 .details dd { margin:0; overflow-wrap:anywhere; }
-.identifier { font-family:ui-monospace,Consolas,monospace; font-size:11px; }
+.identifier { font-family:ui-monospace,Consolas,monospace; font-size:11px; white-space:pre-line; }
+.location .note { margin:0 0 6px 24px; }
 .foot { margin-top:16px; padding:10px 12px; background:#e3edf2; border-radius:6px; color:var(--muted); font-size:11.5px; }
 .details label.inline { display:flex; gap:6px; align-items:center; }
 .block { display:block; }

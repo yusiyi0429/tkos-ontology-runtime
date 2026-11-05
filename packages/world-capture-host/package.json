@@ -1,21 +1,21 @@
 {
   "name": "world-capture-host",
   "productName": "World Capture",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Optional local source component for world",
   "author": "ExampleOrg",
   "private": true,
   "type": "module",
   "main": "app/main.mjs",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.15.0"
   },
   "config": {
     "forge": "./forge.config.cjs"
   },
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-concurrency=1 --test-reporter=dot tests/host.test.mjs tests/extraction.test.mjs tests/auto-extract.test.mjs tests/connection.test.mjs tests/updates.test.mjs tests/release.test.mjs tests/auth.test.mjs tests/account.test.mjs tests/secret-store.test.mjs",
+    "test": "node --test --test-concurrency=1 --test-reporter=dot tests/host.test.mjs tests/extraction.test.mjs tests/codex-archive.test.mjs tests/auto-extract.test.mjs tests/connection.test.mjs tests/updates.test.mjs tests/release.test.mjs tests/auth.test.mjs tests/account.test.mjs tests/secret-store.test.mjs",
     "test:desktop": "node --test tests/desktop.test.mjs",
     "test:packaged": "node --test tests/packaged.test.mjs",
     "test:installed": "node --test tests/installed.test.mjs",

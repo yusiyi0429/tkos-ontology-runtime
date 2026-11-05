@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { capture, deliver, AdapterRegistry, prepareSourceLocation } from '../index.mjs';
+import { capture, deliver, leased, AdapterRegistry, prepareSourceLocation } from '../index.mjs';
 
 test('隔离HTTP接收后断开响应：不确认读取进度，原批次重放只接收一条原结论', async t => {
   const root = await mkdtemp(join(tmpdir(), 'world-capture-delivery-'));
@@ -70,7 +70,7 @@ test('隔离HTTP接收后断开响应：不确认读取进度，原批次重放�
   assert.equal(noNew.batches.length, 0);
 });
 
-test('超过50项分批，批次之间撤销授权立即停止，部分接收不推进整批读取进度', async t => {
+test('超过50项分批，批次之间每道门都核对授权，撤销后停止，部分接收不推进整批读取进度', async t => {
   const root = await mkdtemp(join(tmpdir(), 'world-capture-batches-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, 'sample.jsonl'), '{}\n');
@@ -89,7 +89,7 @@ test('超过50项分批，批次之间撤销授权立即停止，部分接收不
   assert.equal(plan.batches[1].increment.items.length, 1);
   let active = true;
   let calls = 0;
-  const result = await deliver(plan, { authorize: async () => active, receive: async () => { calls += 1; active = false; return { accepted: true }; } });
+  const result = await deliver(plan, { authorize: leased(async () => active, { ttl_ms: 0 }), receive: async () => { calls += 1; active = false; return { accepted: true }; } });
   assert.equal(result.status, 'permission_denied');
   assert.equal(calls, 1);
   assert.equal(result.accepted_batches, 1);

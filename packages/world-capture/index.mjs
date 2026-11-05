@@ -1,11 +1,16 @@
 import { createReadStream } from 'node:fs';
-import { lstat, readdir, realpath } from 'node:fs/promises';
+import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
+// The default export, so a Node without zstd (before 22.15) still loads this file and only fails on a .zst file.
+import zlib from 'node:zlib';
 import { defaultRegistry } from './adapters.mjs';
+import { zstdFrames } from './zstd.mjs';
 import { batchCopy, before, hash, itemBody, progressCopy, sourceContext, utc } from './contract.mjs';
+import { bounded } from './lease.mjs';
 
 export { AdapterRegistry, defaultRegistry } from './adapters.mjs';
+export { LEASE_MS, leased } from './lease.mjs';
 export { itemBody } from './contract.mjs';
 export { selectedHistoryMatches, selectedSource } from './history.mjs';
 
@@ -71,14 +76,56 @@ function decodeRow(bytes, line, issues, tail = false) {
   return { value, line };
 }
 
+const BLOCK = 1024 * 1024;
+
+// The bytes of a file as its format defines them. A .zst file is decompressed as a stream, frame by frame (see zstd.mjs),
+// so a session of several gigabytes stays a few blocks in memory, and the digest and offsets below are those of the
+// decompressed content.
+async function* contents(path) {
+  if (!path.endsWith('.zst')) { yield* createReadStream(path, { highWaterMark: BLOCK }); return; }
+  if (typeof zlib.createZstdDecompress !== 'function') throw new Error('zstd_unavailable');
+  const handle = await open(path, 'r');
+  let stored = null;
+  let decoded = null;
+  try {
+    // The same descriptor throughout, and only the frames that were checked, so a file that grows meanwhile is not half read.
+    const frames = await zstdFrames(handle, (await handle.stat()).size);
+    for (const [start, end] of frames) {
+      stored = handle.createReadStream({ start, end: end - 1, highWaterMark: BLOCK, autoClose: false });
+      decoded = zlib.createZstdDecompress({ chunkSize: BLOCK });
+      stored.on('error', error => decoded.destroy(error));
+      stored.pipe(decoded);
+      yield* decoded;
+    }
+  } finally {
+    stored?.destroy();
+    decoded?.destroy();
+    await handle.close().catch(() => {});
+  }
+}
+
+// What a file is called apart from how it is stored, so a session compressed in place or moved into an archive is
+// still recognised as the file that was read before. Two storage habits are removed from the name: the .zst suffix, and
+// the `_<uuid>` Codex puts before the extension when the archive already holds a file of the plain name (seen on one real
+// archive, by file names alone: `rollout-<time>-<thread>_<uuid>.jsonl` beside `rollout-<time>-<thread>.jsonl.zst`). The
+// rollout name itself, time and thread id, is left whole.
+const logicalName = path => hash(basename(path).replace(/\.zst$/, '')
+  .replace(/_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\.jsonl$)/i, ''));
+
 async function* rows(path, metadata, allowed) {
   let tail = Buffer.alloc(0);
   let offset = 0;
   let line = 0;
+  let unchecked = Infinity;
   const digest = createHash('sha256');
-  // Bound remote checks for long sessions while checking current permission for every block.
-  for await (const chunk of createReadStream(path, { highWaterMark: 1024 * 1024 })) {
-    if (!await allowed()) throw new Error('capture_authorization_changed');
+  // The gate is passed for every block of the file as stored; a decompressed piece smaller than that does not pass it
+  // again. Whether a pass costs a remote check is the lease's business (lease.mjs), not this loop's.
+  for await (const chunk of contents(path)) {
+    if (unchecked >= BLOCK) {
+      if (!await allowed()) throw new Error('capture_authorization_changed');
+      unchecked = 0;
+    }
+    unchecked += chunk.length;
     digest.update(chunk);
     metadata.bytes += chunk.length;
     tail = Buffer.concat([tail, chunk]);
@@ -106,14 +153,23 @@ export async function capture({ source, device_id, authorize, observed_at, progr
   const context = sourceContext(source);
   const checkedAt = utc(observed_at);
   const { root: configuredRoot, canonical_root: canonicalRoot } = source;
-  if (typeof configuredRoot !== 'string' || !isAbsolute(configuredRoot) || typeof canonicalRoot !== 'string' || !isAbsolute(canonicalRoot)
-    || typeof authorize !== 'function') throw new TypeError('Select and confirm an absolute local source with its canonical location.');
+  // Further folders read as part of the same source (for example a session archive). They may be absent, and the
+  // checkpoint's identity stays that of the first root, so adding or losing one never invalidates earlier progress.
+  const alsoRead = source.extra_roots ?? [];
+  const absolute = value => typeof value === 'string' && isAbsolute(value);
+  if (!absolute(configuredRoot) || !absolute(canonicalRoot) || typeof authorize !== 'function'
+    || !Array.isArray(alsoRead) || alsoRead.some(item => !absolute(item?.root) || !absolute(item?.canonical_root))) {
+    throw new TypeError('Select and confirm an absolute local source with its canonical location.');
+  }
+  const lease = bounded(authorize);
+  const roots = [{ root: configuredRoot, canonical_root: canonicalRoot, optional: false },
+    ...alsoRead.map(({ root, canonical_root }) => ({ root, canonical_root, optional: true }))];
   const rootHash = hash(canonicalRoot);
   const fingerprint = hash(JSON.stringify({ ...context, root_hash: rootHash }));
   const next = { format: 'world-capture-progress/0.1', context_hash: fingerprint, ...progressCopy(progress) };
   const result = { context, batches: [], pending: [], draft_progress: next, coverage: {
     source_id: context.source_id, device_id, checked_at: checkedAt, status: 'ready', code: 'no_new_content',
-    discovered_files: 0, read_files: 0, read_bytes: 0, files: [], issues: [],
+    discovered_files: 0, read_files: 0, read_bytes: 0, skipped_files: 0, moved_files: [], files: [], issues: [],
   } };
   const explain = code => ({ message: coverageMessages[code], handler: [
     'source_authorization_changed', 'device_reselection_required', 'progress_selection_mismatch', 'report_time_unknown',
@@ -133,11 +189,17 @@ export async function capture({ source, device_id, authorize, observed_at, progr
   let locationChanged = false;
   let locationUnavailable = false;
   const allowed = async stage => {
-    try { if (await authorize({ ...context, stage }) !== true) return false; }
+    try { if (await lease({ ...context, stage }) !== true) return false; }
     catch { authorizationUnknown = true; return false; }
-    try {
-      if (await realpath(configuredRoot) !== canonicalRoot) { locationChanged = true; return false; }
-    } catch { locationUnavailable = true; return false; }
+    for (const { root, canonical_root, optional } of roots) {
+      try {
+        if (await realpath(root) !== canonical_root) { locationChanged = true; return false; }
+      } catch (error) {
+        if (optional && error?.code === 'ENOENT') continue;
+        locationUnavailable = true;
+        return false;
+      }
+    }
     return true;
   };
   const authStop = () => locationChanged ? stop('permission_denied', 'source_location_changed')
@@ -146,24 +208,59 @@ export async function capture({ source, device_id, authorize, observed_at, progr
   if (!await allowed('read')) return authStop();
   const adapter = registry.get(context.format);
   if (!adapter) return stop('unsupported', 'format_not_connected');
-  let paths;
-  try { paths = await discover(canonicalRoot, adapter.suffixes, result.coverage.issues, canonicalRoot); }
-  catch (error) { return error?.message === 'capture_location_changed' ? stop('permission_denied', 'source_location_changed') : stop('unavailable', 'selected_location_unavailable'); }
-  result.coverage.discovered_files = paths.length;
-  if (!paths.length) return stop('unknown', 'no_matching_files');
+  const found = [];
+  try {
+    for (const entry of roots) {
+      let paths;
+      try { paths = await discover(entry.canonical_root, adapter.suffixes, result.coverage.issues, entry.canonical_root); }
+      catch (error) { if (entry.optional && error?.code === 'ENOENT') continue; throw error; }
+      found.push(...paths.map(path => ({ path, root: entry })));
+    }
+  } catch (error) { return error?.message === 'capture_location_changed' ? stop('permission_denied', 'source_location_changed') : stop('unavailable', 'selected_location_unavailable'); }
+  result.coverage.discovered_files = found.length;
+  if (!found.length) return stop('unknown', 'no_matching_files');
   const items = [];
   let newRecords = 0;
   const seenFiles = new Set();
-  for (const path of paths) {
-    if (!await allowed('read')) return authStop();
-    const fileId = hash(relative(canonicalRoot, path));
+  const names = new Set();
+  // Entries taken up so far in this run. A second copy of one already resolved is skipped by the ledger; a second copy of
+  // one still waiting is skipped here, and its own file stays unsettled so it is read again.
+  const takenUp = new Set();
+  const startsAt = Date.parse(context.history.from);
+  for (const { path, root } of found) {
+    // The first root keeps the identity earlier checkpoints already use; other roots are told apart by their own location.
+    const fileId = root === roots[0] ? hash(relative(root.canonical_root, path))
+      : hash(`${hash(root.canonical_root)}/${relative(root.canonical_root, path)}`);
+    const logical = logicalName(path);
     seenFiles.add(fileId);
+    // Only a file new to the checkpoint can stand for one that went missing: a sibling of the same name that was
+    // already recorded is another file, whose own loss would otherwise be hidden by it.
+    if (!Object.hasOwn(progress?.files ?? {}, fileId)) names.add(logical);
     const metadata = { file_id: fileId, bytes: 0, read_offset: 0, issues: [] };
     let parsed;
+    let stat;
+    // The file as it is on disk now, resolved inside its own selected root.
+    const inspect = async () => {
+      const actual = await selectedPath(path, root.canonical_root);
+      const info = await lstat(actual);
+      if (!info.isFile() || info.isSymbolicLink()) throw new Error('changed_location');
+      return { actual, info };
+    };
     try {
-      const actual = await selectedPath(path, canonicalRoot);
-      const stat = await lstat(actual);
-      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('changed_location');
+      // Metadata only, to tell whether the file needs opening at all; no permission check is spent on one that does not.
+      const known = (await inspect()).info;
+      const earlier = next.files[fileId];
+      // A file is written before its mtime is set, so one last modified before the start date has no entry at or after it.
+      // One read to the end last time, with nothing in it waiting, and unchanged since has nothing new either.
+      if (known.mtimeMs < startsAt || (earlier?.settled === true && earlier.modified_at === known.mtime.toISOString()
+        && earlier.disk_bytes === known.size)) {
+        result.coverage.skipped_files += 1;
+        continue;
+      }
+      if (!await allowed('read')) return authStop();
+      // Resolved again after the last permission check, so a folder swapped meanwhile is not followed.
+      const { actual, info } = await inspect();
+      stat = info;
       metadata.modified_at = stat.mtime.toISOString();
       parsed = await adapter.parse(rows(actual, metadata, () => allowed('read')));
       if (!parsed || typeof parsed.recognized !== 'boolean' || !Array.isArray(parsed.records) || !Array.isArray(parsed.issues)
@@ -191,8 +288,7 @@ export async function capture({ source, device_id, authorize, observed_at, progr
       for (const issue of metadata.issues) result.coverage.issues.push({ ...issue, file_id: fileId });
       continue;
     }
-    next.files[fileId] = { content_version: metadata.content_version, bytes: metadata.bytes,
-      read_offset: metadata.read_offset, modified_at: metadata.modified_at };
+    let waiting = false;
     for (const entry of parsed.records) {
       const itemId = `entry-${hash(`${context.format}:${entry.id}`)}`;
       const version = hash(JSON.stringify([entry.role, entry.text, entry.reported_at]));
@@ -200,24 +296,29 @@ export async function capture({ source, device_id, authorize, observed_at, progr
       const locator = `local-capture:${context.source_id}/${itemId}@${version}`;
       let reportedAt = null;
       try { reportedAt = utc(entry.reported_at); } catch { /* Missing source time is a coverage gap. */ }
+      if (reportedAt !== null && (before(reportedAt, context.history.from) || (context.history.to && !before(reportedAt, context.history.to)))) continue;
+      if (takenUp.has(locator)) { waiting = true; continue; }
+      takenUp.add(locator);
       if (reportedAt === null) {
         result.coverage.issues.push({ code: 'report_time_unknown', file_id: fileId, line: entry.line });
         result.pending.push({ item_id: itemId, locator, reason: 'time_unknown', message: problems.time_unknown, handler: { role: 'current_person', principal_id: context.binding.principal_id } });
+        waiting = true;
         continue;
       }
-      if (before(reportedAt, context.history.from) || (context.history.to && !before(reportedAt, context.history.to))) continue;
       if (before(checkedAt, reportedAt)) {
         result.coverage.issues.push({ code: 'future_report_time', file_id: fileId, line: entry.line });
+        waiting = true;
         continue;
       }
       newRecords += 1;
       if (!await allowed('read')) return authStop();
       let body;
       try { body = resolve ? await resolve(Object.freeze({ role: entry.role, text: entry.text, reported_at: reportedAt, locator })) : { classification: 'unknown' }; }
-      catch { result.coverage.issues.push({ code: 'extraction_failed', file_id: fileId, line: entry.line }); continue; }
+      catch { result.coverage.issues.push({ code: 'extraction_failed', file_id: fileId, line: entry.line }); waiting = true; continue; }
       if (body === extractionPending) {
         result.coverage.issues.push({ code: 'extraction_pending', file_id: fileId, line: entry.line });
         result.pending.push({ item_id: itemId, item_version: version, file_id: fileId, locator, reason: 'extraction_pending', message: problems.extraction_pending, handler: { role: 'current_person', principal_id: context.binding.principal_id } });
+        waiting = true;
         continue;
       }
       if (body === null) { next.entries[itemId] = version; continue; }
@@ -225,15 +326,29 @@ export async function capture({ source, device_id, authorize, observed_at, progr
         body = itemBody(body);
         if (body.occurred_at && before(checkedAt, body.occurred_at)) throw new TypeError('A factual occurrence cannot be in the future.');
       }
-      catch { result.coverage.issues.push({ code: 'invalid_increment', file_id: fileId, line: entry.line }); continue; }
+      catch { result.coverage.issues.push({ code: 'invalid_increment', file_id: fileId, line: entry.line }); waiting = true; continue; }
       const reason = body.classification === 'unknown' ? 'semantic_unknown' : !body.target_ref ? 'target_unknown'
         : !body.occurred_at ? 'time_unknown' : !body.field_key ? 'field_unknown' : !body.quote ? 'source_incomplete' : null;
       if (reason) result.pending.push({ item_id: itemId, locator, reason, message: problems[reason], handler: { role: 'current_person', principal_id: context.binding.principal_id } });
       items.push({ item: { item_id: itemId, item_version: version, ...body, locator }, ready_at: reportedAt });
       next.entries[itemId] = version;
     }
+    next.files[fileId] = { content_version: metadata.content_version, bytes: metadata.bytes,
+      read_offset: metadata.read_offset, modified_at: metadata.modified_at, disk_bytes: stat.size, logical,
+      ...(waiting ? {} : { settled: true }) };
   }
-  for (const fileId of Object.keys(progress?.files ?? {})) if (!seenFiles.has(fileId)) {
+  // The content of every file now present, to recognise a file an older checkpoint recorded without a name.
+  const versions = new Set([...seenFiles].map(id => next.files[id]?.content_version).filter(Boolean));
+  for (const [fileId, earlier] of Object.entries(progress?.files ?? {})) {
+    if (seenFiles.has(fileId)) continue;
+    // Last modified before the start date: nothing in it was ever to be covered.
+    if (Date.parse(earlier.modified_at) < startsAt) { delete next.files[fileId]; continue; }
+    // Compressed in place or moved into an archive: the same file is read under its new name or place.
+    if (earlier.logical ? names.has(earlier.logical) : versions.has(earlier.content_version)) {
+      delete next.files[fileId];
+      result.coverage.moved_files.push(fileId);
+      continue;
+    }
     result.coverage.issues.push({ code: 'previous_file_missing', file_id: fileId });
   }
   const snapshotVersion = hash(JSON.stringify(Object.entries(next.files).map(([id, v]) => [id, v.content_version]).sort()));
@@ -255,12 +370,13 @@ export async function capture({ source, device_id, authorize, observed_at, progr
 export async function deliver(plan, { authorize, receive }) {
   const context = sourceContext(plan.context);
   if (typeof authorize !== 'function' || typeof receive !== 'function') throw new TypeError('Current transfer authorization and a durable receiver are required.');
+  const lease = bounded(authorize);
   const batches = plan.batches.map(batch => batchCopy(batch, context));
   const progress = progressCopy(plan.draft_progress);
   if (!['ready', 'partial'].includes(plan.coverage.status)) return { status: 'blocked', accepted_batches: 0, progress: null };
   let accepted = 0;
   const allowed = async () => {
-    try { return await authorize({ ...context, stage: 'transfer' }) === true ? 'allowed' : 'permission_denied'; }
+    try { return await lease({ ...context, stage: 'transfer' }) === true ? 'allowed' : 'permission_denied'; }
     catch { return 'unknown'; }
   };
   for (const batch of batches) {

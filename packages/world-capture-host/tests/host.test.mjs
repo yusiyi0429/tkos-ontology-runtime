@@ -17,12 +17,13 @@ function blockedReceive(f) {
   let authorizations = 0;
   f.connection.receive = async batch => { receiving = true; await gate; return receive(batch); };
   f.connection.authorize = async context => { if (receiving) authorizations += 1; return authorize(context); };
-  return { release, entered: () => until(() => receiving), change: async turn => {
+  // The watcher asks once for the first change and then waits for the round it started; later changes only wait.
+  return { release, entered: () => until(() => receiving), change: async (turn, { first = true } = {}) => {
     const before = authorizations;
     await appendFile(f.file, f.record(turn));
-    await until(() => authorizations > before);
+    if (first) await until(() => authorizations > before);
     // Observe the real watcher's authorization, then let its location check finish while receive stays blocked.
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await new Promise(resolve => setTimeout(resolve, first ? 50 : 150));
   } };
 }
 
@@ -59,7 +60,7 @@ test('the managed host actually watches selected files and persists acknowledged
 test('enabled capture resumes after a restart or replacement until the person stops it', async t => {
   const f = await fixture(t);
   const reopen = async version => {
-    const host = await CaptureHost.open({ directory: f.directory, version, connection: f.connection });
+    const host = await CaptureHost.open({ directory: f.directory, version, connection: f.connection, timing: f.timing });
     f.hosts.push(host);
     return host;
   };
@@ -124,12 +125,16 @@ test('multiple real watcher events during receive coalesce into one complete fol
   const starting = f.host.start();
   try {
     await blocked.entered();
-    for (const turn of ['busy-b', 'busy-c', 'busy-d']) await blocked.change(turn);
+    await blocked.change('busy-b');
+    for (const turn of ['busy-c', 'busy-d']) await blocked.change(turn, { first: false });
   } finally { blocked.release(); }
   await starting;
   await until(() => f.batches.length === 2 && !f.host.view().busy);
   assert.equal(f.batches[1].increment.items.length, 3);
-  assert.equal(f.reports.length, 2);
+  // Changes that arrive while a round runs may earn one more scan after the gap; it finds nothing to send.
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(f.batches.length, 2);
+  assert.equal(f.reports.filter(report => report.planned_batches > 0).length, 2);
 });
 
 test('a final file change during a lost end-of-day reply replays that report and then reads the new change', async t => {
@@ -312,8 +317,9 @@ test('default session folders follow CODEX_HOME and CLAUDE_CONFIG_DIR; the windo
     locations: [{ format: 'codex-rollout-jsonl/1', path: f.local }, { format: 'claude-session-jsonl/1', path: join(f.root, 'absent') }] });
   f.hosts.push(host);
   const view = await host.refresh();
-  assert.deepEqual(view.locations, [{ format: 'codex-rollout-jsonl/1', label: 'Codex', found: true },
+  assert.deepEqual(view.locations.map(({ scope, ...item }) => item), [{ format: 'codex-rollout-jsonl/1', label: 'Codex', found: true },
     { format: 'claude-session-jsonl/1', label: 'Claude Code', found: false }]);
+  assert.deepEqual(view.locations.map(item => item.scope), ['（Codex 数据目录（$CODEX_HOME，默认 ~/.codex）下的 selected 文件夹，包括压缩过的 .jsonl.zst 会话文件）', '']);
   assert.equal(JSON.stringify(view.locations).includes(f.local), false);
 });
 

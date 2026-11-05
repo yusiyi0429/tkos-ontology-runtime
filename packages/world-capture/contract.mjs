@@ -44,9 +44,12 @@ export function progressCopy(value) {
     || Object.keys(value).some(k => !['format', 'context_hash', 'entries', 'files'].includes(k))
     || Object.entries(value.entries).some(([k, v]) => !/^entry-[0-9a-f]{64}$/.test(k) || typeof v !== 'string' || !hex.test(v))
     || Object.entries(value.files).some(([k, v]) => !hex.test(k) || !v || typeof v !== 'object'
-      || Object.keys(v).some(f => !['content_version', 'bytes', 'read_offset', 'modified_at'].includes(f))
+      || Object.keys(v).some(f => !['content_version', 'bytes', 'read_offset', 'modified_at', 'disk_bytes', 'logical', 'settled'].includes(f))
       || !hex.test(v.content_version) || !Number.isSafeInteger(v.bytes) || !Number.isSafeInteger(v.read_offset)
-      || v.bytes < 0 || v.read_offset < 0 || v.read_offset > v.bytes || typeof v.modified_at !== 'string')) {
+      || v.bytes < 0 || v.read_offset < 0 || v.read_offset > v.bytes || typeof v.modified_at !== 'string'
+      // Added after the first checkpoints were written; an older checkpoint simply lacks them.
+      || (Object.hasOwn(v, 'disk_bytes') && (!Number.isSafeInteger(v.disk_bytes) || v.disk_bytes < 0))
+      || (Object.hasOwn(v, 'logical') && !hex.test(v.logical)) || (Object.hasOwn(v, 'settled') && v.settled !== true))) {
     throw new TypeError('Invalid metadata-only source progress.');
   }
   for (const file of Object.values(value.files)) utc(file.modified_at);

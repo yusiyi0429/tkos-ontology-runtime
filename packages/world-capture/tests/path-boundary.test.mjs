@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, writeFile, rm, rename, realpath, symlink } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { AdapterRegistry, capture, deliver, prepareSourceLocation } from '../index.mjs';
+import { AdapterRegistry, capture, deliver, leased, prepareSourceLocation } from '../index.mjs';
 
 const linkType = process.platform === 'win32' ? 'junction' : 'dir';
 const base = { device_id: 'synthetic-device', observed_at: '2026-10-28T03:00:00Z' };
@@ -66,14 +66,15 @@ test('capture运行中授权回调切换祖先别名，也不读取新指向正�
 test('发现文件后父目录换成外部链接，打开前按所选实际root拒绝候选', async t => {
   const { source, registry, read, allowed, outside } = await selectedLocation(t);
   let checks = 0;
-  const result = await capture({ ...base, source, registry, authorize: async () => {
+  // Swapped at the gate in front of the file, after it was found and before it is opened; every gate asks here.
+  const result = await capture({ ...base, source, registry, authorize: leased(async () => {
     checks += 1;
     if (checks === 2) {
       await rename(join(allowed, 'sessions/nested'), join(allowed, 'saved-nested'));
       await symlink(join(outside, 'sessions/nested'), join(allowed, 'sessions/nested'), linkType);
     }
     return true;
-  } });
+  }, { ttl_ms: 0 }) });
   assert.equal(result.coverage.status, 'permission_denied');
   assert.equal(result.coverage.code, 'source_location_changed');
   assert.equal(result.coverage.read_bytes, 0);

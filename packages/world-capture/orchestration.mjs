@@ -2,9 +2,12 @@ import { watch } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { capture, deliver } from './index.mjs';
 import { identifier, sourceContext, utc } from './contract.mjs';
+import { bounded } from './lease.mjs';
 
 // The managed component owns scheduling, authentication and durable progress.
-export async function runSource({ trigger, request_key, ...captureOptions }, { receive, report, now = () => new Date().toISOString() }) {
+export async function runSource({ trigger, request_key, ...given }, { receive, report, now = () => new Date().toISOString() }) {
+  // One lease for the reading and the sending of this run.
+  const captureOptions = { ...given, authorize: bounded(given.authorize) };
   const plan = await capture(captureOptions);
   return finishRun(plan, { trigger, request_key, started_at: captureOptions.observed_at }, { authorize: captureOptions.authorize, receive, report, now });
 }
@@ -54,57 +57,94 @@ export async function finishRun(plan, { trigger, request_key, started_at }, { au
     report: observation, coverage, pending: plan.pending, progress: accepted ? delivery.progress : null };
 }
 
+// A burst of file events is one change: the round starts SETTLE_MS after the first event (later events join it; it does not
+// wait for the files to go quiet), and never sooner than
+// GAP_MS after the previous round ended, or twice as long as that round took if it took longer, so that at most a third
+// of the time goes on rounds. A Codex session that is being written to would otherwise start a round, and read its whole
+// growing file again (measured on a real ~/.codex: several gigabytes decompressed, 9 to 15 seconds), as fast as rounds
+// can finish.
+export const SETTLE_MS = 2000;
+export const GAP_MS = 10_000;
+
 // Native install/login and the end-of-day clock belong to the platform component.
-export async function watchSource({ source, authorize, onChange, onError }) {
+export async function watchSource({ source, authorize, onChange, onError, settle_ms = SETTLE_MS, gap_ms = GAP_MS }) {
   const context = sourceContext(source);
+  const lease = bounded(authorize);
   if (typeof onChange !== 'function' || typeof onError !== 'function'
-    || await authorize({ ...context, stage: 'read' }) !== true) throw new TypeError('Select an authorized source before watching it.');
+    || await lease({ ...context, stage: 'read' }) !== true) throw new TypeError('Select an authorized source before watching it.');
   if (typeof source.canonical_root !== 'string' || await realpath(source.root) !== source.canonical_root) {
     throw new TypeError('The selected actual source location changed.');
   }
   let closed = false;
   let running = false;
   let changed = false;
+  let timer = null;
+  let endedAt = -Infinity;
+  let took = 0;
+  const schedule = () => {
+    if (closed || running || timer || !changed) return;
+    timer = setTimeout(() => { timer = null; void drain(); }, Math.max(settle_ms, endedAt + Math.max(gap_ms, 2 * took) - Date.now()));
+    timer.unref();
+  };
+  const changing = () => {
+    changed = true;
+    schedule();
+  };
   const drain = async () => {
-    if (running || closed) return;
+    if (running || closed || !changed) return;
     running = true;
+    const began = Date.now();
     try {
-      while (changed && !closed) {
-        changed = false;
-        let allowed;
-        try { allowed = await authorize({ ...context, stage: 'read' }); }
-        catch {
-          closed = true;
-          watcher.close();
-          onError({ code: 'authorization_unavailable', handler: { role: 'component_maintainer' } });
-          return;
-        }
-        if (allowed !== true) {
-          closed = true;
-          watcher.close();
-          onError({ code: 'source_authorization_changed', handler: { role: 'current_person', principal_id: context.binding.principal_id } });
-          return;
-        }
-        if (await realpath(source.root) !== source.canonical_root) {
-          closed = true;
-          watcher.close();
-          onError({ code: 'source_location_changed', handler: { role: 'current_person', principal_id: context.binding.principal_id } });
-          return;
-        }
-        await onChange();
+      changed = false;
+      let allowed;
+      try { allowed = await lease({ ...context, stage: 'read' }); }
+      catch {
+        closed = true;
+        closeAll();
+        onError({ code: 'authorization_unavailable', handler: { role: 'component_maintainer' } });
+        return;
       }
+      if (allowed !== true) {
+        closed = true;
+        closeAll();
+        onError({ code: 'source_authorization_changed', handler: { role: 'current_person', principal_id: context.binding.principal_id } });
+        return;
+      }
+      if (await realpath(source.root) !== source.canonical_root) {
+        closed = true;
+        closeAll();
+        onError({ code: 'source_location_changed', handler: { role: 'current_person', principal_id: context.binding.principal_id } });
+        return;
+      }
+      await onChange();
     } catch {
       onError({ code: 'source_change_processing_failed', handler: { role: 'component_maintainer' } });
-    } finally { running = false; }
+    } finally {
+      running = false;
+      endedAt = Date.now();
+      took = endedAt - began;
+      schedule();
+    }
   };
-  const watcher = watch(source.canonical_root, { recursive: true }, () => {
-    changed = true;
-    void drain();
+  const watcher = watch(source.canonical_root, { recursive: true }, changing);
+  // Folders read along with the source: losing one only ends watching it; the next run reports what became unreadable.
+  const alsoWatched = (source.extra_roots ?? []).flatMap(extra => {
+    try {
+      const also = watch(extra.canonical_root, { recursive: true }, changing);
+      also.on('error', () => also.close());
+      return [also];
+    } catch { return []; }
   });
+  const closeAll = () => {
+    clearTimeout(timer);
+    timer = null;
+    watcher.close();
+    for (const also of alsoWatched) also.close();
+  };
   watcher.on('error', () => {
     closed = true;
-    watcher.close();
+    closeAll();
     onError({ code: 'selected_location_unavailable', handler: { role: 'component_maintainer' } });
   });
-  return { close() { closed = true; watcher.close(); } };
+  return { close() { closed = true; closeAll(); } };
 }

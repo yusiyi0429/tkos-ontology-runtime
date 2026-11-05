@@ -4,9 +4,12 @@ import { dirname, isAbsolute } from 'node:path';
 import { capture } from './index.mjs';
 import { hash, sourceContext } from './contract.mjs';
 import { finishRun, runAcknowledged, runSource } from './orchestration.mjs';
+import { bounded } from './lease.mjs';
 
 // This file contains only necessary increments and operational metadata, never tokens.
-export async function runStoredSource({ state_path, ...options }, callbacks) {
+export async function runStoredSource({ state_path, ...given }, callbacks) {
+  // One lease for the whole run: the first check, the reading, any resend of an earlier plan, and the sending.
+  const options = { ...given, authorize: bounded(given.authorize) };
   if (typeof state_path !== 'string' || !isAbsolute(state_path)) throw new TypeError('Use the component private state file.');
   const context = sourceContext(options.source);
   let allowed;
@@ -15,6 +18,8 @@ export async function runStoredSource({ state_path, ...options }, callbacks) {
   if (allowed !== true) return { status: 'permission_denied', progress: null };
   const sameLocation = await realpath(options.source.root).then(path => path === options.source.canonical_root, () => false);
   if (!sameLocation) return runSource(options, callbacks);
+  // The first root alone names the checkpoint: folders read along with it (extra_roots) can come and go without
+  // starting the source over.
   const sourceHash = hash(JSON.stringify({ ...context, root: options.source.root, canonical_root: options.source.canonical_root }));
   let state = { format: 'world-source-run-checkpoint/0.1', source_hash: sourceHash, progress: null, pending: null };
   try {

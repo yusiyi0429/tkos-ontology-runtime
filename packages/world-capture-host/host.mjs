@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { prepareSourceLocation, selectedSource } from '@tkos/world-capture';
+import { LEASE_MS, leased, prepareSourceLocation, selectedSource } from '@tkos/world-capture';
 import { watchSource } from '@tkos/world-capture/orchestration';
 import { runStoredSource } from '@tkos/world-capture/checkpoint';
 import { privateDirectory } from './private-directory.mjs';
@@ -16,11 +16,14 @@ export const formats = new Map([
   ['claude-session-jsonl/1', { label: 'Claude Code', name: 'claude' }],
   ['grok-updates-jsonl/1', { label: 'Grok', name: 'grok-updates' }],
 ]);
-// Where Codex and Claude Code keep their sessions unless the person moved them. Before the person confirms, the window
-// only checks that the folder exists; it never lists or reads it.
+// Where Codex and Claude Code keep their sessions unless the person moved them. Codex also moves sessions it has
+// finished with into archived_sessions beside sessions, and compresses idle ones to .jsonl.zst in both, so `also` names
+// the folder read together with the first when the person keeps this default; a folder they pick themselves is read
+// alone. Before the person confirms, the window only checks that each folder exists; it never lists or reads it.
 export function defaultLocations({ home = homedir(), env = process.env } = {}) {
+  const codex = env.CODEX_HOME || join(home, '.codex');
   return [
-    { format: 'codex-rollout-jsonl/1', path: join(env.CODEX_HOME || join(home, '.codex'), 'sessions') },
+    { format: 'codex-rollout-jsonl/1', path: join(codex, 'sessions'), also: [join(codex, 'archived_sessions')] },
     { format: 'claude-session-jsonl/1', path: join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'projects') },
   ];
 }
@@ -32,9 +35,30 @@ const HOOK_SLACK = 5 * 60 * 1000;
 const label = format => formats.get(format)?.label ?? format;
 const sourceId = (format, device_id) => formats.has(format) && `local-capture-${formats.get(format).name}-${device_id}`;
 
+// What the confirmation says is read, beyond the kind of session: for Codex the folders (the default pair, or the one
+// the person picked) and that compressed session files count. Folder names only, never the person's own paths. The
+// window shows the same clause beside the button (`scope` in the view), so what the button says is what is stored.
+export function readScope(format, defaults) {
+  if (format !== 'codex-rollout-jsonl/1') return '';
+  const names = defaults ? [defaults.path, ...(defaults.also ?? [])].map(path => basename(path)) : [];
+  const where = names.length ? `Codex 数据目录（$CODEX_HOME，默认 ~/.codex）下的 ${names.join(' 和 ')} ${names.length > 1 ? '两个文件夹' : '文件夹'}`
+    : '你选的那个文件夹';
+  return `（${where}，包括压缩过的 .jsonl.zst 会话文件）`;
+}
+
+// The folders offered beside the first that a confirmation names in its own words. What was confirmed decides what is
+// read: a confirmation that never named archived_sessions (every one made before the archive was read, and one for a
+// folder the person picked) does not cover it, however the folder is stored now. The words are the person's recorded
+// consent as world returns them; a selection without any covers nothing beyond the first folder.
+function namedAlso(selection, defaults) {
+  const text = selection?.confirmation?.text;
+  return typeof text === 'string' ? (defaults?.also ?? []).filter(path => text.includes(basename(path))) : [];
+}
+
 // The only choices this component reads under: confirmed by the person in this window, on this device, for this kind
 // of session. A choice confirmed in an Agent covers what that Agent said it would read (for example one Codex session),
-// which a folder picked here can exceed, and the choice records no format or folder to compare against.
+// which a folder picked here can exceed, and the choice records no format or folder to compare against. Which Codex
+// folders a window confirmation covers is read from its recorded words (namedAlso).
 export function ownSelection(selection, { device_id, format }) {
   const id = sourceId(format, device_id);
   return !!id && selection?.status === 'active' && selection.confirmation?.mode === 'component_window'
@@ -135,10 +159,12 @@ export class CaptureHost {
     return host;
   }
 
-  constructor({ directory, version, connection = null, onChange = () => {}, locations = defaultLocations() }) {
+  // `timing` shortens the lease and the watcher's waits for tests; the defaults are the library's.
+  constructor({ directory, version, connection = null, onChange = () => {}, locations = defaultLocations(), timing = {} }) {
     this.directory = directory;
     this.locations = locations;
     this.found = {};
+    this.foundAlso = {};
     this.version = version;
     this.connection = connection;
     this.onChange = onChange;
@@ -155,6 +181,13 @@ export class CaptureHost {
     this.channel = null;
     // Why setup is needed again, kept until the person confirms in the window.
     this.notice = null;
+    this.lease = null;
+    this.timing = timing;
+    // What every read, extraction and send of a round asks. A positive answer from world is kept for LEASE_MS, so a round
+    // costs the same few requests whatever its size and a revocation is seen within that time; stopping capture here is
+    // checked every time and never waits for the lease. The declared age lets the library use this as it is.
+    this.authorize = Object.assign(async context => this.enabled && !!this.lease && await this.lease(context),
+      { max_age_ms: timing.lease_ms ?? LEASE_MS });
   }
 
   async save() {
@@ -174,7 +207,13 @@ export class CaptureHost {
       source_id: choice?.source.source_id ?? null,
       person: this.person ?? known?.person ?? null,
       history: choice?.history ?? null, targets: choice ? choice.target_task_ids.length + (choice.target_mission_ids?.length ?? 0) : 0,
-      locations: this.locations.map(item => ({ format: item.format, label: label(item.format), found: this.found[item.format] === true })),
+      locations: this.locations.map(item => ({ format: item.format, label: label(item.format), found: this.found[item.format] === true,
+        scope: readScope(item.format, item),
+        ...(item.also?.length ? { folders: [item.path, ...item.also].map(path => ({ name: basename(path),
+          found: path === item.path ? this.found[item.format] === true : this.foundAlso[path] === true })) } : {}) })),
+      picked_scope: Object.fromEntries([...formats.keys()].map(format => [format, readScope(format, null)])),
+      also_locations: this.source?.extra_roots?.map(item => item.root) ?? [],
+      archive_hint: this.archiveHint(),
       workdays: this.settings.workdays ?? null,
       auto_extract: this.settings.auto_extract !== false, auto: this.rounds?.view() ?? null,
       // The plugin's background rounds exist only for Codex on macOS so far; elsewhere extraction stays manual.
@@ -191,9 +230,35 @@ export class CaptureHost {
 
   // Only whether each default folder exists; its contents are not listed or read.
   async locate() {
+    const exists = path => stat(path).then(info => info.isDirectory(), () => false);
     for (const item of this.locations) {
-      this.found[item.format] = await stat(item.path).then(info => info.isDirectory(), () => false);
+      this.found[item.format] = await exists(item.path);
+      for (const path of item.also ?? []) this.foundAlso[path] = await exists(path);
     }
+  }
+
+  // The default entry for the kind of session being read.
+  defaults() { return this.locations.find(location => location.format === this.settings.source_format); }
+
+  // The folders read together with the confirmed one, as locations. Two things must both hold: the location is the
+  // default one, and this selection's own confirmation named the folder. A folder the person picked, even one at the
+  // default path, was confirmed under words that name only that folder. One that does not exist yet is left out; it is
+  // picked up the next time the component starts or retries.
+  async alsoRead(selection) {
+    const item = this.defaults();
+    if (this.settings.location?.root !== item?.path) return [];
+    const found = await Promise.all(namedAlso(selection, item).map(path => prepareSourceLocation(path).catch(() => null)));
+    return found.filter(Boolean);
+  }
+
+  // A confirmation made before the archive was read keeps reading only the first folder and pauses nothing; the window
+  // says which folder is not read and how to change that. Only when that folder is there to be read.
+  archiveHint() {
+    const item = this.defaults();
+    const known = this.known?.selection_id === this.settings.selection_id ? this.known : null;
+    if (!item?.also?.length || !known || this.settings.location?.root !== item.path) return null;
+    const left = item.also.filter(path => !known.also.includes(path) && this.foundAlso[path] === true).map(path => basename(path));
+    return left.length ? { reads: basename(item.path), not_read: left } : null;
   }
 
   async refresh() {
@@ -215,12 +280,14 @@ export class CaptureHost {
         if (!ownSelection(selection, { device_id: this.settings.device_id, format: this.settings.source_format })) {
           await this.release('reconfirm_required');
         } else {
-          const source = selectedSource({ selection, location: this.settings.location,
+          const also = await this.alsoRead(selection);
+          const source = selectedSource({ selection, location: { ...this.settings.location, ...(also.length ? { extra_roots: also } : {}) },
             device_id: this.settings.device_id, format: this.settings.source_format });
           if (!await this.connection.authorize(source)) throw new Error('permission_denied');
           this.source = source;
           this.selection = selection;
-          this.known = { selection_id: selection.selection_id, choice: selection.choice, person: this.person };
+          this.known = { selection_id: selection.selection_id, choice: selection.choice, person: this.person,
+            also: namedAlso(selection, this.defaults()) };
           this.coverage = await this.connection.runs(source.selection_id);
           if (!this.connection.resolve) this.extraction = await AgentExtraction.open(this.directory, source);
         }
@@ -301,7 +368,10 @@ export class CaptureHost {
     if (!formats.has(format)) throw new TypeError('Select a supported local format.');
     if (!task_ids.length && !mission_ids.length) throw new TypeError('Choose at least one Task or Mission to record progress on.');
     if (!isDate(start_date) || !workdaysValid(workdays)) throw new TypeError('Choose your workdays and a start date.');
-    const path = root ?? this.locations.find(item => item.format === format)?.path;
+    const defaults = this.locations.find(item => item.format === format);
+    // A folder the person picked is read alone, whatever its path; only no choice at all means the default folders.
+    const picked = root !== null && root !== undefined;
+    const path = picked ? root : defaults?.path;
     if (typeof path !== 'string' || !isAbsolute(path)) throw new TypeError('Select an absolute local source location.');
     const location = await prepareSourceLocation(path);
     const history = { start_at: zonedMidnight(start_date, time_zone), end_at: null,
@@ -309,7 +379,7 @@ export class CaptureHost {
     const prepared = await this.connection.prepare({ choice: this.sourceChoice(format, { task_ids, mission_ids, history }) });
     if (prepared.status !== 'source_choice_requires_confirmation' || !prepared.request) { this.changed('setup_refused'); return this.view(); }
     const request = prepared.request;
-    const text = `在 World Capture 窗口点了「确认并开始采集」：读取本机 ${label(format)} 会话，从 ${start_date} 起把必要进展送到`
+    const text = `在 World Capture 窗口点了「确认并开始采集」：读取本机 ${label(format)} 会话${readScope(format, picked ? null : defaults)}，从 ${start_date} 起把必要进展送到`
       + ` ${this.person?.company ?? '当前公司'}（公司成员可见），记到所选 ${task_ids.length + mission_ids.length} 个任务。`;
     let selection;
     try {
@@ -400,10 +470,12 @@ export class CaptureHost {
     await this.stop();
     await this.refresh();
     if (!this.view().can_start) return this.view();
+    this.lease = leased(context => this.connection.authorize(context), { ttl_ms: this.timing.lease_ms ?? LEASE_MS });
     this.enabled = true;
     try {
-      this.watcher = await watchSource({ source: this.source, authorize: context => this.authorize(context),
-        onChange: () => { void this.run('source_change'); }, onError: issue => {
+      this.watcher = await watchSource({ source: this.source, authorize: this.authorize,
+        settle_ms: this.timing.settle_ms, gap_ms: this.timing.gap_ms,
+        onChange: () => this.run('source_change'), onError: issue => {
           const status = { source_location_changed: 'source_location_changed', source_authorization_changed: 'permission_denied',
             authorization_unavailable: 'connection_unavailable' }[issue.code] ?? 'gap';
           void this.stop().then(() => this.changed(status));
@@ -424,7 +496,8 @@ export class CaptureHost {
     await channel?.close();
   }
 
-  async authorize(context) { return this.enabled && await this.connection.authorize(context); }
+  // The Agent's own requests, few and each one a person's deliberate step: world is asked directly.
+  async authorizeNow(context) { return this.enabled && await this.connection.authorize(context); }
 
   async run(trigger) {
     if (!this.enabled || this.draining) return this.view();
@@ -441,7 +514,7 @@ export class CaptureHost {
           this.extraction?.begin(observed_at);
           result = await runStoredSource({ state_path: join(this.directory, `source-${this.source.selection_id}.json`),
             source: this.source, device_id: this.settings.device_id, trigger, request_key: `host-run:${randomUUID()}`,
-            observed_at, authorize: context => this.authorize(context),
+            observed_at, authorize: this.authorize,
             resolve: this.connection.resolve ?? (entry => this.extraction.resolve(entry)) },
           { receive: this.connection.receive, report: this.connection.report });
           await this.extraction?.settle(result);

@@ -80,6 +80,9 @@ function renderDaily() {
     $('line-action').textContent = current.action[0];
     $('line-action').onclick = () => run(current.action[1]);
   }
+  const unread = archiveUnread();
+  $('archive-hint').hidden = !unread;
+  $('archive-hint').textContent = unread ? `现在只读 ${state.archive_hint.reads} 文件夹，不含 ${unread}。要连 ${unread} 里的会话一起读，请点「修改」，在第 3 步选「在这里重新选」并确认。` : '';
   $('source-value').textContent = state.source_label;
   $('targets-value').textContent = `${state.targets} 个`;
   $('open-at-login').checked = state.open_at_login;
@@ -97,7 +100,7 @@ function renderDetails() {
   $('device').textContent = state.device_id;
   $('expires').textContent = state.account.expires_at ? new Date(state.account.expires_at).toLocaleString('zh-CN', { hour12: false }) : '未连接';
   $('source-id').textContent = state.source_id ?? '—';
-  $('location').textContent = state.location ?? '—';
+  $('location').textContent = [state.location, ...(state.also_locations ?? [])].filter(Boolean).join('\n') || '—';
   for (const id of ['world-origin', 'world-origin-label']) $(id).hidden = !state.account.test;
   $('world-origin').textContent = state.account.test ? state.account.origin : '';
   $('auto-extract').checked = state.auto_extract;
@@ -114,6 +117,31 @@ function renderDetails() {
 function reusable() {
   return draft.editing && state.selection_id && draft.format === state.source_format && state.history
     ? `沿用当前设置（从 ${day(state.history.start_at)} 起 · 记到 ${state.targets} 个任务）` : null;
+}
+
+// The folder names an earlier confirmation does not cover; the setting keeps reading the first folder meanwhile.
+const archiveUnread = () => state.archive_hint?.not_read?.join('、') || null;
+
+// Which folders a default location reads, as the window says them: both are named whether or not they exist yet, the
+// same as in the confirmation, and the one that is missing says so.
+function folderNote(item) {
+  const names = item.folders.map(folder => folder.name);
+  return `读取 ${names.join(' 和 ')} ${names.length > 1 ? '两个文件夹' : '文件夹'}里的会话，包括压缩过的（.jsonl.zst）。`
+    + item.folders.filter(folder => !folder.found).map(folder => `${folder.name} 现在还没有，有了之后重启本组件才会一起读。`).join('');
+}
+
+// The sentence beside the confirm button says what that one click lets the component read. For Codex it is the clause
+// the confirmation will carry, built by the host from the same folders, so the two cannot differ. A folder picked in
+// 「其他位置…」 is read alone, whatever its path. Keeping the current setting asks for nothing new.
+function consentText() {
+  const item = state.locations.find(entry => entry.format === draft.format);
+  if (reusable() && draft.mode === 'reuse') {
+    return draft.root !== null ? '点确认：沿用原来的确认，只把读取的位置换成你选的这个文件夹，进展仍记到原来的任务。'
+      : '点确认：沿用原来的确认，读取范围和任务都不变。';
+  }
+  if (draft.format !== 'codex-rollout-jsonl/1') return '点确认即本人同意：读取所选来源，进展记到这些任务。';
+  const scope = (draft.root !== null ? state.picked_scope?.[draft.format] : item?.scope) ?? '';
+  return `点确认即本人同意：读取本机 ${item?.label ?? 'Codex'} 会话${scope}，进展记到这些任务。`;
 }
 
 function renderSetup() {
@@ -154,9 +182,17 @@ function renderSetup() {
     radio.onchange = () => { Object.assign(draft, { format: item.format, root: null, picked: null, suggested: null }); render(); suggest(); };
     const where = Object.assign(document.createElement('span'), { className: 'where', textContent: item.found ? '在默认位置找到' : '默认位置没找到' });
     option.append(radio, ` ${item.label}`, where);
-    return option;
+    const row = Object.assign(document.createElement('div'), { className: 'location' });
+    row.append(option);
+    const note = item.found && item.folders ? folderNote(item) : null;
+    if (note) row.append(Object.assign(document.createElement('p'), { className: 'note', textContent: note }));
+    return row;
   });
   $('locations').replaceChildren(...rows);
+  $('consent').textContent = consentText();
+  const unread = archiveUnread();
+  $('archive-hint-setup').hidden = !(unread && reusable() && draft.mode === 'reuse');
+  $('archive-hint-setup').textContent = unread ? `沿用当前设置只读 ${state.archive_hint.reads} 文件夹，不含 ${unread}。要一起读，请选「在这里重新选」并确认。` : '';
   $('other').disabled = !connected;
   $('other-choose').disabled = !connected;
   // Why the location just picked cannot be used, shown where it was picked.

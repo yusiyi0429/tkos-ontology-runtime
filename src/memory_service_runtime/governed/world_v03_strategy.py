@@ -25,6 +25,7 @@ from typing import Any
 
 from . import db
 from . import world_v03_registry as world_registry
+from .world_event_subjects import mentions
 from .world_v03_lifecycle import V02, V03
 
 ASSIGN = "world_assign_strategy_round"
@@ -37,12 +38,13 @@ AGREED = "agreed"  # 已达成判断：本轮补齐之后、CEO 确认或退回�
 def events(conn: Any, ctx: Any, object_id: str) -> list[dict[str, Any]]:
     """Strategy 自己的事件（subject_refs 第一项是它；升级前的 0.2 行与 0.3 行都读），按记录顺序：产生它的动作、结果、
     撤回的原事件、detail、钉住的修订，以及记这一条的人（代记时是被代记的人）。"""
+    target, target_params = mentions(ctx, object_id, ordinal=0)
     return [db.jsonable(row) for row in conn.execute(
-        """SELECT e.event_id, r.action_type AS action, e.outcome, e.supersedes_event_id, e.detail,
+        f"""SELECT e.event_id, r.action_type AS action, e.outcome, e.supersedes_event_id, e.detail,
                   e.subject_refs->0 AS pinned, COALESCE(e.on_behalf_of, e.principal_id) AS person
              FROM gov_world_events e JOIN gov_action_receipts r ON r.scope_id=e.scope_id AND r.receipt_id=e.action_id
-            WHERE e.scope_id=%s AND e.contract_version = ANY(%s) AND e.subject_refs->0->>'object_id'=%s
-            ORDER BY e.recorded_at, e.event_id""", (ctx.scope_id, [V02, V03], object_id)).fetchall()]
+            WHERE e.scope_id=%s AND e.contract_version = ANY(%s) AND {target}
+            ORDER BY e.recorded_at, e.event_id""", (ctx.scope_id, [V02, V03], *target_params)).fetchall()]
 
 
 def _complete(current: dict[str, Any]) -> bool:

@@ -91,6 +91,8 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0058_world_source_services.sql",
             "0059_world_service_source_status.sql",
             "0060_world_service_source_status_binding.sql",
+            "0061_world_event_subjects.sql",
+            "0062_world_event_lookup_indexes.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []
@@ -141,6 +143,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "gov_world_app_source_selections",
             "gov_world_app_source_imports",
             "gov_world_app_source_runs",
+            "gov_world_event_subjects",
         } <= tables
     finally:
         with psycopg.connect(admin_url, autocommit=True) as admin:
@@ -550,3 +553,81 @@ def test_rows_recorded_by_the_old_runner_get_their_sha256_backfilled(scratch):
     assert migrate(url) == []
     with psycopg.connect(url) as conn:
         assert conn.execute("SELECT count(*) FROM schema_migrations WHERE sha256 IS NULL").fetchone()[0] == 0
+
+
+# 0061（需求 A5）：按对象查事件走 gov_world_event_subjects 的 btree。回填历史事件、触发器管新事件。
+
+def _seed_event(conn, scope: str, principal: str, subject_refs: list, *, kind: str = "object.created") -> str:
+    from psycopg.types.json import Jsonb
+    receipt = str(uuid.uuid4())
+    conn.execute("""INSERT INTO gov_action_receipts (receipt_id, scope_id, principal_id, idempotency_key, request_hash,
+                                                      action_type, auth_epoch, result, object_versions)
+                    VALUES (%s,%s,%s,%s,%s,'world_create_object',1,'{}','[]')""",
+                 (receipt, scope, principal, f"event-subjects-{uuid.uuid4().hex}", "d" * 64))
+    return str(conn.execute(
+        """INSERT INTO gov_world_events (scope_id, kind, subject_refs, principal_id, occurred_at, recorded_at,
+                                         action_id, contract_version)
+           VALUES (%s,%s,%s,%s,now(),now(),%s,'tkos.world/0.3') RETURNING event_id""",
+        (scope, kind, Jsonb(subject_refs), principal, receipt)).fetchone()[0])
+
+
+def _subject_rows(url: str, scope: str) -> set[tuple[str, int, str]]:
+    with psycopg.connect(url) as conn:
+        _as_control_plane(conn, scope)
+        return {(str(row[0]), row[1], row[2]) for row in conn.execute(
+            "SELECT event_id, ordinal, object_id FROM gov_world_event_subjects WHERE scope_id=%s", (scope,))}
+
+
+def test_0061_backfills_event_subjects_and_the_trigger_keeps_them(scratch):
+    """历史事件每个带字符串 object_id 的主体项回填一行，ordinal 是项在 subject_refs 里的下标；事件引用、纯字符串、
+    object_id 不是字符串的项不入表。之后的新事件由触发器在同一事务里写，回滚时一起回滚；表只追加，并受 scope 栅栏。"""
+    copy, url = scratch
+    held = {path: path.read_bytes() for path in copy.glob("*.sql") if path.name >= "0061"}
+    for path in held:
+        path.unlink()
+    migrate(url)
+    first, second, third = (str(uuid.uuid4()) for _ in range(3))
+    pin = lambda object_id, **more: {"object_id": object_id, "object_version": 1, **more}  # noqa: E731
+    with psycopg.connect(url) as conn:
+        scope, _ = _world_scope(conn)
+        principal = str(uuid.uuid4())
+        conn.execute("""INSERT INTO gov_principals(principal_id, scope_id, principal_type, display_name)
+                        VALUES (%s,%s,'human','Synthetic recorder')""", (principal, scope))
+        one = _seed_event(conn, scope, principal, [pin(first)])
+        two = _seed_event(conn, scope, principal, [pin(second, component="issue-1"), pin(first)])
+        odd = _seed_event(conn, scope, principal,
+                          [{"event_id": str(uuid.uuid4())}, pin(third), "plain", {"object_id": 7}, pin(first)])
+        _seed_event(conn, scope, principal, ["only a string"])
+    for path, data in held.items():
+        path.write_bytes(data)
+    assert migrate(url) == sorted(path.name for path in held)
+    assert _subject_rows(url, scope) == {
+        (one, 0, first), (two, 0, second), (two, 1, first), (odd, 1, third), (odd, 4, first)}
+
+    with psycopg.connect(url) as conn:
+        _as_control_plane(conn, scope)
+        later = _seed_event(conn, scope, principal, [pin(third), pin(second)])
+        assert conn.execute("SELECT count(*) FROM gov_world_event_subjects WHERE event_id=%s", (later,)).fetchone()[0] == 2
+        conn.commit()
+        _as_control_plane(conn, scope)
+        rolled_back = _seed_event(conn, scope, principal, [pin(first)])
+        conn.rollback()
+    with psycopg.connect(url) as conn:
+        _as_control_plane(conn, scope)
+        assert conn.execute("SELECT count(*) FROM gov_world_event_subjects WHERE event_id=%s",
+                            (rolled_back,)).fetchone()[0] == 0
+    assert {row for row in _subject_rows(url, scope) if row[0] == later} == {(later, 0, third), (later, 1, second)}
+
+    for statement in ("UPDATE gov_world_event_subjects SET object_id='x' WHERE scope_id=%s",
+                      "DELETE FROM gov_world_event_subjects WHERE scope_id=%s"):
+        with psycopg.connect(url) as conn:
+            _as_control_plane(conn, scope)
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState,
+                               match="append-only table gov_world_event_subjects rejects"):
+                conn.execute(statement, (scope,))
+    with psycopg.connect(url) as conn:
+        _as_control_plane(conn, str(uuid.uuid4()), plane=False)  # 另一个 scope 的栅栏
+        assert conn.execute("SELECT count(*) FROM gov_world_event_subjects WHERE scope_id=%s", (scope,)).fetchone()[0] == 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
+            conn.execute("INSERT INTO gov_world_event_subjects (scope_id, event_id, ordinal, object_id) VALUES (%s,%s,0,'x')",
+                         (scope, one))

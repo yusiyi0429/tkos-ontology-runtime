@@ -18,7 +18,7 @@
 - 迟记按 ``event_rows``：给了 subject 按它算，与取事件逐条相同；没给按这条事件自己挂的任一对象算。
 - 分页同列对象：``limit``（1 至 100，默认 50）与不透明的 ``cursor``（上一页的 next_cursor，绑定端点、scope、调用者与
   筛选）；按发生时刻、记录时刻、事件 id 升序。返回 ``{"items": [...], "next_cursor"}``。
-- 不建索引、不加迁移：子串、引用与类别都是扫本 scope 的事件行。
+- 子串、引用与类别是扫本 scope 的事件行；按 ``subject`` 找走 gov_world_event_subjects 的索引（迁移 0061）。
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from . import db, workbench
 from . import world_v03_registry as world_registry
 from .errors import GovernedError
 from .world_v01_models import utc_text
-from .world_v03_readers import ERAS, event_rows, event_views, head_and_binding
+from .world_v03_readers import ERAS, event_rows, event_views, head_and_binding, mentions
 
 ENDPOINT = "world_events"
 # 查询参数的白名单：不认识的与重复的参数一律 INVALID_REQUEST，不静默忽略（同列对象）。
@@ -103,8 +103,9 @@ def find_events(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor: 
             where.append(clause)
             params.append(value)
     if given["subject"] is not None:
-        where.append("e.subject_refs @> %s")
-        params.append(Jsonb([{"object_id": given["subject"]}]))
+        clause, clause_params = mentions(ctx, given["subject"])
+        where.append(clause)
+        params.extend(clause_params)
     if given["cites"] is not None:
         where.append("(e.event_id = %s::uuid OR e.supersedes_event_id = %s::uuid OR e.content->'refs' @> %s)")
         params.extend([given["cites"], given["cites"], Jsonb([{"event_id": given["cites"]}])])

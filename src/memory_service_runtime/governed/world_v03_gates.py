@@ -45,8 +45,8 @@ from .models import ActionRequest
 from .world_v01_models import utc_text
 from .world_v03_list import header
 from .world_v03_models import CONTRACT_VERSION, GATE_ACTIONS, citation
-from .world_v03_readers import (confirmed_company_review, judged_context, latest_snapshot, lifecycle, principal,
-                                review_confirmed, task_plan_confirmed)
+from .world_v03_readers import (confirmed_company_review, judged_context, latest_snapshot, lifecycle, mentions,
+                                principal, review_confirmed, task_plan_confirmed)
 
 # 可记但不改状态，另列（按事件种类）：再确认与关注标记。
 OPTIONAL_KINDS = frozenset({"reconfirm", "core_battle.marked"})
@@ -317,9 +317,10 @@ def _since(conn: Any, ctx: Any, row: dict[str, Any], current: dict[str, Any] | N
 
 def _created(conn: Any, ctx: Any, object_id: str) -> str:
     """对象的第一条事件（建对象或写快照）。"""
+    target, target_params = mentions(ctx, object_id, alias="e", ordinal=0)
     return str(conn.execute(
-        """SELECT event_id FROM gov_world_events WHERE scope_id=%s AND subject_refs->0->>'object_id'=%s
-            ORDER BY recorded_at, event_id LIMIT 1""", (ctx.scope_id, object_id)).fetchone()["event_id"])
+        f"""SELECT e.event_id FROM gov_world_events e WHERE e.scope_id=%s AND {target}
+            ORDER BY e.recorded_at, e.event_id LIMIT 1""", (ctx.scope_id, *target_params)).fetchone()["event_id"])
 
 
 def _event_time(conn: Any, ctx: Any, event_ids: list[str]) -> dict[str, Any]:

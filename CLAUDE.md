@@ -104,6 +104,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 - 测试数据一律用随机 tenant/organization scope，禁止 `local/local-org`；业务记录必须经治理路径播种。
 - 不重写已应用的迁移；包名 `tkos-memory-service`、模块名与 CLI 名保持兼容。
 - 不打印或提交凭据、`.runtime-acceptance/`、原始验收产物。
+- 按对象查事件走 `governed/world_event_subjects.mentions`（表 `gov_world_event_subjects`，迁移 0061，由 `gov_world_events` 上的触发器随事件写入）；不要在读侧用 `subject_refs @>`、`subject_refs->N->>'object_id' =` 当筛选：应用角色在 RLS 下 jsonb 运算符不是 leakproof，推不到安全屏障下面，会扫整个 scope 的事件。`tests/test_world_event_by_object_access.py` 守着，新增例外要写原因。
 - `artifacts/`、`.runtime-acceptance/`、`draft_*` 是本地产物目录，不要当成源码读写。
 
 ## Agent skills

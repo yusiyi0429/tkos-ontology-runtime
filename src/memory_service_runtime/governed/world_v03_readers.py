@@ -40,6 +40,7 @@ from . import world_v03_lifecycle as world_lifecycle
 from . import world_v03_registry as world_registry
 from . import world_v03_strategy as world_strategy
 from .errors import GovernedError
+from .world_event_subjects import mentions
 from .world_v01_models import utc_text
 from .world_v01_readers import holds_role
 from .world_v03_lifecycle import V02, V03
@@ -172,16 +173,22 @@ def lifecycle_events(conn: Any, ctx: Any, object_id: str) -> list[dict[str, Any]
     动作，是否带候选（候选随门事件的 detail 留存，契约第 12 节），以及 Strategy 的 Agreement 记下时是否补齐本轮
     （detail 的 round_complete，引擎按它在本轮未齐与本轮补齐两条转移里选，票 #59）。取法同 0.2，但不按版本筛：每行
     带记录时的契约版本，交给引擎分段（契约 0.3 第 1.2 节）；不该出现的版本由引擎拒绝（fail closed），不在这里静默丢掉。"""
+    # 两路各走 gov_world_event_subjects 的索引再并起来：写成 OR 的话，数据库只能扫全 scope 的事件逐行判。
     return [db.jsonable(row) for row in conn.execute(
         """SELECT e.event_id, e.contract_version, r.action_type AS action, e.outcome, e.disposition,
                   e.supersedes_event_id, COALESCE(e.detail ? 'candidate', false) AS candidate,
                   CASE WHEN e.detail ? 'round_complete'
                        THEN jsonb_build_object('round_complete', e.detail->'round_complete') END AS guards
-             FROM gov_world_events e JOIN gov_action_receipts r ON r.scope_id=e.scope_id AND r.receipt_id=e.action_id
-            WHERE e.scope_id=%s
-              AND (e.subject_refs->0->>'object_id'=%s
-                   OR (e.kind='review.confirmed' AND e.subject_refs->1->>'object_id'=%s))
-            ORDER BY e.recorded_at, e.event_id""", (ctx.scope_id, object_id, object_id)).fetchall()]
+             FROM (SELECT s.event_id FROM gov_world_event_subjects s
+                    WHERE s.scope_id=%s AND s.object_id=%s AND s.ordinal=0
+                   UNION
+                   SELECT s.event_id FROM gov_world_event_subjects s
+                     JOIN gov_world_events k ON k.scope_id=s.scope_id AND k.event_id=s.event_id
+                    WHERE s.scope_id=%s AND s.object_id=%s AND s.ordinal=1 AND k.kind='review.confirmed') hit
+             JOIN gov_world_events e ON e.scope_id=%s AND e.event_id=hit.event_id
+             JOIN gov_action_receipts r ON r.scope_id=e.scope_id AND r.receipt_id=e.action_id
+            ORDER BY e.recorded_at, e.event_id""",
+        (ctx.scope_id, object_id, ctx.scope_id, object_id, ctx.scope_id)).fetchall()]
 
 
 def lifecycle(conn: Any, ctx: Any, head: dict[str, Any]) -> dict[str, Any] | None:
@@ -210,12 +217,13 @@ def _gate_events(conn: Any, ctx: Any, object_id: str, actions: list[str]) -> lis
     """以该对象为目标的这几种门事件（事件种类按 0.3 登记，0.2 没有这几种），按记录顺序：钉住的版本与修订，以及第二项
     主体钉的组件 id（治理点变更确认钉的治理点，其余为 None）。"""
     kinds = [world_registry.action_spec(action)["event_kind"] for action in actions]
+    target, target_params = mentions(ctx, object_id, ordinal=0)
     return [db.jsonable(row) for row in conn.execute(
-        """SELECT e.event_id, e.kind, (e.subject_refs->0->>'object_version')::int AS object_version,
+        f"""SELECT e.event_id, e.kind, (e.subject_refs->0->>'object_version')::int AS object_version,
                   e.subject_refs->0->>'revision_id' AS revision_id, e.subject_refs->1->>'component' AS component
              FROM gov_world_events e
-            WHERE e.scope_id=%s AND e.contract_version=%s AND e.kind = ANY(%s) AND e.subject_refs->0->>'object_id'=%s
-            ORDER BY e.recorded_at, e.event_id""", (ctx.scope_id, CONTRACT_VERSION, kinds, object_id)).fetchall()]
+            WHERE e.scope_id=%s AND e.contract_version=%s AND e.kind = ANY(%s) AND {target}
+            ORDER BY e.recorded_at, e.event_id""", (ctx.scope_id, CONTRACT_VERSION, kinds, *target_params)).fetchall()]
 
 
 def _revision(conn: Any, ctx: Any, revision_id: str) -> dict[str, Any]:
@@ -341,14 +349,15 @@ def mission_baseline(conn: Any, ctx: Any, head: dict[str, Any]) -> dict[str, Any
         return None
     confirm, reconfirm = (world_registry.action_spec(action)["event_kind"]
                           for action in ("world_confirm_mission", "world_reconfirm_mission"))
+    target, target_params = mentions(ctx, head["object_id"], ordinal=0)
     base = db.jsonable(conn.execute(
-        """SELECT e.event_id, r.object_version, r.payload FROM gov_world_events e
+        f"""SELECT e.event_id, r.object_version, r.payload FROM gov_world_events e
              JOIN gov_object_revisions r
                ON r.scope_id=e.scope_id AND r.revision_id=(e.subject_refs->0->>'revision_id')::uuid
-            WHERE e.scope_id=%s AND e.contract_version = ANY(%s) AND e.subject_refs->0->>'object_id'=%s
+            WHERE e.scope_id=%s AND e.contract_version = ANY(%s) AND {target}
               AND ((e.kind=%s AND e.outcome='accepted') OR e.kind=%s)
             ORDER BY e.recorded_at DESC, e.event_id DESC LIMIT 1""",
-        (ctx.scope_id, ERAS, head["object_id"], confirm, reconfirm)).fetchone())
+        (ctx.scope_id, ERAS, *target_params, confirm, reconfirm)).fetchone())
     latest = db.jsonable(conn.execute(
         "SELECT object_version, payload FROM gov_object_revisions WHERE scope_id=%s AND revision_id=%s",
         (ctx.scope_id, head["latest_revision_id"])).fetchone())
@@ -498,16 +507,17 @@ def issue_events(conn: Any, ctx: Any, primary_id: str, component_id: str | None 
     个问题（身份是主受影响对象与组件 id，跨快照延续），不给时取主受影响对象的全部问题；按记录顺序，带产生它的动作
     （推导 Issue 状态的输入）、记录者、被代记的人（补 49）与 detail。升级前的 0.2 行与 0.3 行都读，每行带记录时的契约
     版本，Issue 的状态表 0.3 没改，按引擎分段推导。"""
+    primary, primary_params = mentions(ctx, primary_id, ordinal=1)
     return [db.jsonable(row) for row in conn.execute(
-        """SELECT e.event_id, e.contract_version, r.action_type AS action, e.outcome, e.disposition,
+        f"""SELECT e.event_id, e.contract_version, r.action_type AS action, e.outcome, e.disposition,
                   e.supersedes_event_id, e.principal_id, e.on_behalf_of, e.detail,
                   e.subject_refs->0->>'component' AS component_id
              FROM gov_world_events e JOIN gov_action_receipts r ON r.scope_id=e.scope_id AND r.receipt_id=e.action_id
             WHERE e.scope_id=%s AND e.contract_version = ANY(%s) AND e.kind = ANY(%s)
-              AND e.subject_refs->1->>'object_id'=%s
+              AND {primary}
               AND (%s::text IS NULL OR e.subject_refs->0->>'component'=%s::text)
             ORDER BY e.recorded_at, e.event_id""",
-        (ctx.scope_id, ERAS, ISSUE_KINDS, primary_id, component_id, component_id)).fetchall()]
+        (ctx.scope_id, ERAS, ISSUE_KINDS, *primary_params, component_id, component_id)).fetchall()]
 
 
 def issue_holders(events: list[dict[str, Any]]) -> tuple[str | None, str | None]:
@@ -661,9 +671,9 @@ _IN_FORCE_REVIEW = """e.scope_id=%s AND e.contract_version = ANY(%s) AND e.kind=
 
 def review_confirmed(conn: Any, ctx: Any, snapshot_id: str) -> bool:
     """这条快照当前是不是已确认复盘：有一条确认它、没被撤回的复盘确认。"""
-    return conn.execute("SELECT 1 FROM gov_world_events e WHERE " + _IN_FORCE_REVIEW
-                        + " AND e.subject_refs->0->>'object_id'=%s LIMIT 1",
-                        (ctx.scope_id, ERAS, snapshot_id)).fetchone() is not None
+    snapshot, snapshot_params = mentions(ctx, snapshot_id, ordinal=0)
+    return conn.execute("SELECT 1 FROM gov_world_events e WHERE " + _IN_FORCE_REVIEW + " AND " + snapshot + " LIMIT 1",
+                        (ctx.scope_id, ERAS, *snapshot_params)).fetchone() is not None
 
 
 def confirmed_review(conn: Any, ctx: Any, subject_id: str) -> dict[str, Any] | None:
@@ -671,15 +681,16 @@ def confirmed_review(conn: Any, ctx: Any, subject_id: str) -> dict[str, Any] | N
     as_of 最新为准，不看确认的先后）；没有为 None。给让它成为已确认复盘的那条事件（事件引用、确认时刻、记录者与被
     代记的人）与快照视图——快照本身不因确认而改变，视图同取对象读快照时一样。Company 上取到的就是本 scope 最近的
     已确认公司复盘，周期目标上取到的是关闭它的那条期末快照。"""
+    subject, subject_params = mentions(ctx, subject_id, ordinal=1)
     row = conn.execute(
         """SELECT e.event_id, e.principal_id AS confirmed_by, e.on_behalf_of, e.recorded_at AS confirmed_at,
                   r.object_id, r.object_version, r.revision_id, r.payload
              FROM gov_world_events e
              JOIN gov_object_revisions r
                ON r.scope_id=e.scope_id AND r.revision_id=(e.subject_refs->0->>'revision_id')::uuid
-            WHERE """ + _IN_FORCE_REVIEW + """ AND e.subject_refs->1->>'object_id'=%s
+            WHERE """ + _IN_FORCE_REVIEW + " AND " + subject + """
             ORDER BY (r.payload->>'as_of')::timestamptz DESC, e.recorded_at DESC, e.event_id LIMIT 1""",
-        (ctx.scope_id, ERAS, subject_id)).fetchone()
+        (ctx.scope_id, ERAS, *subject_params)).fetchone()
     if row is None:
         return None
     row = db.jsonable(row)
@@ -738,15 +749,17 @@ def event_rows(conn: Any, ctx: Any, where: str, params: list[Any], *, about: str
     同一主体已有发生时刻晚于它的事件；「同一主体」只比对象 id（含其组件）。about 给了就按这个对象比（取事件按所取的
     对象，检索给了 subject 时同取事件），没给就按这条事件自己挂的任一对象比。"""
     if about is not None:
-        late = """EXISTS (SELECT 1 FROM gov_world_events x
-                           WHERE x.scope_id=e.scope_id AND x.subject_refs @> %s
+        late = """EXISTS (SELECT 1 FROM gov_world_event_subjects s
+                           JOIN gov_world_events x ON x.scope_id=s.scope_id AND x.event_id=s.event_id
+                           WHERE s.scope_id=e.scope_id AND s.object_id=%s
                              AND x.recorded_at < e.recorded_at AND x.occurred_at > e.occurred_at)"""
-        params = [Jsonb([{"object_id": about}]), ctx.scope_id, *params]
+        params = [about, ctx.scope_id, *params]
     else:
-        late = """EXISTS (SELECT 1 FROM jsonb_array_elements(e.subject_refs) s
-                           JOIN gov_world_events x ON x.scope_id=e.scope_id
-                            AND x.subject_refs @> jsonb_build_array(jsonb_build_object('object_id', s->'object_id'))
-                           WHERE x.recorded_at < e.recorded_at AND x.occurred_at > e.occurred_at)"""
+        late = """EXISTS (SELECT 1 FROM gov_world_event_subjects s
+                           JOIN gov_world_event_subjects t ON t.scope_id=s.scope_id AND t.object_id=s.object_id
+                           JOIN gov_world_events x ON x.scope_id=t.scope_id AND x.event_id=t.event_id
+                           WHERE s.scope_id=e.scope_id AND s.event_id=e.event_id
+                             AND x.recorded_at < e.recorded_at AND x.occurred_at > e.occurred_at)"""
         params = [ctx.scope_id, *params]
     sql = f"""SELECT e.*, r.action_type AS action, p.principal_type, p.display_name AS principal_name,
                   b.display_name AS on_behalf_of_name, {late} AS late
@@ -778,8 +791,9 @@ def events(conn: Any, ctx: Any, object_id: str, since: Any = None) -> dict[str, 
     升序。迟记：这条事件记下时，同一主体已有发生时刻晚于它的事件（不看起始时间）。被更正、被撤回的事件
     列出更正、撤回它的事件。"""
     head, _ = readable(conn, ctx, object_id)
-    rows = event_rows(conn, ctx, "e.subject_refs @> %s AND (%s::timestamptz IS NULL OR e.occurred_at >= %s::timestamptz)",
-                      [Jsonb([{"object_id": head["object_id"]}]), since, since], about=head["object_id"])
+    mention, mention_params = mentions(ctx, head["object_id"])
+    rows = event_rows(conn, ctx, mention + " AND (%s::timestamptz IS NULL OR e.occurred_at >= %s::timestamptz)",
+                      [*mention_params, since, since], about=head["object_id"])
     return {"object_id": head["object_id"], "since": since and utc_text(since.isoformat()),
             "events": event_views(conn, ctx, rows)}
 

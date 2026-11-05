@@ -7,7 +7,6 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends
 import psycopg
-from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 
 from . import canon, db, readers, service, world_v03_readers, world_v03_registry
@@ -258,9 +257,10 @@ def _readback(conn, ctx, command, receipt):
         changed = changed or object_id in versions and head["object_version"] != versions[object_id]
         if event and not changed:
             # 新状态和晚到事实不推进主体并发版本；按记录时刻看原动作之后新增的知识。
+            mention, mention_params = world_v03_readers.mentions(ctx, object_id)
             changed = bool(world_v03_readers.event_rows(conn, ctx,
-                "e.subject_refs @> %s AND e.recorded_at > %s::timestamptz AND e.action_id <> %s::uuid",
-                [Jsonb([{"object_id": object_id}]), event["recorded_at"], proof["receipt_id"]], about=object_id, limit=1))
+                mention + " AND e.recorded_at > %s::timestamptz AND e.action_id <> %s::uuid",
+                [*mention_params, event["recorded_at"], proof["receipt_id"]], about=object_id, limit=1))
     status = "written_verified" if matches else "committed_unverified"
     if matches and event["withdrawn_by"]:
         status = "written_withdrawn"

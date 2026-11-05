@@ -4,7 +4,6 @@ import json
 import re
 from typing import Any
 
-from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import canon, workbench, world_v03_list, world_v03_readers as readers
@@ -35,12 +34,13 @@ class CompanyContextRequest(BaseModel):
 
 def _events(conn, ctx, object_id, since, until, limit):
     # Bound the SQL read before rendering; keep the existing event/correction projection.
-    rows = readers.event_rows(conn, ctx, """e.event_id IN (
-        SELECT event_id FROM gov_world_events
-        WHERE scope_id=%s AND subject_refs @> %s AND contract_version = ANY(%s)
-          AND occurred_at >= %s AND occurred_at <= %s
-        ORDER BY occurred_at DESC, recorded_at DESC, event_id DESC LIMIT %s)""",
-        [ctx.scope_id, Jsonb([{"object_id": object_id}]), readers.ERAS, since, until, limit + 1], about=object_id)
+    mention, mention_params = readers.mentions(ctx, object_id, alias="x")
+    rows = readers.event_rows(conn, ctx, f"""e.event_id IN (
+        SELECT x.event_id FROM gov_world_events x
+        WHERE x.scope_id=%s AND {mention} AND x.contract_version = ANY(%s)
+          AND x.occurred_at >= %s AND x.occurred_at <= %s
+        ORDER BY x.occurred_at DESC, x.recorded_at DESC, x.event_id DESC LIMIT %s)""",
+        [ctx.scope_id, *mention_params, readers.ERAS, since, until, limit + 1], about=object_id)
     return readers.event_views(conn, ctx, rows[-limit:]), len(rows) > limit
 
 

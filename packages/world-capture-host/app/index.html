@@ -33,25 +33,27 @@
         <div id="other-panel" hidden>
           <label for="other-format" class="small">这是哪种会话</label>
           <div class="row">
-            <select id="other-format"><option value="codex-rollout-jsonl/1">Codex</option><option value="claude-session-jsonl/1">Claude Code</option><option value="grok-history-jsonl/1">Grok 历史导出</option><option value="grok-updates-jsonl/1">Grok 增量</option></select>
+            <select id="other-format"><option value="codex-rollout-jsonl/1">Codex</option><option value="claude-session-jsonl/1">Claude Code</option><option value="grok-updates-jsonl/1">Grok</option></select>
             <button id="other-choose" class="secondary">选择位置</button>
           </div>
           <p id="other-path" class="note path" hidden></p>
         </div>
-        <p class="note">确认前只看文件夹在不在，不读内容。原文留在本机，送出的是整理后的进展。</p>
+        <p class="note">确认前只看文件夹和文件名，不读内容。原文留在本机，送出的是整理后的进展。</p>
       </div>
 
       <div class="step" id="step-scope">
         <h2><span class="num">3</span>记到哪里、从哪天开始</h2>
-        <div id="agent-choice" hidden>
-          <label class="option"><input type="radio" name="scope-mode" value="reuse" checked> <span id="agent-choice-text">用你在 Agent 里确认过的设置</span></label>
+        <div id="reuse-choice" hidden>
+          <label class="option"><input type="radio" name="scope-mode" value="reuse" checked> <span id="reuse-choice-text">沿用当前设置</span></label>
           <label class="option"><input type="radio" name="scope-mode" value="new"> 在这里重新选</label>
         </div>
         <div id="scope-new">
           <div class="row">
             <span id="targets-summary">正在读取你负责的任务…</span>
             <button id="targets-toggle" class="link" aria-expanded="false" hidden>查看 / 修改</button>
+            <button id="targets-reload" class="link" hidden>重新读取</button>
           </div>
+          <p id="targets-empty" class="note warn" hidden>要把进展记进去，先在 world 里成为某个 Task 或 Mission 的负责人，或请上级把任务指派给你；办好后点「重新读取」。</p>
           <ul id="targets" class="targets" hidden></ul>
           <div class="row workdays-row">
             <span class="small">你的工作日</span>

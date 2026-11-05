@@ -84,27 +84,48 @@ test('credentials cannot follow HTTP redirects to another service', async t => {
   assert.throws(() => runtimeConnection({ origin: 'http://example.com', credential: async () => 'unused' }));
 });
 
-test('the setup list holds only in-progress Tasks and Missions the person is responsible for; a 422 is a refusal, not an outage', async t => {
-  const me = randomUUID();
-  const ids = { mine: randomUUID(), other: randomUUID(), closed: randomUUID(), mission: randomUUID() };
-  const object = (id, type, owner) => ({ object_id: id, business: { object_type: type, title: `${type} ${id.slice(0, 4)}` },
-    identity: { responsible: { principals: [{ principal_id: owner }] } } });
+// A world answering the person's own object reads: each object has a type, a lifecycle state with its display name and
+// a DRI; only the person's own objects are theirs.
+async function objects(t, me, rows) {
+  const made = rows.map(([type, status, display_name, mine]) => ({ object_id: randomUUID(), type, status, display_name, mine }));
   const s = await server(t, path => {
-    if (path.startsWith('/v1/world/objects?type=Task')) {
-      return { body: { items: [{ object_id: ids.mine, lifecycle: { status: 'in_progress' } }, { object_id: ids.other, lifecycle: { status: 'in_progress' } },
-        { object_id: ids.closed, lifecycle: { status: 'closed' } }], next_cursor: null } };
+    const type = path.match(/^\/v1\/world\/objects\?type=(\w+)/)?.[1];
+    if (type) {
+      return { body: { items: made.filter(item => item.type === type)
+        .map(item => ({ object_id: item.object_id, lifecycle: { status: item.status, display_name: item.display_name } })), next_cursor: null } };
     }
-    if (path.startsWith('/v1/world/objects?type=Mission')) return { body: { items: [{ object_id: ids.mission, lifecycle: { status: 'in_progress' } }], next_cursor: null } };
-    if (path === `/v1/world/objects/${ids.mine}`) return { body: object(ids.mine, 'Task', me) };
-    if (path === `/v1/world/objects/${ids.other}`) return { body: object(ids.other, 'Task', randomUUID()) };
-    if (path === `/v1/world/objects/${ids.mission}`) return { body: object(ids.mission, 'Mission', me) };
+    const object = made.find(item => path === `/v1/world/objects/${item.object_id}`);
+    if (object) {
+      return { body: { object_id: object.object_id, business: { object_type: object.type, title: `${object.type} ${object.status}` },
+        identity: { responsible: { principals: [{ principal_id: object.mine ? me : randomUUID() }] } } } };
+    }
     if (path === '/v1/world-app/sources') return { status: 422, body: { detail: 'synthetic refusal' } };
     return { status: 404, body: {} };
   });
-  const connection = runtimeConnection({ origin: s.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY' });
-  const targets = await connection.targets(me);
-  assert.deepEqual(targets.map(item => [item.id, item.type]), [[ids.mine, 'Task'], [ids.mission, 'Mission']]);
-  // A closed Task's object is never read.
-  assert.equal(s.calls.some(call => call.path === `/v1/world/objects/${ids.closed}`), false);
-  await assert.rejects(connection.choose({}), /request_refused/);
+  return { connection: runtimeConnection({ origin: s.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY' }), made, calls: s.calls };
+}
+
+test('an established Mission the person is responsible for is a target, labelled with its state; closed ones are not even read', async t => {
+  const me = randomUUID();
+  const world = await objects(t, me, [['Mission', 'established', '已成立', true], ['Mission', 'closed', '已关闭', true],
+    ['Task', 'cancelled', '已取消', true], ['Mission', 'established', '已成立', false]]);
+  const [established, closed, cancelled] = world.made;
+  assert.deepEqual(await world.connection.targets(me), [{ id: established.object_id, type: 'Mission', title: 'Mission established',
+    status: 'established', status_label: '已成立' }]);
+  for (const ended of [closed, cancelled]) assert.equal(world.calls.some(call => call.path === `/v1/world/objects/${ended.object_id}`), false);
+  await assert.rejects(world.connection.choose({}), /request_refused/);
+});
+
+test('in-progress and assigned work the person is responsible for are listed with their states; another person\'s is not', async t => {
+  const me = randomUUID();
+  const world = await objects(t, me, [['Task', 'assigned', '已指派', true], ['Task', 'in_progress', '进行中', true],
+    ['Task', 'in_progress', '进行中', false], ['Mission', 'in_progress', '进行中', true]]);
+  assert.deepEqual((await world.connection.targets(me)).map(item => [item.type, item.status_label]),
+    [['Task', '已指派'], ['Task', '进行中'], ['Mission', '进行中']]);
+});
+
+test('a person responsible for nothing open gets an empty list, not an error', async t => {
+  const me = randomUUID();
+  const world = await objects(t, me, [['Task', 'closed', '已关闭', true], ['Mission', 'in_progress', '进行中', false]]);
+  assert.deepEqual(await world.connection.targets(me), []);
 });

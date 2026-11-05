@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,14 +56,17 @@ async function capturing(page, world, timeout = 30000) {
   });
 }
 
-function syntheticSources(world) {
-  const tasks = [{ id: randomUUID(), type: 'Task', title: '合成任务一', mine: true }, { id: randomUUID(), type: 'Task', title: '别人的任务', mine: false },
-    { id: randomUUID(), type: 'Mission', title: '合成 Mission', mine: true }];
+const progressing = () => [{ id: randomUUID(), type: 'Task', title: '合成任务一', mine: true }, { id: randomUUID(), type: 'Task', title: '别人的任务', mine: false },
+  { id: randomUUID(), type: 'Mission', title: '合成 Mission', mine: true }];
+
+// Objects default to in progress; a test may give each its own lifecycle state and change who is responsible.
+function syntheticSources(world, tasks = progressing()) {
   const selections = new Map();
   const submissions = [];
   const handle = (path, method, body, query) => {
     if (path === '/v1/world/objects' && method === 'GET') {
-      return { items: tasks.filter(item => item.type === query.get('type')).map(item => ({ object_id: item.id, lifecycle: { status: 'in_progress' } })), next_cursor: null };
+      return { items: tasks.filter(item => item.type === query.get('type')).map(item => ({ object_id: item.id,
+        lifecycle: { status: item.status ?? 'in_progress', display_name: item.display_name ?? '进行中' } })), next_cursor: null };
     }
     const object = tasks.find(item => path === `/v1/world/objects/${item.id}`);
     if (object) {
@@ -97,8 +100,38 @@ function syntheticSources(world) {
     if (read && selections.has(read[1])) return { selection: selections.get(read[1]) };
     return null;
   };
-  return { handle, submissions, selections };
+  return { handle, submissions, selections, tasks };
 }
+
+// The window against a synthetic world, logged in through the real browser flow; close() disconnects and removes the
+// test credential before the world goes away.
+async function connectedWindow(t, { tasks, prepare = async () => {} } = {}) {
+  const temporary = await mkdtemp(join(tmpdir(), 'world-native-window-'));
+  const profile = join(temporary, 'profile');
+  const home = join(temporary, 'home');
+  await mkdir(join(home, '.codex', 'sessions'), { recursive: true });
+  let sources;
+  const world = await syntheticWorld(t, { source: (...args) => sources.handle(...args) });
+  sources = syntheticSources(world, tasks);
+  await prepare({ world, sources, profile, home });
+  const application = await electron.launch({ executablePath: electronPath,
+    args: [root, `--user-data-dir=${profile}`, `--world-origin=${world.origin}`, `--capture-home=${home}`], timeout: 20000 });
+  const page = await application.firstWindow();
+  const close = async () => {
+    await page.evaluate(() => window.worldCapture.disconnect()).catch(() => {});
+    await application.close();
+    await rm(temporary, { recursive: true, force: true });
+  };
+  try {
+    await page.getByRole('heading', { name: '设置本机采集' }).waitFor();
+    await application.evaluate(({ shell }) => { shell.openExternal = async url => { await fetch(url); }; });
+    await page.getByRole('button', { name: '连接 world' }).click();
+    await stateUntil(page, state => state.account.status === 'connected' && !!state.person);
+  } catch (error) { await close(); throw error; }
+  return { application, page, world, sources, profile, home, close };
+}
+
+const shot = (page, name) => process.env.CAPTURE_SCREENSHOTS ? page.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, `${name}.png`) }) : null;
 
 test('a new member sets up capture entirely in the window: one browser login, a source, their tasks and a start date', { timeout: 120000 }, async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'world-native-smoke-'));
@@ -173,8 +206,8 @@ test('a new member sets up capture entirely in the window: one browser login, a 
     assert.equal(await page.getByRole('radio', { name: /Codex/ }).isChecked(), true);
     await page.getByText('在默认位置找到', { exact: true }).waitFor();
     assert.equal(await page.getByRole('radio', { name: /Claude Code/ }).isDisabled(), true);
-    // Step 3: the person's in-progress Tasks and Missions, all selected; another person's Task is not listed.
-    await page.getByText('你负责的 2 个进行中任务，已选 2 个', { exact: true }).waitFor();
+    // Step 3: the person's open Tasks and Missions, all selected; another person's Task is not listed.
+    await page.getByText('你负责的 2 个未关闭任务，已选 2 个', { exact: true }).waitFor();
     await page.getByText('送到 synthetic-company，公司成员可见。', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '确认并开始采集' }).isDisabled(), true);
     for (const name of ['周一', '周二', '周三', '周四', '周五']) await page.getByRole('button', { name, exact: true }).click();
@@ -216,14 +249,13 @@ test('a new member sets up capture entirely in the window: one browser login, a 
     for (const name of ['采集来源', '记到的任务', '开机时在后台运行', '账号']) await page.getByText(name, { exact: true }).waitFor();
     await page.getByRole('button', { name: '停止采集' }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), true);
-    const shot = name => process.env.CAPTURE_SCREENSHOTS ? page.screenshot({ path: join(process.env.CAPTURE_SCREENSHOTS, `${name}.png`) }) : null;
-    await shot('daily');
+    await shot(page, 'daily');
 
     // The login expires: the line becomes the reason and one button; one click restores capture with the same source.
     world.respond(401);
     await page.evaluate(() => window.worldCapture.retry());
     await page.getByText('采集已暂停：登录到期', { exact: true }).waitFor();
-    await shot('login-required');
+    await shot(page, 'login-required');
     // Deletion is confirmed only after the OS store has removed the target.
     await stateUntil(page, state => state.account.message.includes('本机保存的凭证已删除'));
     if (['darwin', 'win32'].includes(process.platform)) await gone(metadata);
@@ -285,6 +317,130 @@ test('a new member sets up capture entirely in the window: one browser login, a 
     await application.close();
     await rm(temporary, { recursive: true, force: true });
   }
+});
+
+test('an established Mission the person leads is listed with its state, can be ticked, and capture starts on it', { timeout: 60000 }, async t => {
+  const mission = { id: randomUUID(), type: 'Mission', title: '企业经营 Context 建模（合成）', mine: true, status: 'established', display_name: '已成立' };
+  const opened = await connectedWindow(t, { tasks: [mission] });
+  const { page, sources } = opened;
+  try {
+    await page.getByText('你负责的 1 个未关闭任务，已选 1 个', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '查看 / 修改' }).click();
+    const entry = page.locator('#targets li', { hasText: mission.title });
+    assert.equal(await entry.locator('.state').textContent(), '已成立');
+    assert.equal(await entry.getByRole('checkbox').isChecked(), true);
+    for (const name of ['周一', '周二', '周三', '周四', '周五']) await page.getByRole('button', { name, exact: true }).click();
+    await page.getByText('最近 7 个工作日，可改', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '确认并开始采集' }).isDisabled(), false);
+    await shot(page, 'targets-established');
+    await page.getByRole('button', { name: '确认并开始采集' }).click();
+    await stateUntil(page, state => state.capture_enabled && !!state.selection_id);
+    assert.deepEqual(sources.submissions.map(item => item.request.choice.target_mission_ids), [[mission.id]]);
+    assert.deepEqual(sources.submissions[0].request.choice.target_task_ids, []);
+  } finally { await opened.close(); }
+});
+
+test('with nothing open to record on, step 3 says why and what to do, and reads again once the person is made responsible', { timeout: 60000 }, async t => {
+  const others = { id: randomUUID(), type: 'Mission', title: '别人负责的 Mission', mine: false, status: 'established', display_name: '已成立' };
+  const closed = { id: randomUUID(), type: 'Task', title: '已关闭的任务', mine: true, status: 'closed', display_name: '已关闭' };
+  const opened = await connectedWindow(t, { tasks: [others, closed] });
+  const { page } = opened;
+  try {
+    await page.getByText('你还没有负责的、没关闭的 Task 或 Mission', { exact: true }).waitFor();
+    assert.match(await page.locator('#targets-empty').innerText(), /成为某个 Task 或 Mission 的负责人，或请上级把任务指派给你/);
+    for (const name of ['周一', '周二', '周三']) await page.getByRole('button', { name, exact: true }).click();
+    await page.getByText('最近 7 个工作日，可改', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '确认并开始采集' }).isDisabled(), true);
+    await shot(page, 'targets-none');
+    others.mine = true;
+    await page.getByRole('button', { name: '重新读取' }).click();
+    await page.getByText('你负责的 1 个未关闭任务，已选 1 个', { exact: true }).waitFor();
+    assert.equal(await page.locator('#targets-empty').isHidden(), true);
+    assert.equal(await page.getByRole('button', { name: '确认并开始采集' }).isDisabled(), false);
+  } finally { await opened.close(); }
+});
+
+test('settings an earlier window built on an Agent\'s one-session choice pause after upgrading and ask only for step 3 again', { timeout: 60000 }, async t => {
+  const agent = randomUUID();
+  let state;
+  const opened = await connectedWindow(t, { prepare: async ({ world, sources, profile, home }) => {
+    const projects = join(home, '.claude', 'projects');
+    await mkdir(projects, { recursive: true });
+    const source_id = 'synthetic-codex-world-01a1';
+    sources.selections.set(agent, { selection_id: agent, version: 1, status: 'active',
+      binding: { scope_id: world.person.scope_id, principal_id: world.person.principal_id },
+      confirmation: { mode: 'current_dialogue', decision: 'confirm' }, authorization_basis: 'reported_current_dialogue',
+      choice: { source: { adapter: 'work-increment/0.1', source_id, locator: `local-capture:${source_id}` }, version_scope: 'authorized_increments',
+        target_task_ids: [], target_mission_ids: [sources.tasks[2].id], audience: 'current_scope_members',
+        read_evidence: { kind: 'own_material', reference: 'codex-session:synthetic-01a1' },
+        transfer_evidence: { kind: 'own_material', reference: 'codex-session:synthetic-01a1' },
+        history: { start_at: '2026-10-26T16:00:00Z', end_at: null, time_zone: 'Asia/Shanghai' } } });
+    // What 0.1.4 left after applying that choice to the Claude Code folder: capture on, entries waiting, a checkpoint.
+    state = join(profile, 'capture-test');
+    await mkdir(state, { recursive: true });
+    await writeFile(join(state, 'settings.json'), JSON.stringify({ format: 'world-capture-host/1', device_id: randomUUID(),
+      location: { root: projects, canonical_root: await realpath(projects) }, source_format: 'claude-session-jsonl/1',
+      selection_id: agent, capture_enabled: true, open_at_login: true }));
+    for (const name of [`extraction-${agent}.json`, `source-${agent}.json`]) await writeFile(join(state, name), '{}');
+  } });
+  const { page, world, sources } = opened;
+  try {
+    await page.getByText(/之前用的是在 Agent 里确认的设置，它不覆盖这里要读的内容/).waitFor();
+    const paused = await page.evaluate(() => window.worldCapture.state());
+    assert.deepEqual([paused.status, paused.enabled, paused.capture_enabled, paused.selection_id], ['reconfirm_required', false, false, null]);
+    // The folder and kind of session are kept; nothing offers to keep the Agent's choice.
+    assert.equal(await page.getByRole('radio', { name: /Claude Code/ }).isChecked(), true);
+    assert.equal(await page.locator('#reuse-choice').isHidden(), true);
+    assert.equal(await page.getByRole('radio', { name: /沿用/ }).count(), 0);
+    await page.getByText('你负责的 2 个未关闭任务，已选 2 个', { exact: true }).waitFor();
+    const saved = JSON.parse(await readFile(join(state, 'settings.json'), 'utf8'));
+    assert.deepEqual([saved.selection_id, saved.capture_enabled, saved.source_format], [null, false, 'claude-session-jsonl/1']);
+    assert.deepEqual((await readdir(state)).filter(name => name.includes(agent)), []);
+    assert.equal(world.calls.some(call => call.method === 'POST' && /\/(imports|runs|revoke)$/.test(call.path)), false);
+    await shot(page, 'reconfirm');
+
+    for (const name of ['周一', '周二', '周三', '周四', '周五']) await page.getByRole('button', { name, exact: true }).click();
+    await page.getByText('最近 7 个工作日，可改', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '确认并开始采集' }).click();
+    await stateUntil(page, view => view.capture_enabled && !!view.selection_id);
+    const [submission] = sources.submissions;
+    assert.equal(submission.confirmation.mode, 'component_window');
+    assert.match(submission.request.choice.source.source_id, /^local-capture-claude-/);
+    assert.equal(world.calls.some(call => call.path === `/v1/world-app/sources/${agent}/revoke`), false);
+  } finally { await opened.close(); }
+});
+
+test('「其他位置…」 offers one Grok; it finds updates.jsonl itself and explains why chat_history.jsonl alone cannot be captured', { timeout: 60000 }, async t => {
+  let history;
+  let sessions;
+  const opened = await connectedWindow(t, { prepare: async ({ home }) => {
+    history = join(home, 'grok-export');
+    sessions = join(home, 'grok-sessions');
+    for (const folder of [history, sessions]) await mkdir(join(folder, 'session-1'), { recursive: true });
+    await writeFile(join(history, 'session-1', 'chat_history.jsonl'), '{}\n');
+    await writeFile(join(sessions, 'session-1', 'chat_history.jsonl'), '{}\n');
+    await writeFile(join(sessions, 'session-1', 'updates.jsonl'), '{}\n');
+  } });
+  const { application, page } = opened;
+  const pick = path => application.evaluate(({ dialog }, picked) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
+  }, path);
+  try {
+    await page.getByRole('button', { name: '其他位置…' }).click();
+    const options = await page.locator('#other-format option').allTextContents();
+    assert.deepEqual(options, ['Codex', 'Claude Code', 'Grok']);
+    await page.locator('#other-format').selectOption({ label: 'Grok' });
+    await pick(history);
+    await page.getByRole('button', { name: '选择位置' }).click();
+    // The reason shows in step 2, next to the picker, and nothing is remembered as the location.
+    await page.locator('#other-path', { hasText: /只找到 chat_history\.jsonl：这个文件没有逐条时间，不能采集/ }).waitFor();
+    assert.equal(await page.getByRole('radio', { name: /Codex/ }).isChecked(), true);
+    await shot(page, 'grok-history-only');
+    await pick(sessions);
+    await page.getByRole('button', { name: '选择位置' }).click();
+    await page.getByText(`已选：${sessions}`, { exact: true }).waitFor();
+    assert.equal(await page.getByRole('radio', { name: /Codex/ }).isChecked(), false);
+  } finally { await opened.close(); }
 });
 
 test('closing the settings window keeps the component running; only quitting from its menu ends it', { timeout: 60000 }, async () => {

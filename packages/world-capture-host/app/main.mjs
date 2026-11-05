@@ -6,7 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { removeLocalLogin, WorldAccount } from '../account.mjs';
 import { runtimeConnection } from '../connection.mjs';
-import { CaptureHost, defaultLocations, formats, messages } from '../host.mjs';
+import { CaptureHost, defaultLocations, formats, grokLocation, messages } from '../host.mjs';
 import { Updates } from '../updates.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -102,15 +102,17 @@ else {
       if (target.origin !== origin) throw new Error('Only the configured world can be opened.');
       await shell.openExternal(target.href);
     };
-    // 「其他位置…」: Codex and Claude Code keep sessions in a folder, a Grok export is one file. Hidden folders such as
+    // 「其他位置…」: Codex and Claude Code keep sessions in a folder; for Grok the person may pick a file or a folder
+    // (Windows offers only a folder for both) and the component finds updates.jsonl in it. Hidden folders such as
     // ~/.codex are shown; the choice is only remembered once the person confirms.
     const chooseOther = async format => {
-      if (!formats.some(item => item[0] === format)) throw new TypeError('Select a supported local format.');
-      const file = format.startsWith('grok-');
-      const properties = [file ? 'openFile' : 'openDirectory', 'showHiddenFiles', ...(process.platform === 'win32' ? ['dontAddToRecent'] : [])];
-      const result = await dialog.showOpenDialog(window, { title: file ? '选择 Grok 导出的会话文件' : '选择会话所在的文件夹',
+      if (!formats.has(format)) throw new TypeError('Select a supported local format.');
+      const grok = format === 'grok-updates-jsonl/1';
+      const properties = [...(grok ? ['openFile'] : []), 'openDirectory', 'showHiddenFiles', ...(process.platform === 'win32' ? ['dontAddToRecent'] : [])];
+      const result = await dialog.showOpenDialog(window, { title: grok ? '选择 Grok 会话所在的位置' : '选择会话所在的文件夹',
         buttonLabel: '选择这个位置', defaultPath: home, properties });
-      return result.canceled ? null : { format, path: result.filePaths[0] };
+      if (result.canceled) return null;
+      return { format, ...(grok ? await grokLocation(result.filePaths[0]) : { path: result.filePaths[0] }) };
     };
     const showWindow = () => {
       if (window.isDestroyed()) return;
@@ -124,7 +126,8 @@ else {
       const view = startupFailed ? null : capture();
       const line = !view ? '需要你处理：组件设置需恢复' : view.enabled ? '采集中'
         : view.capture_enabled && reminders[view.status] ? `需要你处理：${reminders[view.status][0]}`
-          : !view.capture_enabled && ['not_connected', 'source_required'].includes(view.status) ? '需要你处理：完成连接与来源设置'
+          : !view.capture_enabled && ['not_connected', 'source_required', 'reconfirm_required', 'source_unsupported'].includes(view.status)
+            ? '需要你处理：完成连接与来源设置'
             : view.capture_enabled && view.status === 'connection_unavailable' ? '连接中断，正在自动重试' : '已暂停';
       return Menu.buildFromTemplate([
         { label: `world 来源采集 · ${line}`, enabled: false }, { type: 'separator' },
@@ -178,7 +181,6 @@ else {
       setupOptions: () => host.setupOptions(),
       suggest: value => host.suggest(value),
       setup: async value => { await host.setup(value); return state(); },
-      adopt: async value => { await host.adopt(value); return state(); },
       relocate: async value => { await host.relocate(value); return state(); },
       chooseOther,
       copyExtract: () => {

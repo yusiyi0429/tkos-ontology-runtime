@@ -1,5 +1,9 @@
 import { selectedHistoryMatches } from '@tkos/world-capture';
 
+// The object types the window offers as targets, each with the lifecycle states that end it (world 0.3 registry):
+// ordinary progress lands on a Task only for its DRI and on a Mission only as a progress fact, in any state before these.
+const targetTypes = { Task: ['closed', 'cancelled'], Mission: ['closed', 'cancelled'] };
+
 // One HTTPS world origin; plain HTTP only for a loopback test service.
 export function worldOrigin(origin) {
   const url = new URL(origin);
@@ -64,21 +68,23 @@ export function runtimeConnection({ origin, credential, resolve = null, onLoginR
   };
   return {
     identity, selection, resolve,
-    // In-progress Tasks and Missions this person is responsible for, read with the person's own existing world reads:
-    // ordinary progress lands on a Task only for its DRI and on a Mission only as a progress fact.
+    // Tasks and Missions this person is responsible for that are not closed, read with the person's own world reads.
     targets: async principal_id => {
       const listed = [];
-      for (const type of ['Task', 'Mission']) {
-        listed.push(...(await pages(`/v1/world/objects?type=${type}&limit=100`)).filter(item => item.lifecycle?.status === 'in_progress'));
+      for (const [type, terminal] of Object.entries(targetTypes)) {
+        listed.push(...(await pages(`/v1/world/objects?type=${type}&limit=100`))
+          .filter(item => typeof item.lifecycle?.status === 'string' && !terminal.includes(item.lifecycle.status)));
       }
       const mine = [];
       for (let index = 0; index < listed.length; index += 6) {
-        const read = await Promise.all(listed.slice(index, index + 6).map(item => json(`/v1/world/objects/${encodeURIComponent(item.object_id)}`)));
-        for (const object of read) {
-          if (object?.identity?.responsible?.principals?.some(person => person.principal_id === principal_id)) {
-            mine.push({ id: object.object_id, type: object.business.object_type, title: object.business.title ?? '' });
-          }
-        }
+        const batch = listed.slice(index, index + 6);
+        const read = await Promise.all(batch.map(item => json(`/v1/world/objects/${encodeURIComponent(item.object_id)}`)));
+        read.forEach((object, at) => {
+          if (!object?.identity?.responsible?.principals?.some(person => person.principal_id === principal_id)) return;
+          const { status, display_name } = batch[at].lifecycle;
+          mine.push({ id: object.object_id, type: object.business.object_type, title: object.business.title ?? '',
+            status, status_label: display_name ?? status });
+        });
       }
       return mine;
     },
@@ -86,16 +92,6 @@ export function runtimeConnection({ origin, credential, resolve = null, onLoginR
     prepare: body => json('/v1/world-app/sources/prepare', body),
     choose: async body => (await json('/v1/world-app/sources', body)).selection,
     revoke: (id, expected_version) => json(`/v1/world-app/sources/${encodeURIComponent(id)}/revoke`, { expected_version }),
-    selections: async () => {
-      const items = [];
-      let cursor;
-      do {
-        const page = await json('/v1/world-app/sources?limit=100' + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''));
-        items.push(...page.items);
-        cursor = page.next_cursor;
-      } while (cursor);
-      return items.filter(item => item.status === 'active' && item.choice.source.locator.startsWith('local-capture:'));
-    },
     authorize: async source => {
       const person = await identity();
       return person.access_level === 'full' && person.principal_id === source.binding.principal_id

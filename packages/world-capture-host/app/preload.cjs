@@ -9,7 +9,6 @@ contextBridge.exposeInMainWorld('worldCapture', {
   setupOptions: action('setupOptions'),
   suggest: action('suggest'),
   setup: action('setup'),
-  adopt: action('adopt'),
   relocate: action('relocate'),
   chooseOther: action('chooseOther'),
   copyExtract: action('copyExtract'),

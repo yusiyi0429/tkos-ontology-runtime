@@ -125,6 +125,19 @@ def _selected_capture(world, tmp_path):
         "confirmed_at": datetime.now(timezone.utc).isoformat()}})
     assert selected.status_code == 200, "Source selection failed."
     selection = selected.json()["selection"]
+    path, moment = _session(tmp_path)
+    source = {"source_id": source_id, "device_id": "synthetic-device-a", "root": str(tmp_path / "selected-sessions"),
+              "canonical_root": str((tmp_path / "selected-sessions").resolve()),
+              "format": "codex-rollout-jsonl/1", "selection_id": selection["selection_id"], "selection_version": selection["version"],
+              "binding": selection["binding"], "history": {"from": selection["choice"]["history"]["start_at"], "to": None}}
+    item = {"classification": "fact", "target_ref": world.w.ref(task), "field_key": "state/current_state",
+            "value": "Synthetic capture validation passed; completion remains undecided.",
+            "quote": "本地验证通过，未经正式完成确认。", "occurred_at": moment.isoformat()}
+    return client, task, source, item, path
+
+
+def _session(tmp_path):
+    """One synthetic Codex session under tmp_path/selected-sessions: a request, a tool output that stays local, an answer."""
     moment = datetime.now(timezone.utc)
     path = tmp_path / "selected-sessions/2025/01/01/rollout.jsonl"
     path.parent.mkdir(parents=True)
@@ -135,14 +148,7 @@ def _selected_capture(world, tmp_path):
         {"type": "event_msg", "timestamp": moment.isoformat(), "payload": {"type": "task_complete", "turn_id": "synthetic-turn-1", "last_agent_message": "合成报告：本地验证通过，未经正式完成确认。"}},
     ]
     path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in records))
-    source = {"source_id": source_id, "device_id": "synthetic-device-a", "root": str(tmp_path / "selected-sessions"),
-              "canonical_root": str((tmp_path / "selected-sessions").resolve()),
-              "format": "codex-rollout-jsonl/1", "selection_id": selection["selection_id"], "selection_version": selection["version"],
-              "binding": selection["binding"], "history": {"from": selection["choice"]["history"]["start_at"], "to": None}}
-    item = {"classification": "fact", "target_ref": world.w.ref(task), "field_key": "state/current_state",
-            "value": "Synthetic capture validation passed; completion remains undecided.",
-            "quote": "本地验证通过，未经正式完成确认。", "occurred_at": moment.isoformat()}
-    return client, task, source, item, path
+    return path, moment
 
 
 def _imports(client, source):

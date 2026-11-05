@@ -14,8 +14,8 @@ const clock = value => {
 
 let state = null;
 // What the person is choosing in the window; nothing here is sent until they confirm.
-const draft = { editing: false, format: null, root: null, targets: null, selected: new Set(), workdays: null,
-  suggested: null, start_date: null, mode: 'reuse', loading: false, problem: null };
+const draft = { editing: false, format: null, root: null, kept: null, picked: null, targets: [], targetsState: 'unread',
+  selected: new Set(), workdays: null, suggested: null, start_date: null, mode: 'reuse', problem: null };
 
 function setupNeeded() {
   if (draft.editing) return true;
@@ -109,18 +109,11 @@ function renderDetails() {
   $('revocation').textContent = state.account.revocation;
 }
 
-function agentChoices() { return state.choices.filter(item => item.id !== state.selection_id); }
-
-// What step 3 can keep instead of a new confirmation: this device's current choice when only the folder changes,
-// otherwise a source the person already confirmed in an Agent.
+// What step 3 can keep instead of a new confirmation: the choice this window confirmed on this device for this kind of
+// session, when only the folder changes. The host binds no other kind of choice, so a current one with its dates is it.
 function reusable() {
-  if (draft.editing && state.selection_id && draft.format === state.source_format && state.history) {
-    return { kind: 'current', id: state.selection_id,
-      text: `沿用当前设置（从 ${day(state.history.start_at)} 起 · 记到 ${state.targets} 个任务）` };
-  }
-  const choice = agentChoices()[0];
-  return choice ? { kind: 'agent', id: choice.id,
-    text: `用你在 Agent 里确认过的设置（从 ${day(choice.history.start_at)} 起 · 记到 ${choice.targets} 个任务）` } : null;
+  return draft.editing && state.selection_id && draft.format === state.source_format && state.history
+    ? `沿用当前设置（从 ${day(state.history.start_at)} 起 · 记到 ${state.targets} 个任务）` : null;
 }
 
 function renderSetup() {
@@ -142,13 +135,23 @@ function renderSetup() {
   $('account-problem').classList.toggle('warn', account.status !== 'disconnected');
   for (const id of ['step-source', 'step-scope']) $(id).classList.toggle('muted', !connected);
 
+  // Settings paused for reconfirmation keep their folder and format, so only step 3 is chosen again. The pause can
+  // arrive after this step was first drawn (for example right after logging in), so it takes over the draft once.
+  if (state.status === 'reconfirm_required' && state.location && draft.kept !== state.location) {
+    Object.assign(draft, { kept: state.location, format: state.source_format, root: state.location_default ? null : state.location });
+    if (draft.root !== null) {
+      $('other-panel').hidden = false;
+      $('other').setAttribute('aria-expanded', 'true');
+      $('other-format').value = draft.format;
+    }
+  }
   if (!draft.format) draft.format = state.locations.find(item => item.found)?.format ?? state.source_format;
   const rows = state.locations.map(item => {
     const option = document.createElement('label');
     option.className = `option${item.found ? '' : ' missing'}`;
     const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'format', value: item.format,
       checked: draft.root === null && draft.format === item.format, disabled: !connected || !item.found });
-    radio.onchange = () => { draft.format = item.format; draft.root = null; draft.suggested = null; render(); suggest(); };
+    radio.onchange = () => { Object.assign(draft, { format: item.format, root: null, picked: null, suggested: null }); render(); suggest(); };
     const where = Object.assign(document.createElement('span'), { className: 'where', textContent: item.found ? '在默认位置找到' : '默认位置没找到' });
     option.append(radio, ` ${item.label}`, where);
     return option;
@@ -156,29 +159,36 @@ function renderSetup() {
   $('locations').replaceChildren(...rows);
   $('other').disabled = !connected;
   $('other-choose').disabled = !connected;
-  $('other-path').hidden = draft.root === null;
-  $('other-path').textContent = draft.root ? `已选：${draft.root}` : '';
+  // Why the location just picked cannot be used, shown where it was picked.
+  $('other-path').hidden = draft.root === null && !draft.picked;
+  $('other-path').textContent = draft.picked ?? (draft.root ? `已选：${draft.root}` : '');
+  $('other-path').classList.toggle('warn', !!draft.picked);
 
   const reuse = reusable();
-  $('agent-choice').hidden = !reuse;
-  if (reuse) $('agent-choice-text').textContent = reuse.text;
+  $('reuse-choice').hidden = !reuse;
+  if (reuse) $('reuse-choice-text').textContent = reuse;
   for (const radio of document.querySelectorAll('input[name="scope-mode"]')) radio.checked = radio.value === draft.mode;
-  const agentMode = !!reuse && draft.mode === 'reuse';
-  $('scope-new').hidden = agentMode;
+  const reusing = !!reuse && draft.mode === 'reuse';
+  $('scope-new').hidden = reusing;
   const targets = draft.targets;
-  $('targets-summary').textContent = !connected ? '连接后列出你负责的进行中任务'
-    : draft.loading && !targets ? '正在读取你负责的任务…'
-      : !targets ? '暂时读不到你负责的任务，请稍后重试'
-        : !targets.length ? '你目前没有负责的进行中任务'
-          : `你负责的 ${targets.length} 个进行中任务，已选 ${draft.selected.size} 个`;
-  $('targets-toggle').hidden = !targets?.length;
-  $('targets').replaceChildren(...(targets ?? []).map(item => {
+  const read = draft.targetsState === 'read';
+  const none = connected && read && !targets.length;
+  $('targets-summary').textContent = !connected ? '连接后列出你负责的、还没关闭的任务'
+    : draft.targetsState === 'failed' ? '暂时读不到你负责的任务'
+      : !read ? '正在读取你负责的任务…'
+        : none ? '你还没有负责的、没关闭的 Task 或 Mission'
+          : `你负责的 ${targets.length} 个未关闭任务，已选 ${draft.selected.size} 个`;
+  $('targets-toggle').hidden = !(read && targets.length);
+  $('targets-reload').hidden = !(none || (connected && draft.targetsState === 'failed'));
+  $('targets-empty').hidden = !none;
+  $('targets').replaceChildren(...targets.map(item => {
     const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: draft.selected.has(item.id) });
     box.onchange = () => { if (box.checked) draft.selected.add(item.id); else draft.selected.delete(item.id); render(); };
     const entry = document.createElement('li');
     const text = document.createElement('label');
     text.append(box, Object.assign(document.createElement('span'), { className: 'type', textContent: item.type === 'Mission' ? 'Mission' : 'Task' }),
-      Object.assign(document.createElement('span'), { textContent: item.title || '（无标题）' }));
+      Object.assign(document.createElement('span'), { textContent: item.title || '（无标题）' }),
+      Object.assign(document.createElement('span'), { className: 'state', textContent: item.status_label }));
     entry.append(text);
     return entry;
   }));
@@ -201,14 +211,15 @@ function renderSetup() {
     : draft.start_date && draft.start_date === draft.suggested ? '最近 7 个工作日，可改' : draft.start_date ? '开始日期，可改' : '正在算建议日期…';
   $('company-line').textContent = connected ? `送到 ${state.person.company}，公司成员可见。` : '';
 
-  const ready = connected && !state.busy && (agentMode || (draft.selected.size > 0 && draft.workdays.size > 0 && !!draft.start_date))
+  const ready = connected && !state.busy && (reusing || (draft.selected.size > 0 && draft.workdays.size > 0 && !!draft.start_date))
     && (draft.root !== null || state.locations.some(item => item.format === draft.format && item.found));
   $('confirm').disabled = !ready;
-  const problem = draft.problem ?? (['confirmation_unsupported', 'setup_refused'].includes(state.status) ? state.message : null);
+  const problem = draft.problem
+    ?? (['confirmation_unsupported', 'setup_refused', 'reconfirm_required', 'source_unsupported'].includes(state.status) ? state.message : null);
   $('setup-problem').hidden = !problem;
   $('setup-problem').textContent = problem ?? '';
   $('cancel-setup').hidden = !draft.editing;
-  if (connected && draft.targets === null && !draft.loading) loadTargets();
+  if (connected && draft.targetsState === 'unread') loadTargets();
 }
 
 function render(next) {
@@ -234,16 +245,20 @@ async function run(work) {
   catch { draft.problem = '这项操作未完成，原设置与进度已保留。请重试。'; render(); }
 }
 
+// A failed read waits for the person's 「重新读取」 rather than asking world again on every render.
 async function loadTargets() {
-  draft.loading = true;
-  try {
-    const options = await api.setupOptions();
-    if (Array.isArray(options?.targets)) {
-      draft.targets = options.targets;
-      // Every in-progress Task and Mission the person is responsible for is selected by default; they may untick some.
-      draft.selected = new Set(options.targets.map(item => item.id));
-    } else if (options) render(options);
-  } finally { draft.loading = false; render(); }
+  draft.targetsState = 'loading';
+  const options = await api.setupOptions().catch(() => null);
+  if (Array.isArray(options?.targets)) {
+    draft.targets = options.targets;
+    // Every open Task and Mission the person is responsible for is selected by default; they may untick some.
+    draft.selected = new Set(options.targets.map(item => item.id));
+    draft.targetsState = 'read';
+  } else {
+    draft.targetsState = 'failed';
+    if (options) state = options;
+  }
+  render();
 }
 
 let suggesting = 0;
@@ -275,11 +290,13 @@ $('other').onclick = () => {
 };
 $('other-choose').onclick = async () => {
   const chosen = await api.chooseOther($('other-format').value).catch(() => null);
+  if (chosen?.problem) { Object.assign(draft, { root: null, picked: chosen.problem }); render(); return; }
   if (!chosen?.path) return;
-  Object.assign(draft, { format: chosen.format, root: chosen.path, suggested: null });
+  Object.assign(draft, { format: chosen.format, root: chosen.path, picked: null, suggested: null });
   render();
   suggest();
 };
+$('targets-reload').onclick = () => { draft.targetsState = 'unread'; render(); };
 $('targets-toggle').onclick = () => {
   const open = $('targets').hidden;
   $('targets').hidden = !open;
@@ -290,9 +307,7 @@ for (const radio of document.querySelectorAll('input[name="scope-mode"]')) {
   radio.onchange = () => { draft.mode = radio.value; render(); if (draft.mode === 'new' && draft.workdays?.size) suggest(); };
 }
 $('confirm').onclick = () => run(async () => {
-  const reuse = draft.mode === 'reuse' ? reusable() : null;
-  const result = reuse?.kind === 'current' ? await api.relocate({ root: draft.root })
-    : reuse ? await api.adopt({ selection_id: reuse.id, format: draft.format, root: draft.root })
+  const result = draft.mode === 'reuse' && reusable() ? await api.relocate({ root: draft.root })
     : await api.setup({ format: draft.format, root: draft.root, time_zone: timeZone, start_date: draft.start_date, workdays: [...draft.workdays],
       task_ids: draft.targets.filter(item => item.type === 'Task' && draft.selected.has(item.id)).map(item => item.id),
       mission_ids: draft.targets.filter(item => item.type === 'Mission' && draft.selected.has(item.id)).map(item => item.id) });

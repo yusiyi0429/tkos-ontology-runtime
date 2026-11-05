@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { prepareSourceLocation, selectedSource } from '@tkos/world-capture';
 import { watchSource } from '@tkos/world-capture/orchestration';
 import { runStoredSource } from '@tkos/world-capture/checkpoint';
@@ -9,10 +9,13 @@ import { privateDirectory } from './private-directory.mjs';
 import { AgentExtraction, channelFiles, openChannel } from './extraction.mjs';
 import { AutoRounds } from './auto-rounds.mjs';
 
-export const formats = [
-  ['codex-rollout-jsonl/1', 'Codex'], ['claude-session-jsonl/1', 'Claude Code'],
-  ['grok-history-jsonl/1', 'Grok 历史导出'], ['grok-updates-jsonl/1', 'Grok 增量'],
-];
+// The kinds of session the window offers: the name on screen, and the name inside this device's window source id.
+// Grok is offered only as updates.jsonl: its history export (chat_history.jsonl) has no time on each entry.
+export const formats = new Map([
+  ['codex-rollout-jsonl/1', { label: 'Codex', name: 'codex' }],
+  ['claude-session-jsonl/1', { label: 'Claude Code', name: 'claude' }],
+  ['grok-updates-jsonl/1', { label: 'Grok', name: 'grok-updates' }],
+]);
 // Where Codex and Claude Code keep their sessions unless the person moved them. Before the person confirms, the window
 // only checks that the folder exists; it never lists or reads it.
 export function defaultLocations({ home = homedir(), env = process.env } = {}) {
@@ -26,13 +29,48 @@ export function defaultLocations({ home = homedir(), env = process.env } = {}) {
 // much earlier than an entry's first observation the hook's call may have come (it asks as the turn ends).
 const HOOK_SILENCE = 10 * 60 * 1000;
 const HOOK_SLACK = 5 * 60 * 1000;
-const label = format => formats.find(item => item[0] === format)?.[1] ?? format;
-const sourceName = { 'codex-rollout-jsonl/1': 'codex', 'claude-session-jsonl/1': 'claude', 'grok-history-jsonl/1': 'grok-history',
-  'grok-updates-jsonl/1': 'grok-updates' };
+const label = format => formats.get(format)?.label ?? format;
+const sourceId = (format, device_id) => formats.has(format) && `local-capture-${formats.get(format).name}-${device_id}`;
+
+// The only choices this component reads under: confirmed by the person in this window, on this device, for this kind
+// of session. A choice confirmed in an Agent covers what that Agent said it would read (for example one Codex session),
+// which a folder picked here can exceed, and the choice records no format or folder to compare against.
+export function ownSelection(selection, { device_id, format }) {
+  const id = sourceId(format, device_id);
+  return !!id && selection?.status === 'active' && selection.confirmation?.mode === 'component_window'
+    && selection.choice?.source?.source_id === id && selection.choice.source.locator === `local-capture:${id}`;
+}
+
 const workdaysValid = value => Array.isArray(value) && value.length > 0 && value.length <= 7
   && new Set(value).size === value.length && value.every(day => Number.isInteger(day) && day >= 1 && day <= 7);
 const days = workdays => [...workdays].sort((a, b) => a - b);
 const isDate = value => typeof value === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+
+const grokHistoryOnly = '只找到 chat_history.jsonl：这个文件没有逐条时间，不能采集。请选 Grok 会话里有 updates.jsonl 的位置。';
+const grokMissing = '这里没有找到 Grok 的会话记录 updates.jsonl，请换一个位置。';
+
+// 「其他位置…」 for Grok: the person picks updates.jsonl, a file beside it, or a folder of sessions. Before they confirm
+// only names are looked at, never contents; a folder is searched by name until its first updates.jsonl, within a bound
+// so a very broad folder answers instead of hanging.
+export async function grokLocation(picked) {
+  if ((await stat(picked)).isFile()) {
+    if (basename(picked).endsWith('updates.jsonl')) return { path: picked };
+    const beside = join(dirname(picked), 'updates.jsonl');
+    if (await stat(beside).then(info => info.isFile(), () => false)) return { path: beside };
+    return { problem: basename(picked) === 'chat_history.jsonl' ? grokHistoryOnly : grokMissing };
+  }
+  let history = false;
+  const folders = [picked];
+  for (let seen = 0; folders.length && seen < 20000;) {
+    for (const entry of await readdir(folders.pop(), { withFileTypes: true }).catch(() => [])) {
+      seen += 1;
+      if (entry.isDirectory()) folders.push(join(entry.parentPath, entry.name));
+      else if (entry.isFile() && entry.name.endsWith('updates.jsonl')) return { path: picked };
+      else if (entry.name === 'chat_history.jsonl') history = true;
+    }
+  }
+  return { problem: history ? grokHistoryOnly : grokMissing };
+}
 
 // The local calendar date of an instant in the person's time zone.
 export function zonedDate(instant, timeZone) {
@@ -60,8 +98,10 @@ export const messages = {
   connection_unavailable: '暂时无法核对 world 授权，采集已暂停。连接恢复后可重试。',
   source_location_changed: '所选目录的位置已变化，请重新选择来源。',
   stopped: '采集已停止。再次启用时会先核对当前授权与原进度。',
-  confirmation_unsupported: '当前 world 还不能在窗口里确认来源。请在 Agent 中确认来源，再回到这里继续。',
+  confirmation_unsupported: '当前 world 版本还不能在窗口里确认来源，原设置没有改动。请联系管理员把 world 升级后再试。',
+  reconfirm_required: '采集已暂停：之前用的是在 Agent 里确认的设置，它不覆盖这里要读的内容。请在第 3 步重新确认从哪天起、记到哪些任务。',
   setup_refused: 'world 没有接受这项来源选择，原设置未改。请重新选择任务或开始日期后再试。',
+  source_unsupported: '采集已停止：之前选的 Grok 历史导出（chat_history.jsonl）没有逐条时间，不能采集。请重新选择从哪里采集。',
   ready: '可启动；提炼由在线 Agent 完成，Agent 关闭时显示待提炼。',
   awaiting_extraction: '有变化等待原来源 Agent 在线提炼。Agent 关闭期间保留覆盖缺口，原文仍留在本机来源。',
   running: '正在处理获准变化。业务处理结果以 world 中的回执为准。',
@@ -103,10 +143,9 @@ export class CaptureHost {
     this.connection = connection;
     this.onChange = onChange;
     this.settings = { format: 'world-capture-host/1', device_id: randomUUID(), location: null,
-      source_format: formats[0][0], selection_id: null, capture_enabled: false, open_at_login: true };
+      source_format: formats.keys().next().value, selection_id: null, capture_enabled: false, open_at_login: true };
     this.status = 'not_connected';
     this.person = null;
-    this.choices = [];
     this.source = null;
     this.enabled = false;
     this.busy = null;
@@ -114,6 +153,8 @@ export class CaptureHost {
     this.coverage = null;
     this.extraction = null;
     this.channel = null;
+    // Why setup is needed again, kept until the person confirms in the window.
+    this.notice = null;
   }
 
   async save() {
@@ -127,10 +168,11 @@ export class CaptureHost {
     const known = this.known?.selection_id === this.settings.selection_id ? this.known : null;
     const choice = this.selection?.choice ?? known?.choice;
     return { version: this.version, device_id: this.settings.device_id, location: this.settings.location?.root ?? null,
+      location_default: !!this.settings.location
+        && this.settings.location.root === this.locations.find(item => item.format === this.settings.source_format)?.path,
       source_format: this.settings.source_format, source_label: label(this.settings.source_format), selection_id: this.settings.selection_id,
       source_id: choice?.source.source_id ?? null,
-      person: this.person ?? known?.person ?? null, choices: this.choices.map(item => ({ id: item.selection_id, history: item.choice.history,
-        targets: item.choice.target_task_ids.length + (item.choice.target_mission_ids?.length ?? 0) })),
+      person: this.person ?? known?.person ?? null,
       history: choice?.history ?? null, targets: choice ? choice.target_task_ids.length + (choice.target_mission_ids?.length ?? 0) : 0,
       locations: this.locations.map(item => ({ format: item.format, label: label(item.format), found: this.found[item.format] === true })),
       workdays: this.settings.workdays ?? null,
@@ -156,10 +198,12 @@ export class CaptureHost {
 
   async refresh() {
     await this.locate();
+    if (!formats.has(this.settings.source_format)) {
+      await this.release('source_unsupported', { source_format: formats.keys().next().value, location: null });
+    }
     if (!this.connection) { this.changed('not_connected'); return this.view(); }
     try {
       this.person = await this.connection.identity();
-      this.choices = await this.connection.selections();
       this.source = null;
       this.selection = null;
       this.coverage = null;
@@ -168,16 +212,20 @@ export class CaptureHost {
         const selection = await this.connection.selection(this.settings.selection_id);
         if (selection.status === 'revoked') await AgentExtraction.discard(this.directory, this.settings.selection_id);
         if (selection.status !== 'active') throw new Error('permission_denied');
-        const source = selectedSource({ selection, location: this.settings.location,
-          device_id: this.settings.device_id, format: this.settings.source_format });
-        if (!await this.connection.authorize(source)) throw new Error('permission_denied');
-        this.source = source;
-        this.selection = selection;
-        this.known = { selection_id: selection.selection_id, choice: selection.choice, person: this.person };
-        this.coverage = await this.connection.runs(source.selection_id);
-        if (!this.connection.resolve) this.extraction = await AgentExtraction.open(this.directory, source);
+        if (!ownSelection(selection, { device_id: this.settings.device_id, format: this.settings.source_format })) {
+          await this.release('reconfirm_required');
+        } else {
+          const source = selectedSource({ selection, location: this.settings.location,
+            device_id: this.settings.device_id, format: this.settings.source_format });
+          if (!await this.connection.authorize(source)) throw new Error('permission_denied');
+          this.source = source;
+          this.selection = selection;
+          this.known = { selection_id: selection.selection_id, choice: selection.choice, person: this.person };
+          this.coverage = await this.connection.runs(source.selection_id);
+          if (!this.connection.resolve) this.extraction = await AgentExtraction.open(this.directory, source);
+        }
       }
-      this.changed(!this.source ? 'source_required' : 'ready');
+      this.changed(this.source ? 'ready' : this.notice ?? 'source_required');
     } catch (error) {
       await this.stop();
       this.source = null;
@@ -185,44 +233,49 @@ export class CaptureHost {
       this.coverage = null;
       this.extraction = null;
       this.person = null;
-      this.choices = [];
       this.changed(messages[error.message] ? error.message : 'connection_unavailable');
     }
     return this.view();
   }
 
+  // Settings this component will not read under: stop, drop what was read under them on this device (pending
+  // extraction and checkpoint), keep the folder and format unless the format is no longer offered, and wait for the
+  // person to confirm again in the window. The choice itself stays in world, where it still covers what it was
+  // confirmed for.
+  async release(notice, settings = {}) {
+    await this.stop();
+    await this.forget(this.settings.selection_id);
+    this.settings = { ...this.settings, ...settings, selection_id: null, capture_enabled: false };
+    await this.save();
+    this.notice = notice;
+  }
+
+  async forget(selectionId) {
+    await AgentExtraction.discard(this.directory, selectionId);
+    if (!selectionId) return;
+    try { await unlink(join(this.directory, `source-${selectionId}.json`)); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+
   async chooseLocation(root, format) {
-    if (!formats.some(item => item[0] === format)) throw new TypeError('Select a supported local format.');
+    if (!formats.has(format)) throw new TypeError('Select a supported local format.');
     await this.stop();
     const location = await prepareSourceLocation(root);
     await AgentExtraction.discard(this.directory, this.settings.selection_id);
     this.settings = { ...this.settings, location, source_format: format, selection_id: null, capture_enabled: false };
+    this.notice = null;
     await this.save();
     return this.refresh();
   }
 
-  async chooseSelection(id) {
-    if (!this.connection || !this.settings.location) return this.view();
-    await this.stop();
-    const selection = this.choices.find(item => item.selection_id === id);
-    if (!selection) throw new TypeError('Choose a source authorized for this person and company.');
-    const source = selectedSource({ selection, location: this.settings.location,
-      device_id: this.settings.device_id, format: this.settings.source_format });
-    if (!await this.connection.authorize(source)) throw new Error('permission_denied');
-    if (this.settings.selection_id !== id) await AgentExtraction.discard(this.directory, this.settings.selection_id);
-    this.settings = { ...this.settings, selection_id: id, capture_enabled: false };
-    await this.save();
-    return this.refresh();
-  }
-
-  // What the window lists in its third step: the person's in-progress Tasks and Missions and the company it goes to.
+  // What the window lists in its third step: the person's open Tasks and Missions and the company it goes to.
   async setupOptions() {
     if (!this.connection || !this.person) return { targets: [], company: null };
     return { targets: await this.connection.targets(this.person.principal_id), company: this.person.company };
   }
 
   sourceChoice(format, { task_ids = [], mission_ids = [], history = null } = {}) {
-    const source_id = `local-capture-${sourceName[format]}-${this.settings.device_id}`;
+    const source_id = sourceId(format, this.settings.device_id);
     const evidence = kind => ({ kind: 'own_material', reference: `world-capture:window/${this.settings.device_id}/${kind}` });
     return { source: { adapter: 'work-increment/0.1', source_id, locator: `local-capture:${source_id}` },
       version_scope: 'authorized_increments', target_task_ids: task_ids, ...(mission_ids.length ? { target_mission_ids: mission_ids } : {}),
@@ -233,7 +286,7 @@ export class CaptureHost {
   // The seven-workday suggestion is world's, computed from the weekdays the person ticked in their own time zone; it
   // is only a suggestion and the person may pick another date.
   async suggest({ format, workdays, time_zone }) {
-    if (!formats.some(item => item[0] === format) || !workdaysValid(workdays)) throw new TypeError('Tick the weekdays you actually work.');
+    if (!formats.has(format) || !workdaysValid(workdays)) throw new TypeError('Tick the weekdays you actually work.');
     await this.remember({ workdays: days(workdays) });
     const calendar = { kind: 'weekly', reference: `world-capture:calendar/weekly/${days(workdays).join('')}`, time_zone, working_weekdays: days(workdays) };
     const prepared = await this.connection.prepare({ choice: this.sourceChoice(format), calendar });
@@ -245,7 +298,7 @@ export class CaptureHost {
   // 「确认并开始采集」: the person's explicit consent to this one source choice, given in the window. The component
   // prepares and submits it with its own connection, recorded as a window confirmation, then enables capture.
   async setup({ format, root, task_ids = [], mission_ids = [], start_date, time_zone, workdays }) {
-    if (!formats.some(item => item[0] === format)) throw new TypeError('Select a supported local format.');
+    if (!formats.has(format)) throw new TypeError('Select a supported local format.');
     if (!task_ids.length && !mission_ids.length) throw new TypeError('Choose at least one Task or Mission to record progress on.');
     if (!isDate(start_date) || !workdaysValid(workdays)) throw new TypeError('Choose your workdays and a start date.');
     const path = root ?? this.locations.find(item => item.format === format)?.path;
@@ -268,14 +321,15 @@ export class CaptureHost {
       return this.view();
     }
     await this.stop();
-    // The window's earlier choice on this device is no longer used once replaced; another device's or an Agent's stays.
+    // The window's earlier choice on this device (the only kind it reads under) is no longer used once replaced.
     const previous = this.selection;
-    if (previous && previous.selection_id !== selection.selection_id && previous.choice.source.source_id.endsWith(this.settings.device_id)) {
+    if (previous && previous.selection_id !== selection.selection_id) {
       await this.connection.revoke(previous.selection_id, previous.version).catch(() => {});
     }
     await AgentExtraction.discard(this.directory, this.settings.selection_id);
     this.settings = { ...this.settings, location, source_format: format, selection_id: selection.selection_id,
       capture_enabled: true, workdays: days(workdays) };
+    this.notice = null;
     await this.save();
     return this.start();
   }
@@ -288,22 +342,10 @@ export class CaptureHost {
     const path = root ?? this.locations.find(item => item.format === this.settings.source_format)?.path;
     await this.stop();
     const location = await prepareSourceLocation(path);
-    if (location.canonical_root !== this.settings.location.canonical_root) {
-      await AgentExtraction.discard(this.directory, this.settings.selection_id);
-      try { await unlink(join(this.directory, `source-${this.settings.selection_id}.json`)); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-    }
+    if (location.canonical_root !== this.settings.location.canonical_root) await this.forget(this.settings.selection_id);
     this.settings = { ...this.settings, location, capture_enabled: true };
     await this.save();
     return this.start();
-  }
-
-  // A source the person already confirmed in an Agent keeps that confirmation; the window only adds where it is.
-  async adopt({ selection_id, format, root }) {
-    const path = root ?? this.locations.find(item => item.format === format)?.path;
-    await this.chooseLocation(path, format);
-    await this.chooseSelection(selection_id);
-    return this.enable();
   }
 
   // New entries keep arriving from Codex sessions, but the plugin's hook, which asks at the end of every turn in those

@@ -2,9 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareSourceLocation } from '@tkos/world-capture';
 import { CaptureHost } from '../host.mjs';
 
-export async function fixture(t, { semantic = true } = {}) {
+// A host the person already set up in its window: this device's settings name the selected folder and the window's
+// own confirmed choice for that kind of session; capture is not enabled yet.
+export async function fixture(t, { semantic = true, format = 'codex-rollout-jsonl/1' } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'world-host-'));
   const hosts = [];
   t.after(async () => {
@@ -16,13 +19,12 @@ export async function fixture(t, { semantic = true } = {}) {
   await mkdir(local);
   const at = new Date(Date.now() - 1000).toISOString();
   const binding = { scope_id: randomUUID(), principal_id: randomUUID() };
-  const selection = { selection_id: randomUUID(), version: 1, status: 'active', binding, choice: {
-    source: { source_id: 'synthetic-source', locator: 'local-capture:synthetic-source' },
-    version_scope: 'authorized_increments', target_task_ids: [randomUUID()],
-    read_evidence: { kind: 'own_material', reference: 'synthetic:read' },
-    transfer_evidence: { kind: 'own_material', reference: 'synthetic:transfer' },
-    history: { start_at: '2026-01-01T00:00:00Z', end_at: null, time_zone: 'UTC' },
-  } };
+  const selection = { selection_id: randomUUID(), version: 1, status: 'active', binding,
+    confirmation: { mode: 'component_window', decision: 'confirm' } };
+  await mkdir(directory, { mode: 0o700 });
+  await writeFile(join(directory, 'settings.json'), JSON.stringify({ format: 'world-capture-host/1', device_id: randomUUID(),
+    location: await prepareSourceLocation(await realpath(local)), source_format: format, selection_id: selection.selection_id,
+    capture_enabled: false }), { mode: 0o600 });
   const file = join(local, 'session.jsonl');
   const record = turn => JSON.stringify({ type: 'event_msg', timestamp: at,
     payload: { type: 'task_complete', turn_id: turn, last_agent_message: 'RAW_SYNTHETIC_CONTENT_STAYS_LOCAL' } }) + '\n';
@@ -33,7 +35,7 @@ export async function fixture(t, { semantic = true } = {}) {
   let allowed = true;
   const connection = {
     identity: async () => ({ ...binding, person: '合成测试成员', company: '合成测试公司', access_level: 'full' }),
-    selections: async () => [selection], selection: async () => selection,
+    selection: async () => selection,
     authorize: async () => allowed,
     resolve: semantic ? () => { resolved += 1; return { classification: 'fact', target_ref: `${selection.choice.target_task_ids[0]}@1`,
       field_key: 'state/current_state', occurred_at: at, value: 'Necessary synthetic progress', quote: 'Synthetic basis' }; } : null,
@@ -46,8 +48,9 @@ export async function fixture(t, { semantic = true } = {}) {
   };
   const host = await CaptureHost.open({ directory, version: '0.1.0', connection });
   hosts.push(host);
-  await host.chooseLocation(await realpath(local), 'codex-rollout-jsonl/1');
-  await host.chooseSelection(selection.selection_id);
+  selection.choice = host.sourceChoice(format, { task_ids: [randomUUID()],
+    history: { start_at: '2026-01-01T00:00:00Z', end_at: null, time_zone: 'UTC' } });
+  await host.refresh();
   // macOS FSEvents can deliver the setup writes to a watcher opened right after them. fs.watch has no
   // ready or flush event to wait on, so give the setup writes a fixed interval to pass first.
   await new Promise(resolve => setTimeout(resolve, 200));

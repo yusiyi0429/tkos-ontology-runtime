@@ -12,7 +12,7 @@ import subprocess
 import pytest
 
 from tests.test_task_writeback_db import world, seeded_world  # noqa: F401
-from tests.test_world_capture_sources_db import capture_runtime, _selected_capture, _imports  # noqa: F401
+from tests.test_world_capture_sources_db import capture_runtime, _selected_capture, _session, _imports  # noqa: F401
 
 
 pytestmark = [pytest.mark.db, pytest.mark.owner]
@@ -35,11 +35,19 @@ def _host(runtime, api, source, item, directory, **changes):
     return result.returncode, json.loads(result.stdout) if result.stdout else None
 
 
+def _window_selection(api):
+    """The newest source choice a component confirmed in its own window, as world lists it for this person (earlier
+    tests in this module leave theirs from other synthetic devices)."""
+    items = api.get("/v1/world-app/sources", params={"limit": 100}).json()["items"]
+    return max((item for item in items if item["confirmation"]["mode"] == "component_window"), key=lambda item: item["created_at"])
+
+
 def test_host_recovers_a_real_committed_import_after_process_exit_without_duplicate_business_effects(world, capture_runtime, tmp_path):
     api, task, source, item, path = _selected_capture(world, tmp_path)
     directory = tmp_path / "component-private"
-    code, _ = _host(capture_runtime, api, source, item, directory, fault="exit_after_source_commit")
+    code, _ = _host(capture_runtime, api, source, item, directory, fault="exit_after_source_commit", window={"task_ids": [task]})
     assert code == 74
+    source = {**source, "selection_id": _window_selection(api)["selection_id"]}
     first = _imports(api, source)
     assert len(first) == 1 and first[0]["status"] == "completed"
     code, recovered = _host(capture_runtime, api, source, item, directory, resume=True)
@@ -60,8 +68,9 @@ def test_host_recovers_a_real_committed_import_after_process_exit_without_duplic
 def test_host_without_an_extractor_reports_pending_extraction_and_stops_after_revocation(world, capture_runtime, tmp_path):
     api, task, source, item, _ = _selected_capture(world, tmp_path)
     directory = tmp_path / "component-private"
-    code, waiting = _host(capture_runtime, api, source, item, directory, semantic=False)
+    code, waiting = _host(capture_runtime, api, source, item, directory, semantic=False, window={"task_ids": [task]})
     assert code == 0 and waiting["status"] == "awaiting_extraction" and waiting["extraction"]["pending"] == 2
+    source = {**source, "selection_id": _window_selection(api)["selection_id"]}
     assert _imports(api, source) == []
     runs = api.get(f"/v1/world-app/sources/{source['selection_id']}/runs").json()
     latest = runs["latest_observation"]
@@ -82,7 +91,8 @@ def test_host_without_an_extractor_reports_pending_extraction_and_stops_after_re
 def test_original_agent_extraction_is_sent_by_the_host_read_back_and_never_replayed_as_a_new_version(world, capture_runtime, tmp_path):
     api, task, source, item, path = _selected_capture(world, tmp_path)
     directory = tmp_path / "component-private"
-    code, waiting = _host(capture_runtime, api, source, item, directory, semantic=False)
+    code, waiting = _host(capture_runtime, api, source, item, directory, semantic=False, window={"task_ids": [task]})
+    source = {**source, "selection_id": _window_selection(api)["selection_id"]}
     assert code == 0 and waiting["extraction"]["pending"] == 2 and _imports(api, source) == []
     code, extracted = _host(capture_runtime, api, source, item, directory, resume=True, semantic=False, agent="extract")
     assert code == 0 and extracted["agent"]["channel_has_token"] is False
@@ -171,13 +181,68 @@ def test_window_setup_confirms_in_the_component_and_lists_only_the_persons_in_pr
         assert world.pid["ic"] in [person["principal_id"] for person in principals]
     assert len(result["suggested"]["working_dates"]) == 7
     selected = api.get(f"/v1/world-app/sources/{result['selection_id']}").json()["selection"]
+    assert selected["selection_id"] == _window_selection(api)["selection_id"]
     assert selected["authorization_basis"] == "reported_component_window"
     assert selected["confirmation"]["mode"] == "component_window"
     assert selected["choice"]["target_task_ids"] == [task]
     assert selected["choice"]["read_evidence"]["kind"] == "own_material"
     assert selected["choice"]["history"]["time_zone"] == "Asia/Shanghai"
-    assert result["enabled"] is True and result["final"] == "awaiting_extraction"
+    assert result["enabled"] is True and result["status"] == "awaiting_extraction"
     runs = api.get(f"/v1/world-app/sources/{result['selection_id']}/runs").json()
     assert runs["latest_observation"]["coverage_status"] == "partial"
     for file in directory.iterdir():
         assert api.headers["authorization"].removeprefix("Bearer ") not in file.read_text()
+
+
+def test_an_agent_choice_an_earlier_window_applied_to_a_folder_pauses_without_reading_or_revoking(world, capture_runtime, tmp_path):
+    api, task, source, item, _ = _selected_capture(world, tmp_path)
+    # world returns how each choice was confirmed, in the single read and in the list the component reads.
+    agent = api.get(f"/v1/world-app/sources/{source['selection_id']}").json()["selection"]
+    assert agent["confirmation"]["mode"] == "current_dialogue"
+    listed = api.get("/v1/world-app/sources", params={"limit": 100}).json()["items"]
+    assert next(entry for entry in listed if entry["selection_id"] == source["selection_id"])["confirmation"]["mode"] == "current_dialogue"
+    directory = tmp_path / "component-private"
+    code, paused = _host(capture_runtime, api, source, item, directory, adopted=True)
+    assert code == 0, paused
+    assert (paused["status"], paused["enabled"], paused["selection_id"]) == ("reconfirm_required", False, None)
+    assert _imports(api, source) == []
+    runs = api.get(f"/v1/world-app/sources/{source['selection_id']}/runs").json()
+    assert runs["latest_observation"] is None
+    assert api.get(f"/v1/world-app/sources/{source['selection_id']}").json()["selection"]["status"] == "active"
+    settings = json.loads((directory / "settings.json").read_text())
+    assert (settings["selection_id"], settings["capture_enabled"], settings["location"]["root"]) == (None, False, source["root"])
+
+
+def _draft_mission(world):
+    w = world.w
+    created = w.create("dri", "Mission", "eo", {"title": "合成 Mission 草稿", "goal_ref": w.ref(world.made["P1"]),
+                                                "blocks": {"mission_plan": {"text": "Play：合成打法。"}}})
+    w.act("dri", "world_assign", created["object_id"], {"principal_id": world.pid["owner"]})
+    return created["object_id"]
+
+
+@pytest.mark.parametrize("who,key,status,label", [
+    ("owner", "M_est", "established", "已成立"), ("owner", "M_cand", "committed", "已承诺"), ("owner", None, "draft", "草稿"),
+    ("ic", "T_assigned", "assigned", "已指派")])
+def test_window_lists_open_work_beyond_in_progress_and_ordinary_progress_lands_on_it(world, capture_runtime, tmp_path, who, key, status, label):
+    w, api = world.w, world.w.clients[who]
+    target = world.made[key] if key else _draft_mission(world)
+    before = w.read(target)
+    mission = before["business"]["object_type"] == "Mission"
+    assert before["records"]["lifecycle"]["status"] == status
+    path, moment = _session(tmp_path)
+    item = {"classification": "fact", "target_ref": w.ref(target), "field_key": "record/progress" if mission else "state/current_state",
+            "value": f"合成进展：{label}状态下的一条普通进展。", "quote": "本地验证通过，未经正式完成确认。", "occurred_at": moment.isoformat()}
+    code, result = _host(capture_runtime, api, {"root": str(tmp_path / "selected-sessions"), "selection_id": None}, item,
+                         tmp_path / "window-private", window={"mission_ids" if mission else "task_ids": [target],
+                                                              "workdays": [1, 2, 3, 4, 5, 6, 7], "time_zone": "Asia/Shanghai"})
+    assert code == 0, result
+    listed = {entry["id"]: entry for entry in result["targets"]}
+    assert (listed[target]["status"], listed[target]["status_label"]) == (status, label)
+    assert result["status"] == "accepted", result
+    imported = _imports(api, {"selection_id": result["selection_id"]})
+    assert [entry["status"] for entry in imported] == ["completed"], imported
+    proof = api.get(f"/v1/world-app/sources/imports/{imported[0]['import_id']}/result").json()
+    assert proof["fact_verification" if mission else "task_verification"]["readback"] == "verified", proof
+    # Ordinary progress neither moves the lifecycle nor approves anything.
+    assert w.read(target)["records"]["lifecycle"]["status"] == status

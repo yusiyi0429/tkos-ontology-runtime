@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { appendFile, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CaptureHost, defaultLocations, zonedDate, zonedMidnight } from '../host.mjs';
+import { CaptureHost, defaultLocations, grokLocation, ownSelection, zonedDate, zonedMidnight } from '../host.mjs';
 import { fixture, until } from './fixture.mjs';
 
 function blockedReceive(f) {
@@ -90,15 +90,12 @@ test('enabled capture resumes after a restart or replacement until the person st
   assert.equal(saved.capture_enabled, false);
 });
 
-test('a changed location or selection must be enabled again; preferences survive in the private settings', async t => {
+test('a changed location must be enabled again; preferences survive in the private settings', async t => {
   const f = await fixture(t);
   await f.host.enable();
   await f.host.remember({ open_at_login: false });
-  await f.host.chooseSelection(f.selection.selection_id);
-  assert.equal(f.host.view().capture_enabled, false);
-  assert.equal(f.host.view().enabled, false);
-  await f.host.enable();
   await f.host.chooseLocation(f.local, 'codex-rollout-jsonl/1');
+  assert.equal(f.host.view().enabled, false);
   assert.equal(f.host.view().capture_enabled, false);
   const reopened = await CaptureHost.open({ directory: f.directory, version: '0.1.0', connection: f.connection });
   f.hosts.push(reopened);
@@ -343,11 +340,11 @@ function windowConnection(f, { refuse = false } = {}) {
     choose: async body => {
       calls.choose.push(body);
       if (refuse) throw new Error('request_refused');
-      selection = { ...f.selection, selection_id: randomUUID(), choice: { ...body.request.choice, history: { ...body.request.choice.history, start_at: '2026-01-01T00:00:00Z' } } };
+      selection = { ...f.selection, selection_id: randomUUID(), confirmation: body.confirmation,
+        choice: { ...body.request.choice, history: { ...body.request.choice.history, start_at: '2026-01-01T00:00:00Z' } } };
       return selection;
     },
     revoke: async (...args) => { calls.revoke.push(args); },
-    selections: async () => [f.selection, ...(selection ? [selection] : [])],
     selection: async id => id === selection?.selection_id ? selection : f.selection,
   };
   return { connection, calls };
@@ -399,11 +396,102 @@ test('an older world that refuses window confirmation leaves the original settin
   const view = await host.setup({ format: 'codex-rollout-jsonl/1', root: null, task_ids: [f.selection.choice.target_task_ids[0]],
     start_date: '2026-10-27', time_zone: 'Asia/Shanghai', workdays: [1, 2, 3, 4, 5] });
   assert.equal(view.status, 'confirmation_unsupported');
-  assert.match(view.message, /Agent/);
+  assert.match(view.message, /升级/);
   assert.equal(view.capture_enabled, false);
   assert.equal(await readFile(join(f.root, 'refused-private', 'settings.json'), 'utf8'), before);
   await assert.rejects(host.setup({ format: 'codex-rollout-jsonl/1', root: null, task_ids: [], start_date: '2026-10-27',
     time_zone: 'Asia/Shanghai', workdays: [1] }), /Task or Mission/);
+});
+
+test('only a choice confirmed in this window, on this device, for this kind of session is one the host reads under', async t => {
+  const f = await fixture(t);
+  const device_id = f.host.settings.device_id;
+  const codex = { device_id, format: 'codex-rollout-jsonl/1' };
+  assert.equal(ownSelection(f.selection, codex), true);
+  assert.equal(ownSelection(f.selection, { ...codex, format: 'claude-session-jsonl/1' }), false);
+  assert.equal(ownSelection(f.selection, { ...codex, device_id: randomUUID() }), false);
+  assert.equal(ownSelection({ ...f.selection, confirmation: { mode: 'current_dialogue', decision: 'confirm' } }, codex), false);
+  assert.equal(ownSelection({ ...f.selection, status: 'revoked' }, codex), false);
+  assert.equal(ownSelection({ ...f.selection, choice: { ...f.selection.choice,
+    source: { ...f.selection.choice.source, locator: 'local-capture:another-source' } } }, codex), false);
+});
+
+// A choice confirmed in an Agent dialogue for one Codex session, which an earlier window applied to a whole folder.
+function agentChoice(f) {
+  const source_id = 'synthetic-codex-world-01a1';
+  return { selection_id: randomUUID(), version: 1, status: 'active', binding: f.binding,
+    confirmation: { mode: 'current_dialogue', decision: 'confirm' },
+    choice: { source: { adapter: 'work-increment/0.1', source_id, locator: `local-capture:${source_id}` },
+      version_scope: 'authorized_increments', target_task_ids: [], target_mission_ids: [randomUUID()], audience: 'current_scope_members',
+      read_evidence: { kind: 'own_material', reference: 'codex-session:synthetic-01a1' },
+      transfer_evidence: { kind: 'own_material', reference: 'codex-session:synthetic-01a1' },
+      history: { start_at: '2026-10-26T16:00:00Z', end_at: null, time_zone: 'Asia/Shanghai' } } };
+}
+
+for (const [format, folder] of [['claude-session-jsonl/1', 'Claude Code'], ['codex-rollout-jsonl/1', 'Codex']]) {
+  test(`an Agent's one-session choice applied to a ${folder} folder pauses after upgrading: nothing more is read, what was read is dropped`, async t => {
+    const f = await fixture(t);
+    await f.host.stop();
+    const agent = agentChoice(f);
+    const settings = JSON.parse(await readFile(join(f.directory, 'settings.json'), 'utf8'));
+    await writeFile(join(f.directory, 'settings.json'), JSON.stringify({ ...settings, source_format: format,
+      selection_id: agent.selection_id, capture_enabled: true }));
+    for (const name of [`extraction-${agent.selection_id}.json`, `source-${agent.selection_id}.json`]) await writeFile(join(f.directory, name), '{}');
+    const revoked = [];
+    const connection = { ...f.connection, selection: async () => agent, revoke: async id => { revoked.push(id); } };
+    const reopen = async () => {
+      const host = await CaptureHost.open({ directory: f.directory, version: '0.1.5', connection });
+      f.hosts.push(host);
+      return host;
+    };
+    const view = await (await reopen()).resume();
+    assert.equal(view.status, 'reconfirm_required');
+    assert.match(view.message, /在 Agent 里确认的设置，它不覆盖这里要读的内容。请在第 3 步重新确认从哪天起、记到哪些任务/);
+    // Nothing offers the Agent's choice for reuse: no current choice, no dates to keep.
+    assert.deepEqual([view.enabled, view.capture_enabled, view.selection_id, view.history], [false, false, null, null]);
+    assert.deepEqual([view.location, view.source_format], [settings.location.root, format]);
+    assert.deepEqual([f.batches.length, f.reports.length, f.resolved()], [0, 0, 0]);
+    assert.deepEqual((await readdir(f.directory)).filter(name => name.includes(agent.selection_id)), []);
+    // The choice stays in world, where it still covers the one session it was confirmed for.
+    assert.deepEqual(revoked, []);
+    const saved = JSON.parse(await readFile(join(f.directory, 'settings.json'), 'utf8'));
+    assert.deepEqual([saved.selection_id, saved.capture_enabled, saved.location, saved.source_format],
+      [null, false, settings.location, format]);
+    assert.equal((await (await reopen()).resume()).enabled, false);
+  });
+}
+
+test('Grok is found by its updates.jsonl; a folder or file with only chat_history.jsonl says it has no times and cannot be captured', async t => {
+  const f = await fixture(t);
+  const both = join(f.root, 'grok-sessions');
+  const history = join(f.root, 'grok-export');
+  for (const folder of [both, history]) await mkdir(join(folder, 'session-1'), { recursive: true });
+  for (const file of [join(both, 'session-1', 'chat_history.jsonl'), join(both, 'session-1', 'updates.jsonl'),
+    join(history, 'session-1', 'chat_history.jsonl')]) await writeFile(file, 'NOT_JSON_AND_NEVER_READ\n');
+  assert.deepEqual(await grokLocation(both), { path: both });
+  assert.deepEqual(await grokLocation(join(both, 'session-1', 'chat_history.jsonl')), { path: join(both, 'session-1', 'updates.jsonl') });
+  for (const picked of [history, join(history, 'session-1', 'chat_history.jsonl')]) {
+    const { path, problem } = await grokLocation(picked);
+    assert.equal(path, undefined);
+    assert.match(problem, /chat_history\.jsonl：这个文件没有逐条时间，不能采集/);
+  }
+  assert.match((await grokLocation(f.local)).problem, /没有找到 Grok 的会话记录 updates\.jsonl/);
+});
+
+test('settings saved on the Grok history export stop and ask to choose a source again', async t => {
+  const f = await fixture(t);
+  await f.host.stop();
+  const settings = JSON.parse(await readFile(join(f.directory, 'settings.json'), 'utf8'));
+  await writeFile(join(f.directory, 'settings.json'), JSON.stringify({ ...settings, source_format: 'grok-history-jsonl/1', capture_enabled: true }));
+  for (const name of [`extraction-${f.selection.selection_id}.json`, `source-${f.selection.selection_id}.json`]) await writeFile(join(f.directory, name), '{}');
+  const host = await CaptureHost.open({ directory: f.directory, version: '0.1.5', connection: f.connection });
+  f.hosts.push(host);
+  const view = await host.resume();
+  assert.equal(view.status, 'source_unsupported');
+  assert.match(view.message, /Grok 历史导出.*没有逐条时间，不能采集/);
+  assert.deepEqual([view.enabled, view.capture_enabled, view.selection_id, view.location, view.source_label], [false, false, null, null, 'Codex']);
+  assert.deepEqual([f.batches.length, f.resolved()], [0, 0]);
+  assert.deepEqual((await readdir(f.directory)).filter(name => name.includes(f.selection.selection_id)), []);
 });
 
 test('a moved source folder keeps the confirmed choice: no new confirmation, the same entries, capture resumes', async t => {

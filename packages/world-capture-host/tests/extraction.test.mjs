@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, readFile, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
@@ -275,16 +275,13 @@ test('an early stopped run leaves the pending extraction queue unchanged', async
 });
 
 test('Grok extraction inside the same unfinished session keeps the queue and explains why text is not yet readable', async t => {
-  const f = await fixture(t, { semantic: false });
-  const grok = join(f.root, 'grok');
-  await mkdir(join(grok, 'session-a'), { recursive: true });
-  const file = join(grok, 'session-a', 'updates.jsonl');
+  const f = await fixture(t, { semantic: false, format: 'grok-updates-jsonl/1' });
+  await mkdir(join(f.local, 'session-a'), { recursive: true });
+  const file = join(f.local, 'session-a', 'updates.jsonl');
   const at = Date.now() - 5000;
   const row = (id, kind, text, offset) => JSON.stringify({ params: { sessionId: 'synthetic-grok', _meta: { eventId: id, promptId: `p-${id}`, agentTimestampMs: at + offset },
     update: { sessionUpdate: kind, ...(text ? { content: { type: 'text', text } } : {}) } } }) + '\n';
   await writeFile(file, row('u1', 'user_message_chunk', '合成请求', 0) + row('a1', 'agent_message_chunk', RAW, 1) + row('t1', 'turn_completed', null, 2));
-  await f.host.chooseLocation(await realpath(grok), 'grok-updates-jsonl/1');
-  await f.host.chooseSelection(f.selection.selection_id);
   await f.host.start();
   const before = (await queue(f)).pending;
   assert.equal(before.length, 2);

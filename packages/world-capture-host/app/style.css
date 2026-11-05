@@ -25,6 +25,7 @@ p { margin:0; }
 .targets { list-style:none; margin:6px 0 0; padding:6px 10px; max-height:150px; overflow:auto; background:var(--white); border:1px solid var(--line); border-radius:6px; }
 .targets li label { display:flex; gap:8px; align-items:baseline; padding:2px 0; }
 .targets .type { color:var(--muted); font-size:11px; flex:none; }
+.targets .state { margin-left:auto; color:var(--muted); font-size:11px; flex:none; }
 .workdays { display:flex; gap:4px; }
 .workdays button { width:26px; height:26px; padding:0; border-radius:50%; background:var(--white); color:var(--ink); border:1px solid #b9ccd6; font-weight:500; }
 .workdays button[aria-pressed="true"] { background:var(--blue); color:white; border-color:var(--blue); }

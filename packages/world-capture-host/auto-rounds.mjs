@@ -31,7 +31,6 @@ export class AutoRounds {
   constructor(file) {
     this.file = file;
     this.rounds = [];
-    // When the plugin's hook last asked, whatever the answer: shows whether the hook runs in this person's Agent at all.
     this.lastClaimAt = null;
     this.writing = Promise.resolve();
   }

@@ -246,3 +246,24 @@ def test_window_lists_open_work_beyond_in_progress_and_ordinary_progress_lands_o
     assert proof["fact_verification" if mission else "task_verification"]["readback"] == "verified", proof
     # Ordinary progress neither moves the lifecycle nor approves anything.
     assert w.read(target)["records"]["lifecycle"]["status"] == status
+
+
+def test_the_host_lists_a_tasks_criteria_from_the_real_read_and_refuses_a_result_that_names_none(world, capture_runtime, tmp_path):
+    api, task, source, item, _ = _selected_capture(world, tmp_path)
+    world.w.act("ic", "world_revise_object", task, {"payload": {"blocks": {"definition": {"components": [
+        {"id": "outcome", "type": "outcome", "text": "Synthetic outcome."},
+        {"id": "ac-1", "type": "acceptance_criterion", "text": "Synthetic criterion one."}]}}}})
+    directory = tmp_path / "component-private"
+    code, _ = _host(capture_runtime, api, source, item, directory, semantic=False, window={"task_ids": [task]})
+    source = {**source, "selection_id": _window_selection(api)["selection_id"]}
+    assert code == 0
+    code, refused = _host(capture_runtime, api, source, item, directory, resume=True, semantic=False, agent="extract")
+    [target] = refused["agent"]["targets"]
+    assert (target["type"], target["field_key"]) == ("Task", "state/current_state")
+    assert [(entry["id"], entry["kind"]) for entry in target["criteria"]] == [("outcome", "outcome"), ("ac-1", "acceptance_criterion")]
+    assert isinstance(target["recorded"], list) and {entry["source"] for entry in target["recorded"]} <= {"capture", "daily", "other", "snapshot"}
+    assert code == 0 and refused["agent"]["rejected"] == ["criterion_unlinked"] and len(refused["agent"]["accepted"]) == 1
+    assert refused["extraction"]["pending"] == 1
+    code, linked = _host(capture_runtime, api, source, {**item, "value": "【ac-1】" + item["value"]}, directory, resume=True, semantic=False, agent="extract")
+    assert code == 0 and linked["agent"]["rejected"] == [] and len(linked["agent"]["accepted"]) == 1
+    assert linked["extraction"]["pending"] == 0 and linked["extraction"]["submitted"] == 0

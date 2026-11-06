@@ -89,6 +89,7 @@ export function runtimeConnection({ origin, credential, resolve = null, onLoginR
       return mine;
     },
     object: id => json(`/v1/world/objects/${encodeURIComponent(id)}`),
+    events: (id, since) => json(`/v1/world/objects/${encodeURIComponent(id)}/events?since=${encodeURIComponent(since)}`),
     prepare: body => json('/v1/world-app/sources/prepare', body),
     choose: async body => (await json('/v1/world-app/sources', body)).selection,
     revoke: (id, expected_version) => json(`/v1/world-app/sources/${encodeURIComponent(id)}/revoke`, { expected_version }),

@@ -28,13 +28,15 @@
 
 | 接口 | 作用 |
 | --- | --- |
-| `GET /v1/pending?format=&limit=` | 本格式的待提炼条目：id、版本、定位、角色、报告时点和按定位重读的原文；`time_zone` 是本人确认来源时的时区，用来把原文里的相对时间按该条 `reported_at` 换算成事实时刻；`targets` 是本人来源选择里的 Task/Mission 及当前内容版本（`<id>@<版本>`，组件用自己的连接读），没有 world 连接的后台轮只从这里取 `target_ref`；`waiting_for_source` 是暂时读不到原文的条目数。重读中途停止时不返回空列表，而是授权撤销或位置变化返回 403，授权或来源暂不可核对返回 503，code 取覆盖原因 |
+| `GET /v1/pending?format=&limit=` | 本格式的待提炼条目：id、版本、定位、角色、报告时点和按定位重读的原文；`time_zone` 是本人确认来源时的时区，用来把原文里的相对时间按该条 `reported_at` 换算成事实时刻；`targets[]` 是本人来源选择里的 Task/Mission，组件用自己的连接读，没有 world 连接的后台轮只从这里取 `target_ref`、`field_key`、验收标准和已记事实：`ref`（`<id>@<当前内容版本>`）、`type`、`title`、`field_key`（由类型查表，Mission 为 `record/progress`，Task 为 `state/current_state`）、`criteria[]`（`id`、`kind`、`text`：各块里类型为 `outcome`、`acceptance_criterion`、`milestone`、`plan_item` 且有文字的组件，按块和组件原顺序，text 截到 600 字）、`recorded`（目标近期已记下的事实 `[{occurred_at, source, text}]`，按 `occurred_at` 升序每个目标只留最新 40 条；所有目标的 `recorded` 文字合计超过 20000 字时，不分目标从最旧的去掉；读事件失败时为 `null`，表示没读到，不是没有，`/v1/pending` 其余部分照常返回）。没有待提炼条目时不读目标，`targets` 为空。本人所选的目标对象有一个读不到（或读回的形状组件读不了）时，`/v1/pending` 整体返回 503 `target_unavailable`，不返回少了目标的列表：后台轮按「对不上目标就交 null」处理，少一个目标就会把条目永久判成无增量。`targets` 在返回里排在 `items` 之前，回答被截断时丢的是条目，不是目标。`recorded` 取窗口内的事件和最新状态快照里的进展条目：窗口从本次返回条目里最早的 `reported_at` 往前 24 小时起（没有条目就是现在往前 24 小时）；撤回了的事件（`withdrawn_by` 非空）不算；`source` 为 `capture`（本机采集已送出的 `world-source-evidence/0.1` 事件，text 取 `value`，数组用「；」连起来，截到 1500 字）、`daily`（以「【日进展」开头的事件，截到 4000 字）、`other`（其余有文字的事件，截到 1500 字）、`snapshot`（最新快照 progress 块各组件 `attributes.entries[]` 里 `at` 不早于窗口起点的条目，截到 1500 字）；`waiting_for_source` 是暂时读不到原文的条目数。重读中途停止时不返回空列表，而是授权撤销或位置变化返回 403，授权或来源暂不可核对返回 503，code 取覆盖原因 |
 | `POST /v1/results` | `{format, results:[{item_id,item_version,result}]}`，result 为 `null` 或有限 SourceItem，每次最多 20 条 |
 | `GET /v1/status` | 待提炼数、已交回待送出数、已送出数（`delivered`，checkpoint 里 `progress.entries` 的条目数，含判为无需写入的）、宿主状态；`auto` 是后台整理轮的最近一次与今天的轮数、交回条数和用量 |
 | `POST /v1/auto/claim` | 插件 hook 问「现在该不该起后台轮」：`{trigger: session_start|stop|session_end}`。设置里关了、没有待提炼、已有一轮在跑（租约 15 分钟）、离上一轮开始不到间隔（30 分钟；连续没有产出的轮次每次加倍，最多 4 小时；会话结束也要等）、或还没到期（最早一条未满 30 分钟且不是会话结束）都答 `run:false`，否则登记一轮并给 `round_id`。每次来问都记下时刻：新的待提炼出现 10 分钟后 hook 仍没问过，窗口按「自动整理没在运行」提示本人 |
 | `POST /v1/auto/finish` | 后台轮结束后 hook 回报 `round_id`、退出码和用量（Codex 取 `turn.completed`，Claude Code 取 `claude -p --output-format json` 顶层 `usage`）；只存数字，不存 Agent 输出 |
 
-接收时先用库导出的 `itemBody`（字段白名单、quote ≤ 2000、value ≤ 4000 / 50 项、链接与凭据形状）校验，再由宿主做几项机械检查：事实时点不能晚于现在；不能是两行以上的角色对话形状；原文超过 500 字时不能整段照抄；不能带本机路径。只接受当前确实待提炼、属于本来源格式、尚无结果的条目版本，其余分别返回 `not_pending`、`already_extracted`、`invalid_increment`、`conversation_copy`、`local_path` 或 403 `format_not_owned`。每次请求都重新核对当前来源授权；撤销后返回 403，已存结果也不会送出。
+接收时先用库导出的 `itemBody`（字段白名单、quote ≤ 2000、value ≤ 4000 / 50 项、链接与凭据形状）校验，再由宿主做几项机械检查（`null` 结果不查，照常接受）：事实时点不能晚于现在；必须有 `occurred_at`（`occurred_at_missing`）；必须有 `target_ref`，且它的对象 id 在本人这个来源选择的目标里，版本号不比，交给 world（`target_not_selected`）；该目标有 criteria 时，`value`（数组看第一项）必须以 `【<id>】` 开头，`<id>` 是该目标 criteria 里的一个（`criterion_unlinked`；目标没有 criteria 时不查这一项）；不能是两行以上的角色对话形状；原文超过 500 字时不能整段照抄；不能带本机路径。只接受当前确实待提炼、属于本来源格式、尚无结果的条目版本，其余分别返回 `not_pending`、`already_extracted`、`invalid_increment`、`conversation_copy`、`local_path`、上面三个新 code 或 403 `format_not_owned`。每次请求都重新核对当前来源授权；撤销后返回 403，已存结果也不会送出。
+
+新增三项用的目标信息不信 Agent 交上来的任何目标描述：选择内的对象 id 取自宿主此刻已核对过的来源选择，criteria 的 id 在提交时重新读目标对象（只读本次结果点名、又在选择内的目标，次数不随条目数增长；全是 `null` 的请求不读）。没有复用最近一次 `/v1/pending` 算出的目标：那要另存一份进程内状态，组件重启后没有它，criteria 在两次请求之间改过也会答错，还得再配一条重读的退路，不如只留重读这一条路。选择内的目标读不到时，含这些结果的整次请求返回 503 `target_unavailable`，什么都不接受（不放行，也不逐条判定；技能里 503 即停止），只交 `null` 的请求不受影响。被拒绝的条目留在待提炼里，同一个 `item_id`、`item_version` 可改交 `null`，或修正后重交一次。
 
 取原文和交回校验都要按定位重扫所选来源。Agent 的每个请求先直接问一次 world 当前授权（`authorizeNow`，不走轮次用的租约，所以撤销后下一个请求就是 403），重扫里的 `capture` 再按库的租约核对：一次请求的核对次数是个小常数，不随文件、块、条目增长（生产中每次核对是 whoami 加 selection 两个请求）。宿主传入 checkpoint 中已确认的进度，已送出的条目被跳过；大目录仍要整份重读文件。
 
@@ -66,7 +68,7 @@
 
 插件给两个 Agent 各带一份 hook 配置（`plugins/world/hooks/codex.json`、`claude.json`），共用一份脚本 `hooks/auto-extract.sh <agent> <事件>`。脚本按上面的 `claim` 决定是否起一轮，起了就脱离当前会话在后台跑一轮。提示词是 `hooks/round-prompt.md`（后台限制）、通道描述文件路径和本技能全文；Codex 那一轮开头另加 `$world-source-extract`，Claude Code 那一轮不加，因为后台轮看不到任何技能和斜杠命令。
 
-脚本里一张 `case` 表把 agent 映射到它唯一可处理的来源格式和跑一轮的函数：`codex` 对 `codex-rollout-jsonl/1`，`claude` 对 `claude-session-jsonl/1`。描述文件的 `source_format` 不是调用它的 Agent 的格式时，hook 不发 `claim`、静默退出：Claude Code 的 hook 永远不替 Codex 整理，反之亦然。一轮取待提炼的 `limit=20`，交回后再取，最多 5 批（100 条）；已交回过的 `item_id` 不重交，被拒绝的条目留在队列里，一批里没有新条目就结束。
+脚本里一张 `case` 表把 agent 映射到它唯一可处理的来源格式和跑一轮的函数：`codex` 对 `codex-rollout-jsonl/1`，`claude` 对 `claude-session-jsonl/1`。描述文件的 `source_format` 不是调用它的 Agent 的格式时，hook 不发 `claim`、静默退出：Claude Code 的 hook 永远不替 Codex 整理，反之亦然。一轮取待提炼的 `limit=20`，交回后再取，最多 5 批（100 条）；已交回过的 `item_id` 不重交；因 `occurred_at_missing`、`target_not_selected`、`criterion_unlinked` 被拒的，在同一批里改交 `null` 一次，否则它留在队列里，会一直排在 `/v1/pending` 最前面；其余被拒绝的不重交，仍留在队列里；一批里没有新条目就结束。
 
 ### Codex
 
@@ -88,6 +90,7 @@
 - 用量取输出 JSON 顶层的 `usage`，用 macOS 自带的 `plutil -extract usage.<键> raw -o - -` 按完整路径取，不用 sed：`usage.iterations` 数组里每项都有同名的键，贪婪匹配会取错。回报的 `input_tokens` 是 `input_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens` 三项之和，`cached_input_tokens` 是 `cache_read_input_tokens`，`output_tokens` 是 `output_tokens`；取不到的是 null。
 - 同日实测的 hook 加载：真实 `claude -p` 会话经 `--plugin-dir` 加载仓库里 `.claude-plugin/plugin.json` 的 `"hooks": "./hooks/claude.json"`，启动、一轮结束、退出各发一次 `claim`（`session_start`、`stop`、`session_end`）。`session_end` 起的后台轮在 `claude -p` 进程退出后仍然跑完并回报（交互会话的退出没有测）。
 - 真实一轮（合成 Claude 会话，本机 `claude`，用测试 `WORLD_CAPTURE_REAL_CLAUDE=1`）：2 条待提炼，15 秒内交回 2 条（都是 null），组件随即送出、待提炼清零、窗口的已送出变 2，这一轮没有再触发 `claim`；用量输入 4.4 万 token（其中缓存读 3.5 万、缓存创建 0.87 万），输出 839。另一次手工跑（1 条含业务进展的会话）交回 1 条普通事实（目标为所选 Task@版本）和 1 条 null，用时 21 秒。
+- 2026-11-05 同日实测（带 criteria 的合成会话，同一个用例 `WORLD_CAPTURE_REAL_CLAUDE=1` 连跑 3 次）：假 world 的 Task 有三条 criteria，合成会话 8 条待提炼（4 轮：一条有明确时刻、能对上 `ac-1`；一条 PR 合并加发文档；一条能对上 `ac-2` 但全文没有时刻；一条日进展已记过），每次都只交回 1 条（`ac-1` 那条，`value` 以 `【ac-1】` 开头，`occurred_at` 是原文写的时刻），其余 7 条交 `null`，三次都没有被三个新 code 拒绝，耗时 31 到 37 秒。这只验证了合成数据下提示词和宿主检查衔接得上，没有拿真实 Mission 的验收标准和真实会话试过。
 
 ## 窗口里的积压
 
@@ -95,7 +98,7 @@
 
 ## 尚未验证
 
-Windows 实机的 ACL、`curl.exe` 与 PowerShell 写文件路径，以及 `claude.json` 在 Windows 上的 hook 行为（它没有 Codex 配置里 `commandWindows` 那样的写法，脚本在非 macOS 上直接退出，但 `sh` 在不在、路径怎么展开没有测）；真实 Codex/Claude/Grok 按技能完成提炼（Claude Code 的后台轮只用合成会话跑过）；Claude Code 交互会话里三个事件在成员机器上的实际触发，以及插件装好后的 hook 加载；成员机器上组件长期运行；大量待提炼时的性能（每次取原文都要重扫来源）。没有 `reported_at` 的 Grok 历史条目仍是 `time_unknown`，不会交给 Agent。
+Windows 实机的 ACL、`curl.exe` 与 PowerShell 写文件路径，以及 `claude.json` 在 Windows 上的 hook 行为（它没有 Codex 配置里 `commandWindows` 那样的写法，脚本在非 macOS 上直接退出，但 `sh` 在不在、路径怎么展开没有测）；真实 Codex/Claude/Grok 按技能完成提炼（Claude Code 的后台轮只用合成会话跑过）；Claude Code 交互会话里三个事件在成员机器上的实际触发，以及插件装好后的 hook 加载；成员机器上组件长期运行；大量待提炼时的性能（每次取原文都要重扫来源）；`targets[]` 的 criteria 与 recorded 只按对象读回、事件读回的结构样例和服务端读侧代码实现，用假 world 验证，没有连真实 world 读过，真实 Mission 上读回的块、组件和事件形状是否都对得上要到真实环境核；criteria 是否按「什么值得记」把本人的真实会话整理干净，没有拿 11/03 到 11/05 那批 681 条重跑过。没有 `reported_at` 的 Grok 历史条目仍是 `time_unknown`，不会交给 Agent。
 
 已知边界：Claude Code 后台轮清空了环境，靠 `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN` 或网关变量认证的人，这一轮会认证失败，窗口显示上次后台整理没有完成，待提炼留给手动调用；凭据不经命令行转交，所以不把这些变量带进后台轮。
 

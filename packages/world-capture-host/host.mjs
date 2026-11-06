@@ -8,9 +8,9 @@ import { runStoredSource } from '@tkos/world-capture/checkpoint';
 import { privateDirectory } from './private-directory.mjs';
 import { AgentExtraction, channelFiles, openChannel } from './extraction.mjs';
 import { AutoRounds } from './auto-rounds.mjs';
+import { criteriaOf, fieldKeys, recordedOf, recordedSince, withinRecordedBudget } from './targets.mjs';
 
 // The kinds of session the window offers: the name on screen, and the name inside this device's window source id.
-// `auto` marks the Agents the plugin's hook starts background extraction rounds for (on macOS).
 // Grok is offered only as updates.jsonl: its history export (chat_history.jsonl) has no time on each entry.
 export const formats = new Map([
   ['codex-rollout-jsonl/1', { label: 'Codex', name: 'codex', auto: true }],
@@ -418,8 +418,6 @@ export class CaptureHost {
     return this.start();
   }
 
-  // New entries keep arriving from the selected Agent's sessions, but the plugin's hook, which asks at the end of every
-  // turn in those same sessions, has not asked since: the hook is not installed, not trusted, or not run by that Agent.
   autoSilent(now = Date.now()) {
     const latest = this.extraction?.view().latest;
     if (this.settings.auto_extract === false || !latest || now - Date.parse(latest) < HOOK_SILENCE) return false;
@@ -433,15 +431,43 @@ export class CaptureHost {
     return this.rounds.claim(trigger, this.extraction?.view());
   }
 
-  // The selected Tasks and Missions at their current content version, so an Agent without a world connection can name
-  // an exact target. Read with the component's own connection; nothing beyond the person's selection.
-  async targetRefs() {
+  selectedIds() {
     const choice = this.selection?.choice;
-    if (!choice || !this.connection?.object) return [];
-    const ids = [...choice.target_task_ids, ...(choice.target_mission_ids ?? [])];
-    const objects = await Promise.all(ids.map(id => this.connection.object(id).catch(() => null)));
-    return objects.filter(Boolean).map(object => ({ ref: `${object.object_id}@${object.business.version}`,
-      type: object.business.object_type, title: object.business.title ?? '' }));
+    return choice ? [...choice.target_task_ids, ...(choice.target_mission_ids ?? [])] : [];
+  }
+
+  async targetRefs(items = []) {
+    if (!this.selection?.choice || !this.connection?.object) return [];
+    const since = recordedSince(items);
+    let objects;
+    try { objects = await Promise.all(this.selectedIds().map(id => this.connection.object(id))); }
+    catch { objects = null; }
+    if (!objects || objects.some(object => typeof object?.business?.object_type !== 'string')) {
+      throw Object.assign(new Error('target_unavailable'), { status: 503, code: 'target_unavailable' });
+    }
+    let views;
+    try {
+      views = await Promise.all(objects.map(async object => {
+        const { object_type: type } = object.business;
+        return { ref: `${object.object_id}@${object.business.version}`, type, title: object.business.title ?? '',
+          field_key: fieldKeys[type] ?? null, criteria: criteriaOf(object), recorded: await this.recordedFor(object, since) };
+      }));
+    } catch { throw Object.assign(new Error('target_unavailable'), { status: 503, code: 'target_unavailable' }); }
+    return withinRecordedBudget(views);
+  }
+
+  async targetCriteria(ids) {
+    const selected = new Set(this.selectedIds());
+    const wanted = [...new Set(ids)].filter(id => selected.has(id));
+    try {
+      const objects = await Promise.all(wanted.map(id => this.connection.object(id)));
+      return new Map(objects.map((object, at) => [wanted[at], criteriaOf(object).map(item => item.id)]));
+    } catch { throw Object.assign(new Error('target_unavailable'), { status: 503, code: 'target_unavailable' }); }
+  }
+
+  async recordedFor(object, since) {
+    try { return recordedOf(object, (await this.connection.events(object.object_id, since)).events, since); }
+    catch { return null; }
   }
 
   // Only the person's own enable and stop change whether capture resumes; pauses for login, authorization or

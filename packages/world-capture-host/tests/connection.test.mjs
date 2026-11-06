@@ -141,3 +141,15 @@ test('a person responsible for nothing open gets an empty list, not an error', a
   const world = await objects(t, me, [['Task', 'closed', '已关闭', true], ['Mission', 'in_progress', '进行中', false]]);
   assert.deepEqual(await world.connection.targets(me), []);
 });
+
+test('the events read sends one object\'s id and a timezone-aware since with the token and returns world\'s answer as it is', async t => {
+  const id = randomUUID();
+  const answer = { object_id: id, events: [{ occurred_at: '2026-11-05T01:00:00Z', content: { text: '合成' }, withdrawn_by: [], corrected_by: [] }] };
+  const s = await server(t, () => ({ body: answer }));
+  const connection = runtimeConnection({ origin: s.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY' });
+  const since = '2026-11-04T09:02:03.456+08:00';
+  assert.deepEqual(await connection.events(id, since), answer);
+  assert.deepEqual(s.calls.map(call => [call.path, call.authorized]), [[`/v1/world/objects/${id}/events?since=${encodeURIComponent(since)}`, true]]);
+  const refused = await server(t, () => ({ status: 403, body: {} }));
+  await assert.rejects(runtimeConnection({ origin: refused.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY' }).events(id, since), /permission_denied/);
+});

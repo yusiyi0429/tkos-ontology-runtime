@@ -13,7 +13,6 @@ const identity = locator => {
   const match = /\/(entry-[0-9a-f]{64})@([0-9a-f]{64})$/.exec(locator);
   return match ? { item_id: match[1], item_version: match[2] } : null;
 };
-// Entries the library recorded as received by world, including those the Agent judged to need no write (null).
 const deliveredCount = progress => Object.keys(progress?.entries ?? {}).length;
 const sourceHash = source => createHash('sha256').update(JSON.stringify([source.source_id, source.device_id, source.format,
   source.selection_id, source.selection_version, source.binding, source.history, source.canonical_root])).digest('hex');
@@ -31,11 +30,17 @@ async function replace(file, value) {
 // Mechanical checks on top of the library's SourceItem contract; meaning stays with the original Agent.
 const transcriptShape = /^\s*(?:user|assistant|human|system|ai|用户|助手)\s*[:：]/gim;
 const localPath = /(?:^|[\s"'`(=:：])(?:\/Users\/|\/home\/|\/private\/|\/var\/folders\/|~\/|[A-Za-z]:\\)/;
-function inspect(result, original, now) {
+const criterionLead = /^【([^】]+)】/;
+function inspect(result, original, now, targets) {
   if (result === null) return null;
   let body;
   try { body = itemBody(result); } catch { return 'invalid_increment'; }
   if (body.occurred_at && Date.parse(body.occurred_at) > Date.parse(now)) return 'invalid_increment';
+  if (!body.occurred_at) return 'occurred_at_missing';
+  const criteria = body.target_ref && targets.get(body.target_ref.split('@')[0]);
+  if (!criteria) return 'target_not_selected';
+  const lead = Array.isArray(body.value) ? body.value[0] : body.value;
+  if (criteria.length && !criteria.includes(criterionLead.exec(lead ?? '')?.[1])) return 'criterion_unlinked';
   const texts = [body.quote, body.field_key, ...(Array.isArray(body.value) ? body.value : [body.value])].filter(v => typeof v === 'string');
   const whole = original.trim();
   if (texts.some(text => (text.match(transcriptShape) ?? []).length >= 2 || (whole.length > 500 && text.includes(whole)))) return 'conversation_copy';
@@ -52,7 +57,6 @@ export class AgentExtraction {
       const saved = JSON.parse(await readFile(extraction.file, 'utf8'));
       if (saved.format === STATE && saved.source_hash === extraction.state.source_hash) extraction.state = saved;
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    // Only the window's count: a checkpoint that cannot be read is reported by the run that needs it, not here.
     extraction.delivered = deliveredCount(await extraction.progress().catch(() => null));
     return extraction;
   }
@@ -110,7 +114,6 @@ export class AgentExtraction {
     this.state.pending = [...this.state.pending.filter(entry => !replaced.has(entry.file_id)
       && !current.has(key(entry.item_id, entry.item_version))), ...fresh];
     const waiting = new Map(this.state.pending.map(entry => [entry.item_id, entry.item_version]));
-    // result.progress exists only once the run's receipt was acknowledged, the same moment the checkpoint takes it.
     if (result.progress) this.delivered = deliveredCount(result.progress);
     this.state.results = this.state.results.filter(entry => result.progress?.entries?.[entry.item_id] !== entry.item_version
       && (!waiting.has(entry.item_id) || waiting.get(entry.item_id) === entry.item_version));
@@ -152,8 +155,9 @@ export class AgentExtraction {
     return found;
   }
 
-  async submit(results, authorize) {
+  async submit(results, authorize, targets) {
     const originals = await this.originals(authorize);
+    const known = await targets(results.flatMap(entry => typeof entry?.result?.target_ref === 'string' ? [entry.result.target_ref.split('@')[0]] : []));
     const accepted = [];
     const rejected = [];
     for (const entry of results) {
@@ -162,7 +166,7 @@ export class AgentExtraction {
       const original = waiting && originals.get(waiting.locator);
       const outcome = this.result(exact.item_id, exact.item_version) ? 'already_extracted' : !original ? 'not_pending'
         : !entry || !Object.hasOwn(entry, 'result') || Object.keys(entry).some(field => !['item_id', 'item_version', 'result'].includes(field))
-          ? 'invalid_increment' : inspect(entry.result, original.text, new Date().toISOString());
+          ? 'invalid_increment' : inspect(entry.result, original.text, new Date().toISOString(), known);
       if (typeof outcome === 'string') rejected.push({ ...exact, code: outcome });
       else {
         this.state.results.push({ ...exact, result: outcome, submitted_at: new Date().toISOString() });
@@ -220,20 +224,20 @@ export async function openChannel({ directory, host }) {
         const items = extraction.waiting().filter(entry => originals.has(entry.locator)).slice(0, limit)
           .map(({ item_id, item_version, locator }) => ({ item_id, item_version, locator, ...originals.get(locator) }));
         const waiting = extraction.waiting();
+        const targets = items.length ? await host.targetRefs(items) : [];
         return reply(response, 200, { format, source_id: host.source.source_id, pending: waiting.length,
-          waiting_for_source: waiting.filter(entry => !originals.has(entry.locator)).length, items,
-          time_zone: host.selection?.choice.history?.time_zone ?? null,
-          targets: await host.targetRefs().catch(() => []) });
+          waiting_for_source: waiting.filter(entry => !originals.has(entry.locator)).length,
+          time_zone: host.selection?.choice.history?.time_zone ?? null, targets, items });
       }
       if (!Array.isArray(input.results) || !input.results.length || input.results.length > 20
         || Object.keys(input).some(field => !['format', 'results'].includes(field))) return reply(response, 422, { code: 'invalid_request' });
-      const outcome = await extraction.submit(input.results, authorize);
+      const outcome = await extraction.submit(input.results, authorize, ids => host.targetCriteria(ids));
       await host.rounds?.accepted(outcome.accepted.length);
       if (outcome.accepted.length) void host.run('manual_retry');
       return reply(response, 200, { ...outcome, delivery: outcome.accepted.length ? 'scheduled' : 'none' });
     } catch (error) {
       if (response.headersSent) return;
-      if (error?.message === 'source_stopped') reply(response, error.status, { code: error.code });
+      if (['source_stopped', 'target_unavailable'].includes(error?.message)) reply(response, error.status, { code: error.code });
       else reply(response, 400, { code: 'request_failed' });
     }
   });

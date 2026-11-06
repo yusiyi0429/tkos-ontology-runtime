@@ -1,10 +1,5 @@
 #!/bin/sh
-# world 插件的 Agent hook，Codex 与 Claude Code 共用：用法 auto-extract.sh <agent> <事件>。
-# 本机 World Capture 正在采集这个 Agent 的会话、待提炼等够了（或本会话结束）时，在后台另起一轮这个 Agent
-# 跑 world-source-extract。后台轮读不到主目录、临时目录和外接卷（只放行组件目录和本轮临时目录）、只能连 127.0.0.1、
-# 写不了组件目录，也不加载本人的配置
-# （没有 MCP、没有插件 hook，不会再触发自己），不留会话文件，所以不会被采集成新的待提炼。
-# hook 本身只读描述文件、问组件一次，不往本人对话里输出；任何失败都静默退出，待提炼留给下一轮或手动。
+# hook 的输出和退出码会进到本人的对话，所以这里不输出，任何失败都静默 exit 0。
 set -u
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -91,7 +86,6 @@ round_claude() {
   finish "$status" "$input" "$cached" "$(tokens output_tokens)"
 }
 
-# 每个 Agent 只处理自己的来源格式：描述文件的 source_format 不是这一行的格式，hook 就不替别的 Agent 整理。
 by_agent() {
   case "$1" in
     codex) format=codex-rollout-jsonl/1 locate=locate_codex run_round=round_codex ;;
@@ -107,7 +101,6 @@ if [ "${1:-}" = "__round" ]; then
   exit 0
 fi
 
-# 后台轮自己（以及它可能起的任何进程）不再触发。
 [ -n "${WORLD_AUTO_EXTRACT_ROUND:-}" ] && exit 0
 agent=${1:-}
 by_agent "$agent" || exit 0

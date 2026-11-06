@@ -23,8 +23,6 @@ function setupNeeded() {
   return !(['connected', 'login_required', 'connecting'].includes(account) && state.selection_id && state.location);
 }
 
-// Collected = delivered + waiting for the Agent + handed back and waiting to be sent. Delivered also counts the entries
-// the Agent judged to need no write, which is why the person cannot expect that many records in world.
 function backlog(extraction) {
   if (!extraction) return null;
   const { delivered, pending, submitted } = extraction;

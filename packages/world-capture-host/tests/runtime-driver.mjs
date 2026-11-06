@@ -26,7 +26,7 @@ async function playAgent(host, input) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   await host.busy;
-  return { channel_has_token: header.includes(input.token) || JSON.stringify(descriptor).includes(input.token),
+  return { targets: listed.targets, channel_has_token: header.includes(input.token) || JSON.stringify(descriptor).includes(input.token),
     listed: listed.items.map(({ item_id, item_version, role }) => ({ item_id, item_version, role })),
     accepted: submitted.accepted, rejected: submitted.rejected.map(entry => entry.code) };
 }

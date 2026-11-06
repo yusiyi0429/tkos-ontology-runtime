@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { CaptureHost } from '../host.mjs';
-import { fixture, until } from './fixture.mjs';
+import { block, fixture, until, worldObject } from './fixture.mjs';
 
 const RAW = 'RAW_SYNTHETIC_CONTENT_STAYS_LOCAL';
 
@@ -97,7 +98,6 @@ test('the window\'s backlog adds up: collected = delivered + waiting + handed ba
   await until(() => f.host.view().extraction.pending === 2 && !f.host.busy);
   const counts = host => { const { delivered, pending, submitted } = host.view().extraction; return [delivered, pending, submitted]; };
   assert.deepEqual(counts(f.host), [0, 2, 0]);
-  // The run's receipt is held back, so the two results stay handed back but not yet delivered.
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   const report = f.connection.report;
@@ -457,4 +457,264 @@ test('authorization lost during the original re-read is an authorization error, 
     assert.deepEqual([submitted.status, submitted.body.code], [status, code], 'POST');
     f.connection.authorize = authorize;
   }
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = Date.now();
+const ago = minutes => new Date(NOW - minutes * 60000).toISOString();
+const note = (at, text, extra = {}) => ({ event_id: randomUUID(), occurred_at: at, content: { text }, withdrawn_by: [], corrected_by: [], ...extra });
+const evidence = (at, value, extra) => note(at, JSON.stringify({ format: 'world-source-evidence/0.1', classification: 'fact', value, quote: '合成依据' }), extra);
+const brief = text => text.length > 40 ? `${text.slice(0, 12)}…(${[...text].length} 字)` : text;
+const briefly = targets => targets.map(target => ({ ...target, criteria: target.criteria?.map(item => ({ ...item, text: brief(item.text) })),
+  recorded: target.recorded?.map(entry => ({ ...entry, text: brief(entry.text) })) }));
+const progress = (...entries) => ({ blocks: [{ id: 'progress', components: [{ id: 'todo:x', type: 'progress_item', text: '合成进展', attributes: { entries } }] }] });
+
+test('/v1/pending lists each selected target with its field key, its criteria in block order, and what was recorded about it', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  const mission = randomUUID();
+  f.selection.choice.target_mission_ids = [mission];
+  f.world.objects.set(task, worldObject(task, { version: 4, blocks: [
+    block('definition', ['outcome', 'outcome', '合成 Task 的结果'], ['ac-1', 'acceptance_criterion', '验'.repeat(700)], ['ac-2', 'acceptance_criterion', '  ']),
+    block('plan', ['a1', 'plan_item', '合成 Activity'], ['n1', 'progress_item', '不是验收类组件']),
+  ], snapshot: progress({ at: ago(30 * 60), text: '早于窗口的旧进展' }, { at: ago(90), text: '丙'.repeat(1600) }, { at: ago(80), text: '  ' }) }));
+  f.world.objects.set(mission, worldObject(mission, { type: 'Mission', title: '合成战役', version: 3, blocks: [
+    block('definition', ['outcome', 'outcome', '合成 Mission 的结果'], ['ac-1', 'acceptance_criterion', '合成验收一']),
+    block('mission_plan', ['milestone-1', 'milestone', '合成里程碑']),
+    block('execution_plan', ['t1', 'plan_item', '合成 Task 全景']),
+  ] }));
+  f.world.events.set(task, [
+    note(ago(5 * 60), '乙'.repeat(1700)),
+    note(ago(4 * 60), `【日进展·合成】${'甲'.repeat(4500)}`),
+    evidence(ago(3 * 60), '合成一条已记的结论'),
+    evidence(ago(2 * 60), ['第一件', '第二件']),
+    evidence(ago(60), '已撤回的结论', { withdrawn_by: [randomUUID()] }),
+    note(ago(50), null, { content: null }),
+    evidence(ago(40 * 60), '早于窗口的结论'),
+  ]);
+  await f.host.start();
+  const listed = await (await agent(f)).pending();
+  assert.equal(listed.items.length, 1);
+  assert.deepEqual(briefly(listed.targets), briefly([
+    { ref: `${task}@4`, type: 'Task', title: '合成任务', field_key: 'state/current_state',
+      criteria: [{ id: 'outcome', kind: 'outcome', text: '合成 Task 的结果' }, { id: 'ac-1', kind: 'acceptance_criterion', text: '验'.repeat(600) },
+        { id: 'a1', kind: 'plan_item', text: '合成 Activity' }],
+      recorded: [
+        { occurred_at: ago(5 * 60), source: 'other', text: '乙'.repeat(1500) },
+        { occurred_at: ago(4 * 60), source: 'daily', text: `【日进展·合成】${'甲'.repeat(3992)}` },
+        { occurred_at: ago(3 * 60), source: 'capture', text: '合成一条已记的结论' },
+        { occurred_at: ago(2 * 60), source: 'capture', text: '第一件；第二件' },
+        { occurred_at: ago(90), source: 'snapshot', text: '丙'.repeat(1500) },
+      ] },
+    { ref: `${mission}@3`, type: 'Mission', title: '合成战役', field_key: 'record/progress',
+      criteria: [{ id: 'outcome', kind: 'outcome', text: '合成 Mission 的结果' }, { id: 'ac-1', kind: 'acceptance_criterion', text: '合成验收一' },
+        { id: 'milestone-1', kind: 'milestone', text: '合成里程碑' }, { id: 't1', kind: 'plan_item', text: '合成 Task 全景' }],
+      recorded: [] },
+  ]));
+});
+
+test('/v1/pending reads recorded facts from a day before the earliest entry it returns, or before now when it returns none', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  const earlier = NOW - 3 * DAY;
+  await appendFile(f.file, JSON.stringify({ type: 'event_msg', timestamp: new Date(earlier).toISOString(),
+    payload: { type: 'task_complete', turn_id: 'turn-earlier', last_agent_message: RAW } }) + '\n');
+  await f.host.start();
+  const a = await agent(f);
+  const listed = await a.pending();
+  assert.equal(listed.items.length, 2);
+  assert.equal(f.world.reads.at(-1).since, new Date(earlier - DAY).toISOString(), 'the earliest reported_at of the returned entries sets the window');
+  const one = await a.call('/v1/pending?format=codex-rollout-jsonl%2F1&limit=1');
+  const [kept] = one.body.items;
+  assert.equal(f.world.reads.at(-1).since, new Date(Date.parse(kept.reported_at) - DAY).toISOString(), 'only the entries actually returned count');
+  await a.submit(listed.items.map(({ item_id, item_version }) => ({ item_id, item_version, result: null })));
+  await until(() => !f.host.busy && f.host.view().extraction.pending === 0);
+  const before = Date.now();
+  assert.deepEqual((await a.pending()).items, []);
+  assert.ok(Math.abs(Date.parse(f.world.reads.at(-1).since) - (before - DAY)) < 5000, 'no entries: the window is the last day');
+  assert.equal(f.world.reads.at(-1).id, task);
+});
+
+test('recorded facts are ordered oldest first and only the newest forty are kept', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  f.world.events.set(task, Array.from({ length: 45 }, (_, index) => note(ago(60 + index), `第 ${index} 条`)));
+  await f.host.start();
+  const [target] = (await (await agent(f)).pending()).targets;
+  assert.equal(target.recorded.length, 40);
+  assert.deepEqual([target.recorded[0].text, target.recorded.at(-1).text], ['第 39 条', '第 0 条']);
+  assert.ok(target.recorded.every((entry, index) => index === 0 || Date.parse(entry.occurred_at) > Date.parse(target.recorded[index - 1].occurred_at)));
+});
+
+test('when the events cannot be read recorded is null, not empty, and the entries and criteria are still returned', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  f.world.objects.set(task, worldObject(task, { blocks: [block('definition', ['ac-1', 'acceptance_criterion', '合成验收'])] }));
+  f.world.eventsDown = true;
+  await f.host.start();
+  const listed = await (await agent(f)).pending();
+  assert.equal(listed.items.length, 1);
+  assert.deepEqual(listed.targets.map(target => [target.ref, target.criteria.length, target.recorded]), [[`${task}@1`, 1, null]]);
+});
+
+test('when world cannot show a selected target /v1/pending answers 503 instead of a list without it, so no entry is judged against too few targets', async t => {
+  const f = await fixture(t, { semantic: false });
+  const lost = randomUUID();
+  f.selection.choice.target_mission_ids = [lost];
+  f.world.objects.set(lost, worldObject(lost, { type: 'Mission', version: 2 }));
+  await f.host.start();
+  f.world.unreadable.add(lost);
+  const refused = await (await agent(f)).call('/v1/pending?format=codex-rollout-jsonl%2F1');
+  assert.deepEqual([refused.status, refused.body], [503, { code: 'target_unavailable' }]);
+  f.world.unreadable.delete(lost);
+  f.world.objects.set(lost, { object_id: lost });
+  const malformed = await (await agent(f)).call('/v1/pending?format=codex-rollout-jsonl%2F1');
+  assert.deepEqual([malformed.status, malformed.body], [503, { code: 'target_unavailable' }], 'an object world shows without its business group');
+});
+
+test('recorded facts stay within a total length, newest kept, and the targets come before the entries in the answer', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  f.world.events.set(task, Array.from({ length: 30 }, (_, index) => note(ago(60 + index), `${index}`.padEnd(1500, '长'))));
+  await f.host.start();
+  const answer = await (await agent(f)).pending();
+  const keys = Object.keys(answer);
+  assert.ok(keys.indexOf('targets') < keys.indexOf('items'), 'targets first: a cut-off answer loses entries, not the targets');
+  const [target] = answer.targets;
+  const total = target.recorded.reduce((sum, entry) => sum + entry.text.length, 0);
+  assert.ok(total <= 20000, `recorded text ${total} chars`);
+  assert.equal(target.recorded.at(-1).text.slice(0, 1), '0', 'the newest fact is kept');
+});
+
+test('recorded facts of all selected targets together stay within one total length, the newest kept wherever they are', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  const missions = [randomUUID(), randomUUID()];
+  f.selection.choice.target_mission_ids = missions;
+  for (const id of missions) f.world.objects.set(id, worldObject(id, { type: 'Mission', version: 2 }));
+  for (const [at, id] of [task, ...missions].entries()) {
+    f.world.events.set(id, Array.from({ length: 30 }, (_, index) => note(ago(60 + index * 3 + at), `${id === task ? 'T' : 'M'}${index}`.padEnd(1500, '长'))));
+  }
+  await f.host.start();
+  const { targets } = await (await agent(f)).pending();
+  const total = targets.flatMap(target => target.recorded).reduce((sum, entry) => sum + entry.text.length, 0);
+  assert.ok(total <= 20000, `recorded text across targets ${total} chars`);
+  const newest = targets.flatMap(target => target.recorded).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at))[0];
+  assert.equal(newest.text.slice(0, 2), 'T0', 'the newest fact of all targets is kept');
+});
+
+test('a selected target world shows in a shape the component cannot read is an outage: 503, not a request failure', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  await f.host.start();
+  f.world.objects.set(task, { ...worldObject(task), business: { ...worldObject(task).business, blocks: { not: 'a list' } } });
+  const refused = await (await agent(f)).call('/v1/pending?format=codex-rollout-jsonl%2F1');
+  assert.deepEqual([refused.status, refused.body], [503, { code: 'target_unavailable' }]);
+});
+
+test('with nothing pending /v1/pending reads no target, so an unreadable target does not turn an empty queue into an error', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  await f.host.start();
+  const a = await agent(f);
+  const [only] = (await a.pending()).items;
+  assert.equal((await a.submit([{ item_id: only.item_id, item_version: only.item_version, result: null }])).status, 200);
+  f.world.unreadable.add(task);
+  const empty = await a.call('/v1/pending?format=codex-rollout-jsonl%2F1');
+  assert.deepEqual([empty.status, empty.body.items, empty.body.targets], [200, [], []]);
+});
+
+async function waiting(f, count) {
+  for (let turn = 1; turn < count; turn += 1) await appendFile(f.file, f.record(`waiting-${turn}`));
+  await until(() => f.host.view().extraction.pending === count && !f.host.busy);
+}
+const verdicts = async (f, results) => {
+  const a = await agent(f);
+  const listed = (await a.pending()).items;
+  const sent = await a.submit(results.map((result, index) => ({ item_id: listed[index].item_id, item_version: listed[index].item_version, result })));
+  assert.equal(sent.status, 200);
+  return results.map((_, index) => sent.body.rejected.find(item => item.item_id === listed[index].item_id)?.code ?? 'accepted');
+};
+
+test('a result without an occurred_at is rejected as occurred_at_missing and an item with one is accepted', async t => {
+  const f = await fixture(t, { semantic: false });
+  await f.host.start();
+  await waiting(f, 2);
+  const { occurred_at, ...undated } = fact(f);
+  assert.deepEqual(await verdicts(f, [undated, fact(f)]), ['occurred_at_missing', 'accepted']);
+  assert.equal(f.host.view().extraction.pending, 1, 'the rejected entry is still waiting');
+});
+
+test('a result must name a target in the person\'s current selection, whatever version it names and whatever the Agent says about it', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  const stranger = randomUUID();
+  f.world.objects.set(stranger, worldObject(stranger));
+  await f.host.start();
+  await waiting(f, 4);
+  const { target_ref, ...unnamed } = fact(f);
+  assert.deepEqual(await verdicts(f, [unnamed, { ...fact(f), target_ref: `${randomUUID()}@1` }, { ...fact(f), target_ref: `${stranger}@1` },
+    { ...fact(f), target_ref: `${task}@9` }]), ['target_not_selected', 'target_not_selected', 'target_not_selected', 'accepted']);
+  assert.equal(f.world.reads.length, 1, 'only the /v1/pending inside verdicts read events; checking the results did not');
+});
+
+test('when a target has criteria the value must start with the 【id】 of one of them, and without criteria nothing is required', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  f.world.objects.set(task, worldObject(task, { blocks: [block('definition', ['outcome', 'outcome', '合成结果'], ['ac-1', 'acceptance_criterion', '合成验收'])] }));
+  await f.host.start();
+  await waiting(f, 7);
+  const linked = value => ({ ...fact(f), value });
+  assert.deepEqual(await verdicts(f, [
+    linked('合成必要进展'), linked('【ac-9】合成必要进展'), linked(' 【ac-1】前面多了空格'), linked(['合成依据', '【ac-1】不在第一项']), linked(undefined),
+    linked('【ac-1】实测：合成必要进展'), linked(['【outcome】合成必要进展', '第二项']),
+  ]), ['criterion_unlinked', 'criterion_unlinked', 'criterion_unlinked', 'criterion_unlinked', 'criterion_unlinked', 'accepted', 'accepted']);
+
+  const g = await fixture(t, { semantic: false });
+  await g.host.start();
+  assert.deepEqual(await verdicts(g, [{ ...fact(g), value: '没有 criteria 的目标不查前缀' }]), ['accepted']);
+});
+
+test('null is accepted whatever the target, and a rejected item can be handed back again as null', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  f.world.objects.set(task, worldObject(task, { blocks: [block('definition', ['ac-1', 'acceptance_criterion', '合成验收'])] }));
+  await f.host.start();
+  await waiting(f, 2);
+  assert.deepEqual(await verdicts(f, [fact(f), null]), ['criterion_unlinked', 'accepted']);
+  const a = await agent(f);
+  const [entry] = (await a.pending()).items;
+  const again = await a.submit([{ item_id: entry.item_id, item_version: entry.item_version, result: null }]);
+  assert.deepEqual([again.body.accepted.length, again.body.rejected.length], [1, 0]);
+  await until(() => f.host.view().extraction.pending === 0 && f.host.view().extraction.submitted === 0 && !f.host.busy);
+});
+
+test('the criteria a result is checked against are read when it is submitted, not remembered from the earlier /v1/pending', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  const criteria = ids => worldObject(task, { blocks: [block('definition', ...ids.map(id => [id, 'acceptance_criterion', `合成验收 ${id}`]))] });
+  f.world.objects.set(task, criteria(['ac-1']));
+  await f.host.start();
+  await waiting(f, 2);
+  assert.deepEqual((await (await agent(f)).pending()).targets[0].criteria.map(item => item.id), ['ac-1']);
+  f.world.objects.set(task, criteria(['ac-2']));
+  const linked = id => ({ ...fact(f), value: `【${id}】合成必要进展` });
+  assert.deepEqual(await verdicts(f, [linked('ac-1'), linked('ac-2')]), ['criterion_unlinked', 'accepted']);
+});
+
+test('when world cannot show a selected target the results naming it are refused with 503, while handing back only nulls still works', async t => {
+  const f = await fixture(t, { semantic: false });
+  const [task] = f.selection.choice.target_task_ids;
+  await f.host.start();
+  await waiting(f, 2);
+  const a = await agent(f);
+  const [first, second] = (await a.pending()).items;
+  f.world.unreadable.add(task);
+  const refused = await a.submit([{ item_id: first.item_id, item_version: first.item_version, result: fact(f) },
+    { item_id: second.item_id, item_version: second.item_version, result: null }]);
+  assert.deepEqual([refused.status, refused.body], [503, { code: 'target_unavailable' }]);
+  assert.equal(f.host.view().extraction.submitted, 0, 'nothing from the refused request was accepted');
+  const nulls = await a.submit([{ item_id: first.item_id, item_version: first.item_version, result: null },
+    { item_id: second.item_id, item_version: second.item_version, result: null }]);
+  assert.deepEqual([nulls.status, nulls.body.accepted.length], [200, 2]);
 });

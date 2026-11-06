@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { AutoRounds, GAP, LEASE, MAX_GAP, WAIT } from '../auto-rounds.mjs';
-import { fixture, until } from './fixture.mjs';
+import { block, fixture, until, worldObject } from './fixture.mjs';
 
 const hook = resolve(dirname(fileURLToPath(import.meta.url)), '../../../plugins/world/hooks/auto-extract.sh');
 
@@ -66,7 +66,7 @@ test('a background round is due only when the oldest pending entry has waited, o
 test('the component channel answers the hook, counts the round\'s results and lists the selected targets; off means manual only', async t => {
   const f = await fixture(t, { semantic: false });
   const task = f.selection.choice.target_task_ids[0];
-  f.connection.object = async id => ({ object_id: id, business: { object_type: 'Task', title: '合成任务', version: 4 } });
+  f.world.objects.set(task, worldObject(task, { version: 4 }));
   await f.host.start();
   const call = await channel(f);
   // New Codex entries but no hook call: after a while background extraction counts as not running.
@@ -78,7 +78,7 @@ test('the component channel answers the hook, counts the round\'s results and li
   const claimed = await call('/v1/auto/claim', { trigger: 'session_end' });
   assert.equal(claimed.run, true);
   const listed = await call('/v1/pending?format=codex-rollout-jsonl/1');
-  assert.deepEqual(listed.targets, [{ ref: `${task}@4`, type: 'Task', title: '合成任务' }]);
+  assert.deepEqual(listed.targets, [{ ref: `${task}@4`, type: 'Task', title: '合成任务', field_key: 'state/current_state', criteria: [], recorded: [] }]);
   assert.equal(listed.time_zone, f.selection.choice.history.time_zone);
   const submitted = await call('/v1/results', { format: 'codex-rollout-jsonl/1',
     results: listed.items.map(item => ({ item_id: item.item_id, item_version: item.item_version, result: null })) });
@@ -127,8 +127,6 @@ async function hookWorld(t, { format = 'codex-rollout-jsonl/1', claim = { run: t
     + `echo '{"type":"item.completed","item":{"type":"agent_message","text":"SYNTHETIC_AGENT_OUTPUT"}}'\n`
     + `echo '{"type":"turn.completed","usage":{"input_tokens":15234,"cached_input_tokens":11000,"cache_write_input_tokens":0,"output_tokens":321}}'\n`);
   await chmod(codex, 0o755);
-  // Stands in for Claude Code: records its arguments, environment, working directory and prompt, answers like
-  // `claude -p --output-format json`. The usage under `iterations` differs from the top-level one on purpose.
   const claude = join(directory, 'fake-claude');
   await writeFile(claude, `#!/bin/sh\nprintf '%s\\n' "$@" > "${directory}/claude-args"\nenv > "${directory}/claude-env"\n`
     + `pwd -P > "${directory}/claude-cwd"\nls -A > "${directory}/claude-cwd-files"\ncat > "${directory}/claude-prompt"\n`
@@ -267,21 +265,39 @@ test('the hook does nothing for another Agent\'s format, a round that is not due
   assert.deepEqual(stranger.calls, []);
 });
 
-// Spends a few thousand tokens on the machine's own claude. The component, its directory and the world are test-only
-// ones; nothing under the person's World Capture directory or a real world is touched.
-test('a real claude clears a real component\'s pending entries in one background round, and that round triggers no claim of its own',
+test('a real claude clears a real component\'s pending entries in one background round, handing back only what ties to a criterion',
   { skip: process.platform !== 'darwin' || !process.env.WORLD_CAPTURE_REAL_CLAUDE }, async t => {
-    const sample = resolve(dirname(fileURLToPath(import.meta.url)), '../../world-capture/tests/fixtures/claude-session.jsonl');
     const f = await fixture(t, { semantic: false, format: 'claude-session-jsonl/1' });
-    f.connection.object = async id => ({ object_id: id, business: { object_type: 'Task', title: '合成任务', version: 4 } });
-    await copyFile(sample, f.file);
+    const [task] = f.selection.choice.target_task_ids;
+    f.world.objects.set(task, worldObject(task, { version: 4, title: '合成发布任务', blocks: [block('definition',
+      ['outcome', 'outcome', '合成 Case 与合成发布说明都走通'],
+      ['ac-1', 'acceptance_criterion', '合成 Case 的确认、事件、读回第一次对上'],
+      ['ac-2', 'acceptance_criterion', '合成发布说明经对方核对完毕'])] }));
+    const at = minutes => new Date(Date.now() - minutes * 60000);
+    const clock = date => `${date.toISOString().slice(0, 10)} ${date.toISOString().slice(11, 16)} UTC`;
+    const turns = [
+      [at(200), '把合成 Case 的全链路走一遍。', `合成 Case 全链路走完了：确认、事件、读回在 ${clock(at(190))} 第一次对上，三步结果一致。`],
+      [at(150), '发布一版，并把说明发给同事。', 'PR #12 已合并，版本号升到 0.2.0，说明文档已经发给同事。'],
+      [at(100), '合成发布说明那边怎么样了？', '合成发布说明已经核对完毕。'],
+      [at(50), '再确认一次合成发布说明。', `${clock(at(45))} 对方报告合成发布说明已核对完毕，没有修改意见。`],
+    ];
+    f.world.events.set(task, [{ event_id: '00000000-0000-4000-8000-000000000001', occurred_at: at(60).toISOString(), withdrawn_by: [], corrected_by: [],
+      content: { text: '【日进展·合成】合成发布说明已经由对方核对完毕。' } }]);
+    const row = (type, date, message, n) => JSON.stringify({ type, sessionId: 'synthetic-claude-session', uuid: `synthetic-${type}-${n}`,
+      timestamp: date.toISOString(), message });
+    await writeFile(f.file, turns.flatMap(([date, request, answer], n) => [
+      row('user', new Date(date.getTime() - 60000), { role: 'user', content: request }, n),
+      row('assistant', date, { id: `synthetic-msg-${n}`, role: 'assistant', content: [{ type: 'text', text: answer }] }, n),
+    ]).join('\n') + '\n');
     const claims = [];
     const claim = f.host.autoClaim.bind(f.host);
     f.host.autoClaim = trigger => { claims.push(trigger); return claim(trigger); };
     await f.host.start();
+    const rejections = [];
+    const submit = f.host.extraction.submit.bind(f.host.extraction);
+    f.host.extraction.submit = async (...args) => { const outcome = await submit(...args); rejections.push(...outcome.rejected.map(entry => entry.code)); return outcome; };
     const waiting = f.host.view().extraction.pending;
-    assert.ok(waiting > 0);
-    // The 30-minute wait is what a real session would have sat through.
+    assert.equal(waiting, 8);
     for (const entry of f.host.extraction.state.pending) entry.first_observed_at = new Date(Date.now() - WAIT - 60000).toISOString();
 
     const chosen = Object.fromEntries(['WORLD_CAPTURE_CLAUDE', 'WORLD_CAPTURE_CLAUDE_MODEL'].filter(name => process.env[name]).map(name => [name, process.env[name]]));
@@ -305,4 +321,13 @@ test('a real claude clears a real component\'s pending entries in one background
     assert.equal(f.reports.at(-1).pending_count, 0);
     assert.equal(f.host.view().extraction.delivered, waiting);
     assert.deepEqual(claims, ['stop']);
+
+    const items = f.batches.flatMap(batch => batch.increment.items);
+    process.stderr.write(`real claude: ${items.length} of ${waiting} handed back as results, rejections ${JSON.stringify(rejections)}\n${JSON.stringify(items.map(item => ({ value: item.value, occurred_at: item.occurred_at, target_ref: item.target_ref })))}\n`);
+    for (const item of items) {
+      assert.match(item.value, /^【(?:outcome|ac-1|ac-2)】/);
+      assert.ok(item.occurred_at && item.target_ref.startsWith(task));
+    }
+    assert.ok(items.every(item => !/PR|0\.2\.0|文档/.test(item.value)), 'a release step is not a result');
+    assert.ok(items.filter(item => item.value.startsWith('【ac-2】')).length === 0, 'a result with no time anywhere, or one already recorded, is not handed back');
   });

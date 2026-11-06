@@ -22,7 +22,7 @@ scope 的写入一律要带 0.3（契约 0.3 第 1.1、1.6 节），所以 auto 
 写：act <动作> 先 prepare 再 commit，同一条命令、同一个幂等键；--prepare-only 只做 prepare。参数与目标按契约
 原样给 JSON（字面量、@文件或 - 读标准输入）。target 取自 get 返回的 object_id、revision_id 与 object_version
 （作 expected_version；0.2、0.3 在 business 组里），不在写入时替调用方重新取：那样会绕过版本检查。
-update 从 HTTP 面取它正在跑的这个包与两个 skill 装到本机，服务端的版本比本机低时不降级（--allow-downgrade 才装，
+update 从 HTTP 面取它正在跑的这个包装到本机（两个 skill 已并入 world 插件，不再装），服务端的版本比本机低时不降级（--allow-downgrade 才装，
 见 update.py）。whoami 看这枚凭证是谁的（GET /v1/whoami，#161）：
 主体、访问级别与到期时间、scope、当前生效的角色指派，不含凭证本身。
 
@@ -178,7 +178,7 @@ def _parser(version: str = CONTRACT_VERSION) -> argparse.ArgumentParser:
     act.add_argument("--reason", required=True, help="写入理由，进审计")
     act.add_argument("--idempotency-key", help="幂等键，不给则生成；重放同一条命令时带上原来的键")
     act.add_argument("--prepare-only", action="store_true", help="只做 prepare，不提交")
-    updating = commands.add_parser("update", help="从 HTTP 面取它正在跑的 tkos-world（命令行、MCP 与两个 skill）装到本机")
+    updating = commands.add_parser("update", help="从 HTTP 面取它正在跑的 tkos-world（命令行与本机 MCP）装到本机")
     updating.add_argument("--allow-downgrade", action="store_true",
                           help="服务端的版本比本机低时也装（默认拒绝，什么都不换）")
     commands.add_parser("whoami", help="这枚凭证是谁的：主体、访问级别与到期时间、scope、当前生效的角色指派")

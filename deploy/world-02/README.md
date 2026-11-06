@@ -477,7 +477,7 @@ sudo chown -R "$USER:$USER" $LAB/out
 
 ## 15. 要本人授权的写入：`tkos-gate`
 
-记门（承诺、确认、复盘确认，Strategy 的一轮，Task 的三道门，标记核心战役）、确认完成、重开、取消、建对象、指派、登记与撤销委托用 `tkos-gate`（#217，ADR-0014、ADR-0015、ADR-0016）。它和 `tkos-world` 同包，`tkos-world update` 一起装上；Windows 上用 `python -m tkos_world_gate`。用法给同事的版本见 `docs/world-onboarding.md` 第十一节。
+记门（承诺、确认、复盘确认，Strategy 的一轮，Task 的三道门，标记核心战役）、确认完成、重开、取消、建对象、指派、登记与撤销委托用 `tkos-gate`（#217，ADR-0014、ADR-0015、ADR-0016）。它和 `tkos-world` 同包，`tkos-world update` 一起装上；Windows 上用 `python -m tkos_world_gate`。给同事的用法已从 `docs/world-onboarding.md` 拿掉（A13），`tkos-gate` 只留在维护方机器上，写法看 `tkos-gate --help`。
 
 三种用法：
 - **对话里确认**（v0.8.2 起，ADR-0016，一人一枚人凭证）：本人在对话里明说「确认」后，Agent 加 `--confirmed "<本人的原话>"` 运行。
@@ -562,7 +562,7 @@ world 的五个 scope 2026-10-15 已按下面的做法原地升级（ADR-0011，
 **升级之前**：
 
 - 切换时间与天枢、协调员对齐（10/15 那次是用户定的升完再告知）。天枢要拿到 0.3 接口变化清单（`docs/world-v03-tianshu-interface-changes.md`）与实测示例（`docs/world-v03-tianshu-examples.md`，第 7.5 节）。
-- 同事的客户端先装上支持 0.3 的版本（`tkos-world update`），`TKOS_WORLD_CONTRACT_VERSION=auto`（`docs/world-onboarding.md` 第十节）。
+- 同事的客户端先装上支持 0.3 的版本（`tkos-world update`），`TKOS_WORLD_CONTRACT_VERSION=auto`（`docs/world-cli.md` 的「更新本机」一节与 `docs/world-mcp-codex.md` 的 `auto` 一节）。
 - 主机 `$SRC/deploy/world-02/` 的脚本换成含 #178 的（本节末），否则升级之后加域会装上 0.2 的策略。
 - 升级不可逆：有了 0.3 的行以后，0.2 解释不了它们，不能再绑回 0.2。回退只能整库恢复，连带同一实例的全部 scope，要另行批准。
 

@@ -1,5 +1,7 @@
 # tkos-world-mcp：在 Codex CLI 里读写业务世界
 
+> 本机 MCP 和远程 `/mcp` 在 2026-11-20 18:00（UTC+8）下线，成员改用 world 插件（`/app/mcp`），迁法见[接入说明](world-onboarding.md)。本页留作维护参考。
+
 `tkos-world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 tkos.world/0.1，`TKOS_WORLD_CONTRACT_VERSION` 选 tkos.world/0.2 或 0.3，或 `auto` 跟随 scope（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
 
 ## 远程 MCP（0.9.0 起）

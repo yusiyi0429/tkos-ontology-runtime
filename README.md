@@ -6,7 +6,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 
 - **写入**：人、系统与 Agent 在运行中记事件、写状态快照、修订对象、开始与交付、提出和流转问题；承诺、确认等门由有权的人记，或经委托代记并留下代记标注。
 - **读取**：取对象、状态、事件与列对象；取上下文沿主干组装成带引用的上下文包，每次都留存。
-- **接入**：都经 HTTP 面。天枢（即 Clark）直接调 HTTP；Agent 用 `tkos-world-mcp`，人和脚本用 `tkos-world`，见[接入说明](docs/world-onboarding.md)。
+- **接入**：都经 HTTP 面。天枢（即 Clark）直接调 HTTP；Agent 用 world 插件（本机 `tkos-world-mcp` 2026-11-20 下线），人和脚本用 `tkos-world`，见[接入说明](docs/world-onboarding.md)。
 
 world 插件应用通过独立 `/app/mcp` 提供本人对话操作、跨 Agent 已同步工作恢复及获准来源到 Task 的归位，见[接入包](plugins/world/README.md)和[连接说明](docs/world-plugin-connection.md)。来源读取、必要增量转存和重要业务修改分别授权；源码、接入包与真实安装/业务验收分别留证。
 
@@ -27,7 +27,7 @@ world 插件应用通过独立 `/app/mcp` 提供本人对话操作、跨 Agent �
 ## World 0.2
 
 - **契约**：[tkos-world-0.2.md](docs/contracts/tkos-world-0.2.md)，登记与 profile 见 [world-registry-0.2.json](docs/contracts/world-registry-0.2.json)、[world-profile-0.2.json](docs/contracts/world-profile-0.2.json)，钉定哈希见[锁版检查点](docs/world-v02-freeze-checkpoint.md)。契约、登记或 profile 再改，都要追加重钉迁移。
-- **接入**：[接入说明](docs/world-onboarding.md)（Codex、Claude Code 经 `tkos-world-mcp`），[命令行](docs/world-cli.md)，[MCP 与 Codex](docs/world-mcp-codex.md)，给天枢的 [HTTP 请求与返回示例](docs/world-v02-tianshu-examples.md)。
+- **接入**：[接入说明](docs/world-onboarding.md)（Codex、Claude Code 经 world 插件，含老入口迁移），[命令行](docs/world-cli.md)，[MCP 与 Codex](docs/world-mcp-codex.md)，给天枢的 [HTTP 请求与返回示例](docs/world-v02-tianshu-examples.md)。
 - **试用实例 world**：`https://world.example.com`。部署、加域、加主体与调角色见 [deploy/world-02/](deploy/world-02/README.md)（部署目录沿用原代号 world-02）。
 - **独立验收**：[acceptance/world_v02/](acceptance/world_v02/README.md)。决策记录在 [docs/adr/](docs/adr/)。
 
@@ -60,7 +60,7 @@ world 插件应用通过独立 `/app/mcp` 提供本人对话操作、跨 Agent �
 | `src/tkos_world_mcp/`、`src/tkos_world_cli/` | `tkos-world-mcp` 与 `tkos-world` |
 | `acceptance/` | 各协议的独立验收矩阵，每个目录有自己的 README |
 | `experiments/` | world 0.1、0.2 的播种与实验 |
-| `skills/` | 给 Codex、Claude Code 装的 skill：`tkos-world` 通用入口，`tkos-world-daily` 把每日进展写进本体 |
+| `skills/` | 老技能 `tkos-world`、`tkos-world-daily`：已并入 world 插件（`world-ask`、`world-daily`），`tkos-world update` 不再装；2026-11-20 下线后删 |
 | `deploy/` | 离线发布与 world 等实例 |
 | `docs/` | 契约、ADR、发布说明与验收报告 |
 

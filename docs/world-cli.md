@@ -166,12 +166,12 @@ Agent 记的另带 `declaration`（写入声明三项），同上文的写入。
 
 ## 更新本机：update
 
-`tkos-world update` 从 HTTP 面取它正在跑的这个包（命令行、MCP 与两个 skill 同在一个 wheel 里），两个选版本都有：
+`tkos-world update` 从 HTTP 面取它正在跑的这个包（命令行与 MCP 在一个 wheel 里；wheel 里还带两个老 skill，但不再装），两个选版本都有：
 
 - 凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用于这两次读，碰到 401 换下一枚并说出哪一处被拒（0.8.3 起）；scope 内有任一生效指派的主体都能取，没有凭证 401，没有生效指派 403。服务端没放 wheel 时 404。
-- 先取清单（`version`、`wheel` 文件名、`sha256`、`size`），再下载并按 sha256 核对；本机版本不同就用当前 Python 的 pip 装上（已装 `mcp` 的带上 `[mcp]`），相同就不调 pip。
-- 不降级（#233，0.8.4 起）：清单的版本比本机低时不下载 wheel，什么都不换（skill 也不换），给出带 `--allow-downgrade` 的命令（Windows 上是 `python -m tkos_world_cli.cli update --allow-downgrade`）；带上它才装。版本按整数段比。
-- 再把 wheel 里的 skill 换进 `~/.claude/skills/`（有 `~/.claude` 时）与 `~/.agents/skills/`（有 `~/.codex` 或 `~/.agents` 时）：只换包里有的，别的不动，是链接的跳过。包没装成就不换 skill。
+- 先取清单（`version`、`wheel` 文件名、`sha256`、`size`），本机版本不同才下载并按 sha256 核对，再用当前 Python 的 pip 装上（已装 `mcp` 的带上 `[mcp]`）；相同就不下载，也不调 pip。
+- 不降级（#233，0.8.4 起）：清单的版本比本机低时不下载 wheel，什么都不换，给出带 `--allow-downgrade` 的命令（Windows 上是 `python -m tkos_world_cli.cli update --allow-downgrade`）；带上它才装。版本按整数段比。
+- 两个老 skill（`tkos-world`、`tkos-world-daily`）已并入 world 插件，`update` 不再把它们装进 `~/.claude/skills/` 与 `~/.agents/skills/`，本机已装的不动不删；结束时提示改装插件，老入口 2026-11-20 18:00（UTC+8）下线。
 - 服务端只发与自己同版本的 wheel：镜像在 `/opt/tkos-world-client/` 留着构建时装的那个，`TKOS_WORLD_CLIENT_DIR` 指向它。
 - 退出码同上：1 是 HTTP 面拒绝、不可达、wheel 与清单对不上或 pip 没装成；2 是缺地址或凭证，要换版本时当前 Python 里没有 pip，或清单的版本比本机低而没带 `--allow-downgrade`。
 - `update` 不改契约版本。装上支持 0.3 的版本以后，scope 升级之前就把 `TKOS_WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里一处，MCP 配置里一处，见 [MCP 说明](world-mcp-codex.md#auto跟随-scope)），重启 Codex 与 Claude Code；升级那天就不用改配置了，开着的会话重启一次即可。写死 `tkos.world/0.2` 的，升级那天要改成 `auto` 或 `tkos.world/0.3`，否则写入被拒。旧版本不认 `auto`，要先 `update`。

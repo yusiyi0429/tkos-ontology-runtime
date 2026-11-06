@@ -432,11 +432,9 @@ def test_progress_is_scoped_by_the_work_itself_and_session_dirs_only_narrow_what
     """收集范围按方法侧 10/22 的写法：只写和本人负责的公司经营目标、Mission 及其相关 Task 直接相关的工作，按工作内容和
     任务的实际关联判，不按工具、本机目录，判断不了的不写。session_dirs（拆解侧 10/22 的建议）只缩小读取的范围，不是判断
     依据；建配置时照本人说的目录写，不自己猜。各处不再说「TKOS 项目」。"""
-    onboarding = (ROOT / "docs" / "world-onboarding.md").read_text(encoding="utf-8")
     skill = (skill / "SKILL.md").read_text(encoding="utf-8")
-    for text in (skill, onboarding):
-        assert "TKOS 项目" not in text and "TKOS 的工作" not in text and "TKOS 的目录" not in text
-        assert "公司经营目标、Mission 及其相关 Task" in text
+    assert "TKOS 项目" not in skill and "TKOS 的工作" not in skill and "TKOS 的目录" not in skill
+    assert "公司经营目标、Mission 及其相关 Task" in skill
     scope = skill.split("## 收集范围")[1].split("## 配置")[0]
     assert all(label in scope for label in ("**纳入**", "**不纳入**", "**怎么判**"))
     assert "不按会话在哪个工具" in scope and "判断不了" in scope and "不决定算不算进展" in scope
@@ -449,13 +447,10 @@ def test_progress_is_scoped_by_the_work_itself_and_session_dirs_only_narrow_what
 
 def test_the_skill_says_the_writes_go_under_whoever_holds_the_credential():
     """2026-10-21 起一人一枚人凭证（ADR-0016）：日进展的事件与快照记在 MCP 所用凭证的主体名下，换成人凭证后就是本人；
-    快照照旧标未经确认。403 按凭证分两种：Agent 要在对象所在的域持 AGENT，人要是对象主干上的责任人（契约 0.3）。
-    接入说明第八节同样说法。"""
+    快照照旧标未经确认。403 按凭证分两种：Agent 要在对象所在的域持 AGENT，人要是对象主干上的责任人（契约 0.3）。"""
     skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    onboarding = (SKILL.parents[1] / "docs" / "world-onboarding.md").read_text(encoding="utf-8")
-    for text in (skill, onboarding):
-        assert "记在你的 Agent 名下" not in text and "凭证只代表你的 Agent" not in text
-        assert "MCP 所用凭证的主体名下" in text
+    assert "记在你的 Agent 名下" not in skill and "凭证只代表你的 Agent" not in skill
+    assert "MCP 所用凭证的主体名下" in skill
     assert "ADR-0016" in skill.split("## 不做的事")[0]
     forbidden, = [line for line in skill.splitlines() if line.startswith("- 403")]
     assert "Agent 凭证" in forbidden and "人凭证" in forbidden and "责任人" in forbidden

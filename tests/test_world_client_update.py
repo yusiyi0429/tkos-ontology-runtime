@@ -1,16 +1,15 @@
-"""tkos-world update 与 GET /v1/world/client：服务端镜像留着自己装的 wheel（命令行、MCP 与两个 skill）发给客户端，
-客户端一条命令装到本机。不连数据库，也不启动真 API。
+"""tkos-world update 与 GET /v1/world/client：服务端镜像留着自己装的 wheel（命令行、MCP，wheel 里还带两个老 skill）
+发给客户端，客户端一条命令装到本机。不连数据库，也不启动真 API。
 
 - 服务端：只认与本进程同版本的那个 wheel，没放就 404；路由挂在假事务上，核对鉴权（无凭证 401、无生效指派 403）、
   多余查询参数 422、清单与下载的内容；镜像的 runtime 段留着 wheel，打包把 skills/ 放进 wheel。
-- 客户端：打一个假的 HTTP 面。版本不同才调 pip（没有 pip 就什么都不换），带上已装的 [mcp]；skill 从下载的 wheel
-  里取，换进 ~/.claude/skills
-  与 ~/.agents/skills，旧文件不留、别的 skill 不动、链接跳过；本机改过的 skill 先整个备份到 ~/.tkos-world/skill-backups/
-  再换（比的是已装的包随带的那份，读不到就比这次要装的）；wheel 与清单对不上、pip 没装成、服务端没提供客户端时
-  什么都不换；凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，碰到 401 换下一枚并
-  说出哪一处被拒（同一枚只试一次），都被拒就什么都不换；凭证本身不打印。
+- 客户端：打一个假的 HTTP 面。版本不同才下载并调 pip（没有 pip 就什么都不换），带上已装的 [mcp]；wheel 与清单
+  对不上、pip 没装成、服务端没提供客户端时什么都不换；凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、
+  ~/.tkos-world/agent.token，碰到 401 换下一枚并说出哪一处被拒（同一枚只试一次），都被拒就什么都不换；凭证本身不打印。
+- 两个 skill 已并入 world 插件（A13）：不再装进 ~/.claude/skills 与 ~/.agents/skills，本机已装的不动不删，
+  运行成功后提示改装插件、老入口 2026-11-20 18:00 下线。
 - Windows（假装的）：要换版本而这个包的 exe 正在运行时什么都不装、退出码 2，是 tkos-world.exe 自己就给出
-  `python -m tkos_world_cli.cli update`，是 tkos-world-mcp 就请人关掉 Codex 与 Claude Code；版本相同照样同步 skill。
+  `python -m tkos_world_cli.cli update`，是 tkos-world-mcp 就请人关掉 Codex 与 Claude Code；版本相同用不到 pip，照常成功。
 - 不降级（#233）：服务端的版本比本机低时只取清单、什么都不换，退出码 2，给出带 --allow-downgrade 的命令（Windows 是
   python -m）；带上开关才装。版本按整数段比；给 MCP 用的提示按方向说两种话。
 """
@@ -125,7 +124,7 @@ def test_the_api_image_keeps_its_own_wheel_and_the_wheel_carries_the_skills():
     assert "COPY --from=wheelhouse /tkos_memory_service-${VERSION}-py3-none-any.whl /opt/tkos-world-client/" in runtime
     assert "ENV TKOS_WORLD_CLIENT_DIR=/opt/tkos-world-client" in runtime
     targets = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]["targets"]
-    assert targets["wheel"]["force-include"] == {"skills": update.SKILLS.rstrip("/")}
+    assert targets["wheel"]["force-include"] == {"skills": "tkos_world_cli/skills"}
     assert "skills" in targets["sdist"]["include"]
     assert {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")} == {"tkos-world", "tkos-world-daily"}
 
@@ -139,7 +138,6 @@ FILES = {
     "tkos_world_cli/skills/tkos-world-daily/references/payloads.md": "新模板\n",
     "tkos_world_cli/update.py": "# 包里的代码，不是 skill\n",
 }
-SKILL_NAMES = ("tkos-world", "tkos-world-daily")
 
 
 def wheel_bytes(tmp_path: Path, files: dict[str, str]) -> bytes:
@@ -215,33 +213,29 @@ def skill_folders(home: Path) -> tuple[Path, Path]:
     return home / ".claude" / "skills", home / ".agents" / "skills"
 
 
-def test_update_installs_the_running_version_and_replaces_the_skills_in_both_agents(world, capsys):
+def test_update_installs_the_running_version_and_leaves_the_installed_skills_alone(world, capsys):
     claude, codex = skill_folders(world.home)
     (claude / "tkos-world-daily").mkdir(parents=True)
-    (claude / "tkos-world-daily" / "stale.md").write_text("旧版才有的文件", encoding="utf-8")
-    (claude / "someone-else").mkdir()
-    (claude / "someone-else" / "SKILL.md").write_text("别人的 skill", encoding="utf-8")
+    (claude / "tkos-world-daily" / "SKILL.md").write_text("本机装过的旧版", encoding="utf-8")
     assert main(["update"]) == 0
     extras = "[mcp]" if util.find_spec("mcp") else ""
     [argv] = world.pip
     assert argv[:5] == [sys.executable, "-m", "pip", "install", "--upgrade"] and argv[5].endswith(f"{WHEEL}{extras}")
-    for folder in (claude, codex):
-        assert (folder / "tkos-world" / "SKILL.md").read_text(encoding="utf-8").endswith("新版\n")
-        assert (folder / "tkos-world-daily" / "references" / "payloads.md").read_text(encoding="utf-8") == "新模板\n"
-        assert sorted(path.name for path in folder.iterdir() if not path.name.startswith("someone")) == list(SKILL_NAMES)
-        assert not list(folder.rglob("update.py"))  # 包里的代码不进 skill 目录
-    assert not (claude / "tkos-world-daily" / "stale.md").exists()
-    assert (claude / "someone-else" / "SKILL.md").read_text(encoding="utf-8") == "别人的 skill"
+    assert [path.name for path in claude.iterdir()] == ["tkos-world-daily"] and not codex.exists()  # 不装新的
+    assert (claude / "tkos-world-daily" / "SKILL.md").read_text(encoding="utf-8") == "本机装过的旧版"  # 已装的不换不删
     assert world.api.authorizations == ["Bearer agent-token-for-tests-only"] * 2  # 凭证去掉了文件末尾的换行
     out = capsys.readouterr().out
     assert f"0.6.2 → {NEW}" in out and "重启 Codex / Claude Code 后生效" in out
+    assert out.rstrip().endswith("2026-11-20 18:00（UTC+8）下线。") and "已并入 world 插件" in out and "请改装插件" in out
 
 
-def test_update_at_the_same_version_skips_pip_and_still_syncs_the_skills(world, capsys):
+def test_update_at_the_same_version_skips_the_wheel_and_pip_and_still_points_to_the_plugin(world, capsys):
     world.installed = NEW
     assert main(["update"]) == 0
-    assert world.pip == [] and f"已是 {NEW}" in capsys.readouterr().out
-    assert all((folder / name / "SKILL.md").is_file() for folder in skill_folders(world.home) for name in SKILL_NAMES)
+    out = capsys.readouterr().out
+    assert world.pip == [] and f"已是 {NEW}" in out and "已并入 world 插件" in out
+    assert world.api.authorizations == ["Bearer agent-token-for-tests-only"]  # 只取了清单，没下载 wheel
+    assert not any(folder.exists() for folder in skill_folders(world.home))
 
 
 def test_update_takes_the_token_from_the_environment_before_the_file(world, monkeypatch):
@@ -259,7 +253,8 @@ def test_update_tries_the_next_token_on_401_and_says_which_was_rejected(world, m
     assert world.api.authorizations == ["Bearer revoked-person-token"] + ["Bearer agent-env-token"] * 2
     assert len(world.pip) == 1
     out, err = capsys.readouterr()
-    assert "TKOS_WORLD_TOKEN 里的凭证被拒（HTTP 401），这次改用 TKOS_WORLD_AGENT_TOKEN 里的" in err and "第三节" in err
+    assert "TKOS_WORLD_TOKEN 里的凭证被拒（HTTP 401），这次改用 TKOS_WORLD_AGENT_TOKEN 里的" in err
+    assert "请改掉被拒的那一处" in err
     assert "revoked-person-token" not in out + err and "agent-env-token" not in out + err
 
 
@@ -269,105 +264,35 @@ def test_when_every_token_is_rejected_update_names_them_and_changes_nothing(worl
     world.api.rejected.update({"revoked-token", "agent-token-for-tests-only"})
     assert main(["update"]) == 1
     assert world.api.authorizations == ["Bearer revoked-token", "Bearer agent-token-for-tests-only"]
-    assert world.pip == [] and not any(folder.exists() for folder in skill_folders(world.home))
+    assert world.pip == []
     err = capsys.readouterr().err
     assert "HTTP 401，TKOS_WORLD_TOKEN、~/.tkos-world/agent.token 里的凭证都被拒" in err
+    assert "存进 ~/.tkos-world/agent.token" in err
     assert "revoked-token" not in err and "agent-token-for-tests-only" not in err
 
 
-def test_update_skips_a_skill_folder_that_is_a_link(world, tmp_path, capsys):
-    checkout = tmp_path / "checkout" / "tkos-world"
-    checkout.mkdir(parents=True)
-    (checkout / "SKILL.md").write_text("仓库里的", encoding="utf-8")
-    claude, _ = skill_folders(world.home)
-    claude.mkdir()
-    (claude / "tkos-world").symlink_to(checkout, target_is_directory=True)
-    assert main(["update"]) == 0
-    assert (claude / "tkos-world").is_symlink() and (checkout / "SKILL.md").read_text(encoding="utf-8") == "仓库里的"
-    assert "跳过" in capsys.readouterr().out
-
-
-INSTALLED_DAILY = {"SKILL.md": "---\nname: tkos-world-daily\n---\n旧版\n".encode(),
-                   "scripts/collect_sessions.py": b"# old collector\n"}
-
-
-def lay_down(folder: Path, files: dict[str, bytes]) -> None:
-    for relative, content in files.items():
-        (folder / relative).parent.mkdir(parents=True, exist_ok=True)
-        (folder / relative).write_bytes(content)
-
-
-def backups(home: Path) -> list[Path]:
-    root = home / ".tkos-world" / "skill-backups"
-    return sorted(root.iterdir()) if root.is_dir() else []
-
-
-def test_update_backs_up_a_skill_someone_changed_before_replacing_it(world, monkeypatch, capsys):
-    monkeypatch.setattr(update, "bundled_skills", lambda: {"tkos-world-daily": dict(INSTALLED_DAILY)})
-    claude, codex = skill_folders(world.home)
-    for folder in (claude, codex):
-        lay_down(folder / "tkos-world-daily", INSTALLED_DAILY)
-    edited = claude / "tkos-world-daily" / "scripts" / "collect_sessions.py"
-    edited.write_bytes(b"# old collector\n# only sessions under ~/TKOS\n")
-    (codex / "tkos-world-daily" / ".DS_Store").write_bytes(b"finder")  # Finder 留下的不算改动
-    assert main(["update"]) == 0
-    [saved] = backups(world.home)
-    assert saved.name.startswith("claude-tkos-world-daily-")
-    assert (saved / "scripts" / "collect_sessions.py").read_bytes().endswith(b"# only sessions under ~/TKOS\n")
-    for folder in (claude, codex):  # 新版照装，旧文件不留
-        assert (folder / "tkos-world-daily" / "SKILL.md").read_text(encoding="utf-8").endswith("新版\n")
-        assert not (folder / "tkos-world-daily" / "scripts").exists()
-    out = capsys.readouterr().out
-    assert "有本机改动（scripts/collect_sessions.py）" in out and str(saved) in out and "session_dirs" in out
-
-
-def test_update_does_not_back_up_skills_nobody_changed(world, monkeypatch):
-    monkeypatch.setattr(update, "bundled_skills", lambda: {"tkos-world-daily": dict(INSTALLED_DAILY)})
-    for folder in skill_folders(world.home):
-        lay_down(folder / "tkos-world-daily", INSTALLED_DAILY)
-    assert main(["update"]) == 0
-    assert backups(world.home) == []
-
-
-def test_without_the_installed_copy_update_compares_with_the_new_version(world, monkeypatch, capsys):
-    monkeypatch.setattr(update, "bundled_skills", lambda: {})  # 例如可编辑安装，包里没有随带的 skill
-    claude, codex = skill_folders(world.home)
-    lay_down(claude / "tkos-world", {"SKILL.md": FILES["tkos_world_cli/skills/tkos-world/SKILL.md"].encode()})
-    lay_down(codex / "tkos-world", {"SKILL.md": b"local notes\n"})
-    assert main(["update"]) == 0
-    [saved] = backups(world.home)
-    assert saved.name.startswith("agents-tkos-world-") and (saved / "SKILL.md").read_bytes() == b"local notes\n"
-    assert "有本机改动（SKILL.md）" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("trouble", ["hash", "pip", "no client", "bad path"])
-def test_update_changes_nothing_when_something_is_wrong(world, tmp_path, trouble, capsys):
-    claude, codex = skill_folders(world.home)
-    (claude / "tkos-world-daily").mkdir(parents=True)
-    (claude / "tkos-world-daily" / "stale.md").write_text("旧的", encoding="utf-8")
+@pytest.mark.parametrize("trouble", ["hash", "pip", "no client"])
+def test_update_changes_nothing_when_something_is_wrong(world, trouble, capsys):
     if trouble == "hash":
         world.api.manifest["sha256"] = "0" * 64
     elif trouble == "pip":
         world.pip_status = 1
-    elif trouble == "no client":
-        world.api.manifest_status = 404
     else:
-        world.api.wheel = wheel_bytes(tmp_path, {"tkos_world_cli/skills/../../escape/SKILL.md": "x"})
-        world.api.manifest["sha256"] = hashlib.sha256(world.api.wheel).hexdigest()
+        world.api.manifest_status = 404
     assert main(["update"]) == 1
-    assert (claude / "tkos-world-daily" / "stale.md").exists() and not codex.exists()
-    assert len(world.pip) == (1 if trouble == "pip" else 0)  # skill 先从 wheel 里取出核对，再装包
-    err = capsys.readouterr().err
-    assert {"hash": "对不上", "pip": "pip 没装成", "no client": "还没提供客户端更新", "bad path": "不成形"}[trouble] in err
+    assert len(world.pip) == (1 if trouble == "pip" else 0)  # wheel 先核对 sha256，再装包
+    out, err = capsys.readouterr()
+    assert {"hash": "对不上", "pip": "pip 没装成", "no client": "还没提供客户端更新"}[trouble] in err
+    assert "world 插件" not in out  # 没成功就不提示改装插件
 
 
-def test_without_pip_update_only_syncs_skills_at_the_same_version(world):
+def test_without_pip_update_changes_nothing_unless_the_version_is_the_same(world):
     world.has_pip = False
     assert main(["update"]) == 2  # 要换版本却没有 pip：什么都不换
-    assert not any(folder.exists() for folder in skill_folders(world.home)) and world.pip == []
+    assert world.pip == []
     world.installed = NEW
-    assert main(["update"]) == 0  # 版本相同用不到 pip，skill 照样同步
-    assert all((folder / name / "SKILL.md").is_file() for folder in skill_folders(world.home) for name in SKILL_NAMES)
+    assert main(["update"]) == 0  # 版本相同用不到 pip
+    assert world.pip == []
 
 
 def test_update_needs_an_address_and_a_token(world, monkeypatch):
@@ -381,10 +306,10 @@ def test_update_needs_an_address_and_a_token(world, monkeypatch):
 
 # ---------------------------------------------------------------------------------------- 不降级（#233）
 def test_update_refuses_to_downgrade_and_changes_nothing(world, capsys):
-    """服务端还没换到本机这一版（服务端回滚，或本机比服务端先装了新版）：不降级，skill 也不换。"""
+    """服务端还没换到本机这一版（服务端回滚，或本机比服务端先装了新版）：不降级。"""
     world.installed = "10.0.0"
     assert main(["update"]) == 2
-    assert world.pip == [] and not any(folder.exists() for folder in skill_folders(world.home))
+    assert world.pip == []
     assert world.api.authorizations == ["Bearer agent-token-for-tests-only"]  # 只取了清单，没下载 wheel
     err = capsys.readouterr().err
     assert f"服务端的客户端是 {NEW}，比本机的 10.0.0 旧" in err and "tkos-world update --allow-downgrade" in err
@@ -396,7 +321,6 @@ def test_update_downgrades_only_when_told_to(world, capsys):
     [argv] = world.pip
     assert argv[5].endswith(WHEEL + ("[mcp]" if util.find_spec("mcp") else ""))
     assert f"10.0.0 → {NEW}" in capsys.readouterr().out
-    assert all((folder / name / "SKILL.md").is_file() for folder in skill_folders(world.home) for name in SKILL_NAMES)
 
 
 def test_versions_compare_segment_by_segment_as_numbers():
@@ -432,7 +356,7 @@ def windows(world, tmp_path, monkeypatch):
 def test_on_windows_update_installs_nothing_while_its_programs_run(world, windows, running, capsys):
     windows.running.update(running)
     assert main(["update"]) == 2
-    assert world.pip == [] and not any(folder.exists() for folder in skill_folders(world.home))
+    assert world.pip == []
     err = capsys.readouterr().err
     assert "正在运行" in err and "什么都没装" in err
     if "tkos-world.exe" in running:  # 就是这次运行用的 tkos-world.exe：给出不经它的命令
@@ -447,12 +371,11 @@ def test_on_windows_update_goes_ahead_when_none_of_its_programs_run(world, windo
     assert argv[0] == str(windows.scripts / "python.exe")
 
 
-def test_on_windows_the_same_version_syncs_skills_even_while_tkos_world_exe_runs(world, windows):
+def test_on_windows_the_same_version_succeeds_even_while_tkos_world_exe_runs(world, windows):
     windows.running.add("tkos-world.exe")
     world.installed = NEW
     assert main(["update"]) == 0  # 不换版本用不到 pip，exe 正在运行也没关系
     assert world.pip == []
-    assert all((folder / name / "SKILL.md").is_file() for folder in skill_folders(world.home) for name in SKILL_NAMES)
 
 
 def test_on_windows_the_refusal_and_the_note_give_the_python_m_command(world, windows, capsys):

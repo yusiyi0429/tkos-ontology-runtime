@@ -36,14 +36,18 @@ READS = {"world_app_get_task": ("GET", "/v1/task-writeback/tasks/{task_id}", ())
 POSTS = {"world_app_submit_task_change": "/v1/world-app/task-changes/actions"}
 
 
+# 从 Agent 面原样放行的写工具：和普通事件一样直接转 HTTP 面的 prepare/commit，判权与合并别人的组件仍由原服务决定。
+PASSTHROUGH_WRITES = frozenset({"world_record_event", "world_refresh_state"})
+
+
 def face(base: Face) -> Face:
-    # 应用只提供读取、普通事件与明确接通的受控本人操作，不暴露任意业务动作。
-    available = {name: tool for name, tool in base.tools.items() if name in base.reads or name == "world_record_event"}
+    # 应用只提供读取、上面放行的两种写入与明确接通的受控本人操作，不暴露任意业务动作。
+    available = {name: tool for name, tool in base.tools.items() if name in base.reads or name in PASSTHROUGH_WRITES}
     return replace(base, tools={**available, **TOOLS, **personal.TOOLS, **work_items.TOOLS, **world_app_sources.TOOLS, **world_app_source_corrections.TOOLS, **world_source_runs.TOOLS, **source_notifications.TOOLS, **world_source_observability.TOOLS, **service_candidates.TOOLS},
                    reads={**base.reads, **READS, **personal.READS, **work_items.READS, **world_app_sources.READS, **world_app_source_corrections.READS, **world_source_runs.READS, **source_notifications.READS, **world_source_observability.READS, **service_candidates.READS},
                    posts={**POSTS, **personal.POSTS, **work_items.POSTS, **world_app_sources.POSTS, **world_app_source_corrections.POSTS, **world_source_runs.POSTS, **source_notifications.POSTS, **service_candidates.POSTS},
-                   instructions="world 应用入口：复用本人身份，读取工作、记录普通事实，逐项准备/确认/提交/读回 Task 修改及有限本人动作。"
-                   "原 world/0.3 Agent 面在另一条连接保持锁版；不支持委托、凭证或身份管理。登录或工具许可不等于业务确认。")
+                   instructions="world 应用入口：复用本人身份，读取工作、记录普通事实与状态快照，逐项准备/确认/提交/读回 Task 修改及有限本人动作"
+                   "（含登记、撤销委托）。原 world/0.3 Agent 面在另一条连接保持锁版；不支持代记、凭证或身份管理。登录或工具许可不等于业务确认。")
 
 
 class ApplicationRunLog(RunLog):
@@ -69,7 +73,7 @@ class ApplicationTools(WorldTools):
         status = "available" if human and body["access_level"] == "full" else "read_only" if human else "human_required"
         body["capabilities"]["task_changes"] = {"status": status, "reason": "Task 修改须逐项由有权本人在当前对话明确确认。"}
         body["capabilities"]["personal_actions"] = {"status": "requires_authorization" if status == "available" else status,
-            "reason": "有限本人动作已接通；先列支持清单，再按当前角色逐项准备和确认；不提供委托、凭证或身份管理。"}
+            "reason": "有限本人动作已接通（含登记、撤销委托）；先列支持清单，再按当前角色逐项准备和确认；不提供代记、凭证或身份管理。"}
         body["capabilities"]["saved_work"] = {"status": status,
             "reason": "仅已同步工作项可按同一本人和公司恢复；工作流已保存不表示业务已执行，原始聊天和未同步草稿留源。"}
         body["capabilities"]["source_supply"] = {"status": "requires_authorization" if status == "available" else status,

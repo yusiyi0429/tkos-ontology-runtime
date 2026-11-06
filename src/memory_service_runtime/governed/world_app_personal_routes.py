@@ -25,6 +25,7 @@ SupportedAction = Literal[
     "world_confirm_strategy", "world_reconfirm_strategy", "world_confirm_review",
     "world_confirm_task_plan", "world_confirm_checkpoint_change", "world_confirm_task_change",
     "world_start", "world_deliver", "world_confirm_completion", "world_reopen", "world_cancel",
+    "world_grant_delegation", "world_revoke_delegation",
 ]
 SUPPORTED = frozenset(get_args(SupportedAction))
 router = APIRouter(prefix="/v1/world-app/personal-actions", tags=["world-app-personal-0.1"])
@@ -108,7 +109,7 @@ def supported_actions(token: Annotated[str, Depends(bearer)]):
             actions.append({"action_type": name, "display_name": spec["display_name"],
                             "target_types": spec["target_types"], "required_authority": _authority(name)})
         return {"interface_version": INTERFACE_VERSION, "identity": "current_human_only", "actions": actions,
-                "unsupported": ["world_grant_delegation", "world_revoke_delegation", "credential_or_identity_management"],
+                "unsupported": ["credential_or_identity_management"],
                 "confirmation": "One current-dialogue decision about the exact request; not a tool permission or independent human signature."}
 
 

@@ -11,13 +11,13 @@
 | POST /v1/world-app/personal-actions/actions | 当前对话明确确认后提交该项 | 拒绝，含幂等重放 |
 | POST /v1/world-app/personal-actions/verify | 同人/同公司找回准确原提交及独立读回 | 可按当前权限核对 |
 
-当前有限集合为 24 个既有动作：17 个门及关注/本轮动作，创建、指派，和开始、交付、确认完成、重开、取消。详细动作、目标类型、`recorded_by` 与 `gate_roles` 从当前冻结登记投影到清单；清单不是当前有权或已获批准的证明。创建按既有主干责任和分区策略；指派只由上一级责任人办理且被指派者须已有所需角色；Task 计划由本人确认，Task 改动确认与治理点确认按原规则办理；Task/Mission 确认完成保留实际证据守卫，Activity 交付即关闭。
+当前有限集合为 26 个既有动作：17 个门及关注/本轮动作，创建、指派，开始、交付、确认完成、重开、取消，和登记、撤销委托（2026-11-06 起，A13）。详细动作、目标类型、`recorded_by` 与 `gate_roles` 从当前冻结登记投影到清单；清单不是当前有权或已获批准的证明。创建按既有主干责任和分区策略；指派只由上一级责任人办理且被指派者须已有所需角色；Task 计划由本人确认，Task 改动确认与治理点确认按原规则办理；Task/Mission 确认完成保留实际证据守卫，Activity 交付即关闭。登记、撤销委托同创建，不带目标：只有委托人本人（人）能办，Agent 不能；登记的受托方须是本公司启用的 Agent 主体；撤销只能撤本人登记且未撤销的。受托方、动作族、分区和到期时刻原样列在 `proposed`，本人确认的是这一整项。
 
-本入口不接收登记/撤销委托、凭证/身份权限管理、任意 action_type 或 `on_behalf_of`。Task 字段更新沿 #279 的具体修改入口，普通事实沿 #278 的记录入口。正常流程由 Agent 的应用工具办理，不要求成员回到终端。
+本入口不接收凭证/身份权限管理、任意 action_type 或 `on_behalf_of`；受托 Agent 凭委托代记不经本入口，沿原 HTTP 面。Task 字段更新沿 #279 的具体修改入口，普通事实沿 #278 的记录入口。正常流程由 Agent 的应用工具办理，不要求成员回到终端。
 
 ## 准备与决定
 
-准备参数为 `action_type`、准确 `target`（创建为 null/省略）、原模型 `params` 与可选 `reason`。返回原 request 及其本人/公司绑定、before、proposed、impact、required_authority。目标仍须是当前准确修订及并发版本；准备不会悄悄升级旧版本。除原目标并发版本，针对已有目标还钉住其读投影摘要与关联事件数量，以免准备后状态、材料或相关记录变化被旧确认认可。
+准备参数为 `action_type`、准确 `target`（创建与委托为 null/省略）、原模型 `params` 与可选 `reason`。返回原 request 及其本人/公司绑定、before、proposed、impact、required_authority。目标仍须是当前准确修订及并发版本；准备不会悄悄升级旧版本。除原目标并发版本，针对已有目标还钉住其读投影摘要与关联事件数量，以免准备后状态、材料或相关记录变化被旧确认认可。
 
 `PersonalRequest` 形状：`{interface_version,binding,command,baseline,digest}`，版本为 `tkos.world-app-personal/0.1`；无目标时 baseline 为 null。`PersonalSubmission` 为 `{request,confirmation}`，confirmation 复用 #279 的 `DialogueConfirmation`，仅接受 current_dialogue / confirm、匹配摘要、非空原话与带时区时刻。摘要用于准确关联，不能证明自然人作出决定。
 

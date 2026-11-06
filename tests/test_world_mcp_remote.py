@@ -54,6 +54,7 @@ class FakeApi(ThreadingHTTPServer):
         self.recorded: dict[str, dict] = {}
         self.lose_record_reply = False
         self.application_requests: list[tuple[str, dict]] = []
+        self.snapshot_requests: list[tuple[str, dict]] = []
         self.source_requests: list[tuple] = []
 
     @property
@@ -126,6 +127,12 @@ class Handler(BaseHTTPRequestHandler):
             url = httpx.URL(self.path)
             self.server.source_requests.append(("POST", url.path, dict(url.params), request))
             return self.answer(200, {"received": request, "actor_id": person[2]})
+        if self.path in {"/v1/actions/prepare", "/v1/actions"} and request["action_type"] == "world_refresh_state":
+            self.server.snapshot_requests.append((self.path, request))
+            if self.path == "/v1/actions/prepare":
+                return self.answer(200, {"expected_versions": []})
+            return self.answer(200, {"receipt_id": RECEIPT, "actor_id": person[2], "action_type": "world_refresh_state",
+                                     "status": "committed", "result": {"event_id": FACT_EVENT}})
         if self.path == "/v1/actions/prepare" and request["action_type"] == "world_record_event":
             return self.answer(200, {"expected_versions": []})
         if self.path == "/v1/actions" and request["action_type"] == "world_record_event":
@@ -347,7 +354,8 @@ def test_the_personal_application_is_a_separate_channel_and_forwards_exact_reque
     assert {"world_app_list_personal_actions", "world_app_prepare_personal_action",
             "world_app_submit_personal_action", "world_app_verify_personal_action"} <= names
     assert {"world_app_list_work_items", "world_app_save_work_item", "world_app_submit_work_item"} <= names
-    assert "world_record_event" in names and "world_revise_object" not in names and "world_refresh_state" not in names
+    assert {"world_record_event", "world_refresh_state"} <= names
+    assert not {"world_revise_object", "world_start", "world_deliver", "world_raise_issue"} & names
     assert result == {"received": prepare, "actor_id": PEOPLE[FULL][2]}
     assert api.application_requests == [("/v1/world-app/task-changes/prepare", prepare),
                                         ("/v1/world-app/task-changes/actions", submission),
@@ -365,6 +373,39 @@ def test_the_personal_application_is_a_separate_channel_and_forwards_exact_reque
     assert f'resource_metadata="{metadata_url}"' in response.headers["WWW-Authenticate"]
     metadata = httpx.get(metadata_url).json()
     assert metadata["resource"] == f"{public}/app/mcp" and metadata["authorization_servers"] == [public]
+
+
+def test_the_personal_application_writes_a_state_snapshot_with_prepare_then_commit_and_not_on_a_read_only_credential(world) -> None:
+    api, public, _ = world
+    snapshot = {"payload": {"title": "日进展", "subject_ref": f"{OBJ}@1", "as_of": "2026-11-06T18:00:00Z",
+                            "payload_type": "execution_state", "source_event_refs": [f"event:{FACT_EVENT}"],
+                            "blocks": {"progress": {"text": "联调完成。"}}},
+                "declaration": {"scene": f"{OBJ}@1", "trigger": "本人要求记录日进展", "human_acceptance": {"required": False}},
+                "idempotency_key": "snapshot-key-for-the-app-channel"}
+
+    async def write(token):
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write_):
+                async with ClientSession(read, write_) as session:
+                    await session.initialize()
+                    names = {tool.name for tool in (await session.list_tools()).tools}
+                    answer = await session.call_tool("world_refresh_state", snapshot)
+                    return names, answer.is_error, json.loads(answer.content[0].text)
+
+    names, failed, receipt = anyio.run(write, FULL)
+    assert "world_refresh_state" in names and not failed
+    assert receipt["action_type"] == "world_refresh_state" and receipt["actor_id"] == PEOPLE[FULL][2]
+    assert [path for path, _ in api.snapshot_requests] == ["/v1/actions/prepare", "/v1/actions"]
+    prepared, committed = (request for _, request in api.snapshot_requests)
+    assert committed == {**prepared, "expected_versions": []}
+    assert committed["action_type"] == "world_refresh_state" and committed["contract_version"] == "tkos.world/0.3"
+    assert committed["idempotency_key"] == snapshot["idempotency_key"] and committed["target"] is None
+    assert committed["params"] == {"payload": snapshot["payload"], "declaration": snapshot["declaration"]}
+
+    api.snapshot_requests.clear()
+    names, failed, refused = anyio.run(write, READ)
+    assert "world_refresh_state" not in names and failed and refused["error"]["code"] == "INVALID_ARGUMENTS"
+    assert api.snapshot_requests == []
 
 
 def test_authorized_source_tools_forward_exact_requests_only_on_the_application_channel(world) -> None:

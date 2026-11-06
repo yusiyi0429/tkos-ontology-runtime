@@ -51,6 +51,11 @@ def test_personal_tools_forward_exact_requests_and_coerce_host_serialized_object
                                 ("world_app_prepare_personal_action", {"action_type": "world_assign",
                                     "target": json.dumps({"object_id": OBJ, "revision_id": REV, "expected_version": "7"}),
                                     "params": json.dumps({"principal_id": PERSON})}),
+                                ("world_app_prepare_personal_action", {"action_type": "world_grant_delegation",
+                                    "params": json.dumps({"delegate_principal_id": PERSON, "families": ["gate"],
+                                                          "domain_ids": [OBJ], "valid_until": "2026-12-28T23:59:59+08:00"})}),
+                                ("world_app_prepare_personal_action", {"action_type": "world_revoke_delegation",
+                                    "params": json.dumps({"delegation_event_id": REV})}),
                                 ("world_app_submit_personal_action", {"request": json.dumps(request), "confirmation": confirmation}),
                                 ("world_app_verify_personal_action", {"submission": json.dumps(submission), "receipt_id": None}),
                             ]
@@ -68,6 +73,11 @@ def test_personal_tools_forward_exact_requests_and_coerce_host_serialized_object
         ("GET", "/v1/world-app/personal-actions", None),
         ("POST", "/v1/world-app/personal-actions/prepare", {"action_type": "world_assign",
          "target": {"object_id": OBJ, "revision_id": REV, "expected_version": 7}, "params": {"principal_id": PERSON}}),
+        ("POST", "/v1/world-app/personal-actions/prepare", {"action_type": "world_grant_delegation", "params": {
+            "delegate_principal_id": PERSON, "families": ["gate"], "domain_ids": [OBJ],
+            "valid_until": "2026-12-28T23:59:59+08:00"}}),
+        ("POST", "/v1/world-app/personal-actions/prepare", {"action_type": "world_revoke_delegation",
+         "params": {"delegation_event_id": REV}}),
         ("POST", "/v1/world-app/personal-actions/actions", {"request": request, "confirmation": confirmation}),
         ("POST", "/v1/world-app/personal-actions/verify", {"submission": {"request": request, "confirmation": confirmation}, "receipt_id": None}),
     ]

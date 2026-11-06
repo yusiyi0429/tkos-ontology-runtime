@@ -274,17 +274,19 @@ def test_lost_current_authority_stops_the_prepared_operation(world, plan_submiss
             control._advance_epoch(conn, scope)
 
 
-def test_catalog_names_supported_roles_and_refuses_delegation_or_arbitrary_actions(world):
+def test_catalog_names_supported_roles_and_refuses_arbitrary_actions_and_identity_management(world):
     client = world.w.clients["ic"]
     catalog = client.get("/v1/world-app/personal-actions")
     assert catalog.status_code == 200, catalog.text
     actions = {item["action_type"]: item for item in catalog.json()["actions"]}
-    assert len(actions) == 24
+    assert len(actions) == 26
     assert actions["world_confirm_task_plan"]["required_authority"]["roles"] == ["IC"]
     assert actions["world_assign"]["required_authority"]["recorded_by"] == "上一级责任人"
     assert {"world_create_object", "world_start", "world_deliver", "world_confirm_completion", "world_reopen", "world_cancel"} <= set(actions)
-    assert "world_grant_delegation" in catalog.json()["unsupported"]
-    for action in ["world_grant_delegation", "world_revoke_delegation", "world_revise_object", "register_principal"]:
+    for action in ["world_grant_delegation", "world_revoke_delegation"]:
+        assert actions[action]["target_types"] == [] and actions[action]["required_authority"]["recorded_by"] == "委托人本人（人）"
+    assert catalog.json()["unsupported"] == ["credential_or_identity_management"]
+    for action in ["world_revise_object", "register_principal"]:
         response = client.post("/v1/world-app/personal-actions/prepare", json={"action_type": action, "params": {}})
         assert response.status_code == 422, response.text
 
@@ -379,3 +381,83 @@ def test_review_confirmation_returns_the_business_subject_as_well_as_the_unconfi
     views = {view["object_id"]: view for view in written["current_objects"]}
     assert views[snapshot["object_id"]]["unconfirmed"] is True
     assert views[company]["records"]["confirmed_review"]["event_id"] == written["receipt"]["result"]["event_id"]
+
+
+def _delegation(world, **override):
+    return {"delegate_principal_id": world.pid["agent"], "families": ["gate"], "domain_ids": [world.ids["domains"]["eo"]],
+            "valid_until": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(timespec="seconds"), **override}
+
+
+def _instant(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def _delegations_in_eo(world):
+    return {item["event_id"]: item for item in world.w.read(world.made["T_assigned"])["identity"]["delegations"]}
+
+
+def test_a_person_registers_then_revokes_a_delegation_and_each_is_read_back_independently(world):
+    ic, params = world.w.clients["ic"], _delegation(world)
+    prepared = ic.post("/v1/world-app/personal-actions/prepare", json={"action_type": "world_grant_delegation", "params": params})
+    assert prepared.status_code == 200, prepared.text
+    card = prepared.json()
+    assert card["status"] == "requires_confirmation" and card["before"] is None
+    assert card["request"]["command"]["target"] is None and card["request"]["baseline"] is None
+    assert card["required_authority"]["recorded_by"] == "委托人本人（人）"
+    assert card["impact"]["event_kind"] == "delegation.granted"
+    assert {**card["proposed"], "valid_until": _instant(card["proposed"]["valid_until"])} == {
+        **params, "valid_until": _instant(params["valid_until"])}
+    before = set(_delegations_in_eo(world))
+    submission = _confirmed(card["request"])
+    written = ic.post("/v1/world-app/personal-actions/actions", json=submission)
+    assert written.status_code == 200, written.text
+    assert written.json()["readback"] == "verified" and written.json()["status"] == "written_verified"
+    receipt, granted = written.json()["receipt"], written.json()["receipt"]["result"]["event_id"]
+    assert receipt["actor_id"] == world.pid["ic"] and written.json()["event"]["action"] == "world_grant_delegation"
+    registered = _delegations_in_eo(world)
+    assert set(registered) - before == {granted}
+    assert (registered[granted]["grantor"]["principal_id"], registered[granted]["delegate"]["principal_id"],
+            registered[granted]["families"], registered[granted]["domain_ids"], _instant(registered[granted]["valid_until"])) == (
+        world.pid["ic"], world.pid["agent"], params["families"], params["domain_ids"], _instant(params["valid_until"]))
+    replay = ic.post("/v1/world-app/personal-actions/actions", json=submission)
+    assert replay.status_code == 200 and replay.json()["receipt"]["receipt_id"] == receipt["receipt_id"]
+    assert set(_delegations_in_eo(world)) == set(registered)
+
+    revoked = _apply(ic, "world_revoke_delegation", params={"delegation_event_id": granted})
+    assert revoked["event"]["action"] == "world_revoke_delegation" and revoked["receipt"]["actor_id"] == world.pid["ic"]
+    assert granted not in _delegations_in_eo(world)
+    proof = ic.post("/v1/world-app/personal-actions/verify", json={"submission": submission})
+    assert proof.status_code == 200, proof.text
+    assert proof.json()["receipt"]["receipt_id"] == receipt["receipt_id"] and proof.json()["status"] == "written_with_later_changes"
+    again = ic.post("/v1/world-app/personal-actions/prepare", json={
+        "action_type": "world_revoke_delegation", "params": {"delegation_event_id": granted}})
+    assert again.status_code >= 400 and again.json()["error"]["code"] == "INVALID_STATE", again.text
+
+
+def test_delegation_keeps_its_existing_authority_and_does_not_open_proxy_or_unconfirmed_writes(world):
+    w, ic, before = world.w, world.w.clients["ic"], set(_delegations_in_eo(world))
+    refused = w.clients["agent"].post("/v1/world-app/personal-actions/prepare", json={
+        "action_type": "world_grant_delegation", "params": _delegation(world)})
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "FORBIDDEN", refused.text
+    human = ic.post("/v1/world-app/personal-actions/prepare", json={
+        "action_type": "world_grant_delegation", "params": _delegation(world, delegate_principal_id=world.pid["owner"])})
+    assert human.status_code == 422 and human.json()["error"]["code"] == "INVALID_REQUEST", human.text
+    proxy = ic.post("/v1/world-app/personal-actions/prepare", json={"action_type": "world_grant_delegation", "params": _delegation(
+        world, on_behalf_of={"principal_id": world.pid["ic"], "external_record_id": "synthetic-external-accept",
+                             "external_confirmed_at": datetime.now(timezone.utc).isoformat()})})
+    assert proxy.status_code == 422 and proxy.json()["error"]["code"] == "INVALID_REQUEST", proxy.text
+    prepared = ic.post("/v1/world-app/personal-actions/prepare", json={
+        "action_type": "world_grant_delegation", "params": _delegation(world)})
+    assert prepared.status_code == 200, prepared.text
+    rejected = _confirmed(prepared.json()["request"])
+    rejected["confirmation"]["decision"] = "reject"
+    assert ic.post("/v1/world-app/personal-actions/actions", json=rejected).status_code == 422
+    assert set(_delegations_in_eo(world)) == before
+
+    live = w.act("ic", "world_grant_delegation", params=_delegation(world))["event_id"]
+    other = w.clients["owner"].post("/v1/world-app/personal-actions/prepare", json={
+        "action_type": "world_revoke_delegation", "params": {"delegation_event_id": live}})
+    assert other.status_code == 403 and other.json()["error"]["code"] == "FORBIDDEN", other.text
+    assert live in _delegations_in_eo(world)
+    _apply(ic, "world_revoke_delegation", params={"delegation_event_id": live})
+    assert live not in _delegations_in_eo(world)

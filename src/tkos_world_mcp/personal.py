@@ -12,9 +12,11 @@ TOOLS = {
         "清单不是本人对任何动作的批准；实际可执行性仍按当前权限、版本和守卫判断。",
         _schema({}, [])),
     "world_app_prepare_personal_action": (
-        "world 本人应用入口：准备一项有权本人要办理的门、创建/指派或生命周期动作，不提交。"
+        "world 本人应用入口：准备一项有权本人要办理的门、创建/指派、生命周期动作或登记/撤销委托，不提交。"
         "action_type 从支持清单选择；params 沿原 world 动作模型，target 为准确 object_id/revision_id/expected_version。"
-        "创建不带 target。返回本人/公司绑定的 request、目标投影、准确参数、影响和所需角色；当前对话逐项决定后才提交。"
+        "创建与委托不带 target；登记委托的 params 为 delegate_principal_id（受托 Agent 主体 id）、families、domain_ids、"
+        "valid_until（带时区），撤销为 delegation_event_id（登记事件 id）。"
+        "返回本人/公司绑定的 request、目标投影、准确参数、影响和所需角色；当前对话逐项决定后才提交。"
         "退回、重开与取消沿原本人入口要求，在 params.content.text 说明理由。",
         _schema({"action_type": {"type": "string"}, "target": _TARGET, "params": {"type": "object"},
                  "reason": {"type": "string", "minLength": 5, "maxLength": 2000}}, ["action_type"])),

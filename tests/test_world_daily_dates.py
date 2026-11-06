@@ -141,6 +141,82 @@ def test_cli_calendar_error_returns_no_plan(selector, tmp_path, capsys):
     assert captured.out == "" and "404" in captured.err and "不收集、不写入" in captured.err
 
 
+SWITCH = {"confirmed_at": "2026-11-06T10:00:00+08:00", "selection_id": "4b1e5a0c-8d3f-4a62-9c17-2f6d0a9b7e11"}
+
+
+def _run(selector, tmp_path, capsys, config, *args):
+    path = tmp_path / "daily.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    code = selector.main(["--config", str(path), *args])
+    captured = capsys.readouterr()
+    return code, captured
+
+
+@pytest.mark.parametrize("config", [{}, {"work_calendar": "weekdays"}, {"person": {"name": "张三"}, "session_dirs": ["~/TKOS"]}])
+def test_without_a_capture_switch_the_run_writes_as_before(selector, tmp_path, capsys, config):
+    code, captured = _run(selector, tmp_path, capsys, config, "--date", "2026-10-01")
+    assert code == 0
+    assert json.loads(captured.out) == {
+        "calendar": "explicit", "date": "2026-10-01", "previous_workday": None, "mode": "write",
+    }
+
+
+@pytest.mark.parametrize("confirmed_at", [
+    "2026-11-06T10:00:00+08:00", "2026-11-06T02:00:00Z", "2026-11-06T10:00:00.123456-05:00",
+])
+def test_a_valid_capture_switch_means_check_only(selector, tmp_path, capsys, confirmed_at):
+    config = {"capture_switch": {**SWITCH, "confirmed_at": confirmed_at}}
+    code, captured = _run(selector, tmp_path, capsys, config, "--date", "2026-10-01")
+    assert code == 0
+    assert json.loads(captured.out) == {
+        "calendar": "explicit", "date": "2026-10-01", "previous_workday": None, "mode": "check_only",
+    }
+
+
+def test_selection_id_is_case_insensitive_like_world_object_ids(selector, tmp_path, capsys):
+    config = {"capture_switch": {**SWITCH, "selection_id": SWITCH["selection_id"].upper()}}
+    code, captured = _run(selector, tmp_path, capsys, config, "--date", "2026-10-01")
+    assert code == 0 and json.loads(captured.out)["mode"] == "check_only"
+
+
+@pytest.mark.parametrize("switch,expected", [(None, "write"), (SWITCH, "check_only")])
+def test_regular_run_reports_the_mode_next_to_the_dates(selector, tmp_path, capsys, switch, expected):
+    config = {"work_calendar": "weekdays", **({"capture_switch": switch} if switch else {})}
+    code, captured = _run(selector, tmp_path, capsys, config)
+    plan = json.loads(captured.out)
+    assert code == 0 and plan["calendar"] == "weekdays" and plan["mode"] == expected
+    assert set(plan) == {"calendar", "date", "previous_workday", "mode"}
+
+
+@pytest.mark.parametrize("bad", [
+    None,
+    "on",
+    True,
+    [],
+    {},
+    {"confirmed_at": SWITCH["confirmed_at"]},
+    {"selection_id": SWITCH["selection_id"]},
+    {**SWITCH, "note": "多出来的一项"},
+    {**SWITCH, "confirmed_at": "2026-11-06T10:00:00"},
+    {**SWITCH, "confirmed_at": "2026-11-06"},
+    {**SWITCH, "confirmed_at": "昨天下午"},
+    {**SWITCH, "confirmed_at": 20261106},
+    {**SWITCH, "confirmed_at": None},
+    {**SWITCH, "selection_id": ""},
+    {**SWITCH, "selection_id": "not-a-uuid"},
+    {**SWITCH, "selection_id": "{" + SWITCH["selection_id"] + "}"},
+    {**SWITCH, "selection_id": SWITCH["selection_id"].replace("-", "")},
+    {**SWITCH, "selection_id": 7},
+])
+@pytest.mark.parametrize("args", [(), ("--date", "2026-10-01")])
+def test_a_malformed_capture_switch_stops_instead_of_falling_back_to_write(selector, tmp_path, capsys, bad, args):
+    code, captured = _run(selector, tmp_path, capsys, {"work_calendar": "cn", "capture_switch": bad}, *args)
+    assert code == 2
+    assert captured.out == ""
+    assert "capture_switch" in captured.err and "不收集、不写入" in captured.err
+    selector.urlopen.assert_not_called()  # 切换状态不明就停在读日历之前
+
+
 def test_skill_and_scheduling_use_the_same_date_selector():
     skill = (ROOT / "skills/tkos-world-daily/SKILL.md").read_text(encoding="utf-8")
     scheduling = (ROOT / "skills/tkos-world-daily/references/scheduling.md").read_text(encoding="utf-8")

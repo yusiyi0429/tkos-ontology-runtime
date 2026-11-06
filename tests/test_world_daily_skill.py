@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 import jsonschema
@@ -180,9 +181,37 @@ def test_collect_sessions_can_select_dates_without_collecting_or_writing(tmp_pat
     assert module.main(["--select-dates", "--date", "2026-10-01", "--config", str(config),
                         "--out", str(out)]) == 0
     assert json.loads(capsys.readouterr().out) == {
-        "calendar": "explicit", "date": "2026-10-01", "previous_workday": None,
+        "calendar": "explicit", "date": "2026-10-01", "previous_workday": None, "mode": "write",
     }
     assert not out.exists()
+
+
+SWITCH = {"confirmed_at": "2026-11-06T10:00:00+08:00", "selection_id": "4b1e5a0c-8d3f-4a62-9c17-2f6d0a9b7e11"}
+COLLECT_SESSIONS = SKILL / "scripts" / "collect_sessions.py"
+
+
+def test_collect_sessions_select_dates_reports_check_only_for_a_switched_person(tmp_path, capsys, monkeypatch):
+    module = _collector()
+    monkeypatch.setattr(module, "collect", lambda *args: pytest.fail("选日时不应收集会话"))
+    config = tmp_path / "daily.json"
+    config.write_text(json.dumps({"work_calendar": "weekdays", "capture_switch": SWITCH}), encoding="utf-8")
+    assert module.main(["--select-dates", "--date", "2026-10-01", "--config", str(config)]) == 0
+    assert json.loads(capsys.readouterr().out)["mode"] == "check_only"
+
+
+@pytest.mark.parametrize("switch,code,mode", [(None, 0, "write"), (SWITCH, 0, "check_only"), ({"confirmed_at": "昨天"}, 2, None)])
+def test_the_installed_command_entry_decides_the_mode_from_daily_json(tmp_path, switch, code, mode):
+    """已装好的任务就是这样调用的：退出码和标准输出是 Agent 唯一看得到的东西。"""
+    config = tmp_path / "daily.json"
+    config.write_text(json.dumps({"work_calendar": "weekdays", **({"capture_switch": switch} if switch else {})}),
+                      encoding="utf-8")
+    run = subprocess.run([sys.executable, str(COLLECT_SESSIONS),"--select-dates", "--date", "2026-10-01",
+                          "--config", str(config)], capture_output=True, text=True, encoding="utf-8")
+    assert run.returncode == code
+    if mode:
+        assert json.loads(run.stdout)["mode"] == mode
+    else:
+        assert run.stdout == "" and "capture_switch" in run.stderr
 
 
 def _write(path: Path, lines: list[dict], when: datetime) -> None:
@@ -411,3 +440,80 @@ def test_the_skill_says_the_writes_go_under_whoever_holds_the_credential():
     assert "ADR-0016" in skill.split("## 不做的事")[0]
     forbidden, = [line for line in skill.splitlines() if line.startswith("- 403")]
     assert "Agent 凭证" in forbidden and "人凭证" in forbidden and "责任人" in forbidden
+
+
+# ------------------------------------------------------------------------------- 两条路：capture_switch 与 mode
+
+
+def _skill() -> str:
+    return (SKILL / "SKILL.md").read_text(encoding="utf-8")
+
+
+def _select_dates():
+    spec = importlib.util.spec_from_file_location("tkos_daily_select_dates", SKILL / "scripts" / "select_dates.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_step_zero_takes_the_route_from_the_scripts_mode_and_not_from_the_agents_own_judgement():
+    skill = _skill()
+    step_zero = skill.split("### 0. ")[1].split("### 只查漏")[0]
+    assert all(word in step_zero for word in ("`mode`", "`check_only`", "`write`", "`capture_switch`", "不自己判断"))
+    rule, = [line for line in skill.split("## 不做的事")[1].split("## 收集范围")[0].splitlines()
+             if line.startswith("- 不自己判断")]
+    assert "capture_switch" in rule and "check_only" in rule
+    assert "### 持续来源先核完整获准范围" not in skill  # 并进第 0 步与只查漏，不留第二套说法
+    assert "尚未启用持续来源" not in skill and "已启用持续来源的人日终只核覆盖" not in skill
+
+
+def test_the_check_only_route_reads_the_source_tools_and_never_writes_the_daily():
+    route = _skill().split("### 只查漏")[1].split("### 1. 收集今天的进展")[0]
+    assert "不调用 `world_record_event`、`world_refresh_state`" in route
+    for line in route.splitlines():
+        for write_tool in ("world_record_event", "world_refresh_state"):
+            assert write_tool not in line or "不调用" in line, line
+    for tool in ("world_app_sources_list", "world_app_sources_runs", "world_app_sources_imports"):
+        assert f"`{tool}`" in route, tool
+    assert "capture_switch.selection_id" in route
+    assert "world-record" in route and "本次只查漏" in route
+    assert "不转去" in route  # 核不了、出错、选择失效时也不退回写日报
+
+
+def test_the_write_route_skips_what_the_local_capture_already_recorded():
+    from memory_service_runtime.governed.world_app_sources_engine import _source_content
+    from memory_service_runtime.governed.world_app_sources_models import SourceItem
+
+    write = _skill().split("### 3. 写入")[1].split("### 4. 汇报")[0]
+    item = SourceItem.model_validate({"item_id": "one", "item_version": "v1", "classification": "fact",
+                                      "field_key": "record/progress", "value": "A bounded source fact.",
+                                      "quote": "Original words.", "occurred_at": "2026-11-02T00:00:00Z"})
+    emitted = _source_content({"adapter": "a", "source_id": "s", "locator": "l"}, item)["format"]
+    assert f"`{emitted}`" in write  # 技能认的格式串就是采集真正写进事件的那个
+    assert "未重复" in write
+    assert all(word in write for word in ("`world_record_event`", "`world_refresh_state`", "【日进展·补充】"))
+
+
+def test_the_switch_flow_checks_the_prerequisites_and_needs_the_persons_consent():
+    flow = _skill().split("## 切换到本机采集")[1].split("## 出错怎么办")[0]
+    for word in ("`session_dirs`", "后台自动整理", "按人汇总视图", "明确同意", "不代停", "`world-record`", "未核实"):
+        assert word in flow, word
+    assert "不得自己判断" in flow
+    assert "定时运行" in flow  # 定时运行没人可问，不写配置
+
+
+def test_scheduling_keeps_to_the_same_switch_rule_as_the_skill():
+    scheduling = (SKILL / "references" / "scheduling.md").read_text(encoding="utf-8")
+    assert "capture_switch" in scheduling and "`check_only`" in scheduling and "`write`" in scheduling
+    assert "尚未启用持续来源" not in scheduling
+    assert all(f"`{tool}`" in scheduling for tool in
+               ("world_app_sources_list", "world_app_sources_runs", "world_app_sources_imports"))
+
+
+def test_the_documented_capture_switch_is_what_the_script_accepts():
+    flow = _skill().split("## 切换到本机采集")[1].split("## 出错怎么办")[0]
+    block, = re.findall(r"```json\n(\"capture_switch\".*?)\n```", flow, re.S)
+    documented = json.loads("{" + block + "}")["capture_switch"]
+    filled = {"confirmed_at": "2026-11-06T10:00:00+08:00", "selection_id": "4b1e5a0c-8d3f-4a62-9c17-2f6d0a9b7e11"}
+    assert set(documented) == set(filled)
+    assert _select_dates().capture_mode({"capture_switch": {key: filled[key] for key in documented}}) == "check_only"

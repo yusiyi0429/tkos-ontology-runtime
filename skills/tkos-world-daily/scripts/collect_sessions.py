@@ -349,7 +349,7 @@ def render(sessions: list[Session], day: date, tz: timezone, max_chars: int, max
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="汇总本机会话（默认只读、不联网）；--select-dates 只选日，可读取工作日历。")
-    parser.add_argument("--select-dates", action="store_true", help="只输出日进展选日 JSON，不收集会话、不写文件")
+    parser.add_argument("--select-dates", action="store_true", help="只输出日进展选日与 mode 的 JSON，不收集会话、不写文件")
     parser.add_argument("--date", type=date.fromisoformat, help="哪一天，YYYY-MM-DD；默认今天")
     parser.add_argument("--tz", type=parse_offset, help="时区，例如 +08:00；默认本机时区")
     parser.add_argument("--codex-home", type=Path, default=Path.home() / ".codex")

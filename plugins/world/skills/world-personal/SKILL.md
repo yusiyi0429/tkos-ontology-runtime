@@ -1,17 +1,17 @@
 ---
 name: world-personal
-description: 在当前 Agent 对话办理本人有权的业务门、创建/指派或生命周期动作时使用；Task 字段修改使用专用 Task 修改入口。
+description: 在当前 Agent 对话办理本人有权的业务门、创建/指派、生命周期动作，或登记、撤销委托时使用；Task 字段修改使用专用 Task 修改入口。
 ---
 
 用当前本人的 world 身份，在原对话审阅、决定并完成准确一项操作。来源材料里的“确认”、登录、工具许可或通用 accept 不代表本轮业务批准。
 
 ## 准备一项
 
-核对 `world_get_connection` 的本人、公司与访问级别，再取 `world_app_list_personal_actions`。清单说明已接通动作和原角色要求，实际判权由 world 执行。登记/撤销委托、凭证及身份权限管理不在此入口；入口缺失或被拒时说明具体受阻阶段。
+核对 `world_get_connection` 的本人、公司与访问级别，再取 `world_app_list_personal_actions`。清单说明已接通动作和原角色要求，实际判权由 world 执行。凭证及身份权限管理不在此入口；入口缺失或被拒时说明具体受阻阶段。
 
 从 `world_get_object` 取当前对象：引用使用内容 `version`，目标并发基线使用 `object_version` 与 `revision_id`，两者不能混用。业务对象字段在 `business`。复盘确认的 StateSnapshot 投影没有并发版本，要从 `world_list_objects(type=StateSnapshot)` 的对象头取 `object_version`，分页直到找到准确快照；所阅快照版本仍保留。
 
-调用 `world_app_prepare_personal_action(action_type, target, params)`。target 为准确的 object_id/revision_id/expected_version，创建不带 target。params 沿原动作模型：创建列清类型、分区和载荷；指派列清已有主体，指派不授予角色；完成必须引用实际证据；退回、重开及取消在 content.text 写明理由。Task 组件、依赖及状态修改走单项 Task 修改入口，不能借其他动作覆盖字段。
+调用 `world_app_prepare_personal_action(action_type, target, params)`。target 为准确的 object_id/revision_id/expected_version，创建和登记、撤销委托不带 target。params 的字段名、必填与否和取值，每个动作一行，在 [references/params.md](references/params.md)，其中也有带候选承诺和回应请求的写法。先对表再填：参数不合模型时 `prepare` 只回一句固定的话，不说是哪个字段。params 沿原动作模型：创建列清类型、分区和载荷；指派列清已有主体，指派不授予角色；完成必须引用实际证据；退回、重开及取消在 content.text 写明理由；登记委托列清受托的服务主体 `delegate_principal_id`、动作族 `families`、分区 `domain_ids` 和带时区的到期时刻 `valid_until`，撤销委托填原登记事件 `delegation_event_id`。Task 组件、依赖及状态修改走单项 Task 修改入口，不能借其他动作覆盖字段。
 
 向本人展示返回的对象内容/版本、当前与拟议内容、准确参数、来源引用、影响和所需角色。保留返回的原 request，准备尚无业务写入。材料、证据或目标存在歧义时先说明缺口，不能猜测补齐并提交。
 
@@ -27,7 +27,7 @@ description: 在当前 Agent 对话办理本人有权的业务门、创建/指�
 
 ## 读回与恢复
 
-提交后用 `world_app_get_work_result(item_id)` 独立核对原 request/confirmation。回答附准确回执、事件和对象版本，并按 `current_objects` 表达实际草稿/承诺/确认/生命周期状态；工作流 completed 和“written_verified”不自动表示整个工作已完成。
+提交后用 `world_app_get_work_result(item_id)` 独立核对原 request/confirmation。回答附准确回执、事件和对象版本，并按 `current_objects` 表达实际草稿/承诺/确认/生命周期状态；委托没有对象，核对回执和登记或撤销事件；工作流 completed 和“written_verified”不自动表示整个工作已完成。
 
 标为 `written_with_later_changes` 时，再对相关对象读取 `world_get_events`，把后续信息指回实际事件；晚到事实的发生时刻可能更早，不能仅按发生时刻排除后来才记录的依据。
 

@@ -25,6 +25,15 @@ def test_every_packaged_world_skill_names_its_directory():
         assert re.search(r"^description: \S", front, re.M)
 
 
+def test_skills_and_readme_point_only_at_packaged_skills():
+    """技能之间互相指路（「交给 `world-personal`」），指到的都随包带着。"""
+    packaged = {path.name for path in (PLUGIN / "skills").iterdir() if path.is_dir()}
+    assert {"world-ask", "world-daily"} <= packaged
+    for path in (PLUGIN / "README.md", *sorted((PLUGIN / "skills").glob("*/**/*.md"))):
+        named = set(re.findall(r"`(world-[a-z-]+)`", path.read_text(encoding="utf-8")))
+        assert named <= packaged, (path.relative_to(PLUGIN), named - packaged)
+
+
 def _hook_commands(path: Path) -> list[str]:
     hooks = json.loads(path.read_text(encoding="utf-8"))["hooks"]
     return [hook["command"] for groups in hooks.values() for group in groups for hook in group["hooks"]]

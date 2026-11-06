@@ -8,12 +8,12 @@
 
 ## 包格式与构建
 
-`plugins/world` 包含 Agent Plugins 根清单和 Codex、Claude Code 兼容清单。全部连接通过远程 HTTPS 与 OAuth，包内没有 token、环境变量插值、Python 启动命令或采集 hook。接入技能随包分发。
+`plugins/world` 包含 Agent Plugins 根清单和 Codex、Claude Code 兼容清单。全部连接通过远程 HTTPS 与 OAuth，包内没有 token 和环境变量插值。接入技能随包分发；`world-daily` 带两个收集本机会话的 Python 脚本，由技能按需运行；`hooks/` 里是本机采集组件用的自动整理 hook。
 
 维护方可在仓库的 `plugins` 目录运行标准 ZIP 构建：
 
 ```sh
-uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.11.2.zip world
+uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.12.0.zip world
 ```
 
 先创建输出目录。ZIP 只包含一个顶层 `world` 目录；成员安装交付包不需要运行此维护命令。安装验证应使用解压后的包，避免只检查源码目录。

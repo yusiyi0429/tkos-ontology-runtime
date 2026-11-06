@@ -1,8 +1,9 @@
-"""日进展日期选择：法定休息日、调休、长假、跨年与本人日历例外。"""
+"""日进展日期选择：法定休息日、调休、长假、跨年与本人日历例外。老技能与插件 world-daily 各带一份脚本，两份都过。"""
 from datetime import date
 import importlib.util
 import json
 from pathlib import Path
+import sys
 from urllib.error import HTTPError
 from unittest.mock import Mock
 
@@ -10,14 +11,15 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "skills/tkos-world-daily/scripts/select_dates.py"
+SKILLS = {"tkos-world-daily": ROOT / "skills/tkos-world-daily", "world-daily": ROOT / "plugins/world/skills/world-daily"}
 CALENDAR = json.loads((ROOT / "tests/fixtures/holiday-cn-2026.json").read_text(encoding="utf-8"))
 
 
-@pytest.fixture
-def selector(monkeypatch):
-    spec = importlib.util.spec_from_file_location("tkos_daily_select_dates", SCRIPT)
+@pytest.fixture(params=SKILLS.values(), ids=SKILLS.keys())
+def selector(request, monkeypatch):
+    spec = importlib.util.spec_from_file_location("tkos_daily_select_dates", request.param / "scripts/select_dates.py")
     module = importlib.util.module_from_spec(spec)
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)  # 插件目录整个打进包，不能留下 __pycache__
     spec.loader.exec_module(module)
     response = Mock()
     response.__enter__ = Mock(return_value=response)
@@ -217,9 +219,10 @@ def test_a_malformed_capture_switch_stops_instead_of_falling_back_to_write(selec
     selector.urlopen.assert_not_called()  # 切换状态不明就停在读日历之前
 
 
-def test_skill_and_scheduling_use_the_same_date_selector():
-    skill = (ROOT / "skills/tkos-world-daily/SKILL.md").read_text(encoding="utf-8")
-    scheduling = (ROOT / "skills/tkos-world-daily/references/scheduling.md").read_text(encoding="utf-8")
+@pytest.mark.parametrize("folder", SKILLS.values(), ids=SKILLS.keys())
+def test_skill_and_scheduling_use_the_same_date_selector(folder):
+    skill = (folder / "SKILL.md").read_text(encoding="utf-8")
+    scheduling = (folder / "references/scheduling.md").read_text(encoding="utf-8")
     assert "scripts/select_dates.py" in skill and "previous_workday" in skill
     assert '"work_calendar": "weekdays"' in skill and "于斯一" in skill
     assert "最多回看 3 个自然日" not in skill

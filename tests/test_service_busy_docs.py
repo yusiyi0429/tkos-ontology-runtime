@@ -19,6 +19,7 @@ AGENT_TEXTS = ["skills/tkos-world/SKILL.md", "skills/tkos-world-daily/SKILL.md",
                "plugins/world/skills/world-connect/SKILL.md", "plugins/world/skills/world-record/SKILL.md",
                "plugins/world/skills/world-personal/SKILL.md", "plugins/world/skills/world-task-change/SKILL.md",
                "plugins/world/skills/world-requests/SKILL.md", "plugins/world/skills/world-sources/SKILL.md",
+               "plugins/world/skills/world-daily/SKILL.md", "plugins/world/skills/world-ask/SKILL.md",
                "docs/nexus-collaboration.md", "docs/clark-workspace-integration.md"]
 
 

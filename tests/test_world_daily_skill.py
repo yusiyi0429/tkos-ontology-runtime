@@ -5,6 +5,9 @@
 写引用时版本取修订序号、不建议 Agent 记确认完成或验收（#175），skill 与契约不会悄悄走样；二是 scripts/collect_sessions.py
 从本机 Codex 与 Claude Code 会话里取当天请求与答复：按时区切日、跨日延续的会话、子 Agent 与旁支不算、
 日进展任务自己的运行（三种调起法）只略去那几轮而同一会话里前后的工作照列、疑似密钥隐去而链接与 UUID 保留、长句截断。真实写入在 world-02 上由本人的 Agent 做。
+
+插件里的 world-daily（plugins/world/skills/world-daily）是这个 skill 搬过去的一份，11/20 老技能下线前两份并存：
+共有的检查用 skill 夹具两份都过；只属于一份的（连接、凭证、调起名、Python）各自另写。
 """
 from __future__ import annotations
 
@@ -23,7 +26,9 @@ import pytest
 from memory_service_runtime.governed import world_v02_models, world_v03_models
 from memory_service_runtime.governed.world_v02_readers import object_view
 
-SKILL = Path(__file__).resolve().parents[1] / "skills" / "tkos-world-daily"
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT / "skills" / "tkos-world-daily"
+PLUGIN_SKILL = ROOT / "plugins" / "world" / "skills" / "world-daily"
 _TEMPLATE = re.compile(r"<!-- validate: (\w+) -->\s*```json\n(.*?)\n```", re.S)
 TZ = timezone(timedelta(hours=8))
 DAY = date(2026, 10, 9)
@@ -32,8 +37,13 @@ MODELS = {"0.2": (world_v02_models, world_v02_models.WorldV02RecordEventParams),
           "0.3": (world_v03_models, world_v03_models.WorldV03RecordEventParams)}
 
 
-def _templates() -> list[tuple[str, dict]]:
-    text = (SKILL / "references" / "payloads.md").read_text(encoding="utf-8")
+@pytest.fixture(params=[SKILL, PLUGIN_SKILL], ids=["tkos-world-daily", "world-daily"])
+def skill(request) -> Path:
+    return request.param
+
+
+def _templates(skill: Path) -> list[tuple[str, dict]]:
+    text = (skill / "references" / "payloads.md").read_text(encoding="utf-8")
     return [(kind, json.loads(body)) for kind, body in _TEMPLATE.findall(text)]
 
 
@@ -51,9 +61,9 @@ def test_skill_frontmatter_names_the_skill():
 
 
 @pytest.mark.parametrize("version", list(MODELS))
-def test_payload_templates_are_valid_agent_writes(version):
+def test_payload_templates_are_valid_agent_writes(skill, version):
     tools, (models, record_params) = _tools(version), MODELS[version]
-    templates = _templates()
+    templates = _templates(skill)
     assert [kind for kind, _ in templates] == ["record_event", "refresh_state", "refresh_state", "refresh_state"]
     for kind, arguments in templates:
         assert "idempotency_key" not in arguments  # 由工具生成，只在重放时才给
@@ -69,11 +79,11 @@ def test_payload_templates_are_valid_agent_writes(version):
         assert written["source_event_refs"] and written["source_event_refs"][0].startswith("event:")
 
 
-def test_the_skill_leaves_meeting_events_to_tianshu():
+def test_the_skill_leaves_meeting_events_to_tianshu(skill):
     """2026-10-20 定：会议事件统一由天枢在主持人整卡确认后写，日进展不记会议事件、也不建议单独记；会上定下的进展照常
     并进日进展。meetings.md 里没有写入模板，各文档都不出现 `meeting` 类别的写法；不做的事里写明这一条。"""
     docs = {path.name: path.read_text(encoding="utf-8")
-            for path in (SKILL / "SKILL.md", *sorted((SKILL / "references").glob("*.md")))}
+            for path in (skill / "SKILL.md", *sorted((skill / "references").glob("*.md")))}
     assert not _TEMPLATE.findall(docs["meetings.md"])
     for name, text in docs.items():
         assert '"category": "meeting"' not in text and "`meeting`、" not in text, name
@@ -82,12 +92,12 @@ def test_the_skill_leaves_meeting_events_to_tianshu():
     assert "日进展" in docs["meetings.md"] and "天枢" in docs["meetings.md"]
 
 
-def test_the_skill_does_not_suggest_recording_completion_or_acceptance():
+def test_the_skill_does_not_suggest_recording_completion_or_acceptance(skill):
     """0.3 里 Task、Mission 的完成只由对象 DRI 本人确认（契约 0.3 第 9.2、10.5 节，不在 Agent 面上），Activity 交付即
     关闭：日进展不记确认完成与验收，也不建议补记。外部事件的 acceptance 类别不再出现在建议里（写入声明的
     human_acceptance 不算）；不做的事里写明确认完成。"""
     docs = {path.name: path.read_text(encoding="utf-8")
-            for path in (SKILL / "SKILL.md", *sorted((SKILL / "references").glob("*.md")))}
+            for path in (skill / "SKILL.md", *sorted((skill / "references").glob("*.md")))}
     for name, text in docs.items():
         assert not re.search(r"\bacceptance\b", text), name
         assert "world_confirm_completion" not in text and "world_accept" not in text, name
@@ -113,24 +123,24 @@ def test_the_skill_says_what_to_do_when_the_scope_moves_to_0_3():
 CELLS = ("00｜今日摘要", "01｜关键进展与结果", "02｜关键问题与不确定性", "03｜关键协同与待决事项")
 
 
-def test_daily_event_follows_the_four_cell_template():
+def test_daily_event_follows_the_four_cell_template(skill):
     """日进展按方法侧的模板 v1 写：首行不变（判断写过没有、补写都靠它），下面四段按序出现；看不到的写「在已覆盖来源中未见」，
     不写「无」；Agent 自己的初步解释在句末标出。"""
-    _, event = _templates()[0]
+    _, event = _templates(skill)[0]
     text = event["content"]["text"]
     assert text.startswith("【日进展】")
     positions = [text.index(cell) for cell in CELLS]
     assert positions == sorted(positions)
-    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    payloads = (SKILL / "references" / "payloads.md").read_text(encoding="utf-8")
+    payloads = (skill / "references" / "payloads.md").read_text(encoding="utf-8")
+    skill = (skill / "SKILL.md").read_text(encoding="utf-8")
     for doc in (skill, payloads):
         assert all(cell in doc for cell in CELLS)
         assert "在已覆盖来源中未见" in doc
     assert "（Agent 初步判断）" in skill and "（Agent 初步判断）" in text
 
 
-def test_execution_template_keeps_its_own_daily_item_and_carries_the_rest():
-    _, arguments = next(item for item in _templates()
+def test_execution_template_keeps_its_own_daily_item_and_carries_the_rest(skill):
+    _, arguments = next(item for item in _templates(skill)
                         if item[1].get("payload", {}).get("payload_type") == "execution_state")
     blocks = arguments["payload"]["blocks"]
     items = {item["id"]: item for item in blocks["progress"]["components"]}
@@ -140,7 +150,7 @@ def test_execution_template_keeps_its_own_daily_item_and_carries_the_rest():
     assert all("ref" not in item for item in blocks["progress"]["components"])  # 照抄时去掉读回才有的 ref
 
 
-def test_refs_take_the_revision_number_not_the_concurrency_version():
+def test_refs_take_the_revision_number_not_the_concurrency_version(skill):
     """引用 `<对象 id>@<版本>` 按修订序号钉定（契约第 5 节），取对象把它给在 business.version；同组的 object_version
     是对象行的并发版本，门、开始这类动作不出修订也让它加一。在修订 2 上承诺的周期目标，并发版本是 3，拿 3 写的
     引用钉不住。写引用的句子都要取 version。"""
@@ -152,7 +162,7 @@ def test_refs_take_the_revision_number_not_the_concurrency_version():
     business = object_view(head, revision, {}, responsible=[])["business"]
     assert (business["version"], business["object_version"]) == (2, 3)
     assert business["blocks"][0]["ref"].startswith(f"{object_id}@2#")  # 读投影自己给的引用也钉在修订序号上
-    for doc in (SKILL / "SKILL.md", SKILL / "references" / "payloads.md"):
+    for doc in (skill / "SKILL.md", skill / "references" / "payloads.md"):
         text = doc.read_text(encoding="utf-8")
         lines = [line for line in text.splitlines() if "引用写成" in line or "版本取" in line]
         assert lines and all("@<version>" in line or "`version`" in line for line in lines), doc.name
@@ -162,18 +172,25 @@ def test_refs_take_the_revision_number_not_the_concurrency_version():
 # ---------------------------------------------------------------------------------------- collect_sessions
 
 
-def _collector():
-    spec = importlib.util.spec_from_file_location("tkos_daily_collect_sessions",
-                                                  SKILL / "scripts" / "collect_sessions.py")
+def _load(path: Path):
+    spec = importlib.util.spec_from_file_location(f"daily_{path.parents[1].name}_{path.stem}".replace("-", "_"), path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # dataclass 解析注解要在 sys.modules 里找到模块
-    spec.loader.exec_module(module)
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # 插件目录整个打进包，不能留下 __pycache__
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
     return module
 
 
-def test_collect_sessions_can_select_dates_without_collecting_or_writing(tmp_path, capsys, monkeypatch):
+def _collector(skill: Path = SKILL):
+    return _load(skill / "scripts" / "collect_sessions.py")
+
+
+def test_collect_sessions_can_select_dates_without_collecting_or_writing(skill, tmp_path, capsys, monkeypatch):
     """已安装任务继续使用原有的只读收集命令入口；选日模式只输出 JSON。"""
-    module = _collector()
+    module = _collector(skill)
     monkeypatch.setattr(module, "collect", lambda *args: pytest.fail("选日时不应收集会话"))
     config = tmp_path / "daily.json"
     config.write_text('{"work_calendar": "weekdays"}', encoding="utf-8")
@@ -187,11 +204,10 @@ def test_collect_sessions_can_select_dates_without_collecting_or_writing(tmp_pat
 
 
 SWITCH = {"confirmed_at": "2026-11-06T10:00:00+08:00", "selection_id": "4b1e5a0c-8d3f-4a62-9c17-2f6d0a9b7e11"}
-COLLECT_SESSIONS = SKILL / "scripts" / "collect_sessions.py"
 
 
-def test_collect_sessions_select_dates_reports_check_only_for_a_switched_person(tmp_path, capsys, monkeypatch):
-    module = _collector()
+def test_collect_sessions_select_dates_reports_check_only_for_a_switched_person(skill, tmp_path, capsys, monkeypatch):
+    module = _collector(skill)
     monkeypatch.setattr(module, "collect", lambda *args: pytest.fail("选日时不应收集会话"))
     config = tmp_path / "daily.json"
     config.write_text(json.dumps({"work_calendar": "weekdays", "capture_switch": SWITCH}), encoding="utf-8")
@@ -200,12 +216,12 @@ def test_collect_sessions_select_dates_reports_check_only_for_a_switched_person(
 
 
 @pytest.mark.parametrize("switch,code,mode", [(None, 0, "write"), (SWITCH, 0, "check_only"), ({"confirmed_at": "昨天"}, 2, None)])
-def test_the_installed_command_entry_decides_the_mode_from_daily_json(tmp_path, switch, code, mode):
+def test_the_installed_command_entry_decides_the_mode_from_daily_json(skill, tmp_path, switch, code, mode):
     """已装好的任务就是这样调用的：退出码和标准输出是 Agent 唯一看得到的东西。"""
     config = tmp_path / "daily.json"
     config.write_text(json.dumps({"work_calendar": "weekdays", **({"capture_switch": switch} if switch else {})}),
                       encoding="utf-8")
-    run = subprocess.run([sys.executable, str(COLLECT_SESSIONS),"--select-dates", "--date", "2026-10-01",
+    run = subprocess.run([sys.executable, str(skill / "scripts" / "collect_sessions.py"), "--select-dates", "--date", "2026-10-01",
                           "--config", str(config)], capture_output=True, text=True, encoding="utf-8")
     assert run.returncode == code
     if mode:
@@ -305,9 +321,9 @@ def homes(tmp_path: Path) -> tuple[Path, Path]:
     return codex, claude
 
 
-def test_collect_sessions_digest_for_one_day(homes):
+def test_collect_sessions_digest_for_one_day(skill, homes):
     codex, claude = homes
-    module = _collector()
+    module = _collector(skill)
     sessions = module.collect(DAY, TZ, codex, claude)
     text = module.render(sessions, DAY, TZ, max_chars=60, max_messages=12)
 
@@ -325,10 +341,10 @@ def test_collect_sessions_digest_for_one_day(homes):
     assert re.search(r"11:00 再提交，+…", text)  # 按 +08:00 显示时刻；长句截断
 
 
-def test_collect_sessions_cli_writes_utf8_file(homes, tmp_path):
+def test_collect_sessions_cli_writes_utf8_file(skill, homes, tmp_path):
     codex, claude = homes
     out = tmp_path / "digest.md"
-    module = _collector()
+    module = _collector(skill)
     assert module.main(["--date", "2026-10-09", "--tz", "+08:00", "--codex-home", str(codex),
                         "--claude-home", str(claude), "--out", str(out),
                         "--config", str(tmp_path / "no-daily.json")]) == 0  # 没有配置就全列
@@ -336,43 +352,46 @@ def test_collect_sessions_cli_writes_utf8_file(homes, tmp_path):
     assert text.startswith("# 本机会话 2026-10-09（UTC+08:00）") and "把接入说明发给王五" in text
 
 
-@pytest.mark.parametrize("directory", ["/h/.claude/skills/tkos-world", "C:\\Users\\h\\.claude\\skills\\tkos-world"])
-def test_loading_another_skill_that_mentions_the_daily_task_keeps_the_answer(tmp_path, directory):
+@pytest.mark.parametrize("directory", ["/h/.claude/skills/tkos-world", "C:\\Users\\h\\.claude\\skills\\tkos-world",
+                                       "/h/.claude/plugins/cache/m/world/0.12.0/skills/world-ask"])
+def test_loading_another_skill_that_mentions_the_daily_task_keeps_the_answer(skill, tmp_path, directory):
     path = tmp_path / "s.jsonl"
     _write(path, [
         _claude("2026-10-09T02:00:00.000Z", "user", "这个 Mission 谁负责"),
         _claude("2026-10-09T02:00:01.000Z", "user", [{"type": "text", "text":
-                f"Base directory for this skill: {directory}\n\n# world\n写进展请用 tkos-world-daily。"}], isMeta=True),
+                f"Base directory for this skill: {directory}\n\n# world\n写进展请用 tkos-world-daily 或 world-daily。"}], isMeta=True),
         _claude("2026-10-09T02:01:00.000Z", "assistant", [{"type": "text", "text": "负责人是张三"}]),
     ], datetime(2026, 10, 9, 12, tzinfo=TZ))
-    start, end = _collector().day_window(DAY, TZ)
-    session = _collector().claude_session(path, start, end)
+    module = _collector(skill)
+    start, end = module.day_window(DAY, TZ)
+    session = module.claude_session(path, start, end)
     assert [text for _, text in session.answers] == ["负责人是张三"]
     assert session.daily_runs == 0
 
 
 @pytest.mark.parametrize("directory", ["/h/.claude/skills/tkos-world-daily", "C:\\Users\\h\\.claude\\skills\\tkos-world-daily"])
-def test_loading_the_daily_skill_itself_is_still_its_own_run(tmp_path, directory):
+def test_loading_the_daily_skill_itself_is_still_its_own_run(skill, tmp_path, directory):
     path = tmp_path / "s.jsonl"
     _write(path, [
         _claude("2026-10-09T02:00:01.000Z", "user", [{"type": "text", "text":
                 f"Base directory for this skill: {directory}\n\n# 每日进展写进本体"}], isMeta=True),
         _claude("2026-10-09T02:01:00.000Z", "assistant", [{"type": "text", "text": "已写入事件 e1"}]),
     ], datetime(2026, 10, 9, 12, tzinfo=TZ))
-    start, end = _collector().day_window(DAY, TZ)
-    session = _collector().claude_session(path, start, end)
+    module = _collector(skill)
+    start, end = module.day_window(DAY, TZ)
+    session = module.claude_session(path, start, end)
     assert session.answers == [] and session.daily_runs == 1
 
 
-def test_collect_sessions_without_any_history(tmp_path):
-    module = _collector()
+def test_collect_sessions_without_any_history(skill, tmp_path):
+    module = _collector(skill)
     text = module.render(module.collect(DAY, TZ, tmp_path / "none", tmp_path / "none"), DAY, TZ, 300, 12)
     assert "今天没有会话记录" in text
 
 
-def test_collect_sessions_keeps_only_the_session_dirs_in_daily_json(homes, tmp_path):
+def test_collect_sessions_keeps_only_the_session_dirs_in_daily_json(skill, homes, tmp_path):
     codex, claude = homes
-    module = _collector()
+    module = _collector(skill)
     config = tmp_path / "daily.json"
     config.write_text(json.dumps({"person": {"name": "张三"}, "session_dirs": ["/work/be*"]}), encoding="utf-8")
     out = tmp_path / "digest.md"
@@ -385,8 +404,8 @@ def test_collect_sessions_keeps_only_the_session_dirs_in_daily_json(homes, tmp_p
     assert "日进展任务自己的运行 3 次" in text  # 略去的照样算
 
 
-def test_session_dirs_match_the_directory_its_subdirectories_and_wildcards(tmp_path):
-    module = _collector()
+def test_session_dirs_match_the_directory_its_subdirectories_and_wildcards(skill, tmp_path):
+    module = _collector(skill)
     config = tmp_path / "daily.json"
     config.write_text(json.dumps({"session_dirs": ["~/TKOS", "/work/tkos-*"]}), encoding="utf-8")
     dirs = module.session_dirs(config)
@@ -400,21 +419,21 @@ def test_session_dirs_match_the_directory_its_subdirectories_and_wildcards(tmp_p
 
 
 @pytest.mark.parametrize("value", ['"~/TKOS"', "[1]", '[""]', "{}"])
-def test_a_malformed_session_dirs_stops_the_collector(homes, tmp_path, value, capsys):
+def test_a_malformed_session_dirs_stops_the_collector(skill, homes, tmp_path, value, capsys):
     codex, claude = homes
     config = tmp_path / "daily.json"
     config.write_text('{"session_dirs": ' + value + '}', encoding="utf-8")
-    module = _collector()
+    module = _collector(skill)
     assert module.main(["--codex-home", str(codex), "--claude-home", str(claude), "--config", str(config)]) == 2
     assert "session_dirs 要写成目录的列表" in capsys.readouterr().err
 
 
-def test_progress_is_scoped_by_the_work_itself_and_session_dirs_only_narrow_what_is_read():
+def test_progress_is_scoped_by_the_work_itself_and_session_dirs_only_narrow_what_is_read(skill):
     """收集范围按方法侧 10/22 的写法：只写和本人负责的公司经营目标、Mission 及其相关 Task 直接相关的工作，按工作内容和
     任务的实际关联判，不按工具、本机目录，判断不了的不写。session_dirs（拆解侧 10/22 的建议）只缩小读取的范围，不是判断
     依据；建配置时照本人说的目录写，不自己猜。各处不再说「TKOS 项目」。"""
-    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    onboarding = (SKILL.parents[1] / "docs" / "world-onboarding.md").read_text(encoding="utf-8")
+    onboarding = (ROOT / "docs" / "world-onboarding.md").read_text(encoding="utf-8")
+    skill = (skill / "SKILL.md").read_text(encoding="utf-8")
     for text in (skill, onboarding):
         assert "TKOS 项目" not in text and "TKOS 的工作" not in text and "TKOS 的目录" not in text
         assert "公司经营目标、Mission 及其相关 Task" in text
@@ -445,19 +464,12 @@ def test_the_skill_says_the_writes_go_under_whoever_holds_the_credential():
 # ------------------------------------------------------------------------------- 两条路：capture_switch 与 mode
 
 
-def _skill() -> str:
-    return (SKILL / "SKILL.md").read_text(encoding="utf-8")
+def _skill(skill: Path) -> str:
+    return (skill / "SKILL.md").read_text(encoding="utf-8")
 
 
-def _select_dates():
-    spec = importlib.util.spec_from_file_location("tkos_daily_select_dates", SKILL / "scripts" / "select_dates.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_step_zero_takes_the_route_from_the_scripts_mode_and_not_from_the_agents_own_judgement():
-    skill = _skill()
+def test_step_zero_takes_the_route_from_the_scripts_mode_and_not_from_the_agents_own_judgement(skill):
+    skill = _skill(skill)
     step_zero = skill.split("### 0. ")[1].split("### 只查漏")[0]
     assert all(word in step_zero for word in ("`mode`", "`check_only`", "`write`", "`capture_switch`", "不自己判断"))
     rule, = [line for line in skill.split("## 不做的事")[1].split("## 收集范围")[0].splitlines()
@@ -467,8 +479,8 @@ def test_step_zero_takes_the_route_from_the_scripts_mode_and_not_from_the_agents
     assert "尚未启用持续来源" not in skill and "已启用持续来源的人日终只核覆盖" not in skill
 
 
-def test_the_check_only_route_reads_the_source_tools_and_never_writes_the_daily():
-    route = _skill().split("### 只查漏")[1].split("### 1. 收集今天的进展")[0]
+def test_the_check_only_route_reads_the_source_tools_and_never_writes_the_daily(skill):
+    route = _skill(skill).split("### 只查漏")[1].split("### 1. 收集今天的进展")[0]
     assert "不调用 `world_record_event`、`world_refresh_state`" in route
     for line in route.splitlines():
         for write_tool in ("world_record_event", "world_refresh_state"):
@@ -480,11 +492,11 @@ def test_the_check_only_route_reads_the_source_tools_and_never_writes_the_daily(
     assert "不转去" in route  # 核不了、出错、选择失效时也不退回写日报
 
 
-def test_the_write_route_skips_what_the_local_capture_already_recorded():
+def test_the_write_route_skips_what_the_local_capture_already_recorded(skill):
     from memory_service_runtime.governed.world_app_sources_engine import _source_content
     from memory_service_runtime.governed.world_app_sources_models import SourceItem
 
-    write = _skill().split("### 3. 写入")[1].split("### 4. 汇报")[0]
+    write = _skill(skill).split("### 3. 写入")[1].split("### 4. 汇报")[0]
     item = SourceItem.model_validate({"item_id": "one", "item_version": "v1", "classification": "fact",
                                       "field_key": "record/progress", "value": "A bounded source fact.",
                                       "quote": "Original words.", "occurred_at": "2026-11-02T00:00:00Z"})
@@ -494,26 +506,127 @@ def test_the_write_route_skips_what_the_local_capture_already_recorded():
     assert all(word in write for word in ("`world_record_event`", "`world_refresh_state`", "【日进展·补充】"))
 
 
-def test_the_switch_flow_checks_the_prerequisites_and_needs_the_persons_consent():
-    flow = _skill().split("## 切换到本机采集")[1].split("## 出错怎么办")[0]
+def test_the_switch_flow_checks_the_prerequisites_and_needs_the_persons_consent(skill):
+    flow = _skill(skill).split("## 切换到本机采集")[1].split("## 出错怎么办")[0]
     for word in ("`session_dirs`", "后台自动整理", "按人汇总视图", "明确同意", "不代停", "`world-record`", "未核实"):
         assert word in flow, word
     assert "不得自己判断" in flow
     assert "定时运行" in flow  # 定时运行没人可问，不写配置
 
 
-def test_scheduling_keeps_to_the_same_switch_rule_as_the_skill():
-    scheduling = (SKILL / "references" / "scheduling.md").read_text(encoding="utf-8")
+def test_scheduling_keeps_to_the_same_switch_rule_as_the_skill(skill):
+    scheduling = (skill / "references" / "scheduling.md").read_text(encoding="utf-8")
     assert "capture_switch" in scheduling and "`check_only`" in scheduling and "`write`" in scheduling
     assert "尚未启用持续来源" not in scheduling
     assert all(f"`{tool}`" in scheduling for tool in
                ("world_app_sources_list", "world_app_sources_runs", "world_app_sources_imports"))
 
 
-def test_the_documented_capture_switch_is_what_the_script_accepts():
-    flow = _skill().split("## 切换到本机采集")[1].split("## 出错怎么办")[0]
+def test_the_documented_capture_switch_is_what_the_script_accepts(skill):
+    flow = _skill(skill).split("## 切换到本机采集")[1].split("## 出错怎么办")[0]
     block, = re.findall(r"```json\n(\"capture_switch\".*?)\n```", flow, re.S)
     documented = json.loads("{" + block + "}")["capture_switch"]
     filled = {"confirmed_at": "2026-11-06T10:00:00+08:00", "selection_id": "4b1e5a0c-8d3f-4a62-9c17-2f6d0a9b7e11"}
     assert set(documented) == set(filled)
-    assert _select_dates().capture_mode({"capture_switch": {key: filled[key] for key in documented}}) == "check_only"
+    selector = _load(skill / "scripts" / "select_dates.py")
+    assert selector.capture_mode({"capture_switch": {key: filled[key] for key in documented}}) == "check_only"
+
+
+# --------------------------------------------------------------------------- 只属于插件 world-daily 的
+
+
+def _plugin_docs() -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8")
+            for path in (PLUGIN_SKILL / "SKILL.md", *sorted((PLUGIN_SKILL / "references").glob("*.md")))}
+
+
+def test_the_plugin_skill_says_it_runs_on_the_plugin_connection_and_needs_python():
+    head = _plugin_docs()["SKILL.md"].split("---")[1]
+    assert re.search(r"^description: \S.{40,}$", head, re.M)
+    assert "world 插件的连接" in head and "Python" in head and "tkos-world MCP" not in head
+
+
+def test_the_plugin_skill_finds_python_and_stops_without_it():
+    """先用 ~/.tkos-world/venv 的，没有再用系统的；都没有就停在第 0 步，汇报怎么在对话里先记。收集会话用同一个。
+    只查漏也要先跑第 0 步的选日脚本才知道 mode，所以停机话术、说明和排期文档都写「写日报和只查漏都要 Python」。"""
+    docs = _plugin_docs()
+    skill = docs["SKILL.md"]
+    step_zero = skill.split("### 0. ")[1].split("### 只查漏")[0]
+    order = ["~/.tkos-world/venv/bin/python", "`python3`", "\\.tkos-world\\venv\\Scripts\\python.exe", "`py -3`",
+             "「world-daily（写日报和只查漏）都要 Python；没有就先用 world-record 在对话里记」", "`<python>` 运行 `<skill 目录>/scripts/collect_sessions.py --select-dates`"]
+    positions = [step_zero.index(phrase) for phrase in order]
+    assert positions == sorted(positions)
+    collect = skill.split("### 1. 收集今天的进展")[1].split("### 2. 按目标对象整理")[0]
+    assert "`<python> <skill 目录>/scripts/collect_sessions.py`" in collect
+    assert "& <python> <skill 目录>\\scripts\\collect_sessions.py" in collect
+    assert "写日报和只查漏都要 Python" in skill.split("---")[1]
+    assert "写日报和只查漏都要先跑它们" in docs["scheduling.md"].split("2. **备好 Python。**")[1].split("3. ")[0]
+    assert "写日报和只查漏都要本机有 Python" in (PLUGIN_SKILL.parents[1] / "README.md").read_text(encoding="utf-8")
+
+
+def test_the_plugin_skill_needs_no_local_mcp_config_and_restarts_on_a_contract_mismatch():
+    """插件连接按 scope 自己认契约版本（tkos_world_mcp/remote.py 选面），没有 TKOS_WORLD_CONTRACT_VERSION 可配；
+    版本对不上时照旧停下、不重试，改为请本人重启。本机 MCP、agent.token 启动、tkos-world update 都不再出现。"""
+    docs = _plugin_docs()
+    line, = [line for line in docs["SKILL.md"].splitlines() if "PROTOCOL_WRITE_DISABLED" in line]
+    assert all(code in line for code in ("PROTOCOL_BINDING_CONFLICT", "PROTOCOL_NOT_SUPPORTED"))
+    assert "不要重试" in line and "重启" in line and "scheduling.md" in line and "`auto`" not in line
+    assert "## 契约版本与插件更新" in docs["scheduling.md"]
+    for name, text in docs.items():
+        for stale in ("TKOS_WORLD_CONTRACT_VERSION", "tkos-world update", "tkos-world-mcp", "claude mcp add -s user",
+                      "TKOS_WORLD_AGENT_TOKEN"):
+            assert stale not in text, (name, stale)
+    for name in ("SKILL.md", "scheduling.md"):  # payloads.md 的样例正文里讲的是 10 月的旧事，不算
+        assert "tkos-world MCP" not in docs[name] and "接入说明" not in docs[name], name
+
+
+def test_the_plugin_skill_writes_under_the_person_logged_into_the_plugin():
+    skill = _plugin_docs()["SKILL.md"]
+    intro = skill.split("## 不做的事")[0]
+    assert "插件 world 连接" in intro and "登录的本人名下" in intro and "ADR-0016" in intro
+    assert "还没换成人凭证的" not in skill
+    credentials, = [line for line in skill.splitlines() if line.startswith("- 不碰凭证")]
+    assert "插件连接的登录" in credentials
+
+
+def test_the_prompts_the_plugin_docs_give_are_runs_the_collector_skips():
+    """scheduling.md 与插件 README 让人敲的每个调起写法，收集脚本都认得出是日进展自己的运行，不会把它当成当天的工作再列一遍。"""
+    scheduling = _plugin_docs()["scheduling.md"]
+    readme = (PLUGIN_SKILL.parents[1] / "README.md").read_text(encoding="utf-8")
+    prompts = set(re.findall(r"`([$/][\w:-]+(?: 定时运行)?)`", scheduling))
+    assert {"$world-daily 定时运行", "/world:world-daily 定时运行", "$world-daily", "/world:world-daily"} <= prompts
+    assert not any("tkos-world-daily" in prompt for prompt in prompts)
+    prompts |= {prompt for prompt in re.findall(r"`([$/][\w:-]+(?: 定时运行)?)`", readme) if "daily" in prompt}
+    module = _collector(PLUGIN_SKILL)
+    assert all(module._calls_daily(prompt) for prompt in prompts)
+
+
+@pytest.mark.parametrize("text", [
+    "<command-name>/world:world-daily</command-name>",
+    "/world:world-daily 定时运行",
+    "Base directory for this skill: /h/.claude/plugins/cache/m/world/0.12.0/skills/world-daily\n\n# 每日进展写进本体",
+    "Base directory for this skill: C:\\Users\\h\\.claude\\plugins\\cache\\m\\world\\0.12.0\\skills\\world-daily",
+])
+def test_the_plugin_collector_skips_a_run_called_by_the_plugin_names(tmp_path, text):
+    path = tmp_path / "s.jsonl"
+    _write(path, [
+        _claude("2026-10-09T02:00:00.000Z", "user", "这个 Mission 谁负责"),
+        _claude("2026-10-09T02:00:30.000Z", "assistant", [{"type": "text", "text": "负责人是张三"}]),
+        _claude("2026-10-09T02:01:00.000Z", "user", [{"type": "text", "text": text}], isMeta=text.startswith("Base")),
+        _claude("2026-10-09T02:02:00.000Z", "assistant", [{"type": "text", "text": "已写入事件 e1"}]),
+    ], datetime(2026, 10, 9, 12, tzinfo=TZ))
+    plugin, old = _collector(PLUGIN_SKILL), _collector(SKILL)
+    start, end = plugin.day_window(DAY, TZ)
+    session = plugin.claude_session(path, start, end)
+    assert [answer for _, answer in session.answers] == ["负责人是张三"] and session.daily_runs == 1
+    assert old.claude_session(path, start, end).daily_runs == 0  # 老技能的脚本不认插件的名字，所以插件要带自己的一份
+
+
+def test_the_tools_the_plugin_skill_names_are_on_the_plugin_connection():
+    pytest.importorskip("mcp")
+    from tkos_world_mcp import application
+    from tkos_world_mcp.tools_v03 import FACE
+
+    named = set().union(*(re.findall(r"`(world_\w+)`", text) for text in _plugin_docs().values()))
+    assert {"world_record_event", "world_refresh_state", "world_app_sources_list"} <= named
+    assert named <= set(application.face(FACE).tools)

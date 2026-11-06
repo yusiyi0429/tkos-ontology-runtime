@@ -4,8 +4,10 @@ const realRequest = text => text.trim() && !text.trim().startsWith('<')
   && !text.trim().startsWith('# AGENTS.md') && !text.trim().startsWith('[Request interrupted') && !text.trim().startsWith('Caveat:');
 // Claude writes a skill's directory line before its body; another skill's body may only mention the name.
 const skillDirectory = name => new RegExp(`^Base directory for this skill: .*[\\\\/]${name}\\s*$`, 'm');
-const dailyRequest = text => /^[$/]tkos-world-daily\b/.test(text.trim())
-  || text.includes('<command-name>/tkos-world-daily</command-name>') || skillDirectory('tkos-world-daily').test(text);
+// The plugin skill is world-daily; tkos-world-daily is the name it had before. `\b` would accept `/world-daily-notes`.
+const dailyRequest = text => /^[$/](?:tkos-|world:)?world-daily(?![\w-])/.test(text.trim())
+  || /<command-name>\/(?:tkos-|world:)?world-daily<\/command-name>/.test(text)
+  || skillDirectory('(?:tkos-)?world-daily').test(text);
 // Explicit runs of the pending-extraction skill report on other sessions; they are not new work.
 const extractRequest = text => /^[$/](?:world:)?world-source-extract\b/.test(text.trim())
   || /<command-name>\/(?:world:)?world-source-extract<\/command-name>/.test(text)

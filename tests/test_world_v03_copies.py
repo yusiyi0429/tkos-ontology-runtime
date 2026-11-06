@@ -66,11 +66,15 @@ COPIES = {
         "issue_events", "open_issues", "delegations_in_force", "_IN_FORCE_REVIEW", "review_confirmed",
         "confirmed_review", "event_view",  # 两段都读；事件种类按行的版本查登记（ADR-0011「后果」）
     }),
-    "world_v03_context": ("world_v02_context", set(), set(), {
+    "world_v03_context": ("world_v02_context", {
+        # 不是契约改动：缺陷修复，事件被裁掉时覆盖与指引原来写「窗口内没有取到事件」（A12 缺口 2）
+        "_CUT_REASONS", "cut_events", "_cut_text",  # 取上下文裁掉事件时写明条数与原因（A12 缺口 2）
+    }, set(), {
         IMPORTS, "_object", "_now_text",  # 表头的生命周期带 upgraded_from，「现在怎样」写出升级前的状态
         "_pending_issues", "_carried_issue",  # 问题按两段推导；处置与之后的门事件可能分在升级前后
         "_items",  # 事件种类的中文名两版登记合起来查
         "_attribute_text",  # 结构化字段的组件 id 与真假值（#172）
+        "trim", "cover", "guide", "build",  # 事件被裁掉时覆盖的缺口与指引写明条数、原因与取全的办法（A12 缺口 2）
     }),
     "world_v03": ("world_v02", {
         "claims", "execution",  # 执行分派先认 0.3（#168 起的入口）

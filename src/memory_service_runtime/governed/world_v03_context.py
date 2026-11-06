@@ -7,6 +7,8 @@ tests/test_world_v03_copies.py 核对，其余与 0.2 相同）：
 - 待带入的问题失效看处置之后有没有门事件：处置与门事件可能分在升级前后，两段都看。
 - 事件种类的中文名两版登记合起来查：升级前的验收通过、退回只在 0.2 的登记里，两版都有的种类中文名相同。
 - 结构化字段（#172）的取值写成可读的文字：组件 id 逐个写，真假值写是否。
+- 事件被裁掉时（每对象条数上限、预算）六问覆盖与指引写明裁了几条、各按什么原因，并指向 world_get_events 取全，不再写
+  「窗口内没有取到事件」（A12 缺口 2）：trim 把已裁掉的事件条数（cut_events）交给 lead，cover() 与 guide() 多收这一项。
 
 以下是 0.2 的说明。
 
@@ -95,6 +97,8 @@ _GAPS = {"why": "主干上层没有取到非空的定义类块", "what": "当前
 # 六问指引答不了时的缺口（指引的取法与覆盖不同，见 guide）。
 _GUIDE_GAPS = {**_GAPS, "now": "当前对象没有生命周期，也没有取到状态快照",
                "basis": "没有取到验收标准、约束、上层已确认的正式内容或文档链接"}
+# trim 裁掉事件的原因（reason）与文字里的叫法。
+_CUT_REASONS = (("over_level_cap", "每对象条数上限"), ("over_budget", "超预算"))
 
 
 # ------------------------------------------------------------ pure: budget and trimming（#70）
@@ -141,13 +145,19 @@ def uncapped_events(layers: list[dict[str, Any]]) -> set[str]:
             if event is assigned or (stage is not None and event["event_id"] == stage["event_id"])}
 
 
+def cut_events(trimmed: list[dict[str, Any]]) -> dict[str, int]:
+    """trim 裁掉的事件，按原因（over_level_cap、over_budget）分别计条数；两个原因都在，没裁的是 0。"""
+    return {reason: sum(1 for entry in trimmed if entry["kind"] == "event" and entry["reason"] == reason)
+            for reason, _ in _CUT_REASONS}
+
+
 def trim(items: list[dict[str, Any]], *, max_chars: int, max_events_per_object: int,
          why: Collection[str] = frozenset(), uncapped: Collection[str] = frozenset(),
-         lead: Callable[[set[str]], str] | None = None) -> dict[str, Any]:
+         lead: Callable[[set[str], dict[str, int]], str] | None = None) -> dict[str, Any]:
     """按文档顺序给出的条目（形状同 0.1）裁到预算内；返回留下的条目、裁掉的条目（带原因）、渲染结果与字符数。0.1 的
     trim 冻结不改，这里是 0.2 自己的顺序（契约第 15.3 节与补 48）。why 是 Why 链上的项（why_keys），uncapped 是
-    不计入每对象事件上限的事件（uncapped_events）。lead 按留下条目的 key 渲染六问指引，计入字符预算，每裁一条重新
-    渲染（同 0.1）。
+    不计入每对象事件上限的事件（uncapped_events）。lead 按留下条目的 key 与已裁掉的事件条数（cut_events）渲染六问
+    指引，计入字符预算，每裁一条重新渲染（同 0.1）。
 
     每个对象的事件条数上限先生效：除 uncapped 外，每个对象按发生时刻留最新的 max_events_per_object 条，其余记
     over_level_cap。仍超预算的，依次裁下面四步，裁到不超为止，都记 over_budget：
@@ -183,11 +193,14 @@ def trim(items: list[dict[str, Any]], *, max_chars: int, max_events_per_object: 
     order += at(0, {"relations", "hop"}, False)
     order += [item for level in far for item in at(level, {"hop"}, True) + at(level, {"block"}, True, backwards=True)]
     order += at(0, {"hop"}, True)
+
+    def render() -> str:
+        return markdown(kept, lead and (lambda keys: lead(keys, cut_events(trimmed))))
     for item in order:
-        if len(markdown(kept, lead)) <= max_chars:
+        if len(render()) <= max_chars:
             break
         drop(item, "over_budget")
-    rendered = markdown(kept, lead)
+    rendered = render()
     return {"kept": kept, "trimmed": trimmed, "markdown": rendered, "chars": len(rendered),
             "over_budget": len(rendered) > max_chars}
 
@@ -218,15 +231,26 @@ def _role_refs(layers: list[dict[str, Any]], roles: Collection[str]) -> list[dic
             if _role(item) in roles]
 
 
-def cover(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None) -> dict[str, Any]:
+def _cut_text(cut: dict[str, int], *, whole: bool) -> str:
+    """被裁掉的事件怎么写：条数、按原因分的条数与取全的办法。whole 是窗口里的事件全被裁掉了（「发生了什么」的缺口），
+    否则是留下了一部分、另补一句。"""
+    said = f"窗口内有 {sum(cut.values())} 条事件，都被裁掉了" if whole else f"另有 {sum(cut.values())} 条事件被裁掉"
+    return said + "（" + "、".join(f"{name} {cut[reason]} 条" for reason, name in _CUT_REASONS if cut[reason]) \
+        + "），用 `world_get_events` 按对象取全"
+
+
+def cover(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None,
+          cut: dict[str, int] | None = None) -> dict[str, Any]:
     """六问各自答没答（按上下文包里留下的内容判），依据哪些引用，答不了的缺口。第 0 层是当前对象；上溯各层与多取的
     一跳都算上层。判法同 0.1，依据细到组件、事件给事件引用；「凭什么」的上层正式内容只算已正式对象的正式块。约束、
     验收与贡献按组件的取上下文角色取（#79）：主干各层（不含多取的一跳）带约束与验收角色的组件算「凭什么」，当前对象
     带贡献角色的组件算「为什么」。形成时带入的也计入：公司复盘（快照与它有内容的块、组件）与待带入的问题（问题组件与
-    处置事件）算「凭什么」，本单元有效的长期目标（非空的定义类块）算「为什么」。"""
+    处置事件）算「凭什么」，本单元有效的长期目标（非空的定义类块）算「为什么」。cut 是 trim 裁掉的事件条数
+    （cut_events）：「发生了什么」答不了而事件是被裁掉的，缺口写裁了几条与取全的办法，不写没取到。"""
     current, upper = layers[0], _reach(layers)
     carried = carried or {}
     review = carried.get("company_review")
+    gaps = {**_GAPS, "happened": _cut_text(cut, whole=True)} if cut and sum(cut.values()) else _GAPS
 
     def cites(chosen: list[dict[str, Any]], test) -> list[dict[str, str]]:
         return [item for layer in chosen for block in layer["blocks"] if test(block) for item in _cites(block)]
@@ -247,17 +271,19 @@ def cover(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None) -
         "basis": [item for index, item in enumerate(basis) if item not in basis[:index]],
     }
     return {name: {"question": QUESTIONS[name], "answered": bool(found), "evidence": found,
-                   "gap": None if found else _GAPS[name]} for name, found in evidence.items()}
+                   "gap": None if found else gaps[name]} for name, found in evidence.items()}
 
 
-def guide(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None) -> str:
+def guide(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None,
+          cut: dict[str, int] | None = None) -> str:
     """六问指引（同 0.1 批次 D）：Markdown 开头按问题给出处，内容在下文各节；只指向包里留下的内容，没有就写缺口。
 
     - 为什么：当前对象带贡献角色的组件；当前对象之上的各层与多取的一跳，由近及远直到 Company，各给非空的定义类块，
       没有就给对象。
     - 做什么：当前对象的非空定义类块，与各层非空的计划类块；出发对象的投影项。
     - 谁负责：执行链（当前对象向上直到 Mission）各层的责任人，与当前对象最近一条指派事件。
-    - 现在怎样：当前对象的生命周期与各层的最新状态快照。发生了什么：外部事件，其余事件只计条数。
+    - 现在怎样：当前对象的生命周期与各层的最新状态快照。发生了什么：外部事件，其余事件只计条数；cut（trim 裁掉的
+      事件条数，cut_events）不为零时另写裁了几条与取全的办法，事件全被裁掉了就是缺口，不写没取到。
     - 凭什么：形成时带入的公司复盘与问题、各层带验收与约束角色的组件、上层已确认正式内容的对象、执行链上带文档链接
       的块、快照与事件。为什么另指形成时带入的有效长期目标。
 
@@ -294,11 +320,16 @@ def guide(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None) -
     states = [f"{place(layer)} `{layer['state']['ref']}`" for layer in layers if layer["state"]]
     now = ([f"当前对象 {stage['display_name']}（事件 `event:{stage['event_id']}`）"] if stage else []) \
         + (["最新快照 " + "、".join(states) + "（快照都未经确认）"] if states else [])
+    cut = cut or {}
+    cut_any = sum(cut.values()) > 0
     external = [event for event in events if event["kind"] == "event.recorded"]
     happened = ("外部事件 " + "、".join(f"`{event['ref']}`（{_values('category')[event['category']]}）"
-                                      for event in external)) if external else "窗口内没有外部事件"
+                                      for event in external)) if external \
+        else "留下的事件里没有外部事件" if cut_any else "窗口内没有外部事件"
     if len(events) > len(external):
         happened += f"；另有 {len(events) - len(external)} 条门、生命周期与其余记录事件"
+    if cut_any:
+        happened += "；" + _cut_text(cut, whole=False)
     standards = [item["ref"] for item in _role_refs(layers, BASIS_ROLES)]
     contributions = [item["ref"] for item in _role_refs([current], WHY_ROLES)]
     formal = [f"{place(part)} `{part['object']['ref']}`" for part in reach if part["object"]["formal"]]
@@ -326,8 +357,9 @@ def guide(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None) -
         "happened": happened if events else "",
         "basis": "；".join(basis),
     }
+    gaps = {**_GUIDE_GAPS, "happened": _cut_text(cut, whole=True)} if cut_any else _GUIDE_GAPS
     return "\n".join(["## 六问指引", "按问题给出处，内容在下文各节。"]
-                     + [f"- {QUESTIONS[name]}：{answer or '（缺口）' + _GUIDE_GAPS[name]}"
+                     + [f"- {QUESTIONS[name]}：{answer or '（缺口）' + gaps[name]}"
                         for name, answer in answers.items()])
 
 
@@ -842,7 +874,7 @@ def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest) -> 
     carried = _carried_in(conn, ctx, current, layers[1]["object"]["object_id"] if len(layers) > 1 else None)
     result = trim(_items(request.question, start, layers, carried), max_chars=budget["max_chars"],
                   max_events_per_object=budget["max_events_per_object"], why=why_keys(layers, walked),
-                  uncapped=uncapped_events(layers), lead=lambda kept: guide(_keep(layers, kept), carried))
+                  uncapped=uncapped_events(layers), lead=lambda kept, cut: guide(_keep(layers, kept), carried, cut))
     packed = _keep(layers, {item["key"] for item in result["kept"]})
     plan = {
         # 沿主干读的是上一级的最新修订，引用字段钉定的版本（责任单元的是责任单元条目）只作出处。
@@ -866,7 +898,7 @@ def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest) -> 
              "over_budget": result["over_budget"]}
     context_pack = {"contract_version": CONTRACT_VERSION, "question": request.question, "start": start,
                     "layers": packed, "carried": carried, "markdown": result["markdown"]}
-    coverage = cover(packed, carried)
+    coverage = cover(packed, carried, cut_events(result["trimmed"]))
     row = conn.execute(
         """INSERT INTO gov_world_context_packs (scope_id, principal_id, object_id, question, pack, plan, coverage, budget)
            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING context_pack_id, created_at""",

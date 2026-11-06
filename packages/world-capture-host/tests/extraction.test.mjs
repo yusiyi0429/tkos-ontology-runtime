@@ -90,6 +90,38 @@ test('the original Agent reads its own pending text over the local channel and r
   assert.equal(logged.join('\n').includes(RAW), false);
 });
 
+test('the window\'s backlog adds up: collected = delivered + waiting + handed back, delivered counts null results and survives a restart', async t => {
+  const f = await fixture(t, { semantic: false });
+  await f.host.start();
+  await appendFile(f.file, f.record('turn-b'));
+  await until(() => f.host.view().extraction.pending === 2 && !f.host.busy);
+  const counts = host => { const { delivered, pending, submitted } = host.view().extraction; return [delivered, pending, submitted]; };
+  assert.deepEqual(counts(f.host), [0, 2, 0]);
+  // The run's receipt is held back, so the two results stay handed back but not yet delivered.
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const report = f.connection.report;
+  f.connection.report = async (id, body) => { await gate; return report(id, body); };
+  const a = await agent(f);
+  const [first, second] = (await a.pending()).items;
+  await a.submit([{ item_id: first.item_id, item_version: first.item_version, result: fact(f) },
+    { item_id: second.item_id, item_version: second.item_version, result: null }]);
+  assert.deepEqual(counts(f.host), [0, 0, 2]);
+  release();
+  await until(() => !f.host.busy && counts(f.host)[2] === 0);
+  assert.deepEqual(counts(f.host), [2, 0, 0], 'the entry judged to need no write counts as delivered too');
+
+  await f.host.stop();
+  const restarted = await CaptureHost.open({ directory: f.directory, version: '0.1.1', connection: f.connection, timing: f.timing });
+  f.hosts.push(restarted);
+  await restarted.refresh();
+  assert.deepEqual(counts(restarted), [2, 0, 0]);
+  await restarted.start();
+  await appendFile(f.file, f.record('turn-c'));
+  await until(() => counts(restarted)[1] === 1 && !restarted.busy);
+  assert.deepEqual(counts(restarted), [2, 1, 0]);
+});
+
 test('an extracted version is immutable before delivery, and invalid or foreign results are rejected', async t => {
   const f = await fixture(t, { semantic: false });
   const long = `LONG_SYNTHETIC_${'合成长消息。'.repeat(120)}`;

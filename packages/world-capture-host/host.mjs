@@ -10,10 +10,11 @@ import { AgentExtraction, channelFiles, openChannel } from './extraction.mjs';
 import { AutoRounds } from './auto-rounds.mjs';
 
 // The kinds of session the window offers: the name on screen, and the name inside this device's window source id.
+// `auto` marks the Agents the plugin's hook starts background extraction rounds for (on macOS).
 // Grok is offered only as updates.jsonl: its history export (chat_history.jsonl) has no time on each entry.
 export const formats = new Map([
-  ['codex-rollout-jsonl/1', { label: 'Codex', name: 'codex' }],
-  ['claude-session-jsonl/1', { label: 'Claude Code', name: 'claude' }],
+  ['codex-rollout-jsonl/1', { label: 'Codex', name: 'codex', auto: true }],
+  ['claude-session-jsonl/1', { label: 'Claude Code', name: 'claude', auto: true }],
   ['grok-updates-jsonl/1', { label: 'Grok', name: 'grok-updates' }],
 ]);
 // Where Codex and Claude Code keep their sessions unless the person moved them. Codex also moves sessions it has
@@ -216,8 +217,7 @@ export class CaptureHost {
       archive_hint: this.archiveHint(),
       workdays: this.settings.workdays ?? null,
       auto_extract: this.settings.auto_extract !== false, auto: this.rounds?.view() ?? null,
-      // The plugin's background rounds exist only for Codex on macOS so far; elsewhere extraction stays manual.
-      auto_supported: this.settings.source_format === 'codex-rollout-jsonl/1' && process.platform === 'darwin',
+      auto_supported: formats.get(this.settings.source_format)?.auto === true && process.platform === 'darwin',
       auto_silent: this.autoSilent(),
       enabled: this.enabled, capture_enabled: this.settings.capture_enabled === true,
       open_at_login: this.settings.open_at_login !== false, busy: this.busy !== null, status: this.status, message: messages[this.status] ?? messages.gap,
@@ -418,8 +418,8 @@ export class CaptureHost {
     return this.start();
   }
 
-  // New entries keep arriving from Codex sessions, but the plugin's hook, which asks at the end of every turn in those
-  // same sessions, has not asked since: the hook is not installed, not trusted, or not run by this Codex.
+  // New entries keep arriving from the selected Agent's sessions, but the plugin's hook, which asks at the end of every
+  // turn in those same sessions, has not asked since: the hook is not installed, not trusted, or not run by that Agent.
   autoSilent(now = Date.now()) {
     const latest = this.extraction?.view().latest;
     if (this.settings.auto_extract === false || !latest || now - Date.parse(latest) < HOOK_SILENCE) return false;

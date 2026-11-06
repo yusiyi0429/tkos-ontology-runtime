@@ -242,7 +242,9 @@ test('a new member sets up capture entirely in the window: one browser login, a 
     assert.equal(submission.request.choice.read_evidence.kind, 'own_material');
     assert.equal((await page.locator('#line-detail').textContent()).includes('Codex · 记到 2 个任务'), true);
     // Background rounds handle waiting extraction on macOS, so the line stays green and only says it is waiting.
-    if (process.platform === 'darwin') await page.getByText(/条等下次用 Codex 时整理/).waitFor();
+    if (process.platform === 'darwin') await page.getByText(/等下次用 Codex 时整理/).waitFor();
+    // The green line always carries the backlog, whether or not background rounds handle it.
+    await page.getByText(/已采到 \d+ 条 · 待整理 \d+ · 已送出 0（含判为无需写入的）/).waitFor();
     const saved = JSON.parse(await readFile(join(profile, 'capture-test/settings.json'), 'utf8'));
     assert.equal(saved.capture_enabled, true);
     assert.equal(saved.location.root, join(home, '.codex', 'sessions'));

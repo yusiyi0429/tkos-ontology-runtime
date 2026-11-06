@@ -23,6 +23,14 @@ function setupNeeded() {
   return !(['connected', 'login_required', 'connecting'].includes(account) && state.selection_id && state.location);
 }
 
+// Collected = delivered + waiting for the Agent + handed back and waiting to be sent. Delivered also counts the entries
+// the Agent judged to need no write, which is why the person cannot expect that many records in world.
+function backlog(extraction) {
+  if (!extraction) return null;
+  const { delivered, pending, submitted } = extraction;
+  return `已采到 ${delivered + pending + submitted} 条 · 待整理 ${pending} · 已送出 ${delivered}（含判为无需写入的）`;
+}
+
 // The one status line: green is normal, orange needs the person, grey is stopped. Only one button, for the one thing to do.
 function line() {
   const account = state.account.status;
@@ -63,8 +71,8 @@ function line() {
   if (state.enabled) {
     const parts = [state.observed_at ? `最近一次 ${clock(state.observed_at)}` : '正在第一次检查', label,
       `记到 ${state.targets} 个任务`, state.history ? `从 ${day(state.history.start_at)} 起` : null,
-      waiting && automatic ? `${waiting} 条等下次用 ${label} 时整理` : null];
-    return { tone: 'green', title: '正在采集', detail: parts.filter(Boolean).join(' · ') };
+      waiting && automatic ? `等下次用 ${label} 时整理` : null];
+    return { tone: 'green', title: '正在采集', detail: parts.filter(Boolean).join(' · '), backlog: backlog(pending) };
   }
   if (state.capture_enabled) return { tone: 'grey', title: '正在恢复采集', detail: '先核对登录和来源授权。' };
   return { tone: 'grey', title: '采集已停止', detail: '原来源和进度都保留。', action: ['开始采集', api.start] };
@@ -75,6 +83,8 @@ function renderDaily() {
   $('line').className = `line tone-${current.tone}`;
   $('line-title').textContent = current.title;
   $('line-detail').textContent = current.detail ?? '';
+  $('line-backlog').hidden = !current.backlog;
+  $('line-backlog').textContent = current.backlog ?? '';
   $('line-action').hidden = !current.action;
   if (current.action) {
     $('line-action').textContent = current.action[0];

@@ -77,7 +77,7 @@
     <section id="daily" aria-label="采集状态" hidden>
       <div id="line" class="line" role="status" aria-live="polite">
         <span class="dot" aria-hidden="true"></span>
-        <div class="line-text"><strong id="line-title">正在读取状态</strong><p id="line-detail" class="small"></p></div>
+        <div class="line-text"><strong id="line-title">正在读取状态</strong><p id="line-detail" class="small"></p><p id="line-backlog" class="small" hidden></p></div>
         <button id="line-action" hidden></button>
       </div>
       <p id="archive-hint" class="note" hidden></p>
@@ -96,7 +96,7 @@
             <dt>更新</dt><dd><span id="update-message"></span> <button id="check-update" class="link">检查更新</button><button id="install-update" class="link" hidden>重启并更新</button></dd>
             <dt>设备</dt><dd id="device" class="identifier"></dd>
             <dt>凭证到期</dt><dd id="expires"></dd>
-            <dt><label for="auto-extract">自动整理</label></dt><dd><label class="inline"><input type="checkbox" id="auto-extract"> 用 Codex 时在后台整理待提炼</label><span id="auto-last" class="block muted"></span></dd>
+            <dt><label for="auto-extract">自动整理</label></dt><dd><label class="inline"><input type="checkbox" id="auto-extract"> 用 Agent 时在后台整理待提炼</label><span id="auto-last" class="block muted"></span></dd>
             <dt>来源标识</dt><dd id="source-id" class="identifier"></dd>
             <dt>采集位置</dt><dd id="location" class="identifier"></dd>
             <dt id="world-origin-label" hidden>测试 world</dt><dd id="world-origin" class="identifier" hidden></dd>

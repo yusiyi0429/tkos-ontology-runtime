@@ -35,7 +35,7 @@
 
 本机 World Capture 组件显示“待提炼”时，可在对应 Agent 中显式调用 `world-source-extract`（Codex `$world-source-extract`，Claude Code `/world:world-source-extract`）。Agent 只处理自己格式的条目，经本机通道交回 null 或有限结果，组件用自己的连接送出；Agent 全部关闭时保持待提炼并显示覆盖缺口。
 
-**Codex 自动提炼（macOS）。** 插件给 Codex 带一组 hook（`codex-hooks/`，Claude Code 不加载）：会话开始、每轮结束、会话结束时只读组件的通道描述文件、问组件一次。组件正在采集 Codex 会话、有待提炼，且最早一条已等 30 分钟以上（或本会话结束）时，hook 在后台另起一轮 `codex exec`：`--ephemeral` 不留会话文件，`--ignore-user-config` 不加载本人的配置、MCP 和插件 hook，权限配置只能读组件目录、哪里都写不了、网络只到 127.0.0.1；每轮最多 10 条，交回后结束，不打扰当前对话。同一时间只跑一轮。时间、条数和用量记在组件里，窗口「详细信息」可看可关；关闭后回到手动调用。Codex 首次安装插件、以及之后插件更新改动 hook 时，要在 Codex 里审核并信任一次。Windows、Claude Code、Grok 仍用上面的手动调用。
+**自动提炼（macOS，Codex 与 Claude Code）。** 插件给两个 Agent 各带一份 hook 配置（`hooks/codex.json`、`hooks/claude.json`，各只被自己的 Agent 加载），共用 `hooks/auto-extract.sh <agent> <事件>`：会话开始、每轮结束、会话结束时只读组件的通道描述文件、问组件一次。组件正在采集调用它的这个 Agent 的会话（描述文件里的来源格式与它一致；Claude Code 的 hook 不替 Codex 整理，反过来也一样）、有待提炼，且最早一条已等 30 分钟以上（或本会话结束）时，hook 在后台另起一轮：Codex 用 `codex exec --ephemeral --ignore-user-config`，Claude Code 用 `claude -p --no-session-persistence --safe-mode`（在一个空的临时目录里、清空环境运行）；两种都不留会话文件，也不加载本人的配置、MCP 和插件 hook。Codex 那一轮只能读组件目录；Claude Code 那一轮读不到主目录、临时目录和外接卷，只放行组件目录和本轮临时目录；两种都写不了组件目录，网络只到 127.0.0.1；每轮最多 5 批、每批 20 条，交回后结束，不打扰当前对话。同一时间只跑一轮。时间、条数和用量记在组件里，窗口「详细信息」可看可关；关闭后回到手动调用。Codex 首次安装插件、以及之后插件更新改动 hook 时，要在 Codex 里审核并信任一次。Windows、Grok 仍用上面的手动调用。
 
 清单校验、隔离的真实 MCP 协议测试与成员在干净客户端完成安装登录是不同检查。各参考客户端及系统组合的实际安装、登录、来源覆盖与跨端连续性由验收记录确认，不能从包格式校验推定通过。
 

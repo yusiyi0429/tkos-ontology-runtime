@@ -5,7 +5,7 @@ description: 本机 World Capture 组件显示“待提炼”时使用；由原�
 
 本技能只在本机 World Capture 组件已启用时有用。组件用自己的 world 连接送出结果；你不取得、不打印组件的 world 令牌，组件也不读你的凭据。建议本人显式调用（Codex `$world-source-extract`，Claude Code `/world:world-source-extract`，其他 Agent `/world-source-extract`），这样这次提炼会话本身不会再被采集成新的待提炼。
 
-Codex 在 macOS 上装了 world 插件、组件里没关「自动整理」时，待提炼等够 30 分钟或会话结束，插件会在后台另起一轮自动跑本技能（只读组件目录、只连 127.0.0.1）；本人不用再手动调用。`/v1/pending` 返回的 `targets[].ref` 是本人所选 Task/Mission 的当前版本，可直接作为 `target_ref`。
+Codex 或 Claude Code 在 macOS 上装了 world 插件、组件里没关「自动整理」时，待提炼等够 30 分钟或会话结束，插件会在后台另起一轮自动跑本技能（只放行组件目录和本轮临时目录、只连 127.0.0.1，一轮最多 5 批、每批 20 条）；本人不用再手动调用。`/v1/pending` 返回的 `targets[].ref` 是本人所选 Task/Mission 的当前版本，可直接作为 `target_ref`。
 
 ## 只处理自己的格式
 

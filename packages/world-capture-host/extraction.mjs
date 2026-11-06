@@ -13,6 +13,8 @@ const identity = locator => {
   const match = /\/(entry-[0-9a-f]{64})@([0-9a-f]{64})$/.exec(locator);
   return match ? { item_id: match[1], item_version: match[2] } : null;
 };
+// Entries the library recorded as received by world, including those the Agent judged to need no write (null).
+const deliveredCount = progress => Object.keys(progress?.entries ?? {}).length;
 const sourceHash = source => createHash('sha256').update(JSON.stringify([source.source_id, source.device_id, source.format,
   source.selection_id, source.selection_version, source.binding, source.history, source.canonical_root])).digest('hex');
 
@@ -50,6 +52,8 @@ export class AgentExtraction {
       const saved = JSON.parse(await readFile(extraction.file, 'utf8'));
       if (saved.format === STATE && saved.source_hash === extraction.state.source_hash) extraction.state = saved;
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    // Only the window's count: a checkpoint that cannot be read is reported by the run that needs it, not here.
+    extraction.delivered = deliveredCount(await extraction.progress().catch(() => null));
     return extraction;
   }
 
@@ -67,6 +71,7 @@ export class AgentExtraction {
     this.writing = Promise.resolve();
     this.observed_at = null;
     this.seen = new Map();
+    this.delivered = 0;
   }
 
   save() {
@@ -105,6 +110,8 @@ export class AgentExtraction {
     this.state.pending = [...this.state.pending.filter(entry => !replaced.has(entry.file_id)
       && !current.has(key(entry.item_id, entry.item_version))), ...fresh];
     const waiting = new Map(this.state.pending.map(entry => [entry.item_id, entry.item_version]));
+    // result.progress exists only once the run's receipt was acknowledged, the same moment the checkpoint takes it.
+    if (result.progress) this.delivered = deliveredCount(result.progress);
     this.state.results = this.state.results.filter(entry => result.progress?.entries?.[entry.item_id] !== entry.item_version
       && (!waiting.has(entry.item_id) || waiting.get(entry.item_id) === entry.item_version));
     await this.save();
@@ -115,8 +122,8 @@ export class AgentExtraction {
   view() {
     const waiting = this.waiting();
     const observed = waiting.map(entry => entry.first_observed_at).filter(Boolean).sort();
-    return { pending: waiting.length, submitted: this.state.results.length, since: observed[0] ?? null, latest: observed.at(-1) ?? null,
-      source_format: this.state.source_format };
+    return { pending: waiting.length, submitted: this.state.results.length, delivered: this.delivered, since: observed[0] ?? null,
+      latest: observed.at(-1) ?? null, source_format: this.state.source_format };
   }
 
   async progress() {

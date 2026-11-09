@@ -76,3 +76,24 @@ def test_claude_manifest_loads_its_own_hook_file_and_calls_the_shared_script_as_
 
 def test_hooks_directory_holds_only_the_two_named_hook_files_never_a_default_hooks_json():
     assert sorted(path.name for path in (PLUGIN / "hooks").glob("*.json")) == ["claude.json", "codex.json"]
+
+
+def _servers(path: Path) -> dict[str, dict]:
+    return json.loads(path.read_text(encoding="utf-8"))["mcpServers"]
+
+
+def test_mcp_server_keys_are_app_for_claude_code_and_world_for_codex_and_all_point_at_one_url():
+    """Claude Code 把连接叫 plugin:<插件>:<键>，键改名就是换一个连接，所有成员都要重新登录一次。
+    Claude Code 只读插件根的 .mcp.json，Codex 只读自己清单指向的文件，所以两份各留各的键。"""
+    claude = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    codex = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))
+    assert claude["mcpServers"] == "./.mcp.json"
+    assert codex["mcpServers"] == "./codex.mcp.json"
+    configs = {
+        ".mcp.json": (_servers(PLUGIN / ".mcp.json"), "app"),
+        "codex.mcp.json": (_servers(PLUGIN / "codex.mcp.json"), "world"),
+        "mcp.json": (_servers(PLUGIN / "mcp.json"), "world"),
+    }
+    for name, (servers, key) in configs.items():
+        assert list(servers) == [key], f"{name} 的服务键必须是 {key!r}：改键会让所有成员重新登录一次，要改先通知成员"
+    assert {servers[key]["url"] for servers, key in configs.values()} == {"https://world.example.com/app/mcp"}

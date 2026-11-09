@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -15,6 +16,7 @@ assert spec.loader is not None
 spec.loader.exec_module(publish)
 
 PLUGIN_VERSION = json.loads((ROOT / "plugins/world/plugin.json").read_text(encoding="utf-8"))["version"]
+NEXT_VERSION = re.sub(r"\d+$", lambda m: str(int(m.group()) + 1), PLUGIN_VERSION)
 SKILL = "world/skills/world-ask/SKILL.md"
 PRIVATE_SKILL = f"plugins/{SKILL}"
 
@@ -313,8 +315,8 @@ def test_a_release_whose_version_does_not_go_up_is_refused(world, version):
 
 def test_a_prepared_release_that_is_not_pushed_yet_blocks_the_next_one(world):
     world.ship()
-    world.bump("0.12.2")
-    world.commit("chore: 0.12.2")
+    world.bump(NEXT_VERSION)
+    world.commit(f"chore: {NEXT_VERSION}")
     world.refused()
 
 
@@ -348,7 +350,7 @@ def test_a_commit_that_matches_the_deployed_server_can_still_be_published_after_
 def test_changes_outside_the_server_paths_do_not_block_a_release_after_deployment(world):
     world.append("docs/notes.md", "更多说明\n")
     world.append(PRIVATE_SKILL, "\n新增一句。\n")
-    world.bump("0.12.2")
+    world.bump(NEXT_VERSION)
     world.commit("feat: 只改插件和文档")
     assert world.ship().state == "prepared"
 
@@ -371,7 +373,7 @@ def test_uncommitted_plugin_changes_are_refused_but_other_uncommitted_changes_ar
 
 
 def test_a_commit_that_is_not_on_origin_main_is_refused(world):
-    world.bump("0.12.2")
+    world.bump(NEXT_VERSION)
     local_only = world.commit("chore: 还没合并", push=False)
     assert "origin/main" in world.refused(commit=local_only)
 

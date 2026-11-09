@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "app": {
+    "world": {
       "type": "http",
       "url": "https://world.example.com/app/mcp"
     }

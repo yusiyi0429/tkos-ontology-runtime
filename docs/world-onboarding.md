@@ -27,7 +27,7 @@
 下面四步由你本人的 Agent（Codex 或 Claude Code）在你的电脑上做，改动前你在对话里确认。维护方不代改你的配置。
 
 1. **装插件，登录一次，核对身份。** 从公开仓库装，不再收压缩包：
-   - Claude Code：`claude plugin install world --marketplace example-org/world-plugin`。然后让你的 Agent 在 `~/.claude/settings.json` 的 `extraKnownMarketplaces` 下，给 `tkos-world` 加上 `"autoUpdate": true`，改之前它会先问你。重启，运行 `claude mcp login plugin:world:app` 登录一次（会打开浏览器）。
+   - Claude Code：`claude plugin install world --marketplace example-org/world-plugin`。然后让你的 Agent 在 `~/.claude/settings.json` 的 `extraKnownMarketplaces` 下，给 `tkos-world` 加上 `"autoUpdate": true`，改之前它会先问你。重启，运行 `claude mcp login plugin:world:world` 登录一次（会打开浏览器）。
    - Codex：`codex plugin marketplace add example-org/world-plugin`，再 `codex plugin add world@tkos-world`（也可以在 `/plugins` 里装）。重启 Codex，在 `/hooks` 里信任一次插件的 hook，运行 `codex mcp login world` 登录一次（会打开浏览器）。
    - 之前用压缩包装过 world 插件的，先删本地来源：`claude plugin uninstall world@tkos-world-local`，再 `claude plugin marketplace remove tkos-world-local`。
    - 登录填邮箱、密码，选公司。没设过密码的，按上文先向管理员要邀请码。然后问一句「核对 world 的身份和可用能力」，确认显示的是你本人。连不上时先看浏览器能不能打开 `https://world.example.com/v1/health`。

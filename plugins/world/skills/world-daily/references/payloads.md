@@ -1,6 +1,6 @@
 # 写入模板（tkos.world/0.2 与 0.3 通用）
 
-下面每段 JSON 都是 MCP 工具的参数，照着改值即可。示例里的 id 都是编的：换成你从 `world_get_object`、`world_get_state` 和上一步返回里拿到的真实值。记外部事件与写快照的参数在 0.2、0.3 里相同，同一段模板两版都能用；仓库的测试会按两版契约逐段校验这些模板（`tests/test_world_daily_skill.py`）。
+下面每段 JSON 都是 MCP 工具的参数，照着改值即可。示例里的 id 都是编的：换成你从 `world_get_object`、`world_get_state` 和上一步返回里拿到的真实值。记外部事件与写快照的参数在 0.2、0.3 里相同，同一段模板两版都能用。
 
 通用规则：
 
@@ -77,7 +77,7 @@
               "entries": [
                 {"at": "2026-10-09T11:08:00+08:00", "source": "claude", "text": "给王五发 Windows 版接入说明，13:51 对方确认 MCP 可用"},
                 {"at": "2026-10-09T16:40:00+08:00", "source": "github", "text": "日进展 skill 初版完成，测试通过",
-                 "url": "https://github.com/example-org/tkos-ontology-runtime/pulls"}
+                 "url": "https://github.com/example/repo/pull/1"}
               ]
             }
           }

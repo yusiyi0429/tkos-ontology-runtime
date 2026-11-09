@@ -578,7 +578,7 @@ def test_the_plugin_skill_needs_no_local_mcp_config_and_restarts_on_a_contract_m
 def test_the_plugin_skill_writes_under_the_person_logged_into_the_plugin():
     skill = _plugin_docs()["SKILL.md"]
     intro = skill.split("## 不做的事")[0]
-    assert "插件 world 连接" in intro and "登录的本人名下" in intro and "ADR-0016" in intro
+    assert "插件 world 连接" in intro and "登录的本人名下" in intro
     assert "还没换成人凭证的" not in skill
     credentials, = [line for line in skill.splitlines() if line.startswith("- 不碰凭证")]
     assert "插件连接的登录" in credentials

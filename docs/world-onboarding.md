@@ -4,7 +4,7 @@
 
 ## 零、日常默认：本人应用插件
 
-在支持的 Agent 宿主安装团队提供的 world 插件；也可在宿主 MCP 连接界面添加 HTTP/Streamable HTTP 地址 `https://world.example.com/app/mcp`，选择 Authenticate。首次登录由管理员私密提供设密码邀请码；密码、邀请码和令牌不进入聊天。
+从公开仓库 `example-org/world-plugin` 安装 world 插件，装法见下文「每人四步」第 1 步；也可在宿主 MCP 连接界面添加 HTTP/Streamable HTTP 地址 `https://world.example.com/app/mcp`，选择 Authenticate。首次登录由管理员私密提供设密码邀请码；密码、邀请码和令牌不进入聊天。
 
 登录页要点：
 
@@ -14,7 +14,7 @@
 
 连接后让 Agent 核对本人、公司、角色和实际工具。查询、普通记录、Task 修改及已支持的本人动作在原对话办理，具体动作以支持清单为准。重要变更先看清准确差异再明确决定，后续保存、提交、读回由 Agent 接续；换 Agent 时从已同步工作项恢复。来源读取/转存及自动采集分别授权，登录或安装不自动启用采集。
 
-插件升级使用宿主更新入口；本机来源组件使用产品更新入口。签名渠道未配置、工具缺失或服务尚未升级时交维护方处理，日常成员无需安装 Python、编辑配置或执行命令补正常流程。源码可用、连接成功和真实升级/业务验收分别核对。
+插件新版本从同一个公开仓库自动到达。Claude Code 要先打开该市场的自动更新（第 1 步里有），打开后新版本在会话开始后约 10 分钟内下载，下次启动生效；Codex 每次启动时更新市场和已装的插件，不用设置，插件的 hook 有改动时要在 `/hooks` 里重新信任一次，信任前新的 hook 不运行。本机来源组件使用产品更新入口。签名渠道未配置、工具缺失或服务尚未升级时交维护方处理，日常成员无需安装 Python、编辑配置或执行命令补正常流程。源码可用、连接成功和真实升级/业务验收分别核对。
 
 ## 从老入口迁到插件（老入口 2026-11-20 18:00 下线）
 
@@ -26,7 +26,11 @@
 
 下面四步由你本人的 Agent（Codex 或 Claude Code）在你的电脑上做，改动前你在对话里确认。维护方不代改你的配置。
 
-1. **装插件，登录一次，核对身份。** 在插件界面装 world 插件 0.12.0，到 MCP 界面登录一次（邮箱、密码，选公司）。没设过密码的，按上文先向管理员要邀请码。然后问一句「核对 world 的身份和可用能力」，确认显示的是你本人。连不上时先看浏览器能不能打开 `https://world.example.com/v1/health`。
+1. **装插件，登录一次，核对身份。** 从公开仓库装，不再收压缩包：
+   - Claude Code：`claude plugin install world --marketplace example-org/world-plugin`。然后让你的 Agent 在 `~/.claude/settings.json` 的 `extraKnownMarketplaces` 下，给 `tkos-world` 加上 `"autoUpdate": true`，改之前它会先问你。重启，到 MCP 界面登录一次。
+   - Codex：`codex plugin marketplace add example-org/world-plugin`，再 `codex plugin add world@tkos-world`（也可以在 `/plugins` 里装）。重启 Codex，在 `/hooks` 里信任一次插件的 hook，登录一次。
+   - 之前用压缩包装过 world 插件的，先删本地来源：`claude plugin uninstall world@tkos-world-local`，再 `claude plugin marketplace remove tkos-world-local`。
+   - 登录填邮箱、密码，选公司。没设过密码的，按上文先向管理员要邀请码。然后问一句「核对 world 的身份和可用能力」，确认显示的是你本人。连不上时先看浏览器能不能打开 `https://world.example.com/v1/health`。
 2. **删掉老连接和老技能。**（Windows 上 `~` 是 `%USERPROFILE%`）
    - Codex：`~/.codex/config.toml` 里的 `[mcp_servers.tkos-world]` 段，连同它下面的 `[mcp_servers.tkos-world.env]`。
    - Claude Code：`tkos-world` 连接。`claude mcp list` 能看到，用 `claude mcp remove tkos-world -s user` 或 `-s local` 删。

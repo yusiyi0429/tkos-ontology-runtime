@@ -16,7 +16,29 @@
 uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.12.1.zip world
 ```
 
-先创建输出目录。ZIP 只包含一个顶层 `world` 目录；成员安装交付包不需要运行此维护命令。安装验证应使用解压后的包，避免只检查源码目录。
+先创建输出目录。ZIP 只包含一个顶层 `world` 目录；成员安装交付包不需要运行此维护命令。安装验证应使用解压后的包，避免只检查源码目录。成员日常从公开仓库安装（见下节），ZIP 是公开仓库还没验证通过时的兜底。
+
+### 发布到公开仓库
+
+成员把公开仓库 `example-org/world-plugin` 加成一次插件市场（市场名 `tkos-world`），之后新版本自动到达，不再发 ZIP。公开仓库的根目录就是本仓库的 `plugins/`：两份市场清单（`.claude-plugin/marketplace.json` 给 Claude Code，`.agents/plugins/marketplace.json` 给 Codex）、公开 README（成员的安装步骤）、`LICENSE` 和 `world/` 都在里面，随普通 PR 评审。公开仓库只接受脚本生成的提交，不要在那里直接改，下次发布会覆盖。
+
+一次性准备：建公开仓库，克隆到本机，默认分支 `main`。克隆自己的 git 身份不会用到，公开提交固定署名 `ExampleOrg`。
+
+每次发版：
+
+1. 在本仓库升插件版本（三份 `plugin.json` 和插件 README 的「工程包版本」写同一个，并且比公开仓库现有的大），PR 合并。宿主只在版本串变大时才下发。
+2. 插件依赖的服务端版本已部署。
+3. 在本仓库根目录运行：
+
+```sh
+uv run python scripts/publish_world_marketplace.py --public <公开仓库的本地克隆> --deployed <已部署的提交>
+```
+
+`--deployed` 必填：线上跑的是哪个提交只有发布记录知道，`/v1/health` 不报版本。`--commit` 默认 `HEAD`，要发已部署的那个提交时指向它。
+
+脚本先把该提交的 `plugins/` 原样导出，全部通过才动公开克隆，不通过则列出全部原因：`plugins/` 没有未提交的改动；源提交已在 `origin/main`；`src`、`pyproject.toml`、`uv.lock` 与已部署的提交一致（插件不能跑在服务前面）；两份市场清单一致、根目录没有多余条目、三份 `plugin.json` 与 README 版本一致、全树没有私有仓库名、人名、ADR 编号和票号（同一份 `check_public_tree` 规则 CI 也跑）；`claude plugin validate` 通过（找不到 `claude` 也拒绝，没有跳过开关）；公开克隆干净、在 `main`、与 `origin/main` 一致。
+
+通过后，脚本在克隆里做一个提交 `world X.Y.Z`，它的 tree 与本仓库 `<提交>:plugins` 的 tree 是同一个对象，可以用 `git rev-parse HEAD^{tree}` 对照。脚本不 push，最后一行是要你审过 diff 后自己执行的 `git push`。再运行一次会报 `pending`（已准备、未 push）；push 之后再运行报 `published`，两种都不写任何东西。
 
 ## 验证
 

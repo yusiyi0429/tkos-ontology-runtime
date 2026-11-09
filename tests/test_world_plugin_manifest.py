@@ -1,18 +1,30 @@
-"""world 插件包：三份清单、README 与维护命令的版本一致，每个技能目录都有同名 SKILL.md。"""
+"""world 插件包：整棵公开树通过发布检查，每个技能目录都有同名 SKILL.md。"""
+import importlib.util
 import json
 import re
+import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins/world"
 
+spec = importlib.util.spec_from_file_location("publish_world_marketplace", ROOT / "scripts/publish_world_marketplace.py")
+publish = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(publish)
 
-def test_world_plugin_manifests_readme_and_build_command_share_one_version():
-    versions = {path: json.loads((PLUGIN / path).read_text(encoding="utf-8"))["version"]
-                for path in ("plugin.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json")}
-    version = versions["plugin.json"]
-    assert set(versions.values()) == {version}
-    assert f"工程包版本：{version}。" in (PLUGIN / "README.md").read_text(encoding="utf-8")
+
+def test_the_plugins_directory_passes_the_publish_checks_for_the_version_in_plugin_json(tmp_path):
+    """三份清单、两份市场清单、根目录条目、README 版本句与私有标记，都由发布脚本的同一份规则检查。
+    检查的是 plugins/ 的副本，去掉本机杂物 .DS_Store 和 __pycache__（git 忽略它们，不会进提交）。"""
+    version = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))["version"]
+    shutil.copytree(ROOT / "plugins", tmp_path / "tree", ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
+    assert publish.check_public_tree(tmp_path / "tree") == publish.Release("world", publish.Version.parse(version))
+    assert version not in (ROOT / "plugins/README.md").read_text(encoding="utf-8"), "公开 README 不写版本号"
+
+
+def test_the_zip_command_in_the_connection_doc_names_the_plugin_version():
+    version = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))["version"]
     assert re.findall(r"world-(\d+\.\d+\.\d+)\.zip", (ROOT / "docs/world-plugin-connection.md").read_text(encoding="utf-8")) == [version]
 
 

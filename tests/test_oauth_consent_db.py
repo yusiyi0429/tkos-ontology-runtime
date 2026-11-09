@@ -112,13 +112,12 @@ def test_issue_311_the_phishing_link_stops_at_the_consent_page_and_deny_issues_n
     _, pending = _link(attacker, client_id)
     victim = _oauth()
     login = victim.get("/oauth/login", params=pending)
-    assert '<span class="client">Codex</span>' in login.text and "客户端自报的名字" in _text(login)
-    assert "授权码将送到：https://attacker.example" in _text(login)
+    assert '<span class="client">' not in login.text and "attacker.example" not in _text(login)  # 登录页只有表单
     fields = _form(victim, "/oauth/login", pending)
     answer = victim.post("/oauth/login", data={**fields, "email": seeded["email"], "password": PASSWORD})
     assert answer.status_code == 200 and "location" not in answer.headers
     assert ("Codex 请求以你的身份访问 world（权限：full，可读可写），授权码将送到 https://attacker.example。"
-            f"{CONSENT}") in _text(answer)
+            f"{CONSENT}") in _text(answer) and "客户端自报的名字" in _text(answer)
     assert answer.headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in answer.headers["content-security-policy"]
     assert _codes(client_id) == 0
@@ -161,7 +160,7 @@ def test_setting_a_password_through_a_phishing_link_also_stops_at_the_consent_pa
     invite = _invite(seeded, tmp_path / "phished.invite")
     victim = _oauth()
     page = victim.get("/oauth/setup", params=pending)
-    assert '<span class="client">Codex</span>' in page.text and "授权码将送到：https://attacker.example" in _text(page)
+    assert '<span class="client">' not in page.text and "attacker.example" not in _text(page)  # 设密码页只有表单
     fields = _form(victim, "/oauth/setup", pending)
     answer = victim.post("/oauth/setup", data={**fields, "invite": invite, "password": PASSWORD, "again": PASSWORD})
     assert answer.status_code == 200 and "location" not in answer.headers and CONSENT in _text(answer)
@@ -244,8 +243,7 @@ def test_local_redirects_keep_the_old_flow_and_look_alikes_ask_for_consent(seede
     client_id = _register_loopback(honest)
     _, pending = _link(honest, client_id, CALLBACK, "synthetic-state")
     page = honest.get("/oauth/login", params=pending)
-    assert '<span class="client">Synthetic Codex</span>' in page.text and "授权码将送到：本机 http://127.0.0.1:47123" in _text(page)
-    assert "登录后还要你确认" not in _text(page)
+    assert '<span class="client">' not in page.text and "授权码将送到" not in _text(page)  # 登录页只有表单
     fields = _form(honest, "/oauth/login", pending)
     answer = honest.post("/oauth/login", data={**fields, "email": seeded["email"], "password": PASSWORD})
     assert answer.status_code == 303 and answer.headers["location"].startswith(CALLBACK + "?")
@@ -272,7 +270,7 @@ def test_a_claude_code_style_localhost_client_logs_in_without_the_consent_page(s
     client_id = _register(claude, redirects=(redirect,), name="Claude Code (tkos-world)")
     verifier, pending = _link(claude, client_id, redirect, "claude-state")
     page = claude.get("/oauth/login", params=pending)
-    assert "授权码将送到：本机 http://localhost:47123" in _text(page) and "登录后还要你确认" not in _text(page)
+    assert "授权码将送到" not in _text(page)  # 登录页只有表单
     fields = _form(claude, "/oauth/login", pending)
     answer = claude.post("/oauth/login", data={**fields, "email": seeded["email"], "password": PASSWORD})
     assert answer.status_code == 303 and CONSENT not in answer.text
@@ -307,10 +305,10 @@ def test_a_hostile_client_name_is_shown_escaped_and_marked_as_self_reported(seed
     fields = _form(victim, "/oauth/login", pending)
     consent = victim.post("/oauth/login", data={**fields, "email": seeded["email"], "password": PASSWORD})
     assert consent.status_code == 200 and "授权码将送到 https://attacker.example" in _text(consent)
-    for answer in (login, consent):
-        assert "<script>" not in answer.text and "&lt;script&gt;" in answer.text
-        assert "\u202e" not in answer.text and "长" * 100 not in answer.text
-        assert "客户端自报的名字" in _text(answer)
+    assert '<span class="client">' not in login.text and "<script>" not in login.text  # 登录页只有表单
+    assert "<script>" not in consent.text and "&lt;script&gt;" in consent.text
+    assert "\u202e" not in consent.text and "长" * 100 not in consent.text
+    assert "客户端自报的名字" in _text(consent)
     assert _codes(client_id) == 0
 
 
@@ -325,8 +323,11 @@ def test_a_long_multi_level_redirect_is_stored_and_shown_whole(seeded, tmp_path)
     assert pending["redirect_uri"] == redirect
     victim = _oauth()
     login = victim.get("/oauth/login", params=pending)
-    assert f"授权码将送到：https://{host}" in _text(login) and "…" not in _text(login)
-    victim, fields = _consent_page(seeded, pending)
+    assert "授权码将送到" not in _text(login)  # 登录页只有表单，地址在确认页上整体显示
+    fields = _form(victim, "/oauth/login", pending)
+    consent = victim.post("/oauth/login", data={**fields, "email": seeded["email"], "password": PASSWORD})
+    assert f"授权码将送到https://{host}" in _text(consent) and "…" not in _text(consent)
+    fields = _hidden(consent)
     allowed = victim.post("/oauth/login/consent", data={**fields, "decision": "allow"})
     assert allowed.status_code == 303 and allowed.headers["location"].startswith(redirect + "?")
     with control._connect() as conn:

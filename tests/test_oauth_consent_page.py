@@ -1,13 +1,15 @@
 """#311 登录页与确认页在 HTTP 层的规则，不连库（库的读写换成假的 login_accounts；有库的完整流程在 tests/test_oauth_consent_db.py）。
 
-- 登录、设密码、选 scope 页都显示发起请求的客户端（标明是它自报的名字）与授权码要送到的 scheme://host[:port]；
-  本机（回环 IP 字面量与 localhost）写“本机”。名字去掉控制字符与方向控制符、限长、转义；地址只取主机与端口，不显示 userinfo。
+- 登录、设密码、选公司页只有表单（本人 2026-11-09 定，ADR-0017 补记）；确认页显示发起请求的客户端（标明是它自报的名字）
+  与授权码要送到的 scheme://host[:port]。名字去掉控制字符与方向控制符、限长、转义；地址只取主机与端口，不显示 userinfo；
+  本机（回环 IP 字面量与 localhost）写“本机”。
 - 本机的跳转照旧直接落码；别的跳转先出确认页，“允许”才落码，“拒绝”不跳转。页面都不许被嵌入。
 """
 from __future__ import annotations
 
 import html
 import re
+from urllib.parse import urlencode
 
 from fastapi.testclient import TestClient
 import pytest
@@ -167,14 +169,13 @@ def _framing(answer):
     assert "frame-ancestors 'none'" in answer.headers["content-security-policy"]
 
 
-def test_a_loopback_login_goes_straight_back_and_its_pages_name_the_client(fake):
+def test_a_loopback_login_goes_straight_back_and_its_pages_are_only_the_form(fake):
     client = _client()
     pending = _pending("loop", "http://127.0.0.1:51234/oauth/callback")
     for path in ("/oauth/login", "/oauth/setup"):
         page = client.get(path, params=pending)
         _framing(page)
-        assert _names(page.text) == ["Synthetic Codex"] and "客户端自报的名字" in _plain(page.text)
-        assert "授权码将送到：本机 http://127.0.0.1:51234" in _plain(page.text)
+        assert _names(page.text) == [] and _addresses(page.text) == [] and "授权码将送到" not in _plain(page.text)
     page = client.get("/oauth/login", params=pending)
     answer = client.post("/oauth/login", data={**_hidden(page.text), "email": "e@example.test", "password": "p"})
     assert answer.status_code == 303 and answer.headers["location"].startswith("http://127.0.0.1:51234/oauth/callback?")
@@ -186,12 +187,11 @@ def test_a_remote_redirect_needs_allow_and_deny_does_not_redirect(fake):
     client = _client()
     pending = _pending("evil", "https://world.example.com@attacker.example/cb")
     page = client.get("/oauth/login", params=pending)
-    assert "<script>" not in page.text and "&lt;script&gt;" in page.text and "\u202e" not in page.text
-    assert "授权码将送到：https://attacker.example" in _plain(page.text) and "登录后还要你确认一次" in _plain(page.text)
-    assert "world.example.com@" not in _plain(page.text)
+    assert _names(page.text) == [] and "attacker.example" not in _plain(page.text)  # 登录页只有表单
     consent = client.post("/oauth/login", data={**_hidden(page.text), "email": "e@example.test", "password": "p"})
     assert consent.status_code == 200 and "location" not in consent.headers
     _framing(consent)
+    assert "&lt;script&gt;" in consent.text and "world.example.com@" not in _plain(consent.text)
     assert "请求以你的身份访问 world（权限：read，只读），授权码将送到 https://attacker.example。不认识这个地址就拒绝" in _plain(consent.text)
     assert "<script>" not in consent.text and "\u202e" not in consent.text
     assert [name for name, _ in fake] == ["prepare"]
@@ -231,22 +231,22 @@ def test_the_consent_step_needs_the_csrf_cookie(fake):
 
 def test_a_hand_built_link_or_an_unavailable_store_still_renders_the_login_page(fake, monkeypatch):
     page = _client().get("/oauth/login", params=_pending("evil", "http://[::1/cb"))
-    assert page.status_code == 200 and "授权码将送到：http://[::1/cb" in _plain(page.text)
+    assert page.status_code == 200 and _hidden(page.text)["redirect_uri"] == "http://[::1/cb"
 
     def unavailable(client_id):
         raise oauth_routes.GovernedError("EVIDENCE_UNAVAILABLE", "Login is unavailable.")
     monkeypatch.setattr(login_accounts, "client", unavailable)
     page = _client().get("/oauth/login", params=_pending("evil", "https://attacker.example/cb"))
-    assert page.status_code == 200 and _names(page.text) == ["evil"] and "查不到这个客户端的登记" in _plain(page.text)
+    assert page.status_code == 200 and '<form method="post" action="/oauth/login">' in page.text
 
 
-def test_a_long_subdomain_is_shown_whole_on_the_login_and_consent_pages(fake, monkeypatch):
+def test_a_long_subdomain_is_shown_whole_on_the_consent_page(fake, monkeypatch):
     client = _client()
     page = client.get("/oauth/login", params=_pending("evil", LONG))
     host = LONG.rsplit("/", 1)[0]
-    assert _addresses(page.text) == [host] and "…" not in _plain(page.text)
+    assert _addresses(page.text) == []
     consent = client.post("/oauth/login", data={**_hidden(page.text), "email": "e@example.test", "password": "p"})
-    assert _addresses(consent.text) == [host, host] and host.endswith(".evil.example")
+    assert _addresses(consent.text) == [host, host] and host.endswith(".evil.example") and "…" not in _plain(consent.text)
     assert "overflow-wrap:anywhere" in consent.text  # 长地址换行显示，不截断
 
 
@@ -259,14 +259,58 @@ def test_a_client_name_cannot_pass_for_the_address_or_the_page_text(fake, monkey
     client = _client()
     page = client.get("/oauth/login", params=_pending("evil", "https://attacker.example/cb"))
     consent = client.post("/oauth/login", data={**_hidden(page.text), "email": "e@example.test", "password": "p"})
-    for answer, shown in ((page, 1), (consent, 2)):
-        [name] = _names(answer.text)
-        assert not any(mark in name for mark in "「」『』“”‘’\"'«»｢｣〈〉《》"), name
-        assert "授权码将送到:本机 http://127.0.0.1:1" in name  # 名字里的字样只在名字的元素里（NFKC 把全角冒号折成半角）
-        # 真实地址：固定在名字之前、单独一行加粗；名字不加粗，冒充不了它。
-        assert _addresses(answer.text) == ["https://attacker.example"] * shown
-        assert answer.text.index('<p class="destination">') < answer.text.index('<span class="client">')
+    assert _names(page.text) == []  # 登录页只有表单
+    [name] = _names(consent.text)
+    assert not any(mark in name for mark in "「」『』“”‘’\"'«»｢｣〈〉《》"), name
+    assert "授权码将送到:本机 http://127.0.0.1:1" in name  # 名字里的字样只在名字的元素里（NFKC 把全角冒号折成半角）
+    # 真实地址：固定在名字之前、单独一行加粗；名字不加粗，冒充不了它。
+    assert _addresses(consent.text) == ["https://attacker.example"] * 2
+    assert consent.text.index('<p class="destination">') < consent.text.index('<span class="client">')
     assert oauth_routes.client_label({"client_name": "「」『』"}, "cid-3") == "cid-3"
+
+
+def test_the_restyled_pages_keep_the_form_the_invite_entry_and_the_deny_button(fake, monkeypatch):
+    """登录页换版式后关键元素都在，表单字段名与提交地址不变：登录页的邮箱密码与凭邀请码设密码的入口（带着这次的授权参数）、
+    改密码、连续输错的锁定提示、选公司、确认页上授权码送往的地址与默认聚焦的“拒绝”。"""
+    client = _client()
+    pending = _pending("loop", "http://localhost:47123/callback")
+    page = client.get("/oauth/login", params=pending)
+    assert '<form method="post" action="/oauth/login">' in page.text
+    assert re.findall(r'<input id="\w+" name="(\w+)"', page.text) == ["email", "password"]
+    invite = re.search(r'<a href="([^"]+)">用管理员给的邀请码设密码</a>', page.text)
+    assert invite and html.unescape(invite.group(1)) == "/oauth/setup?" + urlencode(pending)
+    assert '<a href="/oauth/password">改密码</a>' in page.text
+    setup = client.get("/oauth/setup", params=pending)
+    assert re.findall(r'<input id="\w+" name="(\w+)"', setup.text) == ["invite", "password", "again"]
+    back = re.search(r'<a href="([^"]+)">已有密码，去登录</a>', setup.text)
+    assert back and html.unescape(back.group(1)) == "/oauth/login?" + urlencode(pending)
+
+    consent = client.post("/oauth/login", data={
+        **_hidden(client.get("/oauth/login", params=_pending("evil", "https://attacker.example/cb")).text),
+        "email": "e@example.test", "password": "p"})
+    assert ('<p class="destination"><span class="label">授权码将送到</span>'
+            '<strong class="address">https://attacker.example</strong></p>') in consent.text
+    assert '<form method="post" action="/oauth/login/consent">' in consent.text
+    assert "灰框里是客户端自报的名字，不能证明它是谁；加粗的地址经 world 按登记核对过。" in _plain(consent.text)
+    assert re.findall(r'<button class="(\w+)" type="submit" name="decision" value="(\w+)"( autofocus)?>(.*?)</button>',
+                      consent.text) == [("primary", "deny", " autofocus", "拒绝"), ("secondary", "allow", "", "允许")]
+
+    monkeypatch.setattr(login_accounts, "check", lambda email, password, host: {"error": "LOGIN_FAILED"})
+    wrong = client.post("/oauth/login", data={**_hidden(client.get("/oauth/login", params=pending).text),
+                                              "email": "e@example.test", "password": "p"})
+    assert wrong.status_code == 400 and '<div class="alert" role="alert">' in wrong.text
+    assert "邮箱或密码不对。连续输错 10 次会锁 15 分钟。" in _plain(wrong.text)
+
+    scopes = [{"scope_id": "s1", "tenant_id": "t1", "display_name": "p", "access_level": "full"},
+              {"scope_id": "s2", "tenant_id": "t2", "display_name": "p", "access_level": "read"}]
+    monkeypatch.setattr(login_accounts, "check", lambda email, password, host: {"scopes": scopes, "ticket": "T"})
+    choose = client.post("/oauth/login", data={**_hidden(client.get("/oauth/login", params=pending).text),
+                                               "email": "e@example.test", "password": "p"})
+    assert "<h1>选公司</h1>" in choose.text and '<form method="post" action="/oauth/login/scope">' in choose.text
+    assert re.findall(r'<input type="radio" name="scope_id" value="(\w+)"( checked)?', choose.text) == [
+        ("s1", " checked"), ("s2", "")]
+    assert "t2p · 只读" in _plain(choose.text) and "授权码将送到" not in _plain(choose.text)
+    assert [name for name, _ in fake] == ["prepare"]  # 只到确认页；本机那几次没落码
 
 
 @pytest.mark.parametrize("path", ["/oauth/login", "/oauth/setup"])

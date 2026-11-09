@@ -10,8 +10,8 @@ provider，加上三张页：登录（/oauth/login）、凭邀请码设密码（
   1–65535、无前导零），其余部分逐字一致；localhost 与别的地址照旧逐字比；没登记跳转地址的客户端哪儿都跳不了。令牌交换仍按授权时实际用的地址逐字核对（库做）。
 - /revoke（RFC 7009）只吊销呈交的这一枚，且须是这个 client 领的；未知、已吊销或别人的令牌也答 200。public client
   不带 client_secret（元数据的吊销认证方式含 none），CORS 同 /token。控制面 revoke-credential 照旧可用。
-- 登录、设密码、选 scope 页都写明发起请求的客户端（客户端自报的名字，不能证明它是谁）和授权码要送到的
-  scheme://host[:port]（本机的写“本机”）。跳转地址不是本机的（回环 IP 字面量与 localhost 之外），密码对了、选好 scope 以后先出确认页，
+- 登录、设密码、选公司页只有表单（本人 2026-11-09 定，ADR-0017 补记）。跳转地址不是本机的（回环 IP 字面量与 localhost 之外），
+  密码对了、选好 scope 以后先出确认页，写明发起请求的客户端（客户端自报的名字）和授权码要送到的 scheme://host[:port]，
   本人点“允许”才落授权码（#311）：库把待办请求绑在一张一次性的确认票据上，落码时逐项核对（迁移 0057）；点“拒绝”
   不跳往那个地址（RFC 9700 §4.11.2：不可信的跳转地址不自动跳转），只在本页说已拒绝。
 - 表单带防伪造的令牌（同值的 cookie 与隐藏字段），页面禁止被嵌入，不缓存。
@@ -56,7 +56,7 @@ _FAILED = {"LOGIN_FAILED": "邮箱或密码不对。连续输错 10 次会锁 15
            "INVITE_UNAVAILABLE": "邀请码用过、过期了，或者不是设密码用的码。找管理员重签一个。",
            "LOGIN_EXPIRED": "登录超时了，重新登录。",
            "CLIENT_UNAVAILABLE": "发起登录的客户端没登记，回到 Codex 或 Claude Code 重新连接。",
-           "SCOPE_UNAVAILABLE": "这个 scope 现在进不去（身份停用或角色到期），找管理员。",
+           "SCOPE_UNAVAILABLE": "这家公司现在进不去（身份停用或角色到期）。找管理员。",
            "CONSENT_REQUIRED": "这个地址要你在确认页点“允许”才发授权码，重新登录一次。"}
 
 
@@ -227,15 +227,91 @@ def _revocation(provider: WorldProvider):
                           allow_origins="*", allow_methods=["POST", "OPTIONS"], allow_headers=[MCP_PROTOCOL_VERSION_HEADER])
 
 
+# 页面样式：配色取自 World Capture 桌面组件（packages/world-capture-host/app/style.css），系统是深色时换深色一套。
+# CSP 只放行内联样式，所以不加载字体、图片与脚本，标识与图标是内联 SVG。
+# 确认页上地址加粗、客户端名放进不加粗的灰框（等宽字、方向隔离），见 _consent_form。
+_STYLE = """:root{color-scheme:light;--ground:#eef4f7;--surface:#fff;--raised:#f4f8fa;--field:#fff;--border:#dbe6ec;
+--control:#c3d3dc;--control-hover:#9fb6c3;--text:#123348;--muted:#5c7483;--primary:#18546b;--primary-down:#113f51;
+--on-primary:#fff;--link-line:#9fb6c3;--warn:#87500f;--bad:#8c1d18;--bad-bg:#fdf0ee;--chip:#e8eff3;--chip-line:#c3d3dc}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--ground:#0d1012;--surface:#161a1d;--raised:#1d2226;--field:#111417;
+--border:#262c31;--control:#38414a;--control-hover:#4f5b66;--text:#e6eef2;--muted:#9aabb6;--primary:#7cc0d6;
+--primary-down:#9dd2e3;--on-primary:#06222c;--link-line:#4f6f7c;--warn:#f0b866;--bad:#ffb4a9;--bad-bg:#3a1f1c;
+--chip:#22292e;--chip-line:#3a444c}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;display:flex;background:var(--ground);color:var(--text);
+font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
+.frame{width:100%;max-width:432px;margin:auto;padding:24px 16px 72px}
+.bar{display:flex;align-items:center;justify-content:center;gap:10px;height:56px;margin-bottom:12px}
+.mark{flex:none}.mark circle{fill:var(--primary)}.mark path{stroke:var(--on-primary)}
+.word{font-size:20px;font-weight:700;letter-spacing:-.02em}
+.sheet{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:36px 32px 32px}
+h1{margin:0 0 24px;font-size:24px;line-height:1.3;font-weight:600}
+p{margin:0}
+.context{margin-bottom:24px;padding:14px 16px;background:var(--raised);border-radius:12px;font-size:13px;line-height:1.5}
+.label{display:block;color:var(--muted)}
+.address{font-weight:600;overflow-wrap:anywhere}
+.destination .address{display:block;margin-top:2px;font-size:16px;line-height:1.45}
+.client{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;font-weight:normal;color:var(--text);
+background:var(--chip);border:1px solid var(--chip-line);border-radius:6px;padding:1px 6px;
+overflow-wrap:anywhere;unicode-bidi:isolate;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.warn{display:flex;gap:6px;align-items:flex-start;margin-top:8px;color:var(--warn)}
+.warn svg,.alert svg{flex:none;margin-top:2px}
+.note{color:var(--muted);font-size:13px}
+.lead{margin-bottom:12px}
+.field+.field{margin-top:16px}
+label{display:block;margin:0 0 6px;font-size:13px;font-weight:500}
+input[type=email],input[type=password]{display:block;width:100%;height:46px;padding:0 14px;font:inherit;font-size:16px;
+color:var(--text);background:var(--field);border:1px solid var(--control);border-radius:10px;transition:border-color .15s}
+input[type=email]:hover,input[type=password]:hover{border-color:var(--control-hover)}
+.hint{margin-top:6px;color:var(--muted);font-size:12.5px}
+input:focus-visible,button:focus-visible,a:focus-visible,.choice:focus-within{outline:2px solid var(--primary);outline-offset:2px}
+input[type=email]:focus-visible,input[type=password]:focus-visible{outline-offset:0;border-color:var(--primary)}
+fieldset{margin:0;padding:0;border:0;min-width:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.choice{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
+.choice+.choice{margin-top:8px}
+.choice:hover{background:var(--raised)}
+.choice:has(input:checked){border-color:var(--primary);background:var(--raised)}
+.choice input{flex:none;width:18px;height:18px;margin:3px 0 0;accent-color:var(--primary)}
+.choice input:focus-visible{outline:none}
+.name{display:block;font-weight:600;overflow-wrap:anywhere}
+.meta{display:block;color:var(--muted);font-size:13px}
+.actions{display:flex;gap:10px;margin-top:24px}
+button{display:inline-flex;flex:1;align-items:center;justify-content:center;min-height:46px;padding:0 20px;font:inherit;
+font-weight:600;border-radius:10px;border:1px solid transparent;cursor:pointer;
+transition:background-color .15s,border-color .15s,transform .1s}
+button:active{transform:translateY(1px)}
+.primary{background:var(--primary);color:var(--on-primary)}
+.primary:hover{background:var(--primary-down)}
+.secondary{background:var(--surface);color:var(--primary);border-color:var(--control)}
+.secondary:hover{background:var(--raised);border-color:var(--control-hover)}
+a{color:var(--primary);text-underline-offset:3px;text-decoration-color:var(--link-line)}
+a:hover{text-decoration-color:currentColor}
+.links{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 10px;margin-top:20px;font-size:13.5px;color:var(--muted)}
+.links a{text-decoration:none}.links a:hover{text-decoration:underline}
+.alert{display:flex;gap:10px;align-items:flex-start;margin-bottom:20px;padding:12px 14px;font-size:13.5px;line-height:1.55;
+color:var(--bad);background:var(--bad-bg);border-radius:10px}
+.alert-title{display:block;font-weight:600}
+.sheet>p+p{margin-top:8px}
+@media (max-width:519px){body{display:block;background:var(--surface)}.frame{max-width:none;padding:0 20px 48px}
+.bar{justify-content:flex-start;margin:0}.sheet{border:0;border-radius:0;padding:16px 0 0}h1{font-size:22px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}"""
+# 标识：world 的 w 写在一枚实心圆（地球）里。
+_MARK = ('<svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="14"/>'
+         '<path d="M7.4 10.2 10.3 18l3.7-6.9 3.7 6.9 2.9-7.8" fill="none" stroke-width="2.3" stroke-linecap="round" '
+         'stroke-linejoin="round"/></svg>')
+_ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">'
+_WARN = f'{_ICON}<path d="M8 1.8 15 14H1z" stroke-linejoin="round"/><path d="M8 6.2v3.6M8 11.6v.1"/></svg>'
+_ALERT = f'{_ICON}<circle cx="8" cy="8" r="6.5"/><path d="M8 4.6v4.2M8 11v.1"/></svg>'
+
+
 def _page(title: str, body: str, csrf: str, status: int = 200) -> HTMLResponse:
     document = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)} · tkos.world</title>
-<style>body{{font:16px/1.6 system-ui,sans-serif;max-width:26rem;margin:3rem auto;padding:0 1rem;color:#222}}
-label{{display:block;margin:.8rem 0 .2rem}}input,select{{width:100%;padding:.5rem;font:inherit;box-sizing:border-box}}
-button{{margin-top:1.2rem;padding:.6rem 1.2rem;font:inherit}}.error{{color:#b00020}}.note{{color:#555;font-size:.9rem}}
-.address{{overflow-wrap:anywhere}}.client{{font-family:ui-monospace,monospace;font-weight:normal;background:#f2f2f2;
-border:1px solid #ccc;border-radius:3px;padding:0 .3em;overflow-wrap:anywhere;unicode-bidi:isolate}}</style>
-</head><body><h1>{html.escape(title)}</h1>{body}</body></html>"""
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)} · world</title>
+<style>{_STYLE}</style>
+</head><body><div class="frame"><header class="bar">{_MARK}<span class="word">world</span></header>
+<main class="sheet"><h1>{html.escape(title)}</h1>{body}</main></div></body></html>"""
     response = HTMLResponse(document, status_code=status, headers=_HEADERS)
     response.set_cookie(CSRF, csrf, httponly=True, samesite="strict", path="/oauth",
                         secure=_SETTINGS.get("https", False))
@@ -256,36 +332,22 @@ def _pending(source: Any) -> dict[str, str]:
 
 
 def _error(message: str | None) -> str:
-    return f'<p class="error">{html.escape(message)}</p>' if message else ""
-
-
-async def _requester(pending: dict[str, str]) -> str:
-    """授权流程里的每张页都写明谁在请求、授权码送到哪里（#311）。"""
-    if not pending.get("client_id"):
+    """出错提示：第一句是出了什么事，其后（如“连续输错 10 次会锁 15 分钟”）是接下来怎么办。"""
+    if not message:
         return ""
-    try:
-        info = await _off_loop(login_accounts.client, pending["client_id"])
-    except GovernedError:
-        info = None
-    note = ("查不到这个客户端的登记，这是它的 client_id" if not info else
-            "客户端自报的名字，不能证明它是谁" if client_label(info, "") else "没有自报名字，这是它的 client_id")
-    redirect = pending.get("redirect_uri", "")
-    remote = "" if loopback_redirect(redirect) else "<br>这不是本机地址：登录后还要你确认一次。"
-    # 地址在前、单独一行加粗；名字在后、放进不加粗的灰框，名字里的字样冒充不了地址。
-    return (f'<p class="destination">授权码将送到：<strong class="address">{html.escape(destination(redirect))}</strong>'
-            f'{remote}</p><p class="request">发起请求的客户端：<span class="client">'
-            f'{html.escape(client_label(info, pending["client_id"]))}</span><span class="note">（{note}）</span></p>')
+    head, stop, rest = message.partition("。")
+    text = f'<span class="alert-title">{html.escape(head + stop)}</span>{html.escape(rest)}' if rest else html.escape(message)
+    return f'<div class="alert" role="alert">{_ALERT}<p>{text}</p></div>'
 
 
 async def _login_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
     setup = f"/oauth/setup?{urlencode(pending)}" if pending else "/oauth/setup"
-    body = f"""{await _requester(pending)}{_error(message)}<form method="post" action="/oauth/login">{_hidden({**pending, "csrf": csrf})}
-<label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required>
-<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required>
-<button type="submit">登录</button></form>
-<p class="note">第一次用，或者忘了密码：<a href="{html.escape(setup)}">用管理员给的邀请码设密码</a>。
-已经登录过、想换密码：<a href="/oauth/password">改密码</a>。</p>"""
-    return _page("登录 tkos.world", body, csrf, status)
+    body = f"""{_error(message)}<form method="post" action="/oauth/login">{_hidden({**pending, "csrf": csrf})}
+<div class="field"><label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required></div>
+<div class="field"><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+<div class="actions"><button class="primary" type="submit">登录</button></div></form>
+<p class="links"><a href="{html.escape(setup)}">用管理员给的邀请码设密码</a><span aria-hidden="true">·</span><a href="/oauth/password">改密码</a></p>"""
+    return _page("登录", body, csrf, status)
 
 
 async def _csrf_ok(request: Request) -> tuple[Any, str] | None:
@@ -315,7 +377,7 @@ async def _failed(pending: dict[str, str], csrf: str, result: dict) -> HTMLRespo
 async def _finish(request: Request, pending: dict[str, str], ticket: str, scope_id: str, csrf: str) -> Response:
     """票据换授权码，跳回客户端；跳转地址不是本机的，先换一张确认票据、出确认页。库不可用答 503。"""
     if not pending.get("client_id") or not pending.get("code_challenge"):
-        return _page("已登录", "<p>密码对了，但这次不是从 Codex 或 Claude Code 发起的登录，没有可以跳回去的地方。</p>", csrf)
+        return _page("已登录", "<p>这次登录不是从 Codex 或 Claude Code 发起的，没有要跳回的地方。</p>", csrf)
     try:
         if not loopback_redirect(pending.get("redirect_uri", "")):
             result = await _off_loop(login_accounts.consent_prepare, ticket, *_request(pending, scope_id),
@@ -334,14 +396,14 @@ def _consent_form(pending: dict[str, str], scope_id: str, prepared: dict, csrf: 
     name = html.escape(client_label({"client_name": prepared.get("client_name")}, pending["client_id"]))
     level = html.escape(_LEVELS.get(str(prepared.get("access_level")), str(prepared.get("access_level"))))
     shown = html.escape(destination(pending["redirect_uri"]))
-    body = f"""<p class="destination">授权码将送到：<strong class="address">{shown}</strong></p>
-<p><span class="client">{name}</span> 请求以你的身份访问 world（权限：{level}），授权码将送到 <strong class="address">{shown}</strong>。不认识这个地址就拒绝。</p>
-<p class="note">灰框里是客户端自报的名字，world 核实不了它是谁；加粗的地址是 world 按它登记的跳转地址核过的。
-允许以后，它能按上面的权限以你的身份用 world，直到这枚凭证到期（90 天）或被吊销。</p>
+    body = f"""<div class="context"><p class="destination"><span class="label">授权码将送到</span><strong class="address">{shown}</strong></p>
+<p class="warn">{_WARN}<span>不是本机地址</span></p></div>
+<p class="lead"><span class="client">{name}</span> 请求以你的身份访问 world（权限：{level}），授权码将送到 <strong class="address">{shown}</strong>。不认识这个地址就拒绝。</p>
+<p class="note">灰框里是客户端自报的名字，不能证明它是谁；加粗的地址经 world 按登记核对过。允许后，它能按此权限以你的身份使用 world，直到凭证到期（90 天）或被吊销。</p>
 <form method="post" action="/oauth/login/consent">{_hidden({**pending, "csrf": csrf, "consent": prepared["consent"],
                                                             "scope_id": scope_id})}
-<button type="submit" name="decision" value="deny" autofocus>拒绝</button>
-<button type="submit" name="decision" value="allow">允许</button></form>"""
+<div class="actions"><button class="primary" type="submit" name="decision" value="deny" autofocus>拒绝</button>
+<button class="secondary" type="submit" name="decision" value="allow">允许</button></div></form>"""
     return _page("确认授权", body, csrf)
 
 
@@ -355,8 +417,7 @@ async def consent(request: Request) -> Response:
     try:
         if form.get("decision") != "allow":
             await _off_loop(login_accounts.consent_deny, ticket)
-            return _page("已拒绝", "<p>已拒绝：没有发出授权码，也没有跳回发起请求的一方。可以关掉这个页面。</p>"
-                         '<p class="note">要是你本来就在 Codex 或 Claude Code 里登录，回到那里重新连接。</p>', csrf)
+            return _page("已拒绝", "<p>没有发出授权码，也没有跳回发起请求的一方。可以关掉这个页面。</p>", csrf)
         result = await _off_loop(login_accounts.consent_allow, ticket, *_request(pending, str(form.get("scope_id", ""))),
                                  pending.get("state", ""))
     except GovernedError:
@@ -369,16 +430,19 @@ async def _after_password(request: Request, pending: dict[str, str], result: dic
         return await _failed(pending, csrf, result)
     scopes = result["scopes"]
     if not scopes:
-        return await _login_form(pending, csrf, "这个账号现在没有能进的 scope（身份停用或角色到期），找管理员。", 403)
+        return await _login_form(pending, csrf, "这个账号现在没有能进的公司（身份停用或角色到期）。找管理员。", 403)
     if len(scopes) == 1:
         return await _finish(request, pending, result["ticket"], scopes[0]["scope_id"], csrf)
-    options = "".join(f'<option value="{html.escape(item["scope_id"])}">{html.escape(str(item["tenant_id"]))}'
-                      f'（{html.escape(str(item["display_name"]))}{"，只读" if item["access_level"] == "read" else ""}）'
-                      "</option>" for item in scopes)
-    body = f"""{await _requester(pending)}<form method="post" action="/oauth/login/scope">{_hidden({**pending, "csrf": csrf, "ticket": result["ticket"]})}
-<label for="scope_id">进哪个 scope</label><select id="scope_id" name="scope_id">{options}</select>
-<button type="submit">继续</button></form>"""
-    return _page("选 scope", body, csrf)
+    # 每家公司一行单选（字段仍是 scope_id，默认选第一家，和原来的下拉框一样）：公司在上，下面是你在那里的身份与权限。
+    options = "".join(f'<label class="choice"><input type="radio" name="scope_id" value="{html.escape(item["scope_id"])}"'
+                      f'{" checked" if index == 0 else ""} required><span><span class="name">{html.escape(str(item["tenant_id"]))}'
+                      f'</span><span class="meta">{html.escape(str(item["display_name"]))} · '
+                      f'{"只读" if item["access_level"] == "read" else "可读可写"}</span></span></label>'
+                      for index, item in enumerate(scopes))
+    body = f"""<form method="post" action="/oauth/login/scope">{_hidden({**pending, "csrf": csrf, "ticket": result["ticket"]})}
+<fieldset><legend class="sr">选公司</legend>{options}</fieldset>
+<div class="actions"><button class="primary" type="submit">继续</button></div></form>"""
+    return _page("选公司", body, csrf)
 
 
 async def login(request: Request) -> Response:
@@ -409,13 +473,15 @@ async def choose_scope(request: Request) -> Response:
 
 
 async def _setup_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
-    body = f"""{await _requester(pending)}{_error(message)}<form method="post" action="/oauth/setup">{_hidden({**pending, "csrf": csrf})}
-<label for="invite">邀请码（管理员给的）</label><input id="invite" name="invite" type="password" autocomplete="off" required>
-<label for="password">新密码（至少 8 个字符）</label>
-<input id="password" name="password" type="password" autocomplete="new-password" required>
-<label for="again">再输一遍</label><input id="again" name="again" type="password" autocomplete="new-password" required>
-<button type="submit">设密码</button></form>
-<p class="note">邀请码用一次就作废。设好以后，换电脑、换客户端都用邮箱和这个密码登录。</p>"""
+    login = f"/oauth/login?{urlencode(pending)}" if pending else "/oauth/login"
+    body = f"""{_error(message)}<form method="post" action="/oauth/setup">{_hidden({**pending, "csrf": csrf})}
+<div class="field"><label for="invite">邀请码</label><input id="invite" name="invite" type="password" autocomplete="off" required></div>
+<div class="field"><label for="password">新密码</label>
+<input id="password" name="password" type="password" autocomplete="new-password" required aria-describedby="password-hint">
+<p class="hint" id="password-hint">至少 8 个字符</p></div>
+<div class="field"><label for="again">再输一遍</label><input id="again" name="again" type="password" autocomplete="new-password" required></div>
+<div class="actions"><button class="primary" type="submit">设密码</button></div></form>
+<p class="links"><a href="{html.escape(login)}">已有密码，去登录</a></p>"""
     return _page("用邀请码设密码", body, csrf, status)
 
 
@@ -447,12 +513,13 @@ async def setup(request: Request) -> Response:
 
 def _password_form(csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
     body = f"""{_error(message)}<form method="post" action="/oauth/password">{_hidden({"csrf": csrf})}
-<label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required>
-<label for="current">现在的密码</label><input id="current" name="current" type="password" autocomplete="current-password" required>
-<label for="password">新密码（至少 8 个字符）</label><input id="password" name="password" type="password" autocomplete="new-password" required>
-<label for="again">再输一遍</label><input id="again" name="again" type="password" autocomplete="new-password" required>
-<button type="submit">改密码</button></form>
-<p class="note">忘了现在的密码，就找管理员签一个邀请码重设。改密码不影响已经登录的客户端。</p>"""
+<div class="field"><label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required></div>
+<div class="field"><label for="current">现在的密码</label><input id="current" name="current" type="password" autocomplete="current-password" required></div>
+<div class="field"><label for="password">新密码</label><input id="password" name="password" type="password" autocomplete="new-password" required aria-describedby="password-hint">
+<p class="hint" id="password-hint">至少 8 个字符</p></div>
+<div class="field"><label for="again">再输一遍</label><input id="again" name="again" type="password" autocomplete="new-password" required></div>
+<div class="actions"><button class="primary" type="submit">改密码</button></div></form>
+<p class="links">忘了密码，找管理员要邀请码重设。</p>"""
     return _page("改密码", body, csrf, status)
 
 

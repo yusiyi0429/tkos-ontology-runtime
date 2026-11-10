@@ -69,7 +69,8 @@ layers = [
     """protocol : lifecycle_readers : readers : a2_readers : a3_readers : method_readers : method_v03_readers \
     : workspace_readers : workspace_v02_readers : world_v01_readers : world_v02_readers : world_v03_readers \
     : world_v01_lifecycle : world_v02_lifecycle : world_v03_lifecycle \
-    : world_v01_context : world_v02_context : world_v03_context : world_v02_list : world_v03_list : task_writeback : task_quality""",
+    : world_v01_context : world_v02_context : world_v03_context : world_v02_list : world_v03_list : task_writeback : task_quality \
+    : world_roster""",
     "db : canon : errors : models : strict_types : list_query : world_common",
 ]
 # 读取层直接调服务层或工作台；workspace_v02_guard（未分层）调 workspace_v02_service 那一条，是 method_access、

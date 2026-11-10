@@ -292,6 +292,27 @@ def world_pending_gates(request: Request, response: Response, token: Annotated[s
     return result
 
 
+@router.get("/world/roster")
+def world_roster_get(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
+                     domain_id: Annotated[uuid.UUID | None, Query()] = None,
+                     principal_id: Annotated[uuid.UUID | None, Query()] = None,
+                     status: Annotated[Literal["current", "all"], Query()] = "current"):
+    """名册（锁版契约之外的读，ADR-0021）：本 scope 的域与各自的激活策略状态、责任主体（人与 Agent）、角色指派，一次读全、
+    不分页。domain_id、principal_id 各取一片（都给时取交集），须是本 scope 的，否则 404；status 默认 current，只给生效的
+    指派与有生效指派的主体，all 另给已撤、到期、未生效的指派与没有生效指派、已停用的主体。scope 内有生效指派即可读，
+    Agent 与只读凭证也能；不认识的参数 422。形状与摘要见 world_roster。"""
+    from . import world_roster
+    list_query.strict_query(request.query_params, world_roster.QUERY)
+    selection = world_roster.Selection(
+        domain_ids=None if domain_id is None else frozenset({str(domain_id)}),
+        principal_ids=None if principal_id is None else frozenset({str(principal_id)}),
+        status=status)
+    with db.transaction(token) as (conn, ctx):
+        result = world_roster.read(conn, ctx, selection)
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @router.get("/objects/{object_id}/revisions/{revision_id}")
 def revision_get(object_id: uuid.UUID, revision_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):

@@ -44,7 +44,7 @@ RECORD = {"category": "meeting", "subject_refs": [f"{TASK}@3"], "occurred_at": "
 OUTSIDE = {item["action"] for item in REGISTRY["actions"] if not item["agent_face"]} | {"world_accept", "world_reject"}
 # 契约之外的非业务写入工具（ADR-0012），只在 0.3 的面上。
 BEYOND = {"world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record", "world_get_action_receipt",
-          "world_get_company_context"}
+          "world_get_company_context", "world_get_roster"}
 COMPANY_CONTEXT = {"interface_version": "tkos.world-company-context/0.1", "scope": {"scope_id": AGENT},
                    "observed_at": "2026-11-02T01:00:00Z",
                    "context_pack": {"markdown": "跨人进展正文；普通快照未经确认。", "chars": 19, "max_chars": 60000,
@@ -95,6 +95,8 @@ class FakeApi(FakeApiV02):
             return 200, PENDING
         if path == "/v1/world/company-context":
             return 200, COMPANY_CONTEXT
+        if path == "/v1/world/roster":
+            return 200, {"interface_version": "tkos.world-roster/0.1", "domains": [], "principals": [], "assignments": []}
         if path == f"/v1/action-receipts/{EVENT}":
             return 200, {"receipt": {"receipt_id": EVENT, "action_type": "world_record_event", "status": "committed",
                                      "actor_id": AGENT, "result": {"event_id": EVENT}}, "effects": []}
@@ -150,6 +152,7 @@ def test_the_0_3_server_offers_exactly_the_contract_agent_face(api, tmp_path):
     assert {name for name in contract if said[name] != tools_v02.TOOLS[name][0]} == set(tools_v03.DESCRIPTIONS)
     assert "锁版契约之外" in said["world_find_events"] and "world_find_events" in tools_v03.FACE.instructions
     assert "锁版契约之外" in said["world_pending_gates"] and "world_pending_gates" in tools_v03.FACE.instructions
+    assert "锁版契约之外" in said["world_get_roster"] and "world_get_roster" in tools_v03.FACE.instructions
     assert "交付即关闭" in tools_v03.FACE.instructions and tools_v03.FACE.contract_version == V03
     # 回答「为什么」按主干逐层引到公司（研究报告 2026-10-15 第 1.6 节）：取上下文的说明与服务说明都带这句，0.2 同。
     assert LAYERED_WHY in said["world_get_context"] and "回答「为什么」按主干逐层引到公司" in tools_v03.FACE.instructions
@@ -350,7 +353,7 @@ def test_auto_stops_at_start_when_the_http_face_goes_away_after_the_self_check(a
     assert "Traceback" not in run.stderr
 
 
-@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 19)])  # 0.3 另有契约之外的六个非业务写入工具。
+@pytest.mark.parametrize("version, count", [(V02, 13), (V03, 20)])  # 0.3 另有契约之外的七个非业务写入工具。
 def test_a_pinned_version_does_not_ask_for_the_scope_version(api, tmp_path, version, count):
     tools, _ = run_session(api, tmp_path, [], version=version)
     assert len(tools) == count and api.requests == []

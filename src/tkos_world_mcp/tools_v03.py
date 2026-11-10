@@ -15,7 +15,8 @@ upgraded_from（第 1.3 节）；取上下文的「现在怎样」写出升级�
 另有锁版契约之外的读（ADR-0012），不在登记的 agent_face 里，只加在 0.3 的面上（auto 选 0.3 时也有，0.2 的面不加）；
 都是读工具，只读凭证同样有：事件检索 world_find_events（GET /v1/world/events，#201）、等我记的门 world_pending_gates
 （GET /v1/world/gates/pending，#204，ADR-0013）、连接状态 world_get_connection（GET /v1/whoami，#277）、
-记录准备 world_prepare_record（POST /v1/actions/prepare，仅校验，#278）与回执读取 world_get_action_receipt（#278）。
+记录准备 world_prepare_record（POST /v1/actions/prepare，仅校验，#278）、回执读取 world_get_action_receipt（#278）与
+名册 world_get_roster（GET /v1/world/roster，ADR-0021）。
 """
 from __future__ import annotations
 
@@ -147,6 +148,21 @@ BEYOND: dict[str, tuple[str, dict[str, Any]]] = {
         "判权一致，只读；指定 Strategy 本轮与确认治理点变更不在清单里。门只由人记：Agent 只能提醒他、告诉他被谁拦着，"
         "不能替他记。",
         _schema({"principal": {**_OBJECT_ID, "description": "要看的那个人（人）的主体 id"}}, ["principal"])),
+    "world_get_roster": (
+        "名册（GET /v1/world/roster，锁版契约之外的读）：本公司现在有哪些域、哪些人和 Agent、谁在哪个域持什么角色，"
+        "一次读全、不分页。返回 domains（domain_id、name、activation：installed 带策略版本与摘要；missing 表示这个域"
+        "还没装激活策略，按域判权的动作在这个域里都做不了，例如建对象和修订；按 scope 判权的动作不受影响，"
+        "例如记外部事件）、principals（principal_id、principal_type、display_name、standing：effective "
+        "有生效角色，no_role 没有，inactive 已停用）、assignments（谁 principal、在哪个域 domain、什么角色 role、到期时间 "
+        "valid_to，null 不到期，与 status）、判定时刻 as_of 与这一片的摘要 digest。筛选都可以不给：domain_id 只看一个域，"
+        "principal_id 只看一个主体，点了名的主体不论处境都列出，都给时取交集，不是本公司的 id 答 404；status 默认 current，"
+        "只给生效的指派与有生效角色的主体，all 另给已撤（revoked）、到期（expired）、未生效（scheduled）、主体停用"
+        "（suspended）的指派与没有生效角色的主体。回答「某个域现在谁持什么角色」带 domain_id 查。名册只读，不表示调用者"
+        "有权改它；不含邮箱、凭证与代记委托。",
+        _schema({"domain_id": {**_OBJECT_ID, "description": "域 id：只看这个域的指派与持有人"},
+                 "principal_id": {**_OBJECT_ID, "description": "主体 id：只看这个人或 Agent 的指派"},
+                 "status": {"type": "string", "enum": ["current", "all"],
+                            "description": "current（默认）只给生效的；all 全给"}}, [])),
 }
 # 工具名 -> (说明, 参数 schema)：契约 Agent 面上的名字与参数逐个同 0.2（契约 0.3 第 9.3 节），说明按 0.3；另加契约之外的读。
 TOOLS: dict[str, tuple[str, dict[str, Any]]] = {
@@ -159,11 +175,12 @@ READS = {**READS_V02, "world_get_connection": ("GET", "/v1/whoami", ()),
          "world_prepare_record": ("POST", "/v1/actions/prepare", ()),
          "world_find_events": ("GET", "/v1/world/events", (
     "category", "occurred_from", "occurred_to", "subject", "principal", "on_behalf_of", "cites", "q", "limit", "cursor")),
-         "world_pending_gates": ("GET", "/v1/world/gates/pending", ("principal",))}
+         "world_pending_gates": ("GET", "/v1/world/gates/pending", ("principal",)),
+         "world_get_roster": ("GET", "/v1/world/roster", ("domain_id", "principal_id", "status"))}
 
 FACE = Face(CONTRACT_VERSION, TOOLS, READS, REF, COMPONENT,
             "tkos.world/0.3 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
             "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明；另有契约之外的读：连接状态（world_get_connection）、"
             "事件检索（world_find_events）、等我记的门（world_pending_gates）、记录准备（world_prepare_record，仅校验）"
-            "与回执读取（world_get_action_receipt）、公司全局会议取材（world_get_company_context）。准备不是提交或本人批准；实际记录仍走原 world_record_event。Activity 交付即关闭；确认完成与各道门"
+            "与回执读取（world_get_action_receipt）、公司全局会议取材（world_get_company_context）、名册（world_get_roster）。准备不是提交或本人批准；实际记录仍走原 world_record_event。Activity 交付即关闭；确认完成与各道门"
             "只由人记，不在这里。回答「为什么」按主干逐层引到公司。")

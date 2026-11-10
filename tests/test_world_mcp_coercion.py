@@ -81,7 +81,8 @@ EXAMPLES_03 = {**EXAMPLES_02,  # 契约外读工具的整数参数也可能被�
                                      "occurred_to": "2026-10-20T18:00:00Z", "subject": v02.TASK, "principal": v02.AGENT,
                                      "on_behalf_of": v02.REV, "cites": v02.EVENT, "q": "会上定了", "limit": 20,
                                      "cursor": "cursor-2"},
-               "world_pending_gates": {"principal": v03.PERSON}}
+               "world_pending_gates": {"principal": v03.PERSON},
+               "world_get_roster": {"domain_id": v02.TASK, "principal_id": v02.AGENT, "status": "all"}}
 FACES = {V01: (v01.FakeApi, EXAMPLES_01), V02: (v02.FakeApi, EXAMPLES_02), V03: (v03.FakeApi, EXAMPLES_03)}
 # 解析不了的字符串：不完整；带 NaN（Python 的 json 默认认，严格的 JSON 不认）；嵌套深得解析器递归出错。
 UNPARSEABLE = ["{", '{"x": NaN}', "[" * 10000]

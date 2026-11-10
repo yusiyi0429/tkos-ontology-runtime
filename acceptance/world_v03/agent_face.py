@@ -21,7 +21,8 @@ from .matrix import REGISTRY as R03, REGISTRY_02 as R02
 
 AUTO = 'auto'
 # 锁版契约之外的读（ADR-0012）：不在登记的 agent_face 里，只在 0.3 的面上。验收不导入被测实现，照写。
-BEYOND = ['world_find_events', 'world_pending_gates', 'world_get_connection', 'world_prepare_record', 'world_get_action_receipt']
+BEYOND = ['world_find_events', 'world_pending_gates', 'world_get_connection', 'world_prepare_record', 'world_get_action_receipt',
+          'world_get_roster']
 
 
 def tools(registry):

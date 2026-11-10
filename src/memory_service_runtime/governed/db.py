@@ -246,7 +246,7 @@ def revision_row(conn: psycopg.Connection, ctx: AuthContext, object_id: str,
 # them again on return so a reused connection cannot carry an identity or a
 # scope into the next caller even if some future path forgets the `local` flag.
 _SESSION_GUCS = ("app.governed_scope_id", "app.runtime_write_capability",
-                 "app.governed_credential_digest", "app.credential_claim")
+                 "app.governed_credential_digest", "app.credential_claim", "app.structure_change_id")
 
 _POOL_LOCK = threading.Lock()
 _POOL: ConnectionPool | None = None

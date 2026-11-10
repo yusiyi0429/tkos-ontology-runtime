@@ -31,6 +31,7 @@ _STATUS = {
     "CONFIRMATION_INCOMPLETE": 409,
     "EXECUTION_AUTHORITY_EXPIRED": 409,
     "ACCEPTANCE_APPOINTMENT_EXPIRED": 409,
+    "STRUCTURE_NOT_MANAGED": 409,
 }
 
 _MESSAGES = {
@@ -60,6 +61,7 @@ _MESSAGES = {
     "CONFIRMATION_INCOMPLETE": "Composition confirmation set is not complete.",
     "EXECUTION_AUTHORITY_EXPIRED": "The execution authority window has expired.",
     "ACCEPTANCE_APPOINTMENT_EXPIRED": "The acceptance appointment window has expired.",
+    "STRUCTURE_NOT_MANAGED": "This scope has no structure policy; its roster is not written by the structure core.",
 }
 
 

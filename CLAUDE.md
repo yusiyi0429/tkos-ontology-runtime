@@ -108,6 +108,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 - 不重写已应用的迁移；包名 `tkos-memory-service`、模块名与 CLI 名保持兼容。
 - 不打印或提交凭据、`.runtime-acceptance/`、原始验收产物。
 - 按对象查事件走 `governed/world_event_subjects.mentions`（表 `gov_world_event_subjects`，迁移 0061，由 `gov_world_events` 上的触发器随事件写入）；不要在读侧用 `subject_refs @>`、`subject_refs->N->>'object_id' =` 当筛选：应用角色在 RLS 下 jsonb 运算符不是 leakproof，推不到安全屏障下面，会扫整个 scope 的事件。`tests/test_world_event_by_object_access.py` 守着，新增例外要写原因。
+- 已交给结构核心的 scope（`gov_structure_policies` 里有它的行）上，`gov_principals`、`gov_role_assignments`、`gov_domains` 只能经 `governed/world_structure.commit` 写（结构接口与 `tkos-governed-control structure-apply` 都调它）：迁移 0063 的触发器拒绝本事务没有声明 `app.structure_change_id`、或声明的不是本事务记下的变更的写入（SQLSTATE 55000）。没交接的 scope 上三个旧脚本照旧，触发器只记 `gov_roster_history`。新的写入方不要绕开 `commit` 自己设这个 GUC。
 - `artifacts/`、`.runtime-acceptance/`、`draft_*` 是本地产物目录，不要当成源码读写。
 
 ## Agent skills

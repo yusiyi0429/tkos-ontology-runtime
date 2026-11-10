@@ -631,6 +631,112 @@ def upgrade_world(conn: psycopg.Connection, args: argparse.Namespace) -> dict[st
     return {**report, "dry_run": False, "control_event_id": event_id}
 
 
+def _invalid(exc: Any) -> str:
+    """Pydantic 校验错误的简短说明：位置与原因，不回显输入。"""
+    return "; ".join(f"{'.'.join(str(part) for part in error['loc']) or 'body'}: {error['msg']}"
+                     for error in exc.errors()[:5])
+
+
+def install_structure_policy(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """给本 scope 装一版结构策略（ADR-0022 决定二）：谁凭哪个位置可以做哪几种结构步骤。
+
+    第一次装就是把这个 scope 交给结构核心：之后它的主体、角色指派与域只经结构接口或 structure-apply 写，三个旧脚本
+    （add_principals.py、change_roles.py、add_domains.py）在它上面被库拒绝（迁移 0063 的栅栏）。只追加，policy_seq 为上一版
+    加一；推进 auth_epoch，与在途的已授权事务串行。每条授权的持有位置必须是本 scope 的域。输出另列每条授权此刻有哪些人
+    坐着；没人坐也照装（初始名册先装策略，再用 structure-apply 把管家加进来）。
+    """
+    from types import SimpleNamespace
+
+    from pydantic import ValidationError
+
+    from . import world_roster
+    from .world_structure_models import PolicyContent
+
+    try:
+        content = PolicyContent.model_validate(_load_strict_json(args.content_json))
+    except ValidationError as exc:
+        _fail("INVALID_REQUEST", f"structure policy: {_invalid(exc)}")
+    if not args.reason.strip():
+        _fail("INVALID_REQUEST", "--reason must not be blank.")
+    scope_id = args.scope_id
+    _begin(conn, scope_id)
+    _require_scope(conn, scope_id)
+    present = {str(row["domain_id"]) for row in conn.execute("SELECT domain_id FROM gov_domains WHERE scope_id=%s",
+                                                             (scope_id,)).fetchall()}
+    missing = sorted({grant.holder.domain_id for grant in content.grants} - present)
+    if missing:
+        _fail("DOMAIN_NOT_FOUND", f"These holder domains are not in this scope: {', '.join(missing)}.")
+    epoch = _advance_epoch(conn, scope_id)
+    seq = conn.execute("SELECT coalesce(max(policy_seq), 0) + 1 AS seq FROM gov_structure_policies WHERE scope_id=%s",
+                       (scope_id,)).fetchone()["seq"]
+    stored = content.model_dump(mode="json")
+    conn.execute("INSERT INTO gov_structure_policies (scope_id, policy_seq, content, recorded_by, reason)"
+                 " VALUES (%s,%s,%s,%s,%s)", (scope_id, seq, Jsonb(stored), args.actor, args.reason))
+    digest = canon.digest(stored)
+    _audit(conn, scope_id, "install_structure_policy",
+           {"policy_seq": seq, "content_sha256": digest, "auth_epoch": epoch, "reason": args.reason}, args.actor)
+    scope = conn.execute("SELECT scope_id::text, tenant_id, company_id FROM gov_scopes WHERE scope_id=%s",
+                         (scope_id,)).fetchone()
+    roster = world_roster.load(conn, SimpleNamespace(**scope))
+
+    def seated(grant) -> list[dict[str, str]]:
+        people = {item.principal_id for item in roster.assignments
+                  if (item.domain_id, item.role) == (grant.holder.domain_id, grant.holder.role)
+                  and roster.status(item) == "in_force"}
+        return sorted(({"principal_id": person.principal_id, "display_name": person.display_name}
+                       for person in roster.principals
+                       if person.principal_id in people and person.principal_type == "human"),
+                      key=lambda item: (item["display_name"], item["principal_id"]))
+
+    return {"installed": True, "scope_id": scope_id, "policy_seq": seq, "first": seq == 1, "content_sha256": digest,
+            "auth_epoch": epoch, "grants": [{**grant.model_dump(mode="json"), "seated": seated(grant)}
+                                            for grant in content.grants]}
+
+
+def structure_apply(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """经控制面办一次结构变更（ADR-0022 决定七）：与结构接口同一套检查、同一个写库函数、同一种变更记录，入口记
+    control_plane，提交人是 --actor。只在已装结构策略的 scope 上办；没装的答 STRUCTURE_NOT_MANAGED。
+
+    --change-json 加 --reason：在这个事务里现场准备并提交；加 --dry-run 只准备，输出请求与这一片改之前、改之后的名册，
+    不写库。--request-json：原样提交一份 --dry-run 得到的请求，同一份再提交是重放、返回原结果。要能安全重试，先
+    --dry-run 拿到请求，再用 --request-json 提交。写了库记一条 structure_apply 控制事件；重放与 --dry-run 不记。
+    """
+    from pydantic import TypeAdapter, ValidationError
+
+    from . import world_structure
+    from .errors import GovernedError
+    from .world_structure_models import Intent, StructureRequest
+
+    if args.request_json is not None and (args.reason is not None or args.dry_run):
+        _fail("INVALID_REQUEST", "--request-json submits a prepared request as is: no --reason, no --dry-run.")
+    if args.change_json is not None and args.reason is None:
+        _fail("INVALID_REQUEST", "--change-json needs --reason.")
+    try:
+        change = None if args.change_json is None else TypeAdapter(Intent).validate_python(
+            _load_strict_json(args.change_json))
+        request = None if args.request_json is None else StructureRequest.model_validate(
+            _load_strict_json(args.request_json))
+    except ValidationError as exc:
+        _fail("INVALID_REQUEST", _invalid(exc))
+    scope_id = args.scope_id
+    _begin(conn, scope_id)
+    _require_scope(conn, scope_id)
+    try:
+        result = world_structure.apply_as_control_plane(conn, scope_id, label=args.actor, change=change,
+                                                        reason=args.reason, request=request, dry_run=args.dry_run)
+    except GovernedError as exc:
+        _fail(exc.code, exc.message)
+    except ValidationError as exc:
+        _fail("INVALID_REQUEST", _invalid(exc))
+    if not result["dry_run"] and not result["replayed"]:
+        change = result["change"]
+        _audit(conn, scope_id, "structure_apply", {
+            "change_id": change["change_id"], "request_digest": change["request_digest"],
+            "steps": [step["step"] for step in change["steps"]], "auth_epoch": change["auth_epoch"],
+            "reason": change["reason"]}, args.actor)
+    return result
+
+
 def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     scope_id = args.scope_id
     _begin(conn, scope_id)
@@ -1162,6 +1268,23 @@ def main() -> None:
     p.add_argument("--to", required=True, help="目标契约版本，只能是 tkos.world/0.3")
     p.add_argument("--dry-run", action="store_true", help="同样的检查与计算，不写库，另列每个对象会映射成什么")
 
+    text = ("装一版 scope 的结构策略（谁凭哪个位置可以加人、改角色、建域）。第一次装就是把这个 scope 交给结构核心："
+            "之后三个旧脚本 add_principals.py、change_roles.py、add_domains.py 在它上面被库拒绝")
+    p = base("install-structure-policy", help=text, description=text)
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--content-json", required=True, help="结构策略内容（tkos.world-structure-policy/0.1）")
+    p.add_argument("--reason", required=True)
+
+    text = ("经控制面办一次结构变更（加人、改角色、建域），只在已装结构策略的 scope 上。要能安全重试，先 --dry-run "
+            "拿到请求，再用 --request-json 提交；同一份请求再提交是重放")
+    p = base("structure-apply", help=text, description=text)
+    p.add_argument("--scope-id", required=True)
+    given = p.add_mutually_exclusive_group(required=True)
+    given.add_argument("--change-json", help="要办的事（意图：add_principal、change_roles、create_domain），现场准备并提交")
+    given.add_argument("--request-json", help="原样提交一份 --dry-run 得到的请求；不再带 --reason、--dry-run")
+    p.add_argument("--reason", help="与 --change-json 一起给：为什么改，5–2000 字")
+    p.add_argument("--dry-run", action="store_true", help="只准备：输出请求与这一片改之前、改之后的名册，不写库")
+
     p = base("status")
     p.add_argument("--scope-id", required=True)
 
@@ -1246,6 +1369,8 @@ def main() -> None:
         "register-sentinel": register_sentinel,
         "backfill-legacy": backfill_legacy,
         "upgrade-world": upgrade_world,
+        "install-structure-policy": install_structure_policy,
+        "structure-apply": structure_apply,
         "status": status,
         "evidence-orphans": evidence_orphans,
         "issue-credential": issue_credential,

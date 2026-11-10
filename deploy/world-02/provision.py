@@ -34,12 +34,14 @@ from pathlib import Path
 import re
 import uuid
 
+# 角色表与「Agent 只持 AGENT，人不持 AGENT」只在结构核心一处（ADR-0022 决定三）。
+from memory_service_runtime.governed.world_structure_models import WORLD_ROLES, role_fits
+
 DOCS = Path("/opt/tkos/docs")
 V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
 CONTRACTS = (V02, V03)
 # profile 的（结构版本，契约修订）-> 它属于的契约版本
 PROFILES = {("tkos.world-profile/0.2", "0.2"): V02, ("tkos.world-profile/0.3", "0.3"): V03}
-WORLD_ROLES = ["AGENT", "CEO", "DOMAIN_DRI", "IC", "MISSION_DRI", "OWNER", "VERIFIER"]
 KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")  # 主体键也是凭证文件名 out/<键>.token
 
 
@@ -155,7 +157,7 @@ def check_spec(spec: object, now: datetime | None = None) -> None:
             if (not names or any(not isinstance(name, str) or name not in WORLD_ROLES for name in names)
                     or len(set(names)) != len(names)):
                 problems.append(f"{where} 在 {domain!r}：角色是不重复的 world 角色 {WORLD_ROLES}")
-            elif names != ["AGENT"] if principal["type"] == "agent" else "AGENT" in names:
+            elif not all(role_fits(principal["type"], name) for name in names):
                 problems.append(f"{where} 在 {domain!r}：Agent 只持 AGENT，人不持 AGENT")
     if problems:
         raise ValueError("；".join(problems))

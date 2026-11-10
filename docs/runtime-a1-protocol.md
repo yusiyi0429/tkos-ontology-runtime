@@ -137,6 +137,18 @@ freeze-writes 按契约版本冻结（#102）：
   - 拒绝：`--to` 不是 0.3 或 scope 的创建策略不都默认 tkos.world/0.2、没有 0.2 的支持登记，是 `PROTOCOL_NOT_SUPPORTED`；已经升级过（有 `upgrade_world` 事件）的是 `WORLD_ALREADY_UPGRADED`，干跑也一样。
   - 重放回执按回执里的契约版本判权：重放时 `db.authorize_domain` 取写明这个版本、或没写版本的最新一版激活策略，所以升级前提交的 0.2 命令升级后重试照样拿到原回执，0.3 的策略里已经没有的验收通过、退回也是；不是重放的判权照旧取最新一版。升级之后手工装激活策略要写明 `contract_version: tkos.world/0.3`，否则 0.2 回执的重放会按它判。
 
+ADR-0022 第 2 步追加的命令（结构核心，不开 HTTP）：
+
+- **install-structure-policy**：`install-structure-policy --scope-id <scope_id> --content-json <文件> --reason <理由> [--actor <名字>]`，给 scope 装一版结构策略（`tkos.world-structure-policy/0.1`：凭哪个域的哪个角色可以做哪几种结构步骤，可收窄到持有人自己的域、限定可授的角色），ADR-0022 决定二。
+  - 一个事务：推进 `auth_epoch` 锁住 scope；每条授权的持有位置必须是本 scope 的域，否则 `DOMAIN_NOT_FOUND`；`gov_structure_policies` 追加一行，`policy_seq` 为上一版加一；记一条 `install_structure_policy` 控制事件（`policy_seq`、`content_sha256`、`auth_epoch`、`reason`）。
+  - 第一次装就是把这个 scope 交给结构核心：之后它的主体、角色指派与域只经结构核心写，`deploy/world-02/` 的 `add_principals.py`、`change_roles.py`、`add_domains.py` 在它上面被库拒绝（迁移 0063 的栅栏，SQLSTATE 55000）。没装的 scope 照旧由三个脚本写。
+  - 输出另列每条授权此刻有哪些人坐着（主体 id 与显示名）；没人坐也照装：初始名册先装策略，再用 `structure-apply` 把管家加进来。应用角色对这张表只有 SELECT。
+- **structure-apply**：`structure-apply --scope-id <scope_id> (--change-json <文件> --reason <理由> [--dry-run] | --request-json <文件>) [--actor <名字>]`，经控制面办一次结构变更（加人、改角色、建域），ADR-0022 决定七。
+  - 与结构接口同一套检查、同一个写库函数（`world_structure.commit`）、同一种变更记录（`gov_structure_changes`，入口记 `control_plane`，提交人记 `--actor`）。只对本人判的四条（启用的人、被他持有的授权条目盖住、不改自己、不动管家位）在这里不判，换管家位就走这条命令；其余规矩照判。
+  - `--change-json` 加 `--reason`：同一事务里现场准备并提交。`--dry-run` 只准备，输出请求（新 id 已分配，带那一片名册的改前、改后摘要）与这一片改之前、改之后的名册，不写库。`--request-json` 原样提交一份 `--dry-run` 得到的请求，不再带 `--reason`、`--dry-run`；同一份再提交是重放，返回原结果、什么都不写。要能安全重试，先 `--dry-run`，再用 `--request-json` 提交。
+  - 每次变更推进一次 `auth_epoch`；写完在同一事务里重读那一片名册，摘要必须等于请求里的改后摘要，否则整个回滚（`STRUCTURE_WRITE_MISMATCH`）。`gov_principals`、`gov_role_assignments` 的每行改动由触发器记进 `gov_roster_history`，挂在这次变更名下。写了库记一条 `structure_apply` 控制事件（`change_id`、`request_digest`、各步的种类、`auth_epoch`、`reason`）；重放与 `--dry-run` 不记。
+  - 拒绝：没装结构策略的 scope 是 `STRUCTURE_NOT_MANAGED`；准备之后那一片名册变了是 `VERSION_CONFLICT`，重新 `--dry-run`；同一个变更 id 换了内容或提交人是 `IDEMPOTENCY_CONFLICT`；意图或请求不合形状、规矩不成立的输入是 `INVALID_REQUEST`，状态不允许是 `INVALID_STATE`，指的东西不在本 scope 是 `NOT_FOUND`。
+
 应用角色即使被历史脚本宽泛 GRANT，也只能 SELECT 控制面 4 表（acceptance/runtime/infra.py
 REVOKE INSERT + 断言）；`WITH CHECK gov_control_plane_on()` 使非 owner 写入仍被拒。
 

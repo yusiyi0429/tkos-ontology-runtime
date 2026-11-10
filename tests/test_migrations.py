@@ -7,7 +7,7 @@ import uuid
 import psycopg
 import pytest
 from psycopg import sql
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 from memory_service_app import migrate as migrate_module
@@ -93,6 +93,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0060_world_service_source_status_binding.sql",
             "0061_world_event_subjects.sql",
             "0062_world_event_lookup_indexes.sql",
+            "0063_world_structure.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []
@@ -144,6 +145,9 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "gov_world_app_source_imports",
             "gov_world_app_source_runs",
             "gov_world_event_subjects",
+            "gov_structure_policies",
+            "gov_structure_changes",
+            "gov_roster_history",
         } <= tables
     finally:
         with psycopg.connect(admin_url, autocommit=True) as admin:
@@ -631,3 +635,62 @@ def test_0061_backfills_event_subjects_and_the_trigger_keeps_them(scratch):
         with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
             conn.execute("INSERT INTO gov_world_event_subjects (scope_id, event_id, ordinal, object_id) VALUES (%s,%s,0,'x')",
                          (scope, one))
+
+
+# 0063（ADR-0022）：名册历史与写入栅栏。触发器以写入方自己的身份读策略、变更表、写历史表，所以迁移要给已能写身份表的
+# 角色补上这几张表的权限；只读身份表的角色什么都不加。
+
+def test_0063_grants_history_to_writers_of_the_identity_tables_and_records_their_writes(scratch):
+    copy, url = scratch
+    held = {path: path.read_bytes() for path in copy.glob("*.sql") if path.name >= "0063"}
+    for path in held:
+        path.unlink()
+    migrate(url)
+    reader, writer = (f"tkos_test_{kind}_{uuid.uuid4().hex[:8]}" for kind in ("reader", "writer"))
+    admin_url = make_conninfo(os.environ.get("TEST_ADMIN_DATABASE_URL", DATABASE_URL), dbname="postgres")
+    with psycopg.connect(DATABASE_URL) as source:
+        owner = source.execute("SELECT current_user").fetchone()[0]
+    with psycopg.connect(admin_url, autocommit=True) as admin:
+        for role in (reader, writer):
+            admin.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
+        admin.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(writer), sql.Identifier(owner)))
+    try:
+        with psycopg.connect(url) as conn:
+            conn.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA public TO {}").format(sql.Identifier(reader)))
+            conn.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE ON gov_principals, gov_role_assignments, gov_domains TO {}")
+                         .format(sql.Identifier(writer)))
+            scope, domain = _world_scope(conn)
+            principal = str(uuid.uuid4())
+            conn.execute("""INSERT INTO gov_principals(principal_id, scope_id, principal_type, display_name)
+                            VALUES (%s,%s,'human','Synthetic newcomer')""", (principal, scope))
+        for path, data in held.items():
+            path.write_bytes(data)
+        assert migrate(url) == sorted(path.name for path in held)
+
+        with psycopg.connect(url) as conn:
+            granted = {(role, table, verb): conn.execute("SELECT has_table_privilege(%s, %s, %s)",
+                                                         (role, f"public.{table}", verb)).fetchone()[0]
+                       for role in (reader, writer)
+                       for table in ("gov_structure_policies", "gov_structure_changes", "gov_roster_history")
+                       for verb in ("SELECT", "INSERT")}
+        assert {key for key, value in granted.items() if value} == {
+            (writer, "gov_structure_policies", "SELECT"), (writer, "gov_structure_changes", "SELECT"),
+            (writer, "gov_roster_history", "INSERT")}
+
+        assignment = str(uuid.uuid4())
+        with psycopg.connect(url) as conn:
+            conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(writer)))
+            conn.execute("SELECT set_config('app.governed_scope_id', %s, true)", (scope,))
+            conn.execute("""INSERT INTO gov_role_assignments(assignment_id, scope_id, principal_id, domain_id, role)
+                            VALUES (%s,%s,%s,%s,'IC')""", (assignment, scope, principal, domain))
+        with psycopg.connect(url) as conn:
+            _as_control_plane(conn, scope)
+            rows = conn.execute("SELECT table_name, row_id, op, old_row, new_row->>'role', change_id"
+                                " FROM gov_roster_history WHERE scope_id=%s", (scope,)).fetchall()
+        assert [(table, str(row_id), op, old, role, change) for table, row_id, op, old, role, change in rows] == [
+            ("gov_role_assignments", assignment, "INSERT", None, "IC", None)]
+    finally:
+        _drop(admin_url, conninfo_to_dict(url)["dbname"])  # 角色在库里有权限，先删库才删得掉角色
+        with psycopg.connect(admin_url, autocommit=True) as admin:
+            for role in (reader, writer):
+                admin.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))

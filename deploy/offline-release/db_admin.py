@@ -27,6 +27,7 @@ CONTROL_PLANE_TABLES = {
     "gov_credential_invites", "runtime_credential_claim_limits",
     "gov_login_accounts", "gov_login_account_principals", "gov_login_tickets",
     "gov_oauth_clients", "gov_oauth_codes", "gov_login_secrets",
+    "gov_structure_policies",
 }
 # SECURITY DEFINER entry points the API role may execute (0043 invite claim; 0044 login, ADR-0017;
 # 0056 OAuth token revocation; 0057 consent for non-loopback redirects, #311).

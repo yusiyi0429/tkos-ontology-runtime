@@ -39,12 +39,12 @@ class Activation:
     """域当前的激活策略：policy_seq 最大的那一行，即 db.authorize_domain 不是重放时判权用的那一版。"""
     policy_seq: int
     contract_version: str | None  # 没写明契约版本的旧策略为 None
-    installed_at: datetime
+    installed_at: datetime | None
     content_sha256: str  # canon.digest(content)，与控制事件 install_activation_policy 记的同一算法
     actions: int  # action_roles 的键数
 
 
-# 时刻为 None 的 created_at、valid_from 留给结构写入算出来、还没写库的名册；库里读出的总有值。
+# 时刻为 None 的 created_at、valid_from、installed_at 留给结构写入算出来、还没写库的名册；库里读出的总有值。
 @dataclass(frozen=True)
 class Domain:
     domain_id: str

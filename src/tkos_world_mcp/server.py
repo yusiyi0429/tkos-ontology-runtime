@@ -34,7 +34,8 @@ tkos-world update，较新说不用处理。服务端没提供客户端、拒绝
 
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（凭证；没有就取 TKOS_WORLD_TOKEN）、
 TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 0.1）、
-TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）。
+TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）。追踪（发到 Langfuse，默认关）的开关与凭证见
+tracing 模块；开了的，运行日志那一行另记 trace_id。
 """
 from __future__ import annotations
 
@@ -58,6 +59,9 @@ from mcp.server.stdio import stdio_server
 
 from tkos_world_cli import update, user_agent
 from tkos_world_cli.cli import AUTO, scope_contract
+
+from . import tracing
+from .tracing import Span, Tracer
 
 CONTRACT_VERSION = "tkos.world/0.1"
 CONTRACT_VERSIONS = (CONTRACT_VERSION, "tkos.world/0.2", "tkos.world/0.3")
@@ -304,7 +308,8 @@ class RunLog:
 
     def write(self, tool: str, arguments: dict[str, Any], status: int | None, error_code: str | None, text: str,
               body: Any, idempotency_key: str | None, *, client: dict[str, str] | None, coerced: list[str],
-              chars_override: int | None = None) -> None:
+              chars_override: int | None = None, trace_id: str | None = None) -> dict[str, Any]:
+        """记一行，并把这一行交回（追踪用它作 trace 的参数与元数据）。trace_id 只在开了追踪时有。"""
         self.seq += 1
         # 取上下文：引用只取上下文包本身；检索计划记的是裁掉的条目与钉定的出处，不是返回的内容。
         taken = body["context_pack"] if tool in {"world_get_context", "world_get_company_context"} and isinstance(body, dict) \
@@ -324,12 +329,15 @@ class RunLog:
         if taken is not None and tool == "world_get_context":
             line["context_pack_id"] = body.get("context_pack_id")
             line["used_chars"] = (body.get("budget") or {}).get("used_chars")
+        if trace_id is not None:
+            line["trace_id"] = trace_id
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(line, ensure_ascii=False) + "\n")
         except OSError as exc:  # 日志写不进去不能把已完成的调用（尤其已提交的写入）变成失败
             print(f"tkos-world-mcp: run log not written ({exc.__class__.__name__})", file=sys.stderr)
+        return line
 
 
 # 与 jsonschema.validate 同一套类型判断（工具 schema 不带 $schema，取最新草案）：布尔不算整数，4.0 算。
@@ -398,10 +406,13 @@ def _shown(name: str, body: Any) -> dict[str, Any] | None:
 
 
 class WorldTools:
-    def __init__(self, http: httpx.AsyncClient, log: RunLog, face: Face = FACE, note: str | None = None) -> None:
+    def __init__(self, http: httpx.AsyncClient, log: RunLog, face: Face = FACE, note: str | None = None, *,
+                 tracer: Tracer | None = None, channel: str = "local") -> None:
         self.http, self.log, self.face = http, log, face
         self.announced = False  # 第一次调用时在 stderr 打过客户端没有
         self.note = note  # 启动时比出的版本提示（#233）：附在第一次调用的结果后面，只附一次
+        # 追踪（tracing 模块，默认不追踪）；channel 是入口：本机 stdio 为 local，远程为 agent（/mcp）或 app（/app/mcp）。
+        self.tracer, self.channel = tracer or Tracer(), channel
 
     async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
         return types.ListToolsResult(tools=[types.Tool(name=name, description=description, input_schema=schema)
@@ -419,9 +430,23 @@ class WorldTools:
         return client
 
     async def call_tool(self, ctx: ServerRequestContext, params: types.CallToolRequestParams) -> types.CallToolResult:
-        name, arguments, coerced = params.name, dict(params.arguments or {}), []
+        """开一个 trace（不追踪时什么都不做）再办这次调用；本层没接住的异常也把 trace 收尾，再原样抛出。"""
         client = self.client(ctx)
-        finish = partial(self.finish, client=client, coerced=coerced)  # 每一行运行日志都带客户端与解析回来的参数路径
+        span = self.tracer.start(params.name, params.arguments, kind=tracing.kind(params.name, self.face.reads),
+                                 session=self.log.session, principal=self.log.principal, client=client,
+                                 contract_version=self.face.contract_version, channel=self.channel)
+        try:
+            return await self._call_tool(params, client, span)
+        except BaseException as exc:
+            self.tracer.end(span, params.name, arguments=params.arguments, read=params.name in self.face.reads, line={},
+                            status=None, failed=True, error_code=exc.__class__.__name__)
+            raise
+
+    async def _call_tool(self, params: types.CallToolRequestParams, client: dict[str, str] | None,
+                         span: Span | None) -> types.CallToolResult:
+        name, arguments, coerced = params.name, dict(params.arguments or {}), []
+        # 每一行运行日志都带客户端与解析回来的参数路径
+        finish = partial(self.finish, client=client, coerced=coerced, span=span)
         try:
             schema = self.face.tools[name][1]
             arguments = _coerced(arguments, schema, coerced)
@@ -500,9 +525,9 @@ class WorldTools:
 
     def finish(self, name: str, arguments: dict[str, Any], status: int | None, text: str,
                idempotency_key: str | None = None, *, client: dict[str, str] | None,
-               coerced: list[str]) -> types.CallToolResult:
+               coerced: list[str], span: Span | None = None) -> types.CallToolResult:
         """把 HTTP 的返回（或本层的错误）交给调用方，并记一行运行日志：取上下文成功时只交出 _shown 的部分，其余原样。
-        status 为 None 表示没有拿到 HTTP 的答复。"""
+        status 为 None 表示没有拿到 HTTP 的答复。开了追踪的，日志写完再把这一行交给追踪收尾（tracing 模块）。"""
         try:
             body = json.loads(text)
         except ValueError:
@@ -517,8 +542,10 @@ class WorldTools:
         shown = None if failed else _shown(name, body)
         if shown is not None:
             text = json.dumps(shown, ensure_ascii=False, separators=(",", ":"))
-        self.log.write(name, arguments, status, code if failed else None, text, body, idempotency_key,
-                       client=client, coerced=coerced)
+        line = self.log.write(name, arguments, status, code if failed else None, text, body, idempotency_key,
+                              client=client, coerced=coerced, trace_id=span.trace_id if span else None)
+        self.tracer.end(span, name, arguments=arguments, read=name in self.face.reads, line=line, status=status,
+                        failed=failed, body=body, shown=shown, error_code=code if failed else None)
         structured = shown if shown is not None else body if isinstance(body, dict) else None
         content = [types.TextContent(type="text", text=text)]
         if self.note:
@@ -527,10 +554,11 @@ class WorldTools:
         return types.CallToolResult(content=content, structured_content=structured, is_error=failed)
 
 
-async def _serve(url: str, token: str, log_dir: Path, face: Face, note: str | None = None) -> None:
+async def _serve(url: str, token: str, log_dir: Path, face: Face, note: str | None = None,
+                 tracer: Tracer | None = None) -> None:
     async with httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {token}",
                                  "User-Agent": user_agent("tkos-world-mcp")}, timeout=60) as http:
-        tools = WorldTools(http, RunLog(log_dir, face), face, note)
+        tools = WorldTools(http, RunLog(log_dir, face), face, note, tracer=tracer)
         server = Server("tkos-world", instructions=f"{face.instructions} {BUSY}",
                         on_list_tools=tools.list_tools, on_call_tool=tools.call_tool)
         async with stdio_server() as (read, write):
@@ -559,7 +587,11 @@ def main() -> None:
         log_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:  # 启动时就提示；之后每次调用仍照常，只是不记日志
         print(f"tkos-world-mcp: run log directory unavailable ({exc.__class__.__name__})", file=sys.stderr)
-    anyio.run(_serve, url.rstrip("/"), token, log_dir, selected, note)
+    tracer = tracing.from_env()
+    try:
+        anyio.run(_serve, url.rstrip("/"), token, log_dir, selected, note, tracer)
+    finally:
+        tracer.shutdown()
 
 
 if __name__ == "__main__":

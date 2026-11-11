@@ -31,7 +31,7 @@ RUN useradd --create-home --uid 10001 memory-service
 # 远程 MCP 的运行日志目录（ADR-0017 决定六）：属主先建好，挂上的空命名卷沿用这个属主。
 RUN mkdir -p /var/lib/tkos-world-mcp && chown memory-service:memory-service /var/lib/tkos-world-mcp
 RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
-    python -m pip install --no-cache-dir --no-index --find-links=/wheels "tkos-memory-service[s3,mcp]==$VERSION"
+    python -m pip install --no-cache-dir --no-index --find-links=/wheels "tkos-memory-service[s3,mcp,tracing]==$VERSION"
 
 # Installation is explicit; startup never seeds identities or runs migrations.
 # Every protocol this build supports can be installed from inside the image: profiles,

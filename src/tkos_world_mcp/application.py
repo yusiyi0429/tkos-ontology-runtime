@@ -53,14 +53,14 @@ def face(base: Face) -> Face:
 class ApplicationRunLog(RunLog):
     def write(self, tool: str, arguments: dict[str, Any], status: int | None, error_code: str | None, text: str,
               body: Any, idempotency_key: str | None, *, client: dict[str, str] | None, coerced: list[str],
-              chars_override: int | None = None) -> None:
+              chars_override: int | None = None, trace_id: str | None = None) -> dict[str, Any]:
         if tool.startswith(SOURCE_TOOL_PREFIX):
             arguments = source_log_arguments(tool, arguments)
             chars_override = len(text)
-            # 来源正文与报错都不能经引用、事件提取旁路进入日志。
+            # 来源正文与报错都不能经引用、事件提取旁路进入日志（追踪拿到的也是这一行，同样进不去）。
             text, body = "", None
-        super().write(tool, arguments, status, error_code, text, body, idempotency_key,
-                      client=client, coerced=coerced, chars_override=chars_override)
+        return super().write(tool, arguments, status, error_code, text, body, idempotency_key,
+                             client=client, coerced=coerced, chars_override=chars_override, trace_id=trace_id)
 
 
 class ApplicationTools(WorldTools):

@@ -21,6 +21,9 @@ mcp = [
     "jsonschema>=4.20",
     "mcp>=2.2,<3",
 ]
+tracing = [
+    "langfuse>=5,<6",
+]
 
 [project.scripts]
 tkos-memory-migrate = "memory_service_app.migrate:main"
@@ -37,6 +40,7 @@ tkos-task-writeback = "tkos_world_cli.task_writeback:main"
 [dependency-groups]
 dev = [
     "import-linter>=2.15",
+    "langfuse>=5,<6",
     "mcp>=2.2,<3",
     "pytest>=8.0",
     "pytest-timeout>=2.4.0",

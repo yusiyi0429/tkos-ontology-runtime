@@ -91,4 +91,4 @@ def test_remote_mcp_runs_from_the_api_image_only_when_a_public_url_is_given() ->
     start = (RELEASE / "start-offline.sh").read_text()
     assert 'if [[ -n "${public_url}" ]]; then\n  "${compose[@]}" up -d --no-build --pull never --wait world-mcp' in start
     assert "TKOS_WORLD_PUBLIC_URL=\n" in (RELEASE / ".env.example").read_text()
-    assert '"tkos-memory-service[s3,mcp]==$VERSION"' in (RELEASE.parents[1] / "Dockerfile").read_text()
+    assert '"tkos-memory-service[s3,mcp,tracing]==$VERSION"' in (RELEASE.parents[1] / "Dockerfile").read_text()

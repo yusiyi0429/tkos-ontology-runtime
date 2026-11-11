@@ -1,0 +1,266 @@
+"""world-mcp 工具调用的追踪：发到 Langfuse，每次工具调用一个 trace，默认关。
+
+开关与凭证（远程入口的容器里设；同事本机的 stdio 入口不设就不开）：
+- TKOS_WORLD_MCP_TRACING=langfuse 才开；空着就关；别的值在 stderr 提示一句，照样关。
+- TKOS_LANGFUSE_BASE_URL（例如 http://192.0.2.65:3000）、TKOS_LANGFUSE_PUBLIC_KEY；私钥只从
+  TKOS_LANGFUSE_SECRET_KEY_FILE 指的文件读，不收环境变量。TKOS_LANGFUSE_ENVIRONMENT 可选（例如 production）。
+- 缺一项、私钥文件读不了或是空的、没装 tracing extra、SDK 起不来：stderr 打一行，服务照常，不追踪。
+
+记什么（2026-11-11 本人定：写入全文、读取只记元数据）：
+- 一次工具调用一个 trace，根 observation（类型 tool）名就是工具名；session 是运行日志的会话，user 是调用主体
+  （<scope>/<主体>，本机入口没有）；tags 是契约版本、入口、客户端名，写入声明的 trigger 带 world-daily 的另打
+  agent:world-daily。
+- input 是解析回来的参数；来源工具不分入口一律是 source_log_arguments 的投影。metadata 是运行日志那一行的其余字段
+  加耗时。
+- output：写入只记答复里的回执级字段（标识、状态、版本、时刻，见 _receipt），答复带回的工作项正文、来源摘录、被引
+  事件不进；读只记上下文包 id、六问覆盖与预算摘要，返回的正文（Markdown、对象、事件）不进；来源工具只记 HTTP 状态。
+  失败的：读只记错误码，写入另记 HTTP 面的 message（不记 detail），来源工具都不记（错误码在 metadata 里）。
+- 交给 SDK 之前抹掉凭证一类的值（redacted），SDK 的 mask 再抹一遍。
+- 两项规则分：tool_ok（失败为 0，comment 是错误码）、latency_ok（耗时在预算内，comment 是耗时与预算）。
+
+不影响工具调用：结果先算好、运行日志先写，再交给这里；这里出什么错都只在 stderr 提示一次，不往外抛（SDK 与 OTel
+自己的 logger 每批发送失败还会各打一行，只有地址与端口）。SDK 在后台线程批量发（trace 走 OTLP 到
+/api/public/otel/v1/traces，分数到 /api/public/scores），发不出去只丢 trace。
+用自己的 TracerProvider，不接管进程全局的那个：mcp 库自己开的 OTel span 不发出去；trace id 每次自己生成，
+trace 不挂到 mcp 或客户端传来的父 span 下。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from importlib import metadata as package_metadata
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+from typing import Any, Callable, Mapping
+from uuid import uuid4
+
+from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
+
+MODE = "TKOS_WORLD_MCP_TRACING"
+BASE_URL, PUBLIC_KEY, SECRET_KEY_FILE = "TKOS_LANGFUSE_BASE_URL", "TKOS_LANGFUSE_PUBLIC_KEY", "TKOS_LANGFUSE_SECRET_KEY_FILE"
+ENVIRONMENT = "TKOS_LANGFUSE_ENVIRONMENT"
+CONTEXT_TOOLS = frozenset({"world_get_context", "world_get_company_context"})
+# 耗时预算（毫秒）：初值，运行日志以前没记耗时、没有数据可依；跑一周按 p95 再调。写入是 prepare + commit 两跳。
+BUDGET_MS = {"context": 8000, "read": 3000, "write": 5000}
+REDACTED = "[redacted]"
+_SECRET_KEY = re.compile(r"(?i)token|secret|password|passwd|authorization|cookie|credential|api[_-]?key|private[_-]?key")
+_BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+")
+_LANGFUSE_SECRET = re.compile(r"\bsk-lf-[A-Za-z0-9-]+")
+# world 的凭证是 token_urlsafe(48)：64 位，大小写字母和数字都有。UUID、十六进制摘要、引用与工具生成的幂等键都没有大写，不受影响。
+_LONG = re.compile(r"[A-Za-z0-9_-]{40,}")
+
+
+def _random(match: re.Match[str]) -> str:
+    text = match.group()
+    mixed = re.search("[A-Z]", text) and re.search("[a-z]", text) and re.search("[0-9]", text)
+    return REDACTED if mixed else text
+
+
+def redacted(value: Any) -> Any:
+    """抹掉凭证一类的值：键名像凭证的整项换掉；字符串里的 Bearer 头、Langfuse 私钥、像随机凭证的长串换掉。"""
+    if isinstance(value, dict):
+        return {key: REDACTED if isinstance(key, str) and _SECRET_KEY.search(key) else redacted(item)
+                for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redacted(item) for item in value]
+    if isinstance(value, str):
+        return _LONG.sub(_random, _LANGFUSE_SECRET.sub(REDACTED, _BEARER.sub(REDACTED, value)))
+    return value
+
+
+def _mask(*, data: Any, **_: Any) -> Any:
+    return redacted(data)
+
+
+def kind(tool: str, reads: Mapping[str, Any]) -> str:
+    """耗时预算按哪一类算：取上下文、其余的读、写入。"""
+    return "context" if tool in CONTEXT_TOOLS else "read" if tool in reads else "write"
+
+
+def _trigger(arguments: Any) -> str:
+    """写入声明里的 trigger；声明可能还是 JSON 字符串（新版 Codex 的传法），这时解析一次，解析不了当没有。"""
+    declaration = arguments.get("declaration") if isinstance(arguments, dict) else None
+    if isinstance(declaration, str):
+        try:
+            declaration = json.loads(declaration)
+        except ValueError:
+            return ""
+    trigger = declaration.get("trigger") if isinstance(declaration, dict) else None
+    return trigger if isinstance(trigger, str) else ""
+
+
+# 写入答复里留下的回执级字段：键名是 id、状态、版本、类型、时刻一类的标量；*_ids、*_versions 底下整个留（只有标识与版本号）。
+_RECEIPT_SCALAR = re.compile(r"(?:^|_)(id|status|state|version|type|epoch|at)$")
+_RECEIPT_COLLECTION = re.compile(r"(?:^|_)(ids|versions)$")
+_EMPTY = (None, {}, [])
+
+
+def _receipt(value: Any, keep: bool = False) -> Any:
+    """写入答复的回执级投影：逐层只留标识、状态、版本、时刻，正文、摘录、说明、标题一律不留，留空的层去掉。
+    写入答复可能整份带回工作项（来源摘录、待办说明）或被引事件全文，这些不能进 trace。"""
+    if isinstance(value, dict):
+        kept = {}
+        for key, item in value.items():
+            name = key if isinstance(key, str) else ""
+            if isinstance(item, (dict, list)):
+                inner = _receipt(item, keep or bool(_RECEIPT_COLLECTION.search(name)))
+            else:
+                inner = item if keep or _RECEIPT_SCALAR.search(name) or _RECEIPT_COLLECTION.search(name) else None
+            if inner not in _EMPTY:
+                kept[key] = inner
+        return kept
+    if isinstance(value, list):
+        inners = (_receipt(item, keep) if isinstance(item, (dict, list)) else item if keep else None for item in value)
+        return [inner for inner in inners if inner not in _EMPTY]
+    return value if keep else None
+
+
+def payload(tool: str, *, arguments: Any, read: bool, line: Mapping[str, Any], status: int | None, failed: bool,
+            body: Any, shown: Any) -> tuple[Any, dict[str, Any], dict[str, Any]]:
+    """trace 的 input、output、metadata（抹过凭证）。arguments 是解析回来的参数，line 是运行日志的那一行。
+    来源工具的参数不分入口一律先投影：/mcp 上没有来源工具，调了也会带着原文来（运行日志在那条入口不投影）。"""
+    source = tool.startswith(SOURCE_TOOL_PREFIX)
+    output: dict[str, Any] = {"status": status}
+    error = body.get("error") if isinstance(body, dict) else None
+    if source:
+        pass  # 来源正文与报错都不进（同运行日志）
+    elif failed:
+        if isinstance(error, dict):  # 读只记错误码（同运行日志）；写入另记 HTTP 面的 message，不记 detail
+            output["error"] = {key: error[key] for key in (("code",) if read else ("code", "message")) if key in error}
+    elif read:
+        if isinstance(shown, dict):
+            output.update({key: shown[key] for key in ("context_pack_id", "coverage", "budget") if key in shown})
+    elif body is not None:
+        output["result"] = _receipt(body)
+    given = source_log_arguments(tool, arguments) if source else arguments
+    meta = {key: value for key, value in line.items() if key != "arguments"}
+    return redacted(given), redacted(output), redacted(meta)
+
+
+@dataclass
+class Span:
+    observation: Any
+    trace_id: str
+    started: float
+    budget_ms: int
+
+
+class Tracer:
+    """不追踪（默认）：每个方法什么都不做。"""
+
+    def start(self, tool: str, arguments: Any, *, kind: str, session: str, principal: str | None,
+              client: Mapping[str, str] | None, contract_version: str, channel: str) -> Span | None:
+        return None
+
+    def end(self, span: Span | None, tool: str, *, arguments: Any, read: bool, line: Mapping[str, Any],
+            status: int | None, failed: bool, body: Any = None, shown: Any = None,
+            error_code: str | None = None) -> None:
+        return None
+
+    def shutdown(self) -> None:
+        return None
+
+
+class LangfuseTracer(Tracer):
+    def __init__(self, client: Any, propagate: Callable[..., Any]) -> None:
+        self.client, self.propagate = client, propagate
+        self.warned = False
+
+    def _warn(self, exc: BaseException) -> None:
+        if not self.warned:  # 只提示一次：Langfuse 一直不可用时不刷屏
+            self.warned = True
+            print(f"tkos-world-mcp: tracing skipped ({exc.__class__.__name__}); tool calls are unaffected.", file=sys.stderr)
+
+    def start(self, tool: str, arguments: Any, *, kind: str, session: str, principal: str | None,
+              client: Mapping[str, str] | None, contract_version: str, channel: str) -> Span | None:
+        try:
+            tags = [contract_version, f"channel:{channel}"]
+            if client and isinstance(client.get("name"), str):
+                tags.append(f"client:{client['name'][:80]}")
+            if "world-daily" in _trigger(arguments):
+                tags.append("agent:world-daily")
+            trace_id = uuid4().hex
+            with self.propagate(user_id=principal, session_id=session, tags=tags, trace_name=tool):
+                observation = self.client.start_observation(trace_context={"trace_id": trace_id}, name=tool,
+                                                            as_type="tool")
+            return Span(observation, trace_id, time.perf_counter(), BUDGET_MS[kind])
+        except Exception as exc:  # noqa: BLE001 追踪的任何错都不能变成工具调用的错
+            self._warn(exc)
+            return None
+
+    def end(self, span: Span | None, tool: str, *, arguments: Any, read: bool, line: Mapping[str, Any],
+            status: int | None, failed: bool, body: Any = None, shown: Any = None,
+            error_code: str | None = None) -> None:
+        if span is None:
+            return
+        try:
+            elapsed = round((time.perf_counter() - span.started) * 1000)
+            given, output, meta = payload(tool, arguments=arguments, read=read, line=line, status=status,
+                                          failed=failed, body=body, shown=shown)
+            span.observation.update(input=given, output=output, metadata={**meta, "elapsed_ms": elapsed},
+                                    level="ERROR" if failed else None, status_message=error_code)
+            span.observation.end()
+            scored = {"trace_id": span.trace_id, "observation_id": span.observation.id, "data_type": "BOOLEAN"}
+            self.client.create_score(name="tool_ok", value=0 if failed else 1, comment=error_code, **scored)
+            self.client.create_score(name="latency_ok", value=1 if elapsed <= span.budget_ms else 0,
+                                     comment=f"{elapsed} ms / budget {span.budget_ms} ms", **scored)
+        except Exception as exc:  # noqa: BLE001
+            self._warn(exc)
+
+    def shutdown(self) -> None:
+        try:
+            # 发完缓冲里的：先刷 span（上限 30 秒），再等分数队列（每批最多 3 次、每次 5 秒超时，另加退避）。
+            # 连接被拒时几秒就完；Langfuse 挂住（18:21 实测 17 秒）或丢包时可能超过 docker stop 的 10 秒，被强杀的只丢 trace。
+            self.client.shutdown()
+        except Exception as exc:  # noqa: BLE001
+            self._warn(exc)
+
+
+def _off(reason: str) -> Tracer:
+    print(f"tkos-world-mcp: tracing is off: {reason}.", file=sys.stderr)
+    return Tracer()
+
+
+def _release() -> str | None:
+    try:
+        return package_metadata.version("tkos-memory-service")
+    except package_metadata.PackageNotFoundError:
+        return None
+
+
+def from_env(environ: Mapping[str, str] = os.environ) -> Tracer:
+    """按环境变量建追踪；不开或开不了都交回不追踪的 Tracer，不让服务起不来。"""
+    mode = environ.get(MODE, "").strip()
+    if not mode:
+        return Tracer()
+    if mode != "langfuse":
+        return _off(f"{MODE} must be langfuse or empty, not {mode[:40]!r}")
+    base_url = environ.get(BASE_URL, "").strip().rstrip("/")
+    public_key = environ.get(PUBLIC_KEY, "").strip()
+    secret_file = environ.get(SECRET_KEY_FILE, "").strip()
+    missing = [name for name, value in ((BASE_URL, base_url), (PUBLIC_KEY, public_key), (SECRET_KEY_FILE, secret_file))
+               if not value]
+    if missing:
+        return _off(f"{', '.join(missing)} not set")
+    try:
+        secret_key = Path(secret_file).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as exc:
+        return _off(f"cannot read {SECRET_KEY_FILE} ({exc.__class__.__name__})")
+    if not secret_key:
+        return _off(f"{SECRET_KEY_FILE} is empty")
+    try:
+        from langfuse import Langfuse, propagate_attributes
+        from opentelemetry.sdk.trace import TracerProvider
+    except ImportError:
+        return _off("the tracing extra (langfuse) is not installed")
+    try:
+        client = Langfuse(public_key=public_key, secret_key=secret_key, base_url=base_url, timeout=5,
+                          environment=environ.get(ENVIRONMENT, "").strip() or None, release=_release(),
+                          tracer_provider=TracerProvider(), mask=_mask)
+    except Exception as exc:  # noqa: BLE001
+        return _off(f"the Langfuse client did not start ({exc.__class__.__name__})")
+    print(f"tkos-world-mcp: tracing tool calls to Langfuse at {base_url}.", file=sys.stderr)
+    return LangfuseTracer(client, propagate_attributes)

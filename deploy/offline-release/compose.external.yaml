@@ -257,6 +257,14 @@ services:
       TKOS_WORLD_MCP_HOST: 0.0.0.0
       TKOS_WORLD_MCP_PORT: "8020"
       TKOS_WORLD_MCP_LOG_DIR: /var/lib/tkos-world-mcp
+      # 追踪：每次工具调用发一个 trace 到 Langfuse（tkos_world_mcp.tracing），默认关，WORLD_MCP_TRACING=langfuse 才开。
+      # 私钥只走文件（下面的 secrets）；Langfuse 不可达只丢 trace，不影响工具调用。
+      TKOS_WORLD_MCP_TRACING: ${WORLD_MCP_TRACING:-}
+      TKOS_LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
+      TKOS_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      TKOS_LANGFUSE_SECRET_KEY_FILE: ${LANGFUSE_SECRET_KEY_FILE:+/run/secrets/langfuse-secret-key}
+      TKOS_LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-}
+    secrets: [langfuse-secret-key]
     volumes:
       - world-mcp-runs:/var/lib/tkos-world-mcp
     ports:
@@ -288,6 +296,9 @@ secrets:
   # PG 走 TLS 时：连接串带 ?sslmode=verify-full&sslrootcert=/run/secrets/postgres-ca，.env 的 POSTGRES_CA_FILE 写 CA 的主机路径。
   postgres-ca:
     file: ${POSTGRES_CA_FILE:-/dev/null}
+  # world-mcp 追踪用的 Langfuse 私钥，也是可选的：.env 的 LANGFUSE_SECRET_KEY_FILE 写主机路径，空着挂 /dev/null，程序不读它。
+  langfuse-secret-key:
+    file: ${LANGFUSE_SECRET_KEY_FILE:-/dev/null}
 
 # 只有一个普通 bridge 网络：容器要能出主机连库（app-host-4 的 5432）和 MinIO（app-host-3）。自带库时的 internal 网络
 # data-internal 出不了主机，外接后不再需要。只放 app-host-1 进来靠对端的 pg_hba、MinIO 和防火墙。

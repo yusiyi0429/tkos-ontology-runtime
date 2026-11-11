@@ -20,7 +20,9 @@
 - TKOS_WORLD_PUBLIC_URL：对外地址，例如 https://world.example.com。受保护资源是 <对外地址>/mcp，授权服务是对外地址本身；
 - TKOS_WORLD_CONTRACT_VERSION：tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto；
 - TKOS_WORLD_MCP_LOG_DIR：运行日志目录，默认 artifacts/world-mcp-runs；
-- TKOS_WORLD_MCP_HOST、TKOS_WORLD_MCP_PORT：监听地址，默认 127.0.0.1:8020。
+- TKOS_WORLD_MCP_HOST、TKOS_WORLD_MCP_PORT：监听地址，默认 127.0.0.1:8020；
+- 追踪（发到 Langfuse，默认关）：TKOS_WORLD_MCP_TRACING 与 TKOS_LANGFUSE_*，见 tracing 模块。trace 的入口
+  /mcp 记作 agent，/app/mcp 记作 app。
 """
 from __future__ import annotations
 
@@ -51,8 +53,10 @@ from starlette.routing import Mount, Route
 from tkos_world_cli import user_agent
 from tkos_world_cli.cli import AUTO, listed_contract
 
+from . import tracing
 from .server import BUSY, CONTRACT_VERSIONS, Face, RunLog, WorldTools, _error, face_for, narrowed
 from .application import ApplicationRunLog, ApplicationTools, face as application_face
+from .tracing import Tracer
 
 TOOL = "tkos-world-mcp-remote"
 KEEP_SECONDS, RECHECK_SECONDS = 30 * 86400, 3600
@@ -137,9 +141,10 @@ class RemoteTools:
     """按会话分派：每个会话第一次用到时选面、建 WorldTools，之后沿用；会话结束随之回收。"""
 
     def __init__(self, http: httpx.AsyncClient, log_dir: Path, version: str, tokens: WorldTokens | None = None,
-                 application: bool = False) -> None:
+                 application: bool = False, tracer: Tracer | None = None) -> None:
         self.http, self.log_dir, self.version, self.tokens = http, log_dir, version, tokens
         self.application = application
+        self.tracer = tracer or Tracer()
         self.sessions: weakref.WeakKeyDictionary[ServerSession, WorldTools | None] = weakref.WeakKeyDictionary()
         self.pruned_at = 0.0
 
@@ -173,7 +178,8 @@ class RemoteTools:
         self.prune()
         handler = ApplicationTools if self.application else WorldTools
         logger = ApplicationRunLog if self.application else RunLog
-        tools = face and handler(http, logger(self.log_dir, face, principal=token.subject), face)  # type: ignore[arg-type]
+        tools = face and handler(http, logger(self.log_dir, face, principal=token.subject), face,  # type: ignore[arg-type]
+                                 tracer=self.tracer, channel="app" if self.application else "agent")
         if tools is not None:  # 认不出就下次再认：scope 后来有了对象、HTTP 面恢复，同一会话照样能用
             self.sessions[ctx.session] = tools
         return tools
@@ -225,11 +231,12 @@ async def _unavailable(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"error": {"code": "INTERNAL", "message": "internal error"}}, status_code=500)
 
 
-def _channel(api_url: str, public_url: str, log_dir: Path, version: str, application: bool = False) -> Starlette:
+def _channel(api_url: str, public_url: str, log_dir: Path, version: str, application: bool = False,
+             tracer: Tracer | None = None) -> Starlette:
     public = public_url.rstrip("/")
     http = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=60)
     tokens = WorldTokens(http)
-    tools = RemoteTools(http, log_dir, version, tokens, application)
+    tools = RemoteTools(http, log_dir, version, tokens, application, tracer)
     instructions = "world 本人应用：逐项准备、明确确认、提交与读回；准备不是批准，动作以支持清单为准。" if application else INSTRUCTIONS
     server = Server("tkos-world-app" if application else "tkos-world", instructions=f"{instructions} {BUSY}", on_list_tools=tools.list_tools,
                     on_call_tool=tools.call_tool)
@@ -261,14 +268,17 @@ def _channel(api_url: str, public_url: str, log_dir: Path, version: str, applica
     return app
 
 
-def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO) -> Starlette:
-    """Same service, separate authenticated MCP channels and resource metadata."""
-    legacy = _channel(api_url, public_url, log_dir, version)
-    application = _channel(api_url, public_url, log_dir / "application", version, application=True)
+def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO,
+               tracer: Tracer | None = None) -> Starlette:
+    """Same service, separate authenticated MCP channels and resource metadata. 两条通道共用一个追踪，进程退出时收尾。"""
+    tracer = tracer or Tracer()
+    legacy = _channel(api_url, public_url, log_dir, version, tracer=tracer)
+    application = _channel(api_url, public_url, log_dir / "application", version, application=True, tracer=tracer)
 
     @asynccontextmanager
     async def lifespan(_app):
         async with AsyncExitStack() as stack:
+            stack.callback(tracer.shutdown)  # 最先登记、最后执行：两条通道都关了再把缓冲里的 trace 发完
             await stack.enter_async_context(legacy.router.lifespan_context(legacy))
             await stack.enter_async_context(application.router.lifespan_context(application))
             yield
@@ -294,7 +304,7 @@ def main() -> None:
     log_dir = Path(os.environ.get("TKOS_WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
     import uvicorn
 
-    uvicorn.run(create_app(api_url, public_url, log_dir, version),
+    uvicorn.run(create_app(api_url, public_url, log_dir, version, tracing.from_env()),
                 host=os.environ.get("TKOS_WORLD_MCP_HOST", "127.0.0.1"),
                 port=int(os.environ.get("TKOS_WORLD_MCP_PORT", "8020")))
 

@@ -677,6 +677,15 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - nginx 按 `nginx/world-02.conf` 更新 `world.example.com` 一段：`= /mcp` 与 `/.well-known/oauth-protected-resource` 转 8051，其余照旧转 8050。`world-02.example.com` 不开远程 MCP（它只认对外地址的 Host）。
 - 给同事签设密码用的码见 `credential-operations.md`「远程 MCP 的登录账号」。远程 MCP 的运行日志在命名卷 `tkos-world-02_world-mcp-runs`，保留 30 天。
 
+### 19.1 工具调用的追踪（Langfuse，默认关）
+
+world-mcp 每次工具调用发一个 trace 到 app-host-2 的 Langfuse（`src/tkos_world_mcp/tracing.py`）：写入工具的参数全文（答复只记标识、状态、版本、时刻）、读工具只记引用与字数等元数据、来源工具不分入口只记投影，凭证一类的值先抹掉；另带两项规则分 `tool_ok`、`latency_ok`。Langfuse 不可达只丢 trace，工具调用照旧。只有带 `tracing` extra 的镜像才有（Dockerfile 装 `[s3,mcp,tracing]`）。外接版（固定部署目录）开启：
+
+- Langfuse 侧先有项目和一对 key。私钥写成固定目录的 `secrets/langfuse-secret-key`（属主 10001:0、权限 440），不进 `.env`、不进命令行。
+- `.env` 填四行：`WORLD_MCP_TRACING=langfuse`、`LANGFUSE_BASE_URL=http://192.0.2.65:3000`、`LANGFUSE_PUBLIC_KEY=<公钥>`、`LANGFUSE_SECRET_KEY_FILE=./secrets/langfuse-secret-key`（`LANGFUSE_ENVIRONMENT` 示例里是 `production`）。
+- 只重建 world-mcp（写法同 `external-swap/h6-swap.sh`）：`docker compose --project-directory … -p tkos-prod-world-ontology -f compose.yaml --env-file .env --profile remote-mcp up -d --no-deps --no-build --pull never --wait world-mcp`。启动日志有一行 `tracing tool calls to Langfuse at …`；少一项或私钥读不了是 `tracing is off: …`，服务照常。
+- 关掉：`WORLD_MCP_TRACING=` 空着再重建 world-mcp。开着时运行日志每行另记 `trace_id`，和 Langfuse 里的 trace 对得上。
+
 ## 已核与未验证
 
 已核（2026-09-28 本机）：用 `build_images.py` 对 49abd15 构建 amd64 与 arm64、对 7c58d9e（合入 #57）构建 arm64，镜像内 0.2 安装材料与提交源码一致、协议支持集合含 0.2，镜像包 `docker load` 可加载。本机预演（项目 `tkos-world-02-rehearsal`、端口 8051、7c58d9e 的 arm64 镜像、同一份 compose 与本目录的脚本，`spec-smoke.json` 用第 2 步那行命令生成）：第 3 步；第 4–5 步两个 scope 各两遍（第一遍各装 profile、策略、登记与三个域的激活策略、签 9 枚凭证；第二遍供给与凭证跳过、profile 报已安装）；实验 scope 的 `--probe-only` 13 项全过，对它跑完整冒烟在建任何对象之前 FAIL；冒烟 scope 的完整冒烟两遍（94 项、92 项全过），第二遍沿用骨架并带 `--mcp-cli`（CLI 三项、MCP 四项与两条事件的 HTTP 读回全过）。收尾时库里两个 scope，实验 scope 的对象、事件、回执都是 0，冒烟 scope 18 个对象、62 条事件、62 张回执。预演栈已 `down -v`。

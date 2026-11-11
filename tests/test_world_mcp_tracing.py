@@ -1,0 +1,382 @@
+"""world-mcp 的追踪（tracing 模块）：默认关；开了每次工具调用一个 trace；写入全文、读取只记元数据、来源工具只记投影；
+凭证一类的值抹掉；追踪出任何错都不影响工具调用；真 SDK 把 trace 与两项规则分发到 Langfuse 的两个端点。
+
+不连数据库、不连真 Langfuse：HTTP 面用 httpx.MockTransport，Langfuse 用本进程起的假服务。
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+import gzip
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import secrets
+import socket
+import threading
+import time
+from types import SimpleNamespace
+from uuid import uuid4
+
+import anyio
+import httpx
+import pytest
+
+pytest.importorskip("mcp")
+from mcp import types  # noqa: E402
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser  # noqa: E402
+from mcp.server.auth.provider import AccessToken  # noqa: E402
+from starlette.requests import Request  # noqa: E402
+
+from tkos_world_mcp import tracing  # noqa: E402
+from tkos_world_mcp.remote import RemoteTools  # noqa: E402
+
+OBJECT, EVENT, SELECTION = (str(uuid4()) for _ in range(3))
+PRINCIPAL = f"{uuid4()}/{uuid4()}"
+CLIENT = {"name": "tracing-test-client", "version": "9"}
+WORLD_TOKEN = secrets.token_urlsafe(48)  # 和 world 签的凭证同一形态
+DECLARATION = {"scene": f"{OBJECT}@1", "trigger": "world-daily 每日定时任务 2026-11-11",
+               "human_acceptance": {"required": True, "acceptor": OBJECT}}
+EVENT_ARGS = {"category": "other", "subject_refs": [f"{OBJECT}@1"], "occurred_at": "2026-11-11T09:00:00+08:00",
+              "content": {"summary": "今日摘要：完成追踪方案", "note": f"误贴的凭证 {WORLD_TOKEN}"},
+              "declaration": DECLARATION, "idempotency_key": f"world-mcp-{uuid4()}"}
+RECEIPT = {"receipt_id": str(uuid4()), "event_id": EVENT, "status": "committed"}
+MARKDOWN = "# 只给模型看的上下文正文"
+PACK = {"context_pack_id": str(uuid4()), "context_pack": {"markdown": MARKDOWN, "chars": len(MARKDOWN)},
+        "coverage": {"why": True}, "budget": {"used_chars": len(MARKDOWN), "max_chars": 4000}, "plan": {"trimmed": []}}
+PRIVATE = "仅限来源的私密摘录"
+
+
+class Session:
+    client_params = SimpleNamespace(client_info=types.Implementation(**CLIENT))
+
+
+class FakeObservation:
+    def __init__(self, calls: list, fail: str | None) -> None:
+        self.calls, self.fail, self.id = calls, fail, "0123456789abcdef"
+
+    def update(self, **fields):
+        if self.fail == "update":
+            raise RuntimeError("update broke")
+        self.calls.append(("update", fields))
+
+    def end(self):
+        self.calls.append(("end", {}))
+
+
+class FakeLangfuse:
+    """记下追踪交给 SDK 的每一步；fail 指定哪一步抛错。"""
+
+    def __init__(self, fail: str | None = None) -> None:
+        self.calls: list = []
+        self.fail = fail
+        self.propagated: list[dict] = []
+
+    @contextmanager
+    def propagate(self, **attributes):
+        self.propagated.append(attributes)
+        yield
+
+    def start_observation(self, **fields):
+        if self.fail == "start":
+            raise RuntimeError("start broke")
+        self.calls.append(("start", fields))
+        return FakeObservation(self.calls, self.fail)
+
+    def create_score(self, **fields):
+        if self.fail == "score":
+            raise RuntimeError("score broke")
+        self.calls.append(("score", fields))
+
+    def shutdown(self):
+        self.calls.append(("shutdown", {}))
+
+    def step(self, kind: str) -> list[dict]:
+        return [fields for name, fields in self.calls if name == kind]
+
+
+def call(tmp_path, tracer, name, arguments, response, *, application=False):
+    """经远程入口的 RemoteTools 办一次工具调用，交回结果、HTTP 面收到的请求与运行日志那一行。"""
+    requests = []
+
+    def reply(request):
+        requests.append(request)
+        return response(request) if callable(response) else response
+
+    async def run():
+        token = AccessToken(token="fake-tracing-test-token", client_id="test-client", scopes=[], subject=PRINCIPAL,
+                            claims={"access_level": "full"})
+        ctx = SimpleNamespace(session=Session(), request=Request({"type": "http", "user": AuthenticatedUser(token)}))
+        async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply)) as http:
+            remote = RemoteTools(http, tmp_path, "tkos.world/0.3", application=application, tracer=tracer)
+            result = await remote.call_tool(ctx, types.CallToolRequestParams(name=name, arguments=arguments))
+            tools = await remote.tools_for(ctx)
+            return result, requests, json.loads(tools.log.path.read_text()), tools.log.session
+
+    return anyio.run(run)
+
+
+def prepared(request):
+    if request.url.path == "/v1/actions/prepare":
+        return httpx.Response(200, json={"expected_versions": []})
+    return httpx.Response(200, json=RECEIPT)
+
+
+def test_redaction_removes_credentials_and_keeps_ids_refs_digests_and_generated_keys():
+    key = f"world-mcp-{uuid4()}"
+    digest = "a" * 64
+    value = {"token": "x", "Authorization": "y", "api_key": "z", "secret_note": "w", "password": "p",
+             "idempotency_key": key, "digest": digest, "ref": f"{OBJECT}@3#why",
+             "text": f"头 Bearer {WORLD_TOKEN} 尾，私钥 sk-lf-{uuid4()}，凭证 {WORLD_TOKEN}",
+             "list": [WORLD_TOKEN, OBJECT]}
+    clean = tracing.redacted(value)
+    assert all(clean[name] == tracing.REDACTED for name in ("token", "Authorization", "api_key", "secret_note", "password"))
+    assert (clean["idempotency_key"], clean["digest"], clean["ref"]) == (key, digest, f"{OBJECT}@3#why")
+    assert WORLD_TOKEN not in json.dumps(clean) and "sk-lf-" not in json.dumps(clean)
+    assert clean["text"].startswith("头 [redacted] 尾") and clean["list"] == [tracing.REDACTED, OBJECT]
+
+
+def test_tracing_is_off_unless_asked_and_a_bad_setup_only_warns(tmp_path, capsys):
+    assert type(tracing.from_env({})) is tracing.Tracer and capsys.readouterr().err == ""
+    assert type(tracing.from_env({tracing.MODE: "otel"})) is tracing.Tracer
+    assert "must be langfuse" in capsys.readouterr().err
+    assert type(tracing.from_env({tracing.MODE: "langfuse"})) is tracing.Tracer
+    said = capsys.readouterr().err
+    assert all(name in said for name in (tracing.BASE_URL, tracing.PUBLIC_KEY, tracing.SECRET_KEY_FILE))
+    env = {tracing.MODE: "langfuse", tracing.BASE_URL: "http://127.0.0.1:9", tracing.PUBLIC_KEY: "pk-lf-test",
+           tracing.SECRET_KEY_FILE: str(tmp_path / "missing")}
+    assert type(tracing.from_env(env)) is tracing.Tracer and "cannot read" in capsys.readouterr().err
+    (tmp_path / "empty").write_text("\n")
+    assert type(tracing.from_env({**env, tracing.SECRET_KEY_FILE: str(tmp_path / "empty")})) is tracing.Tracer
+    assert "is empty" in capsys.readouterr().err
+
+
+def test_a_write_is_traced_in_full_with_its_trace_attributes_and_two_rule_scores(tmp_path):
+    fake = FakeLangfuse()
+    result, requests, line, session = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate),
+                                           "world_record_event", EVENT_ARGS, prepared)
+    assert not result.is_error and [r.url.path for r in requests] == ["/v1/actions/prepare", "/v1/actions"]
+    [attributes] = fake.propagated
+    assert attributes["user_id"] == PRINCIPAL and attributes["session_id"] == session
+    assert attributes["trace_name"] == "world_record_event"
+    assert attributes["tags"] == ["tkos.world/0.3", "channel:agent", "client:tracing-test-client", "agent:world-daily"]
+    [started] = fake.step("start")
+    assert started["name"] == "world_record_event" and started["as_type"] == "tool"
+    assert started["trace_context"]["trace_id"] == line["trace_id"] and len(line["trace_id"]) == 32
+    [updated] = fake.step("update")
+    assert updated["input"]["content"]["summary"] == EVENT_ARGS["content"]["summary"]
+    assert WORLD_TOKEN not in json.dumps(fake.calls, ensure_ascii=False)
+    assert updated["output"] == {"status": 200, "result": RECEIPT}
+    assert updated["metadata"]["idempotency_key"] == EVENT_ARGS["idempotency_key"]
+    assert "arguments" not in updated["metadata"] and updated["metadata"]["elapsed_ms"] >= 0
+    assert updated["level"] is None and updated["status_message"] is None
+    assert [name for name, _ in fake.calls] == ["start", "update", "end", "score", "score"]
+    scores = {score["name"]: score for score in fake.step("score")}
+    assert scores["tool_ok"]["value"] == 1 and scores["latency_ok"]["value"] == 1
+    assert {score["trace_id"] for score in scores.values()} == {line["trace_id"]}
+    assert {score["data_type"] for score in scores.values()} == {"BOOLEAN"}
+
+
+def test_a_refused_write_scores_zero_with_its_error_code(tmp_path):
+    fake = FakeLangfuse()
+    refusal = {"error": {"code": "INVALID_REQUEST", "message": "An Agent write must declare its scene."}}
+    result, _, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event",
+                              {**EVENT_ARGS, "declaration": None}, httpx.Response(422, json=refusal))
+    assert result.is_error and line["error_code"] == "INVALID_REQUEST"
+    [updated] = fake.step("update")
+    assert updated["output"] == {"status": 422, "error": refusal["error"]}
+    assert updated["level"] == "ERROR" and updated["status_message"] == "INVALID_REQUEST"
+    assert "agent:world-daily" not in fake.propagated[0]["tags"]
+    scores = {score["name"]: score for score in fake.step("score")}
+    assert scores["tool_ok"]["value"] == 0 and scores["tool_ok"]["comment"] == "INVALID_REQUEST"
+
+
+def test_a_read_keeps_its_arguments_but_not_the_content_it_returned(tmp_path):
+    fake = FakeLangfuse()
+    arguments = {"object_id": OBJECT, "question": "为什么做这件事？"}
+    result, _, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_get_context",
+                              arguments, httpx.Response(200, json=PACK))
+    assert not result.is_error and MARKDOWN in result.content[0].text  # 调用方照样拿到正文
+    [updated] = fake.step("update")
+    assert updated["input"] == arguments
+    assert updated["output"] == {"status": 200, "context_pack_id": PACK["context_pack_id"],
+                                 "coverage": PACK["coverage"], "budget": {**PACK["budget"], "trimmed": {}}}
+    assert MARKDOWN not in json.dumps(fake.calls, ensure_ascii=False)
+    assert updated["metadata"]["context_pack_id"] == line["context_pack_id"]
+    latency = {score["name"]: score for score in fake.step("score")}["latency_ok"]
+    assert latency["comment"].endswith("budget 8000 ms")
+
+
+@pytest.mark.parametrize("status", [200, 403])
+def test_a_source_tool_hands_the_trace_only_the_logged_projection(tmp_path, status):
+    fake = FakeLangfuse()
+    increment = {"source_id": "source:1", "snapshot_version": "snapshot:2", "batch_id": "batch:3",
+                 "items": [{"item_id": "item:1", "item_version": "v1", "classification": "fact", "quote": PRIVATE,
+                            "value": PRIVATE}]}  # 形状同 test_world_source_logging_mcp
+    body = {"items": [{"text": PRIVATE}]} if status == 200 else {"error": {"code": "SOURCE_REVOKED", "message": PRIVATE}}
+    result, _, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_app_sources_ingest",
+                              {"selection_id": SELECTION, "selection_version": 1, "increment": increment},
+                              httpx.Response(status, json=body), application=True)
+    assert result.is_error == (status == 403)
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False)
+    [updated] = fake.step("update")
+    assert updated["input"] == line["arguments"] and updated["output"] == {"status": status}
+    assert "channel:app" in fake.propagated[0]["tags"]
+
+
+def test_a_write_answer_reaches_the_trace_only_as_its_ids_versions_and_statuses(tmp_path):
+    """写入的答复可能整份带回工作项（来源摘录、待办说明）或被引事件全文：output 只留回执级字段（独立核验 18:55 第 1 条）。"""
+    fake = FakeLangfuse()
+    item = str(uuid4())
+    body = {"synced": True, "item": {"item_id": item, "version": 2, "status": "rejected", "title": PRIVATE,
+                                     "request": {"source": {"quote": PRIVATE}}, "pending": {"message": PRIVATE},
+                                     "recorded_at": "2026-11-11T10:00:00Z"},
+            "source_events": [{"event_id": EVENT, "content": {"text": PRIVATE}}]}
+    result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_app_reject_work_item",
+                           {"item_id": item, "expected_version": 1, "reason": None}, httpx.Response(200, json=body),
+                           application=True)
+    assert not result.is_error and PRIVATE in result.content[0].text  # 调用方照样拿到整份答复
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False)
+    [updated] = fake.step("update")
+    assert updated["output"] == {"status": 200, "result": {
+        "item": {"item_id": item, "version": 2, "status": "rejected", "recorded_at": "2026-11-11T10:00:00Z"},
+        "source_events": [{"event_id": EVENT}]}}
+
+
+def test_a_source_tool_called_on_the_agent_channel_still_reaches_the_trace_only_projected(tmp_path):
+    """/mcp 上没有来源工具，调了答 INVALID_ARGUMENTS；trace 不分通道，来源工具的参数一律先投影（独立核验第 2 条）。"""
+    fake = FakeLangfuse()
+    increment = {"source_id": "source:1", "snapshot_version": "snapshot:2", "batch_id": "batch:3",
+                 "items": [{"item_id": "item:1", "item_version": "v1", "classification": "fact", "quote": PRIVATE}]}
+    result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_app_sources_ingest",
+                           {"selection_id": SELECTION, "selection_version": 1, "increment": increment},
+                           httpx.Response(200, json={}))
+    assert result.is_error and json.loads(result.content[0].text)["error"]["code"] == "INVALID_ARGUMENTS"
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False)
+    [updated] = fake.step("update")
+    assert updated["input"]["source_id"] == "source:1" and updated["output"] == {"status": None}
+
+
+def test_a_failed_read_reaches_the_trace_only_with_its_error_code(tmp_path):
+    fake = FakeLangfuse()
+    refusal = {"error": {"code": "NOT_FOUND", "message": f"没有 {PRIVATE}", "detail": {"echo": PRIVATE}}}
+    result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_get_object",
+                           {"object_id": OBJECT}, httpx.Response(404, json=refusal))
+    assert result.is_error
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False)
+    assert fake.step("update")[0]["output"] == {"status": 404, "error": {"code": "NOT_FOUND"}}
+
+
+@pytest.mark.parametrize("fail", ["start", "update", "score"])
+def test_a_broken_tracer_never_changes_the_tool_call(tmp_path, capsys, fail):
+    fake = FakeLangfuse(fail)
+    tracer = tracing.LangfuseTracer(fake, fake.propagate)
+    result, requests, line, _ = call(tmp_path, tracer, "world_record_event", EVENT_ARGS, prepared)
+    assert not result.is_error and json.loads(result.content[0].text) == RECEIPT
+    assert [r.url.path for r in requests] == ["/v1/actions/prepare", "/v1/actions"]
+    assert ("trace_id" in line) == (fail != "start")
+    said = capsys.readouterr().err
+    assert said.count("tracing skipped") == 1 and "tool calls are unaffected" in said
+
+
+def test_an_untraced_call_logs_no_trace_id(tmp_path):
+    _, _, line, _ = call(tmp_path, tracing.Tracer(), "world_record_event", EVENT_ARGS, prepared)
+    assert "trace_id" not in line
+
+
+class FakeLangfuseServer:
+    """假的 Langfuse：收 OTLP（gzip 的 protobuf）与分数（JSON），只记下来，一律答 200。"""
+
+    def __init__(self) -> None:
+        self.spans: list = []
+        self.scores: list[dict] = []
+        self.authorized: set[bool] = set()
+        server = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                server.authorized.add(self.headers.get("Authorization", "").startswith("Basic "))
+                if self.path == "/api/public/otel/v1/traces":
+                    from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+                    if self.headers.get("Content-Encoding") == "gzip":
+                        raw = gzip.decompress(raw)
+                    request = ExportTraceServiceRequest.FromString(raw)
+                    server.spans.extend(span for resource in request.resource_spans
+                                        for scope in resource.scope_spans for span in scope.spans)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-protobuf")
+                    self.end_headers()
+                    return
+                if self.path == "/api/public/scores":
+                    body = json.loads(raw)
+                    server.scores.extend(body if isinstance(body, list) else body.get("scores", [body]))
+                    reply = json.dumps({"successes": [], "errors": []}).encode()
+                else:
+                    reply = b"{}"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(reply)))
+                self.end_headers()
+                self.wfile.write(reply)
+
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.http.server_address[1]}"
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.http.shutdown()
+
+
+def _attributes(span) -> dict:
+    return {attribute.key: attribute.value.string_value or list(attribute.value.array_value.values)
+            for attribute in span.attributes}
+
+
+def _environment(url: str, tmp_path) -> dict:
+    secret = tmp_path / "langfuse-secret-key"
+    secret.write_text(f"sk-lf-{uuid4()}\n")
+    return {tracing.MODE: "langfuse", tracing.BASE_URL: url, tracing.PUBLIC_KEY: f"pk-lf-{uuid4()}",
+            tracing.SECRET_KEY_FILE: str(secret), tracing.ENVIRONMENT: "test"}
+
+
+def test_the_real_sdk_sends_the_trace_and_both_scores_to_langfuse(tmp_path):
+    pytest.importorskip("langfuse")
+    langfuse = FakeLangfuseServer()
+    try:
+        tracer = tracing.from_env(_environment(langfuse.url, tmp_path))
+        assert isinstance(tracer, tracing.LangfuseTracer)
+        _, _, line, session = call(tmp_path, tracer, "world_record_event", EVENT_ARGS, prepared)
+        tracer.shutdown()
+    finally:
+        langfuse.close()
+    [span] = [span for span in langfuse.spans if span.name == "world_record_event"]
+    assert span.trace_id.hex() == line["trace_id"]
+    attributes = _attributes(span)
+    assert attributes["langfuse.observation.type"] == "tool"
+    assert attributes["user.id"] == PRINCIPAL and attributes["session.id"] == session
+    assert json.loads(attributes["langfuse.observation.input"])["content"]["summary"] == EVENT_ARGS["content"]["summary"]
+    assert WORLD_TOKEN not in json.dumps({key: str(value) for key, value in attributes.items()}, ensure_ascii=False)
+    assert [tag.string_value for tag in attributes["langfuse.trace.tags"]][-1] == "agent:world-daily"
+    assert {(score["name"], score["value"], score["traceId"]) for score in langfuse.scores} == {
+        ("tool_ok", 1.0, line["trace_id"]), ("latency_ok", 1.0, line["trace_id"])}
+    assert langfuse.authorized == {True}
+    # 用自己的 TracerProvider，没接管进程全局的那个：mcp 库用全局 tracer 开的 span 仍是空操作，发不到 Langfuse。
+    from opentelemetry import trace
+    assert isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)
+
+
+def test_an_unreachable_langfuse_does_not_slow_the_tool_call(tmp_path):
+    pytest.importorskip("langfuse")
+    with socket.socket() as probe:  # 拿一个刚空出来、没人听的端口
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    tracer = tracing.from_env(_environment(f"http://127.0.0.1:{port}", tmp_path))
+    began = time.monotonic()
+    result, _, line, _ = call(tmp_path, tracer, "world_record_event", EVENT_ARGS, prepared)
+    took = time.monotonic() - began
+    assert not result.is_error and "trace_id" in line and took < 2
+    began = time.monotonic()
+    tracer.shutdown()
+    assert time.monotonic() - began < 30  # 退出时最多等发送超时与重试，不卡死

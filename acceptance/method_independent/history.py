@@ -5,8 +5,8 @@ import argparse
 import json
 from pathlib import Path
 
-from acceptance.execution_a3_independent.fixture import seed_authority, register_contract
-from acceptance.execution_a3_independent.flow import Flow
+from acceptance._retired.execution_a3_independent.fixture import seed_authority, register_contract
+from acceptance._retired.execution_a3_independent.flow import Flow
 from acceptance.protocol_a1_independent.history import historic_sql, old_subset
 from acceptance.protocol_a1_independent.support import Harness, private_json, public_json, source_manifest
 

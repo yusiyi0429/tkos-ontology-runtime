@@ -28,7 +28,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 ## 架构
 
-`governed/` 的 import 分层（路由 → 服务 → 协议、生命周期与读取 → 库与基础件）和「各版本模块不直接互引」由 import-linter 守：`uv run lint-imports`，CI 也跑；规则与例外在 `pyproject.toml` 的 `[tool.importlinter]`。例外只减不加；新增版本模块要加进对应清单。各协议版本共用的严格标量与模型基类（`CanonicalUUID`、`NEStr`、`PositiveInt`、`StrictModel`）放在基础件层的 `strict_types.py`，不属于任何一个家族；游标编解码和查询参数白名单（`encode_cursor`、`decode_cursor`、`strict_query` 等）放在同一层的 `list_query.py`。World 0.2/0.3 的模型、列表和各 world 路由只从这两处取，不引 `a2_models`，也不经 `workbench`（它带 Method、A2、A3 的分派）。
+`governed/` 的 import 分层（路由 → 服务 → 协议、生命周期与读取 → 库与基础件）和「各版本模块不直接互引」由 import-linter 守：`uv run lint-imports`，CI 也跑；规则与例外在 `pyproject.toml` 的 `[tool.importlinter]`。例外只减不加；新增版本模块要加进对应清单。各协议版本共用的严格标量与模型基类（`CanonicalUUID`、`NEStr`、`PositiveInt`、`StrictModel`）放在基础件层的 `strict_types.py`，不属于任何一个家族；游标编解码和查询参数白名单（`encode_cursor`、`decode_cursor`、`strict_query` 等）放在同一层的 `list_query.py`。World 0.2/0.3 的模型、列表和各 world 路由只从这两处取，不引 `a2_models`，也不经 `workbench`（它带 Method、A2 的分派）。
 
 ### 进程与 HTTP 边界
 
@@ -65,7 +65,6 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 | --- | --- | --- | --- |
 | legacy v0.2 / Contract-A | `models.py`、`delivery.py` | `service.py` | `readers.py` |
 | A2 公司组合 | `a2_models.py` | `a2_service.py`、`a2_composition.py`、`a2_activation.py` | `a2_readers.py` |
-| A3 执行交接 | `a3_models.py` | `a3_service.py`、`a3_governance.py`、`a3_delivery.py` | `a3_readers.py` |
 | Method 0.1（M1A/M1B） | `method_m1a_models.py`、`method_m1b_models.py`、`method_common_models.py` | `method_service.py`（`MethodExecution`，按 `contract_version` 分派）、`method_m1a.py`、`method_m1b.py` | `method_readers.py` |
 | Method 0.2 及以后 | 每版 `method_vNN_models.py`、`method_vNN_profile.py` | 每版 `method_vNN.py`；部分版本复用上一版模块（`method_v03` 引 `method_v02`，`method_v05` 引 `method_v04`），改旧版模块会连带改变新版本 | `method_readers.py`、`method_access.py`（读权限）；0.3 另有 `method_v03_readers.py` |
 
@@ -95,7 +94,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 - `acceptance/method_independent/`——M1A+M1B，18 组 98 项检查 + 8 个环境门槛，只有全通过才写 `method_api_accepted: true`。它固定在 2026-09-11 那次运行（只升级 0021），HEAD 上不能原样复跑，其 README 保留为执行记录。原来被后续版本复用的 `MethodHarness`、`uid` 等已挪到 `acceptance/world_common/`，建库与授权件在 `acceptance/isolated_db/`。
 - 新建隔离验收库统一用 `acceptance/isolated_db/database.py`（`create` 再 `upgrade` 到当前源码）：它只接受 `infra.py` 起的隔离验收栈，不连 54350/54351 的 Clark 联动栈；应用角色权限取自发布规则 `deploy/offline-release/db_admin.py`。
 - 之后的 Method 版本用按版本命名的目录，例如 `acceptance/method_v04/`、`acceptance/method_v05/`（0.5 实际驱动了哪些路径见其 README）。
-- `acceptance/composition_a2_independent/`、`acceptance/execution_a3_independent/`、`acceptance/protocol_a1_independent/`——各协议独立矩阵。
+- `acceptance/composition_a2_independent/`、`acceptance/protocol_a1_independent/`——各协议独立矩阵。A3 执行交接已退役（#245），它的矩阵移到 `acceptance/_retired/execution_a3_independent/`，不再复跑。
 - `acceptance/world_common/`——world 0.2、0.3 验收与 `experiments/world_v02` 共用的夹具、Flow 与进程控制，不随任何退役家族移走。
 - `acceptance/runtime/`——v0.2 的 HTTP/DB/S3/故障与恢复验收（`infra.py up` 后跑 `run.py`）。
 - `acceptance/narrative/`、`acceptance/clark_v02/`——叙述兼容与 Clark 联调；`acceptance/workbench/`——工作台读取接口的独立 QA（见其 `INDEPENDENT.md`）。

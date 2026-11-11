@@ -995,9 +995,6 @@ def _execution_factory(conn: Any, ctx: Any, request: ActionRequest) -> ActionExe
     from .method_service import MethodExecution
     if MethodExecution.handles_request(conn, ctx, request):
         return MethodExecution(conn, ctx, request)
-    from .a3_service import A3Execution
-    if A3Execution.handles_request(conn, ctx, request):
-        return A3Execution(conn, ctx, request)
     from . import a2_service
     if a2_service.A2Execution.handles_request(conn, ctx, request):
         return a2_service.A2Execution(conn, ctx, request)
@@ -1059,7 +1056,6 @@ def _replay(conn: Any, ctx: Any, request: ActionRequest, digest: str) -> dict[st
     judged = replace(ctx, replay_contract_version=row["result"].get("contract_version"))
     # A2 source create/propose receipts are also A2, so replay must dispatch
     # based on real target/object IDs + binding, not only the six action names.
-    from . import a3_readers
     from . import method_readers, world_v01_readers, world_v02_readers, world_v03_readers
     if world_v03_readers.is_receipt(row):
         world_v03_readers.authorize_receipt(conn, judged, row, replay=True)
@@ -1071,8 +1067,6 @@ def _replay(conn: Any, ctx: Any, request: ActionRequest, digest: str) -> dict[st
         world_v01_readers.authorize_receipt(conn, judged, row, replay=True)
     elif method_readers.is_receipt(row):
         method_readers.authorize_receipt(conn, judged, row, replay=True)
-    elif a3_readers.is_a3_receipt(conn, ctx, row):
-        a3_readers.authorize_receipt(conn, ctx, row)
     elif _is_a2_receipt(conn, ctx, row):
         # A2 receipts use the A2 readers' authorization path. A DRI of one
         # member domain may have legitimate read access to a successful
@@ -1096,9 +1090,6 @@ def _replay(conn: Any, ctx: Any, request: ActionRequest, digest: str) -> dict[st
             db.object_row(conn, ctx, object_id)
     if row["request_hash"] != digest or row["action_type"] != request.action_type:
         _fail("IDEMPOTENCY_CONFLICT", "The key was used for a different command.")
-    if a3_readers.is_a3_receipt(conn, ctx, row):
-        from .a3_service import reauthorize_replay
-        reauthorize_replay(conn, ctx, request, row)
     return _receipt(row)
 
 

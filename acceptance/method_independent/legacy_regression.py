@@ -19,7 +19,7 @@ def main():
     if suite == 'a2':
         from acceptance.composition_a2_independent import run
     elif suite == 'a3':
-        from acceptance.execution_a3_independent import run
+        from acceptance._retired.execution_a3_independent import run
     else:
         raise ValueError('only the existing A2 and A3 suites are supported')
     run.NEW_TABLES = run.NEW_TABLES | METHOD_TABLES | A3_TABLES

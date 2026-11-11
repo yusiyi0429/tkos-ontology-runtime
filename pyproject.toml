@@ -69,8 +69,8 @@ type = "layers"
 containers = ["memory_service_runtime.governed"]
 layers = [
     "routes : governance : dashboard_routes : workspace_routes : task_writeback_routes : oauth_routes",
-    "service : workbench : a2_service : a3_service : method_service : workspace_service : workspace_v02_service : credential_invites : login_accounts : world_structure",
-    """protocol : lifecycle_readers : readers : a2_readers : a3_readers : method_readers : method_v03_readers \
+    "service : workbench : a2_service : method_service : workspace_service : workspace_v02_service : credential_invites : login_accounts : world_structure",
+    """protocol : lifecycle_readers : readers : a2_readers : method_readers : method_v03_readers \
     : workspace_readers : workspace_v02_readers : world_v01_readers : world_v02_readers : world_v03_readers \
     : world_v01_lifecycle : world_v02_lifecycle : world_v03_lifecycle \
     : world_v01_context : world_v02_context : world_v03_context : world_v02_list : world_v03_list : task_writeback : task_quality \

@@ -41,8 +41,9 @@ class FakeConn:
     """Routes the four registration queries of protocol.py to canned rows."""
 
     def __init__(self, *, bindings=None, profiles=None, registries=None,
-                 domain_policies=None, scope_policy=None):
+                 domain_policies=None, scope_policy=None, object_types=None):
         self.bindings = bindings or {}
+        self.object_types = object_types or {}
         self.profiles = profiles or {}
         self.registries = registries or {}
         self.domain_policies = domain_policies or {}
@@ -66,6 +67,9 @@ class FakeConn:
                 return _Result([self.scope_policy] if self.scope_policy else [])
             row = self.domain_policies.get(str(params[1]))
             return _Result([row] if row else [])
+        if sql == "SELECT object_type FROM gov_objects WHERE scope_id=%s AND object_id=%s":
+            object_type = self.object_types.get(str(params[1]))
+            return _Result([{"object_type": object_type}] if object_type else [])
         raise AssertionError(f"unexpected SQL: {sql}")
 
 
@@ -150,6 +154,7 @@ def expect(code, fn, *args):
         fn(*args)
     assert info.value.code == code
     assert info.value.status == 409
+    return info.value
 
 
 # ------------------------------------------------------------ frozen matrix
@@ -321,6 +326,70 @@ def test_resolve_creation_matrix():
     assert fields["profile_canonical_hash"] == profile.LEGACY_PROFILE_CANONICAL_HASH
 
 
+def _writable_contract_a_registry():
+    content = copy.deepcopy(profile.CONTRACT_A_REGISTRY_CONTENT)
+    content.update(can_create=True, can_write=True,
+                   actions=["create_object", "propose_revision", "accept_commitment", "activate_commitment",
+                            "accept_work_item", "submit_deliverable", "review_deliverable"],
+                   object_types=["ExecutionCommitment", "ExecutionPlan", "WorkItem", "Deliverable"])
+    return {profile.CONTRACT_A_PROTOCOL_ID: {"contract_version": profile.CONTRACT_A_CONTRACT_VERSION,
+                                             "content": content}}
+
+
+def _says_retired_use_world(error, object_type):
+    body = error.body()["error"]
+    assert body["code"] == "PROTOCOL_NOT_SUPPORTED"
+    assert object_type in body["message"] and "retired" in body["message"]
+    assert "contract_version tkos.world/0.3" in body["message"]
+
+
+@pytest.mark.parametrize("object_type", ["ExecutionCommitment", "WorkItem"])
+def test_a3_create_on_contract_a_is_retired_where_the_registry_lists_it(object_type):
+    conn = FakeConn(scope_policy=contract_a_policy_row(),
+                    profiles={(A_PROFILE_ID, A_PROFILE_REVISION): contract_a_profile_row()},
+                    registries=_writable_contract_a_registry())
+    error = expect("PROTOCOL_NOT_SUPPORTED", protocol.resolve_creation, conn, SCOPE, DOMAIN, object_type,
+                   profile.CONTRACT_A_CONTRACT_VERSION)
+    _says_retired_use_world(error, object_type)
+
+
+@pytest.mark.parametrize("object_type", ["ExecutionCommitment", "ExecutionPlan", "WorkItem", "Deliverable"])
+@pytest.mark.parametrize("action_type", ["propose_revision", "accept_commitment", "activate_commitment",
+                                         "accept_work_item", "submit_deliverable", "review_deliverable"])
+def test_a3_actions_on_contract_a_targets_are_retired(object_type, action_type):
+    conn = contract_a_env(registries=_writable_contract_a_registry(), object_types={OID: object_type})
+    error = expect("PROTOCOL_NOT_SUPPORTED", protocol.gate_target_action, conn, SCOPE, OID, action_type,
+                   profile.CONTRACT_A_CONTRACT_VERSION)
+    _says_retired_use_world(error, object_type)
+
+
+def test_a3_outcome_assessment_on_a2_reference_is_retired_where_the_registry_lists_it():
+    registries = _writable_contract_a_registry()
+    content = registries[profile.CONTRACT_A_PROTOCOL_ID]["content"]
+    content["actions"].append("record_outcome_assessment")
+    content["object_types"].append("CompanyReference")
+    conn = contract_a_env(registries=registries, object_types={OID: "CompanyReference"})
+    error = expect("PROTOCOL_NOT_SUPPORTED", protocol.gate_target_action, conn, SCOPE, OID,
+                   "record_outcome_assessment", profile.CONTRACT_A_CONTRACT_VERSION)
+    _says_retired_use_world(error, "CompanyReference")
+
+
+@pytest.mark.parametrize(("object_type", "action_type"), [
+    ("WorkItem", "accept_work_item"), ("ExecutionCommitment", "accept_commitment"),
+    ("CompanyReference", "record_outcome_assessment")])
+def test_contract_a_registries_that_never_had_a3_answer_as_before(object_type, action_type):
+    conn = contract_a_env(object_types={OID: object_type})
+    expect("ACTION_NOT_SUPPORTED_FOR_PROTOCOL", protocol.gate_target_action, conn, SCOPE, OID, action_type,
+           profile.CONTRACT_A_CONTRACT_VERSION)
+
+
+def test_a3_retirement_leaves_legacy_targets_of_the_same_types_alone():
+    for object_type in ("ExecutionCommitment", "WorkItem"):
+        conn = legacy_env(object_types={OID: object_type})
+        assert protocol.gate_target_action(conn, SCOPE, OID, "propose_revision", None) == (
+            profile.LEGACY_CONTRACT_VERSION)
+
+
 def test_resolve_creation_domain_policy_overrides_scope_default():
     domain_env = FakeConn(
         domain_policies={DOMAIN: policy_row()},
@@ -441,3 +510,32 @@ def test_require_legacy_read_support_matrix():
     conn = legacy_env(profiles={})
     expect("PROTOCOL_NOT_SUPPORTED",
            protocol.require_legacy_read_support, conn, SCOPE, OID)
+
+
+def _a3_shaped_commands():
+    ref = {"object_id": OID, "revision_id": OID, "payload_hash": "0" * 64}
+    envelope = {"expected_versions": [], "idempotency_key": "a3-retired-http-boundary-0001",
+                "reason": "retired A3 command", "contract_version": profile.CONTRACT_A_CONTRACT_VERSION}
+    target = {"object_id": OID, "revision_id": OID, "expected_version": 1}
+    return [
+        {**envelope, "action_type": "create_object", "target": None,
+         "params": {"object_type": "ExecutionPlan", "domain_id": DOMAIN,
+                    "payload": {"title": "plan", "work_item_ref": ref, "execution_commitment_ref": ref,
+                                "steps": [{"step_id": "s1", "description": "step"}]}}},
+        {**envelope, "action_type": "accept_work_item", "target": target,
+         "params": {"execution_authority_id": OID, "execution_epoch": 1}},
+    ]
+
+
+def test_retired_a3_commands_over_http_401_without_bearer_then_422_before_any_lookup():
+    from fastapi.testclient import TestClient
+    from memory_service_app.main import app
+
+    client = TestClient(app)
+    for body in _a3_shaped_commands():
+        response = client.post("/v1/actions", json=body)
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "UNAUTHENTICATED"
+        response = client.post("/v1/actions", json=body, headers={"Authorization": "Bearer synthetic-a3-retired"})
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "INVALID_REQUEST"

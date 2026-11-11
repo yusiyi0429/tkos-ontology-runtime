@@ -287,7 +287,7 @@ def _world_readable(conn: Any, scope_id: str) -> bool:
 
 def read(conn: Any, ctx: db.AuthContext, selection: Selection) -> dict[str, Any]:
     """GET /v1/world/roster：调用者在 scope 内没有生效指派是 403；本 scope 没有任何受支持的 tkos.world 版本许读是 409
-    PROTOCOL_NOT_SUPPORTED，Method、A2、A3 的 scope 按域判读权限，名册在那里不开；之后事务只读；点了名的域或主体不在
+    PROTOCOL_NOT_SUPPORTED，Method、A2 的 scope 按域判读权限，名册在那里不开；之后事务只读；点了名的域或主体不在
     本 scope 是 404。不经 db.require_write，只读凭证、Agent 凭证都能读。"""
     db._assignments(conn, ctx)
     if not _world_readable(conn, ctx.scope_id):

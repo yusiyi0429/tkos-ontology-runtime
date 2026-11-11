@@ -2,6 +2,8 @@
 
 用 owner 连接串（migrate 服务的 DATABASE_URL）运行，和验收夹具、实验播种一样的合成控制面写法；只用于实验实例，
 不是生产身份管理工具。凭证不在这里签，用 tkos-governed-control issue-credential。
+DATABASE_URL 取自 compose 的 environment：自带库是 owner，外接库（ADR-0019）是 POSTGRES_MIGRATION_URL 映射来的迁移身份
+（库属主），都不经命令行（见 compose-target.sh）。
 
 用法：python provision.py <spec.json> <输出目录> [--contract-version tkos.world/0.3]
 --contract-version 是 scope 的默认契约，默认 tkos.world/0.2；给 tkos.world/0.3 就直接按 0.3 供给，策略与原地升级
@@ -229,7 +231,8 @@ def main() -> None:
     args = parser.parse_args()
     spec, out, contract = json.loads(args.spec.read_text(encoding="utf-8")), args.out, args.contract_version
     if (out / "ids.json").exists():
-        print(f"{out / 'ids.json'} 已存在，跳过供给（重建要先 compose down -v 并删掉输出目录）")
+        print(f"{out / 'ids.json'} 已存在，跳过供给（删掉输出目录再跑会在同一个库里建出第二个 scope；"
+              "重建要换空库：自带库是 compose down -v，外接库由数据库负责人另建）")
         return
     check_spec(spec)
     profile = json.loads((DOCS / f"contracts/world-profile-{contract.removeprefix('tkos.world/')}.json")

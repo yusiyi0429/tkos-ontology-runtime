@@ -27,6 +27,8 @@ def load(name: str):
 
 
 provision, smoke, build = load("provision"), load("smoke"), load("build_images")
+# 外接版固定目录的 .env 里放的合成口令：外接写法下 shell 不读 .env，它不该出现在任何 docker 命令行或环境里。
+SENTINEL = "synthetic-sentinel-password"
 EXAMPLE = json.loads((DEPLOY / "spec.example.json").read_text(encoding="utf-8"))
 EO_EXAMPLE = json.loads((DEPLOY / "spec.eo.example.json").read_text(encoding="utf-8"))
 REGISTRY = json.loads((ROOT / "docs/contracts/world-registry-0.2.json").read_text(encoding="utf-8"))
@@ -71,11 +73,29 @@ def test_invalid_issuance_metadata_is_refused_before_provisioning(key, value) ->
         provision.check_spec(spec)
 
 
+def clean_env() -> dict[str, str]:
+    """跑运维脚本用的环境：去掉会改变脚本走哪条路的变量，免得开发机上恰好设了它们。"""
+    unset = {"CONTRACT_VERSION", "APP", "LAB", "OUT", "SPEC", "ADD", "CHANGE", "PROJECT", "POSTGRES_UP",
+             "DATABASE_URL", "MIGRATION_DATABASE_URL"}
+    return {key: value for key, value in os.environ.items() if key not in unset}
+
+
+def external_app(tmp_path) -> Path:
+    """外接版的固定部署目录（compose.yaml 与 .env）；假 docker 不读它们，只核脚本在这里执行、把它们写全在参数里。"""
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "compose.yaml").write_text("services: {}\n")
+    (app / ".env").write_text(f"POSTGRES_MIGRATION_URL=postgresql://m:{SENTINEL}@10.0.0.1:5432/w\n")
+    return app
+
+
 @pytest.mark.parametrize("script", ["add-principals.sh", "provision-and-install.sh"])
 @pytest.mark.parametrize("metadata", [{}, {"issued_to": "E&O 接入维护方", "purpose": '读取上下文 "原样" $(literal)'}])
 @pytest.mark.parametrize("invite", [False, True])
 @pytest.mark.parametrize("kind", ["human", "agent"])
-def test_signing_scripts_forward_metadata_as_intact_arguments_without_docker(tmp_path, script, metadata, invite, kind) -> None:
+@pytest.mark.parametrize("target", ["lab", "app"])
+def test_signing_scripts_forward_metadata_as_intact_arguments_without_docker(tmp_path, script, metadata, invite, kind,
+                                                                             target) -> None:
     source, lab, tools = tmp_path / "source", tmp_path / "lab", tmp_path / "bin"
     (source / "deploy" / "offline-release").mkdir(parents=True)
     out = lab / "out"
@@ -104,8 +124,9 @@ else:
     print("{}")
 ''')
     docker.chmod(0o700)
+    where = {"LAB": str(lab)} if target == "lab" else {"APP": str(external_app(tmp_path)), "SPEC": str(lab / "spec.json")}
     result = subprocess.run(["bash", str(DEPLOY / script), *(["--invite"] if invite else [])], capture_output=True, text=True,
-        env={**os.environ, "SRC": str(source), "LAB": str(lab), "ADD": str(addition),
+        env={**clean_env(), "SRC": str(source), **where, "ADD": str(addition),
              "OUT": str(out), "RECORDED_ARGS": str(recorded), "PATH": str(tools) + os.pathsep + os.environ["PATH"]})
     assert result.returncode == 0, result.stderr
     args = json.loads(recorded.read_text())
@@ -209,10 +230,15 @@ def test_the_issuance_scripts_add_read_only_only_for_principals_that_ask_for_it(
         assert text.count("${ro:+--read-only}") == 1 and "'read' if " in text and "--read-only " not in text
 
 
-# 假的 docker：每次调用的参数记一行；控制面的 status 按 $STATUS_DEFAULT 给一条 scope 级创建策略（空就是还没装）。
+# 假的 docker：每次调用的参数记一行（另记执行目录与环境）；控制面的 status 按 $STATUS_DEFAULT 给一条 scope 级创建策略
+# （空就是还没装）；自带库的 postgres 默认在跑，POSTGRES_UP=0 就是没在跑；供给那一步给了 IDS_FIXTURE 就把它拷成 ids.json。
 STUB_DOCKER = r'''#!/bin/bash
 printf '%s\n' "$*" >> "$CALLS"
+printf '%s\n' "$PWD" >> "$CALLS.pwd"
+env >> "$CALLS.env"
 case "$*" in
+  *" ps -q postgres") [ "${POSTGRES_UP:-1}" = 0 ] || echo synthetic-container ;;
+  *"/ops/provision.py "*) [ -z "${IDS_FIXTURE:-}" ] || cp "$IDS_FIXTURE" "$IDS_TARGET"; echo '{"ok": true}' ;;
   *" status "*) python3 -c "import json,os; d=os.environ['STATUS_DEFAULT']
 print(json.dumps({'policies': [{'domain_id': None, 'default_contract_version': d}] if d else []}))" ;;
   *) echo '{"ok": true}' ;;
@@ -221,9 +247,9 @@ esac
 
 
 def install_step(tmp_path, recorded: str, status_default: str, contract: str | None = None,
-                 pending: dict | None = None, script: str = "provision-and-install.sh"):
+                 pending: dict | None = None, script: str = "provision-and-install.sh", target: str = "lab"):
     """用假 docker 跑 provision-and-install.sh（输出目录里已有 ids.json 与凭证，只走第 5 步的安装）或 add-domains.sh，
-    返回（退出码，每次 docker 调用的参数，输出）。不起容器、不连库。"""
+    返回（退出码，每次 docker 调用的参数，输出）。target 是 lab（自带库）或 app（外接库）。不起容器、不连库。"""
     bin_dir, out = tmp_path / "bin", tmp_path / "lab" / "out"
     bin_dir.mkdir()
     out.mkdir(parents=True)
@@ -238,19 +264,26 @@ def install_step(tmp_path, recorded: str, status_default: str, contract: str | N
     for domain_id, policy in (pending or {}).items():
         (out / f"activation-{domain_id}.json").write_text(json.dumps(policy))
     (out / "activation-pending.txt").write_text("".join(f"{domain_id}\n" for domain_id in pending or {}))
-    env = {key: value for key, value in os.environ.items() if key != "CONTRACT_VERSION"}
+    env = clean_env()
+    where = ({"LAB": str(tmp_path / "lab")} if target == "lab" else
+             {"APP": str(external_app(tmp_path)), "OUT": str(out), "SPEC": str(tmp_path / "lab" / "spec.json")})
     env.update({"PATH": f"{bin_dir}:{os.environ['PATH']}", "CALLS": str(tmp_path / "calls"), "SRC": str(ROOT),
-                "LAB": str(tmp_path / "lab"), "ADD": str(tmp_path / "lab" / "add.json"),
+                **where, "ADD": str(tmp_path / "lab" / "add.json"),
                 "STATUS_DEFAULT": status_default, **({"CONTRACT_VERSION": contract} if contract else {})})
     done = subprocess.run(["bash", str(DEPLOY / script)], env=env, capture_output=True)
     calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines() if (tmp_path / "calls").exists() else []
     return done.returncode, calls, (done.stdout + done.stderr).decode(errors="replace")
 
 
-def test_the_install_step_installs_the_materials_of_the_version_asked_for(tmp_path) -> None:
-    code, calls, output = install_step(tmp_path, "tkos.world/0.3", "", contract="tkos.world/0.3")
+# 控制面在哪个服务里跑：自带库是覆盖了入口的 migrate，外接库是一次性服务 control。
+CONTROL = {"lab": " --entrypoint tkos-governed-control migrate ", "app": " control "}
+
+
+@pytest.mark.parametrize("target", ["lab", "app"])
+def test_the_install_step_installs_the_materials_of_the_version_asked_for(tmp_path, target) -> None:
+    code, calls, output = install_step(tmp_path, "tkos.world/0.3", "", contract="tkos.world/0.3", target=target)
     assert code == 0, output
-    installs = [call.split(" migrate ", 1)[1] for call in calls if " migrate " in call and " status " not in call]
+    installs = [call.split(CONTROL[target], 1)[1] for call in calls if CONTROL[target] in call and " status " not in call]
     assert [call.split()[0] for call in installs] == ["install-profile", "install-policy", "set-registry",
                                                       "install-activation-policy"]
     assert all("world-02（tkos.world/0.3）：T" in call for call in installs)
@@ -266,21 +299,139 @@ def test_the_install_step_installs_the_materials_of_the_version_asked_for(tmp_pa
     ("tkos.world/0.2", "tkos.world/0.3", "tkos.world/0.3", "两者不一致"),
     ("tkos.world/0.2", "", "tkos.world/0.4", "只能是"),
 ])
+@pytest.mark.parametrize("target", ["lab", "app"])
 def test_the_install_step_refuses_to_switch_a_scope_back_or_sideways(tmp_path, recorded, status_default, contract,
-                                                                       says) -> None:
-    code, calls, output = install_step(tmp_path, recorded, status_default, contract)
+                                                                       says, target) -> None:
+    code, calls, output = install_step(tmp_path, recorded, status_default, contract, target=target)
     assert code == 1 and says in output
     assert not any(" install-" in call or " set-registry " in call for call in calls)
 
 
-def test_added_domains_are_installed_with_the_version_their_policy_names(tmp_path) -> None:
+@pytest.mark.parametrize("target", ["lab", "app"])
+def test_added_domains_are_installed_with_the_version_their_policy_names(tmp_path, target) -> None:
     pending = {"D3": {"action_roles": {"world_start": ["CEO"]}, "notes": "n"},
                "D4": {"action_roles": {"world_start": ["CEO"]}, "contract_version": "tkos.world/0.3", "notes": "n"}}
-    code, calls, output = install_step(tmp_path, "tkos.world/0.2", "", pending=pending, script="add-domains.sh")
+    code, calls, output = install_step(tmp_path, "tkos.world/0.2", "", pending=pending, script="add-domains.sh",
+                                       target=target)
     assert code == 0, output
     installs = [call for call in calls if " install-activation-policy " in call]
+    assert all(CONTROL[target] in call for call in installs)
     assert [call.rsplit("--reason ", 1)[1] for call in installs] == ["world-02（tkos.world/0.2）：T：追加域",
                                                                      "world-02（tkos.world/0.3）：T：追加域"]
+
+
+# 四个运维脚本：在一次性 migrate 容器里跑的 Python 脚本、清单的变量名，以及它们接着调的控制面子命令（按顺序）。
+OPS = {
+    "provision-and-install.sh": ("provision.py", "SPEC", ["status", "install-profile", "install-policy", "set-registry",
+                                                          "install-activation-policy", "status", "issue-credential"]),
+    "add-principals.sh": ("add_principals.py", "ADD", ["issue-credential"]),
+    "add-domains.sh": ("add_domains.py", "ADD", ["install-activation-policy"]),
+    "change-roles.sh": ("change_roles.py", "CHANGE", []),
+}
+OPS_IDS = {"scope_id": "S", "tenant_id": "T", "contract_version": "tkos.world/0.2", "domains": {"company": "D1"},
+           "principals": {"ceo": {"principal_id": "P", "type": "human"}}}
+LAB_ENV = "POSTGRES_DB=db\nPOSTGRES_OWNER_USER=owner\nPOSTGRES_OWNER_PASSWORD=pw\n"
+
+
+def run_ops(tmp_path, script: str, where: dict, **extra: str):
+    """用假 docker 跑一个运维脚本：scope 已供给（provision-and-install.sh 那一遍由假 docker 在供给时写出 ids.json），
+    ceo 还没有凭证，company 域还没装激活策略。返回（退出码，每次调用的参数，执行目录，docker 看到的环境，输出）。"""
+    bin_dir, out = tmp_path / "bin", tmp_path / "out"
+    bin_dir.mkdir()
+    out.mkdir()
+    (bin_dir / "docker").write_text(STUB_DOCKER)
+    (bin_dir / "docker").chmod(0o755)
+    fixture = tmp_path / "ids-fixture.json"
+    fixture.write_text(json.dumps(OPS_IDS))
+    if script != "provision-and-install.sh":
+        (out / "ids.json").write_text(json.dumps(OPS_IDS))
+    (out / "activation-D1.json").write_text(json.dumps({"action_roles": {}, "notes": "n"}))
+    (out / "activation-pending.txt").write_text("D1\n")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"principals": {"ceo": {}}}))
+    env = clean_env()
+    env.update({"PATH": f"{bin_dir}:{os.environ['PATH']}", "CALLS": str(tmp_path / "calls"), "SRC": str(ROOT),
+                "STATUS_DEFAULT": "", "IDS_FIXTURE": str(fixture), "IDS_TARGET": str(out / "ids.json"),
+                OPS[script][1]: str(manifest), "OUT": str(out), **where, **extra})
+    done = subprocess.run(["bash", str(DEPLOY / script)], env=env, capture_output=True, cwd=tmp_path)
+
+    def read(suffix: str) -> str:
+        path = tmp_path / f"calls{suffix}"
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    return (done.returncode, read("").splitlines(), read(".pwd").splitlines(), read(".env"),
+            (done.stdout + done.stderr).decode(errors="replace"))
+
+
+@pytest.mark.parametrize("script", sorted(OPS))
+def test_the_external_target_runs_compose_in_the_fixed_directory_without_a_connection_string(tmp_path, script) -> None:
+    app = external_app(tmp_path)
+    code, calls, pwds, seen, output = run_ops(tmp_path, script, {"APP": str(app)})
+    assert code == 0, output
+    prefix = (f"compose --project-directory {app} -p tkos-prod-world-ontology -f compose.yaml --env-file .env "
+              "run -T --rm --no-deps ")
+    assert calls and all(call.startswith(prefix) for call in calls)
+    assert set(pwds) == {str(app)}
+    python, _, subcommands = OPS[script]
+    # Python 脚本在 migrate 里跑（DATABASE_URL 是 compose 映射的迁移身份），控制面在 control 里跑。
+    [run] = [call for call in calls if " --entrypoint " in call]
+    assert f"-v {ROOT}/deploy/world-02/{python}:/ops/{python}:ro" in run
+    assert f" --entrypoint python migrate /ops/{python} " in run
+    control = prefix + f"-v {tmp_path / 'out'}:/ops/out control "
+    assert all(call.startswith(control) for call in calls if call != run)
+    assert [call[len(control):].split()[0] for call in calls if call != run] == subcommands
+    # 连接串与口令只在 compose 的 environment 里：不在命令行，shell 也不读 .env，docker 的环境里没有它。
+    for call in calls:
+        assert " -e " not in call and "DATABASE_URL" not in call and "host=postgres" not in call
+        assert SENTINEL not in call and "postgresql://" not in call
+    assert SENTINEL not in seen and "POSTGRES_MIGRATION_URL" not in seen
+
+
+@pytest.mark.parametrize("script", sorted(OPS))
+def test_the_bundled_target_keeps_its_commands(tmp_path, script) -> None:
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    (lab / ".env").write_text(LAB_ENV)
+    code, calls, pwds, _, output = run_ops(tmp_path, script, {"LAB": str(lab)})
+    assert code == 0, output
+    assert set(pwds) == {str(ROOT / "deploy" / "offline-release")}
+    prefix = f"compose --env-file {lab}/.env -f compose.yaml "
+    assert all(call.startswith(prefix) for call in calls)
+    assert calls[0] == prefix + "ps -q postgres"
+    python, _, subcommands = OPS[script]
+    [run] = [call for call in calls if " --entrypoint python " in call]
+    assert f" --entrypoint python migrate /ops/{python} " in run
+    owner = "host=postgres port=5432 dbname=db user=owner password=pw"
+    control = (prefix + f"run -T --rm --no-deps -e MIGRATION_DATABASE_URL={owner} -v {tmp_path / 'out'}:/ops/out "
+               "--entrypoint tkos-governed-control migrate ")
+    assert [call[len(control):].split()[0] for call in calls[1:] if call != run] == subcommands
+    assert all(call.startswith(control) for call in calls[1:] if call != run)
+
+
+@pytest.mark.parametrize("script", sorted(OPS))
+def test_the_bundled_target_stops_when_its_own_postgres_is_not_running(tmp_path, script) -> None:
+    lab = tmp_path / "lab"
+    lab.mkdir()
+    (lab / ".env").write_text(LAB_ENV)
+    code, calls, _, _, output = run_ops(tmp_path, script, {"LAB": str(lab)}, POSTGRES_UP="0")
+    assert code == 1 and "自带库的 postgres 没在跑" in output and "APP=<固定部署目录>" in output
+    assert len(calls) == 1 and calls[0].endswith(" ps -q postgres")
+
+
+@pytest.mark.parametrize("script", sorted(OPS))
+@pytest.mark.parametrize(("where", "says"), [
+    (lambda app, lab: {"APP": app, "LAB": lab}, "只给一个"),
+    (lambda app, lab: {}, "要写 APP=<固定部署目录>（外接库）或 LAB=<实例目录>（自带库）"),
+    (lambda app, lab: {"APP": app, "OUT": ""}, "外接库要写明 OUT"),
+    (lambda app, lab: {"APP": lab}, "下没有 compose.yaml 和 .env"),
+])
+def test_the_target_is_named_once_and_points_at_a_fixed_directory(tmp_path, script, where, says) -> None:
+    app, lab = external_app(tmp_path), tmp_path / "lab"
+    lab.mkdir()
+    (lab / ".env").write_text(LAB_ENV)
+    code, calls, _, _, output = run_ops(tmp_path, script, where(str(app), str(lab)))
+    assert code != 0 and says in output
+    assert calls == []
 
 
 def test_the_activation_policy_is_the_one_the_0_2_acceptance_installs() -> None:

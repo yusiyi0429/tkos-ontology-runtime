@@ -5,25 +5,28 @@
 # 装 0.3 的 profile、支持登记与激活策略，与原地升级（upgrade-world）装的材料一致。
 # 用法：SRC=<源码目录> LAB=<实例目录> [SPEC=<spec，默认 $LAB/spec.json>] [OUT=<输出目录，默认 $LAB/out>] \
 #       [CONTRACT_VERSION=tkos.world/0.3] bash provision-and-install.sh [--invite]
+# 外接库（ADR-0019）：LAB 换成 APP=<固定部署目录>，SPEC 与 OUT 都要写明（见 compose-target.sh）。
 # --invite：HUMAN 发 24 小时邀请码，领取时才替换旧凭证；服务 Agent 仍直接签凭证。
 set -euo pipefail
 INVITE=false
 if [ "${1:-}" = "--invite" ]; then INVITE=true; shift; fi
 [ "$#" -eq 0 ] || { echo "用法：bash provision-and-install.sh [--invite]"; exit 2; }
-: "${SRC:?SRC=源码目录}"; : "${LAB:?LAB=实例目录}"
-SPEC="${SPEC:-$LAB/spec.json}"; OUT="${OUT:-$LAB/out}"
+. "$(dirname "${BASH_SOURCE[0]}")/compose-target.sh"
+SPEC="${SPEC:-${LAB:+$LAB/spec.json}}"
+: "${SPEC:?外接库要写明 SPEC=<spec>}"
+SPEC=$(abs "$SPEC")
 V="${CONTRACT_VERSION:-tkos.world/0.2}"
 case "$V" in tkos.world/0.2|tkos.world/0.3) ;; *) echo "CONTRACT_VERSION 只能是 tkos.world/0.2 或 tkos.world/0.3"; exit 1 ;; esac
 N="${V#tkos.world/}"   # 0.2 或 0.3：安装材料文件名里的版本
-cd "$SRC/deploy/offline-release"
-# -T 与 </dev/null：这些一次性容器都不交互；不接 /dev/null 的话 compose run 会吃掉管道里的 stdin，下面的 while read 只走一轮。
-dc() { docker compose --env-file "$LAB/.env" -f compose.yaml "$@"; }
-dcrun() { dc run -T "$@" </dev/null; }
 
 echo "== 4. provision ($SPEC -> $OUT)"
 mkdir -p "$OUT"
 if [ -s "$OUT/ids.json" ]; then
-  echo "$OUT/ids.json 已存在，跳过供给（重建要先 compose down -v 并删掉两个输出目录，否则会建出第二个 scope）"
+  if [ "$TARGET" = external ]; then
+    echo "$OUT/ids.json 已存在，跳过供给（外接库不在这里重建：compose down -v 碰不到库，删掉输出目录再跑会在同一个库里建出第二个 scope）"
+  else
+    echo "$OUT/ids.json 已存在，跳过供给（重建要先 compose down -v 并删掉两个输出目录，否则会建出第二个 scope）"
+  fi
 else
   dcrun --rm --no-deps \
     -v "$SRC/deploy/world-02/provision.py:/ops/provision.py:ro" \
@@ -34,9 +37,6 @@ fi
 ls -l "$OUT"
 
 echo "== 5. install world $N"
-set -a; source "$LAB/.env"; set +a
-OWNER="host=postgres port=5432 dbname=${POSTGRES_DB} user=${POSTGRES_OWNER_USER} password=${POSTGRES_OWNER_PASSWORD}"
-ctl() { dcrun --rm --no-deps -e MIGRATION_DATABASE_URL="$OWNER" -v "$OUT:/ops/out" --entrypoint tkos-governed-control migrate "$@"; }
 ids() { python3 -c "import json,sys; ids=json.load(open('$OUT/ids.json')); $1"; }
 SCOPE=$(ids "print(ids['scope_id'])")
 # 版本护栏：输出目录里的策略文件是供给时按 ids.json 记的版本写的；这次要装的版本要与它一致，scope 已有的默认契约也要

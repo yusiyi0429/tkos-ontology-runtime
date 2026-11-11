@@ -88,6 +88,8 @@ services:
     cpus: 0.5
     mem_limit: 256m
 
+  # deploy/world-02 的 provision.py、add_principals.py、add_domains.py、change_roles.py 也在这里跑（--entrypoint python，
+  # 脚本、清单与输出目录由调用方 -v 挂进来，见 deploy/world-02/compose-target.sh），和自带库时期一样读 DATABASE_URL。
   migrate:
     <<: *ops-security
     image: ${RUNTIME_API_IMAGE}

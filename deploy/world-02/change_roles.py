@@ -3,6 +3,8 @@
 add_principals.py 只建新主体，add_domains.py 只在新加的域里给已有主体加角色；已有域里换人持某个角色（例如把一个域的
 DOMAIN_DRI 从一个人换到另一个人）用这里。与 provision.py 同一套角色校验，用 owner 连接串（migrate 服务的
 DATABASE_URL）运行；只用于实验实例，不是生产身份管理工具。
+DATABASE_URL 取自 compose 的 environment：自带库是 owner，外接库（ADR-0019）是 POSTGRES_MIGRATION_URL 映射来的迁移身份
+（库属主），都不经命令行（见 compose-target.sh）。
 
 用法：python change_roles.py <调整清单.json> <输出目录>
 调整清单：{"grant": {<主体键>: {<域键>: [角色…]}}, "revoke": {<主体键>: {<域键>: [角色…]}}}，至少有一项；主体与域都

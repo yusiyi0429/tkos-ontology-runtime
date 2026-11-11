@@ -354,6 +354,25 @@ rm -rf /tmp/tkos-secrets
 
 真名与代录说明里的姓名只出现在主机（库里的主体与事件）与 tkos-secrets 的数据里，不进仓库、文档与聊天。
 
+### 外接库以后（ADR-0019）
+
+库在 app-host-4、证据在 app-host-3、compose 在固定目录 `/srv/app/apps/tkos-prod-world-ontology`（项目 `tkos-prod-world-ontology`）以后，本节和第 12–14 节的四个脚本把 `LAB=` 换成 `APP=<固定部署目录>`，`OUT` 要写明（供给还要写明 `SPEC`）。两种写法由同目录的 `compose-target.sh` 分开，`APP` 与 `LAB` 只给一个：
+
+- 外接（`APP=`）：compose 在固定目录里执行，`--project-directory`、`-p`（默认 `tkos-prod-world-ontology`，`PROJECT=` 可改）、`-f compose.yaml`、`--env-file .env` 写全。控制面走一次性服务 `control`（`MIGRATION_DATABASE_URL` 由 `POSTGRES_MIGRATION_URL` 映射），Python 脚本走 `migrate`（`DATABASE_URL` 也由 `POSTGRES_MIGRATION_URL` 映射），都是迁移身份。连接串只在 compose 的 environment 里，不经 `-e`、不进命令行，脚本也不读 `.env`。
+- 自带库（`LAB=`）：命令照旧，控制面的 owner 连接串仍由 `$LAB/.env` 拼出、经 `-e` 传进 `migrate`。这套自带库的 `postgres` 没在跑就停下并提示改用 `APP=`（外接切换以后的旧项目 `tkos-world-02` 就是这样），不再让一次性容器去连一个已经不在的库。
+
+```bash
+APP=/srv/app/apps/tkos-prod-world-ontology
+OUT=/srv/app/apps/tkos-world-02/world-02/out   # 切换时各 scope 的输出目录还在旧目录；搬进固定目录以后改这里
+sudo chown 10001 $OUT
+SRC=$SRC APP=$APP OUT=$OUT ADD=<追加清单> bash $SRC/deploy/world-02/add-principals.sh   # 加域同法；改角色是 CHANGE=
+SRC=$SRC APP=$APP OUT=$OUT SPEC=<spec> bash $SRC/deploy/world-02/provision-and-install.sh   # 新供给一个 scope
+sudo chown -R "$USER:$USER" $OUT
+```
+
+- `SRC` 要和在跑的镜像同一版：Python 脚本在镜像里跑，引的是镜像里的模块（#354 以后的 `provision.py` 引 `world_structure_models`，20261109.1 的镜像里没有，会 ImportError）。四个 shell 脚本只调 Python 脚本的命令行，这个命令行 20261109.1 以来没变。所以还在 20261109.1 时，只把 `compose-target.sh` 和四个 `.sh` 拷进那一版源码的 `deploy/world-02/`，`.py` 不拷：`scp deploy/world-02/{compose-target.sh,provision-and-install.sh,add-principals.sh,add-domains.sh,change-roles.sh} prod-host:$SRC/deploy/world-02/`。以后的发布源码里两样都有，不用另拷。
+- 外接库上不在这里「清空重建」：`compose down -v` 碰不到库，删掉输出目录再跑只会在同一个库里建出第二个 scope。
+
 ## 12. 给已在运行的 scope 加主体
 
 `provision.py` 只在建 scope 时供给一次，控制面只给已有主体签发、轮换、吊销凭证。已在运行的 scope 要加人（例如给某人的 Codex 建一个 Agent 身份），用 `add-principals.sh`：它在 `migrate` 容器里跑 `add_principals.py`，在一个事务里建主体与角色指派，提交前把 `ids.json` 原子换成追加后的版本（没提交成就换回原样）；再给清单里还没有凭证文件的主体签 90 天凭证。不重装 profile 与策略，不动已有主体。
@@ -362,10 +381,10 @@ rm -rf /tmp/tkos-secrets
 
 样例 `principals-add.example.json` 给 CEO 的 Codex 建一个只在公司域持 AGENT 的 Agent。它能读整个 scope（读只看 scope 内有没有生效指派）；记外部事件与更正不分域；写快照、修订、提出与路由问题只能落在公司层对象上；E&O 对象的快照、修订、开始与交付都做不了。门、指派、建对象与代记照旧不在 Agent 面上。
 
-主机上的 `$SRC` 是建实例时的源码。没有这三份文件就从本机仓库拷过去：脚本挂进 `migrate` 容器跑，不用重建镜像。
+主机上的 `$SRC` 是建实例时的源码。没有这几份文件就从本机仓库拷过去：脚本挂进 `migrate` 容器跑，不用重建镜像。四个 shell 脚本都要同目录的 `compose-target.sh`；`.py` 要和在跑的镜像同一版，外接库以后见第 4–5 节末尾。
 
 ```bash
-scp deploy/world-02/{add_principals.py,add-principals.sh,principals-add.example.json} prod-host:$SRC/deploy/world-02/
+scp deploy/world-02/{add_principals.py,add-principals.sh,compose-target.sh,principals-add.example.json} prod-host:$SRC/deploy/world-02/
 ```
 
 主机上：
@@ -393,7 +412,7 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-onl
 样例 `domains-add.example.json` 加 Agents 与 Method 两个能力域，给 CEO 与天枢新域里的角色。
 
 ```bash
-scp deploy/world-02/{provision.py,add_domains.py,add-domains.sh,domains-add.example.json} prod-host:$SRC/deploy/world-02/
+scp deploy/world-02/{provision.py,add_domains.py,add-domains.sh,compose-target.sh,domains-add.example.json} prod-host:$SRC/deploy/world-02/
 ```
 
 `add_domains.py` 从同目录加载 `provision.py`，两份要一起换。
@@ -431,7 +450,7 @@ python3 $SRC/deploy/world-02/smoke.py http://127.0.0.1:8050 $LAB/out --probe-onl
 - 天枢代记时按被代记的人当前的角色判权（按代记规则推断，未实测）：新 DRI 已登记、覆盖门的委托直接可用；代旧 DRI 记 DRI 的门会被拒。
 
 ```bash
-scp deploy/world-02/{change_roles.py,change-roles.sh,roles-change.example.json} prod-host:$SRC/deploy/world-02/
+scp deploy/world-02/{change_roles.py,change-roles.sh,compose-target.sh,roles-change.example.json} prod-host:$SRC/deploy/world-02/
 ```
 
 主机上：
@@ -1158,3 +1177,5 @@ scp deploy/world-02/{provision.py,add_domains.py,provision-and-install.sh,add-do
 - 走第 12 节，只跑了 `add_principals.py`：用 `add-principals.sh` 会给人签本机凭证，这位同事不用本机凭证。
 - 读回：只多了这一个键，其余 31 个主体前后一致。前后两次探活都通过（按名单跳过上面两个已作废的 Agent）。
 - 14:37 签了一枚设密码用的码，绑定公司邮箱，一次有效，到 11/05 14:37 为止。签码在 `migrate` 容器里执行控制面的 `issue-invite --email`。码只放在本机私有目录，主机上的副本核过哈希后已删，由协调员转交。
+
+2026-11-11 本机（外接写法，ADR-0019；没上主机，没连 app-host-4、app-host-3）：在隔离验收 PG 里用超级用户建一个属主是迁移身份的一次性库并装 vector，按 `compose.external.yaml` 起一次性项目、用 `world-02-20261109.1-amd64` 镜像，`migrate` 迁到 0062。这次的四个 shell 脚本配 20261109.1 源码里的 `.py`，`APP=` 写法依次跑通：供给 `spec.eo.example.json`（随机 tenant，6 个主体，装 0.2 的 profile、策略、登记与两个域的激活策略，签 6 枚凭证）、`principals-add.example.json`（加 1 个 Agent、签 1 枚）、`domains-add.example.json`（加 2 个域、装 2 份策略）、`roles-change.example.json`（E&O 的 DOMAIN_DRI 换人，旧指派停用）；供给、加人、改角色各重跑一遍：供给与凭证跳过，加人与改角色的每一项都跳过（加域没重跑）。库里读回 7 个主体、4 个域、7 枚凭证。`LAB=` 写法对一个 postgres 没起的项目停下，没起任何容器。一次性库与身份、项目网络、凭证文件随后删掉。

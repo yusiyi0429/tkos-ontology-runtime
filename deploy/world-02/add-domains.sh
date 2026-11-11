@@ -3,16 +3,13 @@
 # 策略按 scope 现在的默认契约生成（升级过的 scope 是 0.3，策略文件里写明 contract_version）；装时的原因照文件里的版本写。
 # 新域里的新主体之后用 add-principals.sh 加。可重跑：已加过且名称一致的域跳过，已有激活策略的域不再装。
 # 用法：SRC=<源码目录> LAB=<实例目录> ADD=<追加清单> [OUT=<输出目录，默认 $LAB/out>] bash add-domains.sh
+# 外接库（ADR-0019）：LAB 换成 APP=<固定部署目录>，OUT 要写明（见 compose-target.sh）。
 set -euo pipefail
-: "${SRC:?SRC=源码目录}"; : "${LAB:?LAB=实例目录}"; : "${ADD:?ADD=追加清单}"
-OUT="${OUT:-$LAB/out}"
+: "${ADD:?ADD=追加清单}"
+. "$(dirname "${BASH_SOURCE[0]}")/compose-target.sh"
 [ -s "$OUT/ids.json" ] || { echo "$OUT/ids.json 不存在：这个 scope 还没供给，先跑 provision-and-install.sh"; exit 1; }
 [ -s "$ADD" ] || { echo "追加清单 $ADD 不存在或为空"; exit 1; }
-ADD="$(cd "$(dirname "$ADD")" && pwd)/$(basename "$ADD")"   # 挂载要绝对路径，下面会 cd 走
-cd "$SRC/deploy/offline-release"
-# -T 与 </dev/null：同 provision-and-install.sh，不接 /dev/null 的话 compose run 会吃掉管道里的 stdin。
-dc() { docker compose --env-file "$LAB/.env" -f compose.yaml "$@"; }
-dcrun() { dc run -T "$@" </dev/null; }
+ADD="$(cd "$(dirname "$ADD")" && pwd)/$(basename "$ADD")"   # 挂载要绝对路径：compose 在别的目录里执行
 
 echo "== add domains ($ADD -> $OUT)"
 dcrun --rm --no-deps \
@@ -23,9 +20,6 @@ dcrun --rm --no-deps \
   --entrypoint python migrate /ops/add_domains.py /ops/add.json /ops/out
 
 echo "== install activation policies for domains that have none"
-set -a; source "$LAB/.env"; set +a
-OWNER="host=postgres port=5432 dbname=${POSTGRES_DB} user=${POSTGRES_OWNER_USER} password=${POSTGRES_OWNER_PASSWORD}"
-ctl() { dcrun --rm --no-deps -e MIGRATION_DATABASE_URL="$OWNER" -v "$OUT:/ops/out" --entrypoint tkos-governed-control migrate "$@"; }
 ids() { python3 -c "import json; ids=json.load(open('$OUT/ids.json')); $1"; }
 SCOPE=$(ids "print(ids['scope_id'])")
 T=$(ids "print(ids['tenant_id'])")

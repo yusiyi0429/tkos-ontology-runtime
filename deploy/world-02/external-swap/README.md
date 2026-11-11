@@ -1,0 +1,65 @@
+# world 外接版换版套件
+
+库在 app-host-4 的 PostgreSQL、证据在 app-host-3 的 MinIO、服务留在 app-host-1 以后（ADR-0019），换版和外接切换都用这一套。由自带库时期的换版套件（本机 `artifacts/world-swap-20261109.1/host/`）改出，脚本的写法、成功标记和「停下：…」的提示照旧。
+
+## 和自带库时期的不同
+
+| | 自带库时期 | 外接版 |
+| --- | --- | --- |
+| compose 在哪执行 | 每版 `cd releases/world-02-<发布号>/deploy/offline-release` | 固定目录 `/srv/app/apps/tkos-prod-world-ontology`，`docker compose --project-directory … -p tkos-prod-world-ontology -f compose.yaml --env-file .env` |
+| 核哪些容器 | 五个，按容器名 | 三个应用容器，按 compose 标签（不用 `container_name`） |
+| 读库 | `docker exec` 进 postgres 容器，用 initdb 超级用户 | 一次性服务 `db-backup`：备份身份（BYPASSRLS、默认只读），连接串拆进 `PG*` 环境变量 |
+| 整库导出 | 超级用户 `pg_dump` | 备份身份 `pg_dump -Fc`（`db-backup dump`），前后各取一次指纹（`db-fingerprint`，公式不变） |
+| 迁移、授权 | owner 迁移，超级用户 grants、verify | 迁移身份（库属主）跑 migrate、grants、verify |
+| 对象存储 | MinIO root 列版本、镜像当前版本 | 桶的只读备份账号只列版本（`object-inventory`）；桶自己的备份归对象存储负责人 |
+| MinIO 应用密钥 | 每版 `sudo cp -a` 到新发布目录 | 固定在 `secrets/`，不随版本复制，不再要 sudo |
+| 部署文件 | 跟着发布目录 | 固定目录里的 `compose.yaml`、`db_admin.py`、`db_backup.sh`；h6 换之前把现行的留底到 `releases/world-02-<换前>/deployed/` |
+
+## 固定目录
+
+```
+/srv/app/apps/tkos-prod-world-ontology/
+  compose.yaml   db_admin.py   db_backup.sh      ← 来自 deploy/offline-release/（compose.external.yaml 改名）
+  fill_env_passwords.py                           ← 同上，第一次填 .env 时用
+  .env                                            ← 0600，只用规范名，见 deploy/world-02/tkos-prod-world-ontology.env.example
+  secrets/                                        ← 0700：postgres-{app,migration,backup}.password（400，部署用户；
+                                                     用 fill_env_passwords.py 填进 .env，compose 不挂它们），
+                                                     object-store-access-key、object-store-secret-key（10001:0、440），
+                                                     可选 object-store-backup-access-key、-secret-key（同上）、两个 CA 文件（644）
+  backups/                                        ← 0700，h2 每次新建一个子目录
+  releases/world-02-<发布号>/{build,src,deployed}/ ← 上传的构建、解开的源码、换前部署文件的留底；不在这里执行 compose
+  ops/<日期-事由>/                                 ← 每趟上传的套件
+```
+
+## 怎么用
+
+1. 本机生成这一趟的套件：`bash deploy/world-02/external-swap/prepare-kit.sh <输出目录> <提交>`，改 `<输出目录>/host/kit.env`（模式、发布号、迁移行数与 head、表数等，说明在文件里）。
+2. 上传 `host/` 到主机的 `ops/<日期-事由>/`，按顺序跑，每步看最后一行：
+
+| 步骤 | 脚本 | 成功标记 | 会改什么 |
+| --- | --- | --- | --- |
+| 只读核对 | `h1-readonly.sh` | `READONLY_OK` | 不写库；只在套件目录写预检结果 |
+| 整库备份 | `h2-backup.sh` | `BACKUP_DONE <目录>` | 只在 `backups/` 新建目录 |
+| 换版 / 切换 | `h6-swap.sh` | `SWAP_DONE` | `.env`（swap）、部署文件、三个应用容器；迁移只追加 |
+| 换后核对 | `h7-verify.sh` | `VERIFY_OK` | 不写库 |
+
+### cutover：外接切换当天
+
+前提：app-host-4 上已建好库和三个身份、恢复了最后一次导出，app-host-3 上建好了桶和两个账号（清单在本地 `artifacts/world-migration-20261111/for-infra-owner/`）；固定目录已按上面摆好（套件的 `deploy/` 里有要放进去的 `compose.yaml`、`db_admin.py`、`db_backup.sh`，`.env` 从 `deploy/world-02/tkos-prod-world-ontology.env.example` 拷出来，再用 `python3 deploy/fill_env_passwords.py <固定目录>` 填三个密码），`.env` 的两个应用镜像仍是旧栈那一版（代码版本不变）；`kit.env` 的 `BASELINE_FINGERPRINT` 是导出时在临时副本上取的指纹。
+
+- h1 核新项目没有容器、旧项目 `tkos-world-02` 的容器都没在跑、两个端口空着、备份身份取的指纹等于 `BASELINE_FINGERPRINT`、预检全过、桶的默认保留是 `EXPECT_RETENTION`。
+- h2 在新实例上做第一份备份。
+- h6 不换镜像、不停服务，只做 预检 → 换前快照 → migrate（应用的应为空）→ grants、verify → 起三个容器 → 探活 → 换后快照。
+- h7 核容器、迁移、RLS、入口函数，快照差异，读取全部 200，company-context 的耗时（跨机以后看它，预算 1.5 秒），以及经域名的远程 MCP。
+
+**没有回到旧栈这条路**：旧项目不许起（基础设施负责人 11/11 要求迁移完再起）。起服务前失败什么都没写；起服务后有问题就停新项目的三个容器、报本人；新库一旦有写入，回切按 ADR-0019 第 8 节先冻结、对账，本人另批。
+
+### swap：以后的常规换版
+
+和自带库时期同序：h1 → h2 → h6（核构建 → 加载镜像 → `.env` 只改两行 → 装部署文件 → 预检 → 换前读取 → 停三个容器 → 快照 → migrate → grants、verify → 起服务 → 探活 → 快照）→ h7。h6 核套件的部署文件和这一版源码里的逐字节相同，所以套件要用这一版的提交生成。回退：拷回 `.env` 和留底的部署文件，在固定目录里重新起三个容器；库不回退。
+
+## 没做到的
+
+- 主机上没跑过：本机用隔离 PG、MinIO 和 `world-02-20261109.1-amd64` 镜像按 cutover 跑通过一遍（见 PR），app-host-4、app-host-3 没连过。
+- swap 模式只做了语法检查和 cutover 共用部分的实跑，没有在本机做一次真的换镜像。
+- 自带库时期的 `credentials-rows.sql` 等 SQL 和 `reads.py`、`diffs.py`、`auth_probe.py` 原样搬来（`diffs.py` 的预期改从 `kit.env` 读）。每趟特有的核对（例如某次登录页改版）不在模板里，按需加到 h7。

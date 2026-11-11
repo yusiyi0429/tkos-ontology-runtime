@@ -35,13 +35,17 @@ class RuntimeWorker:
     ) -> None:
         self.config = config
         self.handlers = default_handlers() if handlers is None else handlers
-        self._connect = connect or (
-            lambda: psycopg.connect(
-                config.database_url,
-                connect_timeout=config.db_connect_timeout,
-                application_name=f"tkos-memory-worker:{config.worker_id}",
-            )
+        self._connect = connect or self._connect_checked
+
+    def _connect_checked(self) -> psycopg.Connection:
+        """Worker 每条新连接和 API 的连接池一样先核库名与身份（db.check_identity），对不上这一轮就不写。"""
+        conn = psycopg.connect(
+            self.config.database_url,
+            connect_timeout=self.config.db_connect_timeout,
+            application_name=f"tkos-memory-worker:{self.config.worker_id}",
         )
+        db.check_identity(conn)
+        return conn
 
     def _retry_delay(self, task: RuntimeTask) -> int:
         delay = self.config.retry_base_seconds * (2 ** max(task.attempt - 1, 0))

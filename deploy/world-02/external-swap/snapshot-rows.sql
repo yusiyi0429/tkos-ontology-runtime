@@ -1,0 +1,15 @@
+-- 换版前后的逐行摘要（h6 快照 rows-<前缀>.tsv，供 diffs.py 算每张表增了几行、少了几行）。由 psql -tA -F <TAB> -f 执行，
+-- 每行一条：表名<TAB>md5(行的 jsonb 文本)。不含 runtime_worker_heartbeats（同 fingerprint-tables.sql）。两处排除：
+--   gov_credentials 去掉 last_used_* 列（每次认证都更新使用采样）；gov_login_tickets 去掉 0057 新加的 consent 列
+--   （换前没有这一列、换后是 NULL，不去掉的话每行都会变）。
+SELECT format('SELECT %L, md5((%s)::text) FROM %I.%I AS t', tablename,
+              CASE tablename
+                WHEN 'gov_credentials'
+                  THEN '(SELECT jsonb_object_agg(e.k, e.v) FROM jsonb_each(to_jsonb(t)) AS e(k, v) WHERE e.k NOT LIKE ''last\_used\_%'')'
+                WHEN 'gov_login_tickets' THEN 'to_jsonb(t) - ''consent'''
+                ELSE 'to_jsonb(t)'
+              END, 'public', tablename)
+  FROM pg_tables
+ WHERE schemaname = 'public' AND tablename <> 'runtime_worker_heartbeats'
+ ORDER BY tablename
+\gexec

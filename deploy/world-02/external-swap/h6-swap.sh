@@ -1,0 +1,258 @@
+#!/bin/bash
+# 外接版的换版（swap）或外接切换当天第一次起新项目（cutover）：由自带库时期的 h6-swap（world-swap-20261109.1）改出。
+#   和自带库时期不同：
+#   - compose 一律在固定目录 $APP 执行，项目名 $PROJECT，参数写全；不再 cd 进发布目录，也不再复制 MinIO 密钥（在 $APP/secrets/，不随版本走）；
+#   - 只动三个应用容器；库和对象存储不在本机，这里不起、不停任何数据服务；
+#   - migrate、grants、verify 用迁移身份（db-grants），快照用备份身份（db-backup，只读）；开工前先跑 db-preflight；
+#   - 部署文件（compose.yaml、db_admin.py、db_backup.sh）来自套件的 deploy/：和现行的不同就先把现行的留底到
+#     $APP/releases/world-02-<换前发布号>/deployed/，再换上。这就是规范说的「配置做不可变快照」的最小做法。
+#   swap 做什么：核上传的构建 → 加载两个镜像、解源码 → .env 只改两个应用镜像标签（先备份）→ 装部署文件 → 预检 →
+#     换前认证并读取 → 停 world-mcp、API、Worker → 换前快照 → migrate → grants、verify → 起 API、Worker、world-mcp → 本机探活 → 换后快照。
+#   cutover 做什么：守卫（新项目没有容器、旧项目都停着、两个本机端口没人监听、备份身份取的指纹等于 BASELINE_FINGERPRINT）→
+#     装部署文件 → 预检 → 换前快照 → migrate（应用的应为空）→ grants、verify → 起服务 → 本机探活 → 换后快照。不换镜像、不改 .env。
+#   成功标记：最后一行 SWAP_DONE。失败：任何一步不对就停在原地，打印「停下：…」与当前阶段的回退提示，不自动重试、不自动回滚。
+# 用法（本机）：S "bash $H/h6-swap.sh" 2>&1 | tee "$P/h6-output.txt"
+#
+# 回退边界：
+#   swap：「停 API」之前失败，服务与库都没动（最多改了 .env、换了部署文件），按提示拷回即可；停 API 之后，拷回 .env 与部署文件、
+#     在固定目录里按 .env 重新起三个容器（库不回退；迁移只追加，换前确认过旧代码能容忍新表）。
+#   cutover：没有回到旧栈这条路（旧项目不许起）。起服务之前失败，什么都没写（迁移和授权都是幂等的）；起服务之后出问题，
+#     先停新项目的三个容器、报本人。新库一旦有写入，回切要先冻结、对账（ADR-0019 第 8 节），本人另批。
+set -euo pipefail
+# shellcheck source=lib.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+BAK=$APP/.env.bak-$DAY-${PREV_RELEASE:-cutover}
+SNAP=$APP/releases/world-02-${PREV_RELEASE:-before-cutover}/deployed
+STAGE=guards
+
+restore() {
+  if [ "$MODE" = cutover ]; then
+    echo "停新项目的三个应用容器：(cd '$APP' && docker compose --project-directory '$APP' -p '$PROJECT' -f compose.yaml --env-file .env" \
+         "--profile remote-mcp stop world-mcp runtime-worker runtime-api)；然后报本人。不要起旧项目。"
+    return
+  fi
+  echo "cp -p '$BAK' '$APP/.env'; for f in $DEPLOY_FILES; do [ -f '$SNAP'/\$f ] && cp -p '$SNAP'/\$f '$APP'/\$f; done;" \
+       "(cd '$APP' && docker compose --project-directory '$APP' -p '$PROJECT' -f compose.yaml --env-file .env up -d --no-deps --no-build --pull never --wait runtime-api runtime-worker" \
+       "&& docker compose --project-directory '$APP' -p '$PROJECT' -f compose.yaml --env-file .env --profile remote-mcp up -d --no-deps --no-build --pull never --wait world-mcp)"
+}
+hint() {
+  case "$STAGE" in
+    guards) echo "回退：什么都没改。" ;;
+    unpacked) echo "回退：服务、库、.env 都没动（只解了源码、加载了镜像）。" ;;
+    env) echo "回退：服务与库没动；.env 或部署文件已换，拷回：cp -p '$BAK' '$APP/.env'（swap），部署文件的原样在 $SNAP" ;;
+    stopped|migrating|migrated|starting)
+      head=$(ro -tA -c "SELECT count(*) || ' ' || max(name) FROM schema_migrations" 2>/dev/null || echo "查不了")
+      echo "现在的迁移：$head"
+      echo "回退（库不回退；迁移已提交也适用）："
+      restore
+      echo "回之前先回本机看 $HERE 下的输出；整库恢复要本人另批。" ;;
+    *) echo "阶段 $STAGE" ;;
+  esac
+}
+DIED=
+die() { DIED=1; echo "停下：${*}（阶段 ${STAGE}）"; hint; exit 2; }
+trap 'rc=$?; if [ "$rc" != 0 ] && [ -z "$DIED" ]; then echo "停下：上面这一节的命令失败，退出码 ${rc}（阶段 ${STAGE}）"; hint; fi' EXIT
+
+echo "== 0 守卫（模式 ${MODE}，发布号 ${RELEASE}）"
+for f in compose.yaml db_admin.py db_backup.sh .env secrets/object-store-access-key secrets/object-store-secret-key; do
+  if [ ! -f "$APP/$f" ]; then die "缺 $APP/$f"; fi
+done
+for f in $DEPLOY_FILES; do if [ ! -f "$HERE/deploy/$f" ]; then die "套件里缺 deploy/$f"; fi; done
+for f in reads.py auth_probe.py fingerprint-tables.sql snapshot-rows.sql credentials-rows.sql scope-fingerprint.sql; do
+  if [ ! -f "$HERE/$f" ]; then die "缺 $HERE/$f"; fi
+done
+if ! env_problems; then die ".env 的结构不对"; fi
+if ! perm_problems; then die "部署文件或密钥文件的权限不对"; fi
+if [ "$MODE" = cutover ]; then
+  if [ -z "$OLD_ENV" ] || ! old_env_problems; then die "新 .env 没把旧栈 .env（OLD_ENV）的非库变量原样带过来"; fi
+  if [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ]; then die "新项目 $PROJECT 已有容器：cutover 只能在它还空着时跑"; fi
+  if [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$OLD_PROJECT")" ]; then die "旧项目 $OLD_PROJECT 有容器在跑"; fi
+  for port in "$API_PORT" "$MCP_PORT"; do
+    if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$port/"; then die "127.0.0.1:$port 有人在监听"; fi
+  done
+  if [ "$(env_value RUNTIME_API_IMAGE)" != "$RUNTIME_NEW" ] || [ "$(env_value RUNTIME_WORKER_IMAGE)" != "$WORKER_NEW" ]; then
+    die ".env 的两个应用镜像不是 ${RELEASE}（cutover 不换代码版本）"
+  fi
+  for img in "$RUNTIME_NEW" "$WORKER_NEW" "$(env_value POSTGRES_CLIENT_IMAGE)"; do
+    if ! docker image inspect "$img" >/dev/null 2>&1; then die "镜像不在主机上：$img"; fi
+  done
+  fp=$(dc run --rm --no-deps -T db-fingerprint 2>/dev/null | tail -n 1 | python3 -c 'import json, sys; print(json.loads(sys.stdin.read())["sha256"])') \
+    || die "db-fingerprint 失败"
+  if [ "$fp" != "$BASELINE_FINGERPRINT" ]; then die "备份身份取的指纹 ${fp:0:16}… 不等于 BASELINE_FINGERPRINT：恢复出来的库和导出的不一样"; fi
+  echo "恢复出来的库的指纹＝最后一次导出：${fp:0:16}…"
+else
+  for svc in runtime-api world-mcp; do
+    c=$(cid "$svc")
+    if [ -z "$c" ] || [ "$(image_of "$c")" != "$RUNTIME_OLD" ]; then die "$svc 跑的不是 $RUNTIME_OLD"; fi
+    if [ "$(workdir_of "$c")" != "$APP" ]; then die "$svc 的 compose working_dir 不是 $APP"; fi
+  done
+  c=$(cid runtime-worker)
+  if [ -z "$c" ] || [ "$(image_of "$c")" != "$WORKER_OLD" ]; then die "runtime-worker 跑的不是 $WORKER_OLD"; fi
+  for img in "$RUNTIME_OLD" "$WORKER_OLD"; do
+    if ! docker image inspect "$img" >/dev/null 2>&1; then die "回滚要用的镜像不在主机上：$img"; fi
+  done
+  if [ "$(env_value RUNTIME_API_IMAGE)" != "$RUNTIME_OLD" ] || [ "$(env_value RUNTIME_WORKER_IMAGE)" != "$WORKER_OLD" ]; then
+    die ".env 里的两个应用镜像标签不是 $PREV_RELEASE 的：先人工看"
+  fi
+  if [ -e "$SRC" ] || [ -e "$BAK" ]; then
+    die "目标已存在：$SRC 或 ${BAK}。上一次 h6 停下留下的？确认服务和库没动、.env 已拷回之后挪开（不删），再重跑 h2、h6"
+  fi
+  if ! (cd "$BUILD" && sha256sum -c --quiet SHA256SUMS); then die "构建的哈希不对：$BUILD"; fi
+  if ! python3 - "$BUILD/build-manifest.json" "$COMMIT" "world-02-$RELEASE-amd64" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1], encoding="utf-8"))
+sys.exit(0 if (m.get("commit"), m.get("tag"), m.get("architecture")) == (sys.argv[2], sys.argv[3], "amd64") else 1)
+PY
+  then die "构建清单不是 ${COMMIT} / world-02-$RELEASE-amd64 / amd64"; fi
+fi
+NEWEST=$(ls -1t "$APP/backups/" 2>/dev/null | head -n 1 || true)
+NB=$APP/backups/$NEWEST
+if [ -z "$NEWEST" ] || [ ! "$NB" -nt "$HERE/h6-swap.sh" ] || [ ! -f "$NB/SHA256SUMS" ] || [ ! -f "$NB/manifest.json" ]; then
+  die "没有比本脚本新的完整备份：先跑 h2-backup.sh"
+fi
+if [ -z "$(find "$NB" -maxdepth 0 -mmin "-${BACKUP_MAX_AGE_MIN:-240}")" ]; then die "最新备份 $NEWEST 已超过 ${BACKUP_MAX_AGE_MIN:-240} 分钟：重跑 h2，再紧接着换版"; fi
+if [ "$(grep -c '' "$NB/schema-migrations.tsv")" != "$ROWS_BEFORE" ]; then die "最新备份里的迁移不是 $ROWS_BEFORE 行"; fi
+echo "最新备份：$NEWEST"
+m=$(ro -tA -F ' ' -c "SELECT count(*), max(name) FROM schema_migrations")
+if [ "$m" != "$ROWS_BEFORE $HEAD_BEFORE" ]; then die "换前迁移不是 $ROWS_BEFORE 行、head ${HEAD_BEFORE}：$m"; fi
+docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}} {{.Image}} {{.Status}}' > "$HERE/containers-before.txt"
+
+if [ "$MODE" = swap ]; then
+  echo "== 1 加载两个镜像、解源码（不影响正在跑的服务）"
+  STAGE=unpacked
+  gunzip -c "$BUILD/world-02-$RELEASE-amd64-images.tar.gz" | docker load
+  python3 - "$BUILD/build-manifest.json" <<'PY' || die "加载后的镜像 id 与构建清单不一致"
+import json, subprocess, sys
+images = json.load(open(sys.argv[1], encoding="utf-8"))["images"]
+for entry in images.values():
+    got = subprocess.run(["docker", "image", "inspect", entry["tag"], "--format", "{{.Id}}"], capture_output=True, text=True).stdout.strip()
+    print(entry["tag"], got[:19], "OK" if got == entry["id"] else "不一致")
+    if got != entry["id"]:
+        sys.exit(1)
+PY
+  mkdir -p "$SRC"
+  tar -xzf "$BUILD/world-02-$RELEASE-src.tar.gz" -C "$SRC"
+  got=$(cd "$SRC/src/memory_service_app/migrations" && ls -1 ./*.sql | sed 's#^\./##' | tail -n 1)
+  if [ "$(ls "$SRC"/src/memory_service_app/migrations/*.sql | wc -l | tr -d ' ')" != "$ROWS_AFTER" ] || [ "$got" != "$HEAD_AFTER" ]; then
+    die "新源码的迁移不是 $ROWS_AFTER 个、或最后一个不是 ${HEAD_AFTER}：${got}"
+  fi
+  for f in db_admin.py db_backup.sh; do
+    if ! cmp -s "$SRC/deploy/offline-release/$f" "$HERE/deploy/$f"; then die "套件的 deploy/$f 和这一版源码里的不同：套件不是从这一版生成的"; fi
+  done
+  if ! cmp -s "$SRC/deploy/offline-release/compose.external.yaml" "$HERE/deploy/compose.yaml"; then
+    die "套件的 deploy/compose.yaml 和这一版源码里的 compose.external.yaml 不同"
+  fi
+
+  echo "== 2 .env：先备份，再只改两个应用镜像标签"
+  cp -p "$APP/.env" "$BAK"
+  STAGE=env
+  sed -i -E "s#^RUNTIME_API_IMAGE=.*#RUNTIME_API_IMAGE=$RUNTIME_NEW#; s#^RUNTIME_WORKER_IMAGE=.*#RUNTIME_WORKER_IMAGE=$WORKER_NEW#" "$APP/.env"
+  if [ "$(grep -c -E "^(RUNTIME_API_IMAGE=$RUNTIME_NEW|RUNTIME_WORKER_IMAGE=$WORKER_NEW)\$" "$APP/.env")" != 2 ]; then die ".env 的两个应用镜像标签没改对"; fi
+  if [ "$(grep -c '' "$APP/.env")" != "$(grep -c '' "$BAK")" ]; then die ".env 行数变了"; fi
+  if [ "$(diff "$BAK" "$APP/.env" | grep -c '^>' || true)" != 2 ]; then die ".env 改动的不是恰好 2 行"; fi
+  echo ".env 换了两行（sha256 前 ${BAK##*/} $(sha "$BAK" | cut -c1-16) → 后 $(sha "$APP/.env" | cut -c1-16)）"
+fi
+
+echo "== 3 部署文件：和套件的不同就先留底，再换上"
+STAGE=env
+changed=""
+for f in $DEPLOY_FILES; do
+  if ! cmp -s "$APP/$f" "$HERE/deploy/$f"; then changed="$changed $f"; fi
+done
+if [ -n "$changed" ]; then
+  if [ -e "$SNAP" ]; then die "留底目录已存在：${SNAP}（上次 h6 停下留下的？先人工看）"; fi
+  mkdir -p "$SNAP"
+  for f in $DEPLOY_FILES; do cp -p "$APP/$f" "$SNAP/$f"; done
+  (cd "$SNAP" && sha256sum $DEPLOY_FILES > SHA256SUMS)
+  for f in $changed; do cp "$HERE/deploy/$f" "$APP/$f"; chmod 644 "$APP/$f"; done
+  echo "换了：${changed}（原样留底在 ${SNAP}）"
+else
+  echo "部署文件和套件的相同，不换"
+fi
+for f in $DEPLOY_FILES; do echo "  $f $(sha "$APP/$f" | cut -c1-16)"; done
+dc config --quiet
+echo "-- 预检（三个身份、证据桶）"
+dc run --rm --no-deps -T db-preflight > "$HERE/h6-preflight.json" 2> "$HERE/h6-preflight.err" \
+  || die "db-preflight 不通过：$(tail -n 1 "$HERE/h6-preflight.json")"
+tail -n 1 "$HERE/h6-preflight.json"
+
+if [ "$MODE" = swap ]; then
+  echo "== 4 换前认证并读取（API 还在跑：先各认证一次并记下谁认证得了，h7 要靠它区分「换版前就过期」；再全读一遍）"
+  now > "$HERE/t-reads.txt"
+  if [ -n "${READ_DIRS:-}" ]; then
+    # shellcheck disable=SC2086
+    python3 "$HERE/auth_probe.py" record http://127.0.0.1:$API_PORT "$READ_ROOT" "$HERE" before $READ_DIRS
+    # shellcheck disable=SC2086
+    python3 "$HERE/reads.py" http://127.0.0.1:$API_PORT "$READ_ROOT" "$HERE" before $READ_DIRS
+  fi
+  echo "== 5 停 world-mcp、API、Worker（停机从这里开始），换前快照"
+  STAGE=stopped
+  date '+停机开始 %H:%M:%S'
+  docker stop -t 30 "$(cid world-mcp)" "$(cid runtime-api)" "$(cid runtime-worker)"
+else
+  echo "== 4、5 cutover：没有在跑的服务，不读、不停；换前快照"
+  STAGE=stopped
+fi
+snapshot before
+if [ "$MODE" = cutover ]; then cp "$HERE/t-before.txt" "$HERE/t-reads.txt"; fi
+if [ "$(grep -c '' "$HERE/schema-before.tsv")" != "$ROWS_BEFORE" ]; then die "换前的迁移不是 $ROWS_BEFORE 行"; fi
+
+echo "== 6 migrate（迁移身份）"
+STAGE=migrating
+date '+开始 %H:%M:%S'
+SECONDS=0
+dc run --rm --no-deps -T migrate > "$HERE/migrate.out" 2> "$HERE/migrate.err" || die "migrate 失败（$HERE/migrate.err）"
+STAGE=migrated
+echo "migrate 用时 ${SECONDS} 秒（含起 migrate 容器）"
+cat "$HERE/migrate.out"
+if [ "$(grep -E '^[0-9]{4}_[a-z0-9_]+\.sql$' "$HERE/migrate.out" | tr '\n' ' ')" != "${ADDED:+$ADDED }" ]; then
+  die "migrate 报告应用的不是恰好「${ADDED:-（无）}」"
+fi
+m=$(ro -tA -F ' ' -c "SELECT count(*), max(name) FROM schema_migrations")
+echo "迁移：$m"
+if [ "$m" != "$ROWS_AFTER $HEAD_AFTER" ]; then die "迁移后不是 $ROWS_AFTER 行、head ${HEAD_AFTER}：$m"; fi
+ro -tA -F "$TAB" -c "SELECT name, sha256, applied_at FROM schema_migrations ORDER BY name" | head -n "$ROWS_BEFORE" > "$HERE/schema-first-before.tsv"
+if ! cmp -s "$HERE/schema-before.tsv" "$HERE/schema-first-before.tsv"; then die "原来的 $ROWS_BEFORE 行迁移记录变了"; fi
+echo "原 $ROWS_BEFORE 行迁移记录逐字不变"
+
+echo "== 7 grants 与 verify（迁移身份，db-grants）"
+dc run --rm --no-deps -T db-grants grants > "$HERE/db-admin-grants.json" 2> "$HERE/db-admin-grants.err" || die "grants 失败（$HERE/db-admin-grants.err）"
+tail -n 1 "$HERE/db-admin-grants.json"
+dc run --rm --no-deps -T db-grants verify > "$HERE/db-admin-verify.json" 2> "$HERE/db-admin-verify.err" || die "verify 失败（$HERE/db-admin-verify.err）"
+tail -n 1 "$HERE/db-admin-verify.json"
+python3 - "$HERE/db-admin-grants.json" "$HERE/db-admin-verify.json" "$TABLES_AFTER" "$FORCED_AFTER" <<'PY' || die "grants/verify 的结果不对"
+import json, sys
+g, v = (json.loads(open(p, encoding="utf-8").read().strip().splitlines()[-1]) for p in sys.argv[1:3])
+tables, forced = int(sys.argv[3]), int(sys.argv[4])
+sys.exit(0 if (g.get("ok") is True and g.get("tables") == tables and v.get("ok") is True and v.get("tables") == tables
+               and v.get("governed_rls_forced") == forced and v.get("app_role_unprivileged") is True) else 1)
+PY
+
+echo "== 8 起 API、Worker，再起 world-mcp（只动这三个；没有数据服务可动）"
+STAGE=starting
+dc up -d --no-deps --no-build --pull never --wait runtime-api runtime-worker
+dc --profile remote-mcp up -d --no-deps --no-build --pull never --wait world-mcp
+for svc in runtime-api world-mcp; do [ "$(image_of "$(cid "$svc")")" = "$RUNTIME_NEW" ] || die "$svc 起来后不是 $RUNTIME_NEW"; done
+[ "$(image_of "$(cid runtime-worker)")" = "$WORKER_NEW" ] || die "runtime-worker 起来后不是 $WORKER_NEW"
+for svc in $RESIDENT; do [ "$(workdir_of "$(cid "$svc")")" = "$APP" ] || die "$svc 的 compose working_dir 不是 $APP"; done
+
+echo "== 9 本机探活"
+curl -fsS http://127.0.0.1:$API_PORT/v1/health; echo
+curl -fsS http://127.0.0.1:$API_PORT/openapi.json | python3 -c '
+import json, sys
+api = json.load(sys.stdin)
+want, version = sys.argv[1].split(), sys.argv[2]
+missing = [p for p in want if p not in api.get("paths", {})]
+print("openapi info.version:", api["info"]["version"], "关键接口缺：", missing or "无")
+sys.exit(0 if api["info"]["version"] == version and not missing else 1)' "${KEEP_PATHS:-}" "$OPENAPI_VERSION" || die "openapi 版本不对或缺关键接口"
+for p in /.well-known/oauth-protected-resource/mcp /.well-known/oauth-protected-resource/app/mcp; do
+  curl -fsS -o /dev/null "http://127.0.0.1:$MCP_PORT$p" || die "world-mcp 的 $p 不通"
+done
+date '+停机结束 %H:%M:%S'
+
+echo "== 10 换后快照（h7 的读取之前）"
+snapshot after
+chmod 600 "$HERE"/*.json "$HERE"/*.err "$HERE"/*.out "$HERE"/*.txt "$HERE"/*.tsv 2>/dev/null || true
+docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}} {{.Image}} {{.Status}}'
+STAGE=done
+echo SWAP_DONE

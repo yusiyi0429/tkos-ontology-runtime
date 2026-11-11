@@ -1,0 +1,296 @@
+# world 外接版 compose（ADR-0019）：库在独立运维的 PostgreSQL，证据在独立运维的 MinIO，这里不起任何数据服务。
+# 自带库的 compose.yaml 原样保留，离线包流程照旧用它；这份是并排的变体，不和它合并成一个文件。
+#
+# 部署时拷到固定部署目录，改名 compose.yaml，和 db_admin.py、db_backup.sh 放在一起；每次执行都写全参数：
+#   docker compose --project-directory /srv/app/apps/tkos-prod-world-ontology -p tkos-prod-world-ontology \
+#     -f compose.yaml --env-file .env …
+# 下面的相对路径（./db_admin.py、./secrets/…、./backups）都相对这个固定目录，和发布号无关。
+#
+# 常驻服务只有 runtime-api、runtime-worker、world-mcp；一次性服务（profile ops）：
+#   db-preflight  三个身份连上核身份与权限、证据桶的版本化与对象锁（db_admin.py preflight）
+#   migrate       迁移身份跑 tkos-memory-migrate
+#   db-grants     迁移身份跑 db_admin.py grants / verify
+#   control       迁移身份跑控制面 CLI tkos-governed-control
+#   db-fingerprint、db-backup  备份身份取逐表指纹、整库导出、只读查询
+#   object-inventory  桶的只读备份账号列证据桶的全部版本
+# 不持有数据库超级用户和 MinIO root 凭据。
+name: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME 未设置}
+
+# 部署写定的期望身份（非机密）：预检、grants、备份都拿它核，不从连接串里推。
+x-database-expected: &database-expected
+  POSTGRES_EXPECTED_HOST: ${POSTGRES_EXPECTED_HOST:?POSTGRES_EXPECTED_HOST 未设置}
+  POSTGRES_EXPECTED_PORT: ${POSTGRES_EXPECTED_PORT:?POSTGRES_EXPECTED_PORT 未设置}
+  POSTGRES_EXPECTED_DB: ${POSTGRES_EXPECTED_DB:?POSTGRES_EXPECTED_DB 未设置}
+  POSTGRES_EXPECTED_ROLE_APP: ${POSTGRES_EXPECTED_ROLE_APP:?POSTGRES_EXPECTED_ROLE_APP 未设置}
+  POSTGRES_EXPECTED_ROLE_MIGRATION: ${POSTGRES_EXPECTED_ROLE_MIGRATION:?POSTGRES_EXPECTED_ROLE_MIGRATION 未设置}
+  POSTGRES_EXPECTED_ROLE_BACKUP: ${POSTGRES_EXPECTED_ROLE_BACKUP:?POSTGRES_EXPECTED_ROLE_BACKUP 未设置}
+  DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
+
+# 兼容层 v1（ADR-0019 第 3 节）：.env 只用规范名（POSTGRES_*_URL、OBJECT_STORE_*），这里逐个映射成程序现在读的名字。
+# 退役：等程序原生读规范名以后删掉这一层，日期写在 ADR-0019。
+x-object-store: &object-store
+  TKOS_OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:?OBJECT_STORE_ENDPOINT 未设置}       # 兼容层 v1
+  TKOS_OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET:?OBJECT_STORE_BUCKET 未设置}             # 兼容层 v1
+  TKOS_OBJECT_STORE_REGION: ${OBJECT_STORE_REGION:-us-east-1}                            # 兼容层 v1
+  TKOS_OBJECT_STORE_VERIFY_TLS: ${OBJECT_STORE_VERIFY_TLS:?OBJECT_STORE_VERIFY_TLS 未设置} # 兼容层 v1
+  # 凭据走文件（见下面的 secrets），不进环境变量。
+  TKOS_OBJECT_STORE_ACCESS_KEY_FILE: /run/secrets/object-store-access-key
+  TKOS_OBJECT_STORE_SECRET_KEY_FILE: /run/secrets/object-store-secret-key
+  # 可选：MinIO 用内部 CA 签的 https 证书时，.env 的 OBJECT_STORE_CA_FILE 写 CA 的主机路径；空着就不传。
+  # 只有带这项支持的镜像认它（20261109.1 不认，预检会拦）。
+  TKOS_OBJECT_STORE_CA_FILE: ${OBJECT_STORE_CA_FILE:+/run/secrets/object-store-ca}
+
+x-runtime-environment: &runtime-environment
+  <<: *object-store
+  DATABASE_URL: ${POSTGRES_APP_URL:?POSTGRES_APP_URL 未设置}                    # 兼容层 v1：POSTGRES_APP_URL → DATABASE_URL
+  # 连接池与 Worker 每条新连接核库名和身份（带这项检查的镜像才核；20261109.1 没有，靠开工前的 db-preflight）。
+  DATABASE_EXPECTED_DBNAME: ${POSTGRES_EXPECTED_DB:?POSTGRES_EXPECTED_DB 未设置}
+  DATABASE_EXPECTED_USER: ${POSTGRES_EXPECTED_ROLE_APP:?POSTGRES_EXPECTED_ROLE_APP 未设置}
+  DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
+  MEMORY_TENANT: ${MEMORY_TENANT}
+  MEMORY_ORG: ${MEMORY_ORG}
+
+x-runtime-security: &runtime-security
+  init: true
+  read_only: true
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+  # 写 stderr 的日志由 docker 的 json-file 保存，给它设上限；换版重建容器时旧日志仍会丢，换版套件 h2 先导出。
+  logging:
+    driver: json-file
+    options: {max-size: 50m, max-file: "5"}
+
+x-ops-security: &ops-security
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [egress]
+
+services:
+  db-preflight:
+    <<: *ops-security
+    image: ${RUNTIME_API_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    profiles: [ops]
+    entrypoint: [python, /ops/db_admin.py]
+    command: [preflight]
+    environment:
+      <<: [*database-expected, *object-store]
+      POSTGRES_APP_URL: ${POSTGRES_APP_URL:?POSTGRES_APP_URL 未设置}
+      POSTGRES_MIGRATION_URL: ${POSTGRES_MIGRATION_URL:?POSTGRES_MIGRATION_URL 未设置}
+      POSTGRES_BACKUP_URL: ${POSTGRES_BACKUP_URL:?POSTGRES_BACKUP_URL 未设置}
+    volumes:
+      - ./db_admin.py:/ops/db_admin.py:ro
+    secrets: [object-store-access-key, object-store-secret-key, object-store-ca, postgres-ca]
+    cpus: 0.5
+    mem_limit: 256m
+
+  migrate:
+    <<: *ops-security
+    image: ${RUNTIME_API_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    profiles: [ops]
+    command: [tkos-memory-migrate]
+    environment:
+      DATABASE_URL: ${POSTGRES_MIGRATION_URL:?POSTGRES_MIGRATION_URL 未设置}       # 兼容层 v1：POSTGRES_MIGRATION_URL → DATABASE_URL
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
+    secrets: [postgres-ca]
+    cpus: 1
+    mem_limit: 512m
+
+  # grants 与 verify 都用迁移身份（库属主，拥有全部表、序列和函数）；外接后没有超级用户。
+  db-grants:
+    <<: *ops-security
+    image: ${RUNTIME_API_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    profiles: [ops]
+    entrypoint: [python, /ops/db_admin.py]
+    command: [verify]
+    environment:
+      <<: *database-expected
+      POSTGRES_MIGRATION_URL: ${POSTGRES_MIGRATION_URL:?POSTGRES_MIGRATION_URL 未设置}
+      POSTGRES_APP_USER: ${POSTGRES_EXPECTED_ROLE_APP:?POSTGRES_EXPECTED_ROLE_APP 未设置}  # 兼容层 v1：db_admin.py 的旧名
+    volumes:
+      - ./db_admin.py:/ops/db_admin.py:ro
+    secrets: [postgres-ca]
+    cpus: 0.5
+    mem_limit: 256m
+
+  # 控制面 CLI（tkos-governed-control）：迁移身份。凭证、邀请文件要写到哪个目录，由调用方 -v 挂进来（例如 -v "$OUT:/ops/out"），
+  # 和自带库时期 deploy/world-02/*.sh 的写法一样。evidence-orphans 要读证据桶，所以也给对象存储。
+  control:
+    <<: *ops-security
+    image: ${RUNTIME_API_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    profiles: [ops]
+    entrypoint: [tkos-governed-control]
+    command: [--help]
+    environment:
+      <<: *object-store
+      MIGRATION_DATABASE_URL: ${POSTGRES_MIGRATION_URL:?POSTGRES_MIGRATION_URL 未设置}  # 兼容层 v1：POSTGRES_MIGRATION_URL → MIGRATION_DATABASE_URL
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
+      MEMORY_TENANT: ${MEMORY_TENANT}
+      MEMORY_ORG: ${MEMORY_ORG}
+    secrets: [object-store-access-key, object-store-secret-key, object-store-ca, postgres-ca]
+    cpus: 0.5
+    mem_limit: 256m
+
+  db-fingerprint:
+    <<: *ops-security
+    image: ${RUNTIME_API_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    profiles: [ops]
+    entrypoint: [python, /ops/db_admin.py]
+    command: [fingerprint]
+    environment:
+      <<: *database-expected
+      POSTGRES_BACKUP_URL: ${POSTGRES_BACKUP_URL:?POSTGRES_BACKUP_URL 未设置}
+    volumes:
+      - ./db_admin.py:/ops/db_admin.py:ro
+    secrets: [postgres-ca]
+    cpus: 0.5
+    mem_limit: 256m
+
+  # PG 17 客户端镜像只用来跑 pg_dump、psql、pg_restore，不起数据库服务。写 ./backups 时由调用方给 --user 部署用户。
+  db-backup:
+    <<: *ops-security
+    image: ${POSTGRES_CLIENT_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    profiles: [ops]
+    entrypoint: [/bin/sh, /ops/db_backup.sh]
+    command: [check]
+    environment:
+      <<: *database-expected
+      POSTGRES_BACKUP_URL: ${POSTGRES_BACKUP_URL:?POSTGRES_BACKUP_URL 未设置}
+    volumes:
+      - ./db_backup.sh:/ops/db_backup.sh:ro
+      - ./backups:/backups
+    secrets: [postgres-ca]
+    cpus: 1
+    mem_limit: 512m
+
+  # 证据桶全部版本的清单（只读），用桶的只读备份账号：应用账号没有 ListBucketVersions。
+  # 备份账号的两个凭据文件没放进 secrets/ 时只有这个服务起不来，别的服务不受影响。
+  object-inventory:
+    <<: *ops-security
+    image: ${RUNTIME_API_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    profiles: [ops]
+    entrypoint: [python, /ops/db_admin.py]
+    command: [object-versions]
+    environment:
+      <<: *object-store
+      TKOS_OBJECT_STORE_ACCESS_KEY_FILE: /run/secrets/object-store-backup-access-key
+      TKOS_OBJECT_STORE_SECRET_KEY_FILE: /run/secrets/object-store-backup-secret-key
+    volumes:
+      - ./db_admin.py:/ops/db_admin.py:ro
+    secrets: [object-store-backup-access-key, object-store-backup-secret-key, object-store-ca]
+    cpus: 0.5
+    mem_limit: 256m
+
+  runtime-api:
+    <<: *runtime-security
+    image: ${RUNTIME_API_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    environment:
+      <<: *runtime-environment
+      ADAPTER_AUTH: ${ADAPTER_AUTH:-}
+      VIEWER_USER_ID: ${VIEWER_USER_ID:-}
+      MEMORY_EMBEDDING_API_KEY: ${MEMORY_EMBEDDING_API_KEY:-}
+      MEMORY_EMBEDDING_BASE_URL: ${MEMORY_EMBEDDING_BASE_URL:-}
+      MEMORY_EMBEDDING_MODEL: ${MEMORY_EMBEDDING_MODEL:-}
+      MEMORY_EMBEDDING_DIM: ${MEMORY_EMBEDDING_DIM:-2048}
+      # 远程 MCP 的登录页与 OAuth 授权服务（ADR-0017）：给了对外地址才挂，空着照旧。
+      TKOS_WORLD_PUBLIC_URL: ${TKOS_WORLD_PUBLIC_URL:-}
+    secrets: [object-store-access-key, object-store-secret-key, object-store-ca, postgres-ca]
+    ports:
+      - 127.0.0.1:${RUNTIME_HTTP_PORT:-8030}:8010
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/v1/health',timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 15s
+    # 保守的上限，预演或切换后按 docker stats 实测再调。
+    cpus: 2
+    mem_limit: 1536m
+    networks: [egress]
+
+  runtime-worker:
+    <<: *runtime-security
+    image: ${RUNTIME_WORKER_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    environment:
+      <<: *runtime-environment
+      RUNTIME_WORKER_ID: ${RUNTIME_WORKER_ID:-tkos-runtime-worker-1}
+      RUNTIME_WORKER_POLL_SECONDS: ${RUNTIME_WORKER_POLL_SECONDS:-1}
+    secrets: [object-store-access-key, object-store-secret-key, object-store-ca, postgres-ca]
+    depends_on:
+      runtime-api: {condition: service_healthy}
+    stop_grace_period: 45s
+    healthcheck:
+      test: [CMD, tkos-memory-worker-health]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 15s
+    cpus: 1
+    mem_limit: 768m
+    networks: [egress]
+
+  # 远程 MCP（ADR-0017）：不连库、不持凭证，每个会话用调用者自己的凭证转给 runtime-api。
+  # 运行日志卷 world-mcp-runs 可丢（不是业务事实源）；改项目名以后在新项目下新建，旧卷原样留着。
+  world-mcp:
+    <<: *runtime-security
+    image: ${RUNTIME_API_IMAGE}
+    platform: linux/${TARGET_ARCH}
+    profiles: [remote-mcp]
+    command: [tkos-world-mcp-remote]
+    environment:
+      TKOS_WORLD_API_URL: http://runtime-api:8010
+      TKOS_WORLD_PUBLIC_URL: ${TKOS_WORLD_PUBLIC_URL:-}
+      TKOS_WORLD_MCP_HOST: 0.0.0.0
+      TKOS_WORLD_MCP_PORT: "8020"
+      TKOS_WORLD_MCP_LOG_DIR: /var/lib/tkos-world-mcp
+    volumes:
+      - world-mcp-runs:/var/lib/tkos-world-mcp
+    ports:
+      - 127.0.0.1:${WORLD_MCP_HTTP_PORT:-8031}:8020
+    depends_on:
+      runtime-api: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/.well-known/oauth-protected-resource/mcp',timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 15s
+    cpus: 1
+    mem_limit: 512m
+    networks: [egress]
+
+secrets:
+  object-store-access-key:
+    file: ./secrets/object-store-access-key
+  object-store-secret-key:
+    file: ./secrets/object-store-secret-key
+  object-store-backup-access-key:
+    file: ./secrets/object-store-backup-access-key
+  object-store-backup-secret-key:
+    file: ./secrets/object-store-backup-secret-key
+  # 两个 CA 都是可选的：.env 里空着就挂 /dev/null，程序不读它。
+  object-store-ca:
+    file: ${OBJECT_STORE_CA_FILE:-/dev/null}
+  # PG 走 TLS 时：连接串带 ?sslmode=verify-full&sslrootcert=/run/secrets/postgres-ca，.env 的 POSTGRES_CA_FILE 写 CA 的主机路径。
+  postgres-ca:
+    file: ${POSTGRES_CA_FILE:-/dev/null}
+
+# 只有一个普通 bridge 网络：容器要能出主机连库（app-host-4 的 5432）和 MinIO（app-host-3）。自带库时的 internal 网络
+# data-internal 出不了主机，外接后不再需要。只放 app-host-1 进来靠对端的 pg_hba、MinIO 和防火墙。
+networks:
+  egress: {}
+
+volumes:
+  world-mcp-runs: {}

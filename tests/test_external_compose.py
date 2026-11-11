@@ -1,0 +1,202 @@
+"""外接版 compose（ADR-0019）的形状：只有三个常驻服务、没有数据服务、规范名经兼容层 v1 映射、每个服务有资源上限。
+
+不需要数据库，也不起容器；装了 docker compose 时再用它渲染一遍。旧的自带库 compose.yaml 不受影响（另有用例守）。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASE = ROOT / "deploy" / "offline-release"
+COMPOSE_TEXT = (RELEASE / "compose.external.yaml").read_text(encoding="utf-8")
+COMPOSE = yaml.safe_load(COMPOSE_TEXT)
+ENV_EXAMPLE = ROOT / "deploy" / "world-02" / "tkos-prod-world-ontology.env.example"
+ENV = dict(line.split("=", 1) for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
+           if line and not line.startswith("#"))
+SERVICES = COMPOSE["services"]
+RESIDENT = {"runtime-api", "runtime-worker", "world-mcp"}
+ONE_SHOT = {"db-preflight", "migrate", "db-grants", "control", "db-fingerprint", "db-backup", "object-inventory"}
+# 程序或 db_admin.py 现在读的旧名：只许出现在 compose 的 environment 键上（兼容层 v1），不许出现在 .env 里。
+LEGACY = re.compile(r"^(DATABASE_URL|MIGRATION_DATABASE_URL|DATABASE_EXPECTED_[A-Z_]+|POSTGRES_ADMIN_[A-Z_]+|"
+                    r"POSTGRES_OWNER_[A-Z_]+|POSTGRES_APP_USER|POSTGRES_APP_PASSWORD|POSTGRES_DB|POSTGRES_IMAGE|"
+                    r"MINIO_[A-Z_]+|TKOS_OBJECT_STORE_[A-Z_]+)$")
+
+
+def test_only_the_three_resident_services_and_the_one_shot_ops_remain():
+    assert set(SERVICES) == RESIDENT | ONE_SHOT
+    assert not {"postgres", "minio", "minio-init", "db-admin"} & set(SERVICES)
+    assert {name for name, service in SERVICES.items() if "ops" in service.get("profiles", [])} == ONE_SHOT
+    assert SERVICES["world-mcp"]["profiles"] == ["remote-mcp"]
+    assert "profiles" not in SERVICES["runtime-api"] and "profiles" not in SERVICES["runtime-worker"]
+
+
+def test_no_container_name_and_no_data_volumes():
+    assert "container_name" not in COMPOSE_TEXT
+    assert set(COMPOSE.get("volumes", {})) == {"world-mcp-runs"}
+    assert all("depends_on" not in SERVICES[name] or set(SERVICES[name]["depends_on"]) <= {"runtime-api"}
+               for name in SERVICES)
+
+
+def test_every_service_has_cpu_and_memory_limits():
+    for name, service in SERVICES.items():
+        assert float(service["cpus"]) > 0, name
+        assert re.fullmatch(r"\d+[mg]", str(service["mem_limit"])), name
+
+
+def test_the_network_can_leave_the_host():
+    assert COMPOSE["networks"] == {"egress": {}}
+    assert all(service.get("networks", ["egress"]) == ["egress"] for service in SERVICES.values())
+
+
+def test_compatibility_layer_v1_maps_the_standard_names_to_what_the_program_reads():
+    api = SERVICES["runtime-api"]["environment"]
+    assert api["DATABASE_URL"].startswith("${POSTGRES_APP_URL:?")
+    assert api["DATABASE_EXPECTED_DBNAME"].startswith("${POSTGRES_EXPECTED_DB:?")
+    assert api["DATABASE_EXPECTED_USER"].startswith("${POSTGRES_EXPECTED_ROLE_APP:?")
+    assert api["TKOS_OBJECT_STORE_ENDPOINT"].startswith("${OBJECT_STORE_ENDPOINT:?")
+    assert api["TKOS_OBJECT_STORE_BUCKET"].startswith("${OBJECT_STORE_BUCKET:?")
+    assert api["TKOS_OBJECT_STORE_CA_FILE"] == "${OBJECT_STORE_CA_FILE:+/run/secrets/object-store-ca}"
+    assert SERVICES["runtime-worker"]["environment"]["DATABASE_URL"] == api["DATABASE_URL"]
+    assert SERVICES["migrate"]["environment"]["DATABASE_URL"].startswith("${POSTGRES_MIGRATION_URL:?")
+    control = SERVICES["control"]
+    assert control["entrypoint"] == ["tkos-governed-control"]
+    assert control["environment"]["MIGRATION_DATABASE_URL"].startswith("${POSTGRES_MIGRATION_URL:?")
+    assert "DATABASE_URL" not in control["environment"]
+    grants = SERVICES["db-grants"]["environment"]
+    assert grants["POSTGRES_MIGRATION_URL"].startswith("${POSTGRES_MIGRATION_URL:?")
+    assert "POSTGRES_ADMIN_URL" not in grants and "POSTGRES_BACKUP_URL" not in grants
+    for name in ("db-fingerprint", "db-backup"):
+        assert set(SERVICES[name]["environment"]) & {"POSTGRES_APP_URL", "POSTGRES_MIGRATION_URL"} == set()
+    inventory = SERVICES["object-inventory"]
+    assert not any(name.startswith("POSTGRES_") for name in inventory["environment"])
+    assert inventory["environment"]["TKOS_OBJECT_STORE_ACCESS_KEY_FILE"] == "/run/secrets/object-store-backup-access-key"
+    assert COMPOSE_TEXT.count("兼容层 v1") >= 6
+    # 只有预检同时拿三个连接串；常驻服务只拿应用身份。
+    for name in RESIDENT:
+        assert {"POSTGRES_MIGRATION_URL", "POSTGRES_BACKUP_URL"} & set(SERVICES[name]["environment"]) == set()
+
+
+def test_object_store_credentials_are_files_and_both_ca_files_are_optional():
+    api = SERVICES["runtime-api"]["environment"]
+    assert api["TKOS_OBJECT_STORE_ACCESS_KEY_FILE"] == "/run/secrets/object-store-access-key"
+    assert api["TKOS_OBJECT_STORE_SECRET_KEY_FILE"] == "/run/secrets/object-store-secret-key"
+    assert "TKOS_OBJECT_STORE_ACCESS_KEY" not in api and "TKOS_OBJECT_STORE_SECRET_KEY" not in api
+    secrets = COMPOSE["secrets"]
+    assert secrets["object-store-access-key"]["file"] == "./secrets/object-store-access-key"
+    assert secrets["object-store-ca"]["file"] == "${OBJECT_STORE_CA_FILE:-/dev/null}"
+    assert secrets["postgres-ca"]["file"] == "${POSTGRES_CA_FILE:-/dev/null}"
+
+
+def test_the_env_example_gives_every_variable_and_only_standard_names():
+    used = set(re.findall(r"(?<!\$)\$\{([A-Z_]+)(?::?[-?+][^}]*)?\}", COMPOSE_TEXT))
+    assert used <= set(ENV), sorted(used - set(ENV))
+    assert [name for name in ENV if LEGACY.match(name)] == []
+    assert ENV["COMPOSE_PROJECT_NAME"] == "tkos-prod-world-ontology"
+    assert ENV["POSTGRES_EXPECTED_HOST"] == "192.0.2.64"
+    assert ENV["POSTGRES_EXPECTED_DB"] == "tkos_prod_world_ontology"
+    assert {ENV[f"POSTGRES_EXPECTED_ROLE_{kind}"] for kind in ("APP", "MIGRATION", "BACKUP")} == {
+        "tkos_prod_world_ontology_app", "tkos_prod_world_ontology_migration", "tkos_prod_world_ontology_backup"}
+    assert ENV["OBJECT_STORE_BUCKET"] == "tkos-prod-world-ontology-evidence"
+    for kind in ("APP", "MIGRATION", "BACKUP"):
+        role = ENV[f"POSTGRES_EXPECTED_ROLE_{kind}"]
+        assert ENV[f"POSTGRES_{kind}_URL"].startswith(f"postgresql://{role}:CHANGE_ME_")
+        assert ENV[f"POSTGRES_{kind}_URL"].endswith("@192.0.2.64:5432/tkos_prod_world_ontology")
+    # 数据里的标识跟着库走，不随项目改名。
+    assert (ENV["MEMORY_TENANT"], ENV["MEMORY_ORG"], ENV["RUNTIME_WORKER_ID"]) == ("example", "world-02", "tkos-world02-worker-1")
+
+
+def test_the_env_example_urls_pass_the_preflight_shape_once_passwords_are_filled():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("release_db_admin_shape", RELEASE / "db_admin.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for kind in ("app", "migration", "backup"):
+        url = ENV[f"POSTGRES_{kind.upper()}_URL"].replace(f"CHANGE_ME_{kind.upper()}_PASSWORD", "Synthetic123")
+        expected = {"host": ENV["POSTGRES_EXPECTED_HOST"], "port": ENV["POSTGRES_EXPECTED_PORT"],
+                    "dbname": ENV["POSTGRES_EXPECTED_DB"], "user": ENV[f"POSTGRES_EXPECTED_ROLE_{kind.upper()}"]}
+        assert module.url_problems(kind, url, expected) == []
+        assert module.url_problems(kind, ENV[f"POSTGRES_{kind.upper()}_URL"], expected) == [f"{kind}_url_placeholder"]
+
+
+def test_the_self_hosted_compose_is_untouched_by_the_external_variant():
+    old = yaml.safe_load((RELEASE / "compose.yaml").read_text(encoding="utf-8"))
+    assert {"postgres", "minio", "minio-init", "db-admin", "migrate"} <= set(old["services"])
+    assert old["networks"]["data-internal"] == {"internal": True}
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
+def test_docker_compose_renders_it_with_the_example_env(tmp_path):
+    for name in ("db_admin.py", "db_backup.sh"):
+        shutil.copy2(RELEASE / name, tmp_path / name)
+    shutil.copy2(RELEASE / "compose.external.yaml", tmp_path / "compose.yaml")
+    (tmp_path / ".env").write_text(ENV_EXAMPLE.read_text(encoding="utf-8").replace("__RELEASE__", "20261109.1"),
+                                   encoding="utf-8")
+    (tmp_path / "secrets").mkdir()
+    for name in ("object-store-access-key", "object-store-secret-key"):
+        (tmp_path / "secrets" / name).write_text("synthetic", encoding="utf-8")
+    result = subprocess.run(
+        ["docker", "compose", "--project-directory", str(tmp_path), "-p", "tkos-prod-world-ontology",
+         "-f", "compose.yaml", "--env-file", ".env", "--profile", "ops", "--profile", "remote-mcp",
+         "config", "--format", "json"],
+        cwd=tmp_path, capture_output=True, text=True, check=False)
+    if result.returncode and "is not a docker command" in result.stderr:
+        pytest.skip("没有 docker compose 插件")
+    assert result.returncode == 0, result.stderr[-500:]
+    rendered = yaml.safe_load(result.stdout)
+    assert rendered["name"] == "tkos-prod-world-ontology"
+    assert set(rendered["services"]) == RESIDENT | ONE_SHOT
+    api = rendered["services"]["runtime-api"]
+    assert api["environment"]["TKOS_OBJECT_STORE_CA_FILE"] == ""
+    assert api["environment"]["DATABASE_EXPECTED_USER"] == "tkos_prod_world_ontology_app"
+    assert api["image"] == "tkos/ontology-runtime:world-02-20261109.1-amd64"
+
+
+def _load(name: str, path: Path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_passwords_are_filled_into_the_env_from_files_without_touching_anything_else(tmp_path):
+    filler = _load("fill_env_passwords", RELEASE / "fill_env_passwords.py")
+    (tmp_path / "secrets").mkdir()
+    example = ENV_EXAMPLE.read_text(encoding="utf-8")
+    (tmp_path / ".env").write_text(example, encoding="utf-8")
+    for kind in ("app", "migration", "backup"):
+        (tmp_path / "secrets" / f"postgres-{kind}.password").write_text(f"Synthetic{kind}123\n", encoding="utf-8")
+    assert filler.fill(tmp_path) == ["app", "migration", "backup"]
+    filled = (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "CHANGE_ME_APP_PASSWORD" not in filled and "Syntheticbackup123@192.0.2.64" in filled
+    assert filled.replace("Syntheticapp123", "CHANGE_ME_APP_PASSWORD").replace(
+        "Syntheticmigration123", "CHANGE_ME_MIGRATION_PASSWORD").replace(
+        "Syntheticbackup123", "CHANGE_ME_BACKUP_PASSWORD") == example
+    assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600
+    assert filler.fill(tmp_path) == []
+
+
+def test_a_password_that_is_not_alphanumeric_leaves_the_env_untouched(tmp_path):
+    filler = _load("fill_env_passwords_bad", RELEASE / "fill_env_passwords.py")
+    (tmp_path / "secrets").mkdir()
+    (tmp_path / ".env").write_text(ENV_EXAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "secrets" / "postgres-app.password").write_text("Fine123", encoding="utf-8")
+    (tmp_path / "secrets" / "postgres-migration.password").write_text("has/slash", encoding="utf-8")
+    with pytest.raises(SystemExit) as stopped:
+        filler.fill(tmp_path)
+    assert "has/slash" not in str(stopped.value)
+    assert (tmp_path / ".env").read_text(encoding="utf-8") == ENV_EXAMPLE.read_text(encoding="utf-8")
+
+
+def test_vector_versions_compare_numerically():
+    admin = _load("release_db_admin_versions", RELEASE / "db_admin.py")
+    assert admin._version_key("0.8.6") > admin._version_key("0.7.0") > admin._version_key("0.6.2")
+    assert admin._version_key("0.10.0") > admin._version_key("0.7")

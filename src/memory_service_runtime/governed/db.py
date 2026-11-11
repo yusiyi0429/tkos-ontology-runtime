@@ -28,7 +28,7 @@ from typing import Any, Iterator
 from uuid import UUID
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from memory_service_runtime import observability
@@ -253,6 +253,38 @@ _POOL: ConnectionPool | None = None
 _POOL_KEY: tuple[str, int, int] | None = None
 
 
+class DatabaseIdentityError(psycopg.OperationalError):
+    """新连接连到的库或身份不是部署写定的那个：这条连接不给任何调用方用。"""
+
+
+def check_identity(conn: psycopg.Connection) -> None:
+    """新连接一连上就核 current_database()、current_user、session_user（ADR-0019 第 3 节）。
+
+    期望值是部署写定的 DATABASE_EXPECTED_DBNAME、DATABASE_EXPECTED_USER，不从连接串里推；两个都不设就不核，
+    本机与测试照旧。只设一个算配置错误。对不上就关掉这条连接再抛错：连接池把它当连接失败，请求拿不到连接，
+    不会写进错的库。报错和日志只说哪一项不对，不带期望值和实际值。核完回滚，连接留在空闲状态。
+    """
+    database = os.environ.get("DATABASE_EXPECTED_DBNAME", "").strip()
+    user = os.environ.get("DATABASE_EXPECTED_USER", "").strip()
+    if not database and not user:
+        return
+    problem = None
+    if not database or not user:
+        problem = "not_configured"
+    else:
+        with conn.cursor(row_factory=tuple_row) as cursor:
+            got = cursor.execute("SELECT current_database(), current_user, session_user").fetchone()
+        conn.rollback()
+        if got[0] != database:
+            problem = "database"
+        elif got[1] != user or got[2] != user:
+            problem = "user"
+    if problem is not None:
+        observability.log("database_identity_mismatch", item=problem)
+        conn.close()
+        raise DatabaseIdentityError(f"DATABASE_IDENTITY_MISMATCH:{problem}")
+
+
 def _reset(conn: psycopg.Connection) -> None:
     """Clear governance session state before the connection is reused."""
     conn.execute("SELECT " + ", ".join(f"set_config('{name}', '', false)"
@@ -296,7 +328,8 @@ def _pool(url: str, max_size: int, connect_timeout: int) -> ConnectionPool:
             _POOL.close()
             _POOL, _POOL_KEY = None, None
         pool = ConnectionPool(url, min_size=0, max_size=max_size, open=True,
-                              reset=_reset, kwargs={"row_factory": dict_row,
+                              configure=check_identity, reset=_reset,
+                              kwargs={"row_factory": dict_row,
                                                     "connect_timeout": connect_timeout})
         _POOL, _POOL_KEY = pool, (url, max_size, connect_timeout)
         return pool

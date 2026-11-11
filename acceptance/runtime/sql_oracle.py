@@ -43,7 +43,13 @@ MUTABLE_GOV_TABLES = frozenset({
 # Credentials are an authentication bootstrap table whose RLS policy requires a
 # digest, not the business scope GUC. Do not read/set digests for this oracle or
 # quietly represent an RLS-filtered zero count as credential coverage.
-AUTH_BOOTSTRAP_TABLES = frozenset({"gov_credentials"})
+# The login tables of migration 0044 have no scope at all: their RLS admits only
+# the login service (owner plus app.login_service) and the control plane, so the
+# application role this oracle runs as never sees a row.
+AUTH_BOOTSTRAP_TABLES = frozenset({
+    "gov_credentials",
+    "gov_login_accounts", "gov_login_secrets", "gov_login_tickets", "gov_oauth_clients",
+})
 _SECRET_MARKERS = (
     "password", "credential", "bearer", "secret", "token", "private_key",
 )

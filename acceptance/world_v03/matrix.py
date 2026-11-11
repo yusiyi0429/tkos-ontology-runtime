@@ -411,7 +411,7 @@ def _structured(*types):
 CHECKS = {
     'migration': {
         'the_upgrade_applied_0041_to_this_database_and_repeating_it_applies_nothing': (),
-        '0041_is_the_newest_applied_migration': (),
+        'the_applied_migrations_are_exactly_those_of_the_source': (),
         'the_world_migrations_in_the_database_are_exactly_those_of_the_accepted_source': (),
         'the_event_log_holds_0_2_rows_to_the_0_2_kinds_and_0_3_rows_to_their_own_check': (),
         'existing_events_are_0_1_or_0_2_rows_and_none_is_0_3': (),

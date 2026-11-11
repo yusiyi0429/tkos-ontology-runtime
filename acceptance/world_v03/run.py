@@ -147,9 +147,9 @@ class World:
 
 
 def migration(book, w, upgrade_evidence):
-    """0041 作为升级的一步应用、重复为空；它是最新的迁移；库里的 world 迁移逐个对得上这份源码（文件名与 SHA256）；事件约束
-    分开管 0.2 与 0.3 的行；已有的事件（同库回归时是 0.1、0.2 验收留下的）只被校验、不被改写——这里记下开跑前每个 scope 的行
-    指纹，regression 场景跑完时再对一遍。"""
+    """0041 作为升级的一步应用、重复为空；库里应用过的迁移正好是这份源码的迁移；库里的 world 迁移逐个对得上这份源码（文件名
+    与 SHA256）；事件约束分开管 0.2 与 0.3 的行；已有的事件（同库回归时是 0.1、0.2 验收留下的）只被校验、不被改写——这里记下
+    开跑前每个 scope 的行指纹，regression 场景跑完时再对一遍。"""
     check = book.check
     h, source = w.h, w.source
     upgraded = json.loads(upgrade_evidence.read_text())
@@ -158,8 +158,8 @@ def migration(book, w, upgrade_evidence):
           upgraded['database'] == database and MIGRATION in upgraded['applied'] and upgraded['repeat_applied'] == [])
     with h.app_connection() as conn:
         recorded = {row['name']: row['sha256'] for row in conn.execute('SELECT name, sha256 FROM schema_migrations')}
-    check('0041_is_the_newest_applied_migration', sorted(recorded)[-1] == MIGRATION)
     files = sorted((source / 'memory_service_app/migrations').glob('*.sql'))
+    check('the_applied_migrations_are_exactly_those_of_the_source', sorted(recorded) == [path.name for path in files])
     world = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files if '_world_' in path.name}
     check('the_world_migrations_in_the_database_are_exactly_those_of_the_accepted_source',
           MIGRATION in world and {name: recorded.get(name) for name in world} == world

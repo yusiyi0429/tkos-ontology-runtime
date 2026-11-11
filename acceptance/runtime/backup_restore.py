@@ -55,6 +55,22 @@ with psycopg.connect(p["restore_admin_url"],autocommit=True) as c:
 print(json.dumps({"created_database":p["database"]}))
 '''
 
+# Functions the migrations made non-PUBLIC (signature, prokind).
+PUBLIC_REVOKED_SQL = """SELECT 'public.'||quote_ident(pr.proname)||'('||pg_get_function_identity_arguments(pr.oid)||')',pr.prokind
+  FROM pg_proc pr JOIN pg_namespace n ON n.oid=pr.pronamespace
+  WHERE n.nspname='public' AND pr.prokind IN ('f','p')
+    AND NOT EXISTS (SELECT 1 FROM aclexplode(COALESCE(pr.proacl,acldefault('f',pr.proowner))) a
+                    WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+  ORDER BY 1"""
+
+PUBLIC_REVOKED = r'''
+import json,sys
+import psycopg
+p=json.load(sys.stdin)
+with psycopg.connect(p["database_url"]) as c:
+    print(json.dumps([list(row) for row in c.execute(p["sql"]).fetchall()]))
+'''
+
 RESTORE_OWNERS = r'''
 import json,sys
 import psycopg
@@ -83,7 +99,14 @@ with psycopg.connect(p["admin_url"]) as c:
             sql.Identifier(schema,name),sql.SQL(args),sql.Identifier(p["owner"])))
     wrong=c.execute("SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tableowner<>%s",(p["owner"],)).fetchone()[0]
     assert wrong==0,"restored application table ownership differs"
-print(json.dumps({"tables_and_relations_transferred":len(objects),"functions_transferred":len(functions),"owner_verified":True}))
+    # pg_restore --no-acl drops the migrations' REVOKE ... FROM PUBLIC, so every
+    # restored function is PUBLIC-executable again; put back exactly the source's list.
+    for signature,kind in p["public_revoked"]:
+        c.execute(sql.SQL("REVOKE EXECUTE ON "+("PROCEDURE" if kind=='p' else "FUNCTION")+" "+signature+" FROM PUBLIC"))
+    restored=c.execute(p["public_revoked_sql"]).fetchall()
+    assert [list(row) for row in restored]==p["public_revoked"],"restored function PUBLIC EXECUTE differs from source"
+print(json.dumps({"tables_and_relations_transferred":len(objects),"functions_transferred":len(functions),
+                  "public_execute_revoked":len(p["public_revoked"]),"owner_verified":True}))
 '''
 
 S3_MANIFEST = r'''
@@ -175,6 +198,7 @@ def restore_backup() -> dict:
                  "secret": private["MINIO_APP_SECRET_KEY"], "buckets": buckets}
     source_s3 = infra.child_python(S3_MANIFEST, s3_params)
     source_counts = infra.child_python(DB_COUNTS, {"database_url": admin_url})
+    public_revoked = infra.child_python(PUBLIC_REVOKED, {"database_url": admin_url, "sql": PUBLIC_REVOKED_SQL})
     pg_copy_command(infra.compose("exec", "-T", "postgres", "pg_dump", "-U", infra.ADMIN,
                                    "-d", infra.DATABASE, "--format=custom", "--no-owner", "--no-acl"), pg_dump)
 
@@ -217,7 +241,9 @@ def restore_backup() -> dict:
     pg_copy_command(infra.compose("exec", "-T", "postgres", "pg_restore", "-U", infra.ADMIN,
                                    "-d", restored_database, "--no-owner", "--no-acl", "--no-comments",
                                    "--exit-on-error"), pg_dump, restore=True)
-    ownership = infra.child_python(RESTORE_OWNERS, {"admin_url": restore_admin, "owner": infra.OWNER})
+    ownership = infra.child_python(RESTORE_OWNERS, {"admin_url": restore_admin, "owner": infra.OWNER,
+                                                    "public_revoked": public_revoked,
+                                                    "public_revoked_sql": PUBLIC_REVOKED_SQL})
     restored_env = dict(env)
     for key in ("DATABASE_URL", "APP_DATABASE_URL", "MIGRATION_DATABASE_URL"):
         restored_env[key] = database_url(env[key], restored_database)

@@ -18,12 +18,14 @@ def run_regression(harness) -> dict:
     # 与 infra.py run --migration 相同：以迁移所有者身份跑，另给应用角色的 DSN（凭证测试要用它核对 RLS）。
     environment = harness.process_environment({
         "DATABASE_URL": harness.env["MIGRATION_DATABASE_URL"],
+        "MIGRATION_DATABASE_URL": harness.env["MIGRATION_DATABASE_URL"],
         "APP_DATABASE_URL": harness.env["APP_DATABASE_URL"],
         "TEST_ADMIN_DATABASE_URL": infra.test_admin_url(),
     })
     command = [harness.python, "-m", "pytest", "tests", "-q", "-rs", f"--junitxml={junit}"]
+    # 只防卡死：套件 9 月是几百条、180 秒够，现在近 8000 条，单跑一遍要十几分钟。
     result = subprocess.run(command, cwd=infra.ROOT, env=environment, capture_output=True,
-                            text=True, timeout=180)
+                            text=True, timeout=3600)
     (output / "regression.log").write_text(infra.redact(result.stdout + result.stderr))
     assert result.returncode == 0, "original regression suite failed; see regression.log"
     cases = ET.parse(junit).getroot().findall(".//testcase")

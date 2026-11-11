@@ -3,7 +3,7 @@
 
 契约版本设 auto 的客户端跟着 scope：演练 scope 升级前（播种的最后一步）起一个 MCP，写入声明 0.2；升级后再起一个，工具清单是
 0.3 的五读八写（与 0.2 同名同参，两版登记的 agent_face 逐字相等；另有契约之外的读 BEYOND：事件检索 #201、等我记的门
-#204、连接状态 #277、记录准备/回执读取 #278），取对象读到升级前的状态，写入声明 0.3，交付即关闭。命令行设 auto 同样声明 0.3；写死 0.2 的命令行与 MCP 在升级后
+#204、连接状态 #277、记录准备/回执读取 #278、公司全局取材 #321、名册 #352），取对象读到升级前的状态，写入声明 0.3，交付即关闭。命令行设 auto 同样声明 0.3；写死 0.2 的命令行与 MCP 在升级后
 写入被服务端按路径拒绝（外部事件 PROTOCOL_WRITE_DISABLED、开始 PROTOCOL_BINDING_CONFLICT），scope 的库快照不变。对象
 都是演练播种的，不动别的场景用的对象。
 """
@@ -22,7 +22,7 @@ from .matrix import REGISTRY as R03, REGISTRY_02 as R02
 AUTO = 'auto'
 # 锁版契约之外的读（ADR-0012）：不在登记的 agent_face 里，只在 0.3 的面上。验收不导入被测实现，照写。
 BEYOND = ['world_find_events', 'world_pending_gates', 'world_get_connection', 'world_prepare_record', 'world_get_action_receipt',
-          'world_get_roster']
+          'world_get_roster', 'world_get_company_context']
 
 
 def tools(registry):

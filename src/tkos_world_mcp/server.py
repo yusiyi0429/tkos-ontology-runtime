@@ -61,6 +61,7 @@ from tkos_world_cli import update, user_agent
 from tkos_world_cli.cli import AUTO, scope_contract
 
 from . import tracing
+from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 from .tracing import Span, Tracer
 
 CONTRACT_VERSION = "tkos.world/0.1"
@@ -311,6 +312,11 @@ class RunLog:
               chars_override: int | None = None, trace_id: str | None = None) -> dict[str, Any]:
         """记一行，并把这一行交回（追踪用它作 trace 的参数与元数据）。trace_id 只在开了追踪时有。"""
         self.seq += 1
+        if tool.startswith(SOURCE_TOOL_PREFIX):
+            # 来源工具不分入口（含没有来源工具、答 INVALID_ARGUMENTS 的 /mcp 与本机入口）：参数只记投影；
+            # 来源正文与报错都不能经引用、事件提取旁路进入日志（追踪拿到的也是这一行，同样进不去）。
+            arguments, chars_override = source_log_arguments(tool, arguments), len(text)
+            text, body = "", None
         # 取上下文：引用只取上下文包本身；检索计划记的是裁掉的条目与钉定的出处，不是返回的内容。
         taken = body["context_pack"] if tool in {"world_get_context", "world_get_company_context"} and isinstance(body, dict) \
             and isinstance(body.get("context_pack"), dict) else None

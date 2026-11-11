@@ -1,11 +1,9 @@
 """Tools for the separate personal application; the frozen Agent faces stay unchanged."""
 from dataclasses import replace
-from typing import Any
 
 import httpx
 
 from .server import Face, RunLog, WorldTools, _OBJECT_ID, _schema
-from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 from . import personal, work_items, world_app_sources, world_app_source_corrections, world_source_runs, source_notifications, world_source_observability, service_candidates
 
 
@@ -51,16 +49,7 @@ def face(base: Face) -> Face:
 
 
 class ApplicationRunLog(RunLog):
-    def write(self, tool: str, arguments: dict[str, Any], status: int | None, error_code: str | None, text: str,
-              body: Any, idempotency_key: str | None, *, client: dict[str, str] | None, coerced: list[str],
-              chars_override: int | None = None, trace_id: str | None = None) -> dict[str, Any]:
-        if tool.startswith(SOURCE_TOOL_PREFIX):
-            arguments = source_log_arguments(tool, arguments)
-            chars_override = len(text)
-            # 来源正文与报错都不能经引用、事件提取旁路进入日志（追踪拿到的也是这一行，同样进不去）。
-            text, body = "", None
-        return super().write(tool, arguments, status, error_code, text, body, idempotency_key,
-                             client=client, coerced=coerced, chars_override=chars_override, trace_id=trace_id)
+    """来源工具的日志投影已在 RunLog 里、两个入口同一规则；这里不再另加。"""
 
 
 class ApplicationTools(WorldTools):

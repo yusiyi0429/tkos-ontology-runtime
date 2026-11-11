@@ -122,6 +122,16 @@ def test_unknown_source_tools_still_project_rejected_arguments(tmp_path):
     assert line["error_code"] == "INVALID_ARGUMENTS"
 
 
+def test_source_tools_called_on_the_agent_channel_log_only_projected_arguments(tmp_path):
+    # /mcp 没有来源工具，答 INVALID_ARGUMENTS；参数照样只记投影，不分入口。
+    result, requests, line = call(tmp_path, "world_app_sources_ingest", ARGUMENTS, httpx.Response(500),
+                                  application=False)
+    assert result.is_error and requests == []
+    assert json.loads(result.content[0].text)["error"]["code"] == "INVALID_ARGUMENTS"
+    assert_source_log(line, result, METADATA)
+    assert line["status"] is None and line["error_code"] == "INVALID_ARGUMENTS"
+
+
 @pytest.mark.parametrize("application", [False, True])
 def test_non_source_tools_keep_normal_logging_in_both_channels(tmp_path, application):
     response = httpx.Response(200, json=REPLY)

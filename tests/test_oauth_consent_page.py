@@ -1,9 +1,10 @@
 """#311 登录页与确认页在 HTTP 层的规则，不连库（库的读写换成假的 login_accounts；有库的完整流程在 tests/test_oauth_consent_db.py）。
 
-- 登录、设密码、选公司页只有表单（本人 2026-11-09 定，ADR-0017 补记）；确认页显示发起请求的客户端（标明是它自报的名字）
+- 登录、设密码、选公司页只有表单（本人 2026-11-09 定，ADR-0017 补记）；确认页显示发起请求的客户端（它自报的名字，放在不加粗的灰框里）
   与授权码要送到的 scheme://host[:port]。名字去掉控制字符与方向控制符、限长、转义；地址只取主机与端口，不显示 userinfo；
   本机（回环 IP 字面量与 localhost）写“本机”。
 - 本机的跳转照旧直接落码；别的跳转先出确认页，“允许”才落码，“拒绝”不跳转。页面都不许被嵌入。
+- 允许后网页地址 303；应用自己的 scheme（如 claude://）出“授权成功”页，由页面把授权码交给应用。
 """
 from __future__ import annotations
 
@@ -192,7 +193,7 @@ def test_a_remote_redirect_needs_allow_and_deny_does_not_redirect(fake):
     assert consent.status_code == 200 and "location" not in consent.headers
     _framing(consent)
     assert "&lt;script&gt;" in consent.text and "world.example.com@" not in _plain(consent.text)
-    assert "请求以你的身份访问 world（权限：read，只读），授权码将送到 https://attacker.example。不认识这个地址就拒绝" in _plain(consent.text)
+    assert "请求以你的身份访问 world（权限：read，只读）。不认识上面的地址就拒绝。" in _plain(consent.text)
     assert "<script>" not in consent.text and "\u202e" not in consent.text
     assert [name for name, _ in fake] == ["prepare"]
     assert fake[0][1] == ("T", "s1", "evil", pending["redirect_uri"], True, CHALLENGE, f"{PUBLIC}/mcp", "st")
@@ -215,6 +216,27 @@ def test_a_remote_redirect_needs_allow_and_deny_does_not_redirect(fake):
     assert "code=EVILCODE" in allowed.headers["location"] and "state=st" in allowed.headers["location"]
     assert fake[-1] == ("allow", ("C", "s1", "evil", pending["redirect_uri"], True, CHALLENGE, f"{PUBLIC}/mcp", "st"))
     assert "authorize" not in [name for name, _ in fake]
+
+
+@pytest.mark.parametrize("redirect", ["claude://claude.ai/callback", 'com.example.app:/cb"><script>alert(1)</script>'])
+def test_allow_for_an_app_scheme_shows_success_and_the_page_hands_the_code_to_the_app(fake, redirect):
+    """桌面端 Claude 的跳转地址是 claude://：浏览器把 303 交给系统去开应用，自己停在确认页不动，本人看着像没反应。
+    这类地址允许后答一张“授权成功”页，由页面把授权码交给应用；网页地址照旧 303（上一条）。
+    登记收引号与尖括号，授权码又在正文里：地址冲不破 refresh 属性，页面不缓存、不带 Referer、不放行脚本。"""
+    client = _client()
+    pending = _pending("evil", redirect)
+    page = client.get("/oauth/login", params=pending)
+    consent = client.post("/oauth/login", data={**_hidden(page.text), "email": "e@example.test", "password": "p"})
+    allowed = client.post("/oauth/login/consent", data={**_hidden(consent.text), "decision": "allow"})
+    assert allowed.status_code == 200 and "location" not in allowed.headers
+    _framing(allowed)
+    assert allowed.headers["cache-control"] == "no-store" and allowed.headers["referrer-policy"] == "no-referrer"
+    assert "default-src 'none'" in allowed.headers["content-security-policy"]
+    assert "script-src" not in allowed.headers["content-security-policy"] and "<script" not in allowed.text
+    assert "<h1>授权成功</h1>" in allowed.text and "可以关掉这个页面" in _plain(allowed.text)
+    [target] = re.findall(r'<meta http-equiv="refresh" content="0;url=([^"]+)">', allowed.text)
+    assert html.unescape(target) == f"{redirect}?code=EVILCODE&state=st"
+    assert [name for name, _ in fake] == ["prepare", "allow"]
 
 
 def test_the_consent_step_needs_the_csrf_cookie(fake):
@@ -246,7 +268,7 @@ def test_a_long_subdomain_is_shown_whole_on_the_consent_page(fake, monkeypatch):
     host = LONG.rsplit("/", 1)[0]
     assert _addresses(page.text) == []
     consent = client.post("/oauth/login", data={**_hidden(page.text), "email": "e@example.test", "password": "p"})
-    assert _addresses(consent.text) == [host, host] and host.endswith(".evil.example") and "…" not in _plain(consent.text)
+    assert _addresses(consent.text) == [host] and host.endswith(".evil.example") and "…" not in _plain(consent.text)
     assert "overflow-wrap:anywhere" in consent.text  # 长地址换行显示，不截断
 
 
@@ -264,7 +286,7 @@ def test_a_client_name_cannot_pass_for_the_address_or_the_page_text(fake, monkey
     assert not any(mark in name for mark in "「」『』“”‘’\"'«»｢｣〈〉《》"), name
     assert "授权码将送到:本机 http://127.0.0.1:1" in name  # 名字里的字样只在名字的元素里（NFKC 把全角冒号折成半角）
     # 真实地址：固定在名字之前、单独一行加粗；名字不加粗，冒充不了它。
-    assert _addresses(consent.text) == ["https://attacker.example"] * 2
+    assert _addresses(consent.text) == ["https://attacker.example"]
     assert consent.text.index('<p class="destination">') < consent.text.index('<span class="client">')
     assert oauth_routes.client_label({"client_name": "「」『』"}, "cid-3") == "cid-3"
 
@@ -291,7 +313,11 @@ def test_the_restyled_pages_keep_the_form_the_invite_entry_and_the_deny_button(f
     assert ('<p class="destination"><span class="label">授权码将送到</span>'
             '<strong class="address">https://attacker.example</strong></p>') in consent.text
     assert '<form method="post" action="/oauth/login/consent">' in consent.text
-    assert "灰框里是客户端自报的名字，不能证明它是谁；加粗的地址经 world 按登记核对过。" in _plain(consent.text)
+    # 确认页只有地址、提醒、谁要什么权限、一句怎么办与两个按钮（本人 2026-11-11 定：去掉解释性的话）。
+    sheet = re.search(r'<main class="sheet">(.*)</main>', consent.text, re.DOTALL).group(1)
+    assert " ".join(_plain(sheet).split()) == ("确认授权授权码将送到https://attacker.example 不是本机地址 "
+                                               "<script>alert(1)</script> 请求以你的身份访问 world（权限：read，只读）。"
+                                               "不认识上面的地址就拒绝。 拒绝 允许")
     assert re.findall(r'<button class="(\w+)" type="submit" name="decision" value="(\w+)"( autofocus)?>(.*?)</button>',
                       consent.text) == [("primary", "deny", " autofocus", "拒绝"), ("secondary", "allow", "", "允许")]
 

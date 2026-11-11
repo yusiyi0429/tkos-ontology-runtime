@@ -14,6 +14,8 @@ provider，加上三张页：登录（/oauth/login）、凭邀请码设密码（
   密码对了、选好 scope 以后先出确认页，写明发起请求的客户端（客户端自报的名字）和授权码要送到的 scheme://host[:port]，
   本人点“允许”才落授权码（#311）：库把待办请求绑在一张一次性的确认票据上，落码时逐项核对（迁移 0057）；点“拒绝”
   不跳往那个地址（RFC 9700 §4.11.2：不可信的跳转地址不自动跳转），只在本页说已拒绝。
+  允许后网页地址照旧 303；应用自己的 scheme（如桌面端 Claude 的 claude://）浏览器交给系统去开、自己停在原页，
+  所以改答一张“授权成功”页，由页面跳转把授权码交给应用。
 - 表单带防伪造的令牌（同值的 cookie 与隐藏字段），页面禁止被嵌入，不缓存。
 - 资源只认整个 world、/mcp 与独立本人应用 /app/mcp：令牌的受众是整个 world（ADR-0017 决定五、ADR-0018）。
 """
@@ -257,7 +259,6 @@ background:var(--chip);border:1px solid var(--chip-line);border-radius:6px;paddi
 overflow-wrap:anywhere;unicode-bidi:isolate;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .warn{display:flex;gap:6px;align-items:flex-start;margin-top:8px;color:var(--warn)}
 .warn svg,.alert svg{flex:none;margin-top:2px}
-.note{color:var(--muted);font-size:13px}
 .lead{margin-bottom:12px}
 .field+.field{margin-top:16px}
 label{display:block;margin:0 0 6px;font-size:13px;font-weight:500}
@@ -306,9 +307,9 @@ _WARN = f'{_ICON}<path d="M8 1.8 15 14H1z" stroke-linejoin="round"/><path d="M8 
 _ALERT = f'{_ICON}<circle cx="8" cy="8" r="6.5"/><path d="M8 4.6v4.2M8 11v.1"/></svg>'
 
 
-def _page(title: str, body: str, csrf: str, status: int = 200) -> HTMLResponse:
+def _page(title: str, body: str, csrf: str, status: int = 200, head: str = "") -> HTMLResponse:
     document = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)} · world</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)} · world</title>{head}
 <style>{_STYLE}</style>
 </head><body><div class="frame"><header class="bar">{_MARK}<span class="word">world</span></header>
 <main class="sheet"><h1>{html.escape(title)}</h1>{body}</main></div></body></html>"""
@@ -365,9 +366,12 @@ def _request(pending: dict[str, str], scope_id: str) -> tuple:
             pending.get("resource") or None)
 
 
-def _redirect(pending: dict[str, str], code: str) -> Response:
+def _redirect(pending: dict[str, str], code: str, csrf: str) -> Response:
     target = construct_redirect_uri(pending["redirect_uri"], code=code, state=pending.get("state") or None)
-    return RedirectResponse(target, status_code=303, headers=_HEADERS)
+    if urlsplit(target).scheme in ("http", "https"):
+        return RedirectResponse(target, status_code=303, headers=_HEADERS)
+    refresh = f'<meta http-equiv="refresh" content="0;url={html.escape(target)}">'
+    return _page("授权成功", "<p>可以关掉这个页面，回到发起请求的应用。</p>", csrf, head=refresh)
 
 
 async def _failed(pending: dict[str, str], csrf: str, result: dict) -> HTMLResponse:
@@ -386,7 +390,7 @@ async def _finish(request: Request, pending: dict[str, str], ticket: str, scope_
         result = await _off_loop(login_accounts.authorize, ticket, *_request(pending, scope_id))
     except GovernedError:
         return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
-    return await _failed(pending, csrf, result) if "error" in result else _redirect(pending, result["code"])
+    return await _failed(pending, csrf, result) if "error" in result else _redirect(pending, result["code"], csrf)
 
 
 _LEVELS = {"full": "full，可读可写", "read": "read，只读"}
@@ -398,8 +402,7 @@ def _consent_form(pending: dict[str, str], scope_id: str, prepared: dict, csrf: 
     shown = html.escape(destination(pending["redirect_uri"]))
     body = f"""<div class="context"><p class="destination"><span class="label">授权码将送到</span><strong class="address">{shown}</strong></p>
 <p class="warn">{_WARN}<span>不是本机地址</span></p></div>
-<p class="lead"><span class="client">{name}</span> 请求以你的身份访问 world（权限：{level}），授权码将送到 <strong class="address">{shown}</strong>。不认识这个地址就拒绝。</p>
-<p class="note">灰框里是客户端自报的名字，不能证明它是谁；加粗的地址经 world 按登记核对过。允许后，它能按此权限以你的身份使用 world，直到凭证到期（90 天）或被吊销。</p>
+<p class="lead"><span class="client">{name}</span> 请求以你的身份访问 world（权限：{level}）。不认识上面的地址就拒绝。</p>
 <form method="post" action="/oauth/login/consent">{_hidden({**pending, "csrf": csrf, "consent": prepared["consent"],
                                                             "scope_id": scope_id})}
 <div class="actions"><button class="primary" type="submit" name="decision" value="deny" autofocus>拒绝</button>
@@ -422,7 +425,7 @@ async def consent(request: Request) -> Response:
                                  pending.get("state", ""))
     except GovernedError:
         return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
-    return await _failed(pending, csrf, result) if "error" in result else _redirect(pending, result["code"])
+    return await _failed(pending, csrf, result) if "error" in result else _redirect(pending, result["code"], csrf)
 
 
 async def _after_password(request: Request, pending: dict[str, str], result: dict, csrf: str) -> Response:

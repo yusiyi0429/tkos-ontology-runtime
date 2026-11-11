@@ -29,7 +29,7 @@ from tests.test_oauth_consent_page import LOOPBACK_CASES  # noqa: E402
 pytestmark = [pytest.mark.db, pytest.mark.owner]
 
 ATTACKER = "https://attacker.example/cb"
-CONSENT = "不认识这个地址就拒绝"
+CONSENT = "不认识上面的地址就拒绝"
 
 
 def _register(client, redirects=(ATTACKER,), name="Codex"):
@@ -116,8 +116,8 @@ def test_issue_311_the_phishing_link_stops_at_the_consent_page_and_deny_issues_n
     fields = _form(victim, "/oauth/login", pending)
     answer = victim.post("/oauth/login", data={**fields, "email": seeded["email"], "password": PASSWORD})
     assert answer.status_code == 200 and "location" not in answer.headers
-    assert ("Codex 请求以你的身份访问 world（权限：full，可读可写），授权码将送到 https://attacker.example。"
-            f"{CONSENT}") in _text(answer) and "客户端自报的名字" in _text(answer)
+    assert "授权码将送到https://attacker.example" in _text(answer)
+    assert f"Codex 请求以你的身份访问 world（权限：full，可读可写）。{CONSENT}" in _text(answer)
     assert answer.headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in answer.headers["content-security-policy"]
     assert _codes(client_id) == 0
@@ -294,7 +294,7 @@ def test_a_claude_code_style_localhost_client_logs_in_without_the_consent_page(s
     assert _codes(client_id) == 1
 
 
-def test_a_hostile_client_name_is_shown_escaped_and_marked_as_self_reported(seeded, tmp_path):
+def test_a_hostile_client_name_is_shown_escaped_and_shortened(seeded, tmp_path):
     _password(seeded, tmp_path)
     attacker = _oauth()
     name = '<script>alert(1)</script>"\' world 官方\u202egpj.exe' + "长" * 300
@@ -304,11 +304,10 @@ def test_a_hostile_client_name_is_shown_escaped_and_marked_as_self_reported(seed
     login = victim.get("/oauth/login", params=pending)
     fields = _form(victim, "/oauth/login", pending)
     consent = victim.post("/oauth/login", data={**fields, "email": seeded["email"], "password": PASSWORD})
-    assert consent.status_code == 200 and "授权码将送到 https://attacker.example" in _text(consent)
+    assert consent.status_code == 200 and "授权码将送到https://attacker.example" in _text(consent)
     assert '<span class="client">' not in login.text and "<script>" not in login.text  # 登录页只有表单
     assert "<script>" not in consent.text and "&lt;script&gt;" in consent.text
     assert "\u202e" not in consent.text and "长" * 100 not in consent.text
-    assert "客户端自报的名字" in _text(consent)
     assert _codes(client_id) == 0
 
 

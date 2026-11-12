@@ -7,8 +7,10 @@ error matrix is exercised end to end without a PostgreSQL server.
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from memory_service_runtime.governed import artifacts, canon, profile, protocol
 from memory_service_runtime.governed.errors import GovernedError
@@ -539,3 +541,178 @@ def test_retired_a3_commands_over_http_401_without_bearer_then_422_before_any_lo
         response = client.post("/v1/actions", json=body, headers={"Authorization": "Bearer synthetic-a3-retired"})
         assert response.status_code == 422
         assert response.json()["error"]["code"] == "INVALID_REQUEST"
+
+
+# ------------------------------------------------- Method 0.1–0.5 retired (#245)
+
+METHOD_VERSIONS = ("tkos.method/0.1", "tkos.method/0.2", "tkos.method/0.3", "tkos.method/0.4", "tkos.method/0.5")
+METHOD_PROFILES = {"tkos.method/0.1": "method-profile.json", "tkos.method/0.2": "method-profile-0.2.json",
+                   "tkos.method/0.3": "method-profile-0.3.json", "tkos.method/0.4": "method-profile-0.4.json",
+                   "tkos.method/0.5": "method-profile-0.5.json"}
+CONTRACTS = Path(__file__).resolve().parents[2] / "docs/contracts"
+
+
+def _says_method_retired_use_world(message, version):
+    assert f"{version} is retired" in message and "contract_version tkos.world/0.3" in message
+
+
+def _method_env(version, **kwargs):
+    """A scope registered for one Method version before the retirement: binding, profile and a registry that
+    still claims read, create and write."""
+    core = canon.load_json_strict((CONTRACTS / METHOD_PROFILES[version]).read_text(encoding="utf-8"))
+    content = copy.deepcopy(profile.LEGACY_REGISTRY_CONTENT)
+    content.update(readonly_compat=[version], actions=["create_object", "propose_revision"],
+                   object_types=["Strategy", "EvidenceAsset"])
+    env = {"bindings": {OID: binding_row("tkos.method", version, core["profile_id"], core["revision"],
+                                         core["canonical_hash"], record_origin="synthetic")},
+           "profiles": {(core["profile_id"], core["revision"]):
+                        profile_row(core["profile_core_schema_version"], core, core["canonical_hash"],
+                                    core["profile_id"], core["revision"])},
+           "registries": {"tkos.method": {"contract_version": version, "content": content}},
+           "object_types": {OID: "Strategy"}}
+    env.update(kwargs)
+    return FakeConn(**env), core
+
+
+@pytest.mark.parametrize("version", METHOD_VERSIONS)
+@pytest.mark.parametrize("declared", [None, "same", "tkos.world/0.3"])
+def test_a_write_touching_a_method_bound_object_is_retired_whatever_it_declares(version, declared):
+    conn, _ = _method_env(version)
+    declared = version if declared == "same" else declared
+    error = expect("PROTOCOL_NOT_SUPPORTED", protocol.gate_target_action, conn, SCOPE, OID, "propose_revision",
+                   declared)
+    _says_method_retired_use_world(error.message, version)
+    error = expect("PROTOCOL_NOT_SUPPORTED", protocol.gate_dependency, conn, SCOPE, OID, declared or version)
+    _says_method_retired_use_world(error.message, version)
+
+
+@pytest.mark.parametrize("version", METHOD_VERSIONS)
+def test_creating_or_uploading_evidence_in_a_domain_whose_policy_defaults_to_method_is_retired(version):
+    conn, core = _method_env(version)
+    conn.scope_policy = policy_row(default_protocol="tkos.method", default_contract_version=version,
+                                   allow_legacy_create=False, record_origin="synthetic",
+                                   default_profile_ref={"profile_id": core["profile_id"], "revision": core["revision"]})
+    for declared in (None, version, "tkos.world/0.3"):
+        error = expect("PROTOCOL_NOT_SUPPORTED", protocol.resolve_creation, conn, SCOPE, DOMAIN, "Strategy",
+                       declared)
+        _says_method_retired_use_world(error.message, version)
+    error = expect("PROTOCOL_NOT_SUPPORTED", protocol.evidence_protocol_fields, conn, SCOPE, DOMAIN)
+    _says_method_retired_use_world(error.message, version)
+
+
+@pytest.mark.parametrize("version", METHOD_VERSIONS)
+def test_a_method_bound_object_is_no_longer_read_as_method(version):
+    conn, _ = _method_env(version)
+    assert not protocol.read_metadata(conn, SCOPE, OID)["interpretation_status"].startswith("method_")
+    expect("PROTOCOL_NOT_SUPPORTED", protocol.require_read_support, conn, SCOPE, OID)
+
+
+def _generic_commands_declaring(version):
+    envelope = {"expected_versions": [], "idempotency_key": "method-retired-generic-0001",
+                "reason": "retired Method contract", "contract_version": version}
+    return [
+        {**envelope, "action_type": "create_object", "target": None,
+         "params": {"object_type": "CompanyOutcome", "domain_id": DOMAIN, "payload": {"title": "目标"}}},
+        {**envelope, "action_type": "propose_revision",
+         "target": {"object_id": OID, "revision_id": OID, "expected_version": 1},
+         "params": {"payload": {"title": "目标"}}},
+    ]
+
+
+@pytest.mark.parametrize("version", METHOD_VERSIONS)
+def test_a_generic_command_declaring_a_method_version_is_refused_before_any_object_is_read(version):
+    """不带连接也拒：拒绝只看请求声明的版本，目标在不在答复都一样。"""
+    from types import SimpleNamespace
+    from memory_service_runtime.governed import service
+    from memory_service_runtime.governed.models import ActionRequest
+    for body in _generic_commands_declaring(version):
+        with pytest.raises(GovernedError) as info:
+            service._execution_factory(None, SimpleNamespace(scope_id=SCOPE), ActionRequest.model_validate(body))
+        assert (info.value.code, info.value.status) == ("PROTOCOL_NOT_SUPPORTED", 409)
+        _says_method_retired_use_world(info.value.message, version)
+
+
+def _method_shaped_commands():
+    envelope = {"expected_versions": [], "idempotency_key": "method-retired-http-boundary-0001",
+                "reason": "retired Method command"}
+    ref = {"object_id": OID, "revision_id": OID, "payload_hash": "0" * 64}
+    return [
+        {**envelope, "action_type": "m1a_create_issue", "target": None, "contract_version": "tkos.method/0.1",
+         "params": {"domain_id": DOMAIN, "payload": {"title": "issue"}}},
+        {**envelope, "action_type": "method_open_run", "target": None, "contract_version": "tkos.method/0.5",
+         "params": {"domain_id": DOMAIN, "payload": {"title": "run"}}},
+        {**envelope, "action_type": "m1b_confirm_constraint", "contract_version": "tkos.method/0.5",
+         "target": {"object_id": OID, "revision_id": OID, "expected_version": 1},
+         "params": {"statement": "constraint", "source_refs": [ref]}},
+    ]
+
+
+def test_method_commands_over_http_401_without_bearer_then_422_before_any_lookup():
+    from fastapi.testclient import TestClient
+    from memory_service_app.main import app
+
+    client = TestClient(app)
+    for body in _method_shaped_commands() + _generic_commands_declaring("tkos.method/0.5"):
+        for path in ("/v1/actions", "/v1/actions/prepare"):
+            response = client.post(path, json=body)
+            assert response.status_code == 401
+            assert response.json()["error"]["code"] == "UNAUTHENTICATED"
+    for body in _method_shaped_commands():
+        response = client.post("/v1/actions", json=body, headers={"Authorization": "Bearer synthetic-method-retired"})
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "INVALID_REQUEST"
+
+
+# 退役前写下的 world-app 记录请求：命令按 model_dump(mode="json") 存，带着 Method 0.1 的 run_ref、step_key 两个 null。
+STORED_RECORD_REQUEST = {
+    "interface_version": "tkos.world-app-record/0.1",
+    "binding": {"scope_id": "00000000-0000-0000-0000-000000000001", "principal_id": "00000000-0000-0000-0000-000000000009"},
+    "command": {
+        "action_type": "world_record_event", "target": None, "expected_versions": [],
+        "idempotency_key": "manual-record-0001", "reason": "Agent write through tkos-world-mcp",
+        "params": {
+            "category": "other", "subject_refs": ["00000000-0000-0000-0000-00000000004d@1"],
+            "occurred_at": "2026-11-01T00:00:00Z",
+            "content": {"text": "Synthetic ordinary progress; not a formal completion.", "artifacts": [], "components": [],
+                        "refs": []},
+            "supersedes_event_id": None,
+            "declaration": {"scene": "00000000-0000-0000-0000-00000000004d@1",
+                            "trigger": "Explicit request to record this ordinary fact",
+                            "human_acceptance": {"required": False, "acceptor": None}}},
+        "contract_version": "tkos.world/0.3", "run_ref": None, "step_key": None},
+    "source_events": [],
+    "digest": "23d93daa970c87ac18927f83302e314afdf928116875b7469bc875dff1b485a2",
+}
+
+
+def test_a_world_app_request_saved_before_the_method_retirement_reads_back_with_the_same_digest():
+    from memory_service_runtime.governed.world_app_requests_record import RecordCommand, RecordRequest
+
+    assert RecordRequest.model_validate(copy.deepcopy(STORED_RECORD_REQUEST)).digest == STORED_RECORD_REQUEST["digest"]
+    fresh = RecordCommand.model_validate(copy.deepcopy(STORED_RECORD_REQUEST["command"])).model_dump(mode="json")
+    assert fresh == STORED_RECORD_REQUEST["command"]
+    for field in ("run_ref", "step_key"):
+        with pytest.raises(ValidationError):
+            RecordCommand.model_validate({**STORED_RECORD_REQUEST["command"], field: "anything"})
+
+
+def test_a_context_pack_request_spelling_out_the_non_method_defaults_is_still_accepted():
+    from memory_service_runtime.governed.routes import ContextRequest
+
+    base = {"object_ids": ["00000000-0000-0000-0000-00000000004d"], "valid_at": "2026-11-01T00:00:00Z",
+            "known_at": "2026-11-01T00:00:00Z"}
+    ContextRequest.model_validate({**base, "contract_version": None, "stage": None, "purpose": None, "include_drafts": False})
+    for method_field in ({"contract_version": "tkos.method/0.5"}, {"stage": "diagnose"}, {"purpose": "research"},
+                         {"include_drafts": True}, {"include_drafts": 0}):
+        with pytest.raises(ValidationError):
+            ContextRequest.model_validate({**base, **method_field})
+
+
+@pytest.mark.parametrize("version", METHOD_VERSIONS)
+def test_installing_a_method_profile_says_it_is_retired_before_any_database_work(version):
+    import argparse
+    from memory_service_runtime.governed import control
+    with pytest.raises(control.ControlError) as info:
+        control.install_profile(None, argparse.Namespace(profile_json=str(CONTRACTS / METHOD_PROFILES[version])))
+    assert info.value.code == "PROTOCOL_NOT_SUPPORTED"
+    _says_method_retired_use_world(info.value.message, version)

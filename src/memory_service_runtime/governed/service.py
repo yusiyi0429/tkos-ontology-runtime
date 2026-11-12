@@ -990,9 +990,6 @@ def _execution_factory(conn: Any, ctx: Any, request: ActionRequest) -> ActionExe
         return world_v03.execution(conn, ctx, request)
     if world_v02.WorldExecution.handles_request(conn, ctx, request):
         return world_v02.WorldExecution(conn, ctx, request)
-    from .method_service import MethodExecution
-    if MethodExecution.handles_request(conn, ctx, request):
-        return MethodExecution(conn, ctx, request)
     from . import a2_service
     if a2_service.A2Execution.handles_request(conn, ctx, request):
         return a2_service.A2Execution(conn, ctx, request)
@@ -1054,7 +1051,7 @@ def _replay(conn: Any, ctx: Any, request: ActionRequest, digest: str) -> dict[st
     judged = replace(ctx, replay_contract_version=row["result"].get("contract_version"))
     # A2 source create/propose receipts are also A2, so replay must dispatch
     # based on real target/object IDs + binding, not only the six action names.
-    from . import method_readers, world_v01_readers, world_v02_readers, world_v03_readers
+    from . import world_v01_readers, world_v02_readers, world_v03_readers
     if world_v03_readers.is_receipt(row):
         world_v03_readers.authorize_receipt(conn, judged, row, replay=True)
     elif world_v02_readers.is_receipt(row):
@@ -1063,8 +1060,6 @@ def _replay(conn: Any, ctx: Any, request: ActionRequest, digest: str) -> dict[st
         world_v03_readers.refuse_replay_if_revoked_after_upgrade(conn, judged, row)
     elif world_v01_readers.is_receipt(row):
         world_v01_readers.authorize_receipt(conn, judged, row, replay=True)
-    elif method_readers.is_receipt(row):
-        method_readers.authorize_receipt(conn, judged, row, replay=True)
     elif _is_a2_receipt(conn, ctx, row):
         # A2 receipts use the A2 readers' authorization path. A DRI of one
         # member domain may have legitimate read access to a successful

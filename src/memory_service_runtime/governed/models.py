@@ -409,13 +409,6 @@ ActionParams = Union[CreateObjectParams, ProposeRevisionParams, AcceptCommitment
                      ConfirmCompanyCompositionParams, ActivateCompanyCompositionParams]
 
 
-from .a2_models import ObjectRef as MethodRunRef
-from .method_versions import FORMAL_GOVERNANCE_VERSIONS
-from .method_models import METHOD_ACTION_PARAMS, METHOD_ACTION_TARGETS, MethodActionType, MethodActionParams
-from .method_v02_models import ACTION_PARAMS as METHOD_V02_PARAMS, ACTION_TARGETS as METHOD_V02_TARGETS
-from .method_v03_models import ACTION_PARAMS as METHOD_V03_PARAMS, ACTION_TARGETS as METHOD_V03_TARGETS
-from .method_v04_models import ACTION_PARAMS as METHOD_V04_PARAMS, ACTION_TARGETS as METHOD_V04_TARGETS
-from .method_v05_models import ACTION_PARAMS as METHOD_V05_PARAMS, ACTION_TARGETS as METHOD_V05_TARGETS
 from .world_v01_models import (ACTION_PARAMS as WORLD_V01_PARAMS, ACTION_TARGETS as WORLD_V01_TARGETS,
                                CONTRACT_VERSION as WORLD_V01_CONTRACT)
 from .world_v02_models import (ACTION_PARAMS as WORLD_V02_PARAMS, ACTION_TARGETS as WORLD_V02_TARGETS,
@@ -427,13 +420,8 @@ WORLD_TARGETS = {WORLD_V01_CONTRACT: WORLD_V01_TARGETS, WORLD_V02_CONTRACT: WORL
                  WORLD_V03_CONTRACT: WORLD_V03_TARGETS}
 # 0.3 的动作按票追加（world_v03_models），表还空着时不进下面的联合类型。
 _WORLD_V03_TYPES = (Literal[tuple(WORLD_V03_PARAMS)],) if WORLD_V03_PARAMS else ()
-ACTION_PARAMS.update(METHOD_ACTION_PARAMS)
-ActionType = Union[(ActionType, MethodActionType, Literal[tuple(METHOD_V02_PARAMS)], Literal[tuple(METHOD_V03_PARAMS)],
-                    Literal[tuple(METHOD_V04_PARAMS)], Literal[tuple(METHOD_V05_PARAMS)],
-                    Literal[tuple(WORLD_V01_PARAMS)], Literal[tuple(WORLD_V02_PARAMS)], *_WORLD_V03_TYPES)]
-ActionParams = Union[(ActionParams, MethodActionParams, Union[tuple(METHOD_V02_PARAMS.values())],
-                      Union[tuple(METHOD_V03_PARAMS.values())], Union[tuple(METHOD_V04_PARAMS.values())],
-                      Union[tuple(METHOD_V05_PARAMS.values())], Union[tuple(WORLD_V01_PARAMS.values())],
+ActionType = Union[(ActionType, Literal[tuple(WORLD_V01_PARAMS)], Literal[tuple(WORLD_V02_PARAMS)], *_WORLD_V03_TYPES)]
+ActionParams = Union[(ActionParams, Union[tuple(WORLD_V01_PARAMS.values())],
                       Union[tuple(WORLD_V02_PARAMS.values())], *WORLD_V03_PARAMS.values())]
 
 
@@ -448,10 +436,12 @@ class ActionRequest(StrictModel):
     # decides the object's actual protocol.  Absent/null must never change the
     # legacy request_hash (model_dump(exclude_none=True)).
     contract_version: Annotated[StrictStr, Field(min_length=1, max_length=200)] | None = None
-    # Method run association is explicit for new roots; absent fields remain
-    # excluded from old command hashes and do not reinterpret old envelopes.
-    run_ref: "MethodRunRef | None" = None
-    step_key: Annotated[StrictStr, Field(min_length=1, max_length=200)] | None = None
+    # Method 0.1 run association is retired (#245), but world-app saves
+    # model_dump(mode="json") of its commands and digests it, so saved commands
+    # carry these two keys as null. Null-only keeps them readable and their
+    # digests unchanged.
+    run_ref: None = None
+    step_key: None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -467,18 +457,6 @@ class ActionRequest(StrictModel):
             elif data.get("contract_version") == WORLD_V01_CONTRACT and action_type in WORLD_V01_PARAMS:
                 data = dict(data)
                 data["params"] = WORLD_V01_PARAMS[action_type].model_validate(data.get("params"))
-            elif data.get("contract_version") == "tkos.method/0.5" and action_type in METHOD_V05_PARAMS:
-                data = dict(data)
-                data["params"] = METHOD_V05_PARAMS[action_type].model_validate(data.get("params"))
-            elif data.get("contract_version") == "tkos.method/0.4" and action_type in METHOD_V04_PARAMS:
-                data = dict(data)
-                data["params"] = METHOD_V04_PARAMS[action_type].model_validate(data.get("params"))
-            elif data.get("contract_version") == "tkos.method/0.3" and action_type in METHOD_V03_PARAMS:
-                data = dict(data)
-                data["params"] = METHOD_V03_PARAMS[action_type].model_validate(data.get("params"))
-            elif data.get("contract_version") == "tkos.method/0.2" and action_type in METHOD_V02_PARAMS:
-                data = dict(data)
-                data["params"] = METHOD_V02_PARAMS[action_type].model_validate(data.get("params"))
             elif action_type in ACTION_PARAMS:
                 data = dict(data)
                 data["params"] = ACTION_PARAMS[action_type].model_validate(data.get("params"))
@@ -497,23 +475,6 @@ class ActionRequest(StrictModel):
                 raise ValueError("world actions require a tkos.world contract version that implements them")
             if bool(targets[self.action_type]) != (self.target is not None):
                 raise ValueError("world action target does not match its typed contract")
-        elif self.contract_version == "tkos.method/0.5":
-            if self.action_type not in METHOD_V05_TARGETS:
-                raise ValueError("action is not supported by Method 0.5")
-            if bool(METHOD_V05_TARGETS[self.action_type]) != (self.target is not None):
-                raise ValueError("Method action target does not match its typed contract")
-        elif self.contract_version == "tkos.method/0.4" and self.action_type in METHOD_V04_TARGETS:
-            if bool(METHOD_V04_TARGETS[self.action_type]) != (self.target is not None):
-                raise ValueError("Method action target does not match its typed contract")
-        elif self.action_type in METHOD_V02_TARGETS or self.action_type in METHOD_V03_TARGETS:
-            targets = METHOD_V03_TARGETS if self.contract_version == "tkos.method/0.3" else (
-                METHOD_V02_TARGETS if self.contract_version == "tkos.method/0.2" else METHOD_ACTION_TARGETS)
-            if self.action_type not in targets:
-                raise ValueError("action is not supported by this Method version")
-            if bool(targets[self.action_type]) != (self.target is not None):
-                raise ValueError("Method action target does not match its typed contract")
-            if self.contract_version not in {"tkos.method/0.1", "tkos.method/0.2", "tkos.method/0.3"}:
-                raise ValueError("Method actions require an explicit supported contract")
         elif self.action_type == "open_formation_round":
             if self.target is not None:
                 raise ValueError("open_formation_round must carry target=None")
@@ -526,12 +487,6 @@ class ActionRequest(StrictModel):
                 raise ValueError("confirm/activate actions must target a CompanyComposition")
         elif (self.action_type in {"create_object", "revoke_assignment"}) != (self.target is None):
             raise ValueError("target must be null only for create_object/revoke_assignment")
-        if self.action_type == "method_open_run" and (self.run_ref is not None or self.step_key is not None):
-            raise ValueError("A Method run is an independent root")
-        if (self.action_type not in METHOD_V02_TARGETS
-                and self.contract_version not in FORMAL_GOVERNANCE_VERSIONS
-                and (self.run_ref is not None or self.step_key is not None)):
-            raise ValueError("Run association belongs only to tkos.method/0.1")
         if self.idempotency_key != self.idempotency_key.strip():
             raise ValueError("idempotency_key cannot have surrounding whitespace")
         ids = [item.object_id for item in self.expected_versions]

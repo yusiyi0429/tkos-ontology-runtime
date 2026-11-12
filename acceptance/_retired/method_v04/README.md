@@ -1,0 +1,1 @@
+> 退役于 2026-11-11（#245）。最后可复跑的提交：15434b5（2026-09-23 Method 0.5 收尾时复跑 29 项正向＋39 项负向共 68 项通过，`docs/method-05-implementation-status.md`，跑在哪个提交见 4608f13 的提交说明；它在 #15 的分支上，合进 main 的是 ef31b02，src 与 acceptance 相同）；之后各版只沿用这个数，没有重跑。10/27 起到 #361 合并前，main 上 `acceptance/runtime/sql_oracle.py` 认不出 0044 的登录表，这套 runner 拍快照就退出。

@@ -10,15 +10,13 @@ import uuid
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_validator
 from typing import Literal
 from psycopg.types.json import Jsonb
 
 from memory_service_runtime.governed import canon, credential_invites, db, evidence, list_query, protocol, readers, service, workbench
 from memory_service_runtime.governed.errors import GovernedError
-from memory_service_runtime.governed.method_versions import METHOD_VERSIONS, SINCE_V02
 from memory_service_runtime.governed.models import ActionRequest
-from .a2_models import ObjectRef
 from .world_common import WorldContextRequest
 
 
@@ -56,18 +54,19 @@ class ContextRequest(BaseModel):
     object_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
     valid_at: AwareDatetime
     known_at: AwareDatetime
-    contract_version: Literal[METHOD_VERSIONS] | None = None
-    stage: str | None = Field(default=None, min_length=1, max_length=200)
-    purpose: str | None = Field(default=None, min_length=1, max_length=500)
+    # Method context is retired (#245); a request that spells out the
+    # non-Method values of its old fields is still accepted.
+    contract_version: None = None
+    stage: None = None
+    purpose: None = None
     include_drafts: StrictBool = False
 
-    @model_validator(mode="after")
-    def method_context(self):
-        if self.contract_version and (not self.stage or not self.purpose):
-            raise ValueError("Method context requires stage and purpose")
-        if not self.contract_version and (self.stage or self.purpose or self.include_drafts):
-            raise ValueError("Method context options require explicit protocol")
-        return self
+    @field_validator("include_drafts")
+    @classmethod
+    def no_drafts(cls, value):
+        if value:
+            raise ValueError("include_drafts belonged to the retired Method context (#245)")
+        return value
 
     @field_validator("valid_at", "known_at", mode="before")
     @classmethod
@@ -325,92 +324,21 @@ def receipt_get(receipt_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
         return readers.action_receipt(conn, ctx, str(receipt_id))
 
 
-@router.get("/method-profiles")
-def method_profiles_get(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
-    """Read-only registration view: profiles, creation policies and the support
-    registry installed for the caller's current scope (A1)."""
-    list_query.strict_query(request.query_params, set())
-    with db.transaction(token) as (conn, ctx):
-        if not ctx.assignments:
-            raise GovernedError("FORBIDDEN", "No current read assignment", status=403)
-        profiles = conn.execute(
-            """SELECT profile_id, revision, schema_version, canonical_hash, record_origin,
-                      experimental, installed_by, install_reason, recorded_at
-               FROM gov_method_profile_revisions WHERE scope_id=%s
-               ORDER BY profile_id, revision""", (ctx.scope_id,),
-        ).fetchall()
-        policies = conn.execute(
-            """SELECT domain_id, policy_seq, content, recorded_by, reason, recorded_at
-               FROM gov_protocol_policies WHERE scope_id=%s
-               ORDER BY domain_id NULLS FIRST, policy_seq""", (ctx.scope_id,),
-        ).fetchall()
-        registries = conn.execute(
-            """SELECT protocol_id, contract_version, registry_seq, content, recorded_by, recorded_at
-               FROM gov_protocol_support_registry WHERE scope_id=%s
-               ORDER BY protocol_id, registry_seq""", (ctx.scope_id,),
-        ).fetchall()
-        result = db.jsonable({"scope_id": ctx.scope_id, "profiles": profiles,
-                              "policies": policies, "support_registry": registries})
-    response.headers["Cache-Control"] = "no-store"
-    return result
-
-
 @router.post("/context-packs")
 def context_create(body: ContextRequest, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
-        if body.contract_version:
-            from . import method_readers
-            result = method_readers.context_pack(conn, ctx, [str(oid) for oid in body.object_ids], body.valid_at, body.known_at,
-                                                 body.stage, body.purpose, body.include_drafts, body.contract_version)
-        else:
-            result = readers.context_pack(conn, ctx, [str(oid) for oid in body.object_ids], body.valid_at, body.known_at)
-        return result
+        return readers.context_pack(conn, ctx, [str(oid) for oid in body.object_ids], body.valid_at, body.known_at)
 
 
 Limit = Annotated[int, Query(ge=1, le=100)]
-
-
-
-class ResearchContextRequest(ContextRequest):
-    contract_version: Literal[SINCE_V02] = "tkos.method/0.2"
-    stage: Literal["research"] = "research"
-    purpose: Literal["research"] = "research"
-    run_ref: ObjectRef
-
-
-@router.post("/method/research-context-packs")
-def research_context_create(body: ResearchContextRequest, response: Response,
-                            token: Annotated[str, Depends(bearer)]):
-    from . import method_readers
-    with db.transaction(token) as (conn, ctx):
-        result = method_readers.context_pack(conn, ctx, [str(oid) for oid in body.object_ids],
-            body.valid_at, body.known_at, body.stage, body.purpose, body.include_drafts,
-            body.contract_version, research_run=body.run_ref.model_dump(mode="json"))
-    response.headers["Cache-Control"] = "no-store"
-    return result
-
-
-@router.get("/method/research-context-packs/{snapshot_id}")
-def research_context_get(snapshot_id: uuid.UUID, response: Response,
-                         token: Annotated[str, Depends(bearer)]):
-    from . import method_readers
-    with db.transaction(token) as (conn, ctx):
-        row = conn.execute("SELECT * FROM gov_context_snapshots WHERE scope_id=%s AND snapshot_id=%s",
-                           (ctx.scope_id, str(snapshot_id))).fetchone()
-        if row is None:
-            raise GovernedError("NOT_FOUND", status=404)
-        result = method_readers.snapshot(conn, ctx, row, research=True)
-    response.headers["Cache-Control"] = "no-store"
-    return result
 Cursor = Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)]
 
 
 @router.get("/object-types")
-def object_types_list(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
-                      contract_version: Literal[METHOD_VERSIONS] | None = None):
-    list_query.strict_query(request.query_params, {"contract_version"})
+def object_types_list(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
+    list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
-        result = workbench.object_types(conn, ctx, contract_version) if contract_version else workbench.object_types(conn, ctx)
+        result = workbench.object_types(conn, ctx)
     response.headers["Cache-Control"] = "no-store"
     return result
 
@@ -571,18 +499,14 @@ def evidence_create(body: EvidenceRequest, token: Annotated[str, Depends(bearer)
 def evidence_download(object_id: uuid.UUID, revision_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         scope_id = ctx.scope_id
-        from . import method_access
-        method = method_access.is_method_object(conn, ctx, str(object_id))
-        obj = method_access.head(conn, ctx, str(object_id)) if method else db.object_row(conn, ctx, str(object_id))
+        obj = db.object_row(conn, ctx, str(object_id))
         if obj["object_type"] != "EvidenceAsset":
             raise GovernedError("NOT_FOUND", "Evidence was not found", status=404)
-        revision = (method_access.revision(conn, ctx, str(object_id), str(revision_id)) if method
-                    else db.revision_row(conn, ctx, str(object_id), str(revision_id)))
+        revision = db.revision_row(conn, ctx, str(object_id), str(revision_id))
         # Read-support re-check before touching the object store: unregistered
         # or read-unsupported bindings never reach S3.
         protocol.require_read_support(conn, ctx.scope_id, str(object_id))
-        if not method:
-            db.authorize_domain(conn, ctx, obj["domain_id"], "read")
+        db.authorize_domain(conn, ctx, obj["domain_id"], "read")
         payload, domain_id = revision["payload"], obj["domain_id"]
     # 字节在栅栏之外取（ADR-0006）：授权以上面提交的事务为准，慢存储不再挡住这家公司的其他请求。
     content = evidence.fetch_payload(payload, scope_id=scope_id, domain_id=domain_id)
@@ -600,95 +524,8 @@ def install_errors(app):
     # Keep compatibility routes' existing validation format unchanged.
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        if request.url.path.startswith(("/v1/credentials", "/v1/actions", "/v1/objects", "/v1/action-receipts", "/v1/evidence-assets", "/v1/context-packs", "/v1/object-types", "/v1/domains", "/v1/method", "/v1/world", "/v1/context-graph/narrative")):
+        if request.url.path.startswith(("/v1/credentials", "/v1/actions", "/v1/objects", "/v1/action-receipts", "/v1/evidence-assets", "/v1/context-packs", "/v1/object-types", "/v1/domains", "/v1/world", "/v1/context-graph/narrative")):
             return JSONResponse(status_code=422, content={"error": {"code": "INVALID_REQUEST", "message": "Request does not match the governed API schema"}}, headers={"Cache-Control": "no-store"})
         from fastapi.exception_handlers import request_validation_exception_handler
         return await request_validation_exception_handler(request, exc)
 
-
-@router.get("/method/company-view")
-def method_company_view(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
-                        period_start: AwareDatetime, period_end: AwareDatetime):
-    from . import method_readers
-    list_query.strict_query(request.query_params, {"period_start", "period_end"})
-    if period_start >= period_end:
-        raise GovernedError("INVALID_REQUEST", "period_start must precede period_end", status=422)
-    with db.transaction(token) as (conn, ctx):
-        result = method_readers.company_view(conn, ctx, period_start.isoformat(), period_end.isoformat())
-    response.headers["Cache-Control"] = "no-store"
-    return result
-
-
-@router.get("/method/{collection}")
-def method_list(collection: str, request: Request, response: Response,
-                token: Annotated[str, Depends(bearer)], domain_id: uuid.UUID | None = None,
-                after: uuid.UUID | None = None, limit: Limit = 50):
-    from . import method_readers
-    kinds = {"review-windows": "ReviewWindow", "candidate-sets": "CandidateSet", "business-facts": "BusinessFact",
-             "period-reviews": "PeriodReview", "strategies": "Strategy", "strategic-issues": "StrategicIssue", "runs": "MethodRun",
-             "signals": "Signal", "potential-issues": "PotentialIssue", "research-briefs": "ResearchBrief",
-             "ltcos": "LTCO", "pcos": "PCO", "missions": "Mission", "constraints": "Constraint", "operating-states": "OperatingState"}
-    if collection not in kinds:
-        raise GovernedError("NOT_FOUND")
-    list_query.strict_query(request.query_params, {"domain_id", "after", "limit"})
-    with db.transaction(token) as (conn, ctx):
-        result = method_readers.list_typed(conn, ctx, kinds[collection], str(domain_id) if domain_id else None,
-                                          str(after) if after else None, limit)
-    response.headers["Cache-Control"] = "no-store"
-    return result
-
-
-@router.get("/method/objects/{object_id}/reviews")
-def method_reviews(object_id: uuid.UUID, request: Request, response: Response,
-                   token: Annotated[str, Depends(bearer)], effective_only: bool = False):
-    from . import method_readers
-    list_query.strict_query(request.query_params, {"effective_only"})
-    with db.transaction(token) as (conn, ctx):
-        result = method_readers.review_records(conn, ctx, str(object_id), effective_only=effective_only)
-    response.headers["Cache-Control"] = "no-store"
-    return result
-
-
-@router.get("/method/objects/{object_id}/confirmations")
-def method_confirmations(object_id: uuid.UUID, response: Response, token: Annotated[str, Depends(bearer)]):
-    from . import method_readers
-    with db.transaction(token) as (conn, ctx):
-        result = method_readers.confirmations(conn, ctx, str(object_id))
-    response.headers["Cache-Control"] = "no-store"
-    return result
-
-
-@router.get("/method/objects/{object_id}/recovery")
-def method_recovery(object_id: uuid.UUID, response: Response, token: Annotated[str, Depends(bearer)]):
-    from . import method_readers
-    with db.transaction(token) as (conn, ctx):
-        result = method_readers.recovery(conn, ctx, str(object_id))
-    response.headers["Cache-Control"] = "no-store"
-    return result
-
-
-@router.get("/method/missions/{object_id}/handoff")
-def method_mission_handoff(object_id: uuid.UUID, response: Response, token: Annotated[str, Depends(bearer)]):
-    from . import method_readers
-    with db.transaction(token) as (conn, ctx):
-        result = method_readers.handoff(conn, ctx, str(object_id))
-    response.headers["Cache-Control"] = "no-store"
-    return result
-
-
-@router.get("/method/pcos/{object_id}/review-materials")
-def pco_review_materials(object_id: uuid.UUID, response: Response, token: Annotated[str, Depends(bearer)]):
-    from . import lifecycle_readers
-    with db.transaction(token) as (conn, ctx):
-        result = lifecycle_readers.review_materials(conn, ctx, str(object_id))
-    response.headers["Cache-Control"] = "no-store"
-    return result
-
-
-@router.get("/method/anchors/{object_id}")
-def anchor_read(object_id: uuid.UUID, response: Response, token: Annotated[str, Depends(bearer)]):
-    from . import method_v03_readers
-    with db.transaction(token) as (conn, ctx):
-        result = method_v03_readers.read(conn, ctx, str(object_id))
-    response.headers["Cache-Control"] = "no-store"
-    return result

@@ -10,8 +10,8 @@ import uuid
 
 import httpx
 
-from acceptance.method_independent.fixture import seed_authority, register_method
-from acceptance.method_independent.m1b_flow import MethodFlow
+from acceptance._retired.method_independent.fixture import seed_authority, register_method
+from acceptance._retired.method_independent.m1b_flow import MethodFlow
 from acceptance.protocol_a1_independent.support import public_json, source_manifest
 from acceptance.runtime.client import Client
 from acceptance.world_common.harness import MethodHarness

@@ -42,11 +42,6 @@ def _fail(code: str, message: str = "") -> None:
 SUPPORTED_PROTOCOL_CONTRACTS = frozenset(
     {
         (profile.LEGACY_PROTOCOL_ID, profile.LEGACY_CONTRACT_VERSION),
-        ("tkos.method", "tkos.method/0.1"),
-        ("tkos.method", "tkos.method/0.2"),
-        ("tkos.method", "tkos.method/0.3"),
-        ("tkos.method", "tkos.method/0.4"),
-        ("tkos.method", "tkos.method/0.5"),
         ("tkos.world", "tkos.world/0.2"),
         ("tkos.world", "tkos.world/0.3"),
         (profile.CONTRACT_A_PROTOCOL_ID, profile.CONTRACT_A_CONTRACT_VERSION),
@@ -57,6 +52,9 @@ SUPPORTED_PROTOCOL_CONTRACTS = frozenset(
 RETIRED_PROTOCOL_CONTRACTS: dict[tuple[str, str], str] = {
     ("tkos.world", "tkos.world/0.1"): ("tkos.world/0.1 is retired (#245) and no longer accepted by this server; "
                                        "write with contract_version tkos.world/0.3 through the world API."),
+    **{("tkos.method", version): (f"{version} is retired (#245) and no longer accepted by this server; "
+                                  "write with contract_version tkos.world/0.3 through the world API.")
+       for version in ("tkos.method/0.1", "tkos.method/0.2", "tkos.method/0.3", "tkos.method/0.4", "tkos.method/0.5")},
 }
 
 # A3 执行交接沿用 legacy 的动作名，退的是 Contract-A 下的这几类对象，所以按 (protocol_id, object_type) 记；A3 在 A2 的
@@ -90,6 +88,11 @@ READ_ONLY_PROTOCOL_CONTRACTS = frozenset({("tkos.world", "tkos.world/0.1")})
 # 已退役组合的 profile 结构版本：控制面装这类 profile 时直接回退役信息，不走逐字段校验。
 RETIRED_PROFILE_SCHEMAS: dict[str, tuple[str, str]] = {
     "tkos.world-profile/0.1": ("tkos.world", "tkos.world/0.1"),
+    "tkos.method-profile/0.1": ("tkos.method", "tkos.method/0.1"),
+    "tkos.method-profile/0.2": ("tkos.method", "tkos.method/0.2"),
+    "tkos.method-profile/0.3": ("tkos.method", "tkos.method/0.3"),
+    "tkos.method-profile/0.4": ("tkos.method", "tkos.method/0.4"),
+    "tkos.method-profile/0.5": ("tkos.method", "tkos.method/0.5"),
 }
 
 
@@ -310,19 +313,6 @@ def gate_target_action(conn: Any, scope_id: str, target_object_id: str,
         if not registry.can_write:
             _fail("PROTOCOL_WRITE_DISABLED")
         return binding["contract_version"]
-    if binding["protocol_id"] == "tkos.method":
-        from .method_models import registry as method_registry
-        _, METHOD_ACTION_TARGETS, _ = method_registry(binding["contract_version"])
-        if declared != binding["contract_version"]:
-            _fail("PROTOCOL_BINDING_CONFLICT")
-        target = conn.execute("SELECT object_type FROM gov_objects WHERE scope_id=%s AND object_id=%s",
-                              (scope_id, target_object_id)).fetchone()
-        if (target is None or target["object_type"] not in METHOD_ACTION_TARGETS.get(action_type, set())
-                or action_type not in registry.actions or target["object_type"] not in registry.object_types):
-            _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
-        if not registry.can_write:
-            _fail("PROTOCOL_WRITE_DISABLED")
-        return binding["contract_version"]
     if binding["protocol_id"] == profile.CONTRACT_A_PROTOCOL_ID:
         if declared != binding["contract_version"]:
             _declared_mismatch(True, declared, binding["contract_version"])
@@ -430,22 +420,6 @@ def resolve_creation(conn: Any, scope_id: str, domain_id: str, object_type: str,
         if object_type not in world.CREATABLE or object_type not in registry.object_types:
             _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
         if action_type not in world.ACTION_PARAMS or action_type not in registry.actions:
-            _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
-    elif policy.default_protocol == "tkos.method":
-        from .method_models import registry as method_registry
-        METHOD_ACTION_PARAMS, _, payloads = method_registry(policy.default_contract_version)
-        METHOD_OBJECT_TYPES = frozenset(payloads) | {"EvidenceAsset"}
-        if not for_evidence and declared != policy.default_contract_version:
-            _fail("PROTOCOL_BINDING_CONFLICT")
-        registry = _check_registry(conn, scope_id, policy.default_protocol, policy.default_contract_version)
-        if not registry.can_write or not registry.can_create:
-            _fail("PROTOCOL_WRITE_DISABLED")
-        if object_type not in METHOD_OBJECT_TYPES or object_type not in registry.object_types:
-            _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
-        if for_evidence:
-            if not registry.evidence_upload:
-                _fail("PROTOCOL_WRITE_DISABLED")
-        elif action_type not in METHOD_ACTION_PARAMS or action_type not in registry.actions:
             _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
     elif policy.default_protocol == profile.CONTRACT_A_PROTOCOL_ID:
         if for_evidence:
@@ -635,18 +609,6 @@ def _binding_interpretation(installed: dict[str, Any] | None,
     if binding["protocol_id"] == "tkos.world" and binding["contract_version"] == "tkos.world/0.1":
         return "world_v0_1", ("World 0.1; business world objects with content blocks, pinned references, "
                               "an append-only event log and lifecycle derived from events.")
-    if binding["protocol_id"] == "tkos.method":
-        if binding["contract_version"] == "tkos.method/0.5":
-            return "method_v0_5", ("Method 0.5; 0.4 rules plus Constraint, LTCO review conclusion, "
-                                    "CEO-confirmed Period Review, DRI-only commitment and canonical State.")
-        if binding["contract_version"] == "tkos.method/0.4":
-            return "method_v0_4", ("Method 0.4; formal human Agreement, paired Strategy/Architecture, "
-                                    "complete candidate-set commitment and canonical State.")
-        if binding["contract_version"] == "tkos.method/0.3":
-            return "method_v0_3", "Anchor 0.3; versioned Architecture, canonical State and Agent initiation."
-        if binding["contract_version"] == "tkos.method/0.2":
-            return "method_v0_2", "Lifecycle 0.2; explicit human confirmation, research context and review deadlines."
-        return "method_v0_1", "M1A L4 r21 and M1B L5 r837; separate analysis, decisions, and execution authority."
     if binding["protocol_id"] == profile.LEGACY_PROTOCOL_ID:
         return "legacy_v0_2", "Legacy v0.2 semantics; dri_assignment fields keep their original MISSION_DRI meaning."
     if binding["protocol_id"] == profile.CONTRACT_A_PROTOCOL_ID:
@@ -780,9 +742,7 @@ def require_read_support(conn: Any, scope_id: str, object_id: str) -> dict[str, 
     # any of the seven A2 object types when the registry grants write.
     # Legacy v0.2 and the existing A1 readonly label remain accepted verbatim.
     if metadata["registration_status"] != "registered" or metadata["interpretation_status"] not in (
-            "legacy_v0_2", "contract_a_metadata_read_only", "contract_a_v0_1",
-            "method_v0_1", "method_v0_2", "method_v0_3", "method_v0_4",
-            "method_v0_5"):
+            "legacy_v0_2", "contract_a_metadata_read_only", "contract_a_v0_1"):
         _fail("PROTOCOL_NOT_SUPPORTED",
               "The object's protocol registration does not support read interpretation.")
     return metadata

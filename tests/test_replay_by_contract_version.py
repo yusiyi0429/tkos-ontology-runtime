@@ -11,8 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from memory_service_runtime.governed import (db, method_readers, service, world_v01_readers, world_v02_readers,
-                                             world_v03_readers)
+from memory_service_runtime.governed import db, service, world_v01_readers, world_v02_readers, world_v03_readers
 
 
 class Reached(Exception):
@@ -30,14 +29,13 @@ CTX = db.AuthContext(uid(0), "tenant", "company", uid(9), "human", 7, [{"assignm
     (world_v03_readers, "world_confirm_completion", {"contract_version": "tkos.world/0.3"}, "tkos.world/0.3"),
     (world_v02_readers, "world_accept", {"contract_version": "tkos.world/0.2"}, "tkos.world/0.2"),
     (world_v01_readers, "world_record_event", {}, None),  # 0.1 的回执不写版本：照旧取最新一版
-    (method_readers, "m1a_create_issue", {"contract_version": "tkos.method/0.5"}, "tkos.method/0.5"),
 ])
 def test_replay_hands_the_reader_a_context_carrying_the_receipt_contract_version(monkeypatch, reader, action, result,
                                                                                  version):
     def authorize_receipt(conn, ctx, row, *, replay=False):
         raise Reached(ctx, replay)
 
-    for module in (world_v03_readers, world_v02_readers, world_v01_readers, method_readers):
+    for module in (world_v03_readers, world_v02_readers, world_v01_readers):
         monkeypatch.setattr(module, "authorize_receipt", authorize_receipt if module is reader else None)
     row = {"receipt_id": uid(5), "action_type": action, "result": result, "object_versions": [],
            "target_object_id": None, "request_hash": "b" * 64, "principal_id": CTX.principal_id}

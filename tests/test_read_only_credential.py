@@ -13,7 +13,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 import pytest
 
-from memory_service_runtime.governed import db, evidence, method_readers, readers, routes, service, world_v02_readers
+from memory_service_runtime.governed import db, evidence, readers, routes, service, world_v02_readers
 from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.models import ActionRequest
 
@@ -26,7 +26,6 @@ ACTION = {"action_type": "create_object", "target": None, "expected_versions": [
 EVIDENCE = {"domain_id": str(uuid4()), "title": "证据", "content_base64": base64.b64encode(b"bytes").decode(),
             "media_type": "text/plain", "idempotency_key": "read-only-evidence-key"}
 CONTEXT = {"object_ids": [str(uuid4())], "valid_at": NOW, "known_at": NOW}
-RESEARCH = {**CONTEXT, "run_ref": {"object_id": str(uuid4()), "revision_id": str(uuid4()), "payload_hash": "0" * 64}}
 
 # 本应用全部非 GET 的操作，按 #161 分两类；新加一个写入口而不归类，下面的用例就失败。
 REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets",
@@ -47,8 +46,7 @@ REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets",
            "/v1/world-app/source-notifications/bindings/revoke", "/v1/world-app/source-notifications/selections/{selection_id}/enable",
            "/v1/world-app/source-notifications/selections/{selection_id}/disable", "/v1/world-app/source-notifications/selections/{selection_id}/evaluate",
            "/v1/world-app/source-notifications/selections/{selection_id}/retry"}
-ALLOWED = {"/v1/world/objects/{object_id}/context", "/v1/context-packs", "/v1/method/research-context-packs",
-           "/v1/world/company-context",
+ALLOWED = {"/v1/world/objects/{object_id}/context", "/v1/context-packs", "/v1/world/company-context",
            "/v1/context-graph/narrative", "/v1/task-writeback/prepare", "/v1/task-writeback/verify",
            "/v1/world-app/task-changes/prepare", "/v1/world-app/task-changes/verify", "/v1/world-app/personal-actions/verify"}
 PUBLIC = {"/v1/credentials/claim"}  # 只凭一次性邀请码，不从 Bearer 取得权限
@@ -73,8 +71,7 @@ def calls(monkeypatch):
 
     monkeypatch.setattr(db, "transaction", transaction)
     for module, name in ((service, "_replay"), (service, "_execution_factory"), (routes, "_evidence_replay"),
-                         (evidence, "store_bytes"), (world_v02_readers, "bound_contract"), (readers, "context_pack"),
-                         (method_readers, "context_pack")):
+                         (evidence, "store_bytes"), (world_v02_readers, "bound_contract"), (readers, "context_pack")):
         monkeypatch.setattr(module, name, stub(name))
     monkeypatch.setattr(readers, "whoami", stub("whoami", {"credential": {"access_level": "read"}}))
     return called
@@ -107,7 +104,6 @@ def test_a_read_only_credential_is_refused_at_every_write_entry_before_anything_
 @pytest.mark.parametrize("path, body, handler", [
     (f"/v1/world/objects/{uuid4()}/context", {"question": "做什么"}, "bound_contract"),
     ("/v1/context-packs", CONTEXT, "context_pack"),
-    ("/v1/method/research-context-packs", RESEARCH, "context_pack"),
 ])
 def test_a_read_only_credential_may_take_context_through_the_read_like_posts(api, calls, path, body, handler):
     response = api.post(path, json=body)

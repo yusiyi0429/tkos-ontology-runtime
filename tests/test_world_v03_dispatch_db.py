@@ -11,6 +11,7 @@
 4. 列对象分派到 0.3 的模块：0.3 对象的生命周期按跨版本推导（0.2 已交付 → 映射成进行中；0.2 调整中 → 进行中，再接
    0.3 的确认完成 → 已关闭），0.2 对象照旧。
 5. 0.1 的写入已退役（#245）：声明 0.1 的写入认证之后被拒，拒绝里说改用 0.3；控制面也装不进 0.1 的 profile。
+6. Method 0.1–0.5 已退役（#245）：声明 Method 版本的通用动作认证之后被拒，拒绝里说改用 0.3。
 """
 from __future__ import annotations
 
@@ -204,3 +205,42 @@ def test_the_control_plane_no_longer_installs_a_0_1_profile(world):
              contract_file=str(CONTRACTS / "tkos-world-0.1.md"), world_registry_file=str(CONTRACTS / "world-registry-0.1.json"))
     assert refused.value.code == "PROTOCOL_NOT_SUPPORTED"
     assert "tkos.world/0.3" in refused.value.message
+
+
+@pytest.mark.parametrize("version", ["tkos.method/0.1", "tkos.method/0.2", "tkos.method/0.3", "tkos.method/0.4",
+                                     "tkos.method/0.5"])
+def test_a_write_declaring_a_method_version_is_refused_after_authentication_and_says_to_use_0_3(world, version):
+    """拒绝只看声明的版本：目标是 world 对象、不存在，答复都一样，什么都不写；没认证的照旧先拿 401。"""
+    from fastapi.testclient import TestClient
+    from memory_service_app.main import app
+
+    def body(action, params, target=None):
+        return {"action_type": action, "contract_version": version, "target": target, "expected_versions": [],
+                "idempotency_key": f"method-retired-{uuid4()}", "reason": "Method 退役后的拒绝（合成数据）",
+                "params": params}
+
+    task = world.ceo.get(f"/v1/world/objects/{world.made['T_prog']}").json()["business"]
+    bodies = [
+        body("create_object", {"domain_id": world.ids["domains"]["company"], "object_type": "CompanyOutcome",
+                               "payload": {"title": "Method 请求"}}),
+        body("propose_revision", {"payload": {"title": "Method 请求"}},
+             {"object_id": world.made["T_prog"], "revision_id": task["revision_id"],
+              "expected_version": task["object_version"]}),
+        body("propose_revision", {"payload": {"title": "Method 请求"}},
+             {"object_id": str(uuid4()), "revision_id": str(uuid4()), "expected_version": 1}),
+    ]
+    before = _receipts(world)
+    answers = set()
+    for request in bodies:
+        for path in ("/v1/actions/prepare", "/v1/actions"):
+            response = world.ceo.post(path, json=request)
+            assert response.status_code == 409, (path, response.text)
+            error = response.json()["error"]
+            assert error["code"] == "PROTOCOL_NOT_SUPPORTED"
+            answers.add(error["message"])
+    assert answers == {protocol.RETIRED_PROTOCOL_CONTRACTS[("tkos.method", version)]}
+    assert f"{version} is retired" in next(iter(answers)) and "tkos.world/0.3" in next(iter(answers))
+    assert _receipts(world) == before
+    for headers in ({}, {"Authorization": "Bearer not-a-credential"}):
+        response = TestClient(app, headers=headers).post("/v1/actions", json=bodies[0])
+        assert response.status_code == 401, response.text

@@ -158,7 +158,7 @@ def test_a_world_binding_is_interpreted_only_under_a_read_grant(monkeypatch):
 
 
 def test_other_protocols_read_gate_never_interprets_a_world_object(monkeypatch):
-    """共享的读支持闸门是 Method、A2、legacy 读取器的闸门；world 对象经它一律被拒。"""
+    """共享的读支持闸门是 A2、legacy 读取器的闸门；world 对象经它一律被拒。"""
     from memory_service_runtime.governed import protocol
     from memory_service_runtime.governed.errors import GovernedError
     monkeypatch.setattr(protocol, "read_metadata", lambda conn, scope, oid: {

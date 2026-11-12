@@ -300,21 +300,6 @@ def validate_profile_core(data: object) -> ProfileCore:
     if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.world-profile/0.2":
         from .world_v02_profile import validate
         return validate(data)
-    if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.method-profile/0.5":
-        from .method_v05_profile import validate
-        return validate(data)
-    if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.method-profile/0.4":
-        from .method_v04_profile import validate
-        return validate(data)
-    if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.method-profile/0.3":
-        from .method_v03_profile import validate
-        return validate(data)
-    if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.method-profile/0.2":
-        from .method_v02_profile import validate
-        return validate(data)
-    if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.method-profile/0.1":
-        from .method_profile import validate
-        return validate(data)
     core = ProfileCore.model_validate(data)
     computed = canon.digest_excluding(
         core.model_dump(mode="json"), frozenset({"canonical_hash"})
@@ -358,41 +343,6 @@ def implied_protocol(schema_version: str, content: object) -> tuple[str, str] | 
         except (ValueError, TypeError):
             return None
         return (world_v01_profile.PROTOCOL_ID, world_v01_profile.CONTRACT_VERSION)
-    if schema_version == "tkos.method-profile/0.5":
-        from . import method_v05_profile
-        try:
-            method_v05_profile.validate(content)
-        except (ValueError, TypeError):
-            return None
-        return (method_v05_profile.PROTOCOL_ID, method_v05_profile.CONTRACT_VERSION)
-    if schema_version == "tkos.method-profile/0.4":
-        from . import method_v04_profile
-        try:
-            method_v04_profile.validate(content)
-        except (ValueError, TypeError):
-            return None
-        return (method_v04_profile.PROTOCOL_ID, method_v04_profile.CONTRACT_VERSION)
-    if schema_version == "tkos.method-profile/0.3":
-        from . import method_v03_profile
-        try:
-            method_v03_profile.validate(content)
-        except (ValueError, TypeError):
-            return None
-        return (method_v03_profile.PROTOCOL_ID, method_v03_profile.CONTRACT_VERSION)
-    if schema_version == "tkos.method-profile/0.2":
-        from . import method_v02_profile
-        try:
-            method_v02_profile.validate(content)
-        except (ValueError, TypeError):
-            return None
-        return (method_v02_profile.PROTOCOL_ID, method_v02_profile.CONTRACT_VERSION)
-    if schema_version == "tkos.method-profile/0.1":
-        from . import method_profile
-        try:
-            method_profile.validate(content)
-        except (ValueError, TypeError):
-            return None
-        return (method_profile.PROTOCOL_ID, method_profile.CONTRACT_VERSION)
     if schema_version == LEGACY_PROFILE_SCHEMA_VERSION:
         if (isinstance(content, dict)
                 and content.get("profile_id") == LEGACY_PROFILE_ID

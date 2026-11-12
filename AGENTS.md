@@ -22,7 +22,7 @@ Use Python 3.12+ and uv. Configure an isolated PostgreSQL/MinIO environment firs
 - `uv sync --frozen --extra s3`: install locked dependencies and development tools.
 - `uv run uvicorn memory_service_app.main:app --host 127.0.0.1 --port 8010`: start the configured API locally.
 - `uv run tkos-memory-worker`: start the configured Worker.
-- `uv run pytest tests -q -m "not db"`: run all database-free regressions; `uv run pytest tests/test_method_m1b_models.py -q` runs one file.
+- `uv run pytest tests -q -m "not db"`: run all database-free regressions; `uv run pytest tests/test_world_v03_dispatch.py -q` runs one file.
 - `uv run lint-imports`: check `governed/` import layering and cross-version imports; rules and exceptions are in `pyproject.toml` under `[tool.importlinter]`.
 - `uv build`: build the source distribution and wheel.
 
@@ -34,7 +34,7 @@ Use four-space Python indentation, type hints, `snake_case` functions/modules, a
 
 Use pytest (`test_*.py`, `test_*` functions) and Node's built-in runner (`*.test.mjs`). There is no configured coverage-percentage gate. Cover relevant permission, version-conflict, idempotency, and recovery cases. Use randomized tenant/organization scopes, never `local/local-org`; seed business records through governance paths.
 
-For Method changes, run the independent acceptance for the affected version in its version-named directory, such as `acceptance/method_v04/` or `acceptance/method_v05/`, on a fresh isolated database built with `acceptance/isolated_db/database.py` (it only accepts the isolated acceptance stack; never the Clark-linked stack on 54350/54351). `acceptance/method_independent/` records the 2026-09-11 M1A/M1B run and cannot be rerun as-is at HEAD. Unit tests do not replace independent acceptance. Report executed checks, skips, and unverified deployment boundaries separately.
+For protocol changes, run the independent acceptance for the affected version in its version-named directory, such as `acceptance/world_v03/`, on a fresh isolated database built with `acceptance/isolated_db/database.py` (it only accepts the isolated acceptance stack; never the Clark-linked stack on 54350/54351). Acceptance directories of retired protocol families live in `acceptance/_retired/` and are not rerun. Unit tests do not replace independent acceptance. Report executed checks, skips, and unverified deployment boundaries separately.
 
 ## Commit & Pull Request Guidelines
 

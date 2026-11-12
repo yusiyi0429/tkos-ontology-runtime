@@ -35,6 +35,16 @@ RETIRED = [
     "/v1/dashboard/ontology/method-map",
     "/v1/dashboard/overview",
     "/v1/identity",
+    "/v1/method-profiles",
+    f"/v1/method/anchors/{ID}",
+    "/v1/method/company-view",
+    f"/v1/method/missions/{ID}/handoff",
+    f"/v1/method/objects/{ID}/confirmations",
+    f"/v1/method/objects/{ID}/recovery",
+    f"/v1/method/objects/{ID}/reviews",
+    f"/v1/method/pcos/{ID}/review-materials",
+    f"/v1/method/research-context-packs/{ID}",
+    "/v1/method/strategies",
     "/v1/workspace-scenes",
     f"/v1/workspace-scenes/{ID}",
     "/v1/workspace-sources",
@@ -44,6 +54,7 @@ RETIRED = [
     "/v1/workspaces/dri",
 ]
 RETIRED_WRITES = [
+    "/v1/method/research-context-packs",
     "/v1/workspace-scenes/events",
     "/v1/workspace-sources/contexts",
 ]

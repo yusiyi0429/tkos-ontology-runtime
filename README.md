@@ -38,10 +38,10 @@ world 插件应用通过独立 `/app/mcp` 提供本人对话操作、跨 Agent �
 | 协议 | 是什么 | 状态 | 文档 |
 | --- | --- | --- | --- |
 | `tkos.world/0.1` | 0.2 的前一版：九类对象、内容块、状态快照与事件，按主干组装上下文 | v0.5.0；联调实例 world-lab 2026-10-08 起停用；写入已退役（#245），读历史保留 | [契约](docs/contracts/tkos-world-0.1.md)、[验收报告](docs/world-v01-acceptance-report.md) |
-| `tkos.method/0.5` | 按本体 v0.7 把 M1 对象落进正式链 | 已冻结 | [契约](docs/contracts/tkos-method-0.5.md)、[状态](docs/method-05-implementation-status.md) |
-| `tkos.method/0.4`、`tkos.workspace/0.2` | CEO Agent 立项、Agreement 全体确认、多 PCO 整组激活；无业务锚点的独立来源场景 | v0.4.0，已冻结 | [契约](docs/contracts/tkos-method-0.4.md)、[workspace 0.2](docs/contracts/tkos-workspace-0.2.md)、[验收矩阵](docs/method-04-acceptance-matrix.md) |
-| `tkos.method/0.3` | Architecture、Operating State、Problem 移交 M1A | v0.3.0 | [接口包](docs/runtime-anchors-v03-integration.md)、[契约](docs/contracts/tkos-method-0.3.md) |
-| `tkos.method/0.1`、0.2 | M1A 战略研究与更新、M1B 经营目标核对与定稿；0.2 生命周期 | 历史基线 | [API](docs/runtime-method-api.md)、[验收报告](docs/runtime-method-acceptance-report.md)、[0.2 对照](docs/runtime-lifecycle-v02-integration.md) |
+| `tkos.method/0.5` | 按本体 v0.7 把 M1 对象落进正式链 | 已冻结；已退役（#245） | [契约](docs/contracts/tkos-method-0.5.md)、[状态](docs/method-05-implementation-status.md) |
+| `tkos.method/0.4`、`tkos.workspace/0.2` | CEO Agent 立项、Agreement 全体确认、多 PCO 整组激活；无业务锚点的独立来源场景 | v0.4.0，已冻结；`tkos.method/0.4` 已退役（#245） | [契约](docs/contracts/tkos-method-0.4.md)、[workspace 0.2](docs/contracts/tkos-workspace-0.2.md)、[验收矩阵](docs/method-04-acceptance-matrix.md) |
+| `tkos.method/0.3` | Architecture、Operating State、Problem 移交 M1A | v0.3.0；已退役（#245） | [接口包](docs/runtime-anchors-v03-integration.md)、[契约](docs/contracts/tkos-method-0.3.md) |
+| `tkos.method/0.1`、0.2 | M1A 战略研究与更新、M1B 经营目标核对与定稿；0.2 生命周期 | 历史基线；已退役（#245） | [API](docs/runtime-method-api.md)、[验收报告](docs/runtime-method-acceptance-report.md)、[0.2 对照](docs/runtime-lifecycle-v02-integration.md) |
 | `tkos.workspace/0.1` | Clark 月度核对、周进展与会议工作面的场景接口 | v0.3.0 | [伙伴接入契约](docs/clark-workspace-integration.md) |
 | Contract-A（A1–A3） | 协议治理、公司组合、DRI–IC 执行交接 | 实验 profile | [A2 API](docs/runtime-a2-api.md)、[A3 API](docs/runtime-a3-api.md)、[A3 验收](docs/runtime-a3-acceptance-report.md) |
 | legacy v0.2 | DRI 交付闭环：派单、v1、退回、v2、验收 | Clark 本地联调已通过 | [契约](docs/runtime-v0.2-dri-delivery-contract.md)、[联调报告](docs/clark-v0.2-acceptance-report.md) |

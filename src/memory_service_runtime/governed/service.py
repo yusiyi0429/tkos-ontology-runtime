@@ -983,15 +983,13 @@ def _execution_factory(conn: Any, ctx: Any, request: ActionRequest) -> ActionExe
     ActionExecution.  The a2_service module is imported lazily so this module's
     import graph does not depend on Contract-A support being installed.
     """
-    # world 0.3、0.2 按请求声明的契约版本先认领；0.1 只认动作名，同名动作轮到它时已排除了 0.3 与 0.2。
+    # 声明了已退役的契约版本只看请求本身就拒，不碰任何对象，不泄漏对象在不在；world 0.3、0.2 按声明的契约版本认领。
+    protocol.refuse_retired(request.contract_version)
     from . import world_v02, world_v03
     if world_v03.claims(request):
         return world_v03.execution(conn, ctx, request)
     if world_v02.WorldExecution.handles_request(conn, ctx, request):
         return world_v02.WorldExecution(conn, ctx, request)
-    from .world_v01 import WorldExecution
-    if WorldExecution.handles_request(conn, ctx, request):
-        return WorldExecution(conn, ctx, request)
     from .method_service import MethodExecution
     if MethodExecution.handles_request(conn, ctx, request):
         return MethodExecution(conn, ctx, request)

@@ -275,9 +275,9 @@ def load(conn: Any, scope: ScopeRef) -> Roster:
 
 
 def _world_readable(conn: Any, scope_id: str) -> bool:
-    """本 scope 有没有哪个受支持的 tkos.world 版本许读。各版本看自己最新的一条支持登记，同各道协议门的取法：原地升级
-    之后最新的一条是冻结写入的旧版本，不能只看全协议最新的那一条。"""
-    for protocol_id, contract_version in protocol.SUPPORTED_PROTOCOL_CONTRACTS:
+    """本 scope 有没有哪个受支持（含只读）的 tkos.world 版本许读。各版本看自己最新的一条支持登记，同各道协议门的取法：
+    原地升级之后最新的一条是冻结写入的旧版本，不能只看全协议最新的那一条。"""
+    for protocol_id, contract_version in protocol.SUPPORTED_PROTOCOL_CONTRACTS | protocol.READ_ONLY_PROTOCOL_CONTRACTS:
         if protocol_id == "tkos.world":
             registry = protocol.current_registry(conn, scope_id, protocol_id, contract_version)
             if registry is not None and registry["content"].get("can_read") is True:

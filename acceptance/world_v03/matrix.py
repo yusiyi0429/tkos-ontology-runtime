@@ -47,7 +47,7 @@ ITEMS = {
     'delegation': '代记：0.3 的动作族、登记、撤销与拒绝',
     'plan_rules': '计划改动的规则：DRI 维护块、带计划的一轮、基线、Task 改动确认',
     'agent_face': 'MCP 与命令行的 0.3 Agent 面',
-    'regression': '同库回归：没升级的 0.2 scope 与 0.1 scope 照常',
+    'regression': '同库回归：没升级的 0.2 scope 照常；0.1 的写入已退役，留下的 0.1 scope 照旧能读',
 }
 ACTION_KINDS = {'passes': '通过', 'refused': '拒绝'}
 ROW_KINDS = {'enter': '进入', 'refused': '拒绝', 'idempotent': '幂等'}
@@ -245,7 +245,7 @@ def topic_cells(registry=REGISTRY, registry_02=REGISTRY_02):
         'control:upgrade_control_event': '升级记一条控制面事件，写明对象数、各状态的映射数、带过去的一轮与形成期候选的个数',
         'control:second_upgrade_refused': '第二次升级被拒（干跑也一样）、什么都不写',
         'control:dry_run_writes_nothing': '干跑不写库',
-        'control:upgrade_refusals': '只升级 0.2 的 scope、只升到 0.3：别的目标版本、创建策略不默认 0.2 的 scope 被拒',
+        'control:upgrade_refusals': '只升到 0.3：别的目标版本被拒',
     }
     database = {
         'db:binding:back_to_0_2': '重绑回 0.2 被拒',
@@ -312,8 +312,14 @@ def topic_cells(registry=REGISTRY, registry_02=REGISTRY_02):
         'regression:0_2_writes': '没升级的 0.2 scope 照常接受 0.2 的写入（含验收通过、退回）',
         'regression:0_2_reads': '没升级的 0.2 scope 照旧按 0.2 读',
         'regression:0_2_refuses_0_3': '没升级的 0.2 scope 拒绝 0.3 的请求',
-        'regression:0_1_scope': '0.1 的 scope 照旧按 0.1 读写',
-        'regression:0_1_refuses_0_3': '0.1 的 scope 拒绝 0.3 的请求',
+        'regression:0_1_install_refused': '控制面不再装 0.1 的 world profile（#245）：被拒，什么都不写',
+        'regression:0_1_writes_refused': '声明 0.1 的写入在 prepare 与 commit 上都回 409 PROTOCOL_NOT_SUPPORTED、信息指向 0.3，'
+                                         '库快照不变；没有有效凭证的仍是 401',
+        'regression:0_1_scope_reads': '之前留下的 0.1 scope 读回与锁版副本逐字相同（同库回归；新建库上为空真）',
+        'regression:0_1_scope_writes_refused': '之前留下的 0.1 scope：0.1 的写入、0.3 的写入都回 409 PROTOCOL_NOT_SUPPORTED，'
+                                               '库快照不变（同库回归；新建库上为空真）',
+        'regression:0_1_scope_not_upgraded': '之前留下的 0.1 scope（创建策略不默认 0.2）被 upgrade-world 拒，什么都不写'
+                                             '（同库回归；新建库上为空真）',
     }
     return cells
 
@@ -422,7 +428,7 @@ CHECKS = {
         'every_seeded_object_reads_its_intended_0_2_state': (),
         'every_0_2_issue_state_is_seeded': (),
         'the_rehearsal_scope_holds_only_0_2_rows_before_the_upgrade': (),
-        'the_control_scopes_are_installed_at_0_2_and_0_1': (),
+        'the_control_scope_is_installed_at_0_2': (),
     },
     'upgrade': {
         'a_0_3_profile_install_with_other_registry_bytes_is_refused_and_nothing_is_left_behind':
@@ -431,7 +437,7 @@ CHECKS = {
             ('control:profile_mismatch_refused',),
         'the_dry_run_counts_every_0_2_state_and_candidate_as_the_0_2_reads_say': ('mapping:dry_run_counts',),
         'a_dry_run_writes_nothing': ('control:dry_run_writes_nothing',),
-        'an_upgrade_to_another_version_or_of_a_scope_not_on_0_2_is_refused': ('control:upgrade_refusals',),
+        'an_upgrade_to_another_version_is_refused': ('control:upgrade_refusals',),
         'the_upgrade_command_does_what_the_dry_run_computed_in_one_transaction': ('control:upgrade_command',),
         'the_upgrade_records_one_control_event_carrying_its_counts': ('control:upgrade_control_event',),
         'the_dry_run_and_the_upgrade_count_every_open_round_the_0_2_reads_show': ('mapping:dry_run_open_rounds',),
@@ -614,8 +620,15 @@ CHECKS = {
         'the_un_upgraded_0_2_scope_still_accepts_0_2_writes_including_accept_and_reject': ('regression:0_2_writes',),
         'the_un_upgraded_0_2_scope_reads_as_world_0_2': ('regression:0_2_reads',),
         'the_un_upgraded_0_2_scope_refuses_0_3_requests': ('regression:0_2_refuses_0_3',),
-        'the_0_1_scope_still_reads_and_writes_as_0_1': ('regression:0_1_scope',),
-        'a_0_3_request_to_the_0_1_scope_is_refused': ('regression:0_1_refuses_0_3',),
+        'installing_the_world_0_1_profile_is_refused_pointing_to_0_3_and_writes_nothing': ('regression:0_1_install_refused',),
+        'a_write_declaring_0_1_gets_409_at_prepare_and_commit_pointing_to_0_3_and_writes_nothing':
+            ('regression:0_1_writes_refused',),
+        'a_0_1_write_without_a_valid_credential_is_still_401': ('regression:0_1_writes_refused',),
+        'a_0_1_scope_left_by_earlier_runs_refuses_0_1_and_0_3_writes_and_writes_nothing':
+            ('regression:0_1_scope_writes_refused',),
+        'upgrade_world_still_refuses_a_0_1_scope_left_by_earlier_runs_and_writes_nothing':
+            ('regression:0_1_scope_not_upgraded',),
+        'a_0_1_scope_left_by_earlier_runs_reads_back_as_the_locked_copy_read_it': ('regression:0_1_scope_reads',),
         'rows_left_by_earlier_runs_are_unchanged': (),
     },
 }
@@ -719,11 +732,12 @@ def same_database_note(report):
     if not seen:
         return []
     if not seen.get('pre_existing_scopes'):
-        return ['同库回归：本次是新建库，开跑前库里没有 0.1、0.2 留下的 scope，「已有的行不变」是空真；0.1、0.2 验收留下的数据'
-                '升级后读回不变没有验证（做法见 README「同库回归」）。']
+        return ['同库回归：本次是新建库，开跑前库里没有 0.1、0.2 留下的 scope，「已有的行不变」是空真，之前留下的 0.1 scope 的三条'
+                '（读回与锁版副本相同、写入被拒、upgrade-world 拒它）也是空真；0.1、0.2 验收留下的数据升级后读回不变、0.1 的读历史'
+                '没有验证（做法见 README「同库回归」）。']
     if not seen.get('captured_reads'):
         return [f"同库回归：开跑前库里有 {seen['pre_existing_scopes']} 个 scope，只核对了它们的行没被改写，没给 --regress-reads，"
-                '升级前后经 HTTP 读回不变没有核对。']
+                '升级前后经 HTTP 读回不变没有核对，之前留下的 0.1 scope 的三条是空真。']
     return []
 
 

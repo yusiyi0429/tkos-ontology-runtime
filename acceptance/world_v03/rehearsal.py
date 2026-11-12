@@ -2,8 +2,8 @@
 状态（含委托、问题、快照、Strategy 的一轮、已确认的公司复盘），升级前经 HTTP 读一遍；照原地升级的几步切到 0.3；升级后在任何
 0.3 写入之前再读一遍，按契约 0.3 第 1.3 节的对照表逐个核对。
 
-期望值取自播种时的回执与契约正文的对照表（matrix.MAPPED），不从被测实现推。另起两个 scope：一直留在 0.2 的对照 scope 与一个
-0.1 的 scope，供同库回归（regression 场景）与「升级只动一个 scope」核对。
+期望值取自播种时的回执与契约正文的对照表（matrix.MAPPED），不从被测实现推。另起一个一直留在 0.2 的对照 scope，供同库回归
+（regression 场景）与「升级只动一个 scope」核对。0.1 的写入已退役（#245），新建库上不再造 0.1 的 scope。
 """
 from __future__ import annotations
 
@@ -19,9 +19,8 @@ from acceptance.protocol_a1_independent.support import private_json
 from acceptance.world_common.fixture import uid
 
 from .agent_face import before_upgrade
-from .fixture import (CLI, CONTRACT, CONTROL_02, PROFILE, PROFILE_02, REGISTRY, REHEARSAL, SCOPE_01, SUPPORT, SUPPORT_02,
-                      V01, V02, V03, action_roles, console, control_rows, install_profile_v03, install_v01, install_v02,
-                      seed_scope, utc)
+from .fixture import (CLI, CONTRACT, CONTROL_02, PROFILE, PROFILE_02, REGISTRY, REHEARSAL, SUPPORT, SUPPORT_02, V01,
+                      V02, V03, action_roles, console, control_rows, install_profile_v03, install_v02, seed_scope, utc)
 from .matrix import REGISTRY as R03, REGISTRY_02 as R02, mapped, mapping_check, states_02
 
 AGENTS = {'tianshu', 'eo-coagent', 'exec-agent'}
@@ -89,10 +88,8 @@ def seed(book, w):
     h, source = w.h, w.source
     w.f = seed_scope(h.env, REHEARSAL, 'rehearsal', h.private)
     w.control = seed_scope(h.env, CONTROL_02, 'control-0-2', h.private)
-    w.legacy = seed_scope(h.env, SCOPE_01, 'scope-0-1', h.private)
     roles_02 = install_v02(h, source, w.f)
     install_v02(h, source, w.control)
-    install_v01(h, source, w.legacy)
     w.connect()
     f, flow = w.f, w.flow
     domains = {row['domain_id']: row['name'] for row in w.h.sql(f, 'SELECT domain_id::text AS domain_id, name FROM gov_domains WHERE scope_id=%s',
@@ -321,9 +318,8 @@ def seed(book, w):
     # 升级前提交的几条 0.2 命令的请求体（不含凭证）另存一份在私有目录，供复核。
     private_json(h.private / 'pre-upgrade-0.2-commands.json', r.commands)
 
-    # ================================================================ 对照 scope：一条到 Task 的 0.2 主干；0.1 的 scope 建一个 Company
+    # ================================================================ 对照 scope：一条到 Task 的 0.2 主干
     w.control_made = seed_control(w)
-    w.legacy_made = w.lflow.create('ceo', 'Company', 'company', {'title': '0.1 合成公司'})['result']
 
     # ================================================================ 契约版本 auto 的客户端在升级前认出 0.2（agent_face 场景核对）
     before_upgrade(w)
@@ -344,13 +340,9 @@ def seed(book, w):
           [row['contract_version'] for row in versions] == [V02] and [row['contract_version'] for row in bindings] == [V02])
     control_policy = control_rows(h.env, w.control['scope_id'], 'SELECT content FROM gov_protocol_policies WHERE scope_id=%s '
                                   'AND domain_id IS NULL ORDER BY policy_seq DESC LIMIT 1', (w.control['scope_id'],))
-    legacy_policy = control_rows(h.env, w.legacy['scope_id'], 'SELECT content FROM gov_protocol_policies WHERE scope_id=%s '
-                                 'AND domain_id IS NULL ORDER BY policy_seq DESC LIMIT 1', (w.legacy['scope_id'],))
-    check('the_control_scopes_are_installed_at_0_2_and_0_1',
+    check('the_control_scope_is_installed_at_0_2',
           control_policy[0]['content']['default_contract_version'] == V02
-          and legacy_policy[0]['content']['default_contract_version'] == V01
-          and w.cflow.read('ceo', w.control_made['T_accept'])['records']['lifecycle']['status'] == 'delivered'
-          and w.lflow.read('ceo', w.legacy_made['object_id'])['protocol']['interpretation_status'] == 'world_v0_1')
+          and w.cflow.read('ceo', w.control_made['T_accept'])['records']['lifecycle']['status'] == 'delivered')
 
 
 def seed_control(w):
@@ -459,7 +451,8 @@ def footprint(w, f):
 
 def upgrade(book, w):
     """原地升级（控制面，#174）：0.3 profile 的字节核对；升级命令经安装后的命令入口先干跑、再升级，计数与按 0.2 读出的状态
-    算的一致，一个事务、一条控制面事件；别的版本、不是 0.2 的 scope、第二次升级被拒；升级的每一步留下的行；别的 scope 不动。"""
+    算的一致，一个事务、一条控制面事件；别的版本、第二次升级被拒（不是 0.2 的 scope 被拒在同库回归里对 0.1 的 scope 核）；升级的
+    每一步留下的行；别的 scope 不动。"""
     check = book.check
     h, f, scope = w.h, w.f, w.f['scope_id']
 
@@ -473,7 +466,7 @@ def upgrade(book, w):
         return len([row for row in rows('SELECT event_type FROM gov_protocol_control_events WHERE scope_id=%s')
                     if row['event_type'] == 'install_profile'])
 
-    others = {name: h.snapshot(fixture) for name, fixture in (('control', w.control), ('legacy', w.legacy))}
+    others = h.snapshot(w.control)
     before_installs = installs()
     other = h.private / f'world-registry-0.3-other-{uid()[:8]}.json'
     other.write_bytes(REGISTRY.read_bytes() + b'\n')
@@ -506,12 +499,9 @@ def upgrade(book, w):
           and dry['auth_epoch'] is None and set(dry['registries'].values()) == {None})
 
     adapter = ControlAdapter(h, w.source, CLI)
-    adapter.cli('upgrade-world-0-1-scope', ['upgrade-world', '--scope', w.legacy['scope_id'], '--to', V03],
-                expected_exit=2, expected_error_code='PROTOCOL_NOT_SUPPORTED')
     adapter.cli('upgrade-world-to-0-4', ['upgrade-world', '--scope', w.control['scope_id'], '--to', 'tkos.world/0.4'],
                 expected_exit=2, expected_error_code='PROTOCOL_NOT_SUPPORTED')
-    check('an_upgrade_to_another_version_or_of_a_scope_not_on_0_2_is_refused',
-          all(h.snapshot(fixture) == others[name] for name, fixture in (('control', w.control), ('legacy', w.legacy))))
+    check('an_upgrade_to_another_version_is_refused', h.snapshot(w.control) == others)
 
     report = console(h, w.source, 'upgrade-world', command, expected_exit=0)
     w.upgrade_report = report
@@ -620,8 +610,7 @@ def upgrade(book, w):
         console(h, w.source, f'upgrade-world-again-{"dry-run" if dry_run else "write"}',
                 [*command, *(['--dry-run'] if dry_run else [])], expected_exit=2, expected_error_code='WORLD_ALREADY_UPGRADED')
     check('a_second_upgrade_is_refused_and_writes_nothing', h.snapshot(f) == upgraded and footprint(w, f) == after)
-    check('the_other_scopes_are_untouched_by_the_upgrade',
-          all(h.snapshot(fixture) == others[name] for name, fixture in (('control', w.control), ('legacy', w.legacy))))
+    check('the_other_scopes_are_untouched_by_the_upgrade', h.snapshot(w.control) == others)
 
 
 def lifecycle_after(object_type, before):

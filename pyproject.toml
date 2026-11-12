@@ -98,7 +98,7 @@ name = "world 0.1 的模块不直接 import 0.2、0.3 的模块"
 type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
-    "memory_service_runtime.governed.world_v01", "memory_service_runtime.governed.world_v01_context",
+    "memory_service_runtime.governed.world_v01_context",
     "memory_service_runtime.governed.world_v01_lifecycle", "memory_service_runtime.governed.world_v01_models",
     "memory_service_runtime.governed.world_v01_profile", "memory_service_runtime.governed.world_v01_readers",
     "memory_service_runtime.governed.world_v01_registry",
@@ -132,7 +132,7 @@ source_modules = [
     "memory_service_runtime.governed.world_v02_strategy",
 ]
 forbidden_modules = [
-    "memory_service_runtime.governed.world_v01", "memory_service_runtime.governed.world_v01_context",
+    "memory_service_runtime.governed.world_v01_context",
     "memory_service_runtime.governed.world_v01_lifecycle", "memory_service_runtime.governed.world_v01_models",
     "memory_service_runtime.governed.world_v01_profile", "memory_service_runtime.governed.world_v01_readers",
     "memory_service_runtime.governed.world_v01_registry", "memory_service_runtime.governed.world_v03",
@@ -167,7 +167,7 @@ source_modules = [
     "memory_service_runtime.governed.world_v03_strategy", "memory_service_runtime.governed.world_v03_upgrade",
 ]
 forbidden_modules = [
-    "memory_service_runtime.governed.world_v01", "memory_service_runtime.governed.world_v01_context",
+    "memory_service_runtime.governed.world_v01_context",
     "memory_service_runtime.governed.world_v01_lifecycle", "memory_service_runtime.governed.world_v01_models",
     "memory_service_runtime.governed.world_v01_profile", "memory_service_runtime.governed.world_v01_readers",
     "memory_service_runtime.governed.world_v01_registry", "memory_service_runtime.governed.world_v02",

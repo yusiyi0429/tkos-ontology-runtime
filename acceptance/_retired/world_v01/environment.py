@@ -20,7 +20,7 @@ from psycopg.types.json import Jsonb
 
 from acceptance.world_common.harness import immutable_owner_probe
 
-from .database import BASE_COMMIT, extract
+from acceptance.world_v01.database import BASE_COMMIT, extract
 
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = 'acceptance'  # world 验收还导入 method_independent、protocol_a1_independent 等目录里的共享助手

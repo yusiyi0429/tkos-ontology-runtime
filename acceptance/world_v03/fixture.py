@@ -25,7 +25,7 @@ from psycopg.types.json import Jsonb
 
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import private_json, public_json
-from acceptance.world_common.fixture import ROOT, WORLD_ROLES, owner_rows, register_world, uid
+from acceptance.world_common.fixture import ROOT, WORLD_ROLES, owner_rows, uid
 from acceptance.world_v02.fixture import register_world_v02
 
 V01, V02, V03 = 'tkos.world/0.1', 'tkos.world/0.2', 'tkos.world/0.3'
@@ -59,7 +59,7 @@ REHEARSAL = {
         'exec-agent': ('agent', {'eo': ['AGENT']}),
     },
 }
-# 一直留在 0.2 的对照 scope 与一个 0.1 的 scope（同库回归）。
+# 一直留在 0.2 的对照 scope（同库回归）。
 CONTROL_02 = {
     'domains': {'company': '对照公司域', 'eo': '对照单元'},
     'principals': {
@@ -68,10 +68,6 @@ CONTROL_02 = {
         'eo-owner': ('human', {'eo': ['OWNER', 'IC']}),
         'eo-ic': ('human', {'eo': ['IC']}),
     },
-}
-SCOPE_01 = {
-    'domains': {'company': '0.1 公司域'},
-    'principals': {'ceo': ('human', {'company': ['CEO']})},
 }
 
 
@@ -143,13 +139,6 @@ def install_v02(h, source, f):
     register_world_v02(h, source, f['scope_id'])
     return install_activation(h, source, f, CONTRACTS / 'world-registry-0.2.json', SUPPORT_02,
                               'Synthetic world 0.2 actions (world 0.3 acceptance)')
-
-
-def install_v01(h, source, f):
-    """0.1 的 scope：0.1 profile、默认契约 0.1 的策略、0.1 支持登记、各域 0.1 动作的激活策略。"""
-    register_world(h, source, f)
-    return install_activation(h, source, f, CONTRACTS / 'world-registry-0.1.json',
-                              ROOT / 'docs/runtime-world-support-0.1.json', 'Synthetic world 0.1 actions (world 0.3 acceptance)')
 
 
 def install_profile_v03(h, source, scope_id, *, contract=CONTRACT, registry=REGISTRY, expected_exit=0,

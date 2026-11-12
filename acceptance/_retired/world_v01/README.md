@@ -1,3 +1,4 @@
+> 退役于 2026-11-11（#245）。最后可复跑的提交：d261eb9（2026-09-24 差异复验 12 组 248 项全过，`docs/world-v01-recheck-checkpoint.md`；它在 #32 的分支上，合进 main 的是 a0716d8）。这套矩阵要基线停在 0029 的库，HEAD 上本来就不能原样复跑。
 # tkos.world/0.1 独立 API 验收矩阵
 
 合成身份的真实 HTTP／PostgreSQL 验收：真 API 进程、从含 0.5 的基线新建的隔离库、控制面 CLI 安装、prepare 与 commit 驱动每个动作。业务成功只来自 `/v1/actions/prepare` 与 `/v1/actions`，SQL 只用于播种身份与独立核对；每个拒绝用例都在它能到达的入口上核对错误码与整个 scope 的库快照不变。不运行真实模型。

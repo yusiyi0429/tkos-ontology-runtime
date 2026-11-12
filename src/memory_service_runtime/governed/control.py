@@ -139,6 +139,10 @@ def install_profile(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
         # Default: the frozen profile-core fixture bundled with the package
         # (hash-pinned, offline; no external paths are consulted).
         data = canon.load_json_strict(artifacts.profile_core_bytes().decode("utf-8"))
+    schema = data.get("profile_core_schema_version") if isinstance(data, dict) else None
+    retired = protocol.RETIRED_PROFILE_SCHEMAS.get(schema) if isinstance(schema, str) else None
+    if retired:
+        _fail("PROTOCOL_NOT_SUPPORTED", protocol.RETIRED_PROTOCOL_CONTRACTS[retired])
     try:
         core = profile.validate_profile_core(data)
     except Exception as exc:
@@ -152,9 +156,8 @@ def install_profile(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
         _fail("PROFILE_CONTENT_CONFLICT",
               "action_contract_ref.content_sha256 does not match the supplied contract file bytes.")
     from . import method_profile, method_v02_profile, method_v03_profile, method_v04_profile, method_v05_profile
-    from . import world_v01_profile, world_v02_profile, world_v03_profile
-    world_profile = {world_v01_profile.SCHEMA_VERSION: world_v01_profile,
-                     world_v02_profile.SCHEMA_VERSION: world_v02_profile,
+    from . import world_v02_profile, world_v03_profile
+    world_profile = {world_v02_profile.SCHEMA_VERSION: world_v02_profile,
                      world_v03_profile.SCHEMA_VERSION: world_v03_profile}.get(core.profile_core_schema_version)
     pinned_sha = (world_profile.CONTRACT_SHA256 if world_profile is not None
                   else method_v05_profile.CONTRACT_SHA256 if core.profile_core_schema_version == method_v05_profile.SCHEMA_VERSION
@@ -356,7 +359,7 @@ def set_registry(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str
             "contract_version": args.contract_version, "registry_seq": seq,
             "compiled_support": compiled,
             "note": None if compiled else
-                    "Registered, but this runtime build does not implement the pair; all gates reject it."}
+                    "Registered, but this runtime build does not implement the pair for writes; every write gate rejects it."}
 
 
 def freeze_writes(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
@@ -1221,7 +1224,7 @@ def main() -> None:
     p.add_argument("--ontology-registry-file", default=None,
                    help="Path to the exact ontology registry JSON bytes named by ontology_registry_ref (Method 0.5).")
     p.add_argument("--world-registry-file", default=None,
-                   help="Path to the exact world registry JSON bytes named by world_registry_ref (World 0.1, 0.2).")
+                   help="Path to the exact world registry JSON bytes named by world_registry_ref (World 0.2, 0.3).")
     p.add_argument("--reason", required=True)
 
     p = base("install-policy")

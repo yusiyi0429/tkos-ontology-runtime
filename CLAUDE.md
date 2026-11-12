@@ -56,7 +56,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 ### 并存协议，语义各自独立
 
-`SUPPORTED_PROTOCOL_CONTRACTS`（`governed/protocol.py`）是本进程编译期支持的 `(protocol_id, contract_version)` 全集——legacy v0.2、Contract-A，以及从 `tkos.method/0.1` 起的各个 Method 版本（当前清单以该常量为准）。控制面登记**不能**扩大这个集合；新增协议支持必须改代码并发版。
+`SUPPORTED_PROTOCOL_CONTRACTS`（`governed/protocol.py`）是本进程编译期支持的 `(protocol_id, contract_version)` 全集——legacy v0.2、Contract-A，以及从 `tkos.method/0.1` 起的各个 Method 版本（当前清单以该常量为准）。控制面登记**不能**扩大这个集合；新增协议支持必须改代码并发版。`tkos.world/0.1` 的写入已退役（#245），不在这个集合里；它的读历史还要按原契约解读（0.3、0.2 的读侧依赖它，ADR-0011），所以另列在 `READ_ONLY_PROTOCOL_CONTRACTS`，读解释与名册按两者之并判，写入门一律按 `RETIRED_PROTOCOL_CONTRACTS` 拒。
 
 对应的执行类都继承 `service.ActionExecution`：
 

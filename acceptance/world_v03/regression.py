@@ -5,8 +5,10 @@
 被拒（#174）。
 
 同库回归：本分支上，一直留在 0.2 的对照 scope 照常接受 0.2 的写入（含 0.3 去掉的验收通过、退回）、照旧按 0.2 读、拒绝 0.3 的
-请求；0.1 的 scope 同样。开跑前库里已有的 scope（同库回归时是 0.1、0.2 验收留下的）的行在跑完后逐个对得上（新建库上为空真，
-报告的「未验证」里写明）。
+请求。0.1 的写入已退役（#245）：控制面不再装 0.1 的 world profile；声明 0.1 的写入在 prepare 与 commit 上都是 409
+PROTOCOL_NOT_SUPPORTED，信息指向 0.3。0.1 的读历史在同库回归里核：0.2 验收留下的 0.1 scope 读回与锁版副本逐字相同，0.1、0.3
+的写入都被拒，upgrade-world 仍拒它，什么都不写。开跑前库里已有的 scope（同库回归时是 0.1、0.2 验收留下的）的行在跑完后逐个
+对得上。新建库上开跑前没有这些 scope，同库回归的几条为空真，报告的「未验证」里写明。
 """
 from __future__ import annotations
 
@@ -14,10 +16,12 @@ from copy import deepcopy
 import hashlib
 import json
 
-from acceptance.world_common.fixture import revoke_assignment
+from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
+from acceptance.world_common.fixture import revoke_assignment, uid
 
-from .fixture import V01, V02, V03, owner
+from .fixture import CLI, CONTRACTS, V01, V02, V03, control_rows, owner
 from .regress import read_scopes
+from .rehearsal import footprint
 
 FINGERPRINT = """
 SELECT s.scope_id::text AS scope_id,
@@ -97,9 +101,25 @@ def replay(book, w):
           == r.at['grant.lifecycle_owner'])
 
 
+def answers(w, flow, actor, body):
+    """prepare 与 commit 两个入口各打一次：(HTTP 状态, 错误码, 信息, scope 的库快照是否不变)。"""
+    before, found = w.h.snapshot(flow.f), set()
+    for path in ('/v1/actions/prepare', '/v1/actions'):
+        response = flow.clients[actor].request('POST', path, body, expected={400, 401, 403, 404, 409, 422})
+        error = response.json().get('error', {})
+        found.add((response.status_code, error.get('code'), error.get('message'), w.h.snapshot(flow.f) == before))
+    return found
+
+
+def retired(found):
+    """全部是同一个答复：409 PROTOCOL_NOT_SUPPORTED，信息说 0.1 不再接受、改用 0.3，什么都没写。"""
+    return len(found) == 1 and all(status == 409 and code == 'PROTOCOL_NOT_SUPPORTED' and V01 in message and V03 in message
+                                   and unchanged for status, code, message, unchanged in found)
+
+
 def regression(book, w):
     check = book.check
-    cflow, lflow, made = w.cflow, w.lflow, w.control_made
+    cflow, made = w.cflow, w.control_made
     accepted = cflow.commit('eo-owner', cflow.prepare('eo-owner', cflow.targeted('world_accept', made['T_accept'], {})))
     rejected = cflow.commit('eo-owner', cflow.prepare('eo-owner', cflow.targeted('world_reject', made['T_reject'], {})))
     lives = {key: cflow.read('ceo', made[key])['records']['lifecycle'] for key in ('T_accept', 'T_reject')}
@@ -126,34 +146,91 @@ def regression(book, w):
     book.metadata['refusals_of_0_3_requests_to_the_0_2_scope'] = observed
     check('the_un_upgraded_0_2_scope_refuses_0_3_requests')
 
-    company = w.legacy_made['object_id']
-    revised = lflow.commit('ceo', lflow.prepare('ceo', lflow.targeted('world_revise_object', company, {
-        'payload': {'title': '0.1 合成公司（改）'}})))
-    legacy = lflow.read('ceo', company)
-    events = w.h.sql(w.legacy, 'SELECT DISTINCT contract_version FROM gov_world_events WHERE scope_id=%s',
-                     (w.legacy['scope_id'],))
-    check('the_0_1_scope_still_reads_and_writes_as_0_1',
-          'business' not in legacy and legacy['protocol']['interpretation_status'] == 'world_v0_1'
-          and legacy['title'] == '0.1 合成公司（改）' and legacy['version'] == 2
-          and 'contract_version' not in revised['result'] and [row['contract_version'] for row in events] == [V01])
-    body = lflow.command('world_create_object', lflow.create_params('Company', 'company', {'title': '0.3 请求'}), contract=V03)
-    lflow.deny('ceo', body, codes=codes)
-    check('a_0_3_request_to_the_0_1_scope_is_refused')
+    adapter = ControlAdapter(w.h, w.source, CLI)
+    rows, unchanged = footprint(w, w.control), w.h.snapshot(w.control)
+    install = adapter.cli('world-v01-profile-after-retirement', [
+        'install-profile', '--scope-id', w.control['scope_id'], '--reason', 'Synthetic world 0.1 install after its retirement',
+        '--profile-json', str(CONTRACTS / 'world-profile-0.1.json'), '--contract-file', str(CONTRACTS / 'tkos-world-0.1.md'),
+        '--world-registry-file', str(CONTRACTS / 'world-registry-0.1.json')],
+        expected_exit=2, expected_error_code='PROTOCOL_NOT_SUPPORTED')
+    book.metadata['refusal_of_the_0_1_profile'] = install['response']['error']
+    check('installing_the_world_0_1_profile_is_refused_pointing_to_0_3_and_writes_nothing',
+          'tkos.world/0.3' in install['response']['error']['message']
+          and footprint(w, w.control) == rows and w.h.snapshot(w.control) == unchanged)
+
+    # 声明 0.1 的写入只看声明的版本就拒：写到 0.2 的对照 scope 还是升级过的演练 scope、目标在不在，答复都一样。
+    rehearsed, missing = w.rehearsal.made, uid()
+    declared = [
+        (cflow, cflow.command('world_create_object', cflow.create_params('Company', 'company', {'title': '0.1 请求'}),
+                              contract=V01)),
+        (cflow, cflow.targeted('world_revise_object', made['company'], {'payload': {'title': '0.1 请求'}}, contract=V01)),
+        (w.flow, w.flow.targeted('world_revise_object', rehearsed['company'], {'payload': {'title': '0.1 请求'}},
+                                 contract=V01)),
+        (w.flow, w.flow.targeted('world_revise_object', missing, {'payload': {'title': '0.1 请求'}}, contract=V01,
+                                 target={'object_id': missing, 'revision_id': uid(), 'expected_version': 1})),
+    ]
+    fresh = set().union(*(answers(w, flow, 'ceo', body) for flow, body in declared))
+    book.metadata['refusals_of_0_1_writes'] = sorted(list(row) for row in fresh)
+    check('a_write_declaring_0_1_gets_409_at_prepare_and_commit_pointing_to_0_3_and_writes_nothing',
+          retired(fresh))
+    before = w.h.snapshot(w.control)
+    statuses = [cflow.clients['ceo'].request('POST', path, declared[0][1], headers=headers,
+                                             expected={401, 403, 409}).status_code
+                for headers in ({'Authorization': ''}, {'Authorization': 'Bearer not-a-credential'})
+                for path in ('/v1/actions/prepare', '/v1/actions')]
+    check('a_0_1_write_without_a_valid_credential_is_still_401', statuses == [401] * 4 and w.h.snapshot(w.control) == before)
+
+    # 同库回归：0.2 验收留下的 0.1 scope（身份在 --regress-identities 里，读者是它的 CEO）。新建库上没有它，下面三条是空真。
+    captured, identities = (json.loads(path.read_text()) for path in w.regress) if w.regress is not None else ({}, {})
+    history = []
+    if w.regress is not None:
+        scope_id = identities['foreign_scope_id']
+        scope, = control_rows(w.h.env, scope_id, 'SELECT tenant_id, company_id::text AS company_id FROM gov_scopes '
+                                                 'WHERE scope_id=%s', (scope_id,))
+        f01 = {'scope_id': scope_id, 'tenant_id': scope['tenant_id'], 'company_id': scope['company_id'],
+               'domains': identities['foreign_domains'], 'actors': {'ceo': identities['actors']['foreign_ceo']}}
+        history.append((f01, w.connect_scope(f01, V01, 'ceo')))
+    left, created, upgrades = set(), set(), []
+    for f01, lflow in history:
+        company = control_rows(w.h.env, f01['scope_id'], "SELECT object_id::text AS object_id FROM gov_objects "
+                               "WHERE scope_id=%s AND object_type='Company' ORDER BY object_id LIMIT 1", (f01['scope_id'],))[0]
+        create = lflow.create_params('Company', 'company', {'title': '0.1 之后的请求'})
+        left |= answers(w, lflow, 'ceo', lflow.command('world_create_object', create, contract=V01))
+        for contract in (V01, V03):
+            left |= answers(w, lflow, 'ceo', lflow.targeted('world_revise_object', company['object_id'], {
+                'payload': {'title': '0.1 之后的请求'}}, contract=contract))
+        created |= answers(w, lflow, 'ceo', lflow.command('world_create_object', create, contract=V03))
+        rows, unchanged = footprint(w, f01), w.h.snapshot(f01)
+        refused = adapter.cli('upgrade-world-0-1-scope', ['upgrade-world', '--scope', f01['scope_id'], '--to', V03],
+                              expected_exit=2, expected_error_code='PROTOCOL_NOT_SUPPORTED')
+        upgrades.append((refused['response']['error'], footprint(w, f01) == rows and w.h.snapshot(f01) == unchanged))
+    book.metadata['refusals_in_the_0_1_scope_left_by_earlier_runs'] = {
+        'writes': sorted(list(row) for row in left | created), 'upgrade_world': [error for error, _ in upgrades]}
+    check('a_0_1_scope_left_by_earlier_runs_refuses_0_1_and_0_3_writes_and_writes_nothing',
+          (not history or (left == fresh and retired(left)))
+          and all(status == 409 and code == 'PROTOCOL_NOT_SUPPORTED' and unchanged
+                  for status, code, _, unchanged in created))
+    check('upgrade_world_still_refuses_a_0_1_scope_left_by_earlier_runs_and_writes_nothing',
+          all(unchanged for _, unchanged in upgrades))
+
+    again = read_scopes(w.h, w.url, identities) if w.regress is not None else {}
+    differing = {scope_id: [oid for oid, before in row['objects'].items()
+                            if again.get(scope_id, {}).get('objects', {}).get(oid) != before]
+                 for scope_id, row in captured.items()}
+    bound = {f01['scope_id']: [row['contract_version'] for row in w.h.sql(
+        f01, 'SELECT DISTINCT contract_version FROM gov_object_protocol_bindings WHERE scope_id=%s', (f01['scope_id'],))]
+        for f01, _ in history}
+    check('a_0_1_scope_left_by_earlier_runs_reads_back_as_the_locked_copy_read_it',
+          all(bound[f01['scope_id']] == [V01] and captured[f01['scope_id']]['objects'] and not differing[f01['scope_id']]
+              for f01, _ in history))
 
     found = fingerprint(w.h.env)
     kept = {scope: found.get(scope) for scope in w.pre_existing}
-    compared, differences = 0, []
-    if w.regress is not None:  # 同库回归：锁版副本升级前读回的，用这份源码再读一遍逐个比（取对象与取事件，状态码与响应体）
-        captured, identities = (json.loads(path.read_text()) for path in w.regress)
-        again = read_scopes(w.h, w.url, identities)
-        for scope_id, row in captured.items():
-            for oid, before in row['objects'].items():
-                compared += 1
-                if again.get(scope_id, {}).get('objects', {}).get(oid) != before:
-                    differences.append(oid)
+    differences = [oid for oids in differing.values() for oid in oids]
     book.metadata['same_database'] = {
         'pre_existing_scopes': len(w.pre_existing),
         'pre_existing_events': sum(row['events'] for row in w.pre_existing.values()),
-        'captured_reads': compared, 'read_differences': differences[:20],
+        'captured_reads': sum(len(row['objects']) for row in captured.values()), 'read_differences': differences[:20],
+        'scopes_0_1': len(history), 'captured_reads_0_1': sum(len(captured[f01['scope_id']]['objects']) for f01, _ in history),
         'fingerprint_sha256': hashlib.sha256(repr(sorted(w.pre_existing.items())).encode()).hexdigest()}
     check('rows_left_by_earlier_runs_are_unchanged', kept == w.pre_existing and not differences)

@@ -24,8 +24,8 @@ from acceptance.world_common.flow import Flow
 from acceptance.world_common.harness import MethodHarness
 from . import environment
 from .book import WorldBook
-from .database import BASE_COMMIT, BASELINE, world_migrations
-from .fixture import GATE_ROLES, activation_policy, install_activation_policies, probe_binding_gate
+from acceptance.world_v01.database import BASE_COMMIT, BASELINE, world_migrations
+from acceptance.world_v01.fixture import GATE_ROLES, activation_policy, install_activation_policies, probe_binding_gate
 
 PROFILE = json.loads((ROOT / 'docs/contracts/world-profile-0.1.json').read_text())
 SCENARIOS = ['migration', 'control_plane', 'company_root', 'objects_and_refs', 'revise_and_relate', 'state_and_events',

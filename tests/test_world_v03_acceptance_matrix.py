@@ -318,9 +318,10 @@ def test_the_report_fails_with_a_missing_check_a_changed_source_or_an_empty_run(
 def test_a_fresh_database_says_the_same_database_regression_was_vacuous(tmp_path):
     book = run_through(Book(tmp_path))
     vacuous = book.save(same_database={'pre_existing_scopes': 0, 'pre_existing_events': 0, 'captured_reads': 0})
-    assert '同库回归：本次是新建库' in render_markdown(vacuous)
+    assert '同库回归：本次是新建库' in render_markdown(vacuous) and '之前留下的 0.1 scope 的三条' in render_markdown(vacuous)
     rows_only = book.save(same_database={'pre_existing_scopes': 3, 'pre_existing_events': 40, 'captured_reads': 0})
     assert '只核对了它们的行没被改写' in render_markdown(rows_only)
+    assert '之前留下的 0.1 scope 的三条是空真' in render_markdown(rows_only)
 
 
 # ------------------------------------------------------------------ 账本自身的守卫（同 0.2 的 META-04）

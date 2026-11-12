@@ -1,10 +1,12 @@
-"""tkos.world/0.1 的内核接线：迁移钉定、协议分支、执行派发、请求信封与取对象投影（不连数据库）。"""
+"""tkos.world/0.1 的内核接线：迁移钉定、请求信封、写入退役后的拒绝（#245）、读解释与取对象投影（不连数据库）。"""
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 import pytest
 
+from memory_service_runtime.governed import control
 from memory_service_runtime.governed import world_v01_profile as profile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,25 +100,41 @@ def test_a_world_create_request_outside_its_envelope_is_refused(overrides):
         ActionRequest.model_validate(_create_company(**overrides))
 
 
-def test_world_actions_reach_the_world_executor_and_never_the_legacy_one():
+def _assert_retired(error):
+    assert error.value.code == "PROTOCOL_NOT_SUPPORTED" and error.value.status == 409
+    assert "tkos.world/0.1 is retired" in error.value.message and "tkos.world/0.3" in error.value.message
+
+
+def _revise_company():
+    return _create_company(action_type="world_revise_object", params={"payload": {"title": "E&O"}},
+                           target={"object_id": "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e03",
+                                   "revision_id": "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e04", "expected_version": 1})
+
+
+@pytest.mark.parametrize("body", [_create_company(), _revise_company()])
+def test_a_request_declaring_0_1_is_refused_before_any_object_is_read(body):
+    """不带连接也拒：拒绝只看请求声明的版本，目标对象在不在都一样，不泄漏。"""
     from types import SimpleNamespace
-    from memory_service_runtime.governed import service, world_v01
+    from memory_service_runtime.governed import service
+    from memory_service_runtime.governed.errors import GovernedError
     from memory_service_runtime.governed.models import ActionRequest
-    request = ActionRequest.model_validate(_create_company())
-    execution = service._execution_factory(None, SimpleNamespace(scope_id="s"), request)
-    assert type(execution) is world_v01.WorldExecution
+    with pytest.raises(GovernedError) as error:
+        service._execution_factory(None, SimpleNamespace(scope_id="s"), ActionRequest.model_validate(body))
+    _assert_retired(error)
 
 
 WORLD = ("tkos.world", "tkos.world/0.1")
 
 
-def test_world_is_compiled_in_and_its_profile_belongs_to_it():
+def test_0_1_is_retired_for_writes_and_its_profile_still_names_its_bindings():
     from memory_service_runtime.governed import profile as core
     from memory_service_runtime.governed import protocol
-    assert WORLD in protocol.SUPPORTED_PROTOCOL_CONTRACTS
+    assert WORLD not in protocol.SUPPORTED_PROTOCOL_CONTRACTS
+    assert WORLD in protocol.RETIRED_PROTOCOL_CONTRACTS and WORLD in protocol.READ_ONLY_PROTOCOL_CONTRACTS
     assert core.implied_protocol(profile.SCHEMA_VERSION, profile.content()) == WORLD
     assert core.implied_protocol(profile.SCHEMA_VERSION, {**profile.content(), "display_name": "x"}) is None
-    assert core.validate_profile_core(profile.content()).profile_id == profile.PROFILE_ID
+    with pytest.raises(ValueError):
+        core.validate_profile_core(profile.content())
 
 
 def _world_binding_rows(can_read=True):
@@ -150,28 +168,34 @@ def test_other_protocols_read_gate_never_interprets_a_world_object(monkeypatch):
     assert error.value.code == "PROTOCOL_NOT_SUPPORTED"
 
 
-@pytest.mark.parametrize("declared, action, code", [
-    ("tkos.method/0.5", "world_create_object", "PROTOCOL_BINDING_CONFLICT"),
-    (None, "world_create_object", "PROTOCOL_BINDING_CONFLICT"),
-    ("tkos.world/0.1", "world_create_object", "ACTION_NOT_SUPPORTED_FOR_PROTOCOL"),
-    ("tkos.world/0.1", "m1b_confirm_ltco", "ACTION_NOT_SUPPORTED_FOR_PROTOCOL"),
-])
-def test_a_world_bound_target_refuses_foreign_declarations_and_untargeted_actions(declared, action, code, monkeypatch):
+@pytest.mark.parametrize("declared", [None, "tkos.method/0.5", "tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3"])
+def test_a_write_touching_a_0_1_bound_object_is_refused_whatever_it_declares(declared, monkeypatch):
+    """目标或依赖绑定在 0.1 上：不论声明哪个版本都拒，拒绝里说改用 0.3；绑定之外的行不读。"""
     from memory_service_runtime.governed import protocol
     from memory_service_runtime.governed.errors import GovernedError
-    installed, registry_row, binding = _world_binding_rows()
+    binding = _world_binding_rows()[2]
     monkeypatch.setattr(protocol, "current_binding", lambda conn, scope, oid: binding)
-    monkeypatch.setattr(protocol, "_check_registry",
-                        lambda conn, scope, pid, cv: protocol.RegistryContent.model_validate(registry_row["content"]))
-    monkeypatch.setattr(protocol, "_check_binding_profile", lambda conn, scope, b: None)
-
-    class Conn:
-        def execute(self, sql, params=None):
-            return type("Cursor", (), {"fetchone": lambda self: {"object_type": "Company"}})()
-
     with pytest.raises(GovernedError) as error:
-        protocol.gate_target_action(Conn(), "s", "o", action, declared)
-    assert error.value.code == code
+        protocol.gate_target_action(None, "s", "o", "world_revise_object", declared)
+    _assert_retired(error)
+    with pytest.raises(GovernedError) as error:
+        protocol.gate_dependency(None, "s", "o", declared or "tkos.world/0.3")
+    _assert_retired(error)
+
+
+@pytest.mark.parametrize("declared", ["tkos.world/0.1", "tkos.world/0.3"])
+def test_creating_in_a_domain_whose_policy_defaults_to_0_1_is_refused(declared, monkeypatch):
+    from memory_service_runtime.governed import protocol
+    from memory_service_runtime.governed.errors import GovernedError
+    content = profile.content()
+    policy = {"content": {"default_protocol": "tkos.world", "default_contract_version": "tkos.world/0.1",
+                          "allow_legacy_create": False, "record_origin": "synthetic",
+                          "default_profile_ref": {"profile_id": profile.PROFILE_ID, "revision": content["revision"]},
+                          "experimental": True, "notes": "synthetic"}}
+    monkeypatch.setattr(protocol, "creation_policy", lambda conn, scope, domain: policy)
+    with pytest.raises(GovernedError) as error:
+        protocol.resolve_creation(None, "s", "d", "Company", declared, action_type="world_create_object")
+    _assert_retired(error)
 
 
 def test_the_object_view_renders_every_block_with_its_citation_and_empty_ones_as_the_standard_sentence():
@@ -191,3 +215,11 @@ def test_the_object_view_renders_every_block_with_its_citation_and_empty_ones_as
     ]
     assert view["attributes"] == {} and view["relations"] == []
     assert view["protocol"]["interpretation_status"] == "world_v0_1"
+
+
+def test_installing_the_retired_0_1_profile_says_so_before_any_database_work():
+    fixture = ROOT / "docs/contracts/world-profile-0.1.json"
+    with pytest.raises(control.ControlError) as caught:
+        control.install_profile(None, argparse.Namespace(profile_json=str(fixture)))
+    assert caught.value.code == "PROTOCOL_NOT_SUPPORTED"
+    assert "tkos.world/0.1 is retired" in caught.value.message and "tkos.world/0.3" in caught.value.message

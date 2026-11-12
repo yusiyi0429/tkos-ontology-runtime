@@ -47,16 +47,20 @@ SUPPORTED_PROTOCOL_CONTRACTS = frozenset(
         ("tkos.method", "tkos.method/0.3"),
         ("tkos.method", "tkos.method/0.4"),
         ("tkos.method", "tkos.method/0.5"),
-        ("tkos.world", "tkos.world/0.1"),
         ("tkos.world", "tkos.world/0.2"),
         ("tkos.world", "tkos.world/0.3"),
         (profile.CONTRACT_A_PROTOCOL_ID, profile.CONTRACT_A_CONTRACT_VERSION),
     }
 )
 
-# 已退役（#245）：编译期不再支持；拒绝时告诉调用方改用什么（X2）。A3 执行交接沿用 legacy 的动作名，
-# 退的是 Contract-A 下的这几类对象，所以按 (protocol_id, object_type) 记；A3 在 A2 的 CompanyReference 上
-# 另有成果评估这一个动作，按 (protocol_id, object_type, action_type) 记。
+# 已退役（#245）：编译期不再支持；拒绝时告诉调用方改用什么（X2）。
+RETIRED_PROTOCOL_CONTRACTS: dict[tuple[str, str], str] = {
+    ("tkos.world", "tkos.world/0.1"): ("tkos.world/0.1 is retired (#245) and no longer accepted by this server; "
+                                       "write with contract_version tkos.world/0.3 through the world API."),
+}
+
+# A3 执行交接沿用 legacy 的动作名，退的是 Contract-A 下的这几类对象，所以按 (protocol_id, object_type) 记；A3 在 A2 的
+# CompanyReference 上另有成果评估这一个动作，按 (protocol_id, object_type, action_type) 记。
 _A3_RETIRED = ("(A3 execution handover) is retired (#245) and no longer accepted by this server; "
                "write with contract_version tkos.world/0.3 through the world API.")
 RETIRED_OBJECT_TYPES: dict[tuple[str, str], str] = {
@@ -78,6 +82,22 @@ def _refuse_retired(registry: RegistryContent, protocol_id: str, object_type: st
         message = RETIRED_TARGET_ACTIONS.get((protocol_id, object_type, action_type))
     if message:
         _fail("PROTOCOL_NOT_SUPPORTED", message)
+
+
+# 写入已退役、读历史仍按原契约解读的组合：0.3、0.2 的读侧还要读 0.1 的对象（ADR-0011）。
+READ_ONLY_PROTOCOL_CONTRACTS = frozenset({("tkos.world", "tkos.world/0.1")})
+
+# 已退役组合的 profile 结构版本：控制面装这类 profile 时直接回退役信息，不走逐字段校验。
+RETIRED_PROFILE_SCHEMAS: dict[str, tuple[str, str]] = {
+    "tkos.world-profile/0.1": ("tkos.world", "tkos.world/0.1"),
+}
+
+
+def refuse_retired(contract_version: str | None) -> None:
+    """声明或登记的契约版本已退役就拒。契约版本串自带协议前缀，只按它查表。"""
+    for (_, version), message in RETIRED_PROTOCOL_CONTRACTS.items():
+        if version == contract_version:
+            _fail("PROTOCOL_NOT_SUPPORTED", message)
 
 
 # ---------------------------------------------------------------- row readers
@@ -203,6 +223,7 @@ def _check_registry(conn: Any, scope_id: str, protocol_id: str,
                     contract_version: str) -> RegistryContent:
     """Registry row must exist, match the exact contract_version, and name a
     (protocol_id, contract_version) pair compiled into this runtime."""
+    refuse_retired(contract_version)
     if (protocol_id, contract_version) not in SUPPORTED_PROTOCOL_CONTRACTS:
         _fail("PROTOCOL_NOT_SUPPORTED")
     row = current_registry(conn, scope_id, protocol_id, contract_version)
@@ -213,24 +234,19 @@ def _check_registry(conn: Any, scope_id: str, protocol_id: str,
 
 def world_models(contract_version: str) -> Any:
     """world 各版本的请求模型模块：动作参数与目标表按版本取，各版本的同名动作互不借用。每个版本都写明，
-    不认识的版本拒绝，不落到 0.1。"""
+    不认识的版本拒绝。"""
     if contract_version == "tkos.world/0.3":
         from . import world_v03_models
         return world_v03_models
     if contract_version == "tkos.world/0.2":
         from . import world_v02_models
         return world_v02_models
-    if contract_version == "tkos.world/0.1":
-        from . import world_v01_models
-        return world_v01_models
     _fail("PROTOCOL_NOT_SUPPORTED")
 
 
-def gate_world_action(conn: Any, scope_id: str, action_type: str, contract_version: str | None = None) -> str:
+def gate_world_action(conn: Any, scope_id: str, action_type: str, contract_version: str) -> str:
     """不落在某个对象上的 world 动作（外部事件）：该版本的支持登记列出该动作且可写。声明的契约已由请求信封
-    限定为 world；不给版本即 0.1。"""
-    from .world_v01_models import CONTRACT_VERSION as WORLD_V01
-    contract_version = contract_version or WORLD_V01
+    限定为 world。"""
     registry = _check_registry(conn, scope_id, "tkos.world", contract_version)
     if action_type not in registry.actions:
         _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
@@ -397,6 +413,7 @@ def resolve_creation(conn: Any, scope_id: str, domain_id: str, object_type: str,
     if policy_row is None:
         _fail("PROTOCOL_POLICY_MISSING")
     policy = _policy_content(policy_row)
+    refuse_retired(policy.default_contract_version)
     if (policy.default_protocol, policy.default_contract_version) not in SUPPORTED_PROTOCOL_CONTRACTS:
         _fail("PROTOCOL_NOT_SUPPORTED")
     if policy.default_protocol == "tkos.world":
@@ -409,14 +426,8 @@ def resolve_creation(conn: Any, scope_id: str, domain_id: str, object_type: str,
         registry = _check_registry(conn, scope_id, policy.default_protocol, policy.default_contract_version)
         if not registry.can_write or not registry.can_create:
             _fail("PROTOCOL_WRITE_DISABLED")
-        if policy.default_contract_version == "tkos.world/0.1":
-            # 0.1 冻结，仍取它的登记。
-            from .world_v01_registry import object_types
-            creatable = object_types()
-        else:
-            # 0.2、0.3 按票逐类开放，可建类型是编译进来的集合，支持登记只能在这之内收窄。
-            creatable = world.CREATABLE
-        if object_type not in creatable or object_type not in registry.object_types:
+        # 0.2、0.3 按票逐类开放，可建类型是编译进来的集合，支持登记只能在这之内收窄。
+        if object_type not in world.CREATABLE or object_type not in registry.object_types:
             _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
         if action_type not in world.ACTION_PARAMS or action_type not in registry.actions:
             _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
@@ -607,7 +618,8 @@ def _binding_interpretation(installed: dict[str, Any] | None,
             read_supported = (
                 registry.can_read
                 and binding["contract_version"] in registry.readonly_compat
-                and (binding["protocol_id"], binding["contract_version"]) in SUPPORTED_PROTOCOL_CONTRACTS
+                and (binding["protocol_id"], binding["contract_version"])
+                in SUPPORTED_PROTOCOL_CONTRACTS | READ_ONLY_PROTOCOL_CONTRACTS
             )
     if not profile_ok:
         return "profile_unsupported", "The bound method profile is not installed; interpretation unsupported."

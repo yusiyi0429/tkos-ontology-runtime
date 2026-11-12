@@ -300,9 +300,6 @@ def validate_profile_core(data: object) -> ProfileCore:
     if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.world-profile/0.2":
         from .world_v02_profile import validate
         return validate(data)
-    if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.world-profile/0.1":
-        from .world_v01_profile import validate
-        return validate(data)
     if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.method-profile/0.5":
         from .method_v05_profile import validate
         return validate(data)

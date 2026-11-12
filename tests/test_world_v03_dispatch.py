@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from memory_service_runtime.governed import (db, models, profile, protocol, readers, routes, service, world_v01,
+from memory_service_runtime.governed import (db, models, profile, protocol, readers, routes, service,
                                              world_v01_models, world_v01_readers, world_v02_list, world_v02_models,
                                              world_v02_readers, world_v03, world_v03_list, world_v03_models,
                                              world_v03_profile, world_v03_readers)
@@ -24,7 +24,7 @@ from memory_service_runtime.governed.errors import GovernedError
 V01, V02, V03 = "tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3"
 ROOT = Path(__file__).resolve().parents[1]
 SUPPORT = json.loads((ROOT / "docs/runtime-world-support-0.3.json").read_text(encoding="utf-8"))
-# 0.1 与 0.2 都有的同名动作：0.1 只按动作名认领，正是会把 0.3 请求接走的那类
+# 0.1 与 0.2 都有的同名动作：0.3 的请求按声明的版本认领，不按动作名落到别的版本
 SHARED = sorted(set(world_v01_models.ACTION_PARAMS) & set(world_v02_models.ACTION_PARAMS))
 
 
@@ -40,15 +40,15 @@ def refused(code, call):
 
 
 # ------------------------------------------------------------------ protocol
-def test_0_3_is_compiled_in_beside_0_1_and_0_2():
-    assert {("tkos.world", V01), ("tkos.world", V02), ("tkos.world", V03)} <= protocol.SUPPORTED_PROTOCOL_CONTRACTS
+def test_0_3_is_compiled_in_beside_0_2():
+    assert {("tkos.world", V02), ("tkos.world", V03)} <= protocol.SUPPORTED_PROTOCOL_CONTRACTS
 
 
 def test_world_models_names_each_version_and_refuses_an_unknown_one():
     assert protocol.world_models(V03) is world_v03_models
     assert protocol.world_models(V02) is world_v02_models
-    assert protocol.world_models(V01) is world_v01_models
-    refused("PROTOCOL_NOT_SUPPORTED", lambda: protocol.world_models("tkos.world/0.4"))
+    for unknown in (V01, "tkos.world/0.4"):
+        refused("PROTOCOL_NOT_SUPPORTED", lambda: protocol.world_models(unknown))
 
 
 def _interpretation(contract_version, content, support):
@@ -125,9 +125,8 @@ def _fake_request(action):
 
 
 @pytest.mark.parametrize("action", SHARED)
-def test_a_0_3_request_never_reaches_the_0_1_execution(action):
+def test_a_0_3_request_reaches_the_0_3_execution(action):
     request = _fake_request(action)
-    assert world_v01.WorldExecution.handles_request(None, None, request)  # 0.1 只看动作名，会接走它
     assert world_v03.claims(request)
     if action in world_v03_models.ACTION_PARAMS:
         assert type(service._execution_factory(None, None, request)) is world_v03.WorldExecution

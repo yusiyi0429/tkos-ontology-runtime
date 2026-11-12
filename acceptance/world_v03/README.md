@@ -17,11 +17,11 @@
 
 ## 场景与实际驱动的路径
 
-按跑的顺序。演练 scope 按 world-02 的形态（`deploy/world-02/spec.example.json`）owner SQL 播种：公司域与 E&O、Agents、运营三个责任单元，CEO、三个单元的 DRI、两位 Mission DRI、Task DRI、两个单元的 IC、公司域的 IC、天枢的服务主体、Co-Agent、执行 Agent，另有一位之后会被撤掉指派的人。另起一个一直留在 0.2 的对照 scope 与一个 0.1 的 scope。
+按跑的顺序。演练 scope 按 world-02 的形态（`deploy/world-02/spec.example.json`）owner SQL 播种：公司域与 E&O、Agents、运营三个责任单元，CEO、三个单元的 DRI、两位 Mission DRI、Task DRI、两个单元的 IC、公司域的 IC、天枢的服务主体、Co-Agent、执行 Agent，另有一位之后会被撤掉指派的人。另起一个一直留在 0.2 的对照 scope。0.1 的写入已退役（#245），新建库上不再造 0.1 的 scope，0.1 的读历史在同库回归里核。
 
 1. `migration`：0041 作为升级的一步应用、重复为空，库里应用过的迁移正好是源码的迁移；库里的 world 迁移逐个对得上源码（文件名与 SHA256）；事件约束分开管 0.2 与 0.3 的行；开跑前已有的事件都是 0.1、0.2 的行（同库回归时是 0.2 验收留下的），并记下开跑前每个 scope 的行指纹。
-2. `seed`：三个 scope 经控制面 CLI 装 0.2、0.1（激活策略从登记现建，0.2 的含验收通过、退回）；演练 scope 经 0.2 的 HTTP 把对象推到 0.2 的每一个状态（Strategy 草稿里指定的一轮、已达成判断、已生效且开了带候选的一轮；长期目标、周期目标各状态，含一轮与形成期候选；Mission 十三个、Task 十个、Activity 七个，含开在已成立、进行中、已交付、调整中的一轮与形成期候选；七个问题组件停在问题状态表的各状态；四个族的 0.2 委托与一条代记的取消；公司复盘已确认，之后的周期目标都以它为依据），留下几条 0.2 命令的请求体与回执；设了 `auto` 的 MCP 在升级前认出 0.2；升级前把每个对象读一遍。
-3. `upgrade`：0.3 profile 的登记或契约字节不符整体拒绝、什么都不留；`upgrade-world` 经安装后的命令入口先干跑——计数、形成期候选与每个对象的映射与按 0.2 读出的状态算的一致，带过去的一轮等于 0.2 读投影 `business.round` 不为空的对象数（含 Strategy 草稿与已达成判断时的一轮），干跑不写库；`--to` 别的版本、0.1 的 scope 被拒；升级与干跑同数，写下的每一行同一个事务号（xmin），一条 `upgrade_world` 控制面事件带着计数；profile 钉住契约与登记字节，0.3 支持登记列齐 35 个动作，创建策略默认 0.3，各域激活策略是 0.3 的一版（写明契约版本、没有验收通过与退回），0.2 支持登记照旧列出动作、写开关关掉，每个对象追加第 2 版绑定到 0.3、旧行保留；第二次升级（干跑也一样）`WORLD_ALREADY_UPGRADED`、什么都不写；对照 scope 与 0.1 scope 不动。
+2. `seed`：两个 scope 经控制面 CLI 装 0.2（激活策略从登记现建，含验收通过、退回）；演练 scope 经 0.2 的 HTTP 把对象推到 0.2 的每一个状态（Strategy 草稿里指定的一轮、已达成判断、已生效且开了带候选的一轮；长期目标、周期目标各状态，含一轮与形成期候选；Mission 十三个、Task 十个、Activity 七个，含开在已成立、进行中、已交付、调整中的一轮与形成期候选；七个问题组件停在问题状态表的各状态；四个族的 0.2 委托与一条代记的取消；公司复盘已确认，之后的周期目标都以它为依据），留下几条 0.2 命令的请求体与回执；设了 `auto` 的 MCP 在升级前认出 0.2；升级前把每个对象读一遍。
+3. `upgrade`：0.3 profile 的登记或契约字节不符整体拒绝、什么都不留；`upgrade-world` 经安装后的命令入口先干跑——计数、形成期候选与每个对象的映射与按 0.2 读出的状态算的一致，带过去的一轮等于 0.2 读投影 `business.round` 不为空的对象数（含 Strategy 草稿与已达成判断时的一轮），干跑不写库；`--to` 别的版本被拒（创建策略不默认 0.2 的 scope 被拒，在 `regression` 里对同库回归留下的 0.1 scope 核）；升级与干跑同数，写下的每一行同一个事务号（xmin），一条 `upgrade_world` 控制面事件带着计数；profile 钉住契约与登记字节，0.3 支持登记列齐 35 个动作，创建策略默认 0.3，各域激活策略是 0.3 的一版（写明契约版本、没有验收通过与退回），0.2 支持登记照旧列出动作、写开关关掉，每个对象追加第 2 版绑定到 0.3、旧行保留；第二次升级（干跑也一样）`WORLD_ALREADY_UPGRADED`、什么都不写；对照 scope 不动。
 4. `mapping`：升级后、任何 0.3 写入之前再读一遍：39 个 0.2 状态逐个按对照表读成 0.3 状态，被映射的带 `upgraded_from`、推出它的事件不变；升级不记 world 事件、不写回执；版本、一轮、正式内容指针与写下的内容不变（块类与 0.3 新增的空块不算改动）；取事件逐条不变、按每行的版本解释（0.2 的验收通过、退回照常读出）；解释标签 `world_v0_3`；列对象头与取上下文写明升级前的状态。
 5. `database`：owner 回滚事务里的探针（照 `acceptance/protocol_a1_independent/db_probe_specs.py` 与 `tests/test_migrations.py` 的两条 0041 用例）：重绑回 0.2、同版本重绑、跳号、重绑到哈希不符的 0.3 profile、新对象绑伪造的 0.3 profile、控制面关着（55000）、应用角色带上控制面设置（55000）、已在 0.3 的对象再重绑都被拒，核对 SQLSTATE 与信息；0.3 的行写 accept、reject，0.2 的行写 complete 等四个 0.3 种类，0.2 的行代记建对象、修订，都被对应的约束拒；对照：0.2→0.3 的下一版重绑放行，0.3 的行写 0.3 的种类、代记建对象放行。
 6. `unswitched_clients`：请求声明 0.2，对升级后的对象记 0.2 登记的每一个动作（记录者与参数都是升级前能记成功的）：验收通过、退回 `FORBIDDEN`，其余有目标的 `PROTOCOL_BINDING_CONFLICT`，建对象、写快照 `PROTOCOL_NOT_SUPPORTED`，外部事件、委托、问题 `PROTOCOL_WRITE_DISABLED`；prepare 与 commit 两个入口上库快照都不变。
@@ -32,7 +32,7 @@
 11. `agent_face`（#175）：MCP 设 `auto`，工具清单是登记 `agent_face` 的五读八写（升级后另有锁版契约之外的读，清单是 `agent_face.py` 的 `BEYOND`：事件检索 `world_find_events`，#201、ADR-0012；等我记的门 `world_pending_gates`，#204、ADR-0013；以及之后各票加的读），升级前写入声明 0.2、升级后 0.3，读到升级前的状态，执行 Agent 交付即关闭；命令行设 `auto` 读写都是 0.3；写死 0.2 的命令行写外部事件 `PROTOCOL_WRITE_DISABLED`、MCP 开始 `PROTOCOL_BINDING_CONFLICT`，库快照不变。
 12. `state_cells`：0.3 状态表 73 行逐格（照 0.2 的走法复制再改：一行可以带多个守卫、重开与确认治理点变更是 `self_or_parent`、Task 开始与确认治理点变更前先确认计划、确认 Task 改动前先改工作结果），每个动作第一次出现时另核错期望版本、目标不是最新修订、内容引用不存在的版本。
 13. `replay`：0.3 的命令同键重放返回原回执、同键不同请求 `IDEMPOTENCY_CONFLICT`、记录者失去指派后重放被拒；升级前提交的 0.2 命令（开始、三条验收通过、三条退回）升级后同键重放返回原回执、不写第二条；代记的那条在委托被 0.3 撤销后被拒。
-14. `regression`：一直留在 0.2 的对照 scope 照常接受 0.2 的写入（含验收通过、退回）、照旧按 0.2 读、拒绝 0.3 的请求；0.1 scope 同样；开跑前已有 scope 的行跑完后逐个对得上，给了 `--regress-reads` 时再逐个比锁版副本升级前读回的取对象与取事件。
+14. `regression`：一直留在 0.2 的对照 scope 照常接受 0.2 的写入（含验收通过、退回）、照旧按 0.2 读、拒绝 0.3 的请求。0.1 的写入已退役（#245）：控制面给对照 scope 装 0.1 的 world profile 被拒（`PROTOCOL_NOT_SUPPORTED`，信息说 0.1 已退役、改用 `tkos.world/0.3`），控制面各表与库快照不变；对照 scope 与演练 scope 上声明 `tkos.world/0.1` 的建对象与修订（含不存在的目标），prepare 与 commit 都拿到同一个答复：409 `PROTOCOL_NOT_SUPPORTED`，信息说 0.1 不再接受、改用 `tkos.world/0.3`，库快照不变；不带凭证、带假凭证仍是 401。同库回归时另核 0.2 验收留下的 0.1 scope：声明 0.1 的建对象与修订、声明 0.3 的修订都拿到同一个退役答复，声明 0.3 的建对象 409 `PROTOCOL_NOT_SUPPORTED`（这个域没启用 0.3），库快照不变；`upgrade-world` 拒它（`PROTOCOL_NOT_SUPPORTED`，创建策略不默认 0.2），什么都不写；它的绑定都是 0.1，取对象与取事件读回与锁版副本逐字相同。新建库上没有这个 scope，这三条为空真，报告的「未验证」写明。开跑前已有 scope 的行跑完后逐个对得上，给了 `--regress-reads` 时再逐个比锁版副本升级前读回的取对象与取事件。
 
 ## 没有驱动的路径与口径
 
@@ -73,16 +73,16 @@ LOCKED=<临时目录>/locked-0.2
 git worktree add --detach "$LOCKED" d4a43d4          # main 上 0040 之前的最后一个提交：world_v02*、0.2 登记与两版验收都同 main
 (cd "$LOCKED" && uv sync --frozen --extra s3)
 DB=$PWD/.runtime-acceptance/world-v03-regress-db; OUT=$PWD/artifacts/runtime-acceptance
-(cd "$LOCKED" && .venv/bin/python -m acceptance.isolated_db.database create --env-file "$BASE_ENV" --private "$DB" \
+(cd "$LOCKED" && .venv/bin/python -m acceptance.method_v05.database create --env-file "$BASE_ENV" --private "$DB" \
    --output "$OUT/regress-db" \
- && .venv/bin/python -m acceptance.isolated_db.database upgrade --env-file "$DB/env.json" --output "$OUT/regress-db-upgrade" \
+ && .venv/bin/python -m acceptance.method_v05.database upgrade --env-file "$DB/env.json" --output "$OUT/regress-db-upgrade" \
  && .venv/bin/python -m acceptance.world_v02.run --env-file "$DB/env.json" --upgrade-evidence "$OUT/regress-db-upgrade/upgrade.json" \
       --private .runtime-acceptance/world-v02-regress --output artifacts/runtime-acceptance/world-v02-regress)
 IDS=$LOCKED/.runtime-acceptance/world-v02-regress/identities.json
 # 库升级之前，用锁版副本的源码读回 0.2 scope 与 0.1 scope 的每个对象（取对象、取事件）
 .venv/bin/python -m acceptance.world_v03.regress capture --env-file "$DB/env.json" --identities "$IDS" \
   --source "$LOCKED/src" --private .runtime-acceptance/regress-capture --output "$OUT/regress-capture"
-# 应用本分支多出的迁移（0040、0041），重复为空，按发布规则授权
+# 应用库里最新迁移（0039）之后本分支的全部迁移，重复为空，按发布规则授权
 .venv/bin/python -m acceptance.world_v03.regress upgrade --env-file "$DB/env.json" --output "$OUT/regress-upgrade"
 .venv/bin/python -m acceptance.world_v03.run --env-file "$DB/env.json" \
   --upgrade-evidence "$OUT/regress-upgrade/upgrade.json" \
@@ -91,7 +91,7 @@ IDS=$LOCKED/.runtime-acceptance/world-v02-regress/identities.json
 git worktree remove "$LOCKED"
 ```
 
-报告的 `same_database` 写开跑前已有的 scope 数、事件数、比过的读回数与不一致的对象。读回只比 0.2 验收留下身份的两个 scope（0.2 scope 的 outsider、0.1 scope 的 CEO）；0.2 验收里实验 E、B、R 另建的 scope 只核对行没被改写。0.1 独立矩阵要 world_v01 的建库工具（基线 0029 的库），isolated_db 建的库跑不了，所以同库回归里的 0.1 只有 0.2 验收留下的 0.1 scope。
+报告的 `same_database` 写开跑前已有的 scope 数、事件数、比过的读回数与不一致的对象，另写其中 0.1 scope 的个数与读回数（`scopes_0_1`、`captured_reads_0_1`）。读回只比 0.2 验收留下身份的两个 scope（0.2 scope 的 outsider、0.1 scope 的 CEO）；0.2 验收里实验 E、B、R 另建的 scope 只核对行没被改写。锁版副本里还没有 `acceptance/isolated_db/`，建库用它当时的 `acceptance.method_v05.database`。0.1 独立矩阵已退役（`acceptance/_retired/world_v01/`），同库回归里的 0.1 只有 0.2 验收留下的 0.1 scope；0.1 的写入退役（#245）以后，新建库上不再造 0.1 scope，0.1 的读历史只在这条路径上核（读回逐字相同、0.1 与 0.3 的写入被拒、`upgrade-world` 拒它，见 `regression`）。
 
 ## 执行记录（开发运行，不钉提交）
 
@@ -102,3 +102,5 @@ git worktree remove "$LOCKED"
   - 同库回归：锁版副本 d4a43d4 上 0.2 矩阵 985 项全过；用锁版源码读回 211 个对象；同一个库升级（只应用 0040、0041）后跑 0.3 矩阵，511 项全过、`world_v03_accepted: true`；开跑前已有 6 个 scope、1,257 条事件的行指纹不变，211 个对象读回逐个相同。
   - 两次的 `frozen_files` 与 `docs/world-v03-freeze-checkpoint.md` 的七个哈希逐个相同。
 - 第一阶段的查出：干跑与升级的 `open_rounds` 不计 Strategy 草稿与已达成判断时指定本轮开的一轮（契约第 10.1、1.4 节称它为一轮）；主会话在 2ec45d1 改为按 `world_v03_strategy.current_round` 计，现在是一条正常检查。
+- 2026-11-11，`retire/world-v01`（0.1 的写入退役，#245）上本次的提交，新建库：17 个场景跑完，515 项检查全过，520 格覆盖 518、不适用 2、未覆盖 0，`passed` 为 true；同库回归的几条（含之前留下的 0.1 scope 的三条）为空真。
+- 同日同库回归：锁版副本 d4a43d4 上 0.2 矩阵 985 项全过（449 格覆盖 444、不适用 5）；锁版源码读回 0.2 scope 208 个、0.1 scope 3 个对象；升级应用 0040 至 0063 共 24 个迁移、重复为空；同一个库上 0.3 矩阵 515 项全过、520 格覆盖 518、不适用 2、未覆盖 0，`passed` 为 true；开跑前已有 6 个 scope、1,257 条 0.1/0.2 事件，行指纹不变，211 个对象的取对象与取事件读回逐个相同（其中 0.1 scope 3 个）；0.1 scope 上声明 0.1 的建对象与修订、声明 0.3 的修订都拿到 409 的退役答复，声明 0.3 的建对象 409 `PROTOCOL_NOT_SUPPORTED`（这个域没启用 0.3），`upgrade-world` 拒它，什么都没写。

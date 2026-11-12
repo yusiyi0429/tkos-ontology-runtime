@@ -127,7 +127,7 @@ class Flow(V01Flow):
 
 
 class World:
-    """一次运行里各场景共用的东西：harness、源码、三个 scope 的夹具与 HTTP 驱动、演练的对象与读回。"""
+    """一次运行里各场景共用的东西：harness、源码、两个 scope 的夹具与 HTTP 驱动、演练的对象与读回。"""
 
     def __init__(self, h, source, url, regress=None):
         self.h, self.source, self.url = h, source, url
@@ -135,11 +135,16 @@ class World:
         self.flows = []
 
     def connect(self):
-        """身份播种之后建三个 scope 的 HTTP 驱动（每个身份一个客户端）。"""
+        """身份播种之后建两个 scope 的 HTTP 驱动（每个身份一个客户端）。"""
         self.flow = Flow(self.h, self.url, self.f, V02, 'company-ic')
         self.cflow = Flow(self.h, self.url, self.control, V02, 'ceo')
-        self.lflow = Flow(self.h, self.url, self.legacy, V01, 'ceo')
-        self.flows = [self.flow, self.cflow, self.lflow]
+        self.flows = [self.flow, self.cflow]
+
+    def connect_scope(self, f, contract, reader):
+        """给库里之前留下的一个 scope 建 HTTP 驱动（同库回归），随运行一起关。"""
+        flow = Flow(self.h, self.url, f, contract, reader)
+        self.flows.append(flow)
+        return flow
 
     def close(self):
         for flow in self.flows:

@@ -92,11 +92,10 @@ def test_the_image_ships_the_world_0_2_installation_material():
 
 
 # ------------------------------------------------------------------ protocol
-def test_world_0_2_is_compiled_in_beside_0_1_and_its_profile_belongs_to_it():
+def test_world_0_2_is_compiled_in_and_its_profile_belongs_to_it():
     from memory_service_runtime.governed import profile as core
     from memory_service_runtime.governed import protocol
     assert WORLD_V02 in protocol.SUPPORTED_PROTOCOL_CONTRACTS
-    assert ("tkos.world", "tkos.world/0.1") in protocol.SUPPORTED_PROTOCOL_CONTRACTS
     assert core.implied_protocol(profile.SCHEMA_VERSION, profile.content()) == WORLD_V02
     assert core.implied_protocol(profile.SCHEMA_VERSION, {**profile.content(), "display_name": "x"}) is None
     assert core.validate_profile_core(profile.content()).profile_id == profile.PROFILE_ID
@@ -214,13 +213,11 @@ def test_a_world_0_2_request_outside_its_envelope_is_refused(overrides):
         ActionRequest.model_validate(_create_company(**overrides))
 
 
-def test_each_version_reaches_its_own_executor():
-    from memory_service_runtime.governed import service, world_v01, world_v02
+def test_a_0_2_request_reaches_the_0_2_executor():
+    from memory_service_runtime.governed import service, world_v02
     from memory_service_runtime.governed.models import ActionRequest
-    ctx = SimpleNamespace(scope_id="s")
-    v02 = service._execution_factory(None, ctx, ActionRequest.model_validate(_create_company()))
-    v01 = service._execution_factory(None, ctx, ActionRequest.model_validate(_create_company("tkos.world/0.1")))
-    assert type(v02) is world_v02.WorldExecution and type(v01) is world_v01.WorldExecution
+    v02 = service._execution_factory(None, SimpleNamespace(scope_id="s"), ActionRequest.model_validate(_create_company()))
+    assert type(v02) is world_v02.WorldExecution
 
 
 def test_world_0_2_receipts_are_told_apart_from_0_1_receipts_by_their_contract():

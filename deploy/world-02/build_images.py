@@ -16,7 +16,7 @@ images.*.reference 就是这个值；构建后核过本机能按它找到镜像�
 --wheel-cache 给的目录里有、架构对得上、哈希在锁里的直接复用，缺的在 Docker 里用 pip 下载（与
 deploy/offline-release/prepare_wheelhouse.py 同一个镜像与平台标签）；项目 wheel 从提交源码构建。
 镜像按提交里的 Dockerfile 构建（与 prepare_images.py 同样的 target 与 build-arg），不打 vX.Y.Z 的正式版本标签，
-也不碰三个基础镜像（主机上沿用离线包的 v0.5.0-amd64）。
+不出任何基础镜像：库和对象存储外接，整库导出用的 PG 17 客户端在 API 镜像里（Dockerfile 的 pgclient 段，11/12 起）。
 
 用法：
   python3 deploy/world-02/build_images.py --commit origin/main --release 20261110.1 --arch amd64 \\

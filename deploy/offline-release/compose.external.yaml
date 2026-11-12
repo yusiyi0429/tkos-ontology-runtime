@@ -1,5 +1,6 @@
 # world 外接版 compose（ADR-0019）：库在独立运维的 PostgreSQL，证据在独立运维的 MinIO，这里不起任何数据服务。
-# 自带库的 compose.yaml 原样保留，离线包流程照旧用它；这份是并排的变体，不和它合并成一个文件。
+# 自带库的 compose.yaml 原样保留（旧实例和验收用）；这份是并排的变体，不和它合并成一个文件。
+# 2026-11-12 起离线包只带这一份，不再带 PostgreSQL、MinIO、mc 镜像。
 #
 # 部署时拷到固定部署目录，改名 compose.yaml，和 db_admin.py、db_backup.sh 放在一起；每次执行都写全参数：
 #   docker compose --project-directory /srv/app/apps/tkos-prod-world-ontology -p tkos-prod-world-ontology \
@@ -156,10 +157,11 @@ services:
     cpus: 0.5
     mem_limit: 256m
 
-  # PG 17 客户端镜像只用来跑 pg_dump、psql、pg_restore，不起数据库服务。写 ./backups 时由调用方给 --user 部署用户。
+  # 用 API 镜像里的 PG 17 客户端（Dockerfile 的 pgclient 段，2026-11-12 起）跑 pg_dump、psql、pg_restore，不起数据库服务。
+  # 默认以镜像里的 uid 10001 跑；写 ./backups 时由调用方给 --user 部署用户。
   db-backup:
     <<: *ops-security
-    image: ${POSTGRES_CLIENT_IMAGE}
+    image: ${RUNTIME_API_IMAGE}
     platform: linux/${TARGET_ARCH}
     profiles: [ops]
     entrypoint: [/bin/sh, /ops/db_backup.sh]

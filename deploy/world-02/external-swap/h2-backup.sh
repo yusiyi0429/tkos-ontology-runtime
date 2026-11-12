@@ -1,7 +1,7 @@
 #!/bin/bash
 # 外接版的整库备份（换版前；cutover 时在恢复之后、起服务之前做第一份）：由自带库时期的 h2-backup（world-swap-20261109.1）改出。
 #   和自带库时期不同：导出与旁证全用备份身份（POSTGRES_BACKUP_URL：BYPASSRLS、默认只读），经 compose 的一次性服务
-#     db-backup（PG 17 客户端镜像，只跑 pg_dump、psql）和 db-fingerprint（db_admin.py fingerprint，公式与旧工具相同）；
+#     db-backup（只跑 pg_dump、psql；11/12 起的部署文件用 API 镜像里的 PG 17 客户端，之前用 POSTGRES_CLIENT_IMAGE）和 db-fingerprint（db_admin.py fingerprint，公式与旧工具相同）；
 #     不再 docker exec 进数据库容器，也不持有超级用户。证据桶只列全部版本（object-inventory，桶的只读备份账号），
 #     不镜像对象：桶自己的备份由对象存储负责人做。
 #   做什么：先导出 API 日志（有容器时；换版会重建容器，旧日志随之删除）；导出前后各取一次指纹，不一致即作废；

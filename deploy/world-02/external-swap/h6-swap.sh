@@ -74,7 +74,7 @@ if [ "$MODE" = cutover ]; then
   if [ "$(env_value RUNTIME_API_IMAGE)" != "$RUNTIME_NEW" ] || [ "$(env_value RUNTIME_WORKER_IMAGE)" != "$WORKER_NEW" ]; then
     die ".env 的两个应用镜像不是 ${RELEASE}（cutover 不换代码版本）"
   fi
-  for img in "$RUNTIME_NEW" "$WORKER_NEW" "$(env_value POSTGRES_CLIENT_IMAGE)"; do
+  for img in "$RUNTIME_NEW" "$WORKER_NEW"; do
     if ! docker image inspect "$img" >/dev/null 2>&1; then die "镜像不在主机上：$img"; fi
   done
   fp=$(dc run --rm --no-deps -T db-fingerprint 2>/dev/null | tail -n 1 | python3 -c 'import json, sys; print(json.loads(sys.stdin.read())["sha256"])') \
@@ -83,7 +83,7 @@ if [ "$MODE" = cutover ]; then
   echo "恢复出来的库的指纹＝最后一次导出：${fp:0:16}…"
 else
   if [ -z "$RUNTIME_NEW" ] || [ -z "$WORKER_NEW" ]; then die "新版 $RELEASE 不是新命名 tkos/world-ontology-*:$RELEASE-amd64，或构建清单读不了（见上面 image_refs 那行）"; fi
-  if [ -z "$RUNTIME_OLD" ] || [ -z "$WORKER_OLD" ]; then die "换前 $PREV_RELEASE 的构建清单（$PREV_BUILD）读不了或对不上（见上面 image_refs 那行）"; fi
+  if [ -z "$RUNTIME_OLD" ] || [ -z "$WORKER_OLD" ]; then die "换前 $PREV_RELEASE 的构建清单（$PREV_BUILD）读不了或对不上（见上面 image_refs 那行；20261111.2 及以前的在 releases/world-02-<发布号>/build）"; fi
   for svc in runtime-api world-mcp; do
     c=$(cid "$svc")
     if [ -z "$c" ] || [ "$(image_of "$c")" != "$RUNTIME_OLD" ]; then die "$svc 跑的不是 $RUNTIME_OLD"; fi

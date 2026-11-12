@@ -38,7 +38,7 @@
 - 新版：`tkos/world-ontology-runtime:<发布号>-amd64`、`tkos/world-ontology-worker:<发布号>-amd64`，包是 `world-ontology-<发布号>-src.tar.gz`、`world-ontology-<发布号>-amd64-images.tar.gz`（`build_images.py` 产出，它拒绝标签里出现 `world-02`、旧仓库名或提交的短 SHA）。
 - `.env` 按 digest 引用：`RUNTIME_API_IMAGE=tkos/world-ontology-runtime@sha256:<镜像 id>`，值就是构建清单的 `images.*.reference`，h6 改这两行。主机镜像库要能按 digest 找 `docker load` 进来的镜像：containerd 镜像库能（本机 11/12 实测），旧的 graphdriver 镜像库不能。h1 用换前那版的镜像先试一次，h6 加载新版后、改 `.env` 前再核一次，找不到就停。
 - h1、h6 的 swap：新版不是新命名就停（`image_refs.py new`）；`.env` 改完不是按 digest 引用的这一版也停（`image_refs.py env`）。换前那一版是回滚用的，新旧命名都认（`image_refs.py prev`，读 `kit.env` 的 `PREV_BUILD` 下的构建清单）：线上 20261111.2 是旧名 `tkos/ontology-*:world-02-20261111.2-amd64`，`.env` 和容器用的是这个标签。
-- 基础镜像 `tkos/offline-postgres-pgvector:v0.10.0-amd64`（db-backup 用）这次不改名。
+- db-backup 11/12 起用 API 镜像里的 PG 17 客户端（`compose.external.yaml`），`.env` 不再要 `POSTGRES_CLIENT_IMAGE`。**过渡**：主机现行的部署文件还是旧的，它的 db-backup 用 `POSTGRES_CLIENT_IMAGE`（`tkos/offline-postgres-pgvector:v0.10.0-amd64`），h1 第 6 节和 h2 都靠它，而这个镜像 11/12 10:26 在 app-host-1 上被清理删了。第一次换到带客户端的版本之前，先从主机上 v0.10.0 离线包的 `images.tar.gz` 重新 `docker load` 它（本人 11/12 定）；h1 发现现行 compose 还用它而它不在就报停。h6 装上新部署文件后就不再用它，`.env` 里那一行留着无害，下次整理 `.env` 时删。回滚到 20261111.2 时拷回的旧部署文件又会用它，所以回滚窗口内不要删这个镜像。
 
 ## 怎么用
 
@@ -71,5 +71,6 @@
 
 - 主机上没跑过：本机用隔离 PG、MinIO 和 `world-02-20261109.1-amd64` 镜像按 cutover 跑通过一遍（见 PR），app-host-4、app-host-3 没连过。
 - swap 模式只做了语法检查和 cutover 共用部分的实跑，没有在本机做一次真的换镜像。
+- cutover 模式要求 `.env` 里那一版的 API 镜像带 PG 客户端（新部署文件的 db-backup 用它）；11/11 那次 cutover 的版本没有，不能再用这一版套件重跑。
 - 按 digest 引用只在本机 Docker（containerd 镜像库）上实测过；主机 app-host-1 是 containerd 镜像库是推断（11/11 h6 在主机上核加载后的镜像 id 与本机构建的一致），h1 第 2 节会实测一次。
 - 自带库时期的 `credentials-rows.sql` 等 SQL 和 `reads.py`、`diffs.py`、`auth_probe.py` 原样搬来（`diffs.py` 的预期改从 `kit.env` 读）。每趟特有的核对（例如某次登录页改版）不在模板里，按需加到 h7。

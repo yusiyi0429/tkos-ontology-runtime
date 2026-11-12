@@ -20,14 +20,11 @@ def load(name: str):
     return module
 
 
-def test_vendor_plan_has_every_component_and_platform() -> None:
+def test_release_plan_has_only_the_release_number() -> None:
+    # 2026-11-12 起离线包不带 PostgreSQL、MinIO、mc 镜像，images.json 只剩发布号（PG 客户端的固定 digest 在 Dockerfile）
     plan = json.loads((RELEASE / "images.json").read_text())
-    assert set(plan["components"]) == {"postgres_pgvector", "minio_server", "minio_client"}
-    for component in plan["components"].values():
-        assert set(component["platforms"]) == {"amd64", "arm64"}
-        assert re.fullmatch(r"sha256:[0-9a-f]{64}", component["index_digest"])
-        assert all(re.fullmatch(r"sha256:[0-9a-f]{64}", value)
-                   for value in component["platforms"].values())
+    assert set(plan) == {"schema_version", "release"}
+    assert re.fullmatch(r"v\d+\.\d+\.\d+", plan["release"])
 
 
 def test_dependency_lock_is_exported_from_the_frozen_project_lock() -> None:
@@ -55,7 +52,8 @@ def test_bundle_rejects_parent_and_link_members() -> None:
         verifier.validate_member(link)
 
 
-def test_compose_uses_exactly_the_five_release_images() -> None:
+def test_self_hosted_compose_still_uses_its_five_images() -> None:
+    # 自带库的 compose.yaml 不再进离线包，留给旧实例和验收；它自己的五个镜像变量不变
     compose = (RELEASE / "compose.yaml").read_text()
     env = (RELEASE / ".env.example").read_text()
     keys = {

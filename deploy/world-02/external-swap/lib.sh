@@ -108,7 +108,7 @@ print(digest.hexdigest())
 PY
 }
 
-# 部署文件和密钥文件容器里读得到吗：db_admin.py 由 uid 10001 读，db_backup.sh 由 root（去掉全部能力）或部署用户读，
+# 部署文件和密钥文件容器里读得到吗：db_admin.py 由 uid 10001 读，db_backup.sh 由 uid 10001（11/12 起的 API 镜像；之前是去掉全部能力的 root）或部署用户读，
 # 都要其他人可读；对象存储密钥要属主 10001 可读或其他人可读。CA 文件公开，644。有问题就打印并返回 1。
 perm_problems() {
   local f k mode uid bad=0

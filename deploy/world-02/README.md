@@ -68,9 +68,11 @@ python3 deploy/world-02/build_images.py --commit origin/main --release $R --arch
 脚本用 `git archive` 取提交源码（不看工作区），按提交里的 `requirements.lock` 取第三方 wheel（`--wheel-cache` 里架构与哈希对得上的直接复用，缺的在 Docker 里用 pip 下载，与发布工具同一个镜像与平台标签）、从提交源码构建项目 wheel，再按提交里的 Dockerfile 构建两个镜像（11/12 起是 `tkos/world-ontology-{runtime,worker}:<R>-amd64`，版本标签是包版本，修订标签是完整提交号）。构建后在镜像里核对 `/opt/tkos/docs` 下 0.2 的 profile、契约、登记与支持登记和提交源码逐字节一致、协议支持集合含 `tkos.world/0.2`。产物在 `~/tkos-world-02-build/world-ontology-$R-amd64/`：`world-ontology-$R-src.tar.gz`、`world-ontology-$R-amd64-images.tar.gz`、`build-manifest.json`（含 `.env` 要写的 digest 引用）、`SHA256SUMS`（11/11 及以前是 `$B/` 下的 `world-02-$R-src.tar.gz`、`$B-images.tar.gz`）。输出目录已存在就拒绝。外接后传到主机的 `releases/$R/build`，按 `external-swap/README.md` 换版。
 
 ```bash
-(cd ~/tkos-world-02-build/$B && shasum -a 256 -c SHA256SUMS)
-ssh prod-host "mkdir -p $APP/releases $APP/world-02"
-rsync -a --partial --timeout=60 ~/tkos-world-02-build/$B prod-host:$APP/world-02/      # 断了重跑即续传
+# 11/12 起的构建，传到外接后的固定目录（下文第 2 节起是自带库时期的步骤，用的还是旧的 $APP、$B）
+N=world-ontology-$R-amd64 P=/srv/app/apps/tkos-prod-world-ontology
+(cd ~/tkos-world-02-build/$N && shasum -a 256 -c SHA256SUMS)
+ssh prod-host "mkdir -p $P/releases/$R/build"
+rsync -a --partial --timeout=60 ~/tkos-world-02-build/$N/ prod-host:$P/releases/$R/build/      # 断了重跑即续传
 ```
 
 ## 2. 主机上加载与配置

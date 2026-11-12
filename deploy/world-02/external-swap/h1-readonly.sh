@@ -23,7 +23,7 @@ if [ "$MODE" = swap ]; then
   if [ -n "$RUNTIME_NEW" ] && [ -n "$WORKER_NEW" ]; then echo "新版镜像（.env 将这样写）：$RUNTIME_NEW、$WORKER_NEW"
   else no "新版 $RELEASE 不是新命名 tkos/world-ontology-*:$RELEASE-amd64，或 $BUILD 的构建清单读不了（原因见上面 image_refs 那行）"; fi
   if [ -n "$RUNTIME_OLD" ] && [ -n "$WORKER_OLD" ]; then echo "换前那一版（回滚用）：$RUNTIME_OLD、$WORKER_OLD"
-  else no "换前 $PREV_RELEASE 的构建清单（$PREV_BUILD）读不了或对不上（原因见上面 image_refs 那行）"; fi
+  else no "换前 $PREV_RELEASE 的构建清单（$PREV_BUILD）读不了或对不上（原因见上面 image_refs 那行；20261111.2 及以前的在 releases/world-02-<发布号>/build）"; fi
 fi
 
 echo "## 0 容器"
@@ -75,9 +75,15 @@ if [ -f "$APP/.env" ]; then
   echo "键 $(echo "$keys" | grep -c .) 个，键集合 sha256 $(echo "$keys" | sha256sum | cut -c1-16)"
   [ -z "$(echo "$keys" | uniq -d)" ] || no ".env 有重复键：$(echo "$keys" | uniq -d | tr '\n' ' ')"
   env_problems || no ".env 的结构（见上一行）"
-  for k in RUNTIME_API_IMAGE RUNTIME_WORKER_IMAGE POSTGRES_CLIENT_IMAGE; do
+  # 11/12 以前的部署文件里 db-backup 用 POSTGRES_CLIENT_IMAGE（tkos/offline-postgres-pgvector）；现行 compose 还这样写时
+  # h1、h2 都要它在（主机上没有就从 v0.10.0 离线包的 images.tar.gz 重新 docker load）。新部署文件的 db-backup 用 API 镜像。
+  image_keys="RUNTIME_API_IMAGE RUNTIME_WORKER_IMAGE"
+  if grep -q 'POSTGRES_CLIENT_IMAGE' "$APP/compose.yaml" 2>/dev/null; then image_keys="$image_keys POSTGRES_CLIENT_IMAGE"; fi
+  for k in $image_keys; do
     v=$(env_value "$k"); echo "  $k=$v"
-    docker image inspect "$v" >/dev/null 2>&1 && echo "  镜像在：$v" || no "镜像不在：$v"
+    if docker image inspect "$v" >/dev/null 2>&1; then echo "  镜像在：$v"
+    elif [ "$k" = POSTGRES_CLIENT_IMAGE ]; then no "镜像不在：${v}（现行 compose 的 db-backup 要它，h1 第 6 节、h2 都靠它：先从 v0.10.0 离线包重新 docker load）"
+    else no "镜像不在：$v"; fi
   done
   if [ "$MODE" = cutover ]; then
     [ "$(env_value RUNTIME_API_IMAGE)" = "$RUNTIME_NEW" ] && [ "$(env_value RUNTIME_WORKER_IMAGE)" = "$WORKER_NEW" ] \
@@ -87,7 +93,8 @@ if [ -f "$APP/.env" ]; then
       || no ".env 的两个应用镜像不是换前的 $PREV_RELEASE"
     for img in "$RUNTIME_OLD" "$WORKER_OLD"; do docker image inspect "$img" >/dev/null 2>&1 || no "回滚要用的镜像不在：$img"; done
     # 新版还没加载，用换前那版试主机镜像库能不能按 <仓库>@<镜像 id> 找镜像（只读）
-    if digest_lookup_ok "$RUNTIME_OLD"; then echo "  镜像库能按 digest 找镜像（用换前的 API 镜像试的）"
+    if [ -z "$RUNTIME_OLD" ]; then echo "  换前那版的引用取不到（见开头），不试按 digest 找镜像"
+    elif digest_lookup_ok "$RUNTIME_OLD"; then echo "  镜像库能按 digest 找镜像（用换前的 API 镜像试的）"
     else no "主机镜像库按 <仓库>@<镜像 id> 找不到换前的 API 镜像：新版 .env 按 digest 引用会起不来，先报本人"; fi
   fi
 fi

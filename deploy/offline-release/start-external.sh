@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 外接版首次启动（ADR-0019）：在固定部署目录里按顺序 预检 → 迁移 → 授权 → 核对 → 起服务 → 本机探活。
-# 库和对象存储由基础设施提供，这里不起任何数据服务。自带库的离线包仍用 start-offline.sh。
+# 库和对象存储由基础设施提供，这里不起任何数据服务。2026-11-12 起离线包只带外接版；自带库的旧实例仍用 start-offline.sh。
 #
 # 用法：start-external.sh <固定部署目录>        例如 /srv/app/apps/tkos-prod-world-ontology
 # 目录里要有：compose.yaml（即 compose.external.yaml）、db_admin.py、db_backup.sh、.env（0600）、
@@ -29,7 +29,7 @@ legacy=$(grep -Eo '^(DATABASE_URL|DATABASE_URL_FILE|MIGRATION_DATABASE_URL|DATAB
 [[ -z "${legacy}" ]] || die ".env 里有旧变量名（只许用规范名）：${legacy}"
 [[ "$(grep -c -xF "COMPOSE_PROJECT_NAME=${project}" .env)" == 1 ]] || die ".env 的 COMPOSE_PROJECT_NAME 不是目录名 ${project}"
 for file in db_admin.py db_backup.sh; do
-  # 容器里以 uid 10001（db_admin.py）或去掉全部能力的 root（db_backup.sh）读，要其他人可读
+  # 容器里以 uid 10001 或部署用户读（db-backup 11/12 起用 API 镜像，默认 uid 10001），要其他人可读
   [[ $(( 8#$(stat -c %a "${file}" 2>/dev/null || stat -f %Lp "${file}") & 4 )) != 0 ]] || die "${file} 容器读不了，要 644"
 done
 [[ -d backups ]] || mkdir -m 700 backups

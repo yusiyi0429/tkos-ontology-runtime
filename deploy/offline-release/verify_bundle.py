@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Verify an extracted or compressed TKOS offline bundle; optionally load images."""
+"""Verify an extracted or compressed TKOS offline bundle; optionally load images.
+
+2026-11-12 起的包只有 Runtime API、Worker 两个镜像和外接版部署文件（compose.external.yaml、external.env.example）。
+"""
 from __future__ import annotations
 
 import argparse
@@ -11,9 +14,7 @@ import tarfile
 import tempfile
 
 
-COMPONENTS = {
-    "runtime_api", "runtime_worker", "postgres_pgvector", "minio_server", "minio_client"
-}
+COMPONENTS = {"runtime_api", "runtime_worker"}
 
 
 def sha256(path: Path) -> str:
@@ -94,7 +95,7 @@ def verify(root: Path, load: bool) -> dict:
     if (manifest.get("schema_version"), manifest.get("os"), arch,
             manifest.get("component_count"), manifest.get("contains_clark"),
             manifest.get("contains_secrets"), manifest.get("contains_database_dump")) != (
-            "tkos.offline-bundle/1", "linux", arch, 5, False, False, False):
+            "tkos.offline-bundle/2", "linux", arch, len(COMPONENTS), False, False, False):
         raise RuntimeError("BUNDLE_HEADER_MISMATCH")
     if arch not in {"amd64", "arm64"} or set(manifest.get("components", {})) != COMPONENTS:
         raise RuntimeError("BUNDLE_COMPONENTS_MISMATCH")
@@ -141,9 +142,11 @@ def verify(root: Path, load: bool) -> dict:
             if item.get("Id") != recorded.get("id") or (item.get("Os"), item.get("Architecture")) != ("linux", arch):
                 raise RuntimeError(f"LOADED_IMAGE_MISMATCH:{component}")
         deploy = root / "deploy" / "offline-release"
+        # 模板里的项目名还是占位（大写不合法），这里用 -p 给一个只为渲染的名字
         compose_images = run([
-            "docker", "compose", "--profile", "ops", "--env-file", str(deploy / ".env.example"),
-            "-f", str(deploy / "compose.yaml"), "config", "--images",
+            "docker", "compose", "-p", "tkos-offline-verify", "--profile", "ops", "--profile", "remote-mcp",
+            "--env-file", str(deploy / "external.env.example"), "-f", str(deploy / "compose.external.yaml"),
+            "config", "--images",
         ], cwd=deploy).splitlines()
         if set(compose_images) != expected_tags:
             raise RuntimeError("COMPOSE_IMAGE_SET_MISMATCH")

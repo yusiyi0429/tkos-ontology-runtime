@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Create one checksummed five-image offline bundle from a verified image set."""
+"""Create one checksummed two-image offline bundle (Runtime API, Worker) from a verified image set.
+
+2026-11-12 起（本人定）包里不带 PostgreSQL、MinIO、mc 镜像，只带外接版部署文件：库和对象存储由使用方提供（ADR-0019）。
+"""
 from __future__ import annotations
 
 import argparse
@@ -15,13 +18,13 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-COMPONENTS = {
-    "runtime_api", "runtime_worker", "postgres_pgvector", "minio_server", "minio_client"
-}
+COMPONENTS = {"runtime_api", "runtime_worker"}
+# 外接版的部署文件；自带库的 compose.yaml、start-offline.sh、.env.example 留在仓库里给旧实例和验收用，不进包
 DEPLOY_FILES = {
-    ".env.example", "README.md", "compose.yaml", "db_admin.py", "start-offline.sh",
-    "verify_bundle.py", "images.json",
+    "external.env.example", "README.md", "compose.external.yaml", "db_admin.py", "db_backup.sh",
+    "fill_env_passwords.py", "start-external.sh", "verify_bundle.py",
 }
+ENV_TEMPLATE = "external.env.example"
 
 
 def sha256(path: Path) -> str:
@@ -44,7 +47,7 @@ def validate_image_set(path: Path, release: str, source_ref: str, arch: str) -> 
     data = json.loads(path.read_text(encoding="utf-8"))
     if (data.get("schema_version"), data.get("release"), data.get("source_ref"),
             data.get("os"), data.get("architecture")) != (
-            "tkos.offline-image-set/1", release, source_ref, "linux", arch):
+            "tkos.offline-image-set/2", release, source_ref, "linux", arch):
         raise RuntimeError("IMAGE_SET_HEADER_MISMATCH")
     if set(data.get("images", {})) != COMPONENTS:
         raise RuntimeError("IMAGE_SET_COMPONENTS_MISMATCH")
@@ -119,7 +122,7 @@ def main() -> None:
         if not source.is_file():
             raise RuntimeError(f"DEPLOY_FILE_MISSING:{name}")
         shutil.copy2(source, deploy / name)
-    env_path = deploy / ".env.example"
+    env_path = deploy / ENV_TEMPLATE
     rendered = env_path.read_text(encoding="utf-8").replace("__RELEASE__", args.release).replace("__ARCH__", args.arch)
     if "__RELEASE__" in rendered or "__ARCH__" in rendered:
         raise RuntimeError("ENV_TEMPLATE_NOT_RENDERED")
@@ -141,7 +144,7 @@ def main() -> None:
         for path in sorted(expanded.rglob("*")) if path.is_file()
     }
     manifest = {
-        "schema_version": "tkos.offline-bundle/1",
+        "schema_version": "tkos.offline-bundle/2",
         "release": args.release,
         "source_ref": args.source_ref,
         "deployment_source_ref": run(["git", "rev-parse", "HEAD"], cwd=HERE),

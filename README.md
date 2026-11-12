@@ -84,6 +84,6 @@ uv build
 
 ## 部署与来源
 
-离线包含 Runtime API、Worker、PostgreSQL 17＋pgvector、MinIO Server 与 MinIO Client 五类镜像，Clark 与宿主机 Nginx 不在包内；历史版本的发布说明在 [docs/releases/](docs/releases/)。远程试点还要环境初始化与部署验收，见[部署边界](docs/deployment.md)；根目录没有可直接投产的 Compose。
+离线包（2026-11-12 起）只含 Runtime API、Worker 两个镜像和外接版部署文件，库和对象存储由使用方提供，Clark 与宿主机 Nginx 不在包内（v0.10.0 及以前是五类镜像，另带 PostgreSQL 17＋pgvector、MinIO Server 与 MinIO Client）；历史版本的发布说明在 [docs/releases/](docs/releases/)。远程试点还要环境初始化与部署验收，见[部署边界](docs/deployment.md)；根目录没有可直接投产的 Compose。
 
 本仓库以独立源代码快照初始化，来源及基线见 [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md)。

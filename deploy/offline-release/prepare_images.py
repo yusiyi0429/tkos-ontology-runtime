@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Build Runtime images and pin the three vendor images for one architecture."""
+"""Build the two Runtime images (API, Worker) for one architecture.
+
+2026-11-12 起（本人定）离线包不再带 PostgreSQL、MinIO、mc 三个基础镜像：库和对象存储由使用方提供（外接版，ADR-0019）。
+备份用的 PG 17 客户端在 API 镜像里（Dockerfile 的 pgclient 段）。images.json 只剩发布号。
+"""
 from __future__ import annotations
 
 import argparse
@@ -17,11 +21,6 @@ ARCHES = {"amd64", "arm64"}
 RUNTIME_COMPONENTS = {
     "runtime_api": ("runtime", "tkos/world-ontology-runtime"),
     "runtime_worker": ("worker", "tkos/world-ontology-worker"),
-}
-VENDOR_REPOSITORIES = {
-    "postgres_pgvector": "tkos/offline-postgres-pgvector",
-    "minio_server": "tkos/offline-minio",
-    "minio_client": "tkos/offline-minio-mc",
 }
 
 
@@ -59,10 +58,6 @@ def main() -> None:
     plan = json.loads(PLAN.read_text(encoding="utf-8"))
     if args.release != plan["release"] or not re.fullmatch(r"v\d+\.\d+\.\d+", args.release):
         raise RuntimeError("RELEASE_PLAN_MISMATCH")
-    for vendor in plan["components"].values():
-        digests = [vendor["index_digest"], *vendor["platforms"].values()]
-        if any(not re.fullmatch(r"sha256:[0-9a-f]{64}", digest) for digest in digests):
-            raise RuntimeError("VENDOR_DIGEST_INVALID")
     if not re.fullmatch(r"[0-9a-f]{40}", args.source_ref):
         raise RuntimeError("SOURCE_REF_MUST_BE_FULL_COMMIT")
     source = args.source_dir.resolve()
@@ -99,27 +94,8 @@ def main() -> None:
         if labels.get("org.opencontainers.image.version") != version or labels.get("org.opencontainers.image.revision") != args.source_ref:
             raise RuntimeError(f"RUNTIME_LABEL_MISMATCH:{component}")
 
-    for component, target_repository in VENDOR_REPOSITORIES.items():
-        vendor = plan["components"][component]
-        source_ref = f'{vendor["repository"]}@{vendor["platforms"][args.arch]}'
-        target_tag = f"{target_repository}:{args.release}-{args.arch}"
-        try:
-            inspect(source_ref, args.arch)
-        except RuntimeError as exc:
-            if not str(exc).startswith("COMMAND_FAILED:docker:"):
-                raise
-            run(["docker", "pull", "--platform", f"linux/{args.arch}", source_ref])
-        run(["docker", "tag", source_ref, target_tag])
-        images[component] = inspect(target_tag, args.arch)
-        images[component]["upstream"] = {
-            "repository": vendor["repository"],
-            "index_digest": vendor["index_digest"],
-            "platform_digest": vendor["platforms"][args.arch],
-            **({"release": vendor["upstream_release"]} if "upstream_release" in vendor else {}),
-        }
-
     result = {
-        "schema_version": "tkos.offline-image-set/1",
+        "schema_version": "tkos.offline-image-set/2",
         "release": args.release,
         "source_ref": args.source_ref,
         "build_date": build_date,

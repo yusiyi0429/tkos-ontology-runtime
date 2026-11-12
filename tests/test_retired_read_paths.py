@@ -1,4 +1,4 @@
-"""已退役（#245）的 HTTP 读面不再挂载：带凭证请求也是 404；保留的 /v1/whoami 照常要求凭证。
+"""已退役（#245）的 HTTP 路径不再挂载：带凭证请求也是 404；保留的 /v1/whoami 照常要求凭证。
 
 不连库：退役路径在路由匹配处就结束，不进鉴权。/v1/whoami 带真实凭证返回 200 由
 test_service_busy_db.py、test_oauth_client_credentials_db.py 覆盖。
@@ -34,12 +34,30 @@ RETIRED = [
     "/v1/dashboard/ontology/catalog",
     "/v1/dashboard/ontology/method-map",
     "/v1/dashboard/overview",
+    "/v1/identity",
+    "/v1/workspace-scenes",
+    f"/v1/workspace-scenes/{ID}",
+    "/v1/workspace-sources",
+    f"/v1/workspace-sources/contexts/{ID}",
+    f"/v1/workspace-sources/{ID}",
+    "/v1/workspaces/ceo",
+    "/v1/workspaces/dri",
+]
+RETIRED_WRITES = [
+    "/v1/workspace-scenes/events",
+    "/v1/workspace-sources/contexts",
 ]
 
 
 @pytest.mark.parametrize("path", RETIRED)
 def test_retired_read_path_is_not_found(path):
     response = TestClient(app).get(path, headers={"Authorization": "Bearer retired-path-probe"})
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("path", RETIRED_WRITES)
+def test_retired_write_path_is_not_found(path):
+    response = TestClient(app).post(path, json={}, headers={"Authorization": "Bearer retired-path-probe"})
     assert response.status_code == 404
 
 

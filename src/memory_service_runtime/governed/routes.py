@@ -14,7 +14,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, St
 from typing import Literal
 from psycopg.types.json import Jsonb
 
-from memory_service_runtime.governed import canon, credential_invites, db, evidence, list_query, protocol, readers, service, workbench, workspace_v02_guard
+from memory_service_runtime.governed import canon, credential_invites, db, evidence, list_query, protocol, readers, service, workbench
 from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.method_versions import METHOD_VERSIONS, SINCE_V02
 from memory_service_runtime.governed.models import ActionRequest
@@ -364,9 +364,7 @@ def context_create(body: ContextRequest, token: Annotated[str, Depends(bearer)])
                                                  body.stage, body.purpose, body.include_drafts, body.contract_version)
         else:
             result = readers.context_pack(conn, ctx, [str(oid) for oid in body.object_ids], body.valid_at, body.known_at)
-        # A linked 0.2 private source artifact is not generic Context material:
-        # withhold the whole derived item when any linked input is unauthorized.
-        return workspace_v02_guard.filter_context_result(conn, ctx, result)
+        return result
 
 
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -573,29 +571,18 @@ def evidence_create(body: EvidenceRequest, token: Annotated[str, Depends(bearer)
 def evidence_download(object_id: uuid.UUID, revision_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         scope_id = ctx.scope_id
-        # An exact-version source share authorizes exactly this revision; the
-        # domain/Method path is bypassed only for that active share.
-        shared = workspace_v02_guard.shared_revision(conn, ctx, str(object_id), str(revision_id))
-        if shared is not None:
-            obj, revision = shared
-            workspace_v02_guard.enforce_object(conn, ctx, str(object_id), str(revision_id))
-            protocol.require_read_support(conn, ctx.scope_id, str(object_id))
-        else:
-            from . import method_access
-            method = method_access.is_method_object(conn, ctx, str(object_id))
-            obj = method_access.head(conn, ctx, str(object_id)) if method else db.object_row(conn, ctx, str(object_id))
-            if obj["object_type"] != "EvidenceAsset":
-                raise GovernedError("NOT_FOUND", "Evidence was not found", status=404)
-            revision = (method_access.revision(conn, ctx, str(object_id), str(revision_id)) if method
-                        else db.revision_row(conn, ctx, str(object_id), str(revision_id)))
-            # A linked 0.2 private source artifact stays behind its scene fence for
-            # the byte download too, before any object-store access happens.
-            workspace_v02_guard.enforce_object(conn, ctx, str(object_id), str(revision_id))
-            # Read-support re-check before touching the object store: unregistered
-            # or read-unsupported bindings never reach S3.
-            protocol.require_read_support(conn, ctx.scope_id, str(object_id))
-            if not method:
-                db.authorize_domain(conn, ctx, obj["domain_id"], "read")
+        from . import method_access
+        method = method_access.is_method_object(conn, ctx, str(object_id))
+        obj = method_access.head(conn, ctx, str(object_id)) if method else db.object_row(conn, ctx, str(object_id))
+        if obj["object_type"] != "EvidenceAsset":
+            raise GovernedError("NOT_FOUND", "Evidence was not found", status=404)
+        revision = (method_access.revision(conn, ctx, str(object_id), str(revision_id)) if method
+                    else db.revision_row(conn, ctx, str(object_id), str(revision_id)))
+        # Read-support re-check before touching the object store: unregistered
+        # or read-unsupported bindings never reach S3.
+        protocol.require_read_support(conn, ctx.scope_id, str(object_id))
+        if not method:
+            db.authorize_domain(conn, ctx, obj["domain_id"], "read")
         payload, domain_id = revision["payload"], obj["domain_id"]
     # 字节在栅栏之外取（ADR-0006）：授权以上面提交的事务为准，慢存储不再挡住这家公司的其他请求。
     content = evidence.fetch_payload(payload, scope_id=scope_id, domain_id=domain_id)
@@ -613,7 +600,7 @@ def install_errors(app):
     # Keep compatibility routes' existing validation format unchanged.
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        if request.url.path.startswith(("/v1/credentials", "/v1/actions", "/v1/objects", "/v1/action-receipts", "/v1/evidence-assets", "/v1/context-packs", "/v1/object-types", "/v1/domains", "/v1/method", "/v1/world", "/v1/context-graph/narrative", "/v1/identity", "/v1/workspaces", "/v1/workspace-scenes", "/v1/workspace-sources")):
+        if request.url.path.startswith(("/v1/credentials", "/v1/actions", "/v1/objects", "/v1/action-receipts", "/v1/evidence-assets", "/v1/context-packs", "/v1/object-types", "/v1/domains", "/v1/method", "/v1/world", "/v1/context-graph/narrative")):
             return JSONResponse(status_code=422, content={"error": {"code": "INVALID_REQUEST", "message": "Request does not match the governed API schema"}}, headers={"Cache-Control": "no-store"})
         from fastapi.exception_handlers import request_validation_exception_handler
         return await request_validation_exception_handler(request, exc)

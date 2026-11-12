@@ -108,10 +108,6 @@ def test_every_write_entry_refuses_the_read_only_credential_and_nothing_is_writt
         "/v1/actions/prepare": _create(seeded, "read-only-prepare-attempt"),
         "/v1/evidence-assets": {"domain_id": seeded["domain_id"], "title": "Synthetic evidence",
                                 "content_base64": base64.b64encode(b"synthetic").decode(), "media_type": "text/plain"},
-        "/v1/workspace-scenes/events": {
-            "contract_version": "tkos.workspace/0.2", "scene_id": str(uuid4()), "expected_version": 1,
-            "idempotency_key": "read-only-scene-attempt",
-            "event": {"kind": "draft_decision", "draft_event_id": str(uuid4()), "item_index": 0, "decision": "noted"}},
     }
     answers = {path: reader.post(path, json=body) for path, body in attempts.items()}
     assert {path: (r.status_code, r.json()["error"]["code"]) for path, r in answers.items()} == {

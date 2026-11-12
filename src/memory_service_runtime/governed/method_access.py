@@ -175,11 +175,6 @@ def raw_revision(conn, ctx, object_id, revision_id):
 
 def head_access(conn, ctx, object_id):
     """Return head and allowed revision IDs (None = explicit domain read right)."""
-    # A linked tkos.workspace/0.2 source artifact stays behind its scene fence on
-    # internal Method reads too; domain read/roles never bypass an unshared
-    # private source. Unlinked objects pass through unchanged.
-    from . import workspace_v02_guard
-    workspace_v02_guard.enforce_object(conn, ctx, str(object_id))
     db._assignments(conn, ctx)
     oid = db._uuid(object_id)
     head = conn.execute("SELECT * FROM gov_objects WHERE scope_id=%s AND object_id=%s", (ctx.scope_id, oid)).fetchone()
@@ -188,20 +183,7 @@ def head_access(conn, ctx, object_id):
     head = db.jsonable(head)
     try:
         db.authorize_domain(conn, ctx, head["domain_id"], "read")
-        # A domain read never bypasses a linked tkos.workspace/0.2 private
-        # source fence: every revision must still pass the scene/exact-share
-        # guard, so generic Method references cannot launder private sources.
-        from . import workspace_v02_guard
-        if workspace_v02_guard.object_allowed(conn, ctx, oid):
-            return head, None
-        revisions = conn.execute(
-            "SELECT revision_id FROM gov_object_revisions WHERE scope_id=%s AND object_id=%s ORDER BY recorded_at, revision_id",
-            (ctx.scope_id, oid)).fetchall()
-        allowed = {str(row["revision_id"]) for row in revisions
-                   if workspace_v02_guard.object_allowed(conn, ctx, oid, str(row["revision_id"]))}
-        if not allowed:
-            raise GovernedError("NOT_FOUND")
-        return head, allowed
+        return head, None
     except GovernedError as exc:
         if exc.code != "FORBIDDEN":
             raise
@@ -303,13 +285,6 @@ def head(conn, ctx, object_id):
 
 
 def revision(conn, ctx, object_id, revision_id):
-    # Preserve a valid exact-version source grant for the exact revision even
-    # though the object-level head requires every linked revision to be readable.
-    from . import workspace_v02_guard
-    shared = workspace_v02_guard.shared_revision(conn, ctx, str(object_id), str(revision_id))
-    if shared is not None:
-        protocol.require_read_support(conn, ctx.scope_id, str(object_id))
-        return raw_revision(conn, ctx, str(object_id), db._uuid(revision_id))
     value, allowed = head_access(conn, ctx, object_id)
     protocol.require_read_support(conn, ctx.scope_id, value["object_id"])
     if allowed is not None and str(revision_id) not in allowed:

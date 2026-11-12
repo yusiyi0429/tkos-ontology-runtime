@@ -209,21 +209,20 @@ def test_authorization_resolves_before_any_protocol_error_is_revealed(action, sc
     """A correctly declared 0.5 action aimed at an object the caller cannot read.
 
     The real ``method_access.head`` runs here, so each rung is tied to the code that
-    produces it: a missing row raises NOT_FOUND (method_access.py:185-186), and a
+    produces it: a missing row raises NOT_FOUND (method_access.py:181-182), and a
     denied read right comes from ``db.authorize_domain(conn, ctx, domain, 'read')``
-    (method_access.py:189) which, with no scoped grant to rescue it, also answers
-    NOT_FOUND (method_access.py:207-208) rather than disclosing existence.  Both run
+    (method_access.py:185) which, with no scoped grant to rescue it, also answers
+    NOT_FOUND (method_access.py:190-191) rather than disclosing existence.  Both run
     before ``protocol.gate_target_action`` (method_service.py:48), so naming a
     0.5-only action can never probe whether a 0.4-bound object exists.
     """
-    from memory_service_runtime.governed import db as core_db, workspace_v02_guard
+    from memory_service_runtime.governed import db as core_db
     execution = _dispatch(action, 'tkos.method/0.5')   # passes the membership guard
     execution.conn = _GateConn('tkos.method/0.4', object_present=scenario != 'absent')
     execution.ctx = SimpleNamespace(scope_id=SCOPE, principal_id=str(uuid4()),
                                     principal_type='human', assignments=[])
     gate_calls, read_checks = [], []
     monkeypatch.setattr(protocol, 'gate_target_action', lambda *a, **k: gate_calls.append(a))
-    monkeypatch.setattr(workspace_v02_guard, 'enforce_object', lambda *a, **k: None)
     monkeypatch.setattr(core_db, '_assignments', lambda *a, **k: [])
 
     def denied(conn, ctx, domain_id, action_type=None, *a, **k):
@@ -349,9 +348,7 @@ def test_no_method_action_name_of_any_version_falls_through_to_the_legacy_execut
 
 def _readable(monkeypatch, conn):
     """Let head_access reach require_read_support: the object exists and is readable."""
-    from memory_service_runtime.governed import db as core_db, workspace_v02_guard
-    monkeypatch.setattr(workspace_v02_guard, 'enforce_object', lambda *a, **k: None)
-    monkeypatch.setattr(workspace_v02_guard, 'object_allowed', lambda *a, **k: True)
+    from memory_service_runtime.governed import db as core_db
     monkeypatch.setattr(core_db, '_assignments', lambda *a, **k: [])
     monkeypatch.setattr(core_db, 'authorize_domain', lambda *a, **k: [])
     return conn, SimpleNamespace(scope_id=SCOPE, principal_id=str(uuid4()),
@@ -536,7 +533,7 @@ def test_a_scope_dri_without_a_company_role_reads_exactly_the_constraint_version
     only permitted confirmer could never load its target (real HTTP/PG acceptance, Task 12).
     The grant is per exact version, resolved live by the scoped-authorization resolver; anyone
     else still gets NOT_FOUND, and no other object type gains anything from it."""
-    from memory_service_runtime.governed import db as core_db, workspace_v02_guard
+    from memory_service_runtime.governed import db as core_db
     dri_v1, dri_v2, ic = str(uuid4()), str(uuid4()), str(uuid4())
     oid, r1, r2 = str(uuid4()), str(uuid4()), str(uuid4())
     head = {'object_id': oid, 'object_type': 'Constraint', 'domain_id': str(uuid4()),
@@ -554,7 +551,6 @@ def test_a_scope_dri_without_a_company_role_reads_exactly_the_constraint_version
     def forbidden(*_args, **_kwargs):
         raise GovernedError('FORBIDDEN')
 
-    monkeypatch.setattr(workspace_v02_guard, 'enforce_object', lambda *a, **k: None)
     monkeypatch.setattr(core_db, '_assignments', lambda *a, **k: [])
     monkeypatch.setattr(core_db, 'authorize_domain', forbidden)       # no company-domain read
     monkeypatch.setattr(method_access, 'is_method_object', lambda *a, **k: True)
@@ -624,8 +620,6 @@ class _TablesConn:
         return SimpleNamespace(fetchone=lambda: rows[0] if rows else None, fetchall=lambda: rows)
 
     def _rows(self, s, p):
-        if 'gov_workspace_v02_assets' in s:
-            return []
         if s.startswith('SELECT active FROM gov_principals'):
             return [{'active': True}] if p[1] in self.principals else []
         if 'JOIN gov_principals p' in s:                               # method_access.assignment

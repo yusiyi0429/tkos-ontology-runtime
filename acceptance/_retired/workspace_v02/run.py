@@ -20,7 +20,7 @@ import psycopg
 
 from acceptance.anchors_v03.fixture import register_v03, seed_v03
 from acceptance.protocol_a1_independent.support import public_json, source_manifest
-from acceptance.workspace_scenes.drop_response import drop_response
+from acceptance._retired.workspace_scenes.drop_response import drop_response
 from acceptance.world_common.harness import MethodHarness
 from .import_sources import import_private_sources, verify_no_private_text
 

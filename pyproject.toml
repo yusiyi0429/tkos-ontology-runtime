@@ -68,26 +68,20 @@ name = "governed 分层：路由 → 服务 → 协议、生命周期与读取 �
 type = "layers"
 containers = ["memory_service_runtime.governed"]
 layers = [
-    "routes : workspace_routes : task_writeback_routes : oauth_routes",
-    "service : workbench : a2_service : method_service : workspace_service : workspace_v02_service : credential_invites : login_accounts : world_structure",
+    "routes : task_writeback_routes : oauth_routes",
+    "service : workbench : a2_service : method_service : credential_invites : login_accounts : world_structure",
     """protocol : lifecycle_readers : readers : a2_readers : method_readers : method_v03_readers \
-    : workspace_readers : workspace_v02_readers : world_v01_readers : world_v02_readers : world_v03_readers \
+    : world_v01_readers : world_v02_readers : world_v03_readers \
     : world_v01_lifecycle : world_v02_lifecycle : world_v03_lifecycle \
     : world_v01_context : world_v02_context : world_v03_context : world_v02_list : world_v03_list : task_writeback : task_quality \
     : world_roster""",
     "db : canon : errors : models : strict_types : list_query : world_common",
 ]
-# 读取层直接调服务层或工作台；workspace_v02_guard（未分层）调 workspace_v02_service 那一条，是 method_access、
-# readers 等经它够到服务层的那一步。
+# 读取层直接调服务层或工作台。
 ignore_imports = [
     "memory_service_runtime.governed.a2_readers -> memory_service_runtime.governed.workbench",
     "memory_service_runtime.governed.method_v03_readers -> memory_service_runtime.governed.service",
     "memory_service_runtime.governed.readers -> memory_service_runtime.governed.service",
-    "memory_service_runtime.governed.readers -> memory_service_runtime.governed.workspace_service",
-    "memory_service_runtime.governed.readers -> memory_service_runtime.governed.workspace_v02_service",
-    "memory_service_runtime.governed.workspace_readers -> memory_service_runtime.governed.workspace_service",
-    "memory_service_runtime.governed.workspace_v02_guard -> memory_service_runtime.governed.workspace_v02_service",
-    "memory_service_runtime.governed.workspace_v02_readers -> memory_service_runtime.governed.workspace_v02_service",
 ]
 
 [[tool.importlinter.contracts]]

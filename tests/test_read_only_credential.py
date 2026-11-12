@@ -13,8 +13,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 import pytest
 
-from memory_service_runtime.governed import (db, evidence, method_readers, readers, routes, service,
-                                             workspace_service, workspace_v02_service, world_v02_readers)
+from memory_service_runtime.governed import db, evidence, method_readers, readers, routes, service, world_v02_readers
 from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.models import ActionRequest
 
@@ -26,17 +25,11 @@ ACTION = {"action_type": "create_object", "target": None, "expected_versions": [
           "params": {"object_type": "CompanyOutcome", "domain_id": str(uuid4()), "payload": {"title": "目标"}}}
 EVIDENCE = {"domain_id": str(uuid4()), "title": "证据", "content_base64": base64.b64encode(b"bytes").decode(),
             "media_type": "text/plain", "idempotency_key": "read-only-evidence-key"}
-SCENE = {"contract_version": "tkos.workspace/0.2", "scene_id": str(uuid4()), "expected_version": 1,
-         "idempotency_key": "read-only-scene-event-key",
-         "event": {"kind": "draft_decision", "draft_event_id": str(uuid4()), "item_index": 0, "decision": "noted"}}
 CONTEXT = {"object_ids": [str(uuid4())], "valid_at": NOW, "known_at": NOW}
-SOURCE_CONTEXT = {"contract_version": "tkos.workspace/0.2", "scene_id": str(uuid4()),
-                  "idempotency_key": "read-only-source-context", "purpose": "读",
-                  "items": [{"source_id": str(uuid4()), "version_event_id": str(uuid4()), "payload_hash": "0" * 64}]}
 RESEARCH = {**CONTEXT, "run_ref": {"object_id": str(uuid4()), "revision_id": str(uuid4()), "payload_hash": "0" * 64}}
 
 # 本应用全部非 GET 的操作，按 #161 分两类；新加一个写入口而不归类，下面的用例就失败。
-REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets", "/v1/workspace-scenes/events",
+REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets",
            "/v1/task-writeback/actions", "/v1/world-app/task-changes/actions",
            "/v1/world-app/personal-actions/prepare", "/v1/world-app/personal-actions/actions",
            "/v1/world-app/work-items", "/v1/world-app/work-items/{item_id}/request",
@@ -56,7 +49,7 @@ REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets", "/v1/wor
            "/v1/world-app/source-notifications/selections/{selection_id}/retry"}
 ALLOWED = {"/v1/world/objects/{object_id}/context", "/v1/context-packs", "/v1/method/research-context-packs",
            "/v1/world/company-context",
-           "/v1/workspace-sources/contexts", "/v1/context-graph/narrative", "/v1/task-writeback/prepare", "/v1/task-writeback/verify",
+           "/v1/context-graph/narrative", "/v1/task-writeback/prepare", "/v1/task-writeback/verify",
            "/v1/world-app/task-changes/prepare", "/v1/world-app/task-changes/verify", "/v1/world-app/personal-actions/verify"}
 PUBLIC = {"/v1/credentials/claim"}  # 只凭一次性邀请码，不从 Bearer 取得权限
 
@@ -80,9 +73,8 @@ def calls(monkeypatch):
 
     monkeypatch.setattr(db, "transaction", transaction)
     for module, name in ((service, "_replay"), (service, "_execution_factory"), (routes, "_evidence_replay"),
-                         (evidence, "store_bytes"), (workspace_service, "execute"), (workspace_v02_service, "execute"),
-                         (world_v02_readers, "bound_contract"), (readers, "context_pack"),
-                         (method_readers, "context_pack"), (workspace_v02_service, "create_context")):
+                         (evidence, "store_bytes"), (world_v02_readers, "bound_contract"), (readers, "context_pack"),
+                         (method_readers, "context_pack")):
         monkeypatch.setattr(module, name, stub(name))
     monkeypatch.setattr(readers, "whoami", stub("whoami", {"credential": {"access_level": "read"}}))
     return called
@@ -104,19 +96,18 @@ def test_every_write_operation_of_the_app_is_classified_as_refused_or_allowed():
 @pytest.mark.parametrize("path, body", [("/v1/actions", ACTION), ("/v1/actions/prepare", ACTION),
     (f"/v1/world-app/sources/imports/{uuid4()}/clarify", {"expected_version": 1, "field_key": "state/current_state"}),
     (f"/v1/world-app/sources/imports/{uuid4()}/retry", {"expected_version": 1}),
-                                        ("/v1/evidence-assets", EVIDENCE), ("/v1/workspace-scenes/events", SCENE)])
+                                        ("/v1/evidence-assets", EVIDENCE)])
 def test_a_read_only_credential_is_refused_at_every_write_entry_before_anything_runs(api, calls, path, body):
     response = api.post(path, json=body)
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "READ_ONLY_CREDENTIAL" and "read-only" in response.json()["error"]["message"]
-    assert calls == []  # 没重放、没判权、没碰对象存储、没进场景服务
+    assert calls == []  # 没重放、没判权、没碰对象存储
 
 
 @pytest.mark.parametrize("path, body, handler", [
     (f"/v1/world/objects/{uuid4()}/context", {"question": "做什么"}, "bound_contract"),
     ("/v1/context-packs", CONTEXT, "context_pack"),
     ("/v1/method/research-context-packs", RESEARCH, "context_pack"),
-    ("/v1/workspace-sources/contexts", SOURCE_CONTEXT, "create_context"),
 ])
 def test_a_read_only_credential_may_take_context_through_the_read_like_posts(api, calls, path, body, handler):
     response = api.post(path, json=body)

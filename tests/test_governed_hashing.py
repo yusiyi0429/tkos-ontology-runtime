@@ -1,4 +1,4 @@
-"""payload_hash、请求摘要与 workspace 摘要统一按 tkos-json-v1（canon.py）计算。
+"""payload_hash、请求摘要与已落库的事件摘要统一按 tkos-json-v1（canon.py）计算。
 
 已落库的哈希是按原先各处手写的 json.dumps 算的；换成 canon 之后，合法输入
 必须逐字节得出同一个值，非法输入（孤立 surrogate、NaN）按 INVALID_REQUEST 拒绝，
@@ -11,7 +11,7 @@ import uuid
 
 import pytest
 
-from memory_service_runtime.governed import service, workspace_service, workspace_v02_service
+from memory_service_runtime.governed import canon, service
 from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.models import ActionRequest
 
@@ -23,17 +23,17 @@ REVISION_PAYLOAD = {
     "at": datetime.datetime(2026, 9, 24, 12, 0, tzinfo=datetime.timezone.utc),
 }
 REVISION_HASH = "89029b579e862b8746eacdb48fe311bf8b839add3260884fdc862e916220062a"
-WORKSPACE_EVENT = {"segments": [{"text": "会议纪要 𠀀", "at": "2026-09-24T12:00:00Z"}], "n": 3, "f": 0.25}
-WORKSPACE_HASH = "0af2db5c89c8bffe67eab5de256c612f84934f7e459e50384375b517e28b1b34"
+# 退役前 workspace 0.1、0.2 写进库的事件摘要就是 canon.digest 算的；钉住同一个值，canon 改动不会悄悄改掉它。
+STORED_EVENT = {"segments": [{"text": "会议纪要 𠀀", "at": "2026-09-24T12:00:00Z"}], "n": 3, "f": 0.25}
+STORED_EVENT_HASH = "0af2db5c89c8bffe67eab5de256c612f84934f7e459e50384375b517e28b1b34"
 
 
 def test_stored_revision_and_request_hashes_do_not_change():
     assert service._hash(REVISION_PAYLOAD) == REVISION_HASH
 
 
-@pytest.mark.parametrize("digest", [workspace_service.digest, workspace_v02_service.digest])
-def test_stored_workspace_hashes_do_not_change(digest):
-    assert digest(WORKSPACE_EVENT) == WORKSPACE_HASH
+def test_stored_event_hashes_do_not_change():
+    assert canon.digest(STORED_EVENT) == STORED_EVENT_HASH
 
 
 def test_a_lone_surrogate_in_free_json_terms_is_an_invalid_request_not_a_server_error():
@@ -51,9 +51,7 @@ def test_a_lone_surrogate_in_free_json_terms_is_an_invalid_request_not_a_server_
     assert (caught.value.code, caught.value.status) == ("INVALID_REQUEST", 422)
 
 
-@pytest.mark.parametrize("digest", [workspace_service.digest, workspace_v02_service.digest])
 @pytest.mark.parametrize("value", [{"text": "坏 \ud800"}, {"n": float("nan")}])
-def test_workspace_digests_reject_values_outside_tkos_json_v1(digest, value):
-    with pytest.raises(GovernedError) as caught:
-        digest(value)
-    assert caught.value.code == "INVALID_REQUEST"
+def test_the_digest_rejects_values_outside_tkos_json_v1(value):
+    with pytest.raises(canon.CanonError):
+        canon.digest(value)

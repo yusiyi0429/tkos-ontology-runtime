@@ -26,7 +26,6 @@ from memory_service_runtime.governed.world_app_source_runs_routes import router 
 from memory_service_runtime.governed.world_app_source_notifications_routes import router as source_notifications_router, RedactOAuthQuery
 from memory_service_runtime.governed.world_app_source_observability_routes import router as world_app_source_observability_router
 from memory_service_app import narrative
-from memory_service_runtime.governed.workspace_routes import router as workspace_router
 from memory_service_app.limits import BodyLimitMiddleware
 from memory_service_runtime import observability
 
@@ -58,7 +57,6 @@ app.include_router(world_app_source_corrections_router)
 app.include_router(world_app_source_runs_router)
 app.include_router(source_notifications_router)
 app.include_router(world_app_source_observability_router)
-app.include_router(workspace_router)
 app.include_router(narrative.router)
 # 远程 MCP 的登录（ADR-0017）：设了对外地址才挂，授权服务要 mcp 库（部署时装进镜像）。
 _PUBLIC_URL = os.environ.get("TKOS_WORLD_PUBLIC_URL", "").strip()

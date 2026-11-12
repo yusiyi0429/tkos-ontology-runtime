@@ -1,3 +1,4 @@
+> 退役于 2026-11-11（#245）。最后可复跑的提交：3104577（2026-09-14 在未提交的工作区上 49/49 通过，那份代码落在 3104577，`docs/runtime-workspace-acceptance.md`）；之后没有在迁移到 HEAD 的库上复跑。
 # Clark 工作面场景的 Runtime 独立验收
 
 验收对象为 Runtime API、PostgreSQL 和 MinIO，使用独立 scope／合成个人与 Agent 身份。Clark、模型服务、SSO、远程部署均不在 runner 中；不会修改 Clark 代码或启动浏览器。

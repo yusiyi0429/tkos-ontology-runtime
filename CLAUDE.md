@@ -36,7 +36,6 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 - `routes_native`（`/v1/health`）——进程自身健康；
 - `memory_service_runtime.governed.routes`（`/v1/actions`、`/v1/objects`、`/v1/context-packs`、`/v1/evidence-assets`、`/v1/method/*`）——治理内核，Bearer 身份；
-- 同目录的 `workspace_routes`（Workspace 场景）——Workspace 场景的 Bearer API；
 - `memory_service_app.narrative`（`/v1/context-graph/narrative`）——Clark 叙述兼容，`TKOS_NARRATIVE_ENABLED` 默认关闭，只读、不产生业务记录或回执；
 - `adapter.routes_*`——保留的 Clark GraphKnowledge 只读 façade，统一挂 `require_clark_auth`（`ADAPTER_AUTH`）。
 

@@ -170,7 +170,7 @@ uv run python verification/authority_fence/check.py
 | --- | --- |
 | `src/memory_service_runtime/governed/db.py` | `authenticate`、`acquire_fence`（栅栏的锁模式 `FOR UPDATE`）、`_assignments`、`authorize_domain`、`set_timeouts`、`_governed` |
 | `src/memory_service_runtime/governed/service.py` | `ActionExecution.authorize`（协议门在判权之后）、`finish`、`_enqueue_effects`、`recheck_final_barrier`、`revoke_assignment`、`execute_action` |
-| `src/memory_service_runtime/governed/protocol.py` | `current_registry`、`creation_policy`、`_check_registry`、`gate_target_action`、`gate_world_action`、`gate_dependency`、`resolve_creation`、`evidence_protocol_fields`；`service.py`、`world_v03.py`、`a2_service.py` 的执行类在 `execute_action` 的各步里调这些门 |
+| `src/memory_service_runtime/governed/protocol.py` | `current_registry`、`creation_policy`、`_check_registry`、`gate_target_action`、`gate_world_action`、`gate_dependency`、`resolve_creation`、`evidence_protocol_fields`；`service.py`、`world_v03.py` 的执行类在 `execute_action` 的各步里调这些门 |
 | `src/memory_service_runtime/governed/routes.py` | `evidence_create`（第二段在新取的栅栏内重查登记） |
 | `src/memory_service_runtime/governed/control.py` | `_require_scope`、`_advance_epoch`、`revoke_credential`、`rotate_credential`、`install_activation_policy`、`upgrade_world`、`configure_source_service`、`disable_source_service`、`freeze_writes`、`set_registry`、`install_policy`（`_append_policy`、`_append_registry`）、`install_structure_policy`、`structure_apply` |
 | `src/memory_service_runtime/governed/world_structure.py` | `_lock_scope`、`commit`、`_write`、`apply_as_control_plane` |

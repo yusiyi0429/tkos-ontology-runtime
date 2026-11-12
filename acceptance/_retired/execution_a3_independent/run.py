@@ -8,7 +8,7 @@ import uuid
 
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from acceptance.composition_a2_independent import storage
+from acceptance._retired.composition_a2_independent import storage
 from acceptance.isolated_db.database import DATABASE
 from acceptance.protocol_a1_independent import golden
 from acceptance.protocol_a1_independent.support import (

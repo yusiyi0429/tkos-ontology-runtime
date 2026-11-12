@@ -4,7 +4,7 @@ from pathlib import Path
 
 from psycopg.conninfo import conninfo_to_dict
 
-from acceptance.composition_a2_independent.storage import guarded_no_capability
+from acceptance._retired.composition_a2_independent.storage import guarded_no_capability
 from acceptance._retired.execution_a3_independent.oracle import evidence_bytes, no_effects
 from acceptance.world_common.harness import immutable_owner_probe
 

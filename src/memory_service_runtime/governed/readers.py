@@ -6,7 +6,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from memory_service_runtime.governed import db, delivery, protocol
+from memory_service_runtime.governed import db, delivery, profile, protocol
 from memory_service_runtime.governed.errors import GovernedError
 
 
@@ -17,25 +17,6 @@ def timestamp(value):
     if isinstance(value, datetime):
         return value
     return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-
-
-def _is_a2_object(conn, ctx, object_id: str) -> bool:
-    """True iff the object is one of the seven A2 types AND currently bound
-    to Contract-A.  Legacy / unregistered / non-A2 objects return False;
-    raw EvidenceAsset stays on the legacy boundary.
-    """
-    from . import a2_readers
-    return bool(a2_readers.is_a2_object(conn, ctx, object_id))
-
-
-def _delegate_a2_reader(name: str, conn, ctx, *args, **kwargs):
-    """Delegate a read to the corresponding a2_readers function if it exists.
-    Returns None if the A2 readers module is missing or does not implement
-    the named helper — callers fall back to the legacy path.
-    """
-    from . import a2_readers
-    func = getattr(a2_readers, name)
-    return func(conn, ctx, *args, **kwargs)
 
 
 def whoami(conn, ctx) -> dict:
@@ -60,8 +41,6 @@ def whoami(conn, ctx) -> dict:
 
 
 def object_state(conn, ctx, object_id: str) -> dict:
-    if _is_a2_object(conn, ctx, object_id):
-        return db.jsonable(_delegate_a2_reader("object_state", conn, ctx, object_id))
     obj = db.object_row(conn, ctx, object_id)
     result = dict(obj)
     # Protocol metadata attaches to every authorized read; legacy type
@@ -132,8 +111,6 @@ def feedback_state(conn, ctx, obj: dict) -> dict:
 
 
 def revision(conn, ctx, object_id: str, revision_id: str) -> dict:
-    if _is_a2_object(conn, ctx, object_id):
-        return db.jsonable(_delegate_a2_reader("revision", conn, ctx, object_id, revision_id))
     result = db.jsonable(db.revision_row(conn, ctx, object_id, revision_id))
     # A1-12: revision reads carry the object's current protocol identity, just
     # like object GET; stored revision bytes and payload_hash stay untouched.
@@ -149,14 +126,8 @@ def authorize_receipt(conn, ctx, receipt: dict):
         return world_v02_readers.authorize_receipt(conn, ctx, db.jsonable(receipt))
     if world_v01_readers.is_receipt(receipt):
         return world_v01_readers.authorize_receipt(conn, ctx, db.jsonable(receipt))
-    from .service import _is_a2_receipt
-    if _is_a2_receipt(conn, ctx, receipt):
-        return _delegate_a2_reader("authorize_receipt", conn, ctx, db.jsonable(receipt))
-    # A2 receipts: the A2 reader authorizes by actor identity, current Round
-    # membership, or current read rights on the Round's company domain — not
-    # by a generic company-domain check that can wrongly deny a DRI's own
-    # successful multi-scope receipt.  The actual A2 dispatch decision lives
-    # in service._replay/_is_a2_receipt so legacy receipt reads never change.
+    if authorize_contract_a_receipt(conn, ctx, db.jsonable(receipt)):
+        return
     domain_id = receipt["result"].get("domain_id")
     if domain_id:
         db.authorize_domain(conn, ctx, str(domain_id), "read")
@@ -172,6 +143,42 @@ def authorize_receipt(conn, ctx, receipt: dict):
         # An empty receipt (e.g. revocation) cannot be an authorization shortcut.
         if not ctx.assignments:
             raise GovernedError("FORBIDDEN", "No current read assignment", status=403)
+
+
+
+# A2 组合的六个动作（#245 退役）：它们的回执原来还要核当前 Round 席位，这条随 A2 删了，回执不再给读。
+_RETIRED_A2_COMPOSITION_ACTIONS = frozenset({
+    "open_formation_round", "amend_formation_round", "publish_domain_submission", "form_company_composition",
+    "confirm_company_composition", "activate_company_composition",
+})
+
+
+def authorize_contract_a_receipt(conn, ctx, receipt: dict) -> bool:
+    """引用了 Contract-A 绑定对象的回执（如 Contract-A 上的证据上传）：A2 退役前它们都由 A2 读侧判权，这里照它对每个
+    引用对象的判法——当前读得到、回执记下的修订也读得到、登记仍给读支持；任何一处不过一律 404，不按回执所在域判。
+    不是这类回执返回 False，交给通用判法。"""
+    result = receipt.get("result") or {}
+    refs = [(receipt["target_object_id"], None)] if receipt.get("target_object_id") else []
+    refs += [(item.get("object_id"), item.get("revision_id"))
+             for item in receipt.get("object_versions") or [] if isinstance(item, dict)]
+    refs += [(object_id, None) for object_id in result.get("referenced_object_ids") or []]
+    retired = receipt.get("action_type") in _RETIRED_A2_COMPOSITION_ACTIONS
+    if not retired and not any(
+            (binding := protocol.current_binding(conn, ctx.scope_id, str(object_id))) is not None
+            and binding["protocol_id"] == profile.CONTRACT_A_PROTOCOL_ID
+            for object_id, _ in refs if object_id):
+        return False
+    try:
+        if retired:
+            raise GovernedError("NOT_FOUND")
+        for object_id, revision_id in refs:
+            db.object_row(conn, ctx, str(object_id))
+            if revision_id:
+                db.revision_row(conn, ctx, str(object_id), str(revision_id))
+            protocol.require_read_support(conn, ctx.scope_id, str(object_id))
+    except GovernedError:
+        raise GovernedError("NOT_FOUND", "Receipt was not found", status=404) from None
+    return True
 
 
 def frozen_receipt(row: dict) -> dict:

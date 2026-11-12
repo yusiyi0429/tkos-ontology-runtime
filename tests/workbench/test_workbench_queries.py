@@ -83,6 +83,19 @@ def test_objects_reject_unknown_type_and_unreadable_domain(readable_domains):
     assert caught.value.code == "NOT_FOUND"
 
 
+def test_world_missions_still_filter_by_type_after_the_a2_types_retired(readable_domains):
+    """A2 退役（#245）后按它的类型名筛是 422；Mission 也是 world 的类型，照旧能筛。"""
+    conn = FakeConn(domains=[domain_row(1, "域甲")],
+                    objects=[object_row(1, 1, second=1, object_type="Mission"), object_row(2, 1, second=2)])
+    page = workbench.objects(conn, CTX, uid(1), "Mission", 50, None)
+    assert [item["object_id"] for item in page["items"]] == [uid(1)]
+    for retired in ("CompanyReference", "CapacityObservation", "FormationRound", "DomainSubmission",
+                    "CompanyComposition", "DomainCommitment"):
+        with pytest.raises(GovernedError) as caught:
+            workbench.objects(conn, CTX, uid(1), retired, 50, None)
+        assert (caught.value.code, caught.value.status) == ("INVALID_REQUEST", 422)
+
+
 def test_revisions_mark_latest_and_effective_separately(monkeypatch):
     head = {"object_id": uid(1), "latest_revision_id": uid(12), "effective_revision_id": uid(11)}
     monkeypatch.setattr(workbench.db, "object_row", lambda conn, ctx, oid: head)

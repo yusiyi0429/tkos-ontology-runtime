@@ -9,7 +9,7 @@
 - `golden check`：35 个旧请求序列化向量，不访问数据库；
 - `harness_selfcheck`（34 项）与 `cli_adapter_selfcheck`（12 项）：验收器自身的安全与接口解析自检，不是 Runtime A1 通过的证据；
 - `uv run pytest tests/protocol_a1 -q`：模型、规范化、迁移 SQL、协议矩阵与旧请求序列化回归；
-- A2、A3 独立矩阵（见 `../composition_a2_independent/README.md`、`../execution_a3_independent/README.md`）：在 `acceptance/isolated_db/database.py` 新建并升级到 HEAD 的库上，经真实 HTTP 与控制面 CLI 驱动协议绑定、写能力围栏与不可变历史，并逐表核对应用角色权限与发布规则一致。
+- A2、A3 独立矩阵已随两族退役（#245），移到 `../_retired/composition_a2_independent/`、`../_retired/execution_a3_independent/`，不再复跑。
 
 这几项合起来也不等于 A1 通过：旧历史升级后保留（A1-02）、旧 API／Worker 切换（A1-13）与旧历史库上的迁移重放、打包产物（A1-14）只有完整 runner 覆盖。
 

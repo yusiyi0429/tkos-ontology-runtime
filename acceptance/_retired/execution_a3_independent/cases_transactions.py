@@ -4,8 +4,8 @@ from copy import deepcopy
 import json
 import sys
 
-from acceptance.composition_a2_independent.concurrency import race, reached, ordered
-from acceptance.composition_a2_independent.cases_authority import revoke_body
+from acceptance._retired.composition_a2_independent.concurrency import race, reached, ordered
+from acceptance._retired.composition_a2_independent.cases_authority import revoke_body
 from acceptance.protocol_a1_independent.support import wait, HERE
 
 from . import oracle

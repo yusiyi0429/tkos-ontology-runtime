@@ -23,7 +23,7 @@ from . import cases_concurrency as concurrent, cases_disclosure as disclosure
 from . import storage
 from . import cases_sources, cases_review
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 NEW_TABLES = {'gov_formation_round_state', 'gov_round_formal_submissions',
               'gov_composition_confirmations', 'gov_mission_index', 'gov_activation_records'}
 MUTABLE_TABLES = {'gov_formation_round_state', 'gov_round_formal_submissions'}

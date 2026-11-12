@@ -69,18 +69,13 @@ type = "layers"
 containers = ["memory_service_runtime.governed"]
 layers = [
     "routes : task_writeback_routes : oauth_routes",
-    "service : workbench : a2_service : credential_invites : login_accounts : world_structure",
-    """protocol : readers : a2_readers \
+    "service : workbench : credential_invites : login_accounts : world_structure",
+    """protocol : readers \
     : world_v01_readers : world_v02_readers : world_v03_readers \
     : world_v01_lifecycle : world_v02_lifecycle : world_v03_lifecycle \
     : world_v01_context : world_v02_context : world_v03_context : world_v02_list : world_v03_list : task_writeback : task_quality \
     : world_roster""",
     "db : canon : errors : models : strict_types : list_query : world_common",
-]
-# 读取层直接调服务层或工作台。
-ignore_imports = [
-    "memory_service_runtime.governed.a2_readers -> memory_service_runtime.governed.workbench",
-    "memory_service_runtime.governed.readers -> memory_service_runtime.governed.service",
 ]
 
 [[tool.importlinter.contracts]]

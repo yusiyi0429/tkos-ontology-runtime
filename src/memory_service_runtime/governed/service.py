@@ -965,24 +965,10 @@ class ActionExecution:
         return _receipt(row)
 
 
-# ---------------------- A2 execution factory ----------------------
-
-A2_ACTION_NAMES = frozenset({
-    "open_formation_round", "amend_formation_round",
-    "publish_domain_submission", "form_company_composition",
-    "confirm_company_composition", "activate_company_composition",
-})
-
-
 def _execution_factory(conn: Any, ctx: Any, request: ActionRequest) -> ActionExecution:
-    """Pick the right ActionExecution subclass for the request.
-
-    The A2Execution subclass (owned by a2_service) handles the six A2 actions
-    and A2 source writes (CompanyReference / CapacityObservation create_object
-    and propose_revision).  Every other command goes through the legacy
-    ActionExecution.  The a2_service module is imported lazily so this module's
-    import graph does not depend on Contract-A support being installed.
-    """
+    """Pick the right ActionExecution subclass for the request: world 0.3 and
+    0.2 claim their own commands, every other command goes through the legacy
+    ActionExecution."""
     # 声明了已退役的契约版本只看请求本身就拒，不碰任何对象，不泄漏对象在不在；world 0.3、0.2 按声明的契约版本认领。
     protocol.refuse_retired(request.contract_version)
     from . import world_v02, world_v03
@@ -990,52 +976,7 @@ def _execution_factory(conn: Any, ctx: Any, request: ActionRequest) -> ActionExe
         return world_v03.execution(conn, ctx, request)
     if world_v02.WorldExecution.handles_request(conn, ctx, request):
         return world_v02.WorldExecution(conn, ctx, request)
-    from . import a2_service
-    if a2_service.A2Execution.handles_request(conn, ctx, request):
-        return a2_service.A2Execution(conn, ctx, request)
     return ActionExecution(conn, ctx, request)
-
-
-# ---- A2 receipt replay dispatch (server-side of A2 readers' authorize_receipt) ----
-
-
-def _a2_receipt_target_ids(conn: Any, ctx: Any, receipt: dict[str, Any]) -> list[str]:
-    """All object IDs the receipt transitively references. Used to decide
-    whether the replay path should defer to the A2 readers' authorization.
-    """
-    ids: set[str] = set()
-    if receipt.get("target_object_id"):
-        ids.add(str(receipt["target_object_id"]))
-    for item in receipt.get("object_versions", []):
-        if item.get("object_id"):
-            ids.add(str(item["object_id"]))
-    for ref in receipt.get("result", {}).get("referenced_object_ids", []):
-        ids.add(str(ref))
-    return [oid for oid in ids if oid]
-
-
-def _is_a2_receipt(conn: Any, ctx: Any, receipt: dict[str, Any]) -> bool:
-    """True iff the receipt is for a Contract-A bound object — the action
-    name alone is not enough: A2 source create/propose receipts also count as
-    A2, while a generic legacy receipt whose target happens to share a name
-    with an A2 object must not be misrouted.
-    """
-    if receipt.get("action_type") in A2_ACTION_NAMES:
-        return True
-    from . import protocol as _proto
-    candidates: list[str] = []
-    if receipt.get("target_object_id"):
-        candidates.append(str(receipt["target_object_id"]))
-    candidates.extend(_a2_receipt_target_ids(conn, ctx, receipt))
-    seen: set[str] = set()
-    for object_id in candidates:
-        if object_id in seen:
-            continue
-        seen.add(object_id)
-        binding = _proto.current_binding(conn, ctx.scope_id, object_id)
-        if binding is not None and binding["protocol_id"] == "tkos.contract-a":
-            return True
-    return False
 
 
 def _replay(conn: Any, ctx: Any, request: ActionRequest, digest: str) -> dict[str, Any] | None:
@@ -1049,9 +990,7 @@ def _replay(conn: Any, ctx: Any, request: ActionRequest, digest: str) -> dict[st
     # 按回执里的契约版本判权（world 0.3 契约第 1.5 节，ADR-0011 决定 4）：各版本读侧复核当前权限时，激活策略取写给
     # 这个版本的那一版（db.authorize_domain）。升级前提交的 0.2 动作升级后重试照样拿到原回执，冻结的读侧一行不改。
     judged = replace(ctx, replay_contract_version=row["result"].get("contract_version"))
-    # A2 source create/propose receipts are also A2, so replay must dispatch
-    # based on real target/object IDs + binding, not only the six action names.
-    from . import world_v01_readers, world_v02_readers, world_v03_readers
+    from . import readers, world_v01_readers, world_v02_readers, world_v03_readers
     if world_v03_readers.is_receipt(row):
         world_v03_readers.authorize_receipt(conn, judged, row, replay=True)
     elif world_v02_readers.is_receipt(row):
@@ -1060,16 +999,7 @@ def _replay(conn: Any, ctx: Any, request: ActionRequest, digest: str) -> dict[st
         world_v03_readers.refuse_replay_if_revoked_after_upgrade(conn, judged, row)
     elif world_v01_readers.is_receipt(row):
         world_v01_readers.authorize_receipt(conn, judged, row, replay=True)
-    elif _is_a2_receipt(conn, ctx, row):
-        # A2 receipts use the A2 readers' authorization path. A DRI of one
-        # member domain may have legitimate read access to a successful
-        # multi-scope receipt even when their primary domain is not the
-        # receipt's company domain; the generic company-domain check would
-        # deny that. The A2 reader authorizes by actor identity, current
-        # Round membership, or current read rights on the company domain.
-        from . import a2_readers
-        a2_readers.authorize_receipt(conn, ctx, row)
-    else:
+    elif not readers.authorize_contract_a_receipt(conn, ctx, row):
         # Reauthorize before returning a historical success, including every
         # linked dependency and any target whose domain rights have since
         # been revoked.

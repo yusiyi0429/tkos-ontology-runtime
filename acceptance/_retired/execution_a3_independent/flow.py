@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import uuid
 
-from acceptance.composition_a2_independent.flow import Flow as A2Flow
+from acceptance._retired.composition_a2_independent.flow import Flow as A2Flow
 
 
 def uid():

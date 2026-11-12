@@ -543,6 +543,169 @@ def test_retired_a3_commands_over_http_401_without_bearer_then_422_before_any_lo
         assert response.json()["error"]["code"] == "INVALID_REQUEST"
 
 
+# ------------------------------------------------- A2 company composition retired (#245)
+
+A2_TYPES = ("CompanyReference", "CapacityObservation", "FormationRound", "DomainSubmission",
+            "CompanyComposition", "Mission", "DomainCommitment")
+DOCS = Path(__file__).resolve().parents[2] / "docs"
+
+
+def _installed_registry(name):
+    """A Contract-A registry as installed before the retirement (docs/runtime-a2-registry.json, or the A3 one that
+    carries the A2 types too)."""
+    content = canon.load_json_strict((DOCS / name).read_text(encoding="utf-8"))
+    return {profile.CONTRACT_A_PROTOCOL_ID: {"contract_version": profile.CONTRACT_A_CONTRACT_VERSION,
+                                             "content": content}}
+
+
+def _says_a2_retired_use_world(error, object_type):
+    body = error.body()["error"]
+    assert body["code"] == "PROTOCOL_NOT_SUPPORTED"
+    assert body["message"].startswith(f"{object_type} under tkos.contract-a/0.1 (A2 company composition) is retired")
+    assert "contract_version tkos.world/0.3" in body["message"]
+
+
+@pytest.mark.parametrize("registry", ["runtime-a2-registry.json", "runtime-a3-registry.json"])
+@pytest.mark.parametrize("object_type", A2_TYPES)
+@pytest.mark.parametrize("action_type", ["propose_revision", "accept_commitment", "confirm_decision"])
+def test_writes_on_a2_objects_are_retired_where_the_registry_installed_a2(registry, object_type, action_type):
+    conn = contract_a_env(registries=_installed_registry(registry), object_types={OID: object_type})
+    error = expect("PROTOCOL_NOT_SUPPORTED", protocol.gate_target_action, conn, SCOPE, OID, action_type,
+                   profile.CONTRACT_A_CONTRACT_VERSION)
+    _says_a2_retired_use_world(error, object_type)
+
+
+@pytest.mark.parametrize("object_type", A2_TYPES)
+def test_creating_an_a2_object_is_retired_where_the_registry_installed_a2(object_type):
+    conn = FakeConn(scope_policy=contract_a_policy_row(),
+                    profiles={(A_PROFILE_ID, A_PROFILE_REVISION): contract_a_profile_row()},
+                    registries=_installed_registry("runtime-a2-registry.json"))
+    error = expect("PROTOCOL_NOT_SUPPORTED", lambda: protocol.resolve_creation(
+        conn, SCOPE, DOMAIN, object_type, profile.CONTRACT_A_CONTRACT_VERSION, action_type="create_object"))
+    _says_a2_retired_use_world(error, object_type)
+
+
+@pytest.mark.parametrize("object_type", A2_TYPES)
+def test_contract_a_registries_that_never_had_a2_answer_as_before(object_type):
+    conn = contract_a_env(object_types={OID: object_type})
+    for action_type in ("propose_revision", "accept_commitment"):
+        expect("ACTION_NOT_SUPPORTED_FOR_PROTOCOL", protocol.gate_target_action, conn, SCOPE, OID, action_type,
+               profile.CONTRACT_A_CONTRACT_VERSION)
+    expect("PROTOCOL_UPGRADE_REQUIRED", protocol.gate_target_action, conn, SCOPE, OID, "propose_revision", None)
+
+
+def test_a_registry_with_a2_and_a3_names_each_family_in_its_own_refusal():
+    conn = contract_a_env(registries=_installed_registry("runtime-a3-registry.json"),
+                          object_types={OID: "CompanyReference"})
+    error = expect("PROTOCOL_NOT_SUPPORTED", protocol.gate_target_action, conn, SCOPE, OID,
+                   "record_outcome_assessment", profile.CONTRACT_A_CONTRACT_VERSION)
+    assert error.message.startswith("record_outcome_assessment on CompanyReference under tkos.contract-a/0.1 "
+                                    "(A3 execution handover) is retired")
+    error = expect("PROTOCOL_NOT_SUPPORTED", protocol.gate_target_action, conn, SCOPE, OID, "propose_revision",
+                   profile.CONTRACT_A_CONTRACT_VERSION)
+    _says_a2_retired_use_world(error, "CompanyReference")
+
+
+@pytest.mark.parametrize("object_type", A2_TYPES)
+def test_an_a2_object_reads_as_plain_contract_a_metadata(object_type):
+    conn = contract_a_env(registries=_installed_registry("runtime-a2-registry.json"),
+                          object_types={OID: object_type})
+    metadata = protocol.require_read_support(conn, SCOPE, OID)
+    assert metadata["interpretation_status"] == "contract_a_metadata_read_only"
+    assert metadata["protocol_id"] == profile.CONTRACT_A_PROTOCOL_ID
+
+
+def _a2_shaped_commands():
+    envelope = {"expected_versions": [], "idempotency_key": "a2-retired-http-boundary-0001",
+                "reason": "retired A2 command", "contract_version": profile.CONTRACT_A_CONTRACT_VERSION}
+    target = {"object_id": OID, "revision_id": OID, "expected_version": 1}
+    reference = {"title": "公司 Reference", "statement": "本期要什么", "period_id": DOMAIN}
+    return [
+        {**envelope, "action_type": "create_object", "target": None,
+         "params": {"object_type": "CompanyReference", "domain_id": DOMAIN, "payload": reference}},
+        {**envelope, "action_type": "propose_revision", "target": target, "params": {"payload": reference}},
+        {**envelope, "action_type": "open_formation_round", "target": None,
+         "params": {"company_id": DOMAIN, "period_id": DOMAIN}},
+        {**envelope, "action_type": "activate_company_composition", "target": target, "params": {}},
+    ]
+
+
+def test_retired_a2_commands_over_http_401_without_bearer_then_422_before_any_lookup():
+    from fastapi.testclient import TestClient
+    from memory_service_app.main import app
+
+    client = TestClient(app)
+    for body in _a2_shaped_commands():
+        for path in ("/v1/actions", "/v1/actions/prepare"):
+            response = client.post(path, json=body)
+            assert response.status_code == 401
+            assert response.json()["error"]["code"] == "UNAUTHENTICATED"
+            response = client.post(path, json=body, headers={"Authorization": "Bearer synthetic-a2-retired"})
+            assert response.status_code == 422
+            assert response.json()["error"]["code"] == "INVALID_REQUEST"
+
+
+
+EVIDENCE = "00000000-0000-0000-0000-0000000000e1"
+
+
+def _evidence_receipt(action_type="upload_evidence"):
+    return {"receipt_id": "00000000-0000-0000-0000-0000000000f1", "action_type": action_type,
+            "principal_id": "00000000-0000-0000-0000-000000000009", "status": "succeeded",
+            "result": {"domain_id": DOMAIN, "object_id": EVIDENCE, "referenced_object_ids": [EVIDENCE]},
+            "object_versions": [{"object_id": EVIDENCE, "object_version": 1}], "target_object_id": EVIDENCE}
+
+
+def _judge_receipt(monkeypatch, receipt, *, protocol_id, object_readable=True, read_supported=True):
+    from types import SimpleNamespace
+    from memory_service_runtime.governed import db, readers
+
+    calls = []
+
+    def object_row(conn, ctx, object_id):
+        if not object_readable:
+            raise GovernedError("NOT_FOUND", "The requested record is unavailable.", status=404)
+        return {"object_id": object_id}
+
+    def require_read_support(conn, scope_id, object_id):
+        if not read_supported:
+            raise GovernedError("PROTOCOL_NOT_SUPPORTED", "read support withdrawn", status=409)
+
+    monkeypatch.setattr(db, "object_row", object_row)
+    monkeypatch.setattr(db, "authorize_domain", lambda conn, ctx, domain_id, *args, **kwargs: calls.append(domain_id))
+    monkeypatch.setattr(protocol, "current_binding", lambda conn, scope_id, object_id: {"protocol_id": protocol_id})
+    monkeypatch.setattr(protocol, "require_read_support", require_read_support)
+    ctx = SimpleNamespace(scope_id=SCOPE, principal_id="00000000-0000-0000-0000-000000000009", assignments=[{}])
+    try:
+        readers.authorize_receipt(None, ctx, receipt)
+    except GovernedError as exc:
+        return (exc.code, exc.status, exc.message), calls
+    return "ok", calls
+
+
+@pytest.mark.parametrize("withheld", ["object", "read_support"])
+def test_a_contract_a_evidence_receipt_is_still_judged_per_referenced_object(monkeypatch, withheld):
+    """Contract-A 上的证据上传回执不属于 A2；A2 退役前它由 A2 读侧逐个引用对象判权（读不到、或登记撤了读支持，都是
+    404 Receipt was not found），退役后照旧。"""
+    answer, _ = _judge_receipt(monkeypatch, _evidence_receipt(), protocol_id=profile.CONTRACT_A_PROTOCOL_ID,
+                               object_readable=withheld != "object", read_supported=withheld != "read_support")
+    assert answer == ("NOT_FOUND", 404, "Receipt was not found")
+
+
+def test_a_readable_contract_a_evidence_receipt_is_served_and_a_legacy_one_still_checks_its_domain(monkeypatch):
+    assert _judge_receipt(monkeypatch, _evidence_receipt(), protocol_id=profile.CONTRACT_A_PROTOCOL_ID) == ("ok", [])
+    assert _judge_receipt(monkeypatch, _evidence_receipt(), protocol_id=profile.LEGACY_PROTOCOL_ID) == ("ok", [DOMAIN])
+    answer, _ = _judge_receipt(monkeypatch, _evidence_receipt(), protocol_id=profile.LEGACY_PROTOCOL_ID,
+                               read_supported=False)
+    assert answer == "ok"
+
+
+def test_a_receipt_of_a_retired_a2_composition_action_is_no_longer_served(monkeypatch):
+    answer, _ = _judge_receipt(monkeypatch, _evidence_receipt("confirm_company_composition"),
+                               protocol_id=profile.CONTRACT_A_PROTOCOL_ID)
+    assert answer == ("NOT_FOUND", 404, "Receipt was not found")
+
+
 # ------------------------------------------------- Method 0.1–0.5 retired (#245)
 
 METHOD_VERSIONS = ("tkos.method/0.1", "tkos.method/0.2", "tkos.method/0.3", "tkos.method/0.4", "tkos.method/0.5")

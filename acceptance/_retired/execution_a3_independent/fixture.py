@@ -11,7 +11,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from acceptance.composition_a2_independent.fixture import register_contract
+from acceptance._retired.composition_a2_independent.fixture import register_contract
 from acceptance.protocol_a1_independent.support import private_json
 from acceptance.world_common.fixture import seed_authority as seed_a2_authority
 

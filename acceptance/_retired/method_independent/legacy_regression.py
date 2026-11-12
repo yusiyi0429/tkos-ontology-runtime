@@ -17,7 +17,7 @@ A3_TABLES = A3_MUTABLE | {'gov_execution_authorities', 'gov_acceptance_appointme
 def main():
     suite = sys.argv.pop(1)
     if suite == 'a2':
-        from acceptance.composition_a2_independent import run
+        from acceptance._retired.composition_a2_independent import run
     elif suite == 'a3':
         from acceptance._retired.execution_a3_independent import run
     else:

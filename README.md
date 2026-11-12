@@ -2,65 +2,70 @@
 
 TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入同一个地方，人和 Agent 按权限取到带出处的上下文，改动经有权的人确认后带版本写回，供下一次使用。
 
-当前主线是 `tkos.world/0.2`（业务世界模型，2026-09-30 锁版）：
+底下是同一个治理内核：PostgreSQL 保存权威状态与审计记录，版本化 S3/MinIO 保存原始证据，API 只接受有权限、带版本和幂等键的动作，Worker 执行已授权的外部效果。当前主线协议是 `tkos.world/0.3`（业务世界模型），与 0.2 并存。
 
-- **写入**：人、系统与 Agent 在运行中记事件、写状态快照、修订对象、开始与交付、提出和流转问题；承诺、确认等门由有权的人记，或经委托代记并留下代记标注。
-- **读取**：取对象、状态、事件与列对象；取上下文沿主干组装成带引用的上下文包，每次都留存。
-- **接入**：都经 HTTP 面。天枢（即 Clark）直接调 HTTP；Agent 用 world 插件（本机 `tkos-world-mcp` 2026-11-20 下线），人和脚本用 `tkos-world`，见[接入说明](docs/world-onboarding.md)。
+## 现有功能
 
-world 插件应用通过独立 `/app/mcp` 提供本人对话操作、跨 Agent 已同步工作恢复及获准来源到 Task 的归位，见[接入包](plugins/world/README.md)和[连接说明](docs/world-plugin-connection.md)。来源读取、必要增量转存和重要业务修改分别授权；源码、接入包与真实安装/业务验收分别留证。
+### 业务世界模型（`tkos.world/0.3`、`0.2`）
 
-底下是同一个治理内核：PostgreSQL 保存权威状态与审计记录，版本化 S3/MinIO 保存原始证据，API 只接受有权限、带版本和幂等键的动作，Worker 执行已授权的外部效果。
+- **对象**：公司、战略、责任单元、长期目标、周期目标、Mission、Task、Activity，各有责任人和上下级主干；人与 Agent 是由身份和角色指派投影出来的责任主体，不是一类对象。
+- **写入**：记事件、写状态快照、建对象与修订、指派、开始与交付、提出并流转问题。承诺、确认等门由有权的人记，也可经委托让 Agent 代记并留下代记标注。每次写入都分准备与提交两段，带乐观并发、幂等键和回执。
+- **读取**：取对象、状态与事件，列对象、按外部引用找，名册（域、人与 Agent、角色指派），待办的门。取上下文沿主干组装成按六问组织、带引用的上下文包，每次都留存；另有按公司取全局材料的只读入口，供会议分析。
+- **版本**：0.3（2026-10-15 锁版）与 0.2（2026-09-30 锁版）并存，没升级的 scope 照用 0.2；事件按记录时的契约版本解释。契约见 [0.3](docs/contracts/tkos-world-0.3.md)、[0.2](docs/contracts/tkos-world-0.2.md)，登记与 profile 的钉定哈希见[锁版检查点](docs/world-v03-freeze-checkpoint.md)。契约、登记或 profile 再改，都要追加重钉迁移。
 
-现状：0.2 试用实例已上线，供天枢联调与首批业务试用；正式 profile 尚未放开（[ADR-0008](docs/adr/0008-enterprise-identity-and-formal-profile-path.md)），未做生产部署。
+### 接入
 
-## 当前版本
+| 入口 | 给谁用 | 做什么 |
+| --- | --- | --- |
+| HTTP（`/v1/world/*`、`/v1/actions`、`/v1/objects*`、`/v1/context-packs`） | 天枢、Nexus、脚本 | Bearer 凭证；一人一枚本人凭证，另有只读凭证（只能读、能取上下文）。示例见[给天枢的请求与返回](docs/world-v03-tianshu-examples.md) |
+| world 插件（远程 MCP `/app/mcp`） | 成员的 Agent（Codex、Claude Code 等） | 邮箱加密码经 OAuth 登录；对话里准备并核对普通事实、审阅并应用一处 Task 改动、办 26 项有限的个人动作（门、创建、指派、开始、交付、委托的登记与撤销等）；工作项跨 Agent 保存与恢复；获准来源（会议结论、工作交接、本机会话）按增量归位到准确 Task，来源更正与覆盖可查。见[接入包](plugins/world/README.md)、[接入说明](docs/world-onboarding.md) |
+| 老入口：远程 MCP `/mcp`、本机 `tkos-world-mcp`、技能 `tkos-world` 与 `tkos-world-daily` | 尚未迁到插件的人 | 2026-11-20 18:00（UTC+8）下线，见[迁移步骤](docs/world-onboarding.md) |
+| 命令行 `tkos-world`、`tkos-gate`、`tkos-task-writeback` | 维护方 | [命令行](docs/world-cli.md)；`tkos-world update` 从服务取它在跑的版本 |
+| World Capture（可选的本机组件） | 愿意让本机会话增量进入 world 的人 | 自己的 OAuth 客户端、系统安全存储里的令牌，原来源 Agent 在线提炼，不随 world 发布；见 [`packages/world-capture-host`](packages/world-capture-host/README.md) |
 
-当前 Release 为 [v0.10.0](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.10.0)，是功能版，带 13 个只追加迁移（迁移头 0044 → 0057）：
+面向天枢与 Nexus 的两组应用接口：`/v1/task-writeback/*`（会议结论到 Task 的审阅式写回，[接口](docs/task-writeback-v01.md)）；`/v1/world-service/sources/*` 与 `/v1/world-app/service-candidates`（控制面登记的服务来源，只能写到被限定的目标）。公司全局取材见[说明](docs/world-company-context.md)，来源异常提醒（飞书，需配置，默认关）见[说明](docs/world-source-notifications.md)。
 
-- world 插件产品化（#276）：插件连接包与 `/app/mcp` 入口，对话里准备核对事实、审阅 Task 改动与有限个人动作，跨 Agent 的持久工作项，获准来源归位与覆盖查询；
-- 可选本机采集组件：自己的 OAuth 客户端与系统安全存储，每台设备一个长期客户端，RFC 7009 自助吊销，原来源 Agent 在线提炼；
-- 授权码送往非本机地址前多一张确认页（#311）。
+### 治理内核与运维
 
-冻结的契约、登记与 profile 钉定都没变，`tkos.world/0.3` 仍是 2026-10-15 的锁版。升级会应用 0045–0057，回退要整库恢复。见[发布说明](docs/releases/v0.10.0.md)；远程 MCP 与邮箱加密码登录见 [v0.9.0](docs/releases/v0.9.0.md)，更早的见各版发布说明。tag、包版本、离线包与镜像标签用同一个版本号。仓库是私有的，Release 附件要用登录过的 `gh release download` 下载。
+- **治理**：不可变的对象修订与回执，业务、审计与回执同一个事务；每个 scope 一道授权栅栏，行级安全按 scope 生效；允许谁做哪个动作写在库里的激活策略里。证据（legacy 与 Contract-A）进版本化对象存储，库里只存哈希与版本；存储不可用回 503 `EVIDENCE_UNAVAILABLE`，不降级。
+- **忙与不可用分开**：等栅栏超时、语句超时、连接池借满回 503 `SERVICE_BUSY` 并带 `Retry-After`，什么都没提交；调用方照说明重试，写入沿用原幂等键。
+- **Worker**：持久任务队列（租约、重试、心跳），任务类型是白名单；外部效果在执行时重新校验当前授权。
+- **控制面** `tkos-governed-control`：只认迁移所有者身份，单事务、失败全回滚。装 profile、登记与策略，签发、轮换与吊销凭证和邀请码，停写，把 scope 从 0.2 原地升到 0.3，配置服务来源，以及结构核心的两条命令 `install-structure-policy`、`structure-apply`（名册与域的改动按[结构规则](docs/adr/0022-structure-management-by-authorized-people.md)办，改前改后都留历史；暂不开 HTTP）。
+- **追踪**：world-mcp 的每次工具调用可发一条 trace 到 Langfuse，默认关（`TKOS_WORLD_MCP_TRACING=langfuse` 才开，私钥只从文件读）；写入记回执级字段，读取只记元数据。
 
-## World 0.2
+### 兼容入口
 
-- **契约**：[tkos-world-0.2.md](docs/contracts/tkos-world-0.2.md)，登记与 profile 见 [world-registry-0.2.json](docs/contracts/world-registry-0.2.json)、[world-profile-0.2.json](docs/contracts/world-profile-0.2.json)，钉定哈希见[锁版检查点](docs/world-v02-freeze-checkpoint.md)。契约、登记或 profile 再改，都要追加重钉迁移。
-- **接入**：[接入说明](docs/world-onboarding.md)（Codex、Claude Code 经 world 插件，含老入口迁移），[命令行](docs/world-cli.md)，[MCP 与 Codex](docs/world-mcp-codex.md)，给天枢的 [HTTP 请求与返回示例](docs/world-v02-tianshu-examples.md)。
-- **试用实例 world**：`https://world.example.com`。部署、加域、加主体与调角色见 [deploy/world-02/](deploy/world-02/README.md)（部署目录沿用原代号 world-02）。
-- **独立验收**：[acceptance/world_v02/](acceptance/world_v02/README.md)。决策记录在 [docs/adr/](docs/adr/)。
+与 0.3、0.2 并存，各自保留对象含义、角色与生效规则，语义互不改写（[ADR-0001](docs/adr/0001-world-protocol-beside-frozen-method.md)）。
 
-## 其他协议（兼容与回归）
+- **legacy v0.2**：DRI 交付闭环（派单、v1、退回、v2、验收），[契约](docs/runtime-v0.2-dri-delivery-contract.md)、[联调报告](docs/clark-v0.2-acceptance-report.md)。
+- **Contract-A 的 A1**：协议登记、归属与围栏，[说明](docs/runtime-a1-protocol.md)。
+- **Clark 只读接口**：`/api/v1/context/*`、`/api/v1/entities*`，走 `ADAPTER_AUTH`。
+- **叙述兼容**：`POST /v1/context-graph/narrative`，默认关闭（`TKOS_NARRATIVE_ENABLED`），只读，不产生业务记录，[契约](docs/narrative-convergence-contract.md)。
 
-与 0.2 并存，各自保留对象含义、角色与生效规则，语义互不改写（[ADR-0001](docs/adr/0001-world-protocol-beside-frozen-method.md)）。
+### 已退役
 
-| 协议 | 是什么 | 状态 | 文档 |
-| --- | --- | --- | --- |
-| `tkos.world/0.1` | 0.2 的前一版：九类对象、内容块、状态快照与事件，按主干组装上下文 | v0.5.0；联调实例 world-lab 2026-10-08 起停用；写入已退役（#245），读历史保留 | [契约](docs/contracts/tkos-world-0.1.md)、[验收报告](docs/world-v01-acceptance-report.md) |
-| `tkos.method/0.5` | 按本体 v0.7 把 M1 对象落进正式链 | 已冻结；已退役（#245） | [契约](docs/contracts/tkos-method-0.5.md)、[状态](docs/method-05-implementation-status.md) |
-| `tkos.method/0.4`、`tkos.workspace/0.2` | CEO Agent 立项、Agreement 全体确认、多 PCO 整组激活；无业务锚点的独立来源场景 | v0.4.0，已冻结；两者都已退役（#245） | [契约](docs/contracts/tkos-method-0.4.md)、[workspace 0.2](docs/contracts/tkos-workspace-0.2.md)、[验收矩阵](docs/method-04-acceptance-matrix.md) |
-| `tkos.method/0.3` | Architecture、Operating State、Problem 移交 M1A | v0.3.0；已退役（#245） | [接口包](docs/runtime-anchors-v03-integration.md)、[契约](docs/contracts/tkos-method-0.3.md) |
-| `tkos.method/0.1`、0.2 | M1A 战略研究与更新、M1B 经营目标核对与定稿；0.2 生命周期 | 历史基线；已退役（#245） | [API](docs/runtime-method-api.md)、[验收报告](docs/runtime-method-acceptance-report.md)、[0.2 对照](docs/runtime-lifecycle-v02-integration.md) |
-| `tkos.workspace/0.1` | Clark 月度核对、周进展与会议工作面的场景接口 | v0.3.0；已退役（#245） | [伙伴接入契约](docs/clark-workspace-integration.md) |
-| Contract-A（A1–A3） | 协议治理、公司组合、DRI–IC 执行交接 | 实验 profile；A2 公司组合、A3 执行交接已退役（#245） | [A2 API](docs/runtime-a2-api.md)、[A3 API](docs/runtime-a3-api.md)、[A3 验收](docs/runtime-a3-acceptance-report.md) |
-| legacy v0.2 | DRI 交付闭环：派单、v1、退回、v2、验收 | Clark 本地联调已通过 | [契约](docs/runtime-v0.2-dri-delivery-contract.md)、[联调报告](docs/clark-v0.2-acceptance-report.md) |
+`tkos.method/0.1`–`0.5`、Workspace 场景、治理工作台与看板读面、A2 公司组合、A3 执行交接已删除，`tkos.world/0.1` 的写入已撤、只留读历史（#245）；对应的写入与路径一律被拒，对接方的影响见 [v0.11.0 发布说明](docs/releases/v0.11.0.md)。
 
-另有一个默认关闭的本机入口：[叙述兼容](docs/narrative-convergence-contract.md)（`POST /v1/context-graph/narrative`，`TKOS_NARRATIVE_ENABLED`）。
+## 部署与发布
+
+- **实例**：`https://world.example.com`（试用，部署目录沿用原代号 world-02）。库在外接的 PostgreSQL，证据在外接的 S3 兼容存储（[ADR-0019](docs/adr/0019-world-external-database.md)）；部署、加域、加主体与调角色见 [deploy/world-02/](deploy/world-02/README.md)，换版用[外接版换版套件](deploy/world-02/external-swap/README.md)（`.env` 按 digest 引用镜像，并检查没有回退到旧名）。正式 profile 尚未放开（[ADR-0008](docs/adr/0008-enterprise-identity-and-formal-profile-path.md)）。
+- **Release**：当前为 [v0.11.0](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.11.0)（[发布说明](docs/releases/v0.11.0.md)，历史版本见 [docs/releases/](docs/releases/)）。每个架构一个离线包，只含两个镜像 `tkos/world-ontology-runtime`、`tkos/world-ontology-worker`（API 镜像自带备份用的 PostgreSQL 17 客户端）和外接版部署文件；库与对象存储由使用方提供，Clark 与宿主机 Nginx 不在包内。附件还有 wheel、sdist、`SHA256SUMS` 与 manifest。tag、包版本、离线包与镜像标签用同一个版本号；仓库是私有的，附件要用登录过的 `gh release download` 下载。
+- **做法**：[离线包](deploy/offline-release/README.md)、[部署边界](docs/deployment.md)。迁移只追加，升级后要跑 `db-admin grants` 与 `verify`；根目录没有可直接投产的 Compose。
 
 ## 代码结构
 
 | 目录 | 用途 |
 | --- | --- |
-| `src/memory_service_runtime/governed/` | 治理内核：对象、动作、授权、证据与回执，各协议的实现 |
+| `src/memory_service_runtime/governed/` | 治理内核：对象、动作、授权、证据与回执，world 0.2、0.3 与 legacy、Contract-A 的实现，OAuth 登录 |
 | `src/memory_service_runtime/` | 持久队列与 Worker |
 | `src/memory_service_app/` | FastAPI、迁移（只追加）与配置 |
 | `src/memory_service/` | 更早的 Memory 核心 |
-| `src/adapter/` | 保留的 Clark 只读兼容接口 |
-| `src/tkos_world_mcp/`、`src/tkos_world_cli/` | `tkos-world-mcp` 与 `tkos-world` |
-| `acceptance/` | 各协议的独立验收矩阵，每个目录有自己的 README |
+| `src/adapter/` | 保留的 Clark 只读接口 |
+| `src/tkos_world_mcp/`、`src/tkos_world_cli/`、`src/tkos_world_gate/` | `tkos-world-mcp`（含远程入口）、`tkos-world`、`tkos-gate` |
+| `plugins/world/`、`packages/` | world 插件包；World Capture 与本机宿主 |
+| `acceptance/` | 各协议的独立验收矩阵，每个目录有自己的 README；退役家族的在 `_retired/`，不再复跑 |
 | `experiments/` | world 0.1、0.2 的播种与实验 |
-| `skills/` | 老技能 `tkos-world`、`tkos-world-daily`：已并入 world 插件（`world-ask`、`world-daily`），`tkos-world update` 不再装；2026-11-20 下线后删 |
+| `skills/` | 老技能 `tkos-world`、`tkos-world-daily`：已并入插件，`tkos-world update` 不再装；2026-11-20 下线后删 |
 | `deploy/` | 离线发布与 world 等实例 |
 | `docs/` | 契约、ADR、发布说明与验收报告 |
 
@@ -73,7 +78,9 @@ world 插件应用通过独立 `/app/mcp` 提供本人对话操作、跨 Agent �
 ```bash
 uv sync --frozen --extra s3
 uv run pytest tests -q -m "not db"          # 无库测试，不需要 DATABASE_URL
+uv run lint-imports                          # governed 的 import 分层
 uvx ruff@0.16.7 check --select E9,F63,F7,F82 src tests acceptance scripts deploy experiments
+npm --prefix packages/world-capture test     # 本机来源增量库（Node 22）
 python3 acceptance/runtime/infra.py up       # 本机隔离 PostgreSQL＋MinIO；CI 用 attach 接一次性服务容器
 python3 acceptance/runtime/infra.py run -- .venv/bin/python -m pytest tests -q -m "db and not owner"
 python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytest tests -q -m owner
@@ -81,9 +88,5 @@ uv build
 ```
 
 要数据库的测试都标了 `db`，没有 `DATABASE_URL` 时直接失败。应用角色那一轮在 RLS 生效下跑全部数据库测试，迁移所有者那一轮只跑标了 `owner` 的。这些测试不代替各协议的独立验收矩阵：矩阵按 `acceptance/` 下各目录的 README 运行，新建隔离库统一用 [`acceptance/isolated_db/database.py`](acceptance/isolated_db/README.md)，不连 54350/54351 的 Clark 联动栈。本地凭据（`.runtime-acceptance/`）与运行产物（`artifacts/`）不提交。
-
-## 部署与来源
-
-离线包（2026-11-12 起）只含 Runtime API、Worker 两个镜像和外接版部署文件，库和对象存储由使用方提供，Clark 与宿主机 Nginx 不在包内（v0.10.0 及以前是五类镜像，另带 PostgreSQL 17＋pgvector、MinIO Server 与 MinIO Client）；历史版本的发布说明在 [docs/releases/](docs/releases/)。远程试点还要环境初始化与部署验收，见[部署边界](docs/deployment.md)；根目录没有可直接投产的 Compose。
 
 本仓库以独立源代码快照初始化，来源及基线见 [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md)。

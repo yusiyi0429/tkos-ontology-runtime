@@ -293,7 +293,7 @@ def main():
         raise ValueError("Use fresh output and private paths")
     h = MethodHarness(args.env_file.resolve(), args.output.resolve(), args.private.resolve())
     try:
-        run(h, Path(__file__).resolve().parents[2] / "src", args.output.resolve())
+        run(h, Path(__file__).resolve().parents[3] / "src", args.output.resolve())
     finally:
         h.close()
 

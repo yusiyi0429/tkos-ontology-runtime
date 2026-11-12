@@ -704,7 +704,7 @@ def main():
     if args.output.exists() or args.private.exists():
         raise ValueError("Use fresh private and output directories")
     h = MethodHarness(args.env_file, args.output, args.private)
-    source = Path(__file__).resolve().parents[2] / "src"
+    source = Path(__file__).resolve().parents[3] / "src"
     initial = source_manifest(source)
     try:
         checks, details = run(h, source, args.output, args.sources_dir)

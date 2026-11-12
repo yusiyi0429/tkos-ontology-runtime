@@ -34,21 +34,14 @@ RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
     python -m pip install --no-cache-dir --no-index --find-links=/wheels "tkos-memory-service[s3,mcp,tracing]==$VERSION"
 
 # Installation is explicit; startup never seeds identities or runs migrations.
-# Every protocol this build supports can be installed from inside the image: profiles,
-# the exact contract bytes they pin, the ontology/world registries, and support registries.
-COPY docs/contracts/method-profile.json docs/contracts/method-profile-0.2.json docs/contracts/method-profile-0.3.json \
-     docs/contracts/method-profile-0.4.json docs/contracts/method-profile-0.5.json docs/contracts/world-profile-0.1.json \
-     docs/contracts/world-profile-0.2.json docs/contracts/world-profile-0.3.json \
-     docs/contracts/tkos-method-0.1.md docs/contracts/tkos-method-0.2.md docs/contracts/tkos-method-0.3.md \
-     docs/contracts/tkos-method-0.4.md docs/contracts/tkos-method-0.5.md docs/contracts/tkos-world-0.1.md \
+# 镜像只带还装得上的协议的安装材料：world 0.2、0.3 的 profile、它们钉定的契约字节、world 登记与支持登记。
+# legacy 与 Contract-A 的材料编在包里。已退役的 Method、world 0.1、A2、A3 的材料不再拷（#245）；
+# 读 world 0.1 的历史用包里随附的那份登记。
+COPY docs/contracts/world-profile-0.2.json docs/contracts/world-profile-0.3.json \
      docs/contracts/tkos-world-0.2.md docs/contracts/tkos-world-0.3.md \
-     docs/contracts/ontology-registry-0.7.json docs/contracts/world-registry-0.1.json \
      docs/contracts/world-registry-0.2.json docs/contracts/world-registry-0.3.json \
      /opt/tkos/docs/contracts/
-COPY docs/runtime-a2-registry.json docs/runtime-a3-registry.json docs/runtime-method-registry.json \
-     docs/runtime-method-registry-0.2.json docs/runtime-method-registry-0.3.json \
-     docs/runtime-method-registry-0.4.json docs/runtime-method-registry-0.5.json docs/runtime-world-support-0.1.json \
-     docs/runtime-world-support-0.2.json docs/runtime-world-support-0.3.json \
+COPY docs/runtime-world-support-0.2.json docs/runtime-world-support-0.3.json \
      /opt/tkos/docs/
 
 USER memory-service

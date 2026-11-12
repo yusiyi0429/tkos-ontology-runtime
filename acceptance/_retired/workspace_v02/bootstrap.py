@@ -70,7 +70,7 @@ def main():
     parser.add_argument("--env-file", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source", type=Path,
-                        default=Path(__file__).resolve().parents[2] / "src",
+                        default=Path(__file__).resolve().parents[3] / "src",
                         help="source tree used for pending migrations")
     args = parser.parse_args()
     env = Environment(args.env_file.resolve())
@@ -81,7 +81,7 @@ def main():
         raise ValueError("Use a fresh output directory")
     output = args.output.resolve()
     output.mkdir(parents=True, mode=0o700)
-    worktree = Path(__file__).resolve().parents[2] / "src/memory_service_app/migrations"
+    worktree = Path(__file__).resolve().parents[3] / "src/memory_service_app/migrations"
     recorded = _recorded(env)
     pending = [name for name in B2_MIGRATIONS if name not in recorded]
     applied = []

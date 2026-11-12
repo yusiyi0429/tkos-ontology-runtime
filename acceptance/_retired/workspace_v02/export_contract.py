@@ -65,7 +65,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     value = build(root / "src")
     target = root / "docs/runtime-workspace-v02-openapi.json"
     text = json.dumps(value, ensure_ascii=False, indent=2) + "\n"

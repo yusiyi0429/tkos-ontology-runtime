@@ -20,7 +20,7 @@ def main():
     database = conninfo_to_dict(env.values["APP_DATABASE_URL"])["dbname"]
     if not database.startswith("tkos_a1_method_") or args.output.exists():
         raise ValueError("Use an isolated Method database and a fresh output directory")
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     args.output.mkdir(parents=True, mode=0o700)
     jobs = [
         ("python", False, [sys.executable, "-m", "pytest", "tests",

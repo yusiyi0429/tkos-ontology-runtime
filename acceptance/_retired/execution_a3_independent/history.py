@@ -13,7 +13,7 @@ from acceptance.protocol_a1_independent.support import (
 )
 from acceptance.world_common.fixture import seed_authority
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def capture(args):

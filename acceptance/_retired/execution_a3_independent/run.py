@@ -21,7 +21,7 @@ from .fixture import seed_authority, register_contract
 from .flow import Flow
 from . import cases_chain, cases_boundaries, cases_transactions, cases_outcome, cases_reads, oracle
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 NEW_TABLES = {'gov_execution_state', 'gov_execution_authorities', 'gov_acceptance_appointments',
               'gov_a3_work_item_state', 'gov_work_receipts', 'gov_a3_delivery_acceptances', 'gov_a3_outcome_assessments'}
 MUTABLE_TABLES = {'gov_formation_round_state', 'gov_round_formal_submissions',

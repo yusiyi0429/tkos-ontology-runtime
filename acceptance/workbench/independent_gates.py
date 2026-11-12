@@ -125,10 +125,10 @@ def run_gates(s):
 
     with h.group("workbench_independent_01_authenticated_type_and_domain_catalog") as report:
         catalog = get(ceo, "/v1/object-types")
-        # 独立验收，期望值手写而非从实现读取；ExecutionPlan 于 2026-09-11 起进入目录，这里随之更新（原先只列 11 种）。
+        # 独立验收，期望值手写而非从实现读取；ExecutionPlan 2026-09-11 起进入目录，A3 退役（#245）后移出，回到这 11 种。
         expected_types = {"CompanyOutcome", "BusinessCommitment", "ExecutionCommitment", "FeedbackThread",
                           "ManagementAdjustment", "Decision", "MetricObservation", "WorkItem", "EvidenceAsset", "Deliverable",
-                          "ProtocolSentinel", "ExecutionPlan"}
+                          "ProtocolSentinel"}
         assert catalog["schema_version"] and {item["object_type"] for item in catalog["items"]} == expected_types
         assert len(catalog["items"]) == len(expected_types)
         for item in catalog["items"]:

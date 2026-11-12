@@ -12,7 +12,6 @@ from adapter.routes_entities import router as clark_entities_router
 from adapter.routes_health import router as clark_health_router
 from adapter.routes_static import router as clark_static_router
 from memory_service_app.routes_native import router as native_router
-from memory_service_runtime.governed.dashboard_routes import router as dashboard_router
 from memory_service_runtime.governed.routes import install_errors, router as governed_router
 from memory_service_runtime.governed.task_writeback_routes import router as task_writeback_router
 from memory_service_runtime.governed.world_app_routes import router as world_app_router
@@ -59,7 +58,6 @@ app.include_router(world_app_source_corrections_router)
 app.include_router(world_app_source_runs_router)
 app.include_router(source_notifications_router)
 app.include_router(world_app_source_observability_router)
-app.include_router(dashboard_router)
 app.include_router(workspace_router)
 app.include_router(narrative.router)
 # 远程 MCP 的登录（ADR-0017）：设了对外地址才挂，授权服务要 mcp 库（部署时装进镜像）。

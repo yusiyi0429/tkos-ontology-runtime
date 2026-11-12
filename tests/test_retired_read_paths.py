@@ -21,6 +21,19 @@ RETIRED = [
     f"/v1/governance/sources/contexts/{ID}",
     f"/v1/governance/sources/{ID}",
     "/v1/governance/tasks",
+    f"/v1/dashboard/action-receipts/{ID}",
+    "/v1/dashboard/catalog/objects",
+    f"/v1/dashboard/evidence-assets/{ID}/revisions/{ID}",
+    "/v1/dashboard/objects",
+    f"/v1/dashboard/objects/{ID}",
+    f"/v1/dashboard/objects/{ID}/downstream",
+    f"/v1/dashboard/objects/{ID}/receipts",
+    f"/v1/dashboard/objects/{ID}/reviews",
+    f"/v1/dashboard/objects/{ID}/revisions",
+    f"/v1/dashboard/objects/{ID}/revisions/{ID}",
+    "/v1/dashboard/ontology/catalog",
+    "/v1/dashboard/ontology/method-map",
+    "/v1/dashboard/overview",
 ]
 
 

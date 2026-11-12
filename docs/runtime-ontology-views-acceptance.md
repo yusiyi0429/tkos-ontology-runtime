@@ -67,7 +67,7 @@ Kimi 的原始自测分别见[后端自测](runtime-ontology-kimi-backend-selfte
 
 原本的五个容器保留，`58802/dashboard/` 仍是 `eccc346` 的旧看板。验收用的第二个源码 API（58807，0.1 数据副本）在验收后停止，保留 58806 供查看。没有新增常驻容器。
 
-复跑说明见 [本体目录 HTTP/SQL 观察器](../acceptance/ontology_views/README.md)、[0.3 场景](../acceptance/dashboard_0_3/README.md)、[0.1 场景](../acceptance/dashboard_0_1/README.md)。初始业务对象通过合法动作建立，SQL 只核对结果；凭据、原始请求、模型日志与数据库内容保存在忽略的私有验收目录，不进入交付报告。
+复跑说明见 [本体目录 HTTP/SQL 观察器](../acceptance/_retired/ontology_views/README.md)、[0.3 场景](../acceptance/_retired/dashboard_0_3/README.md)、[0.1 场景](../acceptance/_retired/dashboard_0_1/README.md)。初始业务对象通过合法动作建立，SQL 只核对结果；凭据、原始请求、模型日志与数据库内容保存在忽略的私有验收目录，不进入交付报告。
 
 ```sh
 ./scripts/build_dashboard.sh

@@ -23,7 +23,7 @@
 非图形阅读入口。概念地图、实际记录、业务内容是否正式与经营状态分别表达。
 
 设计见 [完整交互决定](runtime-ontology-views-design.md)，新增接口独立复跑见
-[ontology_views](../acceptance/ontology_views/README.md)，新版状态与截图见
+[ontology_views](../acceptance/_retired/ontology_views/README.md)，新版状态与截图见
 [本体视图验收](runtime-ontology-views-acceptance.md)。原有 58802 容器的部署记录仅代表此前版本。
 
 ## 页面层级与语义
@@ -169,8 +169,8 @@ viewer 不可用会立即清空全部受保护内容并阻止所有在途响应�
 | Runtime 浏览器只读场景 | 通过 | Codex 在真实浏览器读取 0.1 副本、独立 0.3 场景及新运行容器，见[验收报告](runtime-dashboard-acceptance.md) |
 | 本机部署/发布 | 本机通过，未发布新版 | API/Worker 重建为 `dashboard-20260916-eccc346`；现有业务行保留，五容器健康；远程生产未部署 |
 
-复跑入口：[acceptance/dashboard_0_3/README.md](../acceptance/dashboard_0_3/README.md)、
-[acceptance/dashboard_0_1/README.md](../acceptance/dashboard_0_1/README.md)。
+复跑入口：[acceptance/_retired/dashboard_0_3/README.md](../acceptance/_retired/dashboard_0_3/README.md)、
+[acceptance/_retired/dashboard_0_1/README.md](../acceptance/_retired/dashboard_0_1/README.md)。
 
 ## 明确不提供
 

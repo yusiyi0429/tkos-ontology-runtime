@@ -35,9 +35,8 @@ an EvidenceAsset whose earliest revision was recorded by anyone other than the
 source owner (or that owner's currently bound Agent), so a source creator can
 never fence someone else's existing object or launder it into a share. The one
 required hook outside this module for method-bound objects is
-``method_access.head_access`` (and callers such as the dashboard that use it
-directly); API object/revision reads are hooked in ``readers.py`` and the
-EvidenceAsset download in ``routes.py``.
+``method_access.head_access``; API object/revision reads are hooked in
+``readers.py`` and the EvidenceAsset download in ``routes.py``.
 """
 from __future__ import annotations
 

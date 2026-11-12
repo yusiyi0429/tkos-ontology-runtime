@@ -99,7 +99,7 @@
 
 - [字段与动作来源映射](runtime-dashboard-field-mapping.md)
 - [读取契约与构建](runtime-dashboard.md)
-- [0.1 只读副本验收](../acceptance/dashboard_0_1/README.md)
-- [0.3 独立验收](../acceptance/dashboard_0_3/README.md)
+- [0.1 只读副本验收](../acceptance/_retired/dashboard_0_1/README.md)
+- [0.3 独立验收](../acceptance/_retired/dashboard_0_3/README.md)
 - [本机部署与回滚步骤](runtime-dashboard-deployment.md)
 - [脱敏机器检查摘要](acceptance/dashboard-20260916-summary.json)

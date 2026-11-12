@@ -1,3 +1,4 @@
+> 退役于 2026-11-11（#245）。最后可复跑的提交：b4391fa（v0.3.0 离线验收，2026-09-16，46/46，`docs/releases/v0.3.0-offline-acceptance.md`）；之后各版没有重跑，观察器在 #147 拆 facade 时已删。
 # 本体视图独立验收
 
 本目录的观察器（`run.py`）已删除：它的读取全部经本地 `/dashboard/api` facade，facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。下文保留为执行记录。

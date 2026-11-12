@@ -1,3 +1,4 @@
+> 退役于 2026-11-11（#245）。最后可复跑的提交：b4391fa（v0.3.0 离线验收，2026-09-16，58/58，`docs/releases/v0.3.0-offline-acceptance.md`）；之后各版没有重跑，runner 在 #147 拆 facade 时已删。
 # 看板 0.3 隔离验收（tkos.dashboard/0.1）
 
 本目录的 runner（`run.py`）已删除：它在同一轮里既验 `/v1/dashboard` Bearer 读取，也验本地 `/dashboard/api` facade；facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。下文保留为执行记录，`/v1/dashboard` 读面本身不变。

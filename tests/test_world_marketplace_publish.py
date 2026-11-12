@@ -17,6 +17,9 @@ spec.loader.exec_module(publish)
 
 PLUGIN_VERSION = json.loads((ROOT / "plugins/world/plugin.json").read_text(encoding="utf-8"))["version"]
 NEXT_VERSION = re.sub(r"\d+$", lambda m: str(int(m.group()) + 1), PLUGIN_VERSION)
+SERVICE = publish.SERVICE_REQUIREMENT.search((ROOT / "plugins/world/README.md").read_text(encoding="utf-8")).group(1)
+REQUIREMENT = f"需要 world 服务 v{SERVICE} 及以上"
+TAG = f"world-v{PLUGIN_VERSION}"
 SKILL = "world/skills/world-ask/SKILL.md"
 PRIVATE_SKILL = f"plugins/{SKILL}"
 
@@ -26,6 +29,10 @@ def tree(tmp_path):
     root = tmp_path / "tree"
     shutil.copytree(ROOT / "plugins", root, ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
     return root
+
+
+def edit_text(path: Path, change) -> None:
+    path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8")
 
 
 def edit_json(path: Path, change) -> None:
@@ -41,7 +48,8 @@ def refusal(tree: Path) -> str:
 
 
 def test_a_copy_of_the_real_plugins_directory_passes_and_names_its_release(tree):
-    assert publish.check_public_tree(tree) == publish.Release("world", publish.Version.parse(PLUGIN_VERSION))
+    assert publish.check_public_tree(tree) == publish.Release(
+        "world", publish.Version.parse(PLUGIN_VERSION), publish.Version.parse(SERVICE))
 
 
 def test_versions_compare_by_number_and_reject_anything_but_three_integers():
@@ -68,6 +76,14 @@ BREAKAGES = {
     ),
     "the plugin README names another version": (
         lambda t: (t / "world/README.md").write_text("工程包版本：0.0.1。\n", encoding="utf-8"),
+        "world/README.md",
+    ),
+    "the plugin README does not say which world service it needs": (
+        lambda t: edit_text(t / "world/README.md", lambda s: s.replace(REQUIREMENT, "")),
+        "world/README.md",
+    ),
+    "the plugin README names two different world service versions": (
+        lambda t: edit_text(t / "world/README.md", lambda s: s + "\n需要 world 服务 v99.0.0 及以上。\n"),
         "world/README.md",
     ),
     "a marketplace entry pins a version": (
@@ -170,7 +186,7 @@ class World:
         git(self.private, "config", "user.name", "Private Dev")
         git(self.private, "config", "user.email", "dev@private.example")
         self.write("src/service.py", "v1\n")
-        self.write("pyproject.toml", "[project]\n")
+        self.write("pyproject.toml", f'[project]\nversion = "{SERVICE}"\n')
         self.write("uv.lock", "lock\n")
         self.write("docs/notes.md", "notes\n")
         self.clock = 0
@@ -233,7 +249,7 @@ class World:
     def public_state(self) -> tuple:
         refs = "--format=%(refname) %(objectname)"
         return (self.public_head(), git(self.public, "status", "--porcelain"),
-                git(self.public, "for-each-ref", refs, "refs/heads"), git(self.bare, "for-each-ref", refs))
+                git(self.public, "for-each-ref", refs, "refs/heads", "refs/tags"), git(self.bare, "for-each-ref", refs))
 
     def refused(self, **kwargs) -> str:
         before = self.public_state()
@@ -252,12 +268,13 @@ def test_first_release_is_one_neutral_commit_holding_the_private_tree_and_nothin
     seen = []
     outcome = world.ship(validate=lambda root: seen.append(snapshot(root)))
     version = publish.Version.parse(PLUGIN_VERSION)
-    assert (outcome.state, outcome.release, outcome.previous) == ("prepared", publish.Release("world", version), None)
+    release = publish.Release("world", version, publish.Version.parse(SERVICE))
+    assert (outcome.state, outcome.release, outcome.previous) == ("prepared", release, None)
     assert outcome.source_commit == git(world.private, "rev-parse", "HEAD")
     assert outcome.public_head == world.public_head()
     assert git(world.public, "rev-parse", "HEAD^{tree}") == git(world.private, "rev-parse", "HEAD:plugins")
     assert git(world.public, "rev-list", "--count", "HEAD") == "1"
-    assert git(world.public, "log", "-1", "--format=%B") == f"world {PLUGIN_VERSION}"
+    assert git(world.public, "log", "-1", "--format=%B") == f"world 插件 {PLUGIN_VERSION}"
     assert git(world.public, "log", "-1", "--format=%an|%ae") == PUBLIC_IDENTITY
     assert git(world.public, "log", "-1", "--format=%cn|%ce") == PUBLIC_IDENTITY
     source_date = git(world.private, "log", "-1", "--format=%cI")
@@ -267,6 +284,79 @@ def test_first_release_is_one_neutral_commit_holding_the_private_tree_and_nothin
     assert (world.public / "world/plugin.json").is_file()
     assert git(world.bare, "for-each-ref") == "", "脚本从不 push"
     assert seen == [snapshot(world.private / "plugins")], "校验器拿到的是导出的整棵公开树，字节与提交一致"
+
+
+def test_the_first_release_is_tagged_and_the_push_command_sends_main_and_the_tag_together(world):
+    outcome = world.ship()
+    head = world.public_head()
+    assert git(world.public, "rev-parse", f"refs/tags/{TAG}") == head
+    assert git(world.public, "rev-parse", f"{TAG}^{{tree}}") == git(world.private, "rev-parse", "HEAD:plugins")
+    assert git(world.bare, "for-each-ref") == "", "脚本从不 push"
+    world.push(outcome)
+    assert git(world.bare, "rev-parse", "refs/heads/main") == git(world.bare, "rev-parse", f"refs/tags/{TAG}") == head
+
+
+def other_commit(repo: Path) -> str:
+    empty_tree = subprocess.run(["git", "-C", str(repo), "mktree"], input="", capture_output=True, text=True, check=True)
+    return git(repo, "-c", "user.name=Someone Else", "-c", "user.email=someone@example.com",
+               "commit-tree", empty_tree.stdout.strip(), "-m", "别处的提交")
+
+
+@pytest.mark.parametrize("pending", [False, True], ids=["not prepared", "pending"])
+@pytest.mark.parametrize("where", ["公开克隆", "公开 origin"])
+def test_a_tag_for_this_version_that_already_points_elsewhere_is_refused(world, where, pending):
+    if pending:
+        world.ship()
+    repo = world.public if where == "公开克隆" else world.bare
+    elsewhere = other_commit(repo)
+    git(repo, "tag", "-f", TAG, elsewhere)
+    reasons = world.refused()
+    assert where in reasons and TAG in reasons and elsewhere[:7] in reasons
+    assert ("tag -d" in reasons) == (where == "公开克隆")
+    assert ("升版本" in reasons) == (where == "公开 origin")
+
+
+def test_a_local_tag_left_by_an_abandoned_preparation_is_refused_with_the_command_to_delete_it(world):
+    world.push(world.ship())
+    world.bump(NEXT_VERSION)
+    world.commit(f"chore: {NEXT_VERSION}")
+    assert world.ship().state == "prepared"
+    world.append(PRIVATE_SKILL, "\n又改了一句，没升版本。\n")
+    world.commit("feat: 改了技能但没升版本")
+    assert "git reset --hard origin/main" in world.refused()
+    git(world.public, "reset", "-q", "--hard", "origin/main")
+    reasons = world.refused()
+    delete = f"git -C {shlex.quote(str(world.public))} tag -d world-v{NEXT_VERSION}"
+    assert delete in reasons and "升版本" not in reasons
+    subprocess.run(shlex.split(delete), check=True, capture_output=True)
+    assert world.ship().state == "prepared"
+
+
+def test_tags_stay_lightweight_when_the_clone_signs_tags_by_default(world, monkeypatch):
+    git(world.public, "config", "tag.gpgSign", "true")
+    monkeypatch.setenv("GIT_EDITOR", "false")
+    assert world.ship().state == "prepared"
+    assert git(world.public, "cat-file", "-t", f"refs/tags/{TAG}") == "commit"
+    git(world.public, "tag", "-d", TAG)
+    assert world.ship().state == "pending"
+    assert git(world.public, "cat-file", "-t", f"refs/tags/{TAG}") == "commit"
+
+
+def test_rerunning_a_pending_release_keeps_its_tag_and_restores_a_missing_one(world):
+    first = world.ship()
+    assert world.ship().state == "pending"
+    assert git(world.public, "rev-parse", f"refs/tags/{TAG}") == first.public_head
+    git(world.public, "tag", "-d", TAG)
+    assert world.ship().state == "pending"
+    assert git(world.public, "rev-parse", f"refs/tags/{TAG}") == first.public_head
+
+
+def test_a_version_published_before_tags_existed_stays_untagged(world):
+    world.ship()
+    git(world.public, "push", "-q", "origin", "main")
+    git(world.public, "tag", "-d", TAG)
+    assert world.ship().state == "published"
+    assert git(world.public, "for-each-ref", "refs/tags") == git(world.bare, "for-each-ref", "refs/tags") == ""
 
 
 def test_the_same_source_gives_the_same_public_commit_in_any_clone(world):
@@ -298,8 +388,11 @@ def test_second_release_chains_onto_the_first_and_versions_compare_by_number(wor
     assert git(world.public, "rev-list", "--count", "HEAD") == "2"
     assert git(world.public, "rev-parse", "HEAD^") == first.public_head
     assert git(world.public, "rev-parse", "HEAD^{tree}") == git(world.private, "rev-parse", "HEAD:plugins")
+    assert git(world.public, "rev-parse", "refs/tags/world-v0.12.9") == first.public_head
+    assert git(world.public, "rev-parse", "refs/tags/world-v0.12.10") == git(world.public, "rev-parse", "HEAD")
+    assert git(world.public, "rev-parse", "world-v0.12.10^{tree}") == git(world.private, "rev-parse", "HEAD:plugins")
     history = git(world.public, "log", "--format=%B")
-    assert history == "world 0.12.10\n\nworld 0.12.9"
+    assert history == "world 插件 0.12.10\n\nworld 插件 0.12.9"
     assert private_head[:7] not in history
 
 
@@ -311,6 +404,22 @@ def test_a_release_whose_version_does_not_go_up_is_refused(world, version):
     world.commit("feat: 改了技能但没升版本")
     reasons = world.refused()
     assert PLUGIN_VERSION in reasons
+
+
+@pytest.mark.parametrize("stated", ["0.0.1", "99.0.0"], ids=["lower", "higher"])
+def test_a_readme_that_names_another_world_service_version_than_the_deployed_one_is_refused(world, stated):
+    edit_text(world.private / "plugins/world/README.md", lambda s: s.replace(REQUIREMENT, f"需要 world 服务 v{stated} 及以上"))
+    world.commit("docs: 服务版本写错")
+    reasons = world.refused()
+    assert f"v{stated}" in reasons and SERVICE in reasons and "pyproject.toml" in reasons
+
+
+@pytest.mark.parametrize("pyproject", ["[project]\n", "[project\nversion = \n"], ids=["no version", "not toml"])
+def test_a_deployed_commit_whose_pyproject_has_no_readable_version_is_refused(world, pyproject):
+    world.write("pyproject.toml", pyproject)
+    deployed = world.commit("chore: pyproject 读不出版本")
+    reasons = world.refused(deployed=deployed)
+    assert "pyproject.toml" in reasons and deployed[:7] in reasons
 
 
 def test_a_prepared_release_that_is_not_pushed_yet_blocks_the_next_one(world):
@@ -423,11 +532,11 @@ def test_the_cli_prints_the_push_command_and_a_stat_and_exits_zero_in_every_succ
     args = ["--public", str(world.public), "--deployed", world.deployed]
     assert publish.main(args, private=world.private, validate=accept) == 0
     first = capsys.readouterr().out
-    assert f"git -C {world.public} push origin main" in first
+    assert f"git -C {world.public} push --atomic origin main refs/tags/{TAG}" in first
     assert git(world.private, "rev-parse", "--short=7", "HEAD") in first
     assert "world/plugin.json" in first
     assert publish.main(args, private=world.private, validate=accept) == 0
-    assert "push origin main" in capsys.readouterr().out
+    assert f"push --atomic origin main refs/tags/{TAG}" in capsys.readouterr().out
     git(world.public, "push", "-q", "origin", "main")
     assert publish.main(args, private=world.private, validate=accept) == 0
     assert "push origin" not in capsys.readouterr().out

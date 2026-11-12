@@ -13,7 +13,7 @@
 维护方可在仓库的 `plugins` 目录运行标准 ZIP 构建：
 
 ```sh
-uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.12.3.zip world
+uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.12.4.zip world
 ```
 
 先创建输出目录。ZIP 只包含一个顶层 `world` 目录；成员安装交付包不需要运行此维护命令。安装验证应使用解压后的包，避免只检查源码目录。成员日常从公开仓库安装（见下节），ZIP 是公开仓库还没验证通过时的兜底。
@@ -26,7 +26,7 @@ uv run --project .. python -m zipfile -c ../artifacts/world-plugin/world-0.12.3.
 
 每次发版：
 
-1. 在本仓库升插件版本（三份 `plugin.json` 和插件 README 的「工程包版本」写同一个，并且比公开仓库现有的大），PR 合并。宿主只在版本串变大时才下发。
+1. 在本仓库升插件版本（三份 `plugin.json` 和插件 README 的「工程包版本」写同一个，并且比公开仓库现有的大），PR 合并。宿主只在版本串变大时才下发。插件 README 的「需要 world 服务 vX.Y.Z 及以上」写 `--deployed` 那个提交的 `pyproject.toml` 版本。
 2. 插件依赖的服务端版本已部署。
 3. 在本仓库根目录运行：
 
@@ -36,9 +36,9 @@ uv run python scripts/publish_world_marketplace.py --public <公开仓库的本�
 
 `--deployed` 必填：线上跑的是哪个提交只有发布记录知道，`/v1/health` 不报版本。`--commit` 默认 `HEAD`，要发已部署的那个提交时指向它。
 
-脚本先把该提交的 `plugins/` 原样导出，全部通过才动公开克隆，不通过则列出全部原因：`plugins/` 没有未提交的改动；源提交已在 `origin/main`；`src`、`pyproject.toml`、`uv.lock` 与已部署的提交一致（插件不能跑在服务前面）；两份市场清单一致、根目录没有多余条目、三份 `plugin.json` 与 README 版本一致、全树没有私有仓库名、人名、ADR 编号和票号（同一份 `check_public_tree` 规则 CI 也跑）；`claude plugin validate` 通过（找不到 `claude` 也拒绝，没有跳过开关）；公开克隆干净、在 `main`、与 `origin/main` 一致。
+脚本先把该提交的 `plugins/` 原样导出，全部通过才动公开克隆，不通过则列出全部原因：`plugins/` 没有未提交的改动；源提交已在 `origin/main`；`src`、`pyproject.toml`、`uv.lock` 与已部署的提交一致（插件不能跑在服务前面）；两份市场清单一致、根目录没有多余条目、三份 `plugin.json` 与 README 版本一致、全树没有私有仓库名、人名、ADR 编号和票号（同一份 `check_public_tree` 规则 CI 也跑）；插件 README 写的最低服务版本与已部署提交的 `pyproject.toml` 相同；`claude plugin validate` 通过（找不到 `claude` 也拒绝，没有跳过开关）；公开克隆干净、在 `main`、与 `origin/main` 一致；公开克隆和公开 origin 都没有指向别处的同名 tag。
 
-通过后，脚本在克隆里做一个提交 `world X.Y.Z`，它的 tree 与本仓库 `<提交>:plugins` 的 tree 是同一个对象，可以用 `git rev-parse HEAD^{tree}` 对照。脚本不 push，最后一行是要你审过 diff 后自己执行的 `git push`。再运行一次会报 `pending`（已准备、未 push）；push 之后再运行报 `published`，两种都不写任何东西。
+通过后，脚本在克隆里做一个提交 `world 插件 X.Y.Z`，并在它上面打轻量 tag `world-vX.Y.Z`。它的 tree 与本仓库 `<提交>:plugins` 的 tree 是同一个对象，可以用 `git rev-parse world-vX.Y.Z^{tree}` 对照。脚本不 push，最后一行是要你审过 diff 后自己执行的 `git push --atomic`，main 和 tag 一起推，要么都到要么都不到。同名 tag 已存在且指向别处就拒发，同一版本只打一次 tag；0.12.3 及以前发的版本没有 tag，也不补。再运行一次会报 `pending`（已准备、未 push），只在本地缺 tag 时把它补打在已准备的提交上（上次在提交和打 tag 之间中断时）；push 之后再运行报 `published`，什么都不写。
 
 ## 验证
 

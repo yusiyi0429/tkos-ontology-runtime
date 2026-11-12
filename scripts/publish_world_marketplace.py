@@ -6,6 +6,7 @@
 公开仓库的根目录就是私有 `plugins/`，两份市场清单、公开 README 和 LICENSE 都在里面，随普通 PR 评审。
 发布后公开克隆的 `HEAD^{tree}` 与私有 `<提交>:plugins` 是同一个 tree 对象（同一个 sha），所以公开了什么
 只由私有仓库的那一个提交决定，可以重跑，可以核对。私有提交、历史和提交说明不进公开仓库。
+发布提交上打轻量 tag `world-v<版本>`，打印的 push 命令把 main 和这个 tag 一起推。
 
 `--deployed` 必填：线上跑的是哪个提交，只有发布记录知道，健康检查不报版本。
 
@@ -22,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from typing import Callable, Literal, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +35,7 @@ SERVER_PATHS = ("src", "pyproject.toml", "uv.lock")
 PUBLIC_IDENTITY = ("ExampleOrg", "noreply@example.com")
 PUBLIC_ROOT_FIXED = frozenset({"README.md", "LICENSE", ".claude-plugin", ".agents"})
 PLUGIN_MANIFESTS = ("plugin.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json")
+SERVICE_REQUIREMENT = re.compile(r"需要 world 服务 v([0-9]+\.[0-9]+\.[0-9]+) 及以上")
 PRIVATE_MARKERS = (
     re.compile(r"tkos-ontology-runtime"),
     re.compile(r"于斯一"),
@@ -68,6 +71,15 @@ class Version:
 class Release:
     plugin: str
     version: Version
+    service: Version
+
+    @property
+    def tag(self) -> str:
+        return f"{self.plugin}-v{self.version}"
+
+    @property
+    def title(self) -> str:
+        return f"{self.plugin} 插件 {self.version}"
 
 
 @dataclass(frozen=True)
@@ -93,12 +105,13 @@ def check_public_tree(root: Path) -> Release:
     reasons: list[str] = []
     plugin = _check_marketplaces(root, reasons)
     version = _check_plugin(root, plugin, reasons) if plugin else None
+    service = _check_service_requirement(root, plugin, reasons) if plugin else None
     if plugin:
         _check_root_entries(root, plugin, reasons)
     _check_private_markers(root, reasons)
     if reasons:
         raise PublishRefused(reasons)
-    return Release(plugin, version)
+    return Release(plugin, version, service)
 
 
 def _read_json(root: Path, relative: str, reasons: list[str]) -> dict | None:
@@ -179,13 +192,26 @@ def _check_plugin(root: Path, plugin: str, reasons: list[str]) -> Version | None
     if len(versions) != len(PLUGIN_MANIFESTS) or len(set(versions.values())) != 1:
         return None
     version = next(iter(versions.values()))
-    try:
-        readme = (root / plugin / "README.md").read_text(encoding="utf-8")
-    except OSError:
-        readme = ""
-    if f"工程包版本：{version}。" not in readme:
+    if f"工程包版本：{version}。" not in _readme(root, plugin):
         reasons.append(f"{plugin}/README.md 缺少「工程包版本：{version}。」这一句")
     return version
+
+
+def _readme(root: Path, plugin: str) -> str:
+    try:
+        return (root / plugin / "README.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def _check_service_requirement(root: Path, plugin: str, reasons: list[str]) -> Version | None:
+    found = sorted({Version.parse(text) for text in SERVICE_REQUIREMENT.findall(_readme(root, plugin))})
+    if len(found) == 1:
+        return found[0]
+    seen = "没有这一句" if not found else f"写了 {len(found)} 个版本：{'、'.join(f'v{v}' for v in found)}"
+    reasons.append(f"{plugin}/README.md 要写且只写一个「需要 world 服务 vX.Y.Z 及以上」，"
+                   f"X.Y.Z 是已部署提交 pyproject.toml 的版本；现在{seen}")
+    return None
 
 
 def _check_root_entries(root: Path, plugin: str, reasons: list[str]) -> None:
@@ -286,8 +312,22 @@ def _public_clone_problems(private: Path, public: Path) -> list[str]:
     return []
 
 
+def _deployed_service(private: Path, deployed: str, reasons: list[str]) -> Version | None:
+    where = f"已部署的 {_short(deployed)} 的 pyproject.toml"
+    shown = _run(private, "show", f"{deployed}:pyproject.toml")
+    if shown.returncode:
+        reasons.append(f"{where} 读不出来：{shown.stderr.decode(errors='replace').strip()}")
+        return None
+    try:
+        return Version.parse(tomllib.loads(shown.stdout.decode())["project"]["version"])
+    except (KeyError, TypeError, ValueError) as error:
+        reasons.append(f"{where} 读不出 [project].version：{error!r}")
+        return None
+
+
 def _vet_source(private: Path, public: Path, source: str, deployed: str, validate: Validator) -> tuple[Release, str]:
     reasons = _public_clone_problems(private, public)
+    service = _deployed_service(private, deployed, reasons)
     dirty = git(private, "status", "--porcelain", "--", "plugins")
     if dirty:
         reasons.append(f"plugins/ 有未提交的改动，发布只取提交里的内容：{'；'.join(dirty.splitlines())}")
@@ -311,6 +351,9 @@ def _vet_source(private: Path, public: Path, source: str, deployed: str, validat
         except PublishRefused as refused:
             reasons.extend(refused.reasons)
         else:
+            if service is not None and release.service != service:
+                reasons.append(f"{release.plugin}/README.md 写的是需要 world 服务 v{release.service} 及以上，已部署的 "
+                               f"{_short(deployed)} 的 pyproject.toml 是 {service}：把那一句改成 v{service}")
             problem = validate(Path(exported))
             if problem:
                 reasons.append(f"校验器没有通过导出的树：{problem}")
@@ -326,7 +369,7 @@ def _require_ready_clone(public: Path) -> None:
     branch = _run(public, "symbolic-ref", "--short", "-q", "HEAD").stdout.decode().strip()
     if branch != BRANCH:
         reasons.append(f"公开克隆当前在 {branch or '游离 HEAD'}，需要在 {BRANCH} 上")
-    fetched = _run(public, "fetch", "-q", "origin")
+    fetched = _run(public, "fetch", "-q", "--no-tags", "origin")
     if fetched.returncode:
         reasons.append(f"git fetch origin 失败：{fetched.stderr.decode(errors='replace').strip()}")
     if reasons:
@@ -345,6 +388,26 @@ def _version_at(public: Path, rev: str | None, plugin: str) -> Version | None:
         raise PublishRefused([f"公开仓库 {_short(rev)} 上的 {plugin}/plugin.json 读不出版本，请人工看一眼"])
 
 
+def _check_tag(public: Path, tag: str, commit: str | None) -> None:
+    """本地或公开 origin 上已有 `tag` 且不指向 `commit`（None 表示还没有提交）时拒发。"""
+    ref = f"refs/tags/{tag}"
+    listed = _run(public, "ls-remote", "origin", ref)
+    if listed.returncode:
+        raise PublishRefused([f"git ls-remote origin 失败：{listed.stderr.decode(errors='replace').strip()}"])
+    remote = next((sha for sha, _, name in (line.partition("\t") for line in listed.stdout.decode().splitlines())
+                   if name == ref), None)
+    local = rev_parse(public, ref)
+    reasons = []
+    if remote and remote != commit:
+        reasons.append(f"公开 origin 上已有 tag {tag}，指向 {_short(remote)}：同一版本只打一次 tag，先在私有仓库升版本")
+    if local and local not in (commit, remote):
+        delete = f"git -C {shlex.quote(str(public))} tag -d {tag}"
+        reasons.append(f"公开克隆本地有 tag {tag}，指向 {_short(local)}，没有推上去，多半是上次准备后放弃的发布留下的："
+                       f"确认后删掉（{delete}）再重跑")
+    if reasons:
+        raise PublishRefused(reasons)
+
+
 def _commit_tree(private: Path, public: Path, source: str, tree: str, release: Release, parent: str | None) -> str:
     objects = git(private, "rev-list", "--objects", tree)
     git(public, "unpack-objects", "-q", input=git_bytes(private, "pack-objects", "--stdout", "-q", input=objects.encode()))
@@ -354,7 +417,7 @@ def _commit_tree(private: Path, public: Path, source: str, tree: str, release: R
            "GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_AUTHOR_DATE": stamp,
            "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email, "GIT_COMMITTER_DATE": stamp}
     return git(public, "-c", "commit.gpgsign=false", "commit-tree", tree, *(["-p", parent] if parent else []),
-               "-m", f"world {release.version}", env=env)
+               "-m", release.title, env=env)
 
 
 def publish(private: Path, public: Path, *, commit: str, deployed: str, validate: Validator = claude_validate) -> Outcome:
@@ -370,12 +433,15 @@ def publish(private: Path, public: Path, *, commit: str, deployed: str, validate
 
     head = rev_parse(public, "HEAD")
     upstream = rev_parse(public, f"origin/{BRANCH}")
-    push = f"git -C {shlex.quote(str(public))} push origin {BRANCH}"
+    push = f"git -C {shlex.quote(str(public))} push --atomic origin {BRANCH} refs/tags/{release.tag}"
     if head and rev_parse(public, "HEAD^{tree}") == tree:
         parent_version = _version_at(public, rev_parse(public, f"{head}^"), release.plugin)
         if head == upstream:
             return Outcome("published", release, parent_version, source, head, push)
         if upstream is None or _run(public, "merge-base", "--is-ancestor", upstream, head).returncode == 0:
+            _check_tag(public, release.tag, head)
+            if rev_parse(public, f"refs/tags/{release.tag}") is None:
+                git(public, "-c", "tag.gpgSign=false", "tag", release.tag, head)
             return Outcome("pending", release, parent_version, source, head, push)
     if head != upstream:
         raise PublishRefused([f"公开克隆 HEAD（{_short(head)}）与 origin/{BRANCH}（{_short(upstream)}）不一致：先 push "
@@ -384,8 +450,10 @@ def publish(private: Path, public: Path, *, commit: str, deployed: str, validate
     if previous is not None and release.version <= previous:
         raise PublishRefused([f"{release.plugin} 的版本 {release.version} 不大于公开仓库已有的 {previous}："
                               "宿主只在版本串变大时才下发，先在私有仓库升版本"])
+    _check_tag(public, release.tag, None)
     created = _commit_tree(private, public, source, tree, release, head)
     git(public, "merge", "--ff-only", "-q", created)
+    git(public, "-c", "tag.gpgSign=false", "tag", release.tag, created)
     return Outcome("prepared", release, previous, source, created, push)
 
 
@@ -404,14 +472,15 @@ def main(argv: Sequence[str] | None = None, *, private: Path = REPO_ROOT, valida
             print(f"- {reason}", file=sys.stderr)
         return 1
     release = outcome.release
-    print(f"world {outcome.previous or '无（首发）'} -> {release.version}   源 {_short(outcome.source_commit)}"
+    print(f"{release.plugin} 插件 {outcome.previous or '无（首发）'} -> {release.version}   源 {_short(outcome.source_commit)}"
           f"   服务端代码与已部署 {args.deployed} 一致")
+    print(f"需要 world 服务 v{release.service} 及以上，与已部署 {args.deployed} 的 pyproject.toml 一致")
     print("claude plugin validate：通过（导出树）")
     if outcome.state == "published":
         print(f"公开 origin/{BRANCH} 已是这棵树，无事可做。")
         return 0
     note = "本次新做的本地提交" if outcome.state == "prepared" else "此前已准备好、尚未 push 的本地提交"
-    print(f"公开克隆 {BRANCH} {_short(outcome.public_head)} \"world {release.version}\"：{note}，未 push")
+    print(f"公开克隆 {BRANCH} {_short(outcome.public_head)} \"{release.title}\" tag {release.tag}：{note}，未 push")
     print(git(public, "show", "--stat", "--format=", "HEAD"))
     print(f"审过后由你执行：{outcome.push_command}")
     return 0

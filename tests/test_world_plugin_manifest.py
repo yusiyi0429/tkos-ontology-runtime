@@ -3,6 +3,7 @@ import importlib.util
 import json
 import re
 import shutil
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +20,10 @@ def test_the_plugins_directory_passes_the_publish_checks_for_the_version_in_plug
     检查的是 plugins/ 的副本，去掉本机杂物 .DS_Store 和 __pycache__（git 忽略它们，不会进提交）。"""
     version = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))["version"]
     shutil.copytree(ROOT / "plugins", tmp_path / "tree", ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
-    assert publish.check_public_tree(tmp_path / "tree") == publish.Release("world", publish.Version.parse(version))
+    release = publish.check_public_tree(tmp_path / "tree")
+    assert (release.plugin, release.version) == ("world", publish.Version.parse(version))
+    source = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    assert release.service <= publish.Version.parse(source), "插件不声明需要比本源码更新的服务"
     assert version not in (ROOT / "plugins/README.md").read_text(encoding="utf-8"), "公开 README 不写版本号"
 
 

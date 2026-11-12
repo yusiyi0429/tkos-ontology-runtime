@@ -150,8 +150,9 @@ def test_docker_compose_renders_it_with_the_example_env(tmp_path):
     for name in ("db_admin.py", "db_backup.sh"):
         shutil.copy2(RELEASE / name, tmp_path / name)
     shutil.copy2(RELEASE / "compose.external.yaml", tmp_path / "compose.yaml")
-    (tmp_path / ".env").write_text(ENV_EXAMPLE.read_text(encoding="utf-8").replace("__RELEASE__", "20261109.1"),
-                                   encoding="utf-8")
+    runtime_id, worker_id = "a" * 64, "b" * 64
+    (tmp_path / ".env").write_text(ENV_EXAMPLE.read_text(encoding="utf-8").replace(
+        "__RUNTIME_IMAGE_ID__", runtime_id).replace("__WORKER_IMAGE_ID__", worker_id), encoding="utf-8")
     (tmp_path / "secrets").mkdir()
     for name in ("object-store-access-key", "object-store-secret-key"):
         (tmp_path / "secrets" / name).write_text("synthetic", encoding="utf-8")
@@ -169,7 +170,9 @@ def test_docker_compose_renders_it_with_the_example_env(tmp_path):
     api = rendered["services"]["runtime-api"]
     assert api["environment"]["TKOS_OBJECT_STORE_CA_FILE"] == ""
     assert api["environment"]["DATABASE_EXPECTED_USER"] == "tkos_prod_world_ontology_app"
-    assert api["image"] == "tkos/ontology-runtime:world-02-20261109.1-amd64"
+    # 2026-11-12 起按 digest 引用新命名的镜像
+    assert api["image"] == f"tkos/world-ontology-runtime@sha256:{runtime_id}"
+    assert rendered["services"]["runtime-worker"]["image"] == f"tkos/world-ontology-worker@sha256:{worker_id}"
 
 
 def _load(name: str, path: Path):

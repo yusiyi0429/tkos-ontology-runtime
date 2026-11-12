@@ -13,9 +13,10 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 PLAN = HERE / "images.json"
 ARCHES = {"amd64", "arm64"}
+# 2026-11-12 起与 world 发版同名（本人定）；v0.10.0 及以前的离线包里是 tkos/ontology-runtime、tkos/ontology-worker
 RUNTIME_COMPONENTS = {
-    "runtime_api": ("runtime", "tkos/ontology-runtime"),
-    "runtime_worker": ("worker", "tkos/ontology-worker"),
+    "runtime_api": ("runtime", "tkos/world-ontology-runtime"),
+    "runtime_worker": ("worker", "tkos/world-ontology-worker"),
 }
 VENDOR_REPOSITORIES = {
     "postgres_pgvector": "tkos/offline-postgres-pgvector",

@@ -8,6 +8,8 @@
 #   cutover：新项目不该有任何容器，旧项目 $OLD_PROJECT 的容器都不该在跑，两个本机端口没人监听；
 #     库是刚恢复的，备份身份取的指纹必须等于 kit.env 的 BASELINE_FINGERPRINT。
 #   swap：三个应用容器 healthy、跑的是 $PREV_RELEASE；上传的构建哈希与清单对得上；各读取目录的凭证实际认证一次。
+#     新版必须是新命名（tkos/world-ontology-*:<发布号>-amd64，.env 将按 digest 引用），主机镜像库要能按 digest 找镜像；
+#     换前那一版（回滚用）新旧命名都认。
 #   会改什么：不写库；只在套件目录写 h1-preflight.*、h1-fingerprint.json（db-preflight、db-backup 是 --rm 的一次性容器）。
 #   成功标记：最后一行 READONLY_OK；有不符合预期的项就逐条打印「不对：…」，以 READONLY_CHECK_FAILED 结束（退出码 1），不中途停。
 # 用法（本机）：S "bash $H/h1-readonly.sh" 2>&1 | tee "$P/h1-output.txt"
@@ -17,6 +19,12 @@ set -uo pipefail
 bad=0
 no() { echo "不对：$*"; bad=1; }
 echo "模式 ${MODE}，发布号 ${RELEASE}，固定目录 ${APP}，项目 $PROJECT"
+if [ "$MODE" = swap ]; then
+  if [ -n "$RUNTIME_NEW" ] && [ -n "$WORKER_NEW" ]; then echo "新版镜像（.env 将这样写）：$RUNTIME_NEW、$WORKER_NEW"
+  else no "新版 $RELEASE 不是新命名 tkos/world-ontology-*:$RELEASE-amd64，或 $BUILD 的构建清单读不了（原因见上面 image_refs 那行）"; fi
+  if [ -n "$RUNTIME_OLD" ] && [ -n "$WORKER_OLD" ]; then echo "换前那一版（回滚用）：$RUNTIME_OLD、$WORKER_OLD"
+  else no "换前 $PREV_RELEASE 的构建清单（$PREV_BUILD）读不了或对不上（原因见上面 image_refs 那行）"; fi
+fi
 
 echo "## 0 容器"
 docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}}  {{.Image}}  {{.Status}}'
@@ -78,6 +86,9 @@ if [ -f "$APP/.env" ]; then
     [ "$(env_value RUNTIME_API_IMAGE)" = "$RUNTIME_OLD" ] && [ "$(env_value RUNTIME_WORKER_IMAGE)" = "$WORKER_OLD" ] \
       || no ".env 的两个应用镜像不是换前的 $PREV_RELEASE"
     for img in "$RUNTIME_OLD" "$WORKER_OLD"; do docker image inspect "$img" >/dev/null 2>&1 || no "回滚要用的镜像不在：$img"; done
+    # 新版还没加载，用换前那版试主机镜像库能不能按 <仓库>@<镜像 id> 找镜像（只读）
+    if digest_lookup_ok "$RUNTIME_OLD"; then echo "  镜像库能按 digest 找镜像（用换前的 API 镜像试的）"
+    else no "主机镜像库按 <仓库>@<镜像 id> 找不到换前的 API 镜像：新版 .env 按 digest 引用会起不来，先报本人"; fi
   fi
 fi
 perm_problems || no "部署文件或密钥文件的权限（见上一行）"
@@ -110,7 +121,7 @@ if [ "$MODE" = cutover ]; then
   [ -f "$SRC/deploy/world-02/smoke.py" ] && echo "在：$SRC/deploy/world-02/smoke.py" || no "缺 $SRC/deploy/world-02/smoke.py（h7 要用）"
 elif [ -f "$BUILD/SHA256SUMS" ]; then
   (cd "$BUILD" && sha256sum -c --quiet SHA256SUMS) && echo "构建的哈希对" || no "构建的哈希不对"
-  python3 - "$BUILD/build-manifest.json" "$COMMIT" "world-02-$RELEASE-amd64" "$RELEASE" <<'PY' || no "构建清单不是这一版 / amd64 / 这个提交"
+  python3 - "$BUILD/build-manifest.json" "$COMMIT" "$RELEASE-amd64" "$RELEASE" <<'PY' || no "构建清单不是这一版 / amd64 / 这个提交"
 import json, sys
 m = json.load(open(sys.argv[1], encoding="utf-8"))
 got = tuple(m.get(k) for k in ("commit", "tag", "architecture", "release"))

@@ -13,19 +13,41 @@ case "${MODE:-}" in swap|cutover) ;; *) echo "停下：kit.env 的 MODE 只能�
 for name in APP PROJECT RELEASE COMMIT ROWS_BEFORE HEAD_BEFORE ROWS_AFTER HEAD_AFTER TABLES_AFTER FORCED_AFTER OPENAPI_VERSION; do
   if [ -z "${!name:-}" ]; then echo "停下：kit.env 缺 $name"; exit 2; fi
 done
-if [ "$MODE" = swap ] && [ -z "${PREV_RELEASE:-}" ]; then echo "停下：swap 要填 PREV_RELEASE"; exit 2; fi
+if [ "$MODE" = swap ]; then
+  for name in PREV_RELEASE PREV_BUILD BUILD; do
+    if [ -z "${!name:-}" ]; then echo "停下：swap 要填 $name"; exit 2; fi
+  done
+fi
 if [ "$MODE" = cutover ] && [ -z "${BASELINE_FINGERPRINT:-}" ]; then echo "停下：cutover 要填 BASELINE_FINGERPRINT"; exit 2; fi
 # 可选的项缺省为空：kit.env 少写一行时 set -u 不会让脚本半路退出
-ADDED=${ADDED:-} NEW_TABLES=${NEW_TABLES:-} READ_DIRS=${READ_DIRS:-} PREV_RELEASE=${PREV_RELEASE:-}
+ADDED=${ADDED:-} NEW_TABLES=${NEW_TABLES:-} READ_DIRS=${READ_DIRS:-} PREV_RELEASE=${PREV_RELEASE:-} PREV_BUILD=${PREV_BUILD:-}
 NGINX_LIVE=${NGINX_LIVE:-} PUBLIC_URL=${PUBLIC_URL:-} BASELINE_FINGERPRINT=${BASELINE_FINGERPRINT:-} OLD_ENV=${OLD_ENV:-}
 OLD_PROJECT=${OLD_PROJECT:-tkos-world-02} READ_ROOT=${READ_ROOT:-} KEEP_PATHS=${KEEP_PATHS:-}
 export ROWS_BEFORE ADDED NEW_TABLES   # diffs.py 读
 TAB=$(printf '\t')
 DAY=$(date +%Y%m%d)
-RUNTIME_NEW=tkos/ontology-runtime:world-02-$RELEASE-amd64
-WORKER_NEW=tkos/ontology-worker:world-02-$RELEASE-amd64
-RUNTIME_OLD=tkos/ontology-runtime:world-02-${PREV_RELEASE:-none}-amd64
-WORKER_OLD=tkos/ontology-worker:world-02-${PREV_RELEASE:-none}-amd64
+# 两个应用镜像的引用（image_refs.py）。swap：新版取 $BUILD 的构建清单，只认新命名、按 digest 引用
+# （tkos/world-ontology-*@sha256:<镜像 id>）；换前那一版取 $PREV_BUILD 的构建清单，旧名 tkos/ontology-*:world-02-*
+# 也认（回滚用）。取不到或不合规就留空、原因打在标准错误上，由 h1、h6 报停。
+# cutover（11/11 外接切换，不换代码版本）沿用切换时的旧名标签。
+if [ "$MODE" = swap ]; then
+  RUNTIME_NEW=$(python3 "$HERE/image_refs.py" new "$BUILD/build-manifest.json" "$RELEASE" runtime) || RUNTIME_NEW=
+  WORKER_NEW=$(python3 "$HERE/image_refs.py" new "$BUILD/build-manifest.json" "$RELEASE" worker) || WORKER_NEW=
+  RUNTIME_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" runtime) || RUNTIME_OLD=
+  WORKER_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" worker) || WORKER_OLD=
+else
+  RUNTIME_NEW=tkos/ontology-runtime:world-02-$RELEASE-amd64
+  WORKER_NEW=tkos/ontology-worker:world-02-$RELEASE-amd64
+  RUNTIME_OLD= WORKER_OLD=
+fi
+# 新版 .env 按 digest 引用：主机镜像库要能按 <仓库>@<镜像 id> 找到 docker load 进来的镜像（containerd 镜像库能；
+# 旧的 graphdriver 镜像库 load 之后没有仓库 digest）。$1 是一个已在本机的镜像引用，只读。
+digest_lookup_ok() {
+  local id repo
+  id=$(docker image inspect "$1" --format '{{.Id}}' 2>/dev/null) || return 1
+  repo=${1%%[:@]*}
+  [ "$(docker image inspect "$repo@$id" --format '{{.Id}}' 2>/dev/null)" = "$id" ]
+}
 RESIDENT="runtime-api runtime-worker world-mcp"
 # 本机端口取 .env（world 是 8050、8051）
 API_PORT=$(awk -F= '$1 == "RUNTIME_HTTP_PORT" {print $2}' "$APP/.env" 2>/dev/null | tail -n 1)

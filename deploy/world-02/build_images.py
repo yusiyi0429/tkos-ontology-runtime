@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""world-02 实验实例的镜像构建：按指定提交构建 tkos/ontology-runtime 与 tkos/ontology-worker 两个镜像，
-标签 world-02-<发布号>-<架构>，打成可传到主机的包并写 SHA256SUMS。
+"""world 本体服务（tkos-prod-world-ontology）的镜像构建：按指定提交构建 tkos/world-ontology-runtime 与
+tkos/world-ontology-worker 两个镜像，标签 <发布号>-<架构>，打成可传到主机的包并写 SHA256SUMS。
+
+命名 2026-11-12 起按部署规范改过（本人定）：仓库名带 world-ontology，标签里没有 world-02 也没有提交号。
+之前的 tkos/ontology-*:world-02-<发布号或短提交>-amd64 只作回滚引用留在主机上，这里不再产出；
+check_image_name 守着，新标签里出现 world-02、旧仓库名或这次提交的短 SHA 就拒绝。
+生产的 .env 按 digest 引用镜像（tkos/world-ontology-runtime@sha256:<镜像 id>），build-manifest.json 的
+images.*.reference 就是这个值；构建后核过本机能按它找到镜像。
 
 发布号是「构建日期.当日序号」，例如 20261110.1，由构建人在 --release 给出；标签里不放提交号
 （部署规范禁止镜像标签含 Git 短 SHA），完整提交号只写进 OCI 标签 org.opencontainers.image.revision
@@ -15,11 +21,11 @@ deploy/offline-release/prepare_wheelhouse.py 同一个镜像与平台标签）�
 用法：
   python3 deploy/world-02/build_images.py --commit origin/main --release 20261110.1 --arch amd64 \\
       --output-dir ~/tkos-world-02-build [--wheel-cache <已有 wheelhouse 目录>]
-产物在 <输出目录>/world-02-<发布号>-<架构>/：
-  world-02-<发布号>-src.tar.gz            提交源码，主机上解到 releases/world-02-<发布号>/
-  world-02-<发布号>-<架构>-images.tar.gz   两个镜像的 docker save（gzip）
-  build-manifest.json                     发布号、完整提交号、版本、镜像 id 与标签、镜像内 0.2 安装材料的核对
-  SHA256SUMS                              以上三个文件
+产物在 <输出目录>/world-ontology-<发布号>-<架构>/：
+  world-ontology-<发布号>-src.tar.gz            提交源码，主机上解到 releases/<发布号>/src
+  world-ontology-<发布号>-<架构>-images.tar.gz   两个镜像的 docker save（gzip）
+  build-manifest.json                           发布号、完整提交号、版本、镜像 id、标签与 digest 引用、镜像内 0.2 安装材料的核对
+  SHA256SUMS                                    以上三个文件
 """
 from __future__ import annotations
 
@@ -37,20 +43,51 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-REPOSITORIES = {"runtime": "tkos/ontology-runtime", "worker": "tkos/ontology-worker"}
+REPOSITORIES = {"runtime": "tkos/world-ontology-runtime", "worker": "tkos/world-ontology-worker"}
+# 2026-11-11 以前的仓库名：主机上的回滚引用还用着，新构建不许再用
+LEGACY_REPOSITORIES = {"tkos/ontology-runtime", "tkos/ontology-worker"}
+PACKAGE = "world-ontology"
 ARCH_TOKENS = {"amd64": "x86_64", "arm64": "aarch64"}
 RELEASE = re.compile(r"(?P<date>[0-9]{8})\.(?P<seq>[1-9][0-9]*)")
 
 
 def release_tag(release: str, arch: str) -> str:
-    """world-02-<构建日期.当日序号>-<架构>；日期必须是真实日期，标签里没有提交号。"""
+    """<构建日期.当日序号>-<架构>；日期必须是真实日期，标签里没有提交号。"""
     match = RELEASE.fullmatch(release)
     if not match:
         raise ValueError(f"RELEASE_FORMAT:{release}（应为 YYYYMMDD.N，例如 20261110.1）")
     datetime.strptime(match["date"], "%Y%m%d")
     if arch not in ARCH_TOKENS:
         raise ValueError(f"ARCH:{arch}")
-    return f"world-02-{release}-{arch}"
+    return f"{release}-{arch}"
+
+
+def package_names(release: str, arch: str) -> dict[str, str]:
+    """输出目录与两个包的文件名：world-ontology-<发布号>-<架构>/、…-src.tar.gz、…-<架构>-images.tar.gz。"""
+    tag = release_tag(release, arch)
+    return {"directory": f"{PACKAGE}-{tag}", "source": f"{PACKAGE}-{release}-src.tar.gz",
+            "images": f"{PACKAGE}-{tag}-images.tar.gz"}
+
+
+def check_image_name(image: str, release: str, arch: str, commit: str) -> None:
+    """新命名的守门：仓库只能是 tkos/world-ontology-*，标签只能是 <发布号>-<架构>；
+    出现 world-02、旧仓库名或这次提交的短 SHA 都拒绝（防止改回旧写法）。"""
+    repository, _, tag = image.rpartition(":")
+    problems = []
+    if repository in LEGACY_REPOSITORIES:
+        problems.append(f"LEGACY_REPOSITORY:{repository}")
+    elif repository not in REPOSITORIES.values():
+        problems.append(f"REPOSITORY:{repository}")
+    if "world-02" in image:
+        problems.append("WORLD_02_IN_NAME")
+    if re.fullmatch(r"[0-9a-f]{40}", commit) is None:
+        problems.append("COMMIT_NOT_FULL")
+    elif commit[:7] in tag:
+        problems.append(f"SHORT_SHA_IN_TAG:{commit[:7]}")
+    if tag != release_tag(release, arch):
+        problems.append(f"TAG:{tag}")
+    if problems:
+        raise ValueError(f"IMAGE_NAME:{image}:{','.join(problems)}")
 # 镜像里必须带上、且与提交源码逐字节一致的 0.2 安装材料（install-profile、set-registry 要读）。
 WORLD_02_DOCS = {
     "/opt/tkos/docs/contracts/world-profile-0.2.json": "docs/contracts/world-profile-0.2.json",
@@ -159,15 +196,17 @@ def main() -> None:
 
     commit = run(["git", "-C", str(ROOT), "rev-parse", "--verify", f"{args.commit}^{{commit}}"])
     tag = release_tag(args.release, args.arch)
-    out = args.output_dir.expanduser().resolve() / tag
+    names = package_names(args.release, args.arch)
+    out = args.output_dir.expanduser().resolve() / names["directory"]
     if out.exists():
         raise RuntimeError(f"OUTPUT_ALREADY_EXISTS:{out}")
     for repository in REPOSITORIES.values():
+        check_image_name(f"{repository}:{tag}", args.release, args.arch, commit)
         # 发布号不重新指向：本机已有同名标签（哪怕换了输出目录）也拒绝，当天再构建用下一个序号。
         if subprocess.run(["docker", "image", "inspect", f"{repository}:{tag}"], capture_output=True).returncode == 0:
             raise RuntimeError(f"TAG_ALREADY_EXISTS:{repository}:{tag}")
-    src_package = out / f"world-02-{args.release}-src.tar.gz"
-    images_package = out / f"{tag}-images.tar.gz"
+    src_package = out / names["source"]
+    images_package = out / names["images"]
 
     with tempfile.TemporaryDirectory(prefix="world-02-build-") as temporary:
         work = Path(temporary)
@@ -197,8 +236,15 @@ def main() -> None:
             if (item["Os"], item["Architecture"]) != ("linux", args.arch) or labels.get(
                     "org.opencontainers.image.revision") != commit or labels.get("org.opencontainers.image.version") != version:
                 raise RuntimeError(f"IMAGE_MISMATCH:{image}")
-            images[target] = {"tag": image, "id": item["Id"], "architecture": item["Architecture"],
-                              "version": version, "revision": commit}
+            # 生产 .env 写的就是这个引用。containerd 镜像库里镜像 id 即 digest，docker load 之后也按它找得到
+            # （11/12 本机实测）；本机若是旧的 graphdriver 镜像库，这里就找不到，停下而不是产出主机起不来的引用。
+            reference = f"{repository}@{item['Id']}"
+            found = subprocess.run(["docker", "image", "inspect", reference, "--format", "{{.Id}}"],
+                                   capture_output=True, text=True)
+            if found.returncode or found.stdout.strip() != item["Id"]:
+                raise RuntimeError(f"DIGEST_REFERENCE_UNRESOLVED:{reference}")
+            images[target] = {"tag": image, "id": item["Id"], "reference": reference,
+                              "architecture": item["Architecture"], "version": version, "revision": commit}
 
         probe = json.loads(run(["docker", "run", "--rm", "--platform", f"linux/{args.arch}", "--network", "none",
                                 "--entrypoint", "python", images["runtime"]["tag"], "-c", PROBE, *WORLD_02_DOCS]))
@@ -216,7 +262,7 @@ def main() -> None:
         if saver.wait():
             raise RuntimeError("DOCKER_SAVE_FAILED")
 
-    manifest = {"schema_version": "tkos.world-02-build/2", "release": args.release, "commit": commit, "tag": tag,
+    manifest = {"schema_version": "tkos.world-ontology-build/3", "release": args.release, "commit": commit, "tag": tag,
                 "architecture": args.arch,
                 "version": version, "build_date": build_date, "images": images,
                 "world_0_2_docs_sha256": expected, "world_0_2_supported": True,

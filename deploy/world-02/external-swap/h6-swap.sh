@@ -5,8 +5,8 @@
 #   - 只动三个应用容器；库和对象存储不在本机，这里不起、不停任何数据服务；
 #   - migrate、grants、verify 用迁移身份（db-grants），快照用备份身份（db-backup，只读）；开工前先跑 db-preflight；
 #   - 部署文件（compose.yaml、db_admin.py、db_backup.sh）来自套件的 deploy/：和现行的不同就先把现行的留底到
-#     $APP/releases/world-02-<换前发布号>/deployed/，再换上。这就是规范说的「配置做不可变快照」的最小做法。
-#   swap 做什么：核上传的构建 → 加载两个镜像、解源码 → .env 只改两个应用镜像标签（先备份）→ 装部署文件 → 预检 →
+#     换前那一版的发布目录（$PREV_BUILD 的上一级）下的 deployed/，再换上。这就是规范说的「配置做不可变快照」的最小做法。
+#   swap 做什么：核上传的构建 → 加载两个镜像、解源码 → .env 只改两个应用镜像，改成按 digest 引用新版（先备份）→ 装部署文件 → 预检 →
 #     换前认证并读取 → 停 world-mcp、API、Worker → 换前快照 → migrate → grants、verify → 起 API、Worker、world-mcp → 本机探活 → 换后快照。
 #   cutover 做什么：守卫（新项目没有容器、旧项目都停着、两个本机端口没人监听、备份身份取的指纹等于 BASELINE_FINGERPRINT）→
 #     装部署文件 → 预检 → 换前快照 → migrate（应用的应为空）→ grants、verify → 起服务 → 本机探活 → 换后快照。不换镜像、不改 .env。
@@ -22,7 +22,8 @@ set -euo pipefail
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 BAK=$APP/.env.bak-$DAY-${PREV_RELEASE:-cutover}
-SNAP=$APP/releases/world-02-${PREV_RELEASE:-before-cutover}/deployed
+# 部署文件的留底放在换前那一版的发布目录里（20261111.2 及以前是 releases/world-02-<发布号>/）；cutover 照切换时的位置
+if [ "$MODE" = swap ]; then SNAP=$(dirname "$PREV_BUILD")/deployed; else SNAP=$APP/releases/world-02-before-cutover/deployed; fi
 STAGE=guards
 
 restore() {
@@ -58,7 +59,7 @@ for f in compose.yaml db_admin.py db_backup.sh .env secrets/object-store-access-
   if [ ! -f "$APP/$f" ]; then die "缺 $APP/$f"; fi
 done
 for f in $DEPLOY_FILES; do if [ ! -f "$HERE/deploy/$f" ]; then die "套件里缺 deploy/$f"; fi; done
-for f in reads.py auth_probe.py fingerprint-tables.sql snapshot-rows.sql credentials-rows.sql scope-fingerprint.sql; do
+for f in reads.py auth_probe.py image_refs.py fingerprint-tables.sql snapshot-rows.sql credentials-rows.sql scope-fingerprint.sql; do
   if [ ! -f "$HERE/$f" ]; then die "缺 $HERE/$f"; fi
 done
 if ! env_problems; then die ".env 的结构不对"; fi
@@ -81,6 +82,8 @@ if [ "$MODE" = cutover ]; then
   if [ "$fp" != "$BASELINE_FINGERPRINT" ]; then die "备份身份取的指纹 ${fp:0:16}… 不等于 BASELINE_FINGERPRINT：恢复出来的库和导出的不一样"; fi
   echo "恢复出来的库的指纹＝最后一次导出：${fp:0:16}…"
 else
+  if [ -z "$RUNTIME_NEW" ] || [ -z "$WORKER_NEW" ]; then die "新版 $RELEASE 不是新命名 tkos/world-ontology-*:$RELEASE-amd64，或构建清单读不了（见上面 image_refs 那行）"; fi
+  if [ -z "$RUNTIME_OLD" ] || [ -z "$WORKER_OLD" ]; then die "换前 $PREV_RELEASE 的构建清单（$PREV_BUILD）读不了或对不上（见上面 image_refs 那行）"; fi
   for svc in runtime-api world-mcp; do
     c=$(cid "$svc")
     if [ -z "$c" ] || [ "$(image_of "$c")" != "$RUNTIME_OLD" ]; then die "$svc 跑的不是 $RUNTIME_OLD"; fi
@@ -92,18 +95,18 @@ else
     if ! docker image inspect "$img" >/dev/null 2>&1; then die "回滚要用的镜像不在主机上：$img"; fi
   done
   if [ "$(env_value RUNTIME_API_IMAGE)" != "$RUNTIME_OLD" ] || [ "$(env_value RUNTIME_WORKER_IMAGE)" != "$WORKER_OLD" ]; then
-    die ".env 里的两个应用镜像标签不是 $PREV_RELEASE 的：先人工看"
+    die ".env 里的两个应用镜像不是 $PREV_RELEASE 的：先人工看"
   fi
   if [ -e "$SRC" ] || [ -e "$BAK" ]; then
     die "目标已存在：$SRC 或 ${BAK}。上一次 h6 停下留下的？确认服务和库没动、.env 已拷回之后挪开（不删），再重跑 h2、h6"
   fi
   if ! (cd "$BUILD" && sha256sum -c --quiet SHA256SUMS); then die "构建的哈希不对：$BUILD"; fi
-  if ! python3 - "$BUILD/build-manifest.json" "$COMMIT" "world-02-$RELEASE-amd64" <<'PY'
+  if ! python3 - "$BUILD/build-manifest.json" "$COMMIT" "$RELEASE-amd64" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1], encoding="utf-8"))
 sys.exit(0 if (m.get("commit"), m.get("tag"), m.get("architecture")) == (sys.argv[2], sys.argv[3], "amd64") else 1)
 PY
-  then die "构建清单不是 ${COMMIT} / world-02-$RELEASE-amd64 / amd64"; fi
+  then die "构建清单不是 ${COMMIT} / $RELEASE-amd64 / amd64"; fi
 fi
 NEWEST=$(ls -1t "$APP/backups/" 2>/dev/null | head -n 1 || true)
 NB=$APP/backups/$NEWEST
@@ -120,7 +123,7 @@ docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.N
 if [ "$MODE" = swap ]; then
   echo "== 1 加载两个镜像、解源码（不影响正在跑的服务）"
   STAGE=unpacked
-  gunzip -c "$BUILD/world-02-$RELEASE-amd64-images.tar.gz" | docker load
+  gunzip -c "$BUILD/world-ontology-$RELEASE-amd64-images.tar.gz" | docker load
   python3 - "$BUILD/build-manifest.json" <<'PY' || die "加载后的镜像 id 与构建清单不一致"
 import json, subprocess, sys
 images = json.load(open(sys.argv[1], encoding="utf-8"))["images"]
@@ -130,8 +133,11 @@ for entry in images.values():
     if got != entry["id"]:
         sys.exit(1)
 PY
+  for img in "$RUNTIME_NEW" "$WORKER_NEW"; do
+    if ! docker image inspect "$img" >/dev/null 2>&1; then die "加载后按 digest 找不到 ${img}：主机镜像库不支持按 digest 引用（.env 还没改），先报本人"; fi
+  done
   mkdir -p "$SRC"
-  tar -xzf "$BUILD/world-02-$RELEASE-src.tar.gz" -C "$SRC"
+  tar -xzf "$BUILD/world-ontology-$RELEASE-src.tar.gz" -C "$SRC"
   got=$(cd "$SRC/src/memory_service_app/migrations" && ls -1 ./*.sql | sed 's#^\./##' | tail -n 1)
   if [ "$(ls "$SRC"/src/memory_service_app/migrations/*.sql | wc -l | tr -d ' ')" != "$ROWS_AFTER" ] || [ "$got" != "$HEAD_AFTER" ]; then
     die "新源码的迁移不是 $ROWS_AFTER 个、或最后一个不是 ${HEAD_AFTER}：${got}"
@@ -143,11 +149,12 @@ PY
     die "套件的 deploy/compose.yaml 和这一版源码里的 compose.external.yaml 不同"
   fi
 
-  echo "== 2 .env：先备份，再只改两个应用镜像标签"
+  echo "== 2 .env：先备份，再只改两个应用镜像（按 digest 引用新版）"
   cp -p "$APP/.env" "$BAK"
   STAGE=env
   sed -i -E "s#^RUNTIME_API_IMAGE=.*#RUNTIME_API_IMAGE=$RUNTIME_NEW#; s#^RUNTIME_WORKER_IMAGE=.*#RUNTIME_WORKER_IMAGE=$WORKER_NEW#" "$APP/.env"
-  if [ "$(grep -c -E "^(RUNTIME_API_IMAGE=$RUNTIME_NEW|RUNTIME_WORKER_IMAGE=$WORKER_NEW)\$" "$APP/.env")" != 2 ]; then die ".env 的两个应用镜像标签没改对"; fi
+  if [ "$(grep -c -F -x -e "RUNTIME_API_IMAGE=$RUNTIME_NEW" -e "RUNTIME_WORKER_IMAGE=$WORKER_NEW" "$APP/.env")" != 2 ]; then die ".env 的两个应用镜像没改对"; fi
+  if ! python3 "$HERE/image_refs.py" env "$APP/.env" "$RUNTIME_NEW" "$WORKER_NEW"; then die ".env 的两个应用镜像不是按 digest 引用的新版"; fi
   if [ "$(grep -c '' "$APP/.env")" != "$(grep -c '' "$BAK")" ]; then die ".env 行数变了"; fi
   if [ "$(diff "$BAK" "$APP/.env" | grep -c '^>' || true)" != 2 ]; then die ".env 改动的不是恰好 2 行"; fi
   echo ".env 换了两行（sha256 前 ${BAK##*/} $(sha "$BAK" | cut -c1-16) → 后 $(sha "$APP/.env" | cut -c1-16)）"

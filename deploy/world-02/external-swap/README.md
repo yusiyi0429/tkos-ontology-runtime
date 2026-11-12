@@ -13,7 +13,8 @@
 | 迁移、授权 | owner 迁移，超级用户 grants、verify | 迁移身份（库属主）跑 migrate、grants、verify |
 | 对象存储 | MinIO root 列版本、镜像当前版本 | 桶的只读备份账号只列版本（`object-inventory`）；桶自己的备份归对象存储负责人 |
 | MinIO 应用密钥 | 每版 `sudo cp -a` 到新发布目录 | 固定在 `secrets/`，不随版本复制，不再要 sudo |
-| 部署文件 | 跟着发布目录 | 固定目录里的 `compose.yaml`、`db_admin.py`、`db_backup.sh`；h6 换之前把现行的留底到 `releases/world-02-<换前>/deployed/` |
+| 部署文件 | 跟着发布目录 | 固定目录里的 `compose.yaml`、`db_admin.py`、`db_backup.sh`；h6 换之前把现行的留底到换前那一版的发布目录下的 `deployed/` |
+| 镜像 | `tkos/ontology-*:world-02-<发布号>-amd64`，`.env` 写标签 | 11/12 起 `tkos/world-ontology-*:<发布号>-amd64`，`.env` 按 digest 引用（见下文「镜像命名」） |
 
 ## 固定目录
 
@@ -27,9 +28,17 @@
                                                      object-store-access-key、object-store-secret-key（10001:0、440），
                                                      可选 object-store-backup-access-key、-secret-key（同上）、两个 CA 文件（644）
   backups/                                        ← 0700，h2 每次新建一个子目录
-  releases/world-02-<发布号>/{build,src,deployed}/ ← 上传的构建、解开的源码、换前部署文件的留底；不在这里执行 compose
+  releases/<发布号>/{build,src,deployed}/          ← 上传的构建、解开的源码、换前部署文件的留底；不在这里执行 compose
+                                                     （20261111.2 及以前的在 releases/world-02-<发布号>/，留着回滚用，不改名）
   ops/<日期-事由>/                                 ← 每趟上传的套件
 ```
+
+## 镜像命名（2026-11-12 起，本人定）
+
+- 新版：`tkos/world-ontology-runtime:<发布号>-amd64`、`tkos/world-ontology-worker:<发布号>-amd64`，包是 `world-ontology-<发布号>-src.tar.gz`、`world-ontology-<发布号>-amd64-images.tar.gz`（`build_images.py` 产出，它拒绝标签里出现 `world-02`、旧仓库名或提交的短 SHA）。
+- `.env` 按 digest 引用：`RUNTIME_API_IMAGE=tkos/world-ontology-runtime@sha256:<镜像 id>`，值就是构建清单的 `images.*.reference`，h6 改这两行。主机镜像库要能按 digest 找 `docker load` 进来的镜像：containerd 镜像库能（本机 11/12 实测），旧的 graphdriver 镜像库不能。h1 用换前那版的镜像先试一次，h6 加载新版后、改 `.env` 前再核一次，找不到就停。
+- h1、h6 的 swap：新版不是新命名就停（`image_refs.py new`）；`.env` 改完不是按 digest 引用的这一版也停（`image_refs.py env`）。换前那一版是回滚用的，新旧命名都认（`image_refs.py prev`，读 `kit.env` 的 `PREV_BUILD` 下的构建清单）：线上 20261111.2 是旧名 `tkos/ontology-*:world-02-20261111.2-amd64`，`.env` 和容器用的是这个标签。
+- 基础镜像 `tkos/offline-postgres-pgvector:v0.10.0-amd64`（db-backup 用）这次不改名。
 
 ## 怎么用
 
@@ -56,10 +65,11 @@
 
 ### swap：以后的常规换版
 
-和自带库时期同序：h1 → h2 → h6（核构建 → 加载镜像 → `.env` 只改两行 → 装部署文件 → 预检 → 换前读取 → 停三个容器 → 快照 → migrate → grants、verify → 起服务 → 探活 → 快照）→ h7。h6 核套件的部署文件和这一版源码里的逐字节相同，所以套件要用这一版的提交生成。回退：拷回 `.env` 和留底的部署文件，在固定目录里重新起三个容器；库不回退。
+和自带库时期同序：h1 → h2 → h6（核构建 → 加载镜像 → `.env` 只改两行（按 digest 引用新版）→ 装部署文件 → 预检 → 换前读取 → 停三个容器 → 快照 → migrate → grants、verify → 起服务 → 探活 → 快照）→ h7。h6 核套件的部署文件和这一版源码里的逐字节相同，所以套件要用这一版的提交生成。回退：拷回 `.env` 和留底的部署文件，在固定目录里重新起三个容器；库不回退。
 
 ## 没做到的
 
 - 主机上没跑过：本机用隔离 PG、MinIO 和 `world-02-20261109.1-amd64` 镜像按 cutover 跑通过一遍（见 PR），app-host-4、app-host-3 没连过。
 - swap 模式只做了语法检查和 cutover 共用部分的实跑，没有在本机做一次真的换镜像。
+- 按 digest 引用只在本机 Docker（containerd 镜像库）上实测过；主机 app-host-1 是 containerd 镜像库是推断（11/11 h6 在主机上核加载后的镜像 id 与本机构建的一致），h1 第 2 节会实测一次。
 - 自带库时期的 `credentials-rows.sql` 等 SQL 和 `reads.py`、`diffs.py`、`auth_probe.py` 原样搬来（`diffs.py` 的预期改从 `kit.env` 读）。每趟特有的核对（例如某次登录页改版）不在模板里，按需加到 h7。

@@ -5,9 +5,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,3 +92,34 @@ def test_the_bundle_env_template_covers_the_external_compose_with_standard_names
             f"CHANGE_ME_{kind.upper()}_PASSWORD", "Synthetic123").replace("CHANGE_ME_DB_HOST", "db.example").replace(
             "CHANGE_ME_DB_NAME", "tkos_example")
         assert admin.url_problems(kind, url, expected) == []
+
+
+def run_db_backup(tmp_path: Path, operation: str, clients: tuple[str, ...]) -> subprocess.CompletedProcess:
+    """在只放了 grep、tr 和 clients 几个假客户端的 PATH 下跑 db_backup.sh。假 psql 什么都不输出，等于连不上库。"""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("grep", "tr"):
+        os.symlink(shutil.which(tool), bin_dir / tool)
+    for program in clients:
+        (bin_dir / program).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (bin_dir / program).chmod(0o755)
+    env = {"PATH": str(bin_dir), "POSTGRES_EXPECTED_HOST": "db.example", "POSTGRES_EXPECTED_PORT": "5432",
+           "POSTGRES_EXPECTED_DB": "tkos_example", "POSTGRES_EXPECTED_ROLE_BACKUP": "tkos_example_backup",
+           "POSTGRES_BACKUP_URL": "postgresql://tkos_example_backup:Synthetic123@db.example:5432/tkos_example"}
+    return subprocess.run(["/bin/sh", str(RELEASE / "db_backup.sh"), operation], capture_output=True, text=True,
+                          check=False, env=env)
+
+
+@pytest.mark.parametrize(("operation", "clients", "problem"), [
+    # 新部署文件配了不带 PG 客户端的旧 API 镜像：说缺哪个，不报成连不上
+    ("check", (), {"problem": "backup_client_missing", "missing": "psql"}),
+    ("psql", (), {"problem": "backup_client_missing", "missing": "psql"}),
+    ("dump", ("psql",), {"problem": "backup_client_missing", "missing": "pg_dump pg_restore"}),
+    # 客户端都在、库连不上，照旧是 backup_connect
+    ("check", ("psql",), {"problem": "backup_connect"}),
+    ("dump", ("psql", "pg_dump", "pg_restore"), {"problem": "backup_connect"}),
+])
+def test_db_backup_says_which_pg_client_is_missing_before_connecting(tmp_path, operation, clients, problem):
+    done = run_db_backup(tmp_path, operation, clients)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert json.loads(done.stdout) == {"ok": False, "operation": operation, **problem}

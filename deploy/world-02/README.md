@@ -1,12 +1,12 @@
 # world：tkos.world 实例
 
-2026-11-04 12:46 起主机跑 main `2195811` 的内部构建 `world-02-2195811-amd64`（不打 tag、不发版，包版本号仍是 0.10.0）：API、Worker、world-mcp 三个容器用同一份镜像，迁移头 `0060`（54 个），97 张表、67 张 FORCE RLS（11/04 换版核对的实测）。常驻五个容器：`runtime-api`（127.0.0.1:8050）、`runtime-worker`、`world-mcp`（127.0.0.1:8051）、`postgres`、`minio`；compose 的工作目录是 `releases/world-02-2195811`，`.env` 的五个镜像标签与 tkos-secrets 的 `compose.env` 逐字节一致。此前依次是：10/29 晚起 v0.10.0；11/01 23:59 起 API 与 world-mcp 换成 `f142f48` 内部构建（Worker 仍是 v0.10.0）；10/28 先后 v0.9.1、v0.9.2；10/27 晚 v0.9.0；10/27 下午 v0.8.4（带迁移 0042、0043；10/21 晚起是 v0.8.3，当天先后换过 v0.8.0、v0.8.2；10/20 起是 v0.7.1，10/15 起是 v0.7.0）。五个 scope 都已原地升级到 tkos.world/0.3（见文末记录，做法见第 17 节）。供给、加域、冒烟、示例与播种的脚本跟随 scope 的契约版本（#178）：升级过的 scope 加域装 0.3 的策略，冒烟与示例按 0.3 走；新建 scope 默认仍按 0.2，加 `CONTRACT_VERSION=tkos.world/0.3` 直接按 0.3 供给。主机 `$SRC` 是 `releases/world-02-2195811`，里面的脚本就是 2195811 源码里的那一份。
+2026-11-11 起外接库（ADR-0019）：app-host-1 上 `tkos-prod-world-ontology` 项目只跑 `runtime-api`、`runtime-worker`、`world-mcp` 三个应用容器，库在 app-host-4、证据在 app-host-3，换版按 `external-swap/README.md`。本段以下是自带库时期 11/04 的状态，留作记录：2026-11-04 12:46 起主机跑 main `2195811` 的内部构建 `world-02-2195811-amd64`（不打 tag、不发版，包版本号仍是 0.10.0）：API、Worker、world-mcp 三个容器用同一份镜像，迁移头 `0060`（54 个），97 张表、67 张 FORCE RLS（11/04 换版核对的实测）。常驻五个容器：`runtime-api`（127.0.0.1:8050）、`runtime-worker`、`world-mcp`（127.0.0.1:8051）、`postgres`、`minio`；compose 的工作目录是 `releases/world-02-2195811`，`.env` 的五个镜像标签与 tkos-secrets 的 `compose.env` 逐字节一致。此前依次是：10/29 晚起 v0.10.0；11/01 23:59 起 API 与 world-mcp 换成 `f142f48` 内部构建（Worker 仍是 v0.10.0）；10/28 先后 v0.9.1、v0.9.2；10/27 晚 v0.9.0；10/27 下午 v0.8.4（带迁移 0042、0043；10/21 晚起是 v0.8.3，当天先后换过 v0.8.0、v0.8.2；10/20 起是 v0.7.1，10/15 起是 v0.7.0）。五个 scope 都已原地升级到 tkos.world/0.3（见文末记录，做法见第 17 节）。供给、加域、冒烟、示例与播种的脚本跟随 scope 的契约版本（#178）：升级过的 scope 加域装 0.3 的策略，冒烟与示例按 0.3 走；新建 scope 默认仍按 0.2，加 `CONTRACT_VERSION=tkos.world/0.3` 直接按 0.3 供给。主机 `$SRC` 是 `releases/world-02-2195811`，里面的脚本就是 2195811 源码里的那一份。
 
 实例叫 world，原代号 world-02；部署目录、compose 项目、数据卷、主机目录与 tkos-secrets 里的目录都沿用原代号，不改。对外地址是 `https://world.example.com`（2026-10-19 起，不带版本号；文档与说明只写这个）。原地址 `https://world-02.example.com` 指向同一套服务、永久保留，只为兼容已经配了它的客户端，两者互不跳转（第 6.5 节）。
 
 在火山主机 `prod-host`（203.0.113.10，x86_64，Ubuntu 22.04，部署用户 deploy）上，与 world-lab（0.1 联调，8040）并排再起一套独立的 compose 项目，对外走宿主机 Nginx。它有自己的 PostgreSQL 与 MinIO 卷。2026-09-28 为 `world/0.2` 分支建，0.2 锁版前迁移 0039 会重写（ADR-0009），那时换版本即重建（第 9.5 节）；9/30 起跑发布版，之后换版本都是原地换镜像，10/15 五个 scope 原地升到 0.3（文末记录、第 17 节）。现在上面有正在用的数据，第 9、9.5 节的清空重建只留作当时的记录。
 
-复用 `deploy/offline-release/` 的 compose 与 `start-offline.sh`，只换 env、端口、项目名与镜像标签。主机不通 GitHub 与 Docker Hub（PyPI、daocloud 通），镜像在本机构建后传过去；三个基础镜像沿用主机上已有的 `tkos/offline-postgres-pgvector|offline-minio|offline-minio-mc`（10/29 起是 `v0.10.0-amd64`，之前是 `v0.5.0-amd64`），只自建 `tkos/ontology-runtime` 与 `tkos/ontology-worker` 两个。
+复用 `deploy/offline-release/` 的 compose，只换 env、端口、项目名与镜像：11/11 外接库起是 `compose.external.yaml`（固定目录里叫 `compose.yaml`），之前是自带库的 `compose.yaml` 与 `start-offline.sh`。主机不通 GitHub 与 Docker Hub（PyPI、daocloud 通），镜像在本机构建后传过去。从第一个 `tkos/world-ontology-*` 版本起（做法 11/12 合进 main）只用自建的两个：`tkos/world-ontology-runtime`（API、world-mcp 和 migrate、db-backup 等一次性服务共用，自带 PG 17 客户端 `pg_dump`、`pg_restore`、`psql`）与 `tkos/world-ontology-worker`，`.env` 按 digest 引用（见「镜像标签与回滚镜像」）；离线包也只带这两个镜像，不再用 PostgreSQL、MinIO、MinIO 客户端这三个基础镜像。线上 20261111.2 还是旧名 `tkos/ontology-runtime`、`tkos/ontology-worker`，它的部署文件里 db-backup 用 `tkos/offline-postgres-pgvector:v0.10.0-amd64` 当客户端：换到新版之前的 h1、h2 靠它，回滚到 20261111.2 也要它。自带库时期用的三个基础镜像是主机上的 `tkos/offline-postgres-pgvector|offline-minio|offline-minio-mc`（10/29 起是 `v0.10.0-amd64`，之前是 `v0.5.0-amd64`）。
 
 下文 `R=<发布号>`（构建日期加当日序号，如 `R=20261110.1`，见「镜像标签与回滚镜像」一节）、`C=<短提交>`（本机 `C=$(git rev-parse --short=7 origin/main)`，只用于示例文档里标注出处，不进镜像标签）、`APP=/srv/app/apps/tkos-world-02`、`SRC=$APP/releases/world-02-$R`（源码）、`LAB=$APP/world-02`（env 与输出）、`B=world-02-$R-amd64`（构建产物目录名）。
 
@@ -24,7 +24,7 @@
 | 库、角色、桶 | `tkos_worldlab*`、`tkos-worldlab-*` | `tkos_world02*`、`tkos-world02-*` |
 | Nginx | `sites-available/world-lab.conf` | `sites-available/world-02.conf` |
 
-三个基础镜像两边共用，只读，不要删。所有 compose 命令都带 `--env-file $LAB/.env`：项目名从它来，漏了它 compose 会落到默认项目 `tkos-ontology-runtime`，`down -v` 之类的命令就会打到别处。
+三个基础镜像只读，不要删：world-lab 起库和对象存储要用；world 11/11 外接后不再起这两样，但线上 20261111.2 的 db-backup 现在就用 pg 那个，换到新版之前的 h1、h2 和回滚到 20261111.2 都靠它（见下一节的表）。所有 compose 命令都带 `--env-file $LAB/.env`：项目名从它来，漏了它 compose 会落到默认项目 `tkos-ontology-runtime`，`down -v` 之类的命令就会打到别处。
 
 ## 镜像标签与回滚镜像
 
@@ -45,9 +45,9 @@
 | 现行：Worker | `tkos/ontology-worker:world-02-2195811-amd64` | `sha256:ac8a7bff01faa851acd31e45b9d1b60df983632815d70c061590117851748d20` | 同上 | 0.10.0 | 构建清单；主机实测一致 |
 | 回滚：API、world-mcp（11/01 用 override 换上的那份） | `tkos/ontology-runtime:world-02-f142f48-amd64` | `sha256:48675eb1eb7e70f61320afc56301029bce269c1939a91cfa36f3734be059326f` | `f142f487c7b01cf80f12eb42772667e58964becf` | 0.10.0 | 主机实测 |
 | 回滚：Worker | `tkos/ontology-worker:v0.10.0-amd64` | `sha256:5fd89430cdb24962c8ca77be92b940465f49a7ab626a759b904107ea94856cf2` | `ca15ba5447597c9c5588743bbba493f70732125e`（v0.10.0 的发布附件由这个提交构建，见 `docs/releases/v0.10.0.md`；`v0.10.0` 标签本身指向 f356f7e） | 0.10.0 | 主机实测 |
-| 基础：PostgreSQL | `tkos/offline-postgres-pgvector:v0.10.0-amd64` | `sha256:f193b9c848deb27b0e892f85ed07b53fd83ccb1feb634ba415b1cdc44411bedc` | — | — | `deploy/offline-release/images.json`；主机实测一致 |
-| 基础：MinIO | `tkos/offline-minio:v0.10.0-amd64` | `sha256:3f97c5651cb6662b880c787a232b6b34fec8d8922e08d6617b25d241a21164bb` | — | — | 同上；主机实测一致 |
-| 基础：MinIO 客户端 | `tkos/offline-minio-mc:v0.10.0-amd64` | `sha256:2582c2f48b1e31545143ba5285c67d7b38c8b8f6912142d0630686dc7aaac28b` | — | — | 同上；主机实测一致 |
+| 现行与回滚：20261111.2 及以前部署文件里 db-backup 的 PG 17 客户端（第一个 `tkos/world-ontology-*` 版本起用 API 镜像自带的，不再要它） | `tkos/offline-postgres-pgvector:v0.10.0-amd64` | `sha256:f193b9c848deb27b0e892f85ed07b53fd83ccb1feb634ba415b1cdc44411bedc` | — | — | v0.10.0 离线包的 `images.json`；11/04 主机实测一致；11/12 10:26 在 app-host-1 上被清理删掉，开发主体 11/12 说已放回（本表没核；现行 compose 要它而它不在时 h1 报停） |
+| 自带库时期的 MinIO（world 11/11 外接后不用） | `tkos/offline-minio:v0.10.0-amd64` | `sha256:3f97c5651cb6662b880c787a232b6b34fec8d8922e08d6617b25d241a21164bb` | — | — | v0.10.0 离线包的 `images.json`；11/04 主机实测一致 |
+| 自带库时期的 MinIO 客户端（同上） | `tkos/offline-minio-mc:v0.10.0-amd64` | `sha256:2582c2f48b1e31545143ba5285c67d7b38c8b8f6912142d0630686dc7aaac28b` | — | — | 同上 |
 
 2026-11-04 20:11（UTC+8）在主机上用只读的 `docker image inspect` 逐个核过：七个镜像都在，ID 与表里一致；`.env` 指向的五个镜像、运行中五个容器用的镜像都在表里。以后换版或清理后，用同样的命令重核，再改这张表。
 

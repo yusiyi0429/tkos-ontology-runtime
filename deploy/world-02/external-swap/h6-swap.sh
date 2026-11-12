@@ -14,7 +14,8 @@
 # 用法（本机）：S "bash $H/h6-swap.sh" 2>&1 | tee "$P/h6-output.txt"
 #
 # 回退边界：
-#   swap：「停 API」之前失败，服务与库都没动（最多改了 .env、换了部署文件），按提示拷回即可；停 API 之后，拷回 .env 与部署文件、
+#   swap：「停 API」之前失败，服务与库都没动（最多改了 .env、换了部署文件），按提示把这一趟改过的一起拷回即可（只回 .env 不行：
+#     新部署文件的 db-backup 用 .env 里的 API 镜像，旧 .env 的那版可能不带 PG 客户端）；停 API 之后，拷回 .env 与部署文件、
 #     在固定目录里按 .env 重新起三个容器（库不回退；迁移只追加，换前确认过旧代码能容忍新表）。
 #   cutover：没有回到旧栈这条路（旧项目不许起）。起服务之前失败，什么都没写（迁移和授权都是幂等的）；起服务之后出问题，
 #     先停新项目的三个容器、报本人。新库一旦有写入，回切要先冻结、对账（ADR-0019 第 8 节），本人另批。
@@ -25,14 +26,25 @@ BAK=$APP/.env.bak-$DAY-${PREV_RELEASE:-cutover}
 # 部署文件的留底放在换前那一版的发布目录里（20261111.2 及以前是 releases/world-02-<发布号>/）；cutover 照切换时的位置
 if [ "$MODE" = swap ]; then SNAP=$(dirname "$PREV_BUILD")/deployed; else SNAP=$APP/releases/world-02-before-cutover/deployed; fi
 STAGE=guards
+# 第 3 步这一趟留了底、要换部署文件时才置 1。回退提示按它决定拷不拷回部署文件，不看 $SNAP 在不在（可能是上一趟留下的）
+SNAPPED=
 
+# 拷回这一趟改过的文件，只打印一行命令（什么都没改就打印空行）：swap 的 .env 从 $BAK；部署文件这一趟留过底才从 $SNAP 拷回。
+restore_files() {
+  local f cmd=""
+  if [ "$MODE" = swap ]; then cmd="cp -p '$BAK' '$APP/.env'"; fi
+  if [ -n "$SNAPPED" ]; then
+    for f in $DEPLOY_FILES; do cmd="${cmd:+$cmd && }cp -p '$SNAP/$f' '$APP/$f'"; done
+  fi
+  echo "$cmd"
+}
 restore() {
   if [ "$MODE" = cutover ]; then
     echo "停新项目的三个应用容器：(cd '$APP' && docker compose --project-directory '$APP' -p '$PROJECT' -f compose.yaml --env-file .env" \
          "--profile remote-mcp stop world-mcp runtime-worker runtime-api)；然后报本人。不要起旧项目。"
     return
   fi
-  echo "cp -p '$BAK' '$APP/.env'; for f in $DEPLOY_FILES; do [ -f '$SNAP'/\$f ] && cp -p '$SNAP'/\$f '$APP'/\$f; done;" \
+  echo "$(restore_files) &&" \
        "(cd '$APP' && docker compose --project-directory '$APP' -p '$PROJECT' -f compose.yaml --env-file .env up -d --no-deps --no-build --pull never --wait runtime-api runtime-worker" \
        "&& docker compose --project-directory '$APP' -p '$PROJECT' -f compose.yaml --env-file .env --profile remote-mcp up -d --no-deps --no-build --pull never --wait world-mcp)"
 }
@@ -40,7 +52,12 @@ hint() {
   case "$STAGE" in
     guards) echo "回退：什么都没改。" ;;
     unpacked) echo "回退：服务、库、.env 都没动（只解了源码、加载了镜像）。" ;;
-    env) echo "回退：服务与库没动；.env 或部署文件已换，拷回：cp -p '$BAK' '$APP/.env'（swap），部署文件的原样在 $SNAP" ;;
+    env)
+      if [ -n "$SNAPPED" ] && [ "$MODE" = swap ]; then echo "回退：服务与库没动；.env 和部署文件都换了，一起拷回（只回 .env 会成新部署文件配旧 .env）："
+      elif [ -n "$SNAPPED" ]; then echo "回退：服务与库没动；部署文件换了，拷回："
+      elif [ "$MODE" = swap ]; then echo "回退：服务与库没动；.env 改了、部署文件没换，拷回 .env："
+      else echo "回退：服务与库没动；部署文件没换，不用拷回。"; return; fi
+      restore_files ;;
     stopped|migrating|migrated|starting)
       head=$(ro -tA -c "SELECT count(*) || ' ' || max(name) FROM schema_migrations" 2>/dev/null || echo "查不了")
       echo "现在的迁移：$head"
@@ -171,6 +188,7 @@ if [ -n "$changed" ]; then
   mkdir -p "$SNAP"
   for f in $DEPLOY_FILES; do cp -p "$APP/$f" "$SNAP/$f"; done
   (cd "$SNAP" && sha256sum $DEPLOY_FILES > SHA256SUMS)
+  SNAPPED=1
   for f in $changed; do cp "$HERE/deploy/$f" "$APP/$f"; chmod 644 "$APP/$f"; done
   echo "换了：${changed}（原样留底在 ${SNAP}）"
 else

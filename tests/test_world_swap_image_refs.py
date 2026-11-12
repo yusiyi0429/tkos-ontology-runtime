@@ -1,13 +1,19 @@
 """外接换版套件的镜像引用（2026-11-12 起的新命名）：新版只认 tkos/world-ontology-* 且 .env 按 digest 引用，
-换前那一版（回滚用）旧名 tkos/ontology-*:world-02-* 也认。不需要数据库，也不起容器（docker 用假的）。"""
+换前那一版（回滚用）旧名 tkos/ontology-*:world-02-* 也认；h6 停在改 .env、换部署文件那一步时打印的回退命令。
+不需要数据库，也不起容器（docker 用假的）。"""
 from __future__ import annotations
 
+import gzip
+import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
+import time
 
 import pytest
 
@@ -218,3 +224,173 @@ def test_the_kit_ships_image_refs_and_h6_requires_it():
 def test_kit_scripts_parse(script):
     done = subprocess.run(["bash", "-n", str(KIT / script)], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
+
+
+# ---- h6 停在第 2、3 步（改 .env、换部署文件）时的回退提示 ------------------------------------------------------
+# 照提示的命令做，.env 和部署文件都要回到换前。只拷回 .env 不够：新部署文件的 db-backup 用 .env 里的 API 镜像，
+# 20261111.2 的 API 镜像不带 PG 客户端，h1、h2 都会失败。用假 docker 真跑 h6 的 swap，让它停在预检。
+
+PREV_RUNTIME = "tkos/ontology-runtime:world-02-20261111.2-amd64"
+PREV_WORKER = "tkos/ontology-worker:world-02-20261111.2-amd64"
+SWAP_COMMIT = "1" * 40
+
+FAKE_DOCKER_FOR_H6 = """#!/usr/bin/env python3
+# h6 第 0–3 步用到的几个 docker 子命令，状态在 $FAKE_STATE；别的（stop、up……）一律退出 9
+import json, os, sys
+state = json.load(open(os.environ["FAKE_STATE"], encoding="utf-8"))
+args = sys.argv[1:]
+labels = [args[i + 1] for i, a in enumerate(args) if a == "--filter"]
+service = [f.rsplit("=", 1)[1] for f in labels if f.startswith("label=com.docker.compose.service=")]
+if args[:2] == ["image", "inspect"]:
+    if args[2] not in state["images"]:
+        sys.exit(1)
+    print(state["images"][args[2]] if "--format" in args else "[]")
+elif args[:1] == ["load"]:
+    sys.stdin.buffer.read()
+elif args[:1] == ["ps"]:
+    print(f"c-{service[0]}" if service else "runtime-api-1 x Up")
+elif args[:1] == ["inspect"]:
+    print(state["app"] if "working_dir" in args[3] else state["containers"][args[1][2:]])
+elif args[:1] == ["compose"] and "config" in args:
+    pass
+elif args[:1] == ["compose"] and "db-backup" in args:
+    print(state["migrations"])
+elif args[:1] == ["compose"] and "db-preflight" in args:
+    print('{"ok":true}' if state["preflight_ok"] else '{"ok":false,"problem":"synthetic"}')
+    sys.exit(0 if state["preflight_ok"] else 1)
+else:
+    sys.exit(9)
+"""
+
+NEW_DEPLOY = {"compose.yaml": "services: {}  # 新版\n", "db_admin.py": "# 新版\n", "db_backup.sh": "# 新版\n"}
+OLD_DEPLOY = {name: text.replace("新版", "现行") for name, text in NEW_DEPLOY.items()}
+OLD_ENV = (f"COMPOSE_PROJECT_NAME=tkos-prod-world-ontology\nRUNTIME_API_IMAGE={PREV_RUNTIME}\n"
+           f"RUNTIME_WORKER_IMAGE={PREV_WORKER}\nRUNTIME_HTTP_PORT=8050\nWORLD_MCP_HTTP_PORT=8051\n")
+
+
+def tar_gz(path: Path, files: dict[str, str]) -> None:
+    with tarfile.open(path, "w:gz") as archive:
+        for name, text in files.items():
+            data = text.encode("utf-8")
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+
+
+def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool = False) -> tuple[Path, Path, dict]:
+    """套件目录、固定目录和假 docker 的环境：线上跑 20261111.2（旧名），换到 20261112.1；部署文件现行的是 current_deploy。
+    预检默认不通过（停在第 3 步）；通过的话，下一步的 docker stop 假 docker 不认（停在第 5 步）。"""
+    host, app, release = tmp_path / "host", tmp_path / "app", "20261112.1"
+    (host / "deploy").mkdir(parents=True)
+    for name in ("lib.sh", "h6-swap.sh", "image_refs.py", "reads.py", "auth_probe.py", "fingerprint-tables.sql",
+                 "snapshot-rows.sql", "credentials-rows.sql", "scope-fingerprint.sql"):
+        shutil.copy2(KIT / name, host / name)
+    (app / "secrets").mkdir(parents=True)
+    for name, text in NEW_DEPLOY.items():
+        (host / "deploy" / name).write_text(text, encoding="utf-8")
+    for name, text in current_deploy.items():
+        (app / name).write_text(text, encoding="utf-8")
+        (app / name).chmod(0o644)
+    for name in ("object-store-access-key", "object-store-secret-key"):
+        (app / "secrets" / name).write_text("synthetic", encoding="utf-8")
+    (app / ".env").write_text(OLD_ENV, encoding="utf-8")
+    (app / ".env").chmod(0o600)
+    prev_build, build = app / "releases" / "world-02-20261111.2" / "build", app / "releases" / release / "build"
+    prev_build.mkdir(parents=True)
+    build.mkdir(parents=True)
+    legacy_manifest(prev_build / "build-manifest.json")
+    manifest = json.loads(new_manifest(build / "build-manifest.json", release).read_text(encoding="utf-8"))
+    (build / "build-manifest.json").write_text(json.dumps({**manifest, "commit": SWAP_COMMIT}), encoding="utf-8")
+    (build / f"world-ontology-{release}-amd64-images.tar.gz").write_bytes(gzip.compress(b"images"))
+    tar_gz(build / f"world-ontology-{release}-src.tar.gz", {
+        "src/memory_service_app/migrations/0001_x.sql": "SELECT 1;\n",
+        "deploy/offline-release/compose.external.yaml": NEW_DEPLOY["compose.yaml"],
+        "deploy/offline-release/db_admin.py": NEW_DEPLOY["db_admin.py"],
+        "deploy/offline-release/db_backup.sh": NEW_DEPLOY["db_backup.sh"]})
+    (build / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
+                                              for p in sorted(build.iterdir())), encoding="utf-8")
+    backup = app / "backups" / "20261112T0900"
+    backup.mkdir(parents=True)
+    for name, text in (("SHA256SUMS", ""), ("manifest.json", "{}"), ("schema-migrations.tsv", "0001_x.sql\n")):
+        (backup / name).write_text(text, encoding="utf-8")
+    an_hour_ago = time.time() - 3600
+    os.utime(host / "h6-swap.sh", (an_hour_ago, an_hour_ago))  # h6 要一份比它新的备份
+    values = {"MODE": "swap", "APP": app, "PROJECT": "tkos-prod-world-ontology", "RELEASE": release,
+              "COMMIT": SWAP_COMMIT, "ROWS_BEFORE": 1, "HEAD_BEFORE": "0001_x.sql", "ROWS_AFTER": 1,
+              "HEAD_AFTER": "0001_x.sql", "TABLES_AFTER": 1, "FORCED_AFTER": 1, "OPENAPI_VERSION": "0.10.0",
+              "PREV_RELEASE": "20261111.2", "PREV_BUILD": prev_build, "BUILD": build, "SRC": build.parent / "src"}
+    (host / "kit.env").write_text("".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
+    images = {PREV_RUNTIME: "sha256:" + "c" * 64, PREV_WORKER: "sha256:" + "d" * 64}
+    for role, image_id in (("runtime", RUNTIME_ID), ("worker", WORKER_ID)):
+        images[f"tkos/world-ontology-{role}:{release}-amd64"] = images[f"tkos/world-ontology-{role}@{image_id}"] = image_id
+    state = {"app": str(app), "images": images, "migrations": "1 0001_x.sql", "preflight_ok": preflight_ok,
+             "containers": {"runtime-api": PREV_RUNTIME, "world-mcp": PREV_RUNTIME, "runtime-worker": PREV_WORKER}}
+    (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(FAKE_DOCKER_FOR_H6, encoding="utf-8")
+    (bin_dir / "docker").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_STATE": str(tmp_path / "state.json")}
+    return host, app, env
+
+
+def stop_at_preflight(host: Path, env: dict) -> tuple[str, str]:
+    """跑 h6 到第 3 步的预检（假的不通过），返回输出和回退提示下面那一行命令。"""
+    done = subprocess.run(["bash", str(host / "h6-swap.sh")], capture_output=True, text=True, check=False, env=env)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "停下：db-preflight 不通过" in done.stdout and "（阶段 env）" in done.stdout, done.stdout + done.stderr
+    lines = done.stdout.splitlines()
+    hint = next(i for i, line in enumerate(lines) if line.startswith("回退："))
+    assert hint + 1 < len(lines), f"回退提示下面没有能照着跑的命令：{lines[hint]}"
+    return done.stdout, lines[hint + 1]
+
+
+def test_h6_stopped_after_installing_deploy_files_prints_a_rollback_of_env_and_deploy_files(tmp_path):
+    host, app, env = swap_host(tmp_path, OLD_DEPLOY)
+    output, command = stop_at_preflight(host, env)
+    assert "换了： compose.yaml db_admin.py db_backup.sh" in output
+    assert (app / ".env").read_text(encoding="utf-8") != OLD_ENV
+    assert "一起拷回" in output and "docker" not in command  # 服务没停，不用重起
+    done = subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert (app / ".env").read_text(encoding="utf-8") == OLD_ENV
+    assert (app / ".env").stat().st_mode & 0o777 == 0o600
+    assert {name: (app / name).read_text(encoding="utf-8") for name in OLD_DEPLOY} == OLD_DEPLOY
+
+
+def leave_a_stale_snapshot(app: Path) -> None:
+    """上一趟 h6 留下的留底；这一趟部署文件和套件相同、没留底，回退不该去拷它。"""
+    stale = app / "releases" / "world-02-20261111.2" / "deployed"
+    stale.mkdir()
+    for name in OLD_DEPLOY:
+        (stale / name).write_text("上一趟\n", encoding="utf-8")
+
+
+def test_h6_rollback_hint_leaves_deploy_files_alone_when_this_run_did_not_replace_them(tmp_path):
+    host, app, env = swap_host(tmp_path, NEW_DEPLOY)
+    leave_a_stale_snapshot(app)
+    output, command = stop_at_preflight(host, env)
+    assert "部署文件和套件的相同，不换" in output and "部署文件没换，拷回 .env" in output
+    assert "deployed" not in command
+    done = subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert (app / ".env").read_text(encoding="utf-8") == OLD_ENV
+    assert {name: (app / name).read_text(encoding="utf-8") for name in NEW_DEPLOY} == NEW_DEPLOY
+
+
+@pytest.mark.parametrize("replaced", [True, False], ids=["deploy-files-replaced", "unchanged-with-stale-snapshot"])
+def test_h6_stopped_after_stopping_the_services_restores_this_runs_changes_and_restarts_the_three(tmp_path, replaced):
+    host, app, env = swap_host(tmp_path, OLD_DEPLOY if replaced else NEW_DEPLOY, preflight_ok=True)
+    if not replaced:
+        leave_a_stale_snapshot(app)
+    done = subprocess.run(["bash", str(host / "h6-swap.sh")], capture_output=True, text=True, check=False, env=env)
+    assert done.returncode == 9 and "（阶段 stopped）" in done.stdout, done.stdout + done.stderr
+    lines = done.stdout.splitlines()
+    command = lines[lines.index("回退（库不回退；迁移已提交也适用）：") + 1]
+    files, start = command.split(" && (cd ", 1)
+    assert "up -d --no-deps --no-build --pull never --wait runtime-api runtime-worker" in start and "world-mcp" in start
+    restored = subprocess.run(["bash", "-c", files], capture_output=True, text=True, check=False)
+    assert restored.returncode == 0, restored.stderr
+    assert (app / ".env").read_text(encoding="utf-8") == OLD_ENV
+    before = OLD_DEPLOY if replaced else NEW_DEPLOY
+    assert {name: (app / name).read_text(encoding="utf-8") for name in before} == before

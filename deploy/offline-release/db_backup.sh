@@ -13,12 +13,14 @@
 #   - 连上后 current_database()、current_user、session_user 与期望一致；身份能绕过 RLS（治理表都是 FORCE RLS，
 #     不能绕过就会少导数据）、不是超级用户、默认只读；
 #   - 永远不加 --enable-row-security（加了会「成功」导出零行治理数据）。
+# 连库之前先查这次要用的 PG 客户端在不在（psql；dump 还要 pg_dump、pg_restore），缺了报 backup_client_missing 并列出缺哪些，
+# 不报成 backup_connect（例如新部署文件配了不带客户端的旧 API 镜像）。
 # 连接串拆成 PGHOST、PGUSER、PGPASSWORD 等环境变量交给 libpq，不出现在任何进程的命令行里（宿主机 ps 看得见容器进程的参数）。
 # 输出不带密码、连接串和库里的行。
 set -eu
 umask 077
 
-fail() { echo "{\"ok\":false,\"operation\":\"${OPERATION:-db-backup}\",\"problem\":\"$1\"}"; exit 2; }
+fail() { echo "{\"ok\":false,\"operation\":\"${OPERATION:-db-backup}\",\"problem\":\"$1\"${2:+,\"missing\":\"$2\"}}"; exit 2; }
 OPERATION=${1:-}
 [ -n "$OPERATION" ] || fail usage
 shift
@@ -61,6 +63,13 @@ export PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGCONNECT_TIMEOUT PGAPPNAME
 # 每个会话都强制只读：备份身份本来就设了默认只读，这里再加一层。
 PGOPTIONS='-c default_transaction_read_only=on'
 export PGOPTIONS
+
+case $OPERATION in dump) clients="psql pg_dump pg_restore" ;; *) clients=psql ;; esac
+missing=
+for program in $clients; do
+  command -v "$program" >/dev/null 2>&1 || missing="${missing:+$missing }$program"
+done
+[ -z "$missing" ] || fail backup_client_missing "$missing"
 
 # 身份闸：库名、身份、能绕过 RLS、不是超级用户、默认只读。用标准输入传 SQL，变量才会被 psql 替换。
 verdict=$(psql -X -q -tA -v ON_ERROR_STOP=1 -v db="$PGDATABASE" -v role="$PGUSER" -f - <<'SQL' || true

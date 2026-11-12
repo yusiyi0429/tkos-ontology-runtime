@@ -1,6 +1,6 @@
 # tkos-world：在命令行里读写业务世界
 
-`tkos-world` 是 tkos.world 的命令行，HTTP 面的薄封装，默认 tkos.world/0.1，`TKOS_WORLD_CONTRACT_VERSION` 选 tkos.world/0.2 或 0.3，或 `auto` 跟随 scope（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一枚凭证，把子命令转发到现有 HTTP 面，返回的 JSON 原样打到标准输出；不连数据库、不判权、不补目标、不重试。它在基础安装里，只依赖 httpx：仓库内 `uv sync --frozen --extra s3` 之后即有 `.venv/bin/tkos-world`，从 wheel 安装 `tkos-memory-service` 也带它。
+`tkos-world` 是 tkos.world 的命令行，HTTP 面的薄封装，默认 `auto` 跟随 scope（同远程 MCP），`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一枚凭证，把子命令转发到现有 HTTP 面，返回的 JSON 原样打到标准输出；不连数据库、不判权、不补目标、不重试。它在基础安装里，只依赖 httpx：仓库内 `uv sync --frozen --extra s3` 之后即有 `.venv/bin/tkos-world`，从 wheel 安装 `tkos-memory-service` 也带它。
 
 只做 Agent 面，与选同一版本的 [`tkos-world-mcp`](world-mcp-codex.md) 暴露同样的操作。0.1 是七个：四读（取对象、取上下文、取事件、取状态，另有取子对象）加三写（记外部事件、写状态快照、修订无门对象）。门动作、指派、建关系与建对象不暴露：0.1 的 `act` 只接受 `world_record_event`、`world_refresh_state`、`world_revise_object`，其余动作名在发请求之前就以用法错误拒绝；人记门与指派只走 HTTP：本人用自己的凭证记，0.2 另可经委托代记；本机治理工作台目前不办理 world 的动作。允许的动作之内能做什么仍由凭证的身份决定，由 HTTP 面判权。与 MCP 的差别：CLI 给人和脚本用，不记运行日志，取上下文返回 HTTP 面的完整响应。
 
@@ -10,11 +10,11 @@
 |-|-|-|
 | `TKOS_WORLD_API_URL` | 是 | HTTP 面的地址，例如 `https://world-lab.example.com` |
 | `TKOS_WORLD_TOKEN` | 是 | Bearer 凭证：一人一枚的本人凭证，和 MCP、`tkos-gate` 用同一枚（ADR-0016）。只从环境变量读，不作命令行参数，免得留在 shell 历史与进程列表里 |
-| `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`tkos.world/0.1`（不设或为空时的默认）、`tkos.world/0.2`、`tkos.world/0.3`，或 `auto`（写入时跟随 scope，见 [auto](#auto跟随-scope)），只认这几个写法；其余取值退出码 2，什么都不发 |
+| `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，写入时跟随 scope，见 [auto](#auto跟随-scope)）、`tkos.world/0.3`、`tkos.world/0.2`，或 `tkos.world/0.1`（写入已退役，#245），只认这几个写法；其余取值退出码 2，什么都不发 |
 
 ## 命令
 
-下面是 0.1（默认）的命令；0.2 的差别见[选 0.2](#选-02)。
+下面是 0.1 的命令（显式选 `tkos.world/0.1` 时；读照旧，写入由 HTTP 面答 409 `PROTOCOL_NOT_SUPPORTED`，#245）；0.2 的差别见[选 0.2](#选-02)。
 
 | 命令 | HTTP | 选项 |
 |-|-|-|
@@ -31,7 +31,7 @@
 
 ## 写入
 
-`act` 发的是契约里的动作（`contract_version` 是所选的契约版本，默认 `tkos.world/0.1`），参数与目标按契约原样给 JSON：字面量、`@文件`，或 `-` 从标准输入读。先 prepare，拿到 `expected_versions` 后用同一条命令、同一个幂等键 commit；`--prepare-only` 只做 prepare，什么都不提交。幂等键不给则生成一个。
+`act` 发的是契约里的动作（`contract_version` 是所选的契约版本，`auto` 时是 scope 里对象绑定的版本），参数与目标按契约原样给 JSON：字面量、`@文件`，或 `-` 从标准输入读。先 prepare，拿到 `expected_versions` 后用同一条命令、同一个幂等键 commit；`--prepare-only` 只做 prepare，什么都不提交。幂等键不给则生成一个。
 
 `--target` 取自 `get` 返回的 `object_id`、`revision_id` 与 `object_version`（作 `expected_version`），修订对象时给；写快照与记外部事件不落在对象上，不给。CLI 不在写入时替你重新取目标：那样会绕过版本检查。版本冲突时重新 `get` 再写。
 

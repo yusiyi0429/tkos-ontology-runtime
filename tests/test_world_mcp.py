@@ -1,4 +1,5 @@
-"""tkos-world-mcp（票 #26）：用 mcp 客户端经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
+"""tkos-world-mcp（票 #26）：TKOS_WORLD_CONTRACT_VERSION 显式选 tkos.world/0.1 时（默认是 auto，见 test_world_mcp_v03.py），
+用 mcp 客户端经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单、参数校验、对 HTTP 面的透传（路径、查询、请求体、凭证、prepare 再 commit）、取上下文只交出
 包 id、Markdown、覆盖与预算摘要（#32 D）、运行日志，以及启动自检（#161：人的凭证不启动、只读凭证只给读工具）。不连数据库，也不启动真 API；真 API 上的四读三写在
@@ -215,7 +216,8 @@ def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], url:
     """经命令入口拉起 server 子进程，列工具、依次调用，返回工具（按名）与每次调用的结果。"""
     params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT),
                                    env={"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": url or api.url,
-                                        token_var: TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(log_dir)})
+                                        token_var: TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(log_dir),
+                                        "TKOS_WORLD_CONTRACT_VERSION": "tkos.world/0.1"})
 
     async def main():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
@@ -383,7 +385,8 @@ def test_a_busy_answer_to_a_read_is_relayed_as_it_came_without_a_key(api, tmp_pa
 def test_the_instructions_tell_an_agent_what_to_do_when_the_service_is_busy(api, tmp_path):
     params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT),
                                    env={"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": api.url,
-                                        "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path)})
+                                        "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path),
+                                        "TKOS_WORLD_CONTRACT_VERSION": "tkos.world/0.1"})
 
     async def main():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:

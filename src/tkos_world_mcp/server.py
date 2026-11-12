@@ -1,7 +1,8 @@
 """tkos-world-mcp：Agent 经 stdio 的 MCP 读写业务世界（票 #26、#57，ADR-0004）。
 
 薄壳：持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务。
-工具即所选契约版本的 Agent 面（Face），TKOS_WORLD_CONTRACT_VERSION 选版本，默认 tkos.world/0.1，取值不认识时
+工具即所选契约版本的 Agent 面（Face），TKOS_WORLD_CONTRACT_VERSION 选版本，默认 auto（同远程 MCP；0.1 的写入已退役，
+#245，显式选 0.1 时读照旧、写由 HTTP 面拒绝），取值不认识时
 启动即退出（退出码 2）。0.1 是四读（取对象、取上下文、取事件、取状态）加三写（world_revise_object、
 world_refresh_state、world_record_event）；0.2 另加开始与交付两写，见 tools_v02；0.3 的工具与 0.2 相同，说明按 0.3，
 见 tools_v03。取值 auto 跟随 scope：启动时列一个对象，按它绑定的契约版本（0.2 或 0.3）选面，认不出就退出（见 follow）。
@@ -33,7 +34,7 @@ read_event_ids，只以引用形式出现的不算）；写入另记幂等键，
 tkos-world update，较新说不用处理。服务端没提供客户端、拒绝、不可达或清单不成形都不提示，最多等 5 秒，不影响启动。
 
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（凭证；没有就取 TKOS_WORLD_TOKEN）、
-TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 0.1）、
+TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）、
 TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）。追踪（发到 Langfuse，默认关）的开关与凭证见
 tracing 模块；开了的，运行日志那一行另记 trace_id。
 """
@@ -577,7 +578,7 @@ def main() -> None:
     if not url or not token:
         print("tkos-world-mcp needs TKOS_WORLD_API_URL and TKOS_WORLD_AGENT_TOKEN (or TKOS_WORLD_TOKEN).", file=sys.stderr)
         raise SystemExit(2)
-    version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or CONTRACT_VERSION
+    version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or AUTO
     selected = face_for(version)
     if selected is None and version != AUTO:
         print(f"tkos-world-mcp: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "

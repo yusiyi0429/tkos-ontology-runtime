@@ -3,7 +3,7 @@ stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单等于契约第 9.3 节的 Agent 面（登记 agent_face：五读八写，Issue 的提出、路由、退回形成随 #61 加入），
 面外的工具与代记在发请求之前就拒绝；每个工具的请求形状、契约版本与 prepare 再 commit；运行日志按 0.2 的四种引用形式记下组件
-与事件引用、不含凭证；取上下文仍只交出包 id、Markdown、覆盖与预算摘要；版本取值不认识时启动即退出。默认 0.1 的
+与事件引用、不含凭证；取上下文仍只交出包 id、Markdown、覆盖与预算摘要；版本取值不认识时启动即退出。显式选 0.1 的
 行为由 test_world_mcp.py 原样覆盖。不连数据库，也不启动真 API；真 API 上的 0.2 Agent 面在 acceptance/world_v02 里跑。
 """
 from __future__ import annotations
@@ -418,11 +418,11 @@ def test_0_2_get_context_hands_only_the_four_items_and_logs_what_the_pack_holds(
     assert f"event:{TRIMMED}" not in line["refs"] and TRIMMED not in line["event_ids"]
 
 
-@pytest.mark.parametrize("version", [None, "", " ", V01])
-def test_an_unset_empty_or_explicit_0_1_keeps_the_0_1_face(api, tmp_path, version):
+def test_an_explicit_0_1_keeps_the_0_1_face(api, tmp_path):
+    """显式选 0.1 照旧拿到 0.1 的面（写入由 HTTP 面按退役拒绝，#245）；不设或空白是 auto，见 test_world_mcp_v03.py。"""
     tools, results = run_session(api, tmp_path, [("world_record_event", {
         "category": "meeting", "subject_refs": [f"{TASK}@3"], "occurred_at": "2026-09-28T00:00:00Z",
-        "content": {"text": "x"}, "declaration": DECLARATION})], version=version)
+        "content": {"text": "x"}, "declaration": DECLARATION})], version=V01)
     assert set(tools) == {"world_get_object", "world_get_context", "world_get_events", "world_get_state",
                           "world_revise_object", "world_refresh_state", "world_record_event"}
     assert {r["body"]["contract_version"] for r in api.requests} == {V01} and not results[0].is_error

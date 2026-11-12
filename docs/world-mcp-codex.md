@@ -2,7 +2,7 @@
 
 > 本机 MCP 和远程 `/mcp` 在 2026-11-20 18:00（UTC+8）下线，成员改用 world 插件（`/app/mcp`），迁法见[接入说明](world-onboarding.md)。本页留作维护参考。
 
-`tkos-world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 tkos.world/0.1，`TKOS_WORLD_CONTRACT_VERSION` 选 tkos.world/0.2 或 0.3，或 `auto` 跟随 scope（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
+`tkos-world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope（同远程 MCP），`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
 
 ## 远程 MCP（0.9.0 起）
 
@@ -34,7 +34,7 @@ pip install 'tkos-memory-service[mcp]'     # 从 wheel 安装
 |-|-|-|
 | `TKOS_WORLD_API_URL` | 是 | HTTP 面的地址，例如 `http://127.0.0.1:8010` |
 | `TKOS_WORLD_AGENT_TOKEN` | 是 | Agent 身份的 Bearer 凭证；该身份须在 scope 内有生效的角色指派，写快照还须在主体所在域持 AGENT 角色。启动时会核对它是谁的，见[启动自检](#启动自检) |
-| `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`tkos.world/0.1`（不设或为空时的默认）、`tkos.world/0.2`、`tkos.world/0.3`，或 `auto`（启动时跟随 scope，见 [auto](#auto跟随-scope)），只认这几个写法；其余取值启动即退出（退出码 2） |
+| `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，启动时跟随 scope，见 [auto](#auto跟随-scope)）、`tkos.world/0.3`、`tkos.world/0.2`，或 `tkos.world/0.1`（写入已退役，#245），只认这几个写法；其余取值启动即退出（退出码 2） |
 | `TKOS_WORLD_MCP_LOG_DIR` | 否 | 运行日志目录，默认 `artifacts/world-mcp-runs`（相对启动目录，本地产物，不入库） |
 
 ## 启动自检
@@ -66,11 +66,11 @@ TKOS_WORLD_API_URL = "http://127.0.0.1:8010"
 TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 ```
 
-直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export TKOS_WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.tkos-world.env]` 里另加 `TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"`（0.3 写 `"tkos.world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 0.1。
+直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export TKOS_WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.tkos-world.env]` 里另加 `TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"`（0.3 写 `"tkos.world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 `auto`。
 
 ## 工具
 
-下面是 0.1（默认）的七个工具；选 0.2 时的工具见[选 0.2](#选-02)。名称与参数和 HTTP 面一一对应；门动作（承诺、确认、标核心战役）、指派与建关系不暴露，只走 HTTP（契约第 9 节写的是工作台或 HTTP，但本机治理工作台目前不办理 world 的动作），调用不在清单里的工具在发请求之前就返回 `INVALID_ARGUMENTS`。
+下面是 0.1 的七个工具（显式选 `tkos.world/0.1` 时；读照旧，写入由 HTTP 面答 409 `PROTOCOL_NOT_SUPPORTED`，#245）；选 0.2 时的工具见[选 0.2](#选-02)。名称与参数和 HTTP 面一一对应；门动作（承诺、确认、标核心战役）、指派与建关系不暴露，只走 HTTP（契约第 9 节写的是工作台或 HTTP，但本机治理工作台目前不办理 world 的动作），调用不在清单里的工具在发请求之前就返回 `INVALID_ARGUMENTS`。
 
 | 工具 | HTTP | 参数 |
 |-|-|-|

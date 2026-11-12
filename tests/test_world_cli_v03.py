@@ -5,8 +5,8 @@
 新门、重开、取消与 0.2 才有的验收通过、退回这些面外的动作与代记在发请求之前就以用法错误拒绝；每个写 prepare 再
 commit、声明 0.3。
 auto（契约 0.3 第 1.6 节）只在 act 之前列一个对象、按它绑定的版本声明，读不多发这一次请求；认不出（没有对象、0.1 对象）
-退出码 2、列对象被拒退出码 1，都什么都不写。默认 0.1 与选 0.2 的行为由 test_world_cli.py、test_world_cli_v02.py 原样
-覆盖。不连数据库，也不启动真 API。
+退出码 2、列对象被拒退出码 1，都什么都不写。不设或空白就是 auto。显式选 0.1 与选 0.2 的行为由 test_world_cli.py、
+test_world_cli_v02.py 原样覆盖。不连数据库，也不启动真 API。
 """
 from __future__ import annotations
 
@@ -162,6 +162,23 @@ def test_auto_lists_one_object_before_an_act_and_declares_the_version_it_is_boun
     assert main(act("world_start", {"declaration": DECLARATION}, TARGET, "--prepare-only")) == 0
     assert [r["path"] for r in api.requests[3:]] == ["/v1/world/objects", "/v1/actions/prepare"]
     assert api.requests[-1]["body"]["contract_version"] == scope
+
+
+@pytest.mark.parametrize("value", [None, "", " "])
+def test_an_unset_or_empty_contract_version_follows_the_scope_like_auto(api, capsys, monkeypatch, value):
+    """不设或设成空白时就是 auto，同远程 MCP：面同 0.3，act 之前列一个对象、按它绑定的版本声明。0.1 的写入退役
+    （#245）之后，不设版本的本机用户不再默认声明 0.1、撞 409。"""
+    if value is None:
+        monkeypatch.delenv("TKOS_WORLD_CONTRACT_VERSION")
+    else:
+        monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", value)
+    api.listed = listed(V02)  # 还没升级的 scope：声明 0.2 才说明是跟随，不是钉在 0.3
+    assert main(act("world_record_event", RECORD)) == 0
+    assert [r["path"] for r in api.requests] == ["/v1/world/objects", "/v1/actions/prepare", "/v1/actions"]
+    assert [r["body"]["contract_version"] for r in api.requests[1:]] == [V02, V02]
+    with pytest.raises(SystemExit) as exit_:
+        main(["children", OBJ])
+    assert exit_.value.code == 2 and choices(capsys.readouterr().err) == COMMANDS_03
 
 
 def test_auto_reads_do_not_ask_for_the_scope_version(api, capsys, monkeypatch):

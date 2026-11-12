@@ -1,7 +1,8 @@
 """tkos-world：在命令行里读写业务世界（tkos.world/0.1、0.2、0.3），HTTP 面的薄封装。
 
 持一枚凭证，把子命令转发到现有 HTTP 面，返回原样打到标准输出；不连数据库、不判权、不补目标、不重试。
-只做 Agent 面，与 MCP 选同一契约版本时暴露的操作相同，TKOS_WORLD_CONTRACT_VERSION 选版本，默认 tkos.world/0.1。
+只做 Agent 面，与 MCP 选同一契约版本时暴露的操作相同，TKOS_WORLD_CONTRACT_VERSION 选版本，默认 auto（同远程 MCP；
+0.1 的写入已退役，#245，显式选 0.1 时读照旧、写由 HTTP 面拒绝）。
 0.1 是四读加三写（记外部事件、写状态快照、修订无门对象）；0.2 的写另有开始、交付与提出问题、路由问题、退回形成
 （契约第 9.3 节）；0.3 的 Agent 面与 0.2 相同，只是写入声明 0.3（契约 0.3 第 9.3 节：确认完成与新门都不在 Agent 面上）。
 门动作、指派、建关系、建对象与问题的承接、处置不暴露，在发请求之前就拒绝（契约第 9 节，人经工作台
@@ -28,7 +29,7 @@ update 从 HTTP 面取它正在跑的这个包装到本机（两个 skill 已并
 
 退出码：0 成功；1 HTTP 面拒绝或不可达；2 用法或环境变量不对（含不认识的契约版本，以及 auto 在 scope 里认不出版本）。
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_TOKEN（Bearer 凭证，不从命令行参数读）、
-TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 0.1）。
+TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）。
 """
 from __future__ import annotations
 
@@ -44,7 +45,7 @@ import httpx
 
 from . import user_agent
 
-CONTRACT_VERSION = "tkos.world/0.1"
+CONTRACT_VERSION = "tkos.world/0.1"  # 0.1 的版本名；不设 TKOS_WORLD_CONTRACT_VERSION 时是 AUTO，不是它
 CONTRACT_V02 = "tkos.world/0.2"
 CONTRACT_V03 = "tkos.world/0.3"
 # 跟随 scope：写入时按 scope 里对象绑定的版本声明，只解析成这两版——原地升级一个事务切换整个 scope，这两版的写入
@@ -112,14 +113,14 @@ def _json(value: str) -> Any:
         raise argparse.ArgumentTypeError(f"not JSON ({exc.__class__.__name__}): {value[:80]!r}") from None
 
 
-def _parser(version: str = CONTRACT_VERSION) -> argparse.ArgumentParser:
+def _parser(version: str = AUTO) -> argparse.ArgumentParser:
     actions, reads = FACES[version]
     title = "tkos.world（写入跟随 scope 的契约版本）" if version == AUTO else version
     parser = argparse.ArgumentParser(
         prog="tkos-world", description=f"{title} 业务世界的命令行（HTTP 面的薄封装）。"
         "环境变量 TKOS_WORLD_API_URL 给 HTTP 面的地址，TKOS_WORLD_TOKEN 给凭证，"
         "TKOS_WORLD_CONTRACT_VERSION 选契约版本（tkos.world/0.1、tkos.world/0.2、tkos.world/0.3，"
-        "或 auto 跟随 scope；默认 0.1）。")
+        "或 auto 跟随 scope；默认 auto）。")
     commands = parser.add_subparsers(dest="command", required=True, metavar="<command>")
     get = commands.add_parser("get", help="取对象：块、属性、关系引用、生命周期、最新状态快照")
     get.add_argument("object_id", type=_object_id)
@@ -232,7 +233,7 @@ def _undetermined(response: httpx.Response) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or CONTRACT_VERSION
+    version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or AUTO
     if version not in FACES:
         print(f"tkos-world: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join(FACES)}, not {version[:40]!r}.",
               file=sys.stderr)

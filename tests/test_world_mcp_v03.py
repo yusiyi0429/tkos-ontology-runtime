@@ -7,7 +7,7 @@
 没有「待验收」，取对象与列对象说明 upgraded_from）；每个写工具 prepare 再 commit、声明 0.3。事件检索把筛选原样作查询
 参数，等我记的门要带 principal；这些读工具只读凭证也有。auto（契约 0.3 第 1.6 节：切换
 后这个 scope 的写入一律带 0.3）在自检之后列一个对象，按它绑定的版本选 0.2 或 0.3 的面；认不出（没有对象、0.1 对象、
-列对象被拒、答复不成形）就启动即退出；钉死的版本不多发这一次请求。不连数据库，也不启动真 API；真 API 上的 0.3
+列对象被拒、答复不成形）就启动即退出；钉死的版本不多发这一次请求；不设或空白就是 auto。不连数据库，也不启动真 API；真 API 上的 0.3
 Agent 面见 test_world_agent_face_v03_db.py，事件检索见 test_world_event_search_db.py。
 """
 from __future__ import annotations
@@ -311,6 +311,18 @@ def test_auto_in_a_scope_not_yet_upgraded_offers_the_0_2_face(api, tmp_path):
     api.listed = (200, {"items": [{**HEADER, "contract_version": V02}], "next_cursor": None})
     tools, _ = run_session(api, tmp_path, [("world_record_event", RECORD)], version=AUTO)
     assert [r["body"]["contract_version"] for r in api.requests[1:]] == [V02, V02]
+    assert {name: tool.description for name, tool in tools.items()} == {
+        name: description for name, (description, _) in tools_v02.TOOLS.items()}
+
+
+@pytest.mark.parametrize("version", [None, "", " "])
+def test_an_unset_or_empty_contract_version_follows_the_scope_like_auto(api, tmp_path, version):
+    """不设或设成空白时就是 auto，同远程 MCP：自检之后列一个对象，按它绑定的版本选面。0.1 的写入退役（#245）之后，
+    不设版本的本机用户不再默认拿到 0.1 的面、撞 409。"""
+    api.listed = (200, {"items": [{**HEADER, "contract_version": V02}], "next_cursor": None})
+    tools, results = run_session(api, tmp_path, [("world_record_event", RECORD)], version=version)
+    assert [r["path"] for r in api.requests] == ["/v1/world/objects", "/v1/actions/prepare", "/v1/actions"]
+    assert [r["body"]["contract_version"] for r in api.requests[1:]] == [V02, V02] and not results[0].is_error
     assert {name: tool.description for name, tool in tools.items()} == {
         name: description for name, (description, _) in tools_v02.TOOLS.items()}
 

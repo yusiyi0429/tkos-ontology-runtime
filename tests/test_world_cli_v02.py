@@ -2,7 +2,7 @@
 
 断言子命令与 act 的动作清单等于契约第 9.3 节的 Agent 面（登记 agent_face：Issue 的提出、路由、退回形成随 #61 加入），
 面外的动作、取子对象与代记（--params 带 on_behalf_of）在发请求之前就以用法错误拒绝；每个读与写的请求形状、契约
-版本与 prepare 再 commit；版本取值不认识时退出码 2、什么都不发。默认 0.1 的行为由 test_world_cli.py 原样覆盖。
+版本与 prepare 再 commit；版本取值不认识时退出码 2、什么都不发。显式选 0.1 的行为由 test_world_cli.py 原样覆盖。
 不连数据库，也不启动真 API。
 """
 from __future__ import annotations
@@ -164,12 +164,9 @@ def test_an_unknown_contract_version_is_a_usage_error_before_any_http_call(api, 
     assert api.requests == []
 
 
-@pytest.mark.parametrize("value", [None, "", " ", V01])
-def test_an_unset_empty_or_explicit_0_1_keeps_the_0_1_face(api, capsys, monkeypatch, value):
-    if value is None:
-        monkeypatch.delenv("TKOS_WORLD_CONTRACT_VERSION")
-    else:
-        monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", value)
+def test_an_explicit_0_1_keeps_the_0_1_face(api, capsys, monkeypatch):
+    """显式选 0.1 照旧拿到 0.1 的面（写入由 HTTP 面按退役拒绝，#245）；不设或空白是 auto，见 test_world_cli_v03.py。"""
+    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", V01)
     assert main(["children", OBJ]) == 0
     assert main(["act", "world_record_event", "--params", json.dumps({"on_behalf_of": {}}), "--reason", "0.1 照旧"]) == 0
     assert [r["body"]["contract_version"] for r in api.requests if r["body"]] == [V01, V01]

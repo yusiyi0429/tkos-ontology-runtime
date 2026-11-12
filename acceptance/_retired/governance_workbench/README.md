@@ -1,3 +1,4 @@
+> 退役于 2026-11-11（#245）。最后可复跑的提交：没有可指认的提交。唯一有记录的通过是 2026-09-17，跑在 acea4d4 之上未提交的源码上（`docs/acceptance/runtime-governance-workbench.md`）；脚本最后存在于 20610d2，#148 删除。
 # 本机 M1B 治理工作台独立验收
 
 本目录的验收脚本（bootstrap、serve、check_http、consolidate、container、browser_login）已删除：facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。下文保留为执行记录。

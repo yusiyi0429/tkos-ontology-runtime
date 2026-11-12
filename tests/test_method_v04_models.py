@@ -157,3 +157,76 @@ def test_receipts_and_read_support_recognize_v04():
     result = workbench.object_types(None, None, 'tkos.method/0.4')
     assert result['contract_version'] == 'tkos.method/0.4'
     assert any(item['object_type'] == 'StrategicArchitecture' for item in result['items'])
+
+
+# ---------------------------------------------------------------- UI envelope
+# The removed browser (tag dashboard-frontend-last) built its envelope in
+# MethodActions.methodEnvelope; this table keeps that exact wire shape so the
+# real ActionRequest schema (extra=forbid) still verifies it.
+def _ui_exact_ref():
+    return {'object_id': str(uuid4()), 'revision_id': str(uuid4()), 'payload_hash': 'a' * 64}
+
+
+def _ui_envelope(action, params, *, target=True):
+    body = {'action_type': action, 'contract_version': 'tkos.method/0.4', 'expected_versions': [],
+            'idempotency_key': 'u' * 32, 'reason': '人类工作台精确预览', 'params': params}
+    if target is True:
+        body['target'] = {'object_id': str(uuid4()), 'revision_id': str(uuid4()), 'expected_version': 3}
+    elif target is None:
+        # ActionRequest.target is required-but-nullable: the key must be present.
+        body['target'] = None
+    return body
+
+
+UI_ENVELOPES = [
+    _ui_envelope('m1a_confirm_agreement', {'statement': '本人确认该精确版本'}),
+    _ui_envelope('m1a_confirm_update', {'statement': '本人最终确认'}),
+    _ui_envelope('m1b_confirm_ltco', {'statement': '本人确认'}),
+    _ui_envelope('m1b_activate_candidates', {'statement': '整组激活', 'notes': ['说明']}),
+    _ui_envelope('m1b_reopen_candidates', {'reason': '重开', 'title': '新窗口'}),
+    _ui_envelope('m1b_reopen_window', {'reason': '重开', 'title': '新窗口'}),
+    _ui_envelope('method_confirm_state', {'reason': '确认'}),
+    _ui_envelope('method_open_problem', {'domain_id': str(uuid4()), 'payload': {
+        'state_ref': _ui_exact_ref(), 'core_question': '为什么偏差?', 'statement': '偏差持续',
+        'why_material': '影响结果', 'level': 'domain', 'responsible_assignment_id': str(uuid4()),
+        'evidence_refs': []}}, target=None),
+    _ui_envelope('method_revise_problem', {'payload': {
+        'state_ref': _ui_exact_ref(), 'core_question': '为什么偏差?', 'statement': '偏差持续',
+        'why_material': '影响结果', 'level': 'domain', 'responsible_assignment_id': str(uuid4()),
+        'evidence_refs': []}}),
+    _ui_envelope('method_close_problem', {'disposition': 'resolved', 'reason': '关闭',
+                                          'evidence_refs': [_ui_exact_ref()]}),
+    _ui_envelope('m1b_commit_candidate', {'responsibility_ref': _ui_exact_ref(), 'statement': '本人承诺'}),
+    _ui_envelope('m1a_set_participants', {'participants': [
+        {'principal_id': str(uuid4()), 'assignment_id': str(uuid4()),
+         'personal_agent_id': None, 'research': False}]}),
+    _ui_envelope('m1b_comment', {'target_ref': _ui_exact_ref(), 'content': '本人意见'}),
+    _ui_envelope('m1b_replace_comment', {'target_ref': _ui_exact_ref(), 'content': '替代意见',
+                                         'replaces_record_id': str(uuid4())}),
+    _ui_envelope('m1b_withdraw_comment', {'review_record_id': str(uuid4()), 'reason': '撤回'}),
+]
+
+
+@pytest.mark.parametrize('body', UI_ENVELOPES, ids=[item['action_type'] for item in UI_ENVELOPES])
+def test_ui_envelope_is_accepted_by_the_real_action_request_schema(body):
+    request = ActionRequest.model_validate(body)
+    assert request.contract_version == 'tkos.method/0.4'
+    assert request.action_type in m.HUMAN_ACTIONS
+    if request.target is not None:
+        assert not hasattr(request.target, 'payload_hash')
+        # The exact hash belongs to params ExactRefs; a target copy is the bug
+        # that made every browser prepare fail with INVALID_REQUEST.
+        with pytest.raises(ValidationError):
+            ActionRequest.model_validate({**body, 'target': {**body['target'], 'payload_hash': 'b' * 64}})
+    else:
+        assert 'target' not in body or body['target'] is None
+
+
+def test_ui_reason_below_the_schema_minimum_is_rejected_and_the_fallback_is_accepted():
+    short = _ui_envelope('m1b_comment', {'target_ref': _ui_exact_ref(), 'content': '短'})
+    short['reason'] = '发表意见'
+    with pytest.raises(ValidationError):
+        ActionRequest.model_validate(short)
+    fixed = {**short, 'reason': '发表意见：本人工作台提交'}
+    request = ActionRequest.model_validate(fixed)
+    assert request.action_type == 'm1b_comment' and len(request.reason) >= 5

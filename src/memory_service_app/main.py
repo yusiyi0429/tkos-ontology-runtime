@@ -61,8 +61,6 @@ app.include_router(source_notifications_router)
 app.include_router(world_app_source_observability_router)
 app.include_router(dashboard_router)
 app.include_router(workspace_router)
-from memory_service_runtime.governed.governance import router as governance_router
-app.include_router(governance_router)
 app.include_router(narrative.router)
 # 远程 MCP 的登录（ADR-0017）：设了对外地址才挂，授权服务要 mcp 库（部署时装进镜像）。
 _PUBLIC_URL = os.environ.get("TKOS_WORLD_PUBLIC_URL", "").strip()

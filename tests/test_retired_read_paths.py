@@ -1,0 +1,36 @@
+"""已退役（#245）的 HTTP 读面不再挂载：带凭证请求也是 404；保留的 /v1/whoami 照常要求凭证。
+
+不连库：退役路径在路由匹配处就结束，不进鉴权。/v1/whoami 带真实凭证返回 200 由
+test_service_busy_db.py、test_oauth_client_credentials_db.py 覆盖。
+"""
+from __future__ import annotations
+
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+import pytest
+
+from memory_service_app.main import app
+
+ID = uuid4()
+RETIRED = [
+    "/v1/governance/method/tasks",
+    f"/v1/governance/objects/{ID}/actions",
+    f"/v1/governance/review-windows/{ID}",
+    "/v1/governance/sources",
+    f"/v1/governance/sources/contexts/{ID}",
+    f"/v1/governance/sources/{ID}",
+    "/v1/governance/tasks",
+]
+
+
+@pytest.mark.parametrize("path", RETIRED)
+def test_retired_read_path_is_not_found(path):
+    response = TestClient(app).get(path, headers={"Authorization": "Bearer retired-path-probe"})
+    assert response.status_code == 404
+
+
+def test_whoami_is_still_served():
+    response = TestClient(app).get("/v1/whoami")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHENTICATED"

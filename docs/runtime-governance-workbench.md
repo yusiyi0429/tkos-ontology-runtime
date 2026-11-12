@@ -47,4 +47,4 @@ Runtime 负责权限、版本、正式动作及回执；Clark 继续负责业务
 - 迁移 replay 已 PASS；root 标记 source frozen（`index-CvwLgGIZ.js`）；未发布/未部署。受控 Agent 的 HTTP/DB 独立验收计入 Runtime API 证据；真实业务模型/Clark 未运行；伙伴未验证。
 - 本工作台生成的 OpenAPI 与示例已核对：无 example 实体、无私有验收路径、无凭据，仅合成占位符；method-tasks 别名 operationId 已由 pi#1 修复。
 
-[复跑步骤](../acceptance/governance_workbench/README.md)与[本轮验收报告](acceptance/runtime-governance-workbench.md)分别说明环境和验证边界。
+[复跑步骤](../acceptance/_retired/governance_workbench/README.md)与[本轮验收报告](acceptance/runtime-governance-workbench.md)分别说明环境和验证边界。

@@ -697,6 +697,14 @@ runtime-api 另有自己的追踪（`src/memory_service_runtime/tracing.py`，A2
 - 只重建 runtime-api：同上一条的写法，最后的服务名换成 `runtime-api`（不带 `--profile remote-mcp`）。启动日志有一行 `{"event":"tracing_on",…}`；少一项或私钥读不了是 `tracing_off`，服务照常。Langfuse 连不上时只记一行 `tracing_skipped`，之后不再提示。
 - 关掉：`RUNTIME_API_TRACING=` 空着再重建 runtime-api。
 
+### 19.2 runtime-api 的结构化日志（A7）
+
+runtime-api 每行 JSON 日志（`http_request`、`governed_transaction` 等）除了写 stderr，外接版 compose 还让它另写一份到命名卷 `tkos-prod-world-ontology_runtime-api-logs`（容器里 `/var/log/tkos-runtime/runtime-api.jsonl`，设了 `TKOS_RUNTIME_LOG_DIR` 才写）。按 50 MiB 轮转，最多 10 个文件，约 500 MiB 封顶。换版、重建容器不丢；`docker logs` 那份照旧随容器删除，h2 照旧先导出。带这项的镜像换上以后卷才开始有内容，之前的日志只在 h2 导出的备份目录里。
+
+- 读：`docker compose --project-directory … -p tkos-prod-world-ontology -f compose.yaml --env-file .env exec -T runtime-api tail -n 200 /var/log/tkos-runtime/runtime-api.jsonl`；轮转下来的是同目录的 `runtime-api.jsonl.1` 到 `.9`，`.9` 最旧。
+- 容器没在跑时，用同一个镜像只读挂这个卷来读：`docker run --rm -v tkos-prod-world-ontology_runtime-api-logs:/l:ro --entrypoint cat <API 镜像> /l/runtime-api.jsonl`。
+- 只给 runtime-api 设：轮转只在单进程里安全，Worker 不写这份。
+
 ## 已核与未验证
 
 已核（2026-09-28 本机）：用 `build_images.py` 对 49abd15 构建 amd64 与 arm64、对 7c58d9e（合入 #57）构建 arm64，镜像内 0.2 安装材料与提交源码一致、协议支持集合含 0.2，镜像包 `docker load` 可加载。本机预演（项目 `tkos-world-02-rehearsal`、端口 8051、7c58d9e 的 arm64 镜像、同一份 compose 与本目录的脚本，`spec-smoke.json` 用第 2 步那行命令生成）：第 3 步；第 4–5 步两个 scope 各两遍（第一遍各装 profile、策略、登记与三个域的激活策略、签 9 枚凭证；第二遍供给与凭证跳过、profile 报已安装）；实验 scope 的 `--probe-only` 13 项全过，对它跑完整冒烟在建任何对象之前 FAIL；冒烟 scope 的完整冒烟两遍（94 项、92 项全过），第二遍沿用骨架并带 `--mcp-cli`（CLI 三项、MCP 四项与两条事件的 HTTP 读回全过）。收尾时库里两个 scope，实验 scope 的对象、事件、回执都是 0，冒烟 scope 18 个对象、62 条事件、62 张回执。预演栈已 `down -v`。

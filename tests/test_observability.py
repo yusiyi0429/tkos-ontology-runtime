@@ -69,3 +69,38 @@ def test_user_agent_is_bounded_scoped_to_the_request_and_not_logged(caplog):
     assert client.get("/client").json() == {"client": None}
     assert observability.USER_AGENT.get() is None
     assert all("client" not in record and "user_agent" not in record for record in _records(caplog))
+
+
+def test_with_a_log_dir_each_line_also_lands_in_a_capped_rotating_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("TKOS_RUNTIME_LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(observability, "LOG_FILE_BYTES", 400)
+    saved = observability.LOGGER.handlers[:]
+    observability.LOGGER.handlers.clear()
+    try:
+        observability.ensure_handler()
+        observability.ensure_handler()
+        for n in range(200):
+            observability.log("governed_transaction", n=n)
+    finally:
+        for handler in observability.LOGGER.handlers:
+            handler.close()
+        observability.LOGGER.handlers[:] = saved
+    files = sorted(tmp_path.iterdir())
+    assert [f.name for f in files][:2] == ["runtime-api.jsonl", "runtime-api.jsonl.1"]
+    assert len(files) == observability.LOG_FILE_COUNT
+    assert all(f.stat().st_size <= 400 for f in files)
+    last = json.loads((tmp_path / "runtime-api.jsonl").read_text().splitlines()[-1])
+    assert last == {"event": "governed_transaction", "request_id": None, "n": 199}
+
+
+def test_without_a_log_dir_nothing_is_written_to_disk(tmp_path, monkeypatch):
+    monkeypatch.delenv("TKOS_RUNTIME_LOG_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+    saved = observability.LOGGER.handlers[:]
+    observability.LOGGER.handlers.clear()
+    try:
+        observability.ensure_handler()
+        assert [type(h) for h in observability.LOGGER.handlers] == [logging.StreamHandler]
+    finally:
+        observability.LOGGER.handlers[:] = saved
+    assert list(tmp_path.iterdir()) == []

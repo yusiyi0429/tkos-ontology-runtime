@@ -46,6 +46,8 @@ RUN test -n "$VERSION" || { echo "build arg VERSION is required: the tkos-memory
 RUN useradd --create-home --uid 10001 memory-service
 # 远程 MCP 的运行日志目录（ADR-0017 决定六）：属主先建好，挂上的空命名卷沿用这个属主。
 RUN mkdir -p /var/lib/tkos-world-mcp && chown memory-service:memory-service /var/lib/tkos-world-mcp
+# runtime-api 的结构化日志目录（A7）：同样先建好属主，挂上的空命名卷沿用它。
+RUN mkdir -p /var/log/tkos-runtime && chown memory-service:memory-service /var/log/tkos-runtime
 RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
     python -m pip install --no-cache-dir --no-index --find-links=/wheels "tkos-memory-service[s3,mcp,tracing]==$VERSION"
 

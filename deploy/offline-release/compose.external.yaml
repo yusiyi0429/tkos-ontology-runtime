@@ -58,7 +58,8 @@ x-runtime-security: &runtime-security
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   tmpfs: [/tmp]
-  # 写 stderr 的日志由 docker 的 json-file 保存，给它设上限；换版重建容器时旧日志仍会丢，换版套件 h2 先导出。
+  # 写 stderr 的日志由 docker 的 json-file 保存，给它设上限；换版重建容器时这份会丢，换版套件 h2 先导出。
+  # runtime-api 的结构化日志另有一份在命名卷 runtime-api-logs 里，重建容器不丢（A7）。
   logging:
     driver: json-file
     options: {max-size: 50m, max-file: "5"}
@@ -220,7 +221,11 @@ services:
       TKOS_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       TKOS_LANGFUSE_SECRET_KEY_FILE: ${LANGFUSE_SECRET_KEY_FILE:+/run/secrets/langfuse-secret-key}
       TKOS_LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-}
+      # 结构化日志（http_request、governed_transaction 等）另写到这个卷里，最多 10 个文件、各 50 MiB，换版不丢。
+      TKOS_RUNTIME_LOG_DIR: /var/log/tkos-runtime
     secrets: [object-store-access-key, object-store-secret-key, object-store-ca, postgres-ca, langfuse-secret-key]
+    volumes:
+      - runtime-api-logs:/var/log/tkos-runtime
     ports:
       - 127.0.0.1:${RUNTIME_HTTP_PORT:-8030}:8010
     healthcheck:
@@ -320,3 +325,5 @@ networks:
 
 volumes:
   world-mcp-runs: {}
+  # runtime-api 的结构化日志（A7），可丢，不是业务事实源；改项目名以后在新项目下新建。
+  runtime-api-logs: {}

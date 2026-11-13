@@ -38,7 +38,7 @@ def test_only_the_three_resident_services_and_the_one_shot_ops_remain():
 
 def test_no_container_name_and_no_data_volumes():
     assert "container_name" not in COMPOSE_TEXT
-    assert set(COMPOSE.get("volumes", {})) == {"world-mcp-runs"}
+    assert set(COMPOSE.get("volumes", {})) == {"world-mcp-runs", "runtime-api-logs"}
     assert all("depends_on" not in SERVICES[name] or set(SERVICES[name]["depends_on"]) <= {"runtime-api"}
                for name in SERVICES)
 
@@ -226,3 +226,11 @@ def test_vector_versions_compare_numerically():
     admin = _load("release_db_admin_versions", RELEASE / "db_admin.py")
     assert admin._version_key("0.8.6") > admin._version_key("0.7.0") > admin._version_key("0.6.2")
     assert admin._version_key("0.10.0") > admin._version_key("0.7")
+
+
+def test_only_runtime_api_writes_its_structured_log_to_a_volume_that_outlives_the_container():
+    api = SERVICES["runtime-api"]
+    assert api["environment"]["TKOS_RUNTIME_LOG_DIR"] == "/var/log/tkos-runtime"
+    assert api["volumes"] == ["runtime-api-logs:/var/log/tkos-runtime"]
+    assert all("TKOS_RUNTIME_LOG_DIR" not in (SERVICES[name].get("environment") or {})
+               for name in SERVICES if name != "runtime-api")

@@ -125,7 +125,8 @@ BEYOND: dict[str, tuple[str, dict[str, Any]]] = {
         TOOLS_V02["world_record_event"][1]),
     "world_get_connection": (
         "核对当前连接（GET /v1/whoami，锁版契约之外的只读工具）：返回本人的主体、公司范围、当前角色与凭证访问级别，"
-        "以及此连接的能力状态。连接成功不表示已接通工作来源或自动采集；本人操作未接通时不说已可办理。"
+        "world 服务的版本与内部构建号（service.version、service.build，取不到为 null），以及此连接的能力状态。"
+        "连接成功不表示已接通工作来源或自动采集；本人操作未接通时不说已可办理。"
         "具体对象能否读取或写入仍由 HTTP 面按当前权限核验，不要求提供凭证或本机路径。",
         _schema({}, [])),
     "world_find_events": (FIND_EVENTS, _schema({

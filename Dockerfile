@@ -60,6 +60,11 @@ COPY docs/contracts/world-profile-0.2.json docs/contracts/world-profile-0.3.json
 COPY docs/runtime-world-support-0.2.json docs/runtime-world-support-0.3.json \
      /opt/tkos/docs/
 
+# 内部构建号（A18）：deploy/world-02/build_images.py 传 world 的发布号（例如 20261113.1），GET /v1/whoami 原样报出；
+# 离线包（prepare_images.py）不传，为空，whoami 报 null。放在这里，变了也不让前面装包的几层失效。
+ARG WORLD_BUILD=
+ENV TKOS_WORLD_BUILD=${WORLD_BUILD}
+
 USER memory-service
 WORKDIR /home/memory-service
 STOPSIGNAL SIGTERM

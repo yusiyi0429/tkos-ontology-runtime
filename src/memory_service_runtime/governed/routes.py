@@ -115,7 +115,8 @@ def prepare(body: ActionRequest, token: Annotated[str, Depends(bearer)]):
 
 @router.get("/whoami")
 def whoami(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
-    """调用者是谁（#161 R3）：主体、本凭证的访问级别与到期时间、scope、当前生效的角色指派，不含凭证与摘要。
+    """调用者是谁（#161 R3）：主体、本凭证的访问级别与到期时间、scope、当前生效的角色指派，不含凭证与摘要；
+    另带本服务的版本与内部构建号（service，A18）。
     任何有效凭证都能取，只读凭证也能；没有生效指派照旧 403。不放在 /v1/world 下，不属于 0.2 契约的五读。"""
     list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):

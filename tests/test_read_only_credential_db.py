@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from importlib.metadata import version
 import json
 import os
 from types import SimpleNamespace
@@ -141,7 +142,8 @@ def test_reads_and_context_still_work_with_a_read_only_credential(seeded, tmp_pa
     assert pack.status_code == 200, pack.text
 
 
-def test_whoami_tells_whose_credential_this_is_and_never_returns_the_credential(seeded, tmp_path):
+def test_whoami_tells_whose_credential_this_is_and_never_returns_the_credential(seeded, tmp_path, monkeypatch):
+    monkeypatch.delenv("TKOS_WORLD_BUILD", raising=False)
     _issue(seeded, tmp_path / "read.token")
     token = (tmp_path / "read.token").read_text().strip()
     answer = _client(token).get("/v1/whoami")
@@ -154,6 +156,11 @@ def test_whoami_tells_whose_credential_this_is_and_never_returns_the_credential(
     assert body["scope"]["scope_id"] == seeded["scope_id"]
     assert body["assignments"] == [{"domain_id": seeded["domain_id"], "domain_name": "Synthetic acceptance domain",
                                     "role": "CEO", "valid_to": None}]
+    # 服务的版本与内部构建号（A18）：版本取包元数据；不在 world 镜像里（没有 TKOS_WORLD_BUILD）构建号是 null
+    assert body["service"] == {"version": version("tkos-memory-service"), "build": None}
+    monkeypatch.setenv("TKOS_WORLD_BUILD", "20261113.1")
+    assert _client(token).get("/v1/whoami").json()["service"] == {"version": version("tkos-memory-service"),
+                                                                    "build": "20261113.1"}
     agent_token = seeded["actors"]["agent"]["token"]
     agent = _client(agent_token).get("/v1/whoami")
     agent_secret_shown = agent_token in agent.text

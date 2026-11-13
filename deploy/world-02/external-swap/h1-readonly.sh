@@ -10,8 +10,10 @@
 #   swap：三个应用容器 healthy、跑的是 $PREV_RELEASE；上传的构建哈希与清单对得上；各读取目录的凭证实际认证一次。
 #     新版必须是新命名（tkos/world-ontology-*:<发布号>-amd64，.env 将按 digest 引用），主机镜像库要能按 digest 找镜像；
 #     换前那一版（回滚用）新旧命名都认。
+#     开头先核服务版本（A18）：新包构建清单的 version 不能等于线上 API 自己报的 openapi 版本；读不到或相同就停。
 #   会改什么：不写库；只在套件目录写 h1-preflight.*、h1-fingerprint.json（db-preflight、db-backup 是 --rm 的一次性容器）。
 #   成功标记：最后一行 READONLY_OK；有不符合预期的项就逐条打印「不对：…」，以 READONLY_CHECK_FAILED 结束（退出码 1），不中途停。
+#     唯一的例外是 swap 开头的服务版本预检：读不到或新旧相同，打印「停下：…」、退出码 2，后面几节都不核。
 # 用法（本机）：S "bash $H/h1-readonly.sh" 2>&1 | tee "$P/h1-output.txt"
 set -uo pipefail
 # shellcheck source=lib.sh
@@ -20,10 +22,23 @@ bad=0
 no() { echo "不对：$*"; bad=1; }
 echo "模式 ${MODE}，发布号 ${RELEASE}，固定目录 ${APP}，项目 $PROJECT"
 if [ "$MODE" = swap ]; then
-  if [ -n "$RUNTIME_NEW" ] && [ -n "$WORKER_NEW" ]; then echo "新版镜像（.env 将这样写）：$RUNTIME_NEW、$WORKER_NEW"
+  if [ -n "$RUNTIME_NEW" ] && [ -n "$WORKER_NEW" ]; then echo "新版镜像（.env 将这样写）：${RUNTIME_NEW}、$WORKER_NEW"
   else no "新版 $RELEASE 不是新命名 tkos/world-ontology-*:$RELEASE-amd64，或 $BUILD 的构建清单读不了（原因见上面 image_refs 那行）"; fi
-  if [ -n "$RUNTIME_OLD" ] && [ -n "$WORKER_OLD" ]; then echo "换前那一版（回滚用）：$RUNTIME_OLD、$WORKER_OLD"
-  else no "换前 $PREV_RELEASE 的构建清单（$PREV_BUILD）读不了或对不上（原因见上面 image_refs 那行；20261111.2 及以前的在 releases/world-02-<发布号>/build）"; fi
+  if [ -n "$RUNTIME_OLD" ] && [ -n "$WORKER_OLD" ]; then echo "换前那一版（回滚用）：${RUNTIME_OLD}、$WORKER_OLD"
+  else no "换前 $PREV_RELEASE 的构建清单（${PREV_BUILD}）读不了或对不上（原因见上面 image_refs 那行；20261111.2 及以前的在 releases/world-02-<发布号>/build）"; fi
+  # A18（11/12 本人定）：服务每次换版都要换版本号。新包的版本取上传构建的清单（build_images.py 从 pyproject 写进 version），
+  # 线上的取正在跑的 API 自己报的 openapi info.version（和本节探活同一个本机端口；h6、h7 换后也这样核）。
+  # 读不到、或两者相同，就停在这里，后面几节都不核。
+  stop() { echo "停下：$*"; exit 2; }
+  new_version=$(python3 -c 'import json, sys; v = json.load(open(sys.argv[1], encoding="utf-8")).get("version"); print(v if isinstance(v, str) else "")' \
+    "$BUILD/build-manifest.json" 2>/dev/null) || new_version=
+  live_version=$(curl -fsS --max-time 10 "http://127.0.0.1:$API_PORT/openapi.json" 2>/dev/null | python3 -c \
+    'import json, sys; v = (json.load(sys.stdin).get("info") or {}).get("version"); print(v if isinstance(v, str) else "")' 2>/dev/null) || live_version=
+  [ -n "$new_version" ] || stop "读不到新包的服务版本（$BUILD/build-manifest.json 的 version）：构建没上传、或不是 build_images.py 出的清单"
+  [ -n "$live_version" ] || stop "读不到线上正在跑的服务版本（http://127.0.0.1:$API_PORT/openapi.json 的 info.version）：API 没起或答复不对，先人工看"
+  echo "服务版本：线上 ${live_version}，新包 $new_version"
+  [ "$new_version" != "$live_version" ] || stop "新包的服务版本 $new_version 和线上正在跑的相同：每次换版都要换版本号（A18），先改版本号、重新构建再来"
+  [ "$new_version" = "$OPENAPI_VERSION" ] || no "kit.env 的 OPENAPI_VERSION 是 ${OPENAPI_VERSION}，新包是 ${new_version}：h6、h7 按 OPENAPI_VERSION 核换后的版本，改成 $new_version"
 fi
 
 echo "## 0 容器"

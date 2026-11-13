@@ -39,6 +39,7 @@ PEOPLE = {"remote-full-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9
           "remote-other-token-for-tests": ("agent", "full", "ac5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-empty-token-for-tests": ("human", "full", "bc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06")}
 FULL, READ, OTHER, EMPTY = PEOPLE
+SERVICE = {"version": "0.11.1", "build": "20261113.1"}
 READ_TOOLS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state", "world_list_objects",
               "world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record",
               "world_get_action_receipt", "world_get_company_context", "world_get_roster"}
@@ -51,6 +52,7 @@ class FakeApi(ThreadingHTTPServer):
         self.busy = False  # 认凭证的 whoami 回 503 SERVICE_BUSY
         self.list_busy = 0  # 接下来这么多次列对象回 503 SERVICE_BUSY
         self.assignments = [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
+        self.service: object = SERVICE  # whoami 的 service（A18）；None 表示不给这一项（早于 v0.11.1 的服务端）
         self.recorded: dict[str, dict] = {}
         self.lose_record_reply = False
         self.application_requests: list[tuple[str, dict]] = []
@@ -88,10 +90,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/v1/whoami" and self.server.busy:
             return self.answer(503, GovernedError("SERVICE_BUSY", retry_after=2).body(), {"Retry-After": "2"})
         if self.path == "/v1/whoami":
-            return self.answer(200, {"principal": {"principal_id": principal, "principal_type": kind, "display_name": kind},
-                                     "credential": {"access_level": level, "expires_at": "2027-01-01T00:00:00+00:00"},
-                                     "scope": {"scope_id": SCOPE, "tenant_id": TENANT, "company_id": COMPANY},
-                                     "assignments": self.server.assignments})
+            who = {"principal": {"principal_id": principal, "principal_type": kind, "display_name": kind},
+                   "credential": {"access_level": level, "expires_at": "2027-01-01T00:00:00+00:00"},
+                   "scope": {"scope_id": SCOPE, "tenant_id": TENANT, "company_id": COMPANY},
+                   "assignments": self.server.assignments}
+            if self.server.service is not None:
+                who["service"] = self.server.service
+            return self.answer(200, who)
         if self.path.startswith("/v1/world/objects?") and self.server.list_busy:
             self.server.list_busy -= 1
             return self.answer(503, GovernedError("SERVICE_BUSY", retry_after=2).body(), {"Retry-After": "2"})
@@ -234,6 +239,7 @@ def test_connection_reports_identity_and_distinguishes_unconnected_capabilities(
     assert status["assignments"] == [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
     assert changed["assignments"] == [{"domain_id": SCOPE, "domain_name": "test domain", "role": "OWNER", "valid_to": None}]
     assert status["access_level"] == level
+    assert status["service"] == SERVICE
     assert datetime.fromisoformat(status["checked_at"].replace("Z", "+00:00")).tzinfo == timezone.utc
     assert status["capabilities"]["query_work"]["status"] == "available"
     assert status["capabilities"]["record_facts"]["status"] == records
@@ -241,6 +247,31 @@ def test_connection_reports_identity_and_distinguishes_unconnected_capabilities(
     assert status["capabilities"]["source_supply"]["status"] == "unknown"
     assert status["capabilities"]["automatic_capture"]["status"] == "unknown"
     assert token not in json.dumps(status)
+
+
+@pytest.mark.parametrize(("path", "reported", "shown"), [
+    ("/mcp", SERVICE, SERVICE),
+    ("/app/mcp", SERVICE, SERVICE),
+    ("/mcp", {"version": "0.11.1", "build": None}, {"version": "0.11.1", "build": None}),  # 离线包：没有内部构建号
+    ("/mcp", None, {"version": None, "build": None}),                                       # 早于 v0.11.1 的服务端
+    ("/mcp", {"version": 11, "build": ["20261113.1"], "commit": "x"}, {"version": None, "build": None}),
+    ("/mcp", "0.11.1", {"version": None, "build": None}),
+], ids=["agent-face", "app-face", "no-build", "older-server", "not-strings", "not-an-object"])
+def test_connection_passes_the_service_version_and_build_through(world, path, reported, shown) -> None:
+    """A18：whoami 报的服务版本与内部构建号原样交给 Agent；没有或不是字符串的就是 null，不报错、不带别的键。"""
+    api, public, _ = world
+    api.service = reported
+
+    async def connection() -> dict:
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
+            async with streamable_http_client(f"{public}{path}", http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    answer = await session.call_tool("world_get_connection", {})
+                    assert not answer.is_error
+                    return json.loads(answer.content[0].text)
+
+    assert anyio.run(connection)["service"] == shown
 
 
 def test_record_preparation_returns_a_stable_command_without_committing(world) -> None:

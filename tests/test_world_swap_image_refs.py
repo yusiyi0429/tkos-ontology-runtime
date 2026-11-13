@@ -1,6 +1,6 @@
 """外接换版套件的镜像引用（2026-11-12 起的新命名）：新版只认 tkos/world-ontology-* 且 .env 按 digest 引用，
-换前那一版（回滚用）旧名 tkos/ontology-*:world-02-* 也认；h6 停在改 .env、换部署文件那一步时打印的回退命令。
-不需要数据库，也不起容器（docker 用假的）。"""
+换前那一版（回滚用）旧名 tkos/ontology-*:world-02-* 也认；h6 停在改 .env、换部署文件那一步时打印的回退命令；
+h1 开头的服务版本预检（A18：新包和线上同一个版本号就停）。不需要数据库，也不起容器（docker、curl 用假的）。"""
 from __future__ import annotations
 
 import gzip
@@ -394,3 +394,87 @@ def test_h6_stopped_after_stopping_the_services_restores_this_runs_changes_and_r
     assert (app / ".env").read_text(encoding="utf-8") == OLD_ENV
     before = OLD_DEPLOY if replaced else NEW_DEPLOY
     assert {name: (app / name).read_text(encoding="utf-8") for name in before} == before
+
+
+# ---- h1 开头的服务版本预检（A18，11/12 本人定：服务每次换版都要换版本号） ----------------------------------------
+# 新包的版本取上传构建的清单（version），线上的取本机 API 端口上 /openapi.json 的 info.version。
+# 读不到或两者相同，h1 打印「停下：…」、退出码 2，后面几节（从第 0 节容器起）都不核、也不碰 docker。
+
+FAKE_CURL = """#!/bin/sh
+# 最后一个参数是地址：/openapi.json 回 $LIVE_OPENAPI（空就当连不上），/v1/health 回 200，别的连不上
+for a in "$@"; do url=$a; done
+case "$url" in
+  */openapi.json) [ -n "$LIVE_OPENAPI" ] || exit 7; printf '%s' "$LIVE_OPENAPI" ;;
+  */v1/health) echo '{"status":"ok"}' ;;
+  *) exit 7 ;;
+esac
+"""
+FAKE_DOCKER_FOR_H1 = """#!/bin/sh
+# 只记下被调用过，一律失败：预检停下时不该走到这里
+echo "$*" >> "$DOCKER_CALLS"
+exit 1
+"""
+
+
+def run_h1(tmp_path: Path, new_version: str | None, live_openapi: str, openapi_version: str = "0.11.1"):
+    host = kit(tmp_path)
+    for name in ("h1-readonly.sh", "auth_probe.py", "scope-fingerprint.sql"):
+        shutil.copy2(KIT / name, host / name)
+    text = (host / "kit.env").read_text(encoding="utf-8").replace("OPENAPI_VERSION=0.10.0", f"OPENAPI_VERSION={openapi_version}")
+    (host / "kit.env").write_text(text, encoding="utf-8")
+    manifest_path = tmp_path / "app" / "releases" / "20261112.1" / "build" / "build-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if new_version is not None:
+        manifest["version"] = new_version
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, script in (("curl", FAKE_CURL), ("docker", FAKE_DOCKER_FOR_H1)):
+        (bin_dir / name).write_text(script, encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    calls = tmp_path / "docker-calls"
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "LIVE_OPENAPI": live_openapi,
+           "DOCKER_CALLS": str(calls)}
+    done = subprocess.run(["bash", str(host / "h1-readonly.sh")], capture_output=True, text=True, check=False, env=env)
+    return done, (calls.read_text(encoding="utf-8") if calls.exists() else "")
+
+
+def openapi(version) -> str:
+    return json.dumps({"openapi": "3.1.0", "info": {"title": "TKOS Memory Service", "version": version}})
+
+
+def test_h1_stops_when_the_new_package_has_the_live_service_version(tmp_path):
+    done, docker = run_h1(tmp_path, "0.11.0", openapi("0.11.0"), openapi_version="0.11.0")
+    assert done.returncode == 2, done.stdout + done.stderr
+    last = done.stdout.splitlines()[-1]
+    assert last.startswith("停下：新包的服务版本 0.11.0 和线上正在跑的相同") and "A18" in last
+    assert "服务版本：线上 0.11.0，新包 0.11.0" in done.stdout
+    assert "## 0 容器" not in done.stdout and "READONLY" not in done.stdout and docker == ""
+
+
+@pytest.mark.parametrize(("new_version", "live", "reason"), [
+    ("0.11.1", "", "读不到线上正在跑的服务版本"),                       # API 连不上
+    ("0.11.1", "not json", "读不到线上正在跑的服务版本"),
+    ("0.11.1", json.dumps({"info": {}}), "读不到线上正在跑的服务版本"),
+    ("0.11.1", openapi(11), "读不到线上正在跑的服务版本"),
+    (None, openapi("0.11.0"), "读不到新包的服务版本"),                  # 清单里没有 version
+])
+def test_h1_stops_when_either_version_cannot_be_read(tmp_path, new_version, live, reason):
+    done, docker = run_h1(tmp_path, new_version, live)
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert done.stdout.splitlines()[-1].startswith(f"停下：{reason}")
+    assert "## 0 容器" not in done.stdout and docker == ""
+
+
+def test_h1_goes_on_when_the_versions_differ(tmp_path):
+    done, docker = run_h1(tmp_path, "0.11.1", openapi("0.11.0"))
+    # 后面几节在假 docker 下各自不通过，h1 照旧逐条报完、以 READONLY_CHECK_FAILED 结束；这里只看预检放行了
+    assert "服务版本：线上 0.11.0，新包 0.11.1" in done.stdout and "## 0 容器" in done.stdout, done.stdout + done.stderr
+    assert "停下：" not in done.stdout and "OPENAPI_VERSION" not in done.stdout and docker != ""
+    assert done.stdout.splitlines()[-1] == "READONLY_CHECK_FAILED"
+
+
+def test_h1_flags_a_kit_whose_openapi_version_is_not_the_new_package(tmp_path):
+    done, _ = run_h1(tmp_path, "0.11.1", openapi("0.11.0"), openapi_version="0.11.0")
+    assert "不对：kit.env 的 OPENAPI_VERSION 是 0.11.0，新包是 0.11.1" in done.stdout, done.stdout
+    assert "## 0 容器" in done.stdout and "停下：" not in done.stdout

@@ -78,3 +78,24 @@ def test_the_offline_bundle_builds_the_same_repositories():
     env = (ROOT / "deploy/offline-release/.env.example").read_text(encoding="utf-8")
     assert "RUNTIME_API_IMAGE=tkos/world-ontology-runtime:__RELEASE__-__ARCH__\n" in env
     assert "RUNTIME_WORKER_IMAGE=tkos/world-ontology-worker:__RELEASE__-__ARCH__\n" in env
+
+
+# ---- 内部构建号（A18）：build_images.py 把发布号写进两个镜像的 TKOS_WORLD_BUILD，whoami 报出；离线包不写 ----------------
+
+def test_the_release_goes_into_both_images_as_the_world_build():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    base = dockerfile.split(" AS runtime-base\n", 1)[1].split("\nFROM ", 1)[0]  # worker 与 runtime 都从这一段来
+    assert "ARG WORLD_BUILD=\nENV TKOS_WORLD_BUILD=${WORLD_BUILD}\n" in base
+    assert '"--build-arg", f"WORLD_BUILD={args.release}"' in (ROOT / "deploy/world-02/build_images.py").read_text(encoding="utf-8")
+    # 离线包（vX.Y.Z）没有内部构建号：不传，镜像里是空的，whoami 报 null
+    assert "WORLD_BUILD" not in (ROOT / "deploy/offline-release/prepare_images.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("env", "build"), [
+    (["PATH=/usr/bin", "TKOS_WORLD_BUILD=20261113.1"], "20261113.1"),
+    (["TKOS_WORLD_BUILD="], ""),
+    (["PATH=/usr/bin", "TKOS_WORLD_BUILD_X=1"], None),
+    (None, None),
+])
+def test_the_build_check_reads_the_env_of_the_built_image(env, build):
+    assert build_images.world_build({"Config": {"Env": env}}) == build

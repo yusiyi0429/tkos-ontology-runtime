@@ -26,6 +26,7 @@ deploy/offline-release/prepare_wheelhouse.py 同一个镜像与平台标签）�
   world-ontology-<发布号>-<架构>-images.tar.gz   两个镜像的 docker save（gzip）
   build-manifest.json                           发布号、完整提交号、版本、镜像 id、标签与 digest 引用、镜像内 0.2 安装材料的核对
   SHA256SUMS                                    以上三个文件
+发布号也作为内部构建号写进两个镜像的 TKOS_WORLD_BUILD（--build-arg WORLD_BUILD），GET /v1/whoami 报出（A18）。
 """
 from __future__ import annotations
 
@@ -60,6 +61,15 @@ def release_tag(release: str, arch: str) -> str:
     if arch not in ARCH_TOKENS:
         raise ValueError(f"ARCH:{arch}")
     return f"{release}-{arch}"
+
+
+def world_build(inspected: dict) -> str | None:
+    """docker image inspect 的一项里 TKOS_WORLD_BUILD 的值（Dockerfile 由 --build-arg WORLD_BUILD 写入）；没有为 None。"""
+    for entry in (inspected.get("Config") or {}).get("Env") or []:
+        key, _, value = entry.partition("=")
+        if key == "TKOS_WORLD_BUILD":
+            return value
+    return None
 
 
 def package_names(release: str, arch: str) -> dict[str, str]:
@@ -230,12 +240,16 @@ def main() -> None:
             run(["docker", "buildx", "build", "--load", "--platform", f"linux/{args.arch}",
                  "--build-context", f"wheelhouse={wheels}", "--target", target,
                  "--build-arg", f"VERSION={version}", "--build-arg", f"VCS_REF={commit}",
-                 "--build-arg", f"BUILD_DATE={build_date}", "--tag", image, str(source)])
+                 "--build-arg", f"BUILD_DATE={build_date}", "--build-arg", f"WORLD_BUILD={args.release}",
+                 "--tag", image, str(source)])
             item = json.loads(run(["docker", "image", "inspect", image]))[0]
             labels = item["Config"].get("Labels") or {}
             if (item["Os"], item["Architecture"]) != ("linux", args.arch) or labels.get(
                     "org.opencontainers.image.revision") != commit or labels.get("org.opencontainers.image.version") != version:
                 raise RuntimeError(f"IMAGE_MISMATCH:{image}")
+            # whoami 报的内部构建号（A18）就是这个发布号：镜像里没写对就不出包
+            if world_build(item) != args.release:
+                raise RuntimeError(f"WORLD_BUILD_MISMATCH:{image}:{world_build(item)}")
             # 生产 .env 写的就是这个引用。containerd 镜像库里镜像 id 即 digest，docker load 之后也按它找得到
             # （11/12 本机实测）；本机若是旧的 graphdriver 镜像库，这里就找不到，停下而不是产出主机起不来的引用。
             reference = f"{repository}@{item['Id']}"

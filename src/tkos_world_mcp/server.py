@@ -520,9 +520,12 @@ class WorldTools:
             assignments = who["assignments"]
         except (ValueError, KeyError, TypeError):
             return httpx.Response(502, json={"error": {"code": "HTTP_UNEXPECTED", "message": "whoami returned no identity."}})
+        # 服务的版本与内部构建号（A18）原样交出；早于 v0.11.1 的服务端没有这一项、或给的不是字符串，就是 null。
+        reported = who.get("service") if isinstance(who.get("service"), dict) else {}
+        service = {key: reported.get(key) if isinstance(reported.get(key), str) else None for key in ("version", "build")}
         return httpx.Response(200, json={
             "principal": identity, "scope": company, "access_level": level, "assignments": assignments,
-            "checked_at": _utc_now(),
+            "service": service, "checked_at": _utc_now(),
             "capabilities": {
                 "query_work": {"status": "available", "reason": "具体对象仍按当前读取权限核验。"},
                 "record_facts": {"status": "requires_authorization" if level == "full" else "read_only",

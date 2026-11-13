@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 from memory_service_runtime.governed import db, delivery, profile, protocol
 from memory_service_runtime.governed.errors import GovernedError
+from memory_service_runtime.service_info import service_info
 
 
 FORMAL_TYPES = {"BusinessCommitment", "ExecutionCommitment", "CompanyOutcome", "Decision", "WorkItem"}
@@ -20,8 +21,8 @@ def timestamp(value):
 
 
 def whoami(conn, ctx) -> dict:
-    """调用者是谁：主体、本凭证的级别、到期与上一份使用采样、scope、当前生效的角色指派。
-    凭证本身与它的摘要都不返回；没有生效指派的主体照旧 403（_assignments）。"""
+    """调用者是谁：主体、本凭证的级别、到期与上一份使用采样、scope、当前生效的角色指派，以及本服务的版本与内部构建号
+    （service，A18；取不到的为 null）。凭证本身与它的摘要都不返回；没有生效指派的主体照旧 403（_assignments）。"""
     assignments = db._assignments(conn, ctx)
     principal = conn.execute("SELECT display_name FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
                              (ctx.scope_id, ctx.principal_id)).fetchone()
@@ -37,6 +38,7 @@ def whoami(conn, ctx) -> dict:
         "scope": {"scope_id": ctx.scope_id, "tenant_id": ctx.tenant_id, "company_id": ctx.company_id},
         "assignments": [{"domain_id": item["domain_id"], "domain_name": domains.get(item["domain_id"]),
                          "role": item["role"], "valid_to": item["valid_to"]} for item in assignments],
+        "service": service_info(),
     })
 
 

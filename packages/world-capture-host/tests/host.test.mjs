@@ -398,6 +398,22 @@ test('「确认并开始采集」 submits the person\'s own window confirmation,
   assert.deepEqual(calls.revoke.map(([id]) => id), [view.selection_id]);
 });
 
+// Ticking weekdays one after another asks for a suggestion on each click, and every request saves the weekdays (#390):
+// overlapping saves must neither fail one another nor leave older weekdays on disk.
+test('suggestions asked while earlier ones are still saving all answer, and the last weekdays ticked are the ones kept', async t => {
+  const f = await fixture(t);
+  const { connection } = windowConnection(f);
+  const directory = join(f.root, 'window-private');
+  const host = await CaptureHost.open({ directory, version: '0.1.0', connection, locations: [{ format: 'codex-rollout-jsonl/1', path: f.local }] });
+  f.hosts.push(host);
+  await host.refresh();
+  const ticked = [[1], [1, 2], [1, 2, 3], [1, 2, 3, 4], [1, 2, 3, 4, 5]];
+  const answers = await Promise.all(ticked.map(workdays => host.suggest({ format: 'codex-rollout-jsonl/1', workdays, time_zone: 'Asia/Shanghai' })));
+  assert.deepEqual(answers.map(answer => answer.start_date), ticked.map(() => '2026-10-27'));
+  assert.deepEqual(JSON.parse(await readFile(join(directory, 'settings.json'), 'utf8')).workdays, [1, 2, 3, 4, 5]);
+  assert.deepEqual((await readdir(directory)).filter(name => name.endsWith('.tmp')), []);
+});
+
 test('confirming the same kind of session again keeps when each waiting entry was first seen, not results made under the old choice', async t => {
   const f = await fixture(t, { semantic: false });
   const { connection } = windowConnection(f);

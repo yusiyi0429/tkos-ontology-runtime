@@ -197,10 +197,21 @@ export class CaptureHost {
       { max_age_ms: timing.lease_ms ?? LEASE_MS });
   }
 
-  async save() {
-    const file = join(this.directory, 'settings.json');
-    await writeFile(file + '.tmp', JSON.stringify(this.settings), { mode: 0o600 });
-    await renameOver(file + '.tmp', file);
+  // Saves can overlap (each weekday ticked asks for a suggestion, and each saves): they are written one at a time, each
+  // with the settings as they are when its turn comes, so the last change is the one on disk and none fails another (#390).
+  save() {
+    const write = async () => {
+      const file = join(this.directory, 'settings.json');
+      const temporary = `${file}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(temporary, JSON.stringify(this.settings), { flag: 'wx', mode: 0o600 });
+        await renameOver(temporary, file);
+      } finally {
+        try { await unlink(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
+    };
+    this.saving = (this.saving ?? Promise.resolve()).catch(() => {}).then(write);
+    return this.saving;
   }
 
   view() {

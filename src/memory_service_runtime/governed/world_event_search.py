@@ -18,14 +18,13 @@
 - 迟记按 ``event_rows``：给了 subject 按它算，与取事件逐条相同；没给按这条事件自己挂的任一对象算。
 - 分页同列对象：``limit``（1 至 100，默认 50）与不透明的 ``cursor``（上一页的 next_cursor，绑定端点、scope、调用者与
   筛选）；按发生时刻、记录时刻、事件 id 升序。返回 ``{"items": [...], "next_cursor"}``。
-- 子串、引用与类别是扫本 scope 的事件行；按 ``subject`` 找走 gov_world_event_subjects 的索引（迁移 0061）。
+- 子串与类别是扫本 scope 的事件行；按 ``subject`` 找走 gov_world_event_subjects 的索引（迁移 0061），按 ``cites`` 找引用
+  它的事件走 gov_world_event_citations（迁移 0064）。
 """
 from __future__ import annotations
 
 from typing import Any
 import uuid
-
-from psycopg.types.json import Jsonb
 
 from . import db, list_query
 from . import world_v03_registry as world_registry
@@ -107,8 +106,10 @@ def find_events(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor: 
         where.append(clause)
         params.extend(clause_params)
     if given["cites"] is not None:
-        where.append("(e.event_id = %s::uuid OR e.supersedes_event_id = %s::uuid OR e.content->'refs' @> %s)")
-        params.extend([given["cites"], given["cites"], Jsonb([{"event_id": given["cites"]}])])
+        where.append("""(e.event_id = %s::uuid OR e.supersedes_event_id = %s::uuid OR e.event_id IN (
+                          SELECT c.event_id FROM gov_world_event_citations c
+                           WHERE c.scope_id=%s AND c.cited_event_id=%s))""")
+        params.extend([given["cites"], given["cites"], ctx.scope_id, given["cites"]])
     if key is not None:
         where.append("(e.occurred_at, e.recorded_at, e.event_id) > (%s::timestamptz, %s::timestamptz, %s::uuid)")
         params.extend(key)

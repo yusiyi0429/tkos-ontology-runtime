@@ -94,6 +94,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0061_world_event_subjects.sql",
             "0062_world_event_lookup_indexes.sql",
             "0063_world_structure.sql",
+            "0064_world_event_citations.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []
@@ -561,7 +562,8 @@ def test_rows_recorded_by_the_old_runner_get_their_sha256_backfilled(scratch):
 
 # 0061（需求 A5）：按对象查事件走 gov_world_event_subjects 的 btree。回填历史事件、触发器管新事件。
 
-def _seed_event(conn, scope: str, principal: str, subject_refs: list, *, kind: str = "object.created") -> str:
+def _seed_event(conn, scope: str, principal: str, subject_refs: list, *, kind: str = "object.created",
+                content: dict | None = None) -> str:
     from psycopg.types.json import Jsonb
     receipt = str(uuid.uuid4())
     conn.execute("""INSERT INTO gov_action_receipts (receipt_id, scope_id, principal_id, idempotency_key, request_hash,
@@ -570,9 +572,9 @@ def _seed_event(conn, scope: str, principal: str, subject_refs: list, *, kind: s
                  (receipt, scope, principal, f"event-subjects-{uuid.uuid4().hex}", "d" * 64))
     return str(conn.execute(
         """INSERT INTO gov_world_events (scope_id, kind, subject_refs, principal_id, occurred_at, recorded_at,
-                                         action_id, contract_version)
-           VALUES (%s,%s,%s,%s,now(),now(),%s,'tkos.world/0.3') RETURNING event_id""",
-        (scope, kind, Jsonb(subject_refs), principal, receipt)).fetchone()[0])
+                                         action_id, contract_version, content)
+           VALUES (%s,%s,%s,%s,now(),now(),%s,'tkos.world/0.3',%s) RETURNING event_id""",
+        (scope, kind, Jsonb(subject_refs), principal, receipt, content and Jsonb(content))).fetchone()[0])
 
 
 def _subject_rows(url: str, scope: str) -> set[tuple[str, int, str]]:
@@ -635,6 +637,57 @@ def test_0061_backfills_event_subjects_and_the_trigger_keeps_them(scratch):
         with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
             conn.execute("INSERT INTO gov_world_event_subjects (scope_id, event_id, ordinal, object_id) VALUES (%s,%s,0,'x')",
                          (scope, one))
+
+
+# 0064（需求 A15）：事件被哪些事件引用，走 gov_world_event_citations 的 btree。回填历史事件、触发器管新事件。
+
+def _citation_rows(url: str, scope: str) -> set[tuple[str, str]]:
+    with psycopg.connect(url) as conn:
+        _as_control_plane(conn, scope)
+        return {(str(row[0]), row[1]) for row in conn.execute(
+            "SELECT event_id, cited_event_id FROM gov_world_event_citations WHERE scope_id=%s", (scope,))}
+
+
+def test_0064_backfills_event_citations_and_the_trigger_keeps_them(scratch):
+    """历史事件 content.refs 里每个字符串 event_id 回填一行，重复引用只记一行；对象引用、event_id 不是字符串的项、
+    没有 content 或 refs 不是数组的事件不入表。之后的新事件由触发器写；表只追加，并受 scope 栅栏。"""
+    copy, url = scratch
+    held = {path: path.read_bytes() for path in copy.glob("*.sql") if path.name >= "0064"}
+    for path in held:
+        path.unlink()
+    migrate(url)
+    pin = {"object_id": str(uuid.uuid4()), "object_version": 1}
+    with psycopg.connect(url) as conn:
+        scope, _ = _world_scope(conn)
+        principal = str(uuid.uuid4())
+        conn.execute("""INSERT INTO gov_principals(principal_id, scope_id, principal_type, display_name)
+                        VALUES (%s,%s,'human','Synthetic recorder')""", (principal, scope))
+        original = _seed_event(conn, scope, principal, [pin])
+        other = _seed_event(conn, scope, principal, [pin], content={"text": "x", "refs": []})
+        note = _seed_event(conn, scope, principal, [pin], content={
+            "text": "代录说明", "refs": [{"event_id": original}, pin, {"event_id": original}, {"event_id": 7},
+                                          {"event_id": other}]})
+        _seed_event(conn, scope, principal, [pin], content={"text": "y", "refs": {"event_id": other}})
+    for path, data in held.items():
+        path.write_bytes(data)
+    assert migrate(url) == sorted(path.name for path in held)
+    assert _citation_rows(url, scope) == {(note, original), (note, other)}
+
+    with psycopg.connect(url) as conn:
+        _as_control_plane(conn, scope)
+        later = _seed_event(conn, scope, principal, [pin], content={"text": "补充", "refs": [{"event_id": note}]})
+    assert _citation_rows(url, scope) == {(note, original), (note, other), (later, note)}
+
+    for statement in ("UPDATE gov_world_event_citations SET cited_event_id='x' WHERE scope_id=%s",
+                      "DELETE FROM gov_world_event_citations WHERE scope_id=%s"):
+        with psycopg.connect(url) as conn:
+            _as_control_plane(conn, scope)
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState,
+                               match="append-only table gov_world_event_citations rejects"):
+                conn.execute(statement, (scope,))
+    with psycopg.connect(url) as conn:
+        _as_control_plane(conn, str(uuid.uuid4()), plane=False)
+        assert conn.execute("SELECT count(*) FROM gov_world_event_citations WHERE scope_id=%s", (scope,)).fetchone()[0] == 0
 
 
 # 0063（ADR-0022）：名册历史与写入栅栏。触发器以写入方自己的身份读策略、变更表、写历史表，所以迁移要给已能写身份表的

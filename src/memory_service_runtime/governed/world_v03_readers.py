@@ -744,8 +744,9 @@ def readable_text(content: dict[str, Any] | None) -> str | None:
     return "\n".join(lines)
 
 
-def event_view(row: dict[str, Any], *, corrected_by: list[str], withdrawn_by: list[str]) -> dict[str, Any]:
-    """一条事件读回的样子（契约第 8.1 节）：类、记录者、代记信息、迟记、被更正与被撤回的关系、产生它的动作；
+def event_view(row: dict[str, Any], *, corrected_by: list[str], withdrawn_by: list[str],
+               cited_by: list[dict[str, Any]]) -> dict[str, Any]:
+    """一条事件读回的样子（契约第 8.1 节）：类、记录者、代记信息、迟记、被更正与被撤回、被引用的关系、产生它的动作；
     时刻为 UTC 规范文本，引用两种形式都给。事件种类按这一行记录时的版本查登记：升级前的验收通过、退回只在 0.2 的登记里。"""
     kind = next(item for item in EVENT_KIND_REGISTRIES[row["contract_version"]]()["event_kinds"]
                 if item["kind"] == row["kind"])
@@ -766,7 +767,7 @@ def event_view(row: dict[str, Any], *, corrected_by: list[str], withdrawn_by: li
             "readable_text": readable_text(content),
             "detail": row["detail"], "action": row["action"], "action_id": row["action_id"],
             "supersedes_event_id": row["supersedes_event_id"],
-            "corrected_by": corrected_by, "withdrawn_by": withdrawn_by}
+            "corrected_by": corrected_by, "withdrawn_by": withdrawn_by, "cited_by": cited_by}
 
 
 def event_rows(conn: Any, ctx: Any, where: str, params: list[Any], *, about: str | None,
@@ -801,15 +802,37 @@ def event_rows(conn: Any, ctx: Any, where: str, params: list[Any], *, about: str
     return [db.jsonable(row) for row in conn.execute(sql, params).fetchall()]
 
 
+CITING_TEXT_LIMIT = 300
+
+
 def event_views(conn: Any, ctx: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """这些事件行读回的样子（event_view），被更正、被撤回的列出更正、撤回它的事件，按记录先后；取事件与事件检索共用。"""
-    later: dict[str, dict[str, list[str]]] = {row["event_id"]: {"corrected_by": [], "withdrawn_by": []} for row in rows}
+    """这些事件行读回的样子（event_view），取事件与事件检索共用。被更正、被撤回的列出更正、撤回它的事件；被引用的列出
+    content.refs 引用它的事件（只一层），带记录者、记录时刻与正文首行（迁移 0064，需求 A15）：代录说明就这样挂在原事件上，
+    不解析说明里写的是替谁录。都按记录先后。"""
+    later: dict[str, dict[str, list[Any]]] = {
+        row["event_id"]: {"corrected_by": [], "withdrawn_by": [], "cited_by": []} for row in rows}
     for row in conn.execute(
             """SELECT supersedes_event_id, event_id, category FROM gov_world_events
                 WHERE scope_id=%s AND supersedes_event_id = ANY(%s::uuid[]) ORDER BY recorded_at, event_id""",
             (ctx.scope_id, list(later))).fetchall():
         relation = "corrected_by" if row["category"] == "correction" else "withdrawn_by"
         later[str(row["supersedes_event_id"])][relation].append(str(row["event_id"]))
+    for row in conn.execute(
+            """SELECT c.cited_event_id, e.event_id, e.principal_id, p.principal_type, p.display_name,
+                      e.recorded_at, e.content->>'text' AS text
+                 FROM gov_world_event_citations c
+                 JOIN gov_world_events e ON e.scope_id=c.scope_id AND e.event_id=c.event_id
+                 JOIN gov_principals p ON p.scope_id=e.scope_id AND p.principal_id=e.principal_id
+                WHERE c.scope_id=%s AND c.cited_event_id = ANY(%s::text[])
+                ORDER BY e.recorded_at, e.event_id""",
+            (ctx.scope_id, list(later))).fetchall():
+        text = row["text"]
+        later[row["cited_event_id"]]["cited_by"].append({
+            "event_id": str(row["event_id"]),
+            "principal": {"principal_id": str(row["principal_id"]), "principal_type": row["principal_type"],
+                          "display_name": row["display_name"]},
+            "recorded_at": utc_text(row["recorded_at"].isoformat()),
+            "text": ((text or "").splitlines() or [""])[0][:CITING_TEXT_LIMIT] or None})
     return [event_view(row, **later[row["event_id"]]) for row in rows]
 
 

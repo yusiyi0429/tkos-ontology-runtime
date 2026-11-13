@@ -10,7 +10,8 @@ from pathlib import Path
 import re
 
 GOVERNED = Path(__file__).resolve().parents[1] / "src" / "memory_service_runtime" / "governed"
-JSONB_PREDICATE = re.compile(r"subject_refs\s*@>|subject_refs\s*->\s*\d\s*->>\s*'object_id'\s*(?:=|<>)")
+JSONB_PREDICATE = re.compile(r"subject_refs\s*@>|subject_refs\s*->\s*\d\s*->>\s*'object_id'\s*(?:=|<>)"
+                             r"|content\s*->\s*'refs'\s*@>")  # 按被引用的事件找走 gov_world_event_citations（迁移 0064）
 # 0.1、0.2 的读写模块已冻结（ADR-0011 决定 1），不改。
 FROZEN = re.compile(r"world_v0[12](_|\.py)")
 # 允许保留的出现次数：文件名 -> (次数, 为什么不会扫全表)

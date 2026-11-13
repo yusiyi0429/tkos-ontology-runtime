@@ -303,7 +303,7 @@
 
   不另加返回字段：每条事件本来就带 `content.refs` 与 `supersedes_event_id`，看得出是哪种关系。补充的补充、更正的更正不跟。会议条目的确认（飞书管理员提案里的 C4，还没定形）指向会后事件里的条目，不在 `cites` 里，以后另加筛选。
 - 返回 `{"items": [事件…], "next_cursor"}`，按发生时刻、记录时刻、事件 id 升序；`next_cursor` 为 `null` 即最后一页。游标只对签出它的那组条件、那个调用者有效，换了条件要从第一页重取。
-- 每条事件与取事件（`GET /v1/world/objects/{id}/events`）的形状相同：迟记 `late`、被更正与被撤回 `corrected_by`、`withdrawn_by`、代记 `on_behalf_of` 与外部确认、可读正文 `readable_text`（第十四项）、产生它的动作 `action`。
+- 每条事件与取事件（`GET /v1/world/objects/{id}/events`）的形状相同：迟记 `late`、被更正与被撤回 `corrected_by`、`withdrawn_by`、被引用 `cited_by`（第十五项）、代记 `on_behalf_of` 与外部确认、可读正文 `readable_text`（第十四项）、产生它的动作 `action`。
 - 迟记：带 `subject` 时按这个对象算，与按它取事件逐条相同；不带时按这条事件挂的任一对象算，所以挂了多个对象的事件可能与按其中某一个取事件不同。
 - 不认识的、重复的查询参数一律 422 `INVALID_REQUEST`（取事件对多带的参数静默忽略，这里不同）；`subject`、`cites` 不是本 scope 的对象、事件时 404；scope 内没有生效指派是 403。
 - 读的是按 0.2、0.3 记下的事件；world 没有 0.1 的事件。
@@ -344,3 +344,12 @@
 - 取事件、事件检索（第十二项）、取上下文、公司上下文里的每条事件多一项 `readable_text`。与 `late` 一样由读侧算出，不是事件里存的字段。
 - World Capture 与服务来源写入的事件，`content.text` 是 `world-source-evidence/0.1` 的 JSON，键按码点排序，结论 `value` 排在最后，截前几百字就丢。这类事件的 `readable_text` 第一行是「类别：结论」（类别为事实、决定、建议、问题、待定，`value` 是数组时用「；」连起来），原话 `quote` 与结论不同时另起一行「原话：…」；没有 `value` 时第一行用原话。
 - 别的事件为 `null`，照读 `content.text`。
+
+## 十五、事件的被引用 `cited_by`（2026-11-13 新增，锁版契约之外，未发版）
+
+这一项不是 0.3 契约的变化，是读侧多给的一项（需求 A15），写入不变。天枢不用就不用改。
+
+- 取事件、事件检索（第十二项）、取上下文、公司上下文里的每条事件多一项 `cited_by`：`content.refs` 引用这条事件的事件，只看一层，按记录时刻、事件 id 升序；没有时为空列表。与 `late` 一样由读侧算出，不是事件里存的字段。
+- 每项是 `{event_id, principal, recorded_at, text}`：`principal` 是那条事件的记录者 `{principal_id, principal_type, display_name}`，`text` 是它 `content.text` 的第一行，最多 300 字，没有正文时为 `null`。
+- 用途：代录说明（`other` 外部事件，`content.refs` 引用代录的原事件）读原事件时就看得到。服务不从说明里解析替谁录，要看全文按 `event_id` 取那条说明。
+- 与事件检索的 `cites` 是同一层关系的两头：`cites=event:<id>` 取到的补充，就是这条事件 `cited_by` 里的那些。

@@ -58,6 +58,7 @@ COPIES = {
         "event_rows", "event_views",
         # 读侧另给的可读正文，不改记录：来源写入的事件正文是 JSON，结论在最后、常被读的一方截掉（需求 A15）
         "SOURCE_EVIDENCE_LABELS", "readable_text",
+        "CITING_TEXT_LIMIT",  # 不是契约改动：读回事件另带引用它的事件，正文首行的长度上限（需求 A15，迁移 0064）
     }, set(), {
         "events",  # 改由 event_rows、event_views 组成（#201，ADR-0012）
         IMPORTS, "readable",  # 读的是 0.3 对象（解释标签 world_v0_3）

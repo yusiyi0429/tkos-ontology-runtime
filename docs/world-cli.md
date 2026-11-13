@@ -84,7 +84,7 @@ tkos-world act world_start --target "$TARGET" --params @start.json --reason "开
 
 ### 事件检索：find-events
 
-`find-events` 打 `GET /v1/world/events`（#201，锁版契约之外的读接口，见 [ADR-0012](adr/0012-read-interfaces-beside-locked-contract.md)），跨对象查事件，每条与 `events` 返回的同一个样子：迟记、`corrected_by` 与 `withdrawn_by`、代记信息、产生它的动作。选项都可以不给、可以组合（「且」），给了的原样作查询参数：
+`find-events` 打 `GET /v1/world/events`（#201，锁版契约之外的读接口，见 [ADR-0012](adr/0012-read-interfaces-beside-locked-contract.md)），跨对象查事件，每条与 `events` 返回的同一个样子：迟记、`corrected_by` 与 `withdrawn_by`、引用它的事件 `cited_by`、代记信息、产生它的动作。选项都可以不给、可以组合（「且」），给了的原样作查询参数：
 
 | 选项 | 含义 |
 |-|-|

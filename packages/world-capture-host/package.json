@@ -15,7 +15,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-concurrency=1 --test-reporter=dot tests/host.test.mjs tests/extraction.test.mjs tests/codex-archive.test.mjs tests/auto-extract.test.mjs tests/connection.test.mjs tests/updates.test.mjs tests/release.test.mjs tests/auth.test.mjs tests/account.test.mjs tests/secret-store.test.mjs",
+    "test": "node --test --test-concurrency=1 --test-reporter=dot tests/host.test.mjs tests/extraction.test.mjs tests/codex-archive.test.mjs tests/auto-extract.test.mjs tests/connection.test.mjs tests/updates.test.mjs tests/release.test.mjs tests/auth.test.mjs tests/account.test.mjs tests/secret-store.test.mjs tests/replace-retry.test.mjs",
     "test:desktop": "node --test tests/desktop.test.mjs",
     "test:packaged": "node --test tests/packaged.test.mjs",
     "test:installed": "node --test tests/installed.test.mjs",

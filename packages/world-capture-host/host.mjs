@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { LEASE_MS, leased, prepareSourceLocation, selectedSource } from '@tkos/world-capture';
 import { watchSource } from '@tkos/world-capture/orchestration';
-import { runStoredSource } from '@tkos/world-capture/checkpoint';
+import { renameOver, runStoredSource } from '@tkos/world-capture/checkpoint';
 import { privateDirectory } from './private-directory.mjs';
 import { AgentExtraction, channelFiles, openChannel } from './extraction.mjs';
 import { AutoRounds } from './auto-rounds.mjs';
@@ -200,7 +200,7 @@ export class CaptureHost {
   async save() {
     const file = join(this.directory, 'settings.json');
     await writeFile(file + '.tmp', JSON.stringify(this.settings), { mode: 0o600 });
-    await rename(file + '.tmp', file);
+    await renameOver(file + '.tmp', file);
   }
 
   view() {

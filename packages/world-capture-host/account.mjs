@@ -1,5 +1,6 @@
-import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { renameOver } from '@tkos/world-capture/checkpoint';
 import { revokeToken, signIn } from './auth.mjs';
 import { osSecretStore, productionNames, testNames } from './secret-store.mjs';
 
@@ -220,7 +221,7 @@ export class WorldAccount {
   async save(metadata) {
     const value = this.unrevoked.length ? { ...metadata, unrevoked: this.unrevoked.map(entryOf) } : metadata;
     await writeFile(this.file + '.tmp', JSON.stringify(value), { mode: 0o600 });
-    await rename(this.file + '.tmp', this.file);
+    await renameOver(this.file + '.tmp', this.file);
   }
 
   // account.json without a stored login: the registered client and unconfirmed revocations, or nothing.

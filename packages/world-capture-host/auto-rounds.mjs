@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { renameOver } from '@tkos/world-capture/checkpoint';
 
 const FORMAT = 'world-capture-auto-rounds/0.1';
 // A round costs at least ~15k uncached tokens, so one runs only when the oldest pending entry has waited this long or
@@ -41,7 +42,7 @@ export class AutoRounds {
       const temporary = `${this.file}.${randomUUID()}.tmp`;
       try {
         await writeFile(temporary, value, { flag: 'wx', mode: 0o600 });
-        await rename(temporary, this.file);
+        await renameOver(temporary, this.file);
       } finally {
         try { await unlink(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
       }

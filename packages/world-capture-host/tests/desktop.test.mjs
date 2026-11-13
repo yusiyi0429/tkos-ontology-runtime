@@ -534,7 +534,7 @@ test('「其他位置…」 offers one Grok; it finds updates.jsonl itself and e
   try {
     await page.getByRole('button', { name: '其他位置…' }).click();
     const options = await page.locator('#other-format option').allTextContents();
-    assert.deepEqual(options, ['Codex', 'Claude Code', 'Grok']);
+    assert.deepEqual(options, ['Codex', 'Claude Code', 'pi', 'Grok']);
     await page.locator('#other-format').selectOption({ label: 'Grok' });
     await pick(history);
     await page.getByRole('button', { name: '选择位置' }).click();

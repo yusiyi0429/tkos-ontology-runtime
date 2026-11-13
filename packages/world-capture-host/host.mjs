@@ -15,17 +15,23 @@ import { criteriaOf, fieldKeys, recordedOf, recordedSince, withinRecordedBudget 
 export const formats = new Map([
   ['codex-rollout-jsonl/1', { label: 'Codex', name: 'codex', auto: true }],
   ['claude-session-jsonl/1', { label: 'Claude Code', name: 'claude', auto: true }],
+  ['pi-session-jsonl/1', { label: 'pi', name: 'pi' }],
   ['grok-updates-jsonl/1', { label: 'Grok', name: 'grok-updates' }],
 ]);
-// Where Codex and Claude Code keep their sessions unless the person moved them. Codex also moves sessions it has
+// pi reads a leading ~ in its folder variables as the home folder.
+const tilde = (path, home) => path === '~' ? home : /^~[\\/]/.test(path) ? join(home, path.slice(2)) : path;
+// Where Codex, Claude Code and pi keep their sessions unless the person moved them. Codex also moves sessions it has
 // finished with into archived_sessions beside sessions, and compresses idle ones to .jsonl.zst in both, so `also` names
 // the folder read together with the first when the person keeps this default; a folder they pick themselves is read
 // alone. Before the person confirms, the window only checks that each folder exists; it never lists or reads it.
 export function defaultLocations({ home = homedir(), env = process.env } = {}) {
   const codex = env.CODEX_HOME || join(home, '.codex');
+  const pi = env.PI_CODING_AGENT_SESSION_DIR ? tilde(env.PI_CODING_AGENT_SESSION_DIR, home)
+    : join(env.PI_CODING_AGENT_DIR ? tilde(env.PI_CODING_AGENT_DIR, home) : join(home, '.pi', 'agent'), 'sessions');
   return [
     { format: 'codex-rollout-jsonl/1', path: join(codex, 'sessions'), also: [join(codex, 'archived_sessions')] },
     { format: 'claude-session-jsonl/1', path: join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'projects') },
+    { format: 'pi-session-jsonl/1', path: pi },
   ];
 }
 

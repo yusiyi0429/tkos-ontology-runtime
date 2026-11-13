@@ -93,8 +93,9 @@ test('the component channel answers the hook, counts the round\'s results and li
   assert.equal(f.host.view().auto_extract, false);
 });
 
-test('background extraction is offered for Codex and Claude Code on macOS, and never for Grok', async t => {
-  for (const [format, offered] of [['codex-rollout-jsonl/1', true], ['claude-session-jsonl/1', true], ['grok-updates-jsonl/1', false]]) {
+test('background extraction is offered for Codex and Claude Code on macOS, and never for pi or Grok', async t => {
+  for (const [format, offered] of [['codex-rollout-jsonl/1', true], ['claude-session-jsonl/1', true], ['pi-session-jsonl/1', false],
+    ['grok-updates-jsonl/1', false]]) {
     const f = await fixture(t, { format });
     assert.equal(f.host.view().auto_supported, offered && process.platform === 'darwin', format);
   }

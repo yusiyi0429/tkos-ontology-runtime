@@ -40,16 +40,17 @@
 | --- | --- | --- |
 | `codex-rollout-jsonl/1` | `session_meta`、三种用户消息表示及最终答复；沿用原解析的表示优先级、子 Agent 与日进展自身排除 | 工具输入/输出、思考、环境注入不交给提炼器 |
 | `claude-session-jsonl/1` | `sessionId`、user/assistant `message.content`，每轮最后文本；排除 sidechain、meta 与日进展自身 | 工具块与思考不交给提炼器 |
+| `pi-session-jsonl/1` | 首行 `type:"session"` 会话头；`type:"message"` 的 user/assistant `message.content`。会话是按 `parentId` 连起的树，每个请求取同一祖先链上文件里最后出现的有文字答复；排除日进展自身 | 工具调用、工具结果与思考不交给提炼器；条目 id 取 pi 的条目 id 与条目时间、不含会话 id，`/fork`、`/clone`、`pi --fork` 复制到新文件的历史保留原条目 id 与时间，与源文件是同一批条目，同一轮里只交一次 |
 | `grok-updates-jsonl/1` | `updates.jsonl` 中 `params.update.sessionUpdate` 的消息块，以 `turn_completed` 收束；时间取该块的报告观测时点 | 未完成的流保留覆盖缺口；消息报告时刻不等于工作发生时刻 |
 | `grok-history-jsonl/1` | `chat_history.jsonl` 的用户/答复结构 | 当前实测格式没有逐条时间，输出 `report_time_unknown`，不拿 summary、mtime 或运行时刻填事实时间 |
 
-四种格式都排除显式调用 `world-source-extract` 技能的那一轮（用户请求与答复），Codex/Claude 另排除日进展自身。Claude 技能加载只认 `Base directory for this skill: …/<技能目录>` 这一行，正文只提到技能名的会话照常记录；这些会话是在报告其他会话，不是新工作。
+五种格式都排除显式调用 `world-source-extract` 技能的那一轮（用户请求与答复），Codex/Claude/pi 另排除日进展自身。Claude 技能加载只认 `Base directory for this skill: …/<技能目录>` 这一行，pi 的 `/skill:<名>` 只认它存下的 `<skill name="<名>"` 开头，正文只提到技能名的会话照常记录；这些会话是在报告其他会话，不是新工作。
 
 这是格式约定，不是 Agent 产品名称白名单。`defaultRegistry()` 返回上述实现；`new AdapterRegistry().register({format,suffixes,parse})` 可注册其他格式，`capabilities()` 返回实际格式与文件后缀。注册器不要求产品名称。
 
 `parse(rows)` 消费异步迭代器 `{value,line}`，返回 `{recognized,records,issues}`。必须读取完整输入；`records` 每项为 `{id,role,text,line,reported_at}`，role 为 `user`、`assistant` 或 `report`，时间为带时区字符串或 null。id 在同一来源内稳定且唯一；内容更正保持 id、改变版本。issues 只接受已知原因与行号，外部异常/额外正文不会进入覆盖回执。库在此边界一次校验未知适配结果。
 
-首批字段根据已有 `collect_sessions.py` 及本机格式结构探测核实。探测只输出 keys/types/结构标签，没有把实际聊天拷入仓库。`tests/fixtures` 四份文件全部自行构造，不是用户会话。没有尝试恢复、修改或删除原 Grok 会话；也不声称支持任意 Grok 云端私有历史。
+首批字段根据已有 `collect_sessions.py` 及本机格式结构探测核实。探测只输出 keys/types/结构标签，没有把实际聊天拷入仓库。`tests/fixtures` 六份文件全部自行构造，不是用户会话。没有尝试恢复、修改或删除原 Grok 会话；也不声称支持任意 Grok 云端私有历史。
 
 ## 公共接口
 

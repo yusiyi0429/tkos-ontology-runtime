@@ -39,9 +39,14 @@
 
 可直接问「这些来源覆盖到哪里、卡在哪、各阶段用了多久」。`world-source-status` 使用只读来源查询，区分真实历史、当前字段/依据、具体待本人事项与恢复职责；五分钟和一分钟只按试点目标分别报告成功、受阻、超时和未知，不宣称生产 SLA。
 
-本机 World Capture 组件显示“待提炼”时，可在对应 Agent 中显式调用 `world-source-extract`（Codex `$world-source-extract`，Claude Code `/world:world-source-extract`）。Agent 只处理自己格式的条目，经本机通道交回 null 或有限结果，组件用自己的连接送出；Agent 全部关闭时保持待提炼并显示覆盖缺口。
+本机 World Capture 组件显示“待提炼”时，可在对应 Agent 中显式调用 `world-source-extract`（Codex `$world-source-extract`，Claude Code `/world:world-source-extract`，pi `/skill:world-source-extract`）。Agent 只处理自己格式的条目，经本机通道交回 null 或有限结果，组件用自己的连接送出；Agent 全部关闭时保持待提炼并显示覆盖缺口。
 
-**自动提炼（macOS，Codex 与 Claude Code）。** 插件给两个 Agent 各带一份 hook 配置（`hooks/codex.json`、`hooks/claude.json`，各只被自己的 Agent 加载），共用 `hooks/auto-extract.sh <agent> <事件>`：会话开始、每轮结束、会话结束时只读组件的通道描述文件、问组件一次。组件正在采集调用它的这个 Agent 的会话（描述文件里的来源格式与它一致；Claude Code 的 hook 不替 Codex 整理，反过来也一样）、有待提炼，且最早一条已等 30 分钟以上（或本会话结束）时，hook 在后台另起一轮：Codex 用 `codex exec --ephemeral --ignore-user-config`，Claude Code 用 `claude -p --no-session-persistence --safe-mode`（在一个空的临时目录里、清空环境运行）；两种都不留会话文件，也不加载本人的配置、MCP 和插件 hook。Codex 那一轮只能读组件目录；Claude Code 那一轮读不到主目录、临时目录和外接卷，只放行组件目录和本轮临时目录；两种都写不了组件目录，网络只到 127.0.0.1；每轮最多 5 批、每批 20 条，交回后结束，不打扰当前对话。同一时间只跑一轮。时间、条数和用量记在组件里，窗口「详细信息」可看可关；关闭后回到手动调用。Codex 首次安装插件、以及之后插件更新改动 hook 时，要在 Codex 里审核并信任一次。Windows、Grok 仍用上面的手动调用。
+**自动提炼（macOS，Codex 与 Claude Code）。** 插件给两个 Agent 各带一份 hook 配置（`hooks/codex.json`、`hooks/claude.json`，各只被自己的 Agent 加载），共用 `hooks/auto-extract.sh <agent> <事件>`：会话开始、每轮结束、会话结束时只读组件的通道描述文件、问组件一次。组件正在采集调用它的这个 Agent 的会话（描述文件里的来源格式与它一致；Claude Code 的 hook 不替 Codex 整理，反过来也一样）、有待提炼，且最早一条已等 30 分钟以上（或本会话结束）时，hook 在后台另起一轮：Codex 用 `codex exec --ephemeral --ignore-user-config`，Claude Code 用 `claude -p --no-session-persistence --safe-mode`（在一个空的临时目录里、清空环境运行）；两种都不留会话文件，也不加载本人的配置、MCP 和插件 hook。Codex 那一轮只能读组件目录；Claude Code 那一轮读不到主目录、临时目录和外接卷，只放行组件目录和本轮临时目录；两种都写不了组件目录，网络只到 127.0.0.1；每轮最多 5 批、每批 20 条，交回后结束，不打扰当前对话。同一时间只跑一轮。时间、条数和用量记在组件里，窗口「详细信息」可看可关；关闭后回到手动调用。Codex 首次安装插件、以及之后插件更新改动 hook 时，要在 Codex 里审核并信任一次。Windows、Grok、pi 仍用上面的手动调用。
+
+**在 pi 里装整理技能。** pi 从 `~/.pi/agent/skills/<名>/SKILL.md` 发现技能。把克隆下来的公开仓库 world-plugin 里的 `world/skills/world-source-extract` 链接过去，以后在仓库里拉新版就跟着更新，不用再装：
+
+- macOS：`mkdir -p ~/.pi/agent/skills && ln -s "<world-plugin 仓库>/world/skills/world-source-extract" ~/.pi/agent/skills/world-source-extract`
+- Windows PowerShell：`New-Item -ItemType Directory -Force "$HOME\.pi\agent\skills" | Out-Null; New-Item -ItemType Junction -Path "$HOME\.pi\agent\skills\world-source-extract" -Target "<world-plugin 仓库>\world\skills\world-source-extract"`
 
 清单校验、隔离的真实 MCP 协议测试与成员在干净客户端完成安装登录是不同检查。各参考客户端及系统组合的实际安装、登录、来源覆盖与跨端连续性由验收记录确认，不能从包格式校验推定通过。
 

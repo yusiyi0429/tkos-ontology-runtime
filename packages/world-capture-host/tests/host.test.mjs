@@ -307,19 +307,26 @@ test('component state is private to the OS user on the actual platform', async t
   assert.doesNotMatch(sddl, /;;;(?:BU|WD|AU)\)/);
 });
 
-test('default session folders follow CODEX_HOME and CLAUDE_CONFIG_DIR; the window only learns whether each exists', async t => {
+test('default session folders follow CODEX_HOME, CLAUDE_CONFIG_DIR and pi\'s two folder variables; the window only learns whether each exists', async t => {
   assert.deepEqual(defaultLocations({ home: '/home/member', env: {} }).map(item => item.path),
-    [join('/home/member', '.codex', 'sessions'), join('/home/member', '.claude', 'projects')]);
-  assert.deepEqual(defaultLocations({ home: '/home/member', env: { CODEX_HOME: '/data/codex', CLAUDE_CONFIG_DIR: '/data/claude' } }).map(item => item.path),
-    [join('/data/codex', 'sessions'), join('/data/claude', 'projects')]);
+    [join('/home/member', '.codex', 'sessions'), join('/home/member', '.claude', 'projects'), join('/home/member', '.pi', 'agent', 'sessions')]);
+  assert.deepEqual(defaultLocations({ home: '/home/member', env: { CODEX_HOME: '/data/codex', CLAUDE_CONFIG_DIR: '/data/claude',
+    PI_CODING_AGENT_DIR: '/data/pi' } }).map(item => item.path),
+    [join('/data/codex', 'sessions'), join('/data/claude', 'projects'), join('/data/pi', 'sessions')]);
+  const pi = env => defaultLocations({ home: '/home/member', env }).find(item => item.format === 'pi-session-jsonl/1').path;
+  assert.equal(pi({ PI_CODING_AGENT_DIR: '~/pi-agent' }), join('/home/member', 'pi-agent', 'sessions'));
+  assert.equal(pi({ PI_CODING_AGENT_DIR: '~' }), join('/home/member', 'sessions'));
+  assert.equal(pi({ PI_CODING_AGENT_DIR: '/data/pi', PI_CODING_AGENT_SESSION_DIR: '/data/pi-sessions' }), '/data/pi-sessions');
+  assert.equal(pi({ PI_CODING_AGENT_SESSION_DIR: '~/pi-sessions' }), join('/home/member', 'pi-sessions'));
   const f = await fixture(t);
   const host = await CaptureHost.open({ directory: join(f.root, 'other-private'), version: '0.1.0', connection: f.connection,
-    locations: [{ format: 'codex-rollout-jsonl/1', path: f.local }, { format: 'claude-session-jsonl/1', path: join(f.root, 'absent') }] });
+    locations: [{ format: 'codex-rollout-jsonl/1', path: f.local }, { format: 'claude-session-jsonl/1', path: join(f.root, 'absent') },
+      { format: 'pi-session-jsonl/1', path: f.root }] });
   f.hosts.push(host);
   const view = await host.refresh();
   assert.deepEqual(view.locations.map(({ scope, ...item }) => item), [{ format: 'codex-rollout-jsonl/1', label: 'Codex', found: true },
-    { format: 'claude-session-jsonl/1', label: 'Claude Code', found: false }]);
-  assert.deepEqual(view.locations.map(item => item.scope), ['（Codex 数据目录（$CODEX_HOME，默认 ~/.codex）下的 selected 文件夹，包括压缩过的 .jsonl.zst 会话文件）', '']);
+    { format: 'claude-session-jsonl/1', label: 'Claude Code', found: false }, { format: 'pi-session-jsonl/1', label: 'pi', found: true }]);
+  assert.deepEqual(view.locations.map(item => item.scope), ['（Codex 数据目录（$CODEX_HOME，默认 ~/.codex）下的 selected 文件夹，包括压缩过的 .jsonl.zst 会话文件）', '', '']);
   assert.equal(JSON.stringify(view.locations).includes(f.local), false);
 });
 

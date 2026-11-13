@@ -80,3 +80,98 @@ test('Claude已知消息格式的非法content产生解析缺口，不能回报�
     }
   }
 });
+
+const pi = 'pi-session-jsonl/1';
+const piRow = (id, parentId, second, role, content) => ({ type: 'message', id, parentId, timestamp: `2026-10-28T02:30:${second}.000Z`,
+  message: { role, content, timestamp: Date.parse(`2026-10-28T02:30:${second}.000Z`) } });
+const piFile = (rows, id = 'synthetic-pi') => [{ type: 'session', version: 3, id, timestamp: '2026-10-28T02:30:00.000Z', cwd: '/synthetic' }, ...rows]
+  .map(row => JSON.stringify(row)).join('\n') + '\n';
+async function piCapture(t, text) {
+  const { source, path } = await fixture(t, 'pi-session.jsonl', pi);
+  if (text !== undefined) await writeFile(path, text);
+  const local = [];
+  const result = await capture({ ...base, source, resolve: entry => { local.push(entry); return null; } });
+  return { result, local };
+}
+
+test('pi会话按树取答：每个请求取同一祖先链上文件里最后出现的有文字答复，只交文字，不带思考、工具或会话头', async t => {
+  const { result, local } = await piCapture(t);
+  assert.equal(result.coverage.status, 'ready');
+  assert.deepEqual(local.map(entry => [entry.role, entry.text]), [
+    ['user', '验证这份合成计划。'],
+    ['assistant', '合成最终报告：尚待本人决定，未执行。'],
+    ['user', '再核一遍合成数字。'],
+    ['user', '沿分支一继续合成。'],
+    ['assistant', '合成分支二续：已复核。'],
+    ['assistant', '合成分支一续：已完成。'],
+  ]);
+  assert.equal(local[1].reported_at, '2026-10-28T02:02:00.000Z');
+  assert.ok(!JSON.stringify(local).includes('Synthetic'));
+  assert.ok(!JSON.stringify(local).includes('/synthetic'));
+});
+
+test('pi分叉文件原样复制的历史与源文件是同一批条目，同一轮里只交一次；只有分叉后的新内容另交', async t => {
+  const { source } = await fixture(t, 'pi-session.jsonl', pi);
+  await copyFile(fileURLToPath(new URL('./fixtures/pi-fork.jsonl', import.meta.url)), join(source.root, 'fork.jsonl'));
+  const local = [];
+  const result = await capture({ ...base, source, resolve: entry => { local.push(entry); return null; } });
+  assert.equal(result.coverage.status, 'ready');
+  assert.equal(result.coverage.read_files, 2);
+  assert.equal(new Set(local.map(entry => entry.locator)).size, local.length);
+  assert.deepEqual(local.map(entry => entry.text).sort(), ['验证这份合成计划。', '合成最终报告：尚待本人决定，未执行。', '再核一遍合成数字。',
+    '沿分支一继续合成。', '合成分支二续：已复核。', '合成分支一续：已完成。', '合成分叉后的新请求。', '合成分叉答复。'].sort());
+});
+
+test('pi另一会话碰巧用了同一个短条目id，仍是不同条目', async t => {
+  const { source } = await fixture(t, 'pi-session.jsonl', pi);
+  await writeFile(join(source.root, 'other.jsonl'), piFile([piRow('u0000001', null, '10', 'user', '另一个合成会话的请求。')], 'synthetic-other'));
+  const local = [];
+  await capture({ ...base, source, resolve: entry => { local.push(entry); return null; } });
+  const item = text => local.find(entry => entry.text === text)?.locator.split('@')[0];
+  assert.ok(item('验证这份合成计划。') && item('另一个合成会话的请求。'));
+  assert.notEqual(item('验证这份合成计划。'), item('另一个合成会话的请求。'));
+});
+
+test('pi里显式调用待提炼或日进展技能的那一轮不交提炼，相近名字和别的技能照常', async t => {
+  const answer = [{ type: 'text', text: '合成答复：已处理。' }];
+  const skill = name => `<skill name="${name}" location="/synthetic/skills/${name}/SKILL.md">\nReferences are relative to /synthetic/skills/${name}.\n\n# 合成技能正文\n</skill>`;
+  for (const text of ['/skill:world-source-extract', '/skill:world-daily', '/skill:tkos-world-daily', skill('world-source-extract'),
+    skill('world-daily'), skill('tkos-world-daily'), `${skill('world-daily')}\n\n今天的合成参数`]) {
+    for (const content of [text, [{ type: 'text', text }]]) {
+      const { result, local } = await piCapture(t, piFile([piRow('u1', null, '10', 'user', content), piRow('a1', 'u1', '11', 'assistant', answer)]));
+      assert.equal(result.coverage.code, 'no_new_content', text);
+      assert.deepEqual(local, [], text);
+    }
+  }
+  for (const text of ['/skill:world-daily-notes', skill('world-daily-notes'), skill('world-sources')]) {
+    const { local } = await piCapture(t, piFile([piRow('u1', null, '10', 'user', text), piRow('a1', 'u1', '11', 'assistant', answer)]));
+    assert.ok(local.some(entry => entry.text === '合成答复：已处理。'), text);
+  }
+});
+
+test('pi里写日进展的工具调用之后的答复不交，之前已有的答复照常', async t => {
+  const daily = { type: 'toolCall', id: 'c1', name: 'mcp__plugin_world_world__world_record_event', arguments: { title: '【日进展】合成' } };
+  const { local } = await piCapture(t, piFile([
+    piRow('u1', null, '10', 'user', '合成请求。'),
+    piRow('a1', 'u1', '11', 'assistant', [{ type: 'text', text: '合成中间结论。' }]),
+    piRow('a2', 'a1', '12', 'assistant', [{ type: 'text', text: '顺手写日进展。' }, daily]),
+    piRow('a3', 'a2', '13', 'assistant', [{ type: 'text', text: '日进展已写入。' }]),
+  ]));
+  assert.deepEqual(local.map(entry => entry.text), ['合成请求。', '合成中间结论。']);
+});
+
+test('pi消息content形状不对时产生解析缺口；不是pi会话的文件、只有会话头的文件不认', async t => {
+  for (const role of ['user', 'assistant']) {
+    for (const content of [123, false, {}, null, [123], [{ type: 'text', text: 123 }]]) {
+      const { result } = await piCapture(t, piFile([piRow('m1', null, '10', role, content)]));
+      assert.equal(result.coverage.status, 'partial');
+      assert.ok(result.coverage.issues.some(issue => issue.code === 'parse_failed'));
+      assert.equal(result.batches.length, 0);
+    }
+  }
+  const claude = await fixture(t, 'claude-session.jsonl', pi);
+  const foreign = await capture({ ...base, source: claude.source, resolve: () => assert.fail('不是pi会话') });
+  assert.ok(foreign.coverage.issues.some(issue => issue.code === 'format_not_recognized'));
+  const headerOnly = await piCapture(t, piFile([]));
+  assert.ok(headerOnly.result.coverage.issues.some(issue => issue.code === 'format_not_recognized'));
+});

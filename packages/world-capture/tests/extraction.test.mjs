@@ -95,11 +95,17 @@ const extractInvocations = {
     { params: { sessionId: 'synthetic-grok-extract', _meta: { eventId: 'a1', agentTimestampMs: 1793153460000 }, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '已交回合成待提炼结果。' } } } },
     { params: { sessionId: 'synthetic-grok-extract', _meta: { eventId: 't1' }, update: { sessionUpdate: 'turn_completed' } } },
   ],
+  'pi-session-jsonl/1': text => [
+    { type: 'session', version: 3, id: 'synthetic-pi-extract', timestamp: '2026-10-28T02:10:00.000Z', cwd: '/synthetic' },
+    { type: 'message', id: 'u1', parentId: null, timestamp: '2026-10-28T02:10:00.000Z', message: { role: 'user', content: text, timestamp: 1793153400000 } },
+    { type: 'message', id: 'a1', parentId: 'u1', timestamp: '2026-10-28T02:11:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: '已交回合成待提炼结果。' }], timestamp: 1793153460000 } },
+  ],
 };
 
 test('显式调用待提炼技能的会话本身不再成为新的待提炼条目', async t => {
   for (const [format, rows] of Object.entries(extractInvocations)) {
-    for (const text of ['$world-source-extract 处理待提炼', '/world:world-source-extract', '<command-name>/world:world-source-extract</command-name>']) {
+    for (const text of ['$world-source-extract 处理待提炼', '/world:world-source-extract', '<command-name>/world:world-source-extract</command-name>',
+      '/skill:world-source-extract']) {
       const { path, source: selected } = await source(t, 'codex-old-session.jsonl', format, format.startsWith('grok') ? 'updates.jsonl' : 'session.jsonl');
       await writeFile(path, rows(text).map(row => JSON.stringify(row)).join('\n') + '\n');
       const result = await capture({ source: selected, device_id: 'device-a', authorize, observed_at: now,
@@ -117,10 +123,11 @@ test('显式调用待提炼技能的会话本身不再成为新的待提炼条�
 
 test('调用日进展技能（插件名 world-daily 与老名 tkos-world-daily）的会话不进采集，名字相近的照常记录', async t => {
   const excluded = ['$world-daily 定时运行', '/world:world-daily', '/world-daily', '<command-name>/world:world-daily</command-name>',
-    '<command-name>/world-daily</command-name>', '$tkos-world-daily 定时运行', '/tkos-world-daily', '<command-name>/tkos-world-daily</command-name>'];
+    '<command-name>/world-daily</command-name>', '$tkos-world-daily 定时运行', '/tkos-world-daily', '<command-name>/tkos-world-daily</command-name>',
+    '/skill:world-daily', '/skill:tkos-world-daily 定时运行'];
   const kept = ['/world-daily-notes 整理', '$my-world-daily 整理', '/world:world-daily-notes', '$tkos-world-daily-notes 整理',
-    '<command-name>/world:world-daily-notes</command-name>'];
-  for (const format of ['codex-rollout-jsonl/1', 'claude-session-jsonl/1']) {
+    '<command-name>/world:world-daily-notes</command-name>', '/skill:world-daily-notes'];
+  for (const format of ['codex-rollout-jsonl/1', 'claude-session-jsonl/1', 'pi-session-jsonl/1']) {
     for (const text of excluded) {
       const { path, source: selected } = await source(t, 'codex-old-session.jsonl', format);
       await writeFile(path, extractInvocations[format](text).map(row => JSON.stringify(row)).join('\n') + '\n');

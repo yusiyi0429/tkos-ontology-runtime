@@ -102,7 +102,7 @@ else {
       if (target.origin !== origin) throw new Error('Only the configured world can be opened.');
       await shell.openExternal(target.href);
     };
-    // 「其他位置…」: Codex and Claude Code keep sessions in a folder; for Grok the person may pick a file or a folder
+    // 「其他位置…」: Codex, Claude Code and pi keep sessions in a folder; for Grok the person may pick a file or a folder
     // (Windows offers only a folder for both) and the component finds updates.jsonl in it. Hidden folders such as
     // ~/.codex are shown; the choice is only remembered once the person confirms.
     const chooseOther = async format => {
@@ -184,7 +184,8 @@ else {
       relocate: async value => { await host.relocate(value); return state(); },
       chooseOther,
       copyExtract: () => {
-        const command = { 'codex-rollout-jsonl/1': '$world-source-extract', 'claude-session-jsonl/1': '/world:world-source-extract' }[host.settings.source_format];
+        const command = { 'codex-rollout-jsonl/1': '$world-source-extract', 'claude-session-jsonl/1': '/world:world-source-extract',
+          'pi-session-jsonl/1': '/skill:world-source-extract' }[host.settings.source_format];
         if (command) clipboard.writeText(command);
         return state();
       },

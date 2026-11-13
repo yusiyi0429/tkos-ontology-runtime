@@ -1,7 +1,8 @@
 const $ = id => document.getElementById(id);
 const api = window.worldCapture;
 const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-const extractCommand = { 'codex-rollout-jsonl/1': '$world-source-extract', 'claude-session-jsonl/1': '/world:world-source-extract' };
+const extractCommand = { 'codex-rollout-jsonl/1': '$world-source-extract', 'claude-session-jsonl/1': '/world:world-source-extract',
+  'pi-session-jsonl/1': '/skill:world-source-extract' };
 // Pending extraction is normal for a while; past this the person is asked to open the original Agent.
 const EXTRACTION_WAIT = 30 * 60 * 1000;
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;

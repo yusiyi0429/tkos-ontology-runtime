@@ -4,17 +4,22 @@ const realRequest = text => text.trim() && !text.trim().startsWith('<')
   && !text.trim().startsWith('# AGENTS.md') && !text.trim().startsWith('[Request interrupted') && !text.trim().startsWith('Caveat:');
 // Claude writes a skill's directory line before its body; another skill's body may only mention the name.
 const skillDirectory = name => new RegExp(`^Base directory for this skill: .*[\\\\/]${name}\\s*$`, 'm');
+// pi stores `/skill:<name> args` as the skill's body, opened by this tag, followed by the args.
+const piSkill = name => new RegExp(`^<skill name="${name}"`);
 // The plugin skill is world-daily; tkos-world-daily is the name it had before. `\b` would accept `/world-daily-notes`.
-const dailyRequest = text => /^[$/](?:tkos-|world:)?world-daily(?![\w-])/.test(text.trim())
+const dailyRequest = text => /^[$/](?:tkos-|world:|skill:(?:tkos-)?)?world-daily(?![\w-])/.test(text.trim())
   || /<command-name>\/(?:tkos-|world:)?world-daily<\/command-name>/.test(text)
-  || skillDirectory('(?:tkos-)?world-daily').test(text);
+  || skillDirectory('(?:tkos-)?world-daily').test(text) || piSkill('(?:tkos-)?world-daily').test(text.trim());
 // Explicit runs of the pending-extraction skill report on other sessions; they are not new work.
-const extractRequest = text => /^[$/](?:world:)?world-source-extract\b/.test(text.trim())
+const extractRequest = text => /^[$/](?:world:|skill:)?world-source-extract\b/.test(text.trim())
   || /<command-name>\/(?:world:)?world-source-extract<\/command-name>/.test(text)
-  || skillDirectory('world-source-extract').test(text);
+  || skillDirectory('world-source-extract').test(text) || piSkill('world-source-extract').test(text.trim());
 const selfReport = text => dailyRequest(text) || extractRequest(text);
 const dailyWrite = (name, args) => typeof name === 'string' && name.endsWith('world_record_event')
   && (typeof args === 'string' ? args : JSON.stringify(args ?? {})).includes('【日进展');
+// Message content as Claude Code and pi store it: a string, or blocks each naming its type, text blocks with string text.
+const knownContent = content => typeof content === 'string' || (Array.isArray(content) && content.every(block => block
+  && typeof block === 'object' && !Array.isArray(block) && typeof block.type === 'string' && (block.type !== 'text' || typeof block.text === 'string')));
 
 // Reuses the existing collect_sessions.py user/final precedence and daily-run exclusion.
 async function codex(rows) {
@@ -73,8 +78,7 @@ async function claude(rows) {
     if (typeof row.sessionId === 'string' && ['user', 'assistant'].includes(row.type)) recognized = true;
     if (row.isSidechain || !['user', 'assistant'].includes(row.type)) continue;
     const content = row.message?.content;
-    if (!(typeof content === 'string' || (Array.isArray(content) && content.every(block => block && typeof block === 'object'
-      && !Array.isArray(block) && typeof block.type === 'string' && (block.type !== 'text' || typeof block.text === 'string'))))) {
+    if (!knownContent(content)) {
       issues.push({ code: 'parse_failed', line });
       continue;
     }
@@ -100,6 +104,46 @@ async function claude(rows) {
   }
   if (pending) records.push(pending);
   return { recognized, records, issues };
+}
+
+// A pi session is a tree: every entry names the one it follows (parentId), so a branch left and taken up again later in
+// the file still answers the request it grew from. A turn starts at a request or a self-report; the turn's answer is the
+// last text an assistant wrote below it, in file order. /fork and /clone copy the path to the chosen entry, and
+// `pi --fork` the whole file, under a new header, keeping each entry's id and time; ids come from those two and never from the session, so a copy is the entry already
+// taken up, while another session's 8-character id that happens to match stays a different entry.
+async function pi(rows) {
+  const requests = [];
+  const issues = [];
+  const root = { selfReport: false };
+  const turnOf = new Map();
+  const answers = new Map();
+  let header = null;
+  let recognized = false;
+  for await (const { value: row, line } of rows) {
+    header ??= row.type === 'session' && typeof row.id === 'string';
+    if (!header || row.type === 'session' || typeof row.id !== 'string') continue;
+    const turn = turnOf.get(row.parentId) ?? root;
+    turnOf.set(row.id, turn);
+    const message = row.type === 'message' ? row.message : null;
+    if (!['user', 'assistant'].includes(message?.role)) continue;
+    recognized = true;
+    if (!knownContent(message.content)) {
+      issues.push({ code: 'parse_failed', line });
+      continue;
+    }
+    const texts = textBlocks(message.content, ['text']).filter(text => text.trim());
+    const make = (role, text) => ({ role, text, line, reported_at: row.timestamp ?? null, id: `${row.id}@${row.timestamp ?? ''}/${role}` });
+    if (texts.some(selfReport) || (Array.isArray(message.content) && message.content.some(block =>
+      block.type === 'toolCall' && dailyWrite(block.name, block.arguments)))) turnOf.set(row.id, { selfReport: true });
+    else if (message.role === 'user') {
+      const asked = texts.filter(realRequest);
+      if (asked.length) {
+        turnOf.set(row.id, { selfReport: false });
+        requests.push(make('user', asked.join('\n')));
+      }
+    } else if (texts.length && !turn.selfReport) answers.set(turn, make('assistant', texts.at(-1)));
+  }
+  return { recognized, records: [...requests, ...answers.values()].sort((a, b) => a.line - b.line), issues };
 }
 
 async function grokUpdates(rows) {
@@ -175,6 +219,7 @@ export function defaultRegistry() {
     // Codex compresses idle sessions to .jsonl.zst, in place or after archiving them; the rows inside are the same.
     .register({ format: 'codex-rollout-jsonl/1', suffixes: ['.jsonl', '.jsonl.zst'], parse: codex })
     .register({ format: 'claude-session-jsonl/1', suffixes: ['.jsonl'], parse: claude })
+    .register({ format: 'pi-session-jsonl/1', suffixes: ['.jsonl'], parse: pi })
     .register({ format: 'grok-updates-jsonl/1', suffixes: ['updates.jsonl'], parse: grokUpdates })
     .register({ format: 'grok-history-jsonl/1', suffixes: ['chat_history.jsonl'], parse: grokHistory });
 }

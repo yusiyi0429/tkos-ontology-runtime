@@ -6,6 +6,20 @@ import { hash, sourceContext } from './contract.mjs';
 import { finishRun, runAcknowledged, runSource } from './orchestration.mjs';
 import { bounded } from './lease.mjs';
 
+// Windows refuses to replace a file while another handle has it open (a reader of the same checkpoint, an antivirus or
+// indexer scan) with EPERM, EACCES or EBUSY until that handle closes. Such a refusal is waited out for a bounded time;
+// any other error, or one that lasts, is thrown as before.
+const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
+export async function renameOver(from, to, { attempts = 10, delay_ms = 10 } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try { return await rename(from, to); }
+    catch (error) {
+      if (!BUSY.has(error?.code) || attempt >= attempts) throw error;
+      await new Promise(resolve => setTimeout(resolve, delay_ms * attempt));
+    }
+  }
+}
+
 // This file contains only necessary increments and operational metadata, never tokens.
 export async function runStoredSource({ state_path, ...given }, callbacks) {
   // One lease for the whole run: the first check, the reading, any resend of an earlier plan, and the sending.
@@ -35,7 +49,7 @@ export async function runStoredSource({ state_path, ...given }, callbacks) {
     const temporary = `${state_path}.${randomUUID()}.tmp`;
     try {
       await writeFile(temporary, JSON.stringify(state), { flag: 'wx', mode: 0o600 });
-      await rename(temporary, state_path);
+      await renameOver(temporary, state_path);
     } finally {
       try { await unlink(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     }

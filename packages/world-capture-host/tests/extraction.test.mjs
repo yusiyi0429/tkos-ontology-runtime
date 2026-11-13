@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
@@ -687,6 +688,35 @@ test('null is accepted whatever the target, and a rejected item can be handed ba
   const again = await a.submit([{ item_id: entry.item_id, item_version: entry.item_version, result: null }]);
   assert.deepEqual([again.body.accepted.length, again.body.rejected.length], [1, 0]);
   await until(() => f.host.view().extraction.pending === 0 && f.host.view().extraction.submitted === 0 && !f.host.busy);
+});
+
+// On Windows, replacing a file that another handle has open (the channel reading the checkpoint, an antivirus scan) fails
+// for a moment with EPERM. The run that follows an accepted result must ride that out, not stop capture and close the channel.
+test('a checkpoint briefly refused with EPERM while being replaced does not stop capture or close the channel', async t => {
+  const f = await fixture(t, { semantic: false });
+  await f.host.start();
+  await waiting(f, 2);
+  const fs = createRequire(import.meta.url)('node:fs/promises');
+  const real = fs.rename;
+  const checkpoint = join(f.directory, `source-${f.selection.selection_id}.json`);
+  let refused = 0;
+  fs.rename = async (from, to) => {
+    if (to === checkpoint && refused < 3) {
+      refused += 1;
+      throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), { code: 'EPERM', syscall: 'rename' });
+    }
+    return real(from, to);
+  };
+  syncBuiltinESMExports();
+  t.after(() => { fs.rename = real; syncBuiltinESMExports(); });
+  const a = await agent(f);
+  const listed = (await a.pending()).items;
+  const sent = await a.submit(listed.map(item => ({ item_id: item.item_id, item_version: item.item_version, result: null })));
+  assert.deepEqual([sent.status, sent.body.accepted.length], [200, 2]);
+  await until(() => !f.host.busy && f.host.view().extraction.pending === 0);
+  assert.equal(refused, 3, 'the checkpoint replacement was refused before it went through');
+  assert.equal(f.host.view().enabled, true);
+  assert.equal((await a.call('/v1/status')).status, 200, 'the channel is still open');
 });
 
 test('the criteria a result is checked against are read when it is submitted, not remembered from the earlier /v1/pending', async t => {

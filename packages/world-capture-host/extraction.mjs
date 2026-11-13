@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { capture, extractionPending, itemBody } from '@tkos/world-capture';
+import { renameOver } from '@tkos/world-capture/checkpoint';
 
 const STATE = 'world-capture-extraction/0.1';
 const CHANNEL = 'world-capture-agent-channel/0.1';
@@ -26,7 +27,7 @@ async function replace(file, value) {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, value, { flag: 'wx', mode: 0o600 });
-    await rename(temporary, file);
+    await renameOver(temporary, file);
   } finally {
     try { await unlink(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }

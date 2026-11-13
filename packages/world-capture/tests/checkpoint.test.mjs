@@ -103,3 +103,39 @@ test('when the replayed report shows its delivery failed, the same call sends th
   assert.equal(new Set(reports.map(report => report.request_key)).size, 3);
   assert.equal(JSON.parse(await readFile(statePath, 'utf8')).pending, null);
 });
+
+test('replacing a file waits out a brief Windows-style refusal, but not other errors or one that lasts', async t => {
+  const { createRequire, syncBuiltinESMExports } = await import('node:module');
+  const { renameOver } = await import('@tkos/world-capture/checkpoint');
+  const fs = createRequire(import.meta.url)('node:fs/promises');
+  const real = fs.rename;
+  t.after(() => { fs.rename = real; syncBuiltinESMExports(); });
+  const root = await mkdtemp(join(tmpdir(), 'world-rename-over-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, 'state.json');
+  const refuse = (code, times) => {
+    let calls = 0;
+    fs.rename = async (from, to) => {
+      calls += 1;
+      if (calls <= times) throw Object.assign(new Error(`${code}: synthetic`), { code, syscall: 'rename' });
+      return real(from, to);
+    };
+    syncBuiltinESMExports();
+    return () => calls;
+  };
+  for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+    await writeFile(join(root, 'next'), code);
+    const calls = refuse(code, 2);
+    await renameOver(join(root, 'next'), target, { delay_ms: 1 });
+    assert.equal(await readFile(target, 'utf8'), code);
+    assert.equal(calls(), 3);
+  }
+  await writeFile(join(root, 'next'), 'lasting');
+  const lasting = refuse('EPERM', Infinity);
+  await assert.rejects(renameOver(join(root, 'next'), target, { attempts: 4, delay_ms: 1 }), { code: 'EPERM' });
+  assert.equal(lasting(), 4);
+  const other = refuse('ENOSPC', Infinity);
+  await assert.rejects(renameOver(join(root, 'next'), target, { delay_ms: 1 }), { code: 'ENOSPC' });
+  assert.equal(other(), 1);
+  assert.equal(await readFile(target, 'utf8'), 'EBUSY');
+});

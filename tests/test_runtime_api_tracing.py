@@ -1,5 +1,6 @@
-"""runtime-api 的追踪（memory_service_runtime.tracing，A23）：默认关，不开时什么都不变；开了只给出了回执或失败的治理事务
-各发一条只有元数据的 span；trace id 规则、caller 对照、不记正文、追踪出错不外抛、Langfuse 连不上只提示一次。
+"""runtime-api 的追踪（memory_service_runtime.tracing，A23）：默认关，不开时什么都不变；开了给出了回执或失败的治理事务
+各发一条只有元数据的 span，读按空、慢、抽样至多一条，没拿到连接的 503 也发一条；trace id 规则、caller 对照、不记正文、
+追踪出错不外抛、Langfuse 连不上只提示一次。
 
 不连数据库、不连真 Langfuse：治理事务走真的 db._governed，连接是假的（同 test_service_busy），认证换成按 token 给身份；
 Langfuse 用假客户端，或本进程起的假服务（真 SDK 发 OTLP 给它）、一个没人听的端口。
@@ -21,8 +22,10 @@ import time
 from uuid import uuid4
 
 from fastapi import FastAPI, Header
+from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
 import httpx
+from psycopg_pool import PoolTimeout
 import pytest
 
 from memory_service_runtime import observability, tracing
@@ -107,6 +110,48 @@ def _app(tracer=None, env=None) -> FastAPI:
         with db._governed(_Conn(), authorization, 0.0):
             raise GovernedError("VERSION_CONFLICT", f"版本变了：{PRIVATE}")
 
+    @app.get("/v1/lists/{kind}")
+    def listing(kind: str, n: int = 0, pause: float = 0.0, authorization: str = Header()):  # 列表、取事件、取状态一类
+        with db._governed(_Conn(), authorization, 1.5):
+            time.sleep(pause)
+            rows = [{"title": PRIVATE}] * n
+            return {"snapshot": rows[0] if rows else None} if kind == "snapshot" else {kind: rows, "next_cursor": None}
+
+    @app.post("/v1/world/objects/{object_id}/context")
+    def context(object_id: str, body: dict, pause: float = 0.0, authorization: str = Header()):  # 取上下文：落一行包，不出回执
+        with db._governed(_Conn(), authorization, 0.0):
+            time.sleep(pause)
+            return {"context_pack_id": RECEIPT, "context_pack": {"markdown": PRIVATE, "layers": []}}
+
+    @app.get("/v1/several")
+    def several(authorization: str = Header()):  # 一次读里几个事务（例如逐项核验的列表）
+        for wait in (1.5, 2.0, 0.5):
+            with db._governed(_Conn(), authorization, wait):
+                pass
+        return {"items": []}
+
+    @app.get("/v1/odd/{shape}")
+    def odd(shape: str, authorization: str = Header()):  # 数不了条数的答复：太大的、不是 JSON 的
+        with db._governed(_Conn(), authorization, 0.0):
+            if shape == "big":
+                return {"items": [], "pad": "x" * tracing.MAX_COUNTED_BODY}
+            return PlainTextResponse('{"items": []}')
+
+    @app.get("/v1/after/{how}")
+    def after(how: str, authorization: str = Header()):  # 事务提交之后才出错：事务外的 404、没接住的异常
+        with db._governed(_Conn(), authorization, 0.0):
+            pass
+        if how == "missing":
+            raise GovernedError("NOT_FOUND", f"没有这个文件：{PRIVATE}")
+        if how == "odd":
+            return PlainTextResponse(PRIVATE, status_code=409)
+        raise RuntimeError(PRIVATE)
+
+    @app.get("/v1/pooled")
+    def pooled(authorization: str = Header()):  # 真的 db.transaction：没拿到连接的 503
+        with db.transaction(authorization):
+            return {"items": []}
+
     if env is not None:
         tracer = tracing.install(app, env)
     elif tracer is not None:
@@ -161,8 +206,9 @@ def _create_trace_id(*, seed=None):
     return Langfuse.create_trace_id(seed=seed)
 
 
-def _tracer(fake: FakeLangfuse, table=None) -> tracing.LangfuseTracer:
-    return tracing.LangfuseTracer(fake, fake.propagate, _create_trace_id, table)
+def _tracer(fake: FakeLangfuse, table=None, rate=0.0) -> tracing.LangfuseTracer:
+    """抽样比例默认 0：读只有空的、慢的才发，用例不随请求编号偶然多出一条。"""
+    return tracing.LangfuseTracer(fake, fake.propagate, _create_trace_id, table, rate)
 
 
 def _write(client: TestClient, token: str = "human", **headers):
@@ -231,12 +277,13 @@ def test_the_caller_table_takes_uuid_and_lowercase_name_pairs_and_counts_the_res
     assert tracing.caller("human", NEXUS, table) == "human" and tracing.caller(None, None, table) is None
 
 
-# 第 4 条：成功的读不出 trace；失败的事务出一条 ERROR。
+# 第 4 条：失败的事务出一条 ERROR。成功的读不空、不慢、没抽中就不出（读的规则见下面「读」一节）。
 
-def test_a_successful_read_sends_nothing(governed):
+def test_a_read_that_is_neither_empty_slow_nor_sampled_sends_nothing(governed):
     fake = FakeLangfuse()
     client = TestClient(_app(_tracer(fake)))
     assert client.get("/v1/things/a", headers={"Authorization": "agent"}).json() == {"thing": PRIVATE}
+    assert client.get("/v1/lists/items?n=2", headers={"Authorization": "agent"}).status_code == 200
     assert fake.calls == []
 
 
@@ -272,6 +319,225 @@ def test_each_receipt_in_one_request_is_its_own_span_in_the_same_trace(governed)
                                                                                            (OTHER_RECEIPT, True)]
     assert {s["trace_context"]["trace_id"] for s in started} == {TRACE_ID}
     assert {s["name"] for s in started} == {"POST /v1/imports"}
+
+
+# 读（11/13 本人定）：空的、慢的全记，其余按请求编号抽样；一个请求至多一条，只有元数据。
+
+READ_KEYS = {"request_id", "method", "route", "status", "duration_ms", "scope_id", "pool_wait_ms", "lock_wait_ms",
+             "held_ms", "transactions", "returned", "empty", "slow", "budget_ms", "sampled", "sample_rate"}
+
+
+@pytest.mark.parametrize(("path", "count"), [("/v1/lists/items", 0), ("/v1/lists/events", 0), ("/v1/lists/children", 0),
+                                             ("/v1/lists/snapshot", 0)])
+def test_an_empty_read_is_always_one_span_with_metadata_only(governed, path, count):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
+    assert client.get(path, headers={"Authorization": "nexus", "X-Request-ID": TRACE_ID}).status_code == 200
+    [started] = fake.started()
+    assert started["name"] == "GET /v1/lists/{kind}" and started["trace_context"] == {"trace_id": TRACE_ID}
+    assert started["level"] is None and started["status_message"] is None
+    assert "input" not in started and "output" not in started
+    metadata = started["metadata"]
+    assert set(metadata) == READ_KEYS
+    assert (metadata["returned"], metadata["empty"], metadata["slow"], metadata["sampled"]) == (count, True, False, False)
+    assert (metadata["status"], metadata["scope_id"], metadata["transactions"], metadata["pool_wait_ms"]) == (200, SCOPE, 1, 1.5)
+    assert (metadata["budget_ms"], metadata["sample_rate"]) == (3000, 0.0)
+    assert fake.propagated == [{"user_id": f"{SCOPE}/{NEXUS}", "tags": ["caller:nexus"]}]
+    assert [name for name, _ in fake.calls] == ["start", "end"]
+
+
+@pytest.mark.parametrize(("path", "count"), [("/v1/lists/items?n=3", 3), ("/v1/lists/events?n=1", 1),
+                                             ("/v1/lists/snapshot?n=1", 1), ("/v1/things/a", None)])
+def test_a_read_that_returns_something_counts_it_and_is_not_empty(governed, path, count):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    assert client.get(path, headers={"Authorization": "agent"}).status_code == 200
+    [started] = fake.started()
+    assert (started["metadata"]["returned"], started["metadata"]["empty"]) == (count, False)
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+
+
+def test_a_slow_read_is_always_one_span_and_context_reads_get_the_context_budget(governed, monkeypatch):
+    monkeypatch.setattr(tracing, "READ_BUDGET_MS", {"context": 60_000, "read": 5})
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    headers = {"Authorization": "human"}
+    assert client.get("/v1/lists/items?n=2&pause=0.05", headers=headers).status_code == 200
+    assert client.post("/v1/world/objects/a/context?pause=0.05", json={"question": PRIVATE}, headers=headers).status_code == 200
+    [started] = fake.started()  # 取上下文按 context 的阈值，0.05 秒不算慢、也不空（数不了条数），不发
+    metadata = started["metadata"]
+    assert (metadata["route"], metadata["slow"], metadata["empty"], metadata["returned"]) == ("/v1/lists/{kind}", True, False, 2)
+    assert metadata["budget_ms"] == 5 and metadata["duration_ms"] > 5
+    monkeypatch.setattr(tracing, "READ_BUDGET_MS", {"context": 5, "read": 60_000})
+    assert client.post("/v1/world/objects/a/context?pause=0.05", json={}, headers=headers).status_code == 200
+    started = fake.started()[-1]
+    assert started["name"] == "POST /v1/world/objects/{object_id}/context"
+    assert (started["metadata"]["slow"], started["metadata"]["budget_ms"]) == (True, 5)
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+
+
+def test_reads_are_sampled_by_their_request_id_at_the_configured_rate(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake, rate=0.25)))
+    request_ids = [uuid4().hex for _ in range(200)]
+    for request_id in request_ids + request_ids[:20]:  # 同一个编号再读一次，结果一样
+        assert client.get("/v1/things/a", headers={"Authorization": "agent", "X-Request-ID": request_id}).status_code == 200
+    expected = [request_id for request_id in request_ids + request_ids[:20] if tracing.sampled(request_id, 0.25)]
+    started = fake.started()
+    assert [s["metadata"]["request_id"] for s in started] == expected
+    assert 20 <= len({s["metadata"]["request_id"] for s in started}) <= 85  # 200 个里约 50 个
+    assert all(s["metadata"]["sampled"] and not s["metadata"]["empty"] and s["metadata"]["sample_rate"] == 0.25
+               for s in started)
+
+
+def test_sampling_is_a_fixed_fraction_of_request_ids():
+    ids = [uuid4().hex for _ in range(20_000)]
+    assert not any(tracing.sampled(request_id, 0.0) for request_id in ids[:100])
+    assert all(tracing.sampled(request_id, 1.0) for request_id in ids[:100])
+    assert abs(sum(tracing.sampled(request_id, 0.02) for request_id in ids) / len(ids) - 0.02) < 0.006
+    assert [tracing.sampled(request_id, 0.3) for request_id in ids[:50]] == [tracing.sampled(request_id, 0.3)
+                                                                             for request_id in ids[:50]]
+
+
+def test_an_empty_read_also_says_whether_it_was_sampled(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake, rate=0.5)))
+    request_ids = [uuid4().hex for _ in range(20)]
+    for request_id in request_ids:
+        client.get("/v1/lists/items", headers={"Authorization": "agent", "X-Request-ID": request_id})
+    assert [s["metadata"]["sampled"] for s in fake.started()] == [tracing.sampled(i, 0.5) for i in request_ids]
+
+
+def test_a_read_of_several_transactions_is_one_span_with_their_waits_added(governed):
+    fake = FakeLangfuse()
+    assert TestClient(_app(_tracer(fake))).get("/v1/several", headers={"Authorization": "agent"}).status_code == 200
+    [started] = fake.started()
+    assert (started["metadata"]["transactions"], started["metadata"]["pool_wait_ms"]) == (3, 4.0)
+    assert started["metadata"]["lock_wait_ms"] is None and started["metadata"]["empty"] is True
+
+
+def test_reads_inside_a_request_with_receipts_are_not_spans_of_their_own(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    assert client.post("/v1/imports", json={}, headers={"Authorization": "agent"}).status_code == 200
+    assert [s["metadata"]["receipt_id"] for s in fake.started()] == [RECEIPT, OTHER_RECEIPT]
+    assert not [s for s in fake.started() if "sampled" in s["metadata"]]
+
+
+@pytest.mark.parametrize(("how", "status", "code"), [("missing", 404, "NOT_FOUND"), ("odd", 409, "HTTP_409"),
+                                                    ("broken", 500, "HTTP_500")])
+def test_a_request_that_fails_after_its_transactions_committed_is_always_an_error_span(governed, how, status, code):
+    """独立核验（11/13）：事务都提交了、答复却是 4xx、5xx 的，失败都记，不按读抽样；错误码不带 message。"""
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)), raise_server_exceptions=False)
+    assert client.get(f"/v1/after/{how}", headers={"Authorization": "agent"}).status_code == status
+    [started] = fake.started()
+    assert started["level"] == "ERROR" and started["status_message"] == code
+    metadata = started["metadata"]
+    assert (metadata["error_code"], metadata["status"], metadata["empty"], metadata["returned"]) == (code, status, False, None)
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+
+
+def test_the_error_code_of_a_failed_answer_is_only_a_registered_looking_code():
+    assert tracing.error_code(404, b'{"error": {"code": "NOT_FOUND", "message": "x"}}') == "NOT_FOUND"
+    for body in (None, b"oops", b"[]", b'{"error": "NOT_FOUND"}', b'{"error": {"code": "not a code"}}',
+                 b'{"error": {"code": 5}}', b'{"detail": "x"}'):
+        assert tracing.error_code(502, body) == "HTTP_502", body
+
+
+@pytest.mark.parametrize("shape", ["big", "text"])
+def test_an_answer_too_big_or_not_json_is_not_counted_and_not_empty(governed, shape):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    response = client.get(f"/v1/odd/{shape}", headers={"Authorization": "agent"})
+    assert response.status_code == 200 and '"items"' in response.text  # 调用方照样拿到全文
+    assert fake.calls == []
+
+
+def test_returned_counts_only_the_known_top_level_lists_of_a_2xx_json_object():
+    assert tracing.returned(200, b'{"items": [1, 2], "events": []}') == 2
+    assert tracing.returned(200, b'{"object_id": "x", "events": []}') == 0
+    assert tracing.returned(200, b'{"snapshot": {"as_of": "x"}}') == 1
+    assert tracing.returned(200, b'{"gaps": [], "context_pack": {"materials": []}}') is None
+    for status, body in ((200, b"[]"), (200, b"not json"), (200, None), (404, b'{"items": []}'), (200, b'{"items": {}}')):
+        assert tracing.returned(status, body) is None
+
+
+def test_the_sample_rate_takes_a_fraction_from_zero_to_one_and_falls_back_to_one_in_fifty():
+    assert tracing.sample_rate("") == (0.02, False) and tracing.sample_rate(" 0.5 ") == (0.5, False)
+    assert tracing.sample_rate("0") == (0.0, False) and tracing.sample_rate("1") == (1.0, False)
+    for bad in ("1/50", "-0.1", "1.5", "nan", "inf", "fifty"):
+        assert tracing.sample_rate(bad) == (0.02, True), bad
+
+
+def test_the_slow_read_budgets_are_world_mcps_latency_budgets_on_the_routes_it_calls():
+    from tkos_world_mcp import tools_v03
+    from tkos_world_mcp.tracing import BUDGET_MS, CONTEXT_TOOLS
+    from memory_service_app import main
+
+    assert tracing.READ_BUDGET_MS == {"context": BUDGET_MS["context"], "read": BUDGET_MS["read"]}
+    assert tracing.CONTEXT_ROUTES == {tools_v03.READS[tool][1] for tool in CONTEXT_TOOLS}
+    assert tracing.CONTEXT_ROUTES <= set(main.app.openapi()["paths"])
+
+
+# 池满（SERVICE_BUSY）、库连不上（EVIDENCE_UNAVAILABLE）：没拿到连接，没有事务，也各发一条 ERROR span。
+
+class _Pool:
+    def __init__(self, before: dict, after: dict, error: Exception):
+        self.stats, self.error = [before, after], error
+
+    def get_stats(self):
+        return self.stats.pop(0)
+
+    def connection(self, timeout):
+        raise self.error
+
+
+FULL = {"pool_size": 10, "pool_max": 10, "pool_available": 0}
+
+
+@pytest.mark.parametrize(("after", "error", "code"), [
+    (FULL, PoolTimeout("couldn't get a connection after 1.00 sec"), "SERVICE_BUSY"),
+    ({**FULL, "connections_errors": 2}, PoolTimeout("couldn't get a connection after 1.00 sec"), "EVIDENCE_UNAVAILABLE"),
+    (FULL, __import__("psycopg").OperationalError("connection refused: host=10.0.0.1 password=hunter2"),
+     "EVIDENCE_UNAVAILABLE")])
+def test_no_connection_from_the_pool_is_one_error_span_with_only_its_code(governed, monkeypatch, after, error, code):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://unused@127.0.0.1:1/unused")
+    monkeypatch.setenv("GOVERNED_POOL_MAX_SIZE", "10")
+    monkeypatch.setenv("GOVERNED_POOL_TIMEOUT_SECONDS", "1")
+    pools = []
+    monkeypatch.setattr(db, "_pool", lambda *args: pools.append(_Pool(FULL, after, error)) or pools[-1])
+    fake = FakeLangfuse()
+    traced = TestClient(_app(_tracer(fake, {NEXUS: "nexus"}, rate=1.0)))
+    response = traced.get("/v1/pooled", headers={"Authorization": "nexus", "X-Request-ID": TRACE_ID})
+    assert response.status_code == 503 and response.json()["error"]["code"] == code
+    [started] = fake.started()
+    assert started["name"] == "GET /v1/pooled" and started["trace_context"] == {"trace_id": TRACE_ID}
+    assert started["level"] == "ERROR" and started["status_message"] == code
+    metadata = started["metadata"]
+    assert set(metadata) == {"request_id", "method", "route", "status", "duration_ms", "scope_id", "pool_wait_ms",
+                             "error_code"}
+    assert (metadata["error_code"], metadata["status"], metadata["scope_id"]) == (code, 503, None)
+    assert metadata["pool_wait_ms"] >= 0
+    assert fake.propagated == [{"user_id": None, "tags": None}]  # 没认证，不知道是谁
+    sent = json.dumps([fake.calls, fake.propagated], ensure_ascii=False, default=str)
+    message = response.json()["error"]["message"]  # 答复里的 message、detail 与异常正文都不进
+    assert message and message not in sent and "hunter2" not in sent and "refused" not in sent
+    # 没开追踪：同样的 503、同样的答复，什么都不记
+    plain = TestClient(_app()).get("/v1/pooled", headers={"Authorization": "nexus", "X-Request-ID": TRACE_ID})
+    assert (plain.status_code, plain.json(), plain.headers.get("retry-after")) == (
+        503, response.json(), response.headers.get("retry-after"))
+    assert tracing.NOTED.get() is None and len(fake.started()) == 1
+
+
+def test_no_database_configured_is_an_unavailable_error_span(governed, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("DATABASE_URL_FILE", raising=False)
+    fake = FakeLangfuse()
+    response = TestClient(_app(_tracer(fake))).get("/v1/pooled", headers={"Authorization": "agent"})
+    assert response.status_code == 503 and response.json()["error"]["code"] == "EVIDENCE_UNAVAILABLE"
+    [started] = fake.started()
+    assert started["metadata"]["error_code"] == "EVIDENCE_UNAVAILABLE" and started["metadata"]["pool_wait_ms"] == 0.0
 
 
 # 第 6 条：trace id 规则。
@@ -460,7 +726,8 @@ def _environment(url: str, tmp_path) -> dict:
     secret = tmp_path / "langfuse-secret-key"
     secret.write_text(f"sk-lf-{uuid4()}\n")
     return {tracing.MODE: "langfuse", tracing.BASE_URL: url, tracing.PUBLIC_KEY: f"pk-lf-{uuid4()}",
-            tracing.SECRET_KEY_FILE: str(secret), tracing.ENVIRONMENT: "test", tracing.CALLERS: f"{NEXUS}=nexus"}
+            tracing.SECRET_KEY_FILE: str(secret), tracing.ENVIRONMENT: "test", tracing.CALLERS: f"{NEXUS}=nexus",
+            tracing.READ_SAMPLE_RATE: "0"}  # 读只有空的、慢的才发：用例不随请求编号偶然多出一条
 
 
 def _attributes(span) -> dict:
@@ -492,6 +759,7 @@ def test_the_real_sdk_sends_a_metadata_only_span_under_the_callers_trace_id(tmp_
     assert PRIVATE not in json.dumps({key: str(value) for key, value in attributes.items()}, ensure_ascii=False)
     [on] = [line for line in governed if line["event"] == "tracing_on"]
     assert on["callers"] == ["nexus"] and on["ignored_callers"] == 0
+    assert on["read_sample_rate"] == 0.0 and on["read_sample_rate_ignored"] is False
     from opentelemetry import trace
     assert isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)  # 没接管进程全局的 TracerProvider
 

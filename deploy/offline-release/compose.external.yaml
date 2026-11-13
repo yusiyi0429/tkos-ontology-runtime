@@ -209,11 +209,13 @@ services:
       MEMORY_EMBEDDING_DIM: ${MEMORY_EMBEDDING_DIM:-2048}
       # 远程 MCP 的登录页与 OAuth 授权服务（ADR-0017）：给了对外地址才挂，空着照旧。
       TKOS_WORLD_PUBLIC_URL: ${TKOS_WORLD_PUBLIC_URL:-}
-      # 追踪（A23）：出了回执或失败的治理事务各发一条只有元数据的 span 到 Langfuse（memory_service_runtime.tracing），
-      # 默认关，RUNTIME_API_TRACING=langfuse 才开；和 world-mcp 分开开关，地址、公钥、私钥文件共用。
-      # RUNTIME_API_TRACING_CALLERS 是服务主体对照表（<主体 id>=<名字>，逗号分隔），定 caller:<名字> 这个 tag。
+      # 追踪（A23）：出了回执或失败的治理事务各发一条、读按规则抽样发一条只有元数据的 span 到 Langfuse
+      # （memory_service_runtime.tracing），默认关，RUNTIME_API_TRACING=langfuse 才开；和 world-mcp 分开开关，地址、公钥、
+      # 私钥文件共用。RUNTIME_API_TRACING_CALLERS 是服务主体对照表（<主体 id>=<名字>，逗号分隔），定 caller:<名字> 这个 tag；
+      # RUNTIME_API_TRACING_READ_SAMPLE_RATE 是读的抽样比例（空着 0.02），空的、慢的读不论比例都记。
       TKOS_RUNTIME_API_TRACING: ${RUNTIME_API_TRACING:-}
       TKOS_RUNTIME_API_TRACING_CALLERS: ${RUNTIME_API_TRACING_CALLERS:-}
+      TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE: ${RUNTIME_API_TRACING_READ_SAMPLE_RATE:-}
       TKOS_LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
       TKOS_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       TKOS_LANGFUSE_SECRET_KEY_FILE: ${LANGFUSE_SECRET_KEY_FILE:+/run/secrets/langfuse-secret-key}

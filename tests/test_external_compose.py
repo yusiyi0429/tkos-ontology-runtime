@@ -106,6 +106,8 @@ def test_tracing_is_off_by_default_and_its_secret_key_is_an_optional_file():
     assert api["TKOS_RUNTIME_API_TRACING"] == "${RUNTIME_API_TRACING:-}" and ENV["RUNTIME_API_TRACING"] == ""
     assert api["TKOS_RUNTIME_API_TRACING_CALLERS"] == "${RUNTIME_API_TRACING_CALLERS:-}"
     assert ENV["RUNTIME_API_TRACING_CALLERS"] == ""
+    assert api["TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE"] == "${RUNTIME_API_TRACING_READ_SAMPLE_RATE:-}"
+    assert ENV["RUNTIME_API_TRACING_READ_SAMPLE_RATE"] == ""  # 空着是程序里的默认 0.02
     assert {key: api[key] for key in mcp if key.startswith("TKOS_LANGFUSE_")} == {
         key: value for key, value in mcp.items() if key.startswith("TKOS_LANGFUSE_")}
     assert "TKOS_LANGFUSE_SECRET_KEY" not in api and "LANGFUSE_SECRET_KEY" not in api

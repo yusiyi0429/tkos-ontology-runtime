@@ -452,17 +452,24 @@ def _governed(conn: psycopg.Connection, token: str,
         line = {"scope_id": scope_id, "pool_wait_ms": round(pool_wait_ms, 1), "lock_wait_ms": LOCK_WAIT_MS.get(),
                 "held_ms": round((time.perf_counter() - started) * 1000, 1), "outcome": outcome, **(action or {})}
         observability.log("governed_transaction", **line)
-        # 开了 runtime-api 追踪的请求：出了回执或失败的这一行留到请求结束时发成 span（没开时什么都不做）。
+        # 开了 runtime-api 追踪的请求：这一行留到请求结束时，出了回执或失败的发成 span，读按规则抽样（没开时什么都不做）。
         tracing.note(line, ctx)
         if scope_id is not None:
             _record_credential_usage(conn, token)
+
+
+def _refused(error: GovernedError, pool_wait_ms: float) -> GovernedError:
+    """没拿到连接（池满、库连不上）：没有事务、不记运行记录；开了 runtime-api 追踪的请求另记一条 span，只有错误码和
+    等连接耗时（没开时什么都不做）。"""
+    tracing.note({"scope_id": None, "pool_wait_ms": round(pool_wait_ms, 1), "outcome": error.code}, None)
+    return error
 
 
 @contextmanager
 def transaction(token: str) -> Iterator[tuple[psycopg.Connection, AuthContext]]:
     url, max_size, timeout, connect_timeout = _pool_config()
     if not url:
-        raise _unavailable()
+        raise _refused(_unavailable(), 0.0)
     if max_size == 0:
         with psycopg.connect(url, row_factory=dict_row, connect_timeout=connect_timeout) as conn:
             with _governed(conn, token, 0.0) as bound:
@@ -475,8 +482,9 @@ def transaction(token: str) -> Iterator[tuple[psycopg.Connection, AuthContext]]:
         try:
             conn = stack.enter_context(pool.connection(timeout=timeout))
         except PoolTimeout as exc:
-            raise (_busy(timeout) if _pool_saturated(pool, refused_before) else _unavailable()) from exc
+            raise _refused(_busy(timeout) if _pool_saturated(pool, refused_before) else _unavailable(),
+                           (time.perf_counter() - started) * 1000) from exc
         except psycopg.OperationalError as exc:
-            raise _unavailable() from exc
+            raise _refused(_unavailable(), (time.perf_counter() - started) * 1000) from exc
         with _governed(conn, token, (time.perf_counter() - started) * 1000) as bound:
             yield bound

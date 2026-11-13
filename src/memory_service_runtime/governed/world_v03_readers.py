@@ -29,6 +29,7 @@ Agreement 与还差谁（票 #59）。
 """
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import Any
 
@@ -715,6 +716,32 @@ def state(conn: Any, ctx: Any, object_id: str, as_of: Any = None) -> dict[str, A
 
 # ------------------------------------------------------------ events
 EVENT_KIND_REGISTRIES = {V02: world_v02_registry.registry, V03: world_registry.registry}
+SOURCE_EVIDENCE_LABELS = {"fact": "事实", "decision": "决定", "suggestion": "建议", "question": "问题", "unknown": "待定"}
+
+
+def readable_text(content: dict[str, Any] | None) -> str | None:
+    """来源写入的事件（World Capture 与服务来源）正文是 world-source-evidence/0.1 的 JSON 字符串，读的一方截前几百字时
+    结论常被截掉（需求 A15）。读侧给一句「类别：结论」，原话另起一行；不是这种正文的为 None，照读 content.text。"""
+    text = (content or {}).get("text") or ""
+    if not text.startswith("{"):
+        return None
+    try:
+        evidence = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(evidence, dict) or evidence.get("format") != "world-source-evidence/0.1":
+        return None
+    # 正文只要求是字符串，谁都能写一段同 format 的 JSON：类型不对的项当作没有，读事件不能因此失败。
+    value, quote, classification = evidence.get("value"), evidence.get("quote"), evidence.get("classification")
+    if isinstance(value, list) and value and all(isinstance(item, str) for item in value):
+        value = "；".join(value)
+    conclusion = value if isinstance(value, str) else None
+    quote = quote if isinstance(quote, str) else None
+    label = SOURCE_EVIDENCE_LABELS.get(classification, "待定") if isinstance(classification, str) else "待定"
+    lines = [f"{label}：{conclusion or quote or ''}"]
+    if quote and quote != conclusion and conclusion:
+        lines.append(f"原话：{quote}")
+    return "\n".join(lines)
 
 
 def event_view(row: dict[str, Any], *, corrected_by: list[str], withdrawn_by: list[str]) -> dict[str, Any]:
@@ -736,6 +763,7 @@ def event_view(row: dict[str, Any], *, corrected_by: list[str], withdrawn_by: li
             "occurred_at": utc_text(row["occurred_at"]), "recorded_at": utc_text(row["recorded_at"]),
             "late": row["late"],
             "content": content and {**content, "refs": cited(content.get("refs", []))},
+            "readable_text": readable_text(content),
             "detail": row["detail"], "action": row["action"], "action_id": row["action_id"],
             "supersedes_event_id": row["supersedes_event_id"],
             "corrected_by": corrected_by, "withdrawn_by": withdrawn_by}

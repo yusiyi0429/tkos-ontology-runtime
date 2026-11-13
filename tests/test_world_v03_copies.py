@@ -56,6 +56,8 @@ COPIES = {
         "refuse_replay_if_revoked_after_upgrade",  # 升级前代记的 0.2 回执：0.3 撤了委托就不再重放（#174，ADR-0011 决定 4）
         # 不是契约改动：取事件拆成两段，事件检索（#201，锁版契约之外）共用同一份投影，取事件的行为不变（ADR-0012）
         "event_rows", "event_views",
+        # 读侧另给的可读正文，不改记录：来源写入的事件正文是 JSON，结论在最后、常被读的一方截掉（需求 A15）
+        "SOURCE_EVIDENCE_LABELS", "readable_text",
     }, set(), {
         "events",  # 改由 event_rows、event_views 组成（#201，ADR-0012）
         IMPORTS, "readable",  # 读的是 0.3 对象（解释标签 world_v0_3）

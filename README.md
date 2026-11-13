@@ -31,7 +31,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 - **忙与不可用分开**：等栅栏超时、语句超时、连接池借满回 503 `SERVICE_BUSY` 并带 `Retry-After`，什么都没提交；调用方照说明重试，写入沿用原幂等键。
 - **Worker**：持久任务队列（租约、重试、心跳），任务类型是白名单；外部效果在执行时重新校验当前授权。
 - **控制面** `tkos-governed-control`：只认迁移所有者身份，单事务、失败全回滚。装 profile、登记与策略，签发、轮换与吊销凭证和邀请码，停写，把 scope 从 0.2 原地升到 0.3，配置服务来源，以及结构核心的两条命令 `install-structure-policy`、`structure-apply`（名册与域的改动按[结构规则](docs/adr/0022-structure-management-by-authorized-people.md)办，改前改后都留历史；暂不开 HTTP）。
-- **追踪**：world-mcp 的每次工具调用可发一条 trace 到 Langfuse，默认关（`TKOS_WORLD_MCP_TRACING=langfuse` 才开，私钥只从文件读）；写入记回执级字段，读取只记元数据。runtime-api 另有一个开关 `TKOS_RUNTIME_API_TRACING=langfuse`（默认关）：出了回执或失败的治理事务各记一条只有元数据的 span，trace id 跟着 `X-Request-ID` 走。
+- **追踪**：world-mcp 的每次工具调用可发一条 trace 到 Langfuse，默认关（`TKOS_WORLD_MCP_TRACING=langfuse` 才开，私钥只从文件读）；写入记回执级字段，读取只记元数据。runtime-api 另有一个开关 `TKOS_RUNTIME_API_TRACING=langfuse`（默认关）：出了回执或失败的治理事务各记一条只有元数据的 span，trace id 跟着 `X-Request-ID` 走；world-mcp 另带 W3C `traceparent`（trace id 与 `X-Request-ID` 相同），span 挂在它那条下面；trace id 对不上的、对照表里登记的服务主体带来的 `traceparent` 不认。
 
 ### 兼容入口
 

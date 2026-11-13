@@ -442,7 +442,7 @@ class WorldTools:
         span = self.tracer.start(params.name, params.arguments, kind=tracing.kind(params.name, self.face.reads),
                                  session=self.log.session, principal=self.log.principal, client=client,
                                  contract_version=self.face.contract_version, channel=self.channel)
-        marker = tracing.TRACE_ID.set(span.trace_id if span else None)  # 这次转发的请求都带它当 X-Request-ID
+        marker = tracing.SPAN.set(span)  # 这次转发的请求都带它的 X-Request-ID 与 traceparent
         try:
             return await self._call_tool(params, client, span)
         except BaseException as exc:
@@ -450,7 +450,7 @@ class WorldTools:
                             status=None, failed=True, error_code=exc.__class__.__name__)
             raise
         finally:
-            tracing.TRACE_ID.reset(marker)
+            tracing.SPAN.reset(marker)
 
     async def _call_tool(self, params: types.CallToolRequestParams, client: dict[str, str] | None,
                          span: Span | None) -> types.CallToolResult:

@@ -33,6 +33,7 @@ from memory_service_runtime.governed.routes import install_errors
 SCOPE, HUMAN, AGENT, NEXUS, RECEIPT, OTHER_RECEIPT, TASK = (str(uuid4()) for _ in range(7))
 PRIVATE = "只在库里的会议原文片段"
 TRACE_ID = uuid4().hex
+UPSTREAM = uuid4().hex[:16]  # 上游 span 的 id（world-mcp 那条 tool observation 一类）
 PEOPLE = {"human": (HUMAN, "human"), "agent": (AGENT, "agent"), "nexus": (NEXUS, "agent")}
 LINE_KEYS = {"event", "request_id", "scope_id", "pool_wait_ms", "lock_wait_ms", "held_ms", "outcome"}
 ACTION_KEYS = {"action_type", "receipt_id", "effect_task_ids", "replayed"}
@@ -300,6 +301,70 @@ def test_the_trace_id_follows_the_request_id_the_middleware_settled_on(governed)
     assert seeded == "clark-7f3a:trace.01"
 
 
+# 问题 a：带了上游 span（W3C traceparent）就挂在它下面，不当 trace 的开头；没带、坏的照旧。
+
+def test_a_traceparent_names_the_upstream_span_only_when_it_is_well_formed():
+    assert tracing.parent_of([f"00-{TRACE_ID}-{UPSTREAM}-01"]) == (TRACE_ID, UPSTREAM)
+    assert tracing.parent_of([f" 00-{TRACE_ID}-{UPSTREAM}-00 "]) == (TRACE_ID, UPSTREAM)  # 采样位不看
+    assert tracing.parent_of([f"01-{TRACE_ID}-{UPSTREAM}-01-later"]) == (TRACE_ID, UPSTREAM)  # 更高版本只取前四段
+    for bad in ([], [f"00-{TRACE_ID}-{UPSTREAM}-01"] * 2, [""], ["garbage"], [f"00-{TRACE_ID.upper()}-{UPSTREAM}-01"],
+                [f"ff-{TRACE_ID}-{UPSTREAM}-01"], [f"00-{'0' * 32}-{UPSTREAM}-01"], [f"00-{TRACE_ID}-{'0' * 16}-01"],
+                [f"00-{TRACE_ID}-{UPSTREAM}-01-later"], [f"00-{TRACE_ID[:31]}-{UPSTREAM}-01"],
+                [f"00-{TRACE_ID}-{UPSTREAM[:15]}-01"], [f"00-{TRACE_ID}-{UPSTREAM}-1"], [f"00_{TRACE_ID}_{UPSTREAM}_01"],
+                [f"0-{TRACE_ID}-{UPSTREAM}-01"], [f"00-{TRACE_ID}-{UPSTREAM}-01\n00"]):
+        assert tracing.parent_of(bad) is None, bad
+
+
+def test_with_an_upstream_span_the_span_is_opened_under_it_and_not_as_a_trace_of_its_own(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    traceparent = f"00-{TRACE_ID}-{UPSTREAM}-01"
+    assert _write(client, **{"X-Request-ID": TRACE_ID, "traceparent": traceparent}).status_code == 200
+    [started] = fake.started()
+    assert "trace_context" not in started  # 经 trace_context 开的一律标成 trace 的开头
+    assert started["name"] == "POST /v1/things/{thing_id}/actions" and started["metadata"]["receipt_id"] == RECEIPT
+    assert fake.propagated == [{"user_id": f"{SCOPE}/{HUMAN}", "tags": ["caller:human"]}]  # 不带 trace 名，caller 不变
+    assert not [line for line in governed if line["event"] == "tracing_skipped"]
+
+
+def test_an_agent_off_the_caller_table_with_a_matching_traceparent_is_still_hung_under_it(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
+    assert _write(client, "agent", **{"X-Request-ID": TRACE_ID, "traceparent": f"00-{TRACE_ID}-{UPSTREAM}-01"}).status_code == 200
+    [started] = fake.started()
+    assert "trace_context" not in started and fake.propagated[0]["tags"] == ["caller:agent"]
+
+
+@pytest.mark.parametrize("token, headers", [
+    # 对照表里登记的服务主体（Nexus、天枢）：trace 在它们自己的项目里，带来的 traceparent（例如 OTel 自动注入）不认
+    ("nexus", {"X-Request-ID": TRACE_ID, "traceparent": f"00-{TRACE_ID}-{UPSTREAM}-01"}),
+    # trace id 不是这次的请求编号：不是 world-mcp 那样两个头带同一个值
+    ("human", {"X-Request-ID": TRACE_ID, "traceparent": f"00-{uuid4().hex}-{UPSTREAM}-01"}),
+    ("human", {"X-Request-ID": TRACE_ID.upper(), "traceparent": f"00-{TRACE_ID}-{UPSTREAM}-01"}),
+    ("human", {"traceparent": f"00-{TRACE_ID}-{UPSTREAM}-01"}),  # 没带 X-Request-ID：中间件生成的请求编号对不上
+])
+def test_a_traceparent_from_a_listed_service_or_off_the_request_id_is_not_taken(governed, token, headers):
+    pytest.importorskip("langfuse")
+    from langfuse import Langfuse
+
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
+    request_id = _write(client, token, **headers).headers["x-request-id"]
+    [started] = fake.started()  # 照没有上游 span 的规则：经 trace_context 开，trace id 按请求编号
+    assert started["trace_context"] == {"trace_id": tracing.trace_id_for(request_id, Langfuse.create_trace_id)}
+    assert not [line for line in governed if line["event"] == "tracing_skipped"]
+
+
+@pytest.mark.parametrize("traceparent", ["garbage", f"00-{TRACE_ID}-{'0' * 16}-01", f"ff-{TRACE_ID}-{UPSTREAM}-01"])
+def test_a_bad_traceparent_falls_back_to_the_request_id_rule_without_a_word(governed, traceparent):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    assert _write(client, **{"X-Request-ID": TRACE_ID, "traceparent": traceparent}).status_code == 200
+    [started] = fake.started()
+    assert started["trace_context"] == {"trace_id": TRACE_ID}
+    assert not [line for line in governed if line["event"] == "tracing_skipped"]
+
+
 # 第 6 条：追踪出错不外抛，只提示一次。
 
 @pytest.mark.parametrize("fail", ["propagate", "start", "end"])
@@ -429,6 +494,49 @@ def test_the_real_sdk_sends_a_metadata_only_span_under_the_callers_trace_id(tmp_
     assert on["callers"] == ["nexus"] and on["ignored_callers"] == 0
     from opentelemetry import trace
     assert isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)  # 没接管进程全局的 TracerProvider
+
+
+def _flags(span) -> dict:
+    return {attribute.key: attribute.value.bool_value for attribute in span.attributes
+            if attribute.value.WhichOneof("value") == "bool_value"}
+
+
+def test_the_real_sdk_hangs_the_span_under_the_upstream_span_and_leaves_the_trace_name_to_it(tmp_path, governed):
+    """问题 a：Langfuse（v4.77.0 eventsTable.ts）给 observation 的 trace 名是它自己设的 trace 名，没设时只有根才拿自己的名字；
+    根是没有父节点或带 is_app_root 的。所以有上游 span 时，这里的 span 要有父节点、没有 as_root、没有 is_app_root、
+    没有 trace 名；没带、坏的、对照表里的服务主体带来的、trace id 不是请求编号的 traceparent 照旧是 trace 的开头（as_root）。"""
+    pytest.importorskip("langfuse")
+    langfuse = FakeLangfuseServer()
+    app = _app(env=_environment(langfuse.url, tmp_path))
+    tracer, client = app.state.tracer, TestClient(app)
+    child, unsampled, plain, broken, listed, elsewhere = (uuid4().hex for _ in range(6))
+    try:
+        for token, trace_id, traceparent in (
+                ("human", child, f"00-{child}-{UPSTREAM}-01"), ("human", unsampled, f"00-{unsampled}-{UPSTREAM}-00"),
+                ("human", plain, None), ("human", broken, f"00-{broken}-{'0' * 16}-01"),
+                ("nexus", listed, f"00-{listed}-{UPSTREAM}-01"),  # 对照表里的服务主体：不认
+                ("human", elsewhere, f"00-{uuid4().hex}-{UPSTREAM}-01")):  # trace id 不是请求编号：不认
+            headers = {"X-Request-ID": trace_id, **({"traceparent": traceparent} if traceparent else {})}
+            assert _write(client, token, **headers).status_code == 200
+        tracer.client.flush()
+    finally:
+        tracer.client.shutdown()
+        langfuse.close()
+    spans = {span.trace_id.hex(): span for span in langfuse.spans}
+    assert set(spans) == {child, unsampled, plain, broken, listed, elsewhere}
+    for trace_id in (child, unsampled):  # 上游没采样也照样记
+        span = spans[trace_id]
+        assert span.parent_span_id.hex() == UPSTREAM
+        assert "langfuse.internal.as_root" not in _flags(span) and "langfuse.internal.is_app_root" not in _flags(span)
+        attributes = _attributes(span)
+        assert span.name == "POST /v1/things/{thing_id}/actions" and attributes["user.id"] == f"{SCOPE}/{HUMAN}"
+        assert [tag.string_value for tag in attributes["langfuse.trace.tags"]] == ["caller:human"]
+        # 没有 trace 名（langfuse.trace.name），也没有从别处带进来的其他 trace 级属性
+        assert not [key for key in attributes if key.startswith("langfuse.trace.") and key != "langfuse.trace.tags"]
+    for trace_id in (plain, broken, listed, elsewhere):
+        assert _flags(spans[trace_id])["langfuse.internal.as_root"] is True
+        assert spans[trace_id].parent_span_id.hex() != UPSTREAM
+    assert not [line for line in governed if line["event"] == "tracing_skipped"]
 
 
 def test_the_app_sends_what_is_buffered_when_it_shuts_down(tmp_path, governed):

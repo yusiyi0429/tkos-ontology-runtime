@@ -284,28 +284,31 @@ def test_a_broken_tracer_never_changes_the_tool_call(tmp_path, capsys, fail):
 def test_an_untraced_call_logs_no_trace_id(tmp_path):
     _, requests, line, _ = call(tmp_path, tracing.Tracer(), "world_record_event", EVENT_ARGS, prepared)
     assert "trace_id" not in line
-    # 没开追踪：不带 X-Request-ID，照旧由 runtime-api 自己生成请求编号（A23 验收第 1 条）。
+    # 没开追踪：不带 X-Request-ID、traceparent，照旧由 runtime-api 自己生成请求编号（A23 验收第 1 条）。
     assert [r.url.path for r in requests] == ["/v1/actions/prepare", "/v1/actions"]
-    assert all("x-request-id" not in r.headers for r in requests)
+    assert all("x-request-id" not in r.headers and "traceparent" not in r.headers for r in requests)
 
 
 @pytest.mark.parametrize("application", [False, True])
 def test_every_request_of_a_traced_call_carries_its_trace_id_as_the_request_id(tmp_path, application):
-    """A23：prepare 与 commit 都带同一个 X-Request-ID，就是这次的 trace id；runtime-api 的 span 据此落进同一条 trace。"""
+    """A23：prepare 与 commit 都带同一个 X-Request-ID，就是这次的 trace id；runtime-api 的 span 据此落进同一条 trace。
+    两个请求也都带同一个 traceparent，父节点是这次的 tool observation：runtime-api 的 span 挂在它下面（问题 a）。"""
     fake = FakeLangfuse()
     result, requests, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event",
                                      EVENT_ARGS, prepared, application=application)
     assert not result.is_error and [r.url.path for r in requests] == ["/v1/actions/prepare", "/v1/actions"]
     assert {r.headers["x-request-id"] for r in requests} == {line["trace_id"]}
+    assert {r.headers["traceparent"] for r in requests} == {f"00-{line['trace_id']}-0123456789abcdef-01"}
     assert "path:plugin" in fake.propagated[0]["tags"]
-    assert tracing.TRACE_ID.get() is None  # 调用结束就复位，下一次调用不会带上这一次的
+    assert tracing.SPAN.get() is None  # 调用结束就复位，下一次调用不会带上这一次的
 
 
 def test_a_trace_that_failed_to_open_sends_no_request_id(tmp_path):
     fake = FakeLangfuse("start")
     _, requests, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event",
                                 EVENT_ARGS, prepared)
-    assert "trace_id" not in line and all("x-request-id" not in r.headers for r in requests)
+    assert "trace_id" not in line
+    assert all("x-request-id" not in r.headers and "traceparent" not in r.headers for r in requests)
 
 
 def test_the_remote_channels_forward_through_a_client_with_the_request_id_hook(tmp_path, monkeypatch):
@@ -350,14 +353,15 @@ def test_the_local_entry_forwards_through_a_client_that_sends_the_request_id(tmp
         transport = httpx.MockTransport(lambda request: seen.append(request) or httpx.Response(200, json={}))
         async with real(**kwargs, transport=transport) as http:
             await http.get("/v1/whoami")  # 不在工具调用里：不带
-            marker = tracing.TRACE_ID.set(TRACE)
+            marker = tracing.SPAN.set(tracing.Span(FakeObservation([], None), TRACE, 0.0, 1))
             try:
                 await http.post("/v1/actions", json={})
             finally:
-                tracing.TRACE_ID.reset(marker)
+                tracing.SPAN.reset(marker)
 
     anyio.run(send)
     assert [request.headers.get("x-request-id") for request in seen] == [None, TRACE]
+    assert [request.headers.get("traceparent") for request in seen] == [None, f"00-{TRACE}-0123456789abcdef-01"]
 
 
 class FakeLangfuseServer:
@@ -425,12 +429,14 @@ def test_the_real_sdk_sends_the_trace_and_both_scores_to_langfuse(tmp_path):
     try:
         tracer = tracing.from_env(_environment(langfuse.url, tmp_path))
         assert isinstance(tracer, tracing.LangfuseTracer)
-        _, _, line, session = call(tmp_path, tracer, "world_record_event", EVENT_ARGS, prepared)
+        _, requests, line, session = call(tmp_path, tracer, "world_record_event", EVENT_ARGS, prepared)
         tracer.shutdown()
     finally:
         langfuse.close()
     [span] = [span for span in langfuse.spans if span.name == "world_record_event"]
     assert span.trace_id.hex() == line["trace_id"]
+    # 转发请求带的 traceparent 指的正是发出去的这条 tool observation（runtime-api 据此把它的 span 挂在下面）。
+    assert {r.headers["traceparent"] for r in requests} == {f"00-{line['trace_id']}-{span.span_id.hex()}-01"}
     attributes = _attributes(span)
     assert attributes["langfuse.observation.type"] == "tool"
     assert attributes["user.id"] == PRINCIPAL and attributes["session.id"] == session
@@ -443,6 +449,14 @@ def test_the_real_sdk_sends_the_trace_and_both_scores_to_langfuse(tmp_path):
     # 用自己的 TracerProvider，没接管进程全局的那个：mcp 库用全局 tracer 开的 span 仍是空操作，发不到 Langfuse。
     from opentelemetry import trace
     assert isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)
+
+
+def test_runtime_api_reads_the_traceparent_world_mcp_sends_as_the_tool_observation():
+    """两边对上（问题 a）：world-mcp 带的 traceparent，runtime-api 解出来就是这次的 trace id 和 tool observation 的 id。"""
+    from memory_service_runtime import tracing as runtime_tracing
+
+    span = tracing.Span(FakeObservation([], None), TRACE, 0.0, 1)
+    assert runtime_tracing.parent_of([span.traceparent]) == (TRACE, "0123456789abcdef")
 
 
 def test_an_unreachable_langfuse_does_not_slow_the_tool_call(tmp_path):

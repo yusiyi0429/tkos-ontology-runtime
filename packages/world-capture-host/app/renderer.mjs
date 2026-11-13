@@ -62,7 +62,8 @@ function line() {
   if (waiting && !automatic && pending.since && Date.now() - Date.parse(pending.since) > EXTRACTION_WAIT) {
     const command = extractCommand[state.source_format];
     return { tone: 'orange', title: `${waiting} 条进展等整理超过 30 分钟`,
-      detail: (state.auto_extract && state.auto_silent ? `${label} 里的自动整理没有运行，可能需要更新或信任 world 插件。`
+      detail: (state.auto_extract && state.auto_silent ? `${label} 里的自动整理没有运行，可能需要${state.source_format === 'pi-session-jsonl/1'
+        ? '装上 world 插件的 pi 扩展' : '更新或信任 world 插件'}。`
         : state.auto_extract && state.auto?.failed ? '上次后台整理没有完成。' : '')
         + (command ? `打开 ${label}，输入 ${command}。` : `打开 ${label}，调用 world-source-extract。`),
       action: command ? ['复制指令', api.copyExtract] : null };

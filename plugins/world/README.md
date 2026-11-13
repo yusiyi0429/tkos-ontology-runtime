@@ -41,12 +41,16 @@
 
 本机 World Capture 组件显示“待提炼”时，可在对应 Agent 中显式调用 `world-source-extract`（Codex `$world-source-extract`，Claude Code `/world:world-source-extract`，pi `/skill:world-source-extract`）。Agent 只处理自己格式的条目，经本机通道交回 null 或有限结果，组件用自己的连接送出；Agent 全部关闭时保持待提炼并显示覆盖缺口。
 
-**自动提炼（macOS，Codex 与 Claude Code）。** 插件给两个 Agent 各带一份 hook 配置（`hooks/codex.json`、`hooks/claude.json`，各只被自己的 Agent 加载），共用 `hooks/auto-extract.sh <agent> <事件>`：会话开始、每轮结束、会话结束时只读组件的通道描述文件、问组件一次。组件正在采集调用它的这个 Agent 的会话（描述文件里的来源格式与它一致；Claude Code 的 hook 不替 Codex 整理，反过来也一样）、有待提炼，且最早一条已等 30 分钟以上（或本会话结束）时，hook 在后台另起一轮：Codex 用 `codex exec --ephemeral --ignore-user-config`，Claude Code 用 `claude -p --no-session-persistence --safe-mode`（在一个空的临时目录里、清空环境运行）；两种都不留会话文件，也不加载本人的配置、MCP 和插件 hook。Codex 那一轮只能读组件目录；Claude Code 那一轮读不到主目录、临时目录和外接卷，只放行组件目录和本轮临时目录；两种都写不了组件目录，网络只到 127.0.0.1；每轮最多 5 批、每批 20 条，交回后结束，不打扰当前对话。同一时间只跑一轮。时间、条数和用量记在组件里，窗口「详细信息」可看可关；关闭后回到手动调用。Codex 首次安装插件、以及之后插件更新改动 hook 时，要在 Codex 里审核并信任一次。Windows、Grok、pi 仍用上面的手动调用。
+**自动提炼（macOS，Codex、Claude Code 与 pi）。** 插件给 Codex 和 Claude Code 各带一份 hook 配置（`hooks/codex.json`、`hooks/claude.json`，各只被自己的 Agent 加载），给 pi 带一个扩展 `hooks/pi.ts`（要本人装，见下），三者共用 `hooks/auto-extract.sh <agent> <事件>`：会话开始、每轮结束、会话结束时只读组件的通道描述文件、问组件一次。组件正在采集调用它的这个 Agent 的会话（描述文件里的来源格式与它一致；Claude Code 的 hook 不替 Codex 或 pi 整理，反过来也一样）、有待提炼，且最早一条已等 30 分钟以上（或本会话结束）时，hook 在后台另起一轮：Codex 用 `codex exec --ephemeral --ignore-user-config`，Claude Code 用 `claude -p --no-session-persistence --safe-mode`，pi 用 `pi -p --no-session -ne`（这两种都在一个空的临时目录里、清空环境运行）；三种都不留会话文件，也不加载本人的配置、MCP 和插件 hook（pi 不加载本人的扩展、技能和提示词模板）。Codex 那一轮只能读组件目录；Claude Code 和 pi 那一轮读不到主目录、临时目录和外接卷，只放行组件目录和本轮临时目录；pi 没有内置沙箱，那一轮只有随包的整理轮扩展 `hooks/pi-round.ts` 注册的一个工具 `world_channel_curl`（内置 bash 不注册），它只放行访问组件通道的单行 `curl`，每条命令去掉代理变量、放进 macOS 的 `sandbox-exec`，网络只到通道那一个端口；三种都写不了组件目录，网络只到 127.0.0.1；每轮最多 5 批、每批 20 条，交回后结束，不打扰当前对话。同一时间只跑一轮。时间、条数和用量记在组件里，窗口「详细信息」可看可关；关闭后回到手动调用。Codex 首次安装插件、以及之后插件更新改动 hook 时，要在 Codex 里审核并信任一次。Windows、Grok，以及没装扩展的 pi，仍用上面的手动调用。
 
 **在 pi 里装整理技能。** pi 从 `~/.pi/agent/skills/<名>/SKILL.md` 发现技能。把克隆下来的公开仓库 world-plugin 里的 `world/skills/world-source-extract` 链接过去，以后在仓库里拉新版就跟着更新，不用再装：
 
 - macOS：`mkdir -p ~/.pi/agent/skills && ln -s "<world-plugin 仓库>/world/skills/world-source-extract" ~/.pi/agent/skills/world-source-extract`
 - Windows PowerShell：`New-Item -ItemType Directory -Force "$HOME\.pi\agent\skills" | Out-Null; New-Item -ItemType Junction -Path "$HOME\.pi\agent\skills\world-source-extract" -Target "<world-plugin 仓库>\world\skills\world-source-extract"`
+
+要 pi 也在后台自动整理（只限 macOS），再把扩展链接进 pi 的扩展目录；装了才有后台轮，没装就仍是手动调用。扩展按链接指向的真实位置找同目录的脚本，所以要链接，不要复制：
+
+- macOS：`mkdir -p ~/.pi/agent/extensions && ln -s "<world-plugin 仓库>/world/hooks/pi.ts" ~/.pi/agent/extensions/world-auto-extract.ts`
 
 清单校验、隔离的真实 MCP 协议测试与成员在干净客户端完成安装登录是不同检查。各参考客户端及系统组合的实际安装、登录、来源覆盖与跨端连续性由验收记录确认，不能从包格式校验推定通过。
 

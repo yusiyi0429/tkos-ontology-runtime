@@ -15,7 +15,7 @@ import { criteriaOf, fieldKeys, recordedOf, recordedSince, withinRecordedBudget 
 export const formats = new Map([
   ['codex-rollout-jsonl/1', { label: 'Codex', name: 'codex', auto: true }],
   ['claude-session-jsonl/1', { label: 'Claude Code', name: 'claude', auto: true }],
-  ['pi-session-jsonl/1', { label: 'pi', name: 'pi' }],
+  ['pi-session-jsonl/1', { label: 'pi', name: 'pi', auto: true }],
   ['grok-updates-jsonl/1', { label: 'Grok', name: 'grok-updates' }],
 ]);
 // pi reads a leading ~ in its folder variables as the home folder.

@@ -36,7 +36,7 @@ tkos-world update，较新说不用处理。服务端没提供客户端、拒绝
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（凭证；没有就取 TKOS_WORLD_TOKEN）、
 TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）、
 TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）。追踪（发到 Langfuse，默认关）的开关与凭证见
-tracing 模块；开了的，运行日志那一行另记 trace_id。
+tracing 模块；开了的，运行日志那一行另记 trace_id，转给 HTTP 面的请求带 X-Request-ID（就是这个 trace id）。
 """
 from __future__ import annotations
 
@@ -442,12 +442,15 @@ class WorldTools:
         span = self.tracer.start(params.name, params.arguments, kind=tracing.kind(params.name, self.face.reads),
                                  session=self.log.session, principal=self.log.principal, client=client,
                                  contract_version=self.face.contract_version, channel=self.channel)
+        marker = tracing.TRACE_ID.set(span.trace_id if span else None)  # 这次转发的请求都带它当 X-Request-ID
         try:
             return await self._call_tool(params, client, span)
         except BaseException as exc:
             self.tracer.end(span, params.name, arguments=params.arguments, read=params.name in self.face.reads, line={},
                             status=None, failed=True, error_code=exc.__class__.__name__)
             raise
+        finally:
+            tracing.TRACE_ID.reset(marker)
 
     async def _call_tool(self, params: types.CallToolRequestParams, client: dict[str, str] | None,
                          span: Span | None) -> types.CallToolResult:
@@ -564,7 +567,8 @@ class WorldTools:
 async def _serve(url: str, token: str, log_dir: Path, face: Face, note: str | None = None,
                  tracer: Tracer | None = None) -> None:
     async with httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {token}",
-                                 "User-Agent": user_agent("tkos-world-mcp")}, timeout=60) as http:
+                                 "User-Agent": user_agent("tkos-world-mcp")}, timeout=60,
+                                 event_hooks=tracing.REQUEST_HOOKS) as http:
         tools = WorldTools(http, RunLog(log_dir, face), face, note, tracer=tracer)
         server = Server("tkos-world", instructions=f"{face.instructions} {BUSY}",
                         on_list_tools=tools.list_tools, on_call_tool=tools.call_tool)

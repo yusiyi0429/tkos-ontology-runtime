@@ -8,8 +8,11 @@
 
 记什么（2026-11-11 本人定：写入全文、读取只记元数据）：
 - 一次工具调用一个 trace，根 observation（类型 tool）名就是工具名；session 是运行日志的会话，user 是调用主体
-  （<scope>/<主体>，本机入口没有）；tags 是契约版本、入口、客户端名，写入声明的 trigger 带 world-daily 的另打
-  agent:world-daily。
+  （<scope>/<主体>，本机入口没有）；tags 是 path:plugin（按「插件这一路」筛就用它）、契约版本、入口、客户端名，写入声明
+  的 trigger 带 world-daily 的另打 agent:world-daily。
+- 这次调用转给 HTTP 面的每个请求都带 X-Request-ID，值就是这次的 trace id（REQUEST_HOOKS 装在转发用的 httpx 客户端上）：
+  runtime-api 的运行日志与它自己的追踪（memory_service_runtime.tracing）按这个 id 落在同一个 trace 下。没开追踪、或这次
+  没开成 trace 的，不带这个头，照旧由 runtime-api 自己生成请求编号。
 - input 是解析回来的参数；来源工具不分入口一律是 source_log_arguments 的投影。metadata 是运行日志那一行的其余字段
   加耗时。
 - output：写入只记答复里的回执级字段（标识、状态、版本、时刻，见 _receipt），答复带回的工作项正文、来源摘录、被引
@@ -26,6 +29,7 @@ trace 不挂到 mcp 或客户端传来的父 span 下。
 """
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from importlib import metadata as package_metadata
 import json
@@ -46,6 +50,8 @@ CONTEXT_TOOLS = frozenset({"world_get_context", "world_get_company_context"})
 # 耗时预算（毫秒）：初值，运行日志以前没记耗时、没有数据可依；跑一周按 p95 再调。写入是 prepare + commit 两跳。
 BUDGET_MS = {"context": 8000, "read": 3000, "write": 5000}
 REDACTED = "[redacted]"
+# 本次工具调用的 trace id：WorldTools.call_tool 开了 trace 才设，调用结束复位；转发请求时由 REQUEST_HOOKS 带成 X-Request-ID。
+TRACE_ID: ContextVar[str | None] = ContextVar("tkos_world_mcp_trace_id", default=None)
 _SECRET_KEY = re.compile(r"(?i)token|secret|password|passwd|authorization|cookie|credential|api[_-]?key|private[_-]?key")
 _BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+")
 _LANGFUSE_SECRET = re.compile(r"\bsk-lf-[A-Za-z0-9-]+")
@@ -73,6 +79,16 @@ def redacted(value: Any) -> Any:
 
 def _mask(*, data: Any, **_: Any) -> Any:
     return redacted(data)
+
+
+async def _request_id(request: Any) -> None:
+    trace_id = TRACE_ID.get()
+    if trace_id is not None:
+        request.headers["X-Request-ID"] = trace_id
+
+
+# 转发到 HTTP 面的 httpx.AsyncClient 都装这个钩子（本机入口与远程入口）；认凭证、选面那几个请求不在工具调用里，不带。
+REQUEST_HOOKS = {"request": [_request_id]}
 
 
 def kind(tool: str, reads: Mapping[str, Any]) -> str:
@@ -177,7 +193,7 @@ class LangfuseTracer(Tracer):
     def start(self, tool: str, arguments: Any, *, kind: str, session: str, principal: str | None,
               client: Mapping[str, str] | None, contract_version: str, channel: str) -> Span | None:
         try:
-            tags = [contract_version, f"channel:{channel}"]
+            tags = ["path:plugin", contract_version, f"channel:{channel}"]
             if client and isinstance(client.get("name"), str):
                 tags.append(f"client:{client['name'][:80]}")
             if "world-daily" in _trigger(arguments):

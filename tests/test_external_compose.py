@@ -93,7 +93,7 @@ def test_object_store_credentials_are_files_and_both_ca_files_are_optional():
     assert secrets["postgres-ca"]["file"] == "${POSTGRES_CA_FILE:-/dev/null}"
 
 
-def test_world_mcp_tracing_is_off_by_default_and_its_secret_key_is_an_optional_file():
+def test_tracing_is_off_by_default_and_its_secret_key_is_an_optional_file():
     mcp = SERVICES["world-mcp"]["environment"]
     assert mcp["TKOS_WORLD_MCP_TRACING"] == "${WORLD_MCP_TRACING:-}" and ENV["WORLD_MCP_TRACING"] == ""
     assert mcp["TKOS_LANGFUSE_SECRET_KEY_FILE"] == "${LANGFUSE_SECRET_KEY_FILE:+/run/secrets/langfuse-secret-key}"
@@ -101,10 +101,17 @@ def test_world_mcp_tracing_is_off_by_default_and_its_secret_key_is_an_optional_f
     assert SERVICES["world-mcp"]["secrets"] == ["langfuse-secret-key"]
     assert COMPOSE["secrets"]["langfuse-secret-key"]["file"] == "${LANGFUSE_SECRET_KEY_FILE:-/dev/null}"
     assert ENV["LANGFUSE_BASE_URL"] == "http://192.0.2.65:3000" and ENV["LANGFUSE_SECRET_KEY_FILE"] == ""
-    # 只有 world-mcp 追踪：API 与 Worker 不拿 Langfuse 的任何配置。
-    for name in ("runtime-api", "runtime-worker"):
-        assert not [key for key in SERVICES[name]["environment"] if "LANGFUSE" in key or "TRACING" in key]
-        assert "langfuse-secret-key" not in SERVICES[name]["secrets"]
+    # runtime-api 也追踪（A23）：自己的开关，默认关；地址、公钥、私钥文件和 world-mcp 是同一套。Worker 不拿任何配置。
+    api = SERVICES["runtime-api"]["environment"]
+    assert api["TKOS_RUNTIME_API_TRACING"] == "${RUNTIME_API_TRACING:-}" and ENV["RUNTIME_API_TRACING"] == ""
+    assert api["TKOS_RUNTIME_API_TRACING_CALLERS"] == "${RUNTIME_API_TRACING_CALLERS:-}"
+    assert ENV["RUNTIME_API_TRACING_CALLERS"] == ""
+    assert {key: api[key] for key in mcp if key.startswith("TKOS_LANGFUSE_")} == {
+        key: value for key, value in mcp.items() if key.startswith("TKOS_LANGFUSE_")}
+    assert "TKOS_LANGFUSE_SECRET_KEY" not in api and "LANGFUSE_SECRET_KEY" not in api
+    assert "langfuse-secret-key" in SERVICES["runtime-api"]["secrets"]
+    assert not [key for key in SERVICES["runtime-worker"]["environment"] if "LANGFUSE" in key or "TRACING" in key]
+    assert "langfuse-secret-key" not in SERVICES["runtime-worker"]["secrets"]
 
 
 def test_the_env_example_gives_every_variable_and_only_standard_names():

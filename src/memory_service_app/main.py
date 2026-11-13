@@ -27,7 +27,7 @@ from memory_service_runtime.governed.world_app_source_notifications_routes impor
 from memory_service_runtime.governed.world_app_source_observability_routes import router as world_app_source_observability_router
 from memory_service_app import narrative
 from memory_service_app.limits import BodyLimitMiddleware
-from memory_service_runtime import observability
+from memory_service_runtime import observability, tracing
 
 try:
     _VERSION = package_version("tkos-memory-service")  # 与 pyproject 同一个版本号，不再各写一份
@@ -66,6 +66,8 @@ if _PUBLIC_URL:
 install_errors(app)
 observability.ensure_handler()
 app.add_middleware(BodyLimitMiddleware)
+# runtime-api 的追踪（A23，默认关）：开了才装，装在 RequestIdMiddleware 里面一层，请求编号已经定了。
+tracing.install(app)
 app.add_middleware(observability.RequestIdMiddleware)
 app.add_middleware(RedactOAuthQuery)
 

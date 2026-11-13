@@ -22,7 +22,7 @@
 - TKOS_WORLD_MCP_LOG_DIR：运行日志目录，默认 artifacts/world-mcp-runs；
 - TKOS_WORLD_MCP_HOST、TKOS_WORLD_MCP_PORT：监听地址，默认 127.0.0.1:8020；
 - 追踪（发到 Langfuse，默认关）：TKOS_WORLD_MCP_TRACING 与 TKOS_LANGFUSE_*，见 tracing 模块。trace 的入口
-  /mcp 记作 agent，/app/mcp 记作 app。
+  /mcp 记作 agent，/app/mcp 记作 app；开了的，工具调用转给 HTTP 面的请求带 X-Request-ID（就是这次的 trace id）。
 """
 from __future__ import annotations
 
@@ -234,7 +234,7 @@ async def _unavailable(request: Request, exc: Exception) -> JSONResponse:
 def _channel(api_url: str, public_url: str, log_dir: Path, version: str, application: bool = False,
              tracer: Tracer | None = None) -> Starlette:
     public = public_url.rstrip("/")
-    http = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=60)
+    http = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=60, event_hooks=tracing.REQUEST_HOOKS)
     tokens = WorldTokens(http)
     tools = RemoteTools(http, log_dir, version, tokens, application, tracer)
     instructions = "world 本人应用：逐项准备、明确确认、提交与读回；准备不是批准，动作以支持清单为准。" if application else INSTRUCTIONS

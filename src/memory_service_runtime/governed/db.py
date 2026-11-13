@@ -31,7 +31,7 @@ import psycopg
 from psycopg.rows import dict_row, tuple_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
-from memory_service_runtime import observability
+from memory_service_runtime import observability, tracing
 from . import checkpoints
 from .errors import GovernedError
 
@@ -431,7 +431,7 @@ def _governed(conn: psycopg.Connection, token: str,
     """一个治理事务：设超时、认证并拿 scope 栅栏；超时是可重试的 503（SERVICE_BUSY）；结束后记一行运行记录。"""
     LOCK_WAIT_MS.set(None)
     ACTION.set(None)
-    started, scope_id, outcome = time.perf_counter(), None, "error"
+    started, scope_id, outcome, ctx = time.perf_counter(), None, "error", None
     try:
         with conn.transaction():
             set_timeouts(conn)
@@ -449,10 +449,11 @@ def _governed(conn: psycopg.Connection, token: str,
         raise
     finally:
         action = ACTION.get() if outcome == "committed" else None
-        observability.log("governed_transaction", scope_id=scope_id, pool_wait_ms=round(pool_wait_ms, 1),
-                          lock_wait_ms=LOCK_WAIT_MS.get(),
-                          held_ms=round((time.perf_counter() - started) * 1000, 1),
-                          outcome=outcome, **(action or {}))
+        line = {"scope_id": scope_id, "pool_wait_ms": round(pool_wait_ms, 1), "lock_wait_ms": LOCK_WAIT_MS.get(),
+                "held_ms": round((time.perf_counter() - started) * 1000, 1), "outcome": outcome, **(action or {})}
+        observability.log("governed_transaction", **line)
+        # 开了 runtime-api 追踪的请求：出了回执或失败的这一行留到请求结束时发成 span（没开时什么都不做）。
+        tracing.note(line, ctx)
         if scope_id is not None:
             _record_credential_usage(conn, token)
 

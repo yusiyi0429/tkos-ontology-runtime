@@ -43,6 +43,7 @@ MARKDOWN = "# 只给模型看的上下文正文"
 PACK = {"context_pack_id": str(uuid4()), "context_pack": {"markdown": MARKDOWN, "chars": len(MARKDOWN)},
         "coverage": {"why": True}, "budget": {"used_chars": len(MARKDOWN), "max_chars": 4000}, "plan": {"trimmed": []}}
 PRIVATE = "仅限来源的私密摘录"
+TRACE = uuid4().hex
 
 
 class Session:
@@ -105,7 +106,9 @@ def call(tmp_path, tracer, name, arguments, response, *, application=False):
         token = AccessToken(token="fake-tracing-test-token", client_id="test-client", scopes=[], subject=PRINCIPAL,
                             claims={"access_level": "full"})
         ctx = SimpleNamespace(session=Session(), request=Request({"type": "http", "user": AuthenticatedUser(token)}))
-        async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply)) as http:
+        # 和两个入口一样装上 REQUEST_HOOKS：开了 trace 的调用，转发的请求带 X-Request-ID。
+        async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply),
+                                     event_hooks=tracing.REQUEST_HOOKS) as http:
             remote = RemoteTools(http, tmp_path, "tkos.world/0.3", application=application, tracer=tracer)
             result = await remote.call_tool(ctx, types.CallToolRequestParams(name=name, arguments=arguments))
             tools = await remote.tools_for(ctx)
@@ -157,7 +160,8 @@ def test_a_write_is_traced_in_full_with_its_trace_attributes_and_two_rule_scores
     [attributes] = fake.propagated
     assert attributes["user_id"] == PRINCIPAL and attributes["session_id"] == session
     assert attributes["trace_name"] == "world_record_event"
-    assert attributes["tags"] == ["tkos.world/0.3", "channel:agent", "client:tracing-test-client", "agent:world-daily"]
+    assert attributes["tags"] == ["path:plugin", "tkos.world/0.3", "channel:agent", "client:tracing-test-client",
+                                  "agent:world-daily"]
     [started] = fake.step("start")
     assert started["name"] == "world_record_event" and started["as_type"] == "tool"
     assert started["trace_context"]["trace_id"] == line["trace_id"] and len(line["trace_id"]) == 32
@@ -278,8 +282,82 @@ def test_a_broken_tracer_never_changes_the_tool_call(tmp_path, capsys, fail):
 
 
 def test_an_untraced_call_logs_no_trace_id(tmp_path):
-    _, _, line, _ = call(tmp_path, tracing.Tracer(), "world_record_event", EVENT_ARGS, prepared)
+    _, requests, line, _ = call(tmp_path, tracing.Tracer(), "world_record_event", EVENT_ARGS, prepared)
     assert "trace_id" not in line
+    # 没开追踪：不带 X-Request-ID，照旧由 runtime-api 自己生成请求编号（A23 验收第 1 条）。
+    assert [r.url.path for r in requests] == ["/v1/actions/prepare", "/v1/actions"]
+    assert all("x-request-id" not in r.headers for r in requests)
+
+
+@pytest.mark.parametrize("application", [False, True])
+def test_every_request_of_a_traced_call_carries_its_trace_id_as_the_request_id(tmp_path, application):
+    """A23：prepare 与 commit 都带同一个 X-Request-ID，就是这次的 trace id；runtime-api 的 span 据此落进同一条 trace。"""
+    fake = FakeLangfuse()
+    result, requests, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event",
+                                     EVENT_ARGS, prepared, application=application)
+    assert not result.is_error and [r.url.path for r in requests] == ["/v1/actions/prepare", "/v1/actions"]
+    assert {r.headers["x-request-id"] for r in requests} == {line["trace_id"]}
+    assert "path:plugin" in fake.propagated[0]["tags"]
+    assert tracing.TRACE_ID.get() is None  # 调用结束就复位，下一次调用不会带上这一次的
+
+
+def test_a_trace_that_failed_to_open_sends_no_request_id(tmp_path):
+    fake = FakeLangfuse("start")
+    _, requests, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event",
+                                EVENT_ARGS, prepared)
+    assert "trace_id" not in line and all("x-request-id" not in r.headers for r in requests)
+
+
+def test_the_remote_channels_forward_through_a_client_with_the_request_id_hook(tmp_path, monkeypatch):
+    from tkos_world_mcp import remote
+
+    made = []
+    real = httpx.AsyncClient
+
+    def recording(*args, **kwargs):
+        made.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(remote.httpx, "AsyncClient", recording)
+    remote.create_app("http://127.0.0.1:9", "https://world.invalid", tmp_path)
+    assert len(made) == 2 and all(kwargs["event_hooks"] is tracing.REQUEST_HOOKS for kwargs in made)
+
+
+def test_the_local_entry_forwards_through_a_client_that_sends_the_request_id(tmp_path, monkeypatch):
+    """本机 stdio 入口（server._serve，独立核验 g）：按它实际建客户端的参数发一个请求，开了 trace 就带 X-Request-ID。"""
+    from contextlib import asynccontextmanager
+    from tkos_world_mcp import server
+
+    made, seen = [], []
+    real = httpx.AsyncClient
+
+    class Stop(Exception):
+        pass
+
+    @asynccontextmanager
+    async def no_stdio():
+        raise Stop  # 不真起 stdio：客户端已经建好，到这里就够了
+        yield
+
+    monkeypatch.setattr(server.httpx, "AsyncClient", lambda *args, **kwargs: made.append(kwargs) or real(*args, **kwargs))
+    monkeypatch.setattr(server, "stdio_server", no_stdio)
+    with pytest.raises(Stop):
+        anyio.run(server._serve, "https://world.invalid", "fake-local-token", tmp_path, server.FACE)
+    [kwargs] = made
+    assert kwargs["event_hooks"] is tracing.REQUEST_HOOKS
+
+    async def send():
+        transport = httpx.MockTransport(lambda request: seen.append(request) or httpx.Response(200, json={}))
+        async with real(**kwargs, transport=transport) as http:
+            await http.get("/v1/whoami")  # 不在工具调用里：不带
+            marker = tracing.TRACE_ID.set(TRACE)
+            try:
+                await http.post("/v1/actions", json={})
+            finally:
+                tracing.TRACE_ID.reset(marker)
+
+    anyio.run(send)
+    assert [request.headers.get("x-request-id") for request in seen] == [None, TRACE]
 
 
 class FakeLangfuseServer:

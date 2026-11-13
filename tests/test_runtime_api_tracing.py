@@ -1,0 +1,519 @@
+"""runtime-api 的追踪（memory_service_runtime.tracing，A23）：默认关，不开时什么都不变；开了只给出了回执或失败的治理事务
+各发一条只有元数据的 span；trace id 规则、caller 对照、不记正文、追踪出错不外抛、Langfuse 连不上只提示一次。
+
+不连数据库、不连真 Langfuse：治理事务走真的 db._governed，连接是假的（同 test_service_busy），认证换成按 token 给身份；
+Langfuse 用假客户端，或本进程起的假服务（真 SDK 发 OTLP 给它）、一个没人听的端口。
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+import gzip
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import logging
+import os
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from uuid import uuid4
+
+from fastapi import FastAPI, Header
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+
+from memory_service_runtime import observability, tracing
+from memory_service_runtime.governed import db
+from memory_service_runtime.governed.errors import GovernedError
+from memory_service_runtime.governed.routes import install_errors
+
+SCOPE, HUMAN, AGENT, NEXUS, RECEIPT, OTHER_RECEIPT, TASK = (str(uuid4()) for _ in range(7))
+PRIVATE = "只在库里的会议原文片段"
+TRACE_ID = uuid4().hex
+PEOPLE = {"human": (HUMAN, "human"), "agent": (AGENT, "agent"), "nexus": (NEXUS, "agent")}
+LINE_KEYS = {"event", "request_id", "scope_id", "pool_wait_ms", "lock_wait_ms", "held_ms", "outcome"}
+ACTION_KEYS = {"action_type", "receipt_id", "effect_task_ids", "replayed"}
+
+
+class _Conn:
+    @contextmanager
+    def transaction(self):
+        yield
+
+
+@pytest.fixture
+def governed(monkeypatch):
+    """真的 db._governed，假的连接与认证：token 是 PEOPLE 的键，别的都当凭证无效。交回记下的运行记录。"""
+    def authenticate(conn, token):
+        if token not in PEOPLE:
+            raise GovernedError("UNAUTHENTICATED")
+        principal_id, principal_type = PEOPLE[token]
+        return db.AuthContext(scope_id=SCOPE, tenant_id="t", company_id="c", principal_id=principal_id,
+                              principal_type=principal_type, auth_epoch=1, assignments=[])
+
+    monkeypatch.setattr(db, "set_timeouts", lambda conn: None)
+    monkeypatch.setattr(db, "authenticate", authenticate)
+    monkeypatch.setattr(db, "_record_credential_usage", lambda conn, token: None)
+    lines: list[dict] = []
+    real = observability.log
+    monkeypatch.setattr(observability, "log", lambda event, **fields: (lines.append({"event": event, **fields}),
+                                                                       real(event, **fields)))
+    return lines
+
+
+@pytest.fixture(autouse=True)
+def sdk_loggers():
+    """quiet_sdk_logs 改的是进程全局的 logger：每个用例之后复原，免得上一个用例的追踪接着收 SDK 的日志。"""
+    saved = {name: (list(logging.getLogger(name).handlers), logging.getLogger(name).propagate)
+             for name in tracing.SDK_LOGGERS}
+    yield
+    for name, (handlers, propagate) in saved.items():
+        logging.getLogger(name).handlers[:] = handlers
+        logging.getLogger(name).propagate = propagate
+
+
+def _app(tracer=None, env=None) -> FastAPI:
+    """和 main.py 一样的装法：错误处理器、TraceMiddleware（开了才有）在 RequestIdMiddleware 里面一层。
+    给了 env 就照 main.py 用 tracing.install 装（追踪放在 app.state.tracer），否则直接装给的 tracer。"""
+    app = FastAPI()
+    install_errors(app)
+
+    @app.post("/v1/things/{thing_id}/actions")
+    def write(thing_id: str, body: dict, authorization: str = Header()):
+        with db._governed(_Conn(), authorization, 1.5):
+            return db.record_action({"action_type": "record_event", "receipt_id": RECEIPT, "effect_task_ids": [TASK]},
+                                    replayed=False)
+
+    @app.post("/v1/imports")
+    def imports(body: dict, authorization: str = Header()):  # 来源导入一类：一个请求里几个事务、几张回执
+        with db._governed(_Conn(), authorization, 0.0):
+            pass  # 认身份、核选择，不出回执
+        for receipt in (RECEIPT, OTHER_RECEIPT):
+            with db._governed(_Conn(), authorization, 0.0):
+                db.record_action({"action_type": "record_event", "receipt_id": receipt}, replayed=receipt == OTHER_RECEIPT)
+        return {"imports": 2}
+
+    @app.get("/v1/things/{thing_id}")
+    def read(thing_id: str, authorization: str = Header()):
+        with db._governed(_Conn(), authorization, 0.0):
+            return {"thing": PRIVATE}
+
+    @app.post("/v1/things/{thing_id}/refused")
+    def refused(thing_id: str, body: dict, authorization: str = Header()):
+        with db._governed(_Conn(), authorization, 0.0):
+            raise GovernedError("VERSION_CONFLICT", f"版本变了：{PRIVATE}")
+
+    if env is not None:
+        tracer = tracing.install(app, env)
+    elif tracer is not None:
+        app.add_middleware(tracing.TraceMiddleware, tracer=tracer)
+    app.add_middleware(observability.RequestIdMiddleware)
+    app.state.tracer = tracer
+    return app
+
+
+class FakeObservation:
+    def __init__(self, calls: list, fail: str | None) -> None:
+        self.calls, self.fail = calls, fail
+
+    def end(self):
+        if self.fail == "end":
+            raise RuntimeError("end broke")
+        self.calls.append(("end", {}))
+
+
+class FakeLangfuse:
+    """记下追踪交给 SDK 的每一步；fail 指定哪一步抛错。没有 create_score：打了分数就会报错。"""
+
+    def __init__(self, fail: str | None = None) -> None:
+        self.calls: list = []
+        self.propagated: list[dict] = []
+        self.fail = fail
+
+    @contextmanager
+    def propagate(self, **attributes):
+        if self.fail == "propagate":
+            raise RuntimeError("propagate broke")
+        self.propagated.append(attributes)
+        yield
+
+    def start_observation(self, **fields):
+        if self.fail == "start":
+            raise RuntimeError("start broke")
+        self.calls.append(("start", fields))
+        return FakeObservation(self.calls, self.fail)
+
+    def started(self) -> list[dict]:
+        return [fields for name, fields in self.calls if name == "start"]
+
+    def shutdown(self):
+        if self.fail == "shutdown":
+            raise RuntimeError("shutdown broke")
+        self.calls.append(("shutdown", {}))
+
+
+def _create_trace_id(*, seed=None):
+    from langfuse import Langfuse
+    return Langfuse.create_trace_id(seed=seed)
+
+
+def _tracer(fake: FakeLangfuse, table=None) -> tracing.LangfuseTracer:
+    return tracing.LangfuseTracer(fake, fake.propagate, _create_trace_id, table)
+
+
+def _write(client: TestClient, token: str = "human", **headers):
+    return client.post("/v1/things/a/actions", json={"content": PRIVATE, "token": "x"},
+                       headers={"Authorization": token, **headers})
+
+
+# 验收第 1 条：默认不开时行为和现在一样。
+
+def test_tracing_is_off_by_default_and_the_app_does_not_install_it(governed):
+    assert tracing.from_env({}) is None and governed == []
+    from memory_service_app import main
+    assert tracing.TraceMiddleware not in [middleware.cls for middleware in main.app.user_middleware]
+
+
+def test_without_tracing_requests_and_their_log_lines_are_unchanged(governed):
+    client = TestClient(_app())
+    response = _write(client, **{"X-Request-ID": TRACE_ID})
+    assert response.status_code == 200 and response.json()["receipt_id"] == RECEIPT
+    assert response.headers["x-request-id"] == TRACE_ID
+    [line] = [line for line in governed if line["event"] == "governed_transaction"]
+    assert set(line) == LINE_KEYS - {"request_id"} | ACTION_KEYS and line["outcome"] == "committed"
+    assert client.post("/v1/things/a/refused", json={}, headers={"Authorization": "human"}).status_code == 409
+    assert tracing.NOTED.get() is None
+    assert not [line for line in governed if line["event"].startswith("tracing")]
+
+
+# 第 3 条（无库的那一半）与第 6 条：只记元数据，名字是路由模板，caller 按对照表。
+
+def test_a_write_is_one_span_named_by_its_route_with_metadata_and_no_content(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
+    response = _write(client, "nexus", **{"X-Request-ID": TRACE_ID})
+    assert response.status_code == 200
+    [started] = fake.started()
+    assert started["name"] == "POST /v1/things/{thing_id}/actions" and started["as_type"] == "span"
+    assert started["trace_context"] == {"trace_id": TRACE_ID}
+    assert "input" not in started and "output" not in started
+    assert started["level"] is None and started["status_message"] is None
+    metadata = started["metadata"]
+    assert set(metadata) == {"request_id", "method", "route", "status", "duration_ms", "scope_id", "pool_wait_ms",
+                             "lock_wait_ms", "held_ms"} | ACTION_KEYS
+    assert (metadata["request_id"], metadata["route"], metadata["status"]) == (TRACE_ID, "/v1/things/{thing_id}/actions", 200)
+    assert (metadata["receipt_id"], metadata["effect_task_ids"], metadata["replayed"]) == (RECEIPT, [TASK], False)
+    assert (metadata["scope_id"], metadata["action_type"], metadata["pool_wait_ms"]) == (SCOPE, "record_event", 1.5)
+    assert metadata["duration_ms"] >= 0 and metadata["held_ms"] >= 0
+    assert fake.propagated == [{"user_id": f"{SCOPE}/{NEXUS}", "tags": ["caller:nexus"]}]
+    assert [name for name, _ in fake.calls] == ["start", "end"]  # 不打分数
+    assert PRIVATE not in json.dumps([fake.calls, fake.propagated], ensure_ascii=False, default=str)
+    assert not [line for line in governed if line["event"] == "tracing_skipped"]
+
+
+@pytest.mark.parametrize(("token", "principal", "tag"), [("human", HUMAN, "caller:human"), ("agent", AGENT, "caller:agent")])
+def test_people_are_human_and_agents_off_the_table_are_agent(governed, token, principal, tag):
+    fake = FakeLangfuse()
+    # 对照表里写了人的 id 也不改：人一律 human，不写名字。
+    assert _write(TestClient(_app(_tracer(fake, {HUMAN: "somebody", NEXUS: "nexus"}))), token).status_code == 200
+    assert fake.propagated == [{"user_id": f"{SCOPE}/{principal}", "tags": [tag]}]
+
+
+def test_the_caller_table_takes_uuid_and_lowercase_name_pairs_and_counts_the_rest():
+    upper = NEXUS.upper()
+    table, ignored = tracing.callers(f" {upper}=nexus , {AGENT}=tianshu,,not-a-uuid=x,{HUMAN}=Bad Name,{TASK}=")
+    assert table == {NEXUS: "nexus", AGENT: "tianshu"} and ignored == 3
+    assert tracing.caller("agent", NEXUS, table) == "nexus" and tracing.caller("agent", HUMAN, table) == "agent"
+    assert tracing.caller("human", NEXUS, table) == "human" and tracing.caller(None, None, table) is None
+
+
+# 第 4 条：成功的读不出 trace；失败的事务出一条 ERROR。
+
+def test_a_successful_read_sends_nothing(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    assert client.get("/v1/things/a", headers={"Authorization": "agent"}).json() == {"thing": PRIVATE}
+    assert fake.calls == []
+
+
+def test_a_failed_transaction_is_one_error_span_with_its_code_and_no_message(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    response = client.post("/v1/things/a/refused", json={"content": PRIVATE}, headers={"Authorization": "agent"})
+    assert response.status_code == 409 and PRIVATE in response.text  # 调用方照样拿到原来的答复
+    [started] = fake.started()
+    assert started["name"] == "POST /v1/things/{thing_id}/refused"
+    assert started["level"] == "ERROR" and started["status_message"] == "VERSION_CONFLICT"
+    assert started["metadata"]["error_code"] == "VERSION_CONFLICT" and started["metadata"]["status"] == 409
+    assert "receipt_id" not in started["metadata"] and "outcome" not in started["metadata"]
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+
+
+def test_a_credential_that_does_not_authenticate_is_an_error_span_without_user_or_caller(governed):
+    fake = FakeLangfuse()
+    assert _write(TestClient(_app(_tracer(fake))), "revoked").status_code == 401
+    [started] = fake.started()
+    assert started["level"] == "ERROR" and started["metadata"]["error_code"] == "UNAUTHENTICATED"
+    assert started["metadata"]["scope_id"] is None
+    assert fake.propagated == [{"user_id": None, "tags": None}]
+
+
+def test_each_receipt_in_one_request_is_its_own_span_in_the_same_trace(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    response = client.post("/v1/imports", json={}, headers={"Authorization": "agent", "X-Request-ID": TRACE_ID})
+    assert response.status_code == 200
+    started = fake.started()
+    assert [(s["metadata"]["receipt_id"], s["metadata"]["replayed"]) for s in started] == [(RECEIPT, False),
+                                                                                           (OTHER_RECEIPT, True)]
+    assert {s["trace_context"]["trace_id"] for s in started} == {TRACE_ID}
+    assert {s["name"] for s in started} == {"POST /v1/imports"}
+
+
+# 第 6 条：trace id 规则。
+
+def test_a_lowercase_32_hex_request_id_is_the_trace_id_and_anything_else_seeds_one():
+    pytest.importorskip("langfuse")
+    from langfuse import Langfuse
+
+    assert tracing.trace_id_for(TRACE_ID, Langfuse.create_trace_id) == TRACE_ID
+    # 全零的 32 位十六进制合格式，但 OTel 认它无效（span 会落进随机的新 trace），也当不合格、按种子算（独立核验 e）。
+    for request_id in (TRACE_ID.upper(), TRACE_ID[:31], "clark-7f3a:trace.01", f"{TRACE_ID}0", "0" * 32):
+        made = tracing.trace_id_for(request_id, Langfuse.create_trace_id)
+        assert made == Langfuse.create_trace_id(seed=request_id) != request_id
+        assert len(made) == 32 and made == made.lower() and int(made, 16) >= 0
+
+
+def test_the_trace_id_follows_the_request_id_the_middleware_settled_on(governed):
+    pytest.importorskip("langfuse")
+    from langfuse import Langfuse
+
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    generated = _write(client).headers["x-request-id"]  # 没带：中间件自己生成的 32 位十六进制，直接用
+    seeded = _write(client, **{"X-Request-ID": "clark-7f3a:trace.01"}).headers["x-request-id"]
+    assert [s["trace_context"]["trace_id"] for s in fake.started()] == [
+        generated, Langfuse.create_trace_id(seed="clark-7f3a:trace.01")]
+    assert seeded == "clark-7f3a:trace.01"
+
+
+# 第 6 条：追踪出错不外抛，只提示一次。
+
+@pytest.mark.parametrize("fail", ["propagate", "start", "end"])
+def test_a_broken_tracer_never_changes_the_request_and_says_so_once(governed, fail):
+    fake = FakeLangfuse(fail)
+    client = TestClient(_app(_tracer(fake)))
+    for _ in range(3):
+        response = _write(client)
+        assert response.status_code == 200 and response.json()["receipt_id"] == RECEIPT
+    assert client.post("/v1/things/a/refused", json={}, headers={"Authorization": "human"}).status_code == 409
+    [said] = [line for line in governed if line["event"] == "tracing_skipped"]
+    assert said["reason"] == "RuntimeError"
+
+
+def test_a_broken_shutdown_only_says_so_once(governed):
+    tracer = _tracer(FakeLangfuse("shutdown"))
+    tracer.shutdown()
+    tracer.shutdown()
+    assert [line["reason"] for line in governed if line["event"] == "tracing_skipped"] == ["RuntimeError"]
+
+
+def test_only_a_failed_send_takes_the_one_hint_and_other_sdk_logs_pass_through(governed, caplog):
+    """独立核验 d：SDK 与 OTel 的其他 WARNING 不占「只提示一次」的名额，照常交给根 logger；发送失败的才并进这一次。"""
+    tracer = _tracer(FakeLangfuse())
+    tracer.quiet_sdk_logs()
+    caplog.set_level(logging.WARNING)
+    exporter = logging.getLogger("opentelemetry.exporter.otlp.proto.http.trace_exporter")
+    logging.getLogger("langfuse").warning("Passed trace ID 'x' is not a valid 32 lowercase hex char Langfuse trace id.")
+    exporter.warning("Exporter already shutdown, ignoring batch")
+    assert not [line for line in governed if line["event"] == "tracing_skipped"]
+    assert [record.getMessage()[:20] for record in caplog.records if record.name.startswith(tracing.SDK_LOGGERS)] == [
+        "Passed trace ID 'x' ", "Exporter already shu"]
+    caplog.clear()
+    exporter.warning("Transient error ConnectionError encountered while exporting span batch, retrying in 1.00s.")
+    exporter.error("Failed to export span batch due to timeout, max retries or shutdown.")
+    [said] = [line for line in governed if line["event"] == "tracing_skipped"]
+    assert said["reason"].startswith(exporter.name) and "Transient error" in said["reason"]
+    assert not [record for record in caplog.records if record.name.startswith(tracing.SDK_LOGGERS)]
+
+
+def test_a_bad_setup_only_says_why_tracing_is_off(tmp_path, governed):
+    assert tracing.from_env({tracing.MODE: "otel"}) is None
+    assert tracing.from_env({tracing.MODE: "langfuse"}) is None
+    env = {tracing.MODE: "langfuse", tracing.BASE_URL: "http://127.0.0.1:9", tracing.PUBLIC_KEY: "pk-lf-test",
+           tracing.SECRET_KEY_FILE: str(tmp_path / "missing")}
+    assert tracing.from_env(env) is None
+    (tmp_path / "empty").write_text("\n")
+    assert tracing.from_env({**env, tracing.SECRET_KEY_FILE: str(tmp_path / "empty")}) is None
+    reasons = [line["reason"] for line in governed if line["event"] == "tracing_off"]
+    assert len(reasons) == 4 and "must be langfuse" in reasons[0]
+    assert all(name in reasons[1] for name in (tracing.BASE_URL, tracing.PUBLIC_KEY, tracing.SECRET_KEY_FILE))
+    assert "cannot read" in reasons[2] and "is empty" in reasons[3]
+    app = FastAPI()
+    assert tracing.install(app, {}) is None and app.user_middleware == []
+
+
+# 真 SDK：第 3 条在本机能核的那一半（发出去的只有元数据），第 5 条（Langfuse 连不上）。
+
+class FakeLangfuseServer:
+    """假的 Langfuse：收 OTLP（gzip 的 protobuf），只记下来，一律答 200。"""
+
+    def __init__(self) -> None:
+        self.spans: list = []
+        server = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.path == "/api/public/otel/v1/traces":
+                    from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+                    if self.headers.get("Content-Encoding") == "gzip":
+                        raw = gzip.decompress(raw)
+                    request = ExportTraceServiceRequest.FromString(raw)
+                    server.spans.extend(span for resource in request.resource_spans
+                                        for scope in resource.scope_spans for span in scope.spans)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-protobuf")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.http.server_address[1]}"
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.http.shutdown()
+
+
+def _environment(url: str, tmp_path) -> dict:
+    secret = tmp_path / "langfuse-secret-key"
+    secret.write_text(f"sk-lf-{uuid4()}\n")
+    return {tracing.MODE: "langfuse", tracing.BASE_URL: url, tracing.PUBLIC_KEY: f"pk-lf-{uuid4()}",
+            tracing.SECRET_KEY_FILE: str(secret), tracing.ENVIRONMENT: "test", tracing.CALLERS: f"{NEXUS}=nexus"}
+
+
+def _attributes(span) -> dict:
+    return {attribute.key: attribute.value.string_value or list(attribute.value.array_value.values)
+            for attribute in span.attributes}
+
+
+def test_the_real_sdk_sends_a_metadata_only_span_under_the_callers_trace_id(tmp_path, governed):
+    pytest.importorskip("langfuse")
+    langfuse = FakeLangfuseServer()
+    app = _app(env=_environment(langfuse.url, tmp_path))
+    tracer, client = app.state.tracer, TestClient(app)
+    assert isinstance(tracer, tracing.LangfuseTracer)
+    try:
+        assert _write(client, "nexus", **{"X-Request-ID": TRACE_ID}).status_code == 200
+        assert client.get("/v1/things/a", headers={"Authorization": "nexus"}).status_code == 200
+        tracer.client.flush()
+    finally:
+        tracer.client.shutdown()
+        langfuse.close()
+    [span] = langfuse.spans
+    assert span.trace_id.hex() == TRACE_ID and span.name == "POST /v1/things/{thing_id}/actions"
+    attributes = _attributes(span)
+    assert attributes["langfuse.observation.type"] == "span"
+    assert attributes["user.id"] == f"{SCOPE}/{NEXUS}"
+    assert [tag.string_value for tag in attributes["langfuse.trace.tags"]] == ["caller:nexus"]
+    assert json.loads(attributes["langfuse.observation.metadata.receipt_id"]) == RECEIPT  # SDK 把值编成 JSON
+    assert not [key for key in attributes if key.endswith((".input", ".output"))]
+    assert PRIVATE not in json.dumps({key: str(value) for key, value in attributes.items()}, ensure_ascii=False)
+    [on] = [line for line in governed if line["event"] == "tracing_on"]
+    assert on["callers"] == ["nexus"] and on["ignored_callers"] == 0
+    from opentelemetry import trace
+    assert isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)  # 没接管进程全局的 TracerProvider
+
+
+def test_the_app_sends_what_is_buffered_when_it_shuts_down(tmp_path, governed):
+    """install 把发完缓冲挂在 app 的 lifespan 收尾上：不手动 flush，关了 app 就发出去（SDK 默认 5 秒一批）。"""
+    pytest.importorskip("langfuse")
+    langfuse = FakeLangfuseServer()
+    try:
+        app = _app(env=_environment(langfuse.url, tmp_path))
+        with TestClient(app) as client:
+            assert _write(client, "nexus", **{"X-Request-ID": TRACE_ID}).status_code == 200
+            assert langfuse.spans == []  # 还在缓冲里
+    finally:
+        langfuse.close()
+    assert [span.trace_id.hex() for span in langfuse.spans] == [TRACE_ID]
+
+
+PROBE_APP = """
+from fastapi import FastAPI
+from memory_service_runtime import observability, tracing
+
+app = FastAPI()
+
+
+@app.post("/v1/things")
+def write():
+    tracing.note({"scope_id": "s", "outcome": "committed", "receipt_id": "r-1"}, None)  # 同 db._governed 交出的一行
+    return {"ok": True}
+
+
+tracing.install(app)
+app.add_middleware(observability.RequestIdMiddleware)
+"""
+
+
+def test_a_sigterm_to_uvicorn_still_sends_the_last_spans(tmp_path):
+    """A23 验收 11/13 实测：uvicorn 收到 SIGTERM 正常关闭后会再抛一次信号，进程按信号退出、atexit 不跑；
+    发完缓冲要在 lifespan 收尾里做，写完 0.3 秒就关进程，span 也要发出去。"""
+    pytest.importorskip("langfuse")
+    (tmp_path / "probe_app.py").write_text(PROBE_APP, encoding="utf-8")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    langfuse = FakeLangfuseServer()
+    env = {key: value for key, value in _environment(langfuse.url, tmp_path).items() if key != tracing.CALLERS}
+    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "probe_app:app", "--app-dir", str(tmp_path),
+                               "--host", "127.0.0.1", "--port", str(port)], env={**os.environ, **env},
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            try:
+                assert httpx.post(f"http://127.0.0.1:{port}/v1/things", timeout=2).status_code == 200
+                break
+            except httpx.TransportError:
+                time.sleep(0.1)
+        else:
+            pytest.fail("the probe app did not start")
+        time.sleep(0.3)
+        server.send_signal(signal.SIGTERM)
+        server.wait(timeout=60)
+    finally:
+        if server.poll() is None:
+            server.kill()
+        langfuse.close()
+    assert [span.name for span in langfuse.spans] == ["POST /v1/things"]
+
+
+def test_an_unreachable_langfuse_leaves_requests_alone_and_says_so_once(tmp_path, governed, caplog):
+    pytest.importorskip("langfuse")
+    with socket.socket() as probe:  # 拿一个刚空出来、没人听的端口
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    app = _app(env=_environment(f"http://127.0.0.1:{port}", tmp_path))
+    tracer, client = app.state.tracer, TestClient(app)
+    caplog.set_level(logging.WARNING)
+    try:
+        for _ in range(2):
+            began = time.monotonic()
+            assert _write(client).status_code == 200
+            assert client.post("/v1/things/a/refused", json={}, headers={"Authorization": "human"}).status_code == 409
+            assert time.monotonic() - began < 2  # 请求不等 Langfuse
+            tracer.client.flush()  # 每批都真发一次、都失败
+    finally:
+        tracer.client.shutdown()
+    said = [line for line in governed if line["event"] == "tracing_skipped"]
+    assert len(said) == 1 and str(port) in said[0]["reason"]
+    # 每批发送失败的那一两行不再往上传（不开时它们经根 logger 的兜底处理器每批都上 stderr）。
+    assert not [record for record in caplog.records if record.name.startswith(tracing.SDK_LOGGERS)
+                and tracing._SEND_FAILED.search(record.getMessage())]

@@ -52,6 +52,23 @@ test('a dropped read is retried once while a dropped source POST keeps its origi
   assert.equal(s.calls.filter(call => call.path.endsWith('/imports')).length, 1);
 });
 
+test('the person\'s company is named by the Company object world shows them, never by the scope\'s company id', async t => {
+  const company_id = randomUUID();
+  const whoami = { principal: { principal_type: 'human', principal_id: randomUUID(), display_name: 'Synthetic member' },
+    scope: { scope_id: randomUUID(), company_id }, credential: { access_level: 'full', expires_at: '2099-01-01T00:00:00Z' } };
+  for (const [answer, company] of [
+    [{ body: { items: [{ object_id: randomUUID(), object_type: 'Company', title: '合成测试公司' }], next_cursor: null } }, '合成测试公司'],
+    [{ body: { items: [], next_cursor: null } }, '当前公司'],
+    [{ status: 403, body: {} }, '当前公司'],
+  ]) {
+    const s = await server(t, path => path === '/v1/whoami' ? { body: whoami }
+      : path === '/v1/world/objects?type=Company&limit=1' ? answer : { status: 404, body: {} });
+    const person = await runtimeConnection({ origin: s.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY' }).identity();
+    assert.equal(person.company, company);
+    assert.equal(JSON.stringify(person).includes(company_id), false);
+  }
+});
+
 test('repeated read transport failures stop after one retry and authorization refusals are never retried', async t => {
   const broken = await server(t, () => ({ drop: true }));
   await assert.rejects(runtimeConnection({ origin: broken.origin, credential: async () => 'SYNTHETIC_IN_MEMORY_ONLY' }).identity());

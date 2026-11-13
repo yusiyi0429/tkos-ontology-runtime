@@ -41,7 +41,7 @@ export function runtimeConnection({ origin, credential, resolve = null, onLoginR
       return request();
     }
   };
-  const identity = async () => {
+  const whoami = async () => {
     const value = await json('/v1/whoami');
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const expires = Date.parse(value?.credential?.expires_at);
@@ -52,8 +52,14 @@ export function runtimeConnection({ origin, credential, resolve = null, onLoginR
       throw new Error('connection_unavailable');
     }
     return { principal_id: value.principal.principal_id, person: value.principal.display_name,
-      scope_id: value.scope.scope_id, company: value.scope.company_id, access_level: value.credential.access_level,
-      expires_at: value.credential.expires_at };
+      scope_id: value.scope.scope_id, access_level: value.credential.access_level, expires_at: value.credential.expires_at };
+  };
+  // whoami names the company only by id; its name is the title of the scope's one Company object. Not being able to
+  // read it is no reason to stop. Authorization checks need no name and read whoami alone.
+  const identity = async () => {
+    const person = await whoami();
+    const company = await json('/v1/world/objects?type=Company&limit=1').then(page => page?.items?.[0]?.title, () => null);
+    return { ...person, company: typeof company === 'string' && company.trim() ? company : '当前公司' };
   };
   const selection = async id => (await json(`/v1/world-app/sources/${encodeURIComponent(id)}`)).selection;
   const pages = async path => {
@@ -94,7 +100,7 @@ export function runtimeConnection({ origin, credential, resolve = null, onLoginR
     choose: async body => (await json('/v1/world-app/sources', body)).selection,
     revoke: (id, expected_version) => json(`/v1/world-app/sources/${encodeURIComponent(id)}/revoke`, { expected_version }),
     authorize: async source => {
-      const person = await identity();
+      const person = await whoami();
       return person.access_level === 'full' && person.principal_id === source.binding.principal_id
         && person.scope_id === source.binding.scope_id && selectedHistoryMatches(source, await selection(source.selection_id));
     },

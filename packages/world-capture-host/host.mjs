@@ -396,7 +396,7 @@ export class CaptureHost {
     if (previous && previous.selection_id !== selection.selection_id) {
       await this.connection.revoke(previous.selection_id, previous.version).catch(() => {});
     }
-    await AgentExtraction.discard(this.directory, this.settings.selection_id);
+    await AgentExtraction.handOver(this.directory, this.settings.selection_id, selection.selection_id);
     this.settings = { ...this.settings, location, source_format: format, selection_id: selection.selection_id,
       capture_enabled: true, workdays: days(workdays) };
     this.notice = null;

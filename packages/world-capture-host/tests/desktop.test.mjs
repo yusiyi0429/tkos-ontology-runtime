@@ -194,7 +194,7 @@ test('a new member sets up capture entirely in the window: one browser login, a 
     await application.evaluate(({ shell }) => { shell.openExternal = async url => { await fetch(url); }; });
     const started = Date.now();
     await page.getByRole('button', { name: '连接 world' }).click();
-    await page.getByText('合成测试成员 · synthetic-company', { exact: true }).waitFor();
+    await page.getByText('合成测试成员 · 合成测试公司', { exact: true }).waitFor();
     const [token] = world.tokens.keys();
     assert.ok(token);
     const metadata = JSON.parse(await readFile(join(profile, 'capture-test/account.json'), 'utf8'));
@@ -213,7 +213,7 @@ test('a new member sets up capture entirely in the window: one browser login, a 
     assert.equal(await page.getByRole('radio', { name: /Claude Code/ }).isDisabled(), true);
     // Step 3: the person's open Tasks and Missions, all selected; another person's Task is not listed.
     await page.getByText('你负责的 2 个未关闭任务，已选 2 个', { exact: true }).waitFor();
-    await page.getByText('送到 synthetic-company，公司成员可见。', { exact: true }).waitFor();
+    await page.getByText('送到 合成测试公司，公司成员可见。', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '确认并开始采集' }).isDisabled(), true);
     for (const name of ['周一', '周二', '周三', '周四', '周五']) await page.getByRole('button', { name, exact: true }).click();
     await page.getByText('最近 7 个工作日，可改', { exact: true }).waitFor();

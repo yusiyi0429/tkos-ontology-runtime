@@ -121,7 +121,7 @@ test('an internal app replacement preserves OS login, source choice and a pendin
     await cp(bundles[1], installed, { recursive: true, verbatimSymlinks: true });
     application = await electron.launch({ executablePath, args: [`--user-data-dir=${profile}`] });
     page = await application.firstWindow();
-    await page.getByText('合成测试成员 · synthetic-company', { exact: true }).waitFor();
+    await page.getByText('合成测试成员 · 合成测试公司', { exact: true }).waitFor();
     assert.equal(await page.locator('#version').textContent(), 'v0.1.1');
     assert.equal((await page.evaluate(() => window.worldCapture.state())).account.status, 'connected');
     assert.equal(world.calls.filter(call => call.path === '/register').length, 1);

@@ -391,6 +391,33 @@ test('「确认并开始采集」 submits the person\'s own window confirmation,
   assert.deepEqual(calls.revoke.map(([id]) => id), [view.selection_id]);
 });
 
+test('confirming the same kind of session again keeps when each waiting entry was first seen, not results made under the old choice', async t => {
+  const f = await fixture(t, { semantic: false });
+  const { connection } = windowConnection(f);
+  const directory = join(f.root, 'window-private');
+  const host = await CaptureHost.open({ directory, version: '0.1.0', connection,
+    locations: [{ format: 'codex-rollout-jsonl/1', path: f.local }] });
+  f.hosts.push(host);
+  await host.refresh();
+  const choice = { format: 'codex-rollout-jsonl/1', root: null, task_ids: [f.selection.choice.target_task_ids[0]],
+    start_date: '2026-10-27', time_zone: 'Asia/Shanghai', workdays: [1, 2, 3, 4, 5] };
+  const queue = id => join(directory, `extraction-${id}.json`);
+  const first = await host.setup(choice);
+  await host.stop();
+  const saved = JSON.parse(await readFile(queue(first.selection_id), 'utf8'));
+  const [before] = saved.pending;
+  assert.ok(before.first_observed_at);
+  await writeFile(queue(first.selection_id), JSON.stringify({ ...saved, results: [{ item_id: before.item_id, item_version: before.item_version,
+    result: null, submitted_at: new Date().toISOString() }] }));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const second = await host.setup(choice);
+  assert.notEqual(second.selection_id, first.selection_id);
+  const [after] = JSON.parse(await readFile(queue(second.selection_id), 'utf8')).pending;
+  assert.deepEqual([after.item_id, after.item_version, after.first_observed_at], [before.item_id, before.item_version, before.first_observed_at]);
+  assert.deepEqual([second.extraction.pending, second.extraction.submitted, second.extraction.since], [1, 0, before.first_observed_at]);
+  assert.equal((await readdir(directory)).includes(`extraction-${first.selection_id}.json`), false, 'the replaced choice leaves no queue behind');
+});
+
 test('an older world that refuses window confirmation leaves the original settings and points to the Agent', async t => {
   const f = await fixture(t);
   const { connection } = windowConnection(f, { refuse: true });

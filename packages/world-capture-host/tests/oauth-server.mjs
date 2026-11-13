@@ -18,7 +18,7 @@ export async function syntheticWorld(t, options = {}) {
   const tokens = new Map();
   const calls = [];
   const person = { principal_id: randomUUID(), scope_id: randomUUID(), tenant_id: 'synthetic-tenant',
-    company_id: 'synthetic-company', display_name: '合成测试成员' };
+    company_id: 'synthetic-company', company_name: '合成测试公司', display_name: '合成测试成员' };
   const world = { clients, codes, tokens, calls, person, options };
   const http = createServer(async (request, response) => {
     const url = new URL(request.url, world.origin);
@@ -101,6 +101,9 @@ export async function syntheticWorld(t, options = {}) {
       return send(200, { principal: { principal_id: person.principal_id, display_name: person.display_name, principal_type: 'human' },
         credential: { access_level: options.access_level ?? 'full', expires_at: credential.expires_at },
         scope: { scope_id: person.scope_id, tenant_id: person.tenant_id, company_id: person.company_id }, assignments: [] });
+    }
+    if (url.pathname === '/v1/world/objects' && url.searchParams.get('type') === 'Company') {
+      return send(200, { items: [{ object_id: person.company_id, object_type: 'Company', title: person.company_name }], next_cursor: null });
     }
     if (options.source) {
       const result = await options.source(url.pathname, request.method, raw ? JSON.parse(raw) : null, url.searchParams);

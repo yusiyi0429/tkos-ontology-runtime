@@ -14,6 +14,11 @@ const identity = locator => {
   return match ? { item_id: match[1], item_version: match[2] } : null;
 };
 const deliveredCount = progress => Object.keys(progress?.entries ?? {}).length;
+// When the entries an earlier queue was waiting on were first seen, by locator. A locator names its source, so only the
+// same source's entries are kept; another kind of session or device carries nothing over.
+const firstSeen = (saved, sourceId) => Object.fromEntries([...Object.entries(saved.first_seen ?? {}),
+  ...saved.pending.map(entry => [entry.locator, entry.first_observed_at])]
+  .filter(([locator, at]) => at && locator.startsWith(`local-capture:${sourceId}/`)));
 const sourceHash = source => createHash('sha256').update(JSON.stringify([source.source_id, source.device_id, source.format,
   source.selection_id, source.selection_version, source.binding, source.history, source.canonical_root])).digest('hex');
 
@@ -55,7 +60,10 @@ export class AgentExtraction {
       join(directory, `source-${source.selection_id}.json`));
     try {
       const saved = JSON.parse(await readFile(extraction.file, 'utf8'));
+      // A queue made under other settings sends nothing; its results stay with the choice they were made under, but an
+      // entry still waiting keeps the time it was first seen.
       if (saved.format === STATE && saved.source_hash === extraction.state.source_hash) extraction.state = saved;
+      else if (saved.format === STATE) extraction.state.first_seen = firstSeen(saved, source.source_id);
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
     extraction.delivered = deliveredCount(await extraction.progress().catch(() => null));
     return extraction;
@@ -65,6 +73,14 @@ export class AgentExtraction {
   static async discard(directory, selectionId) {
     if (!selectionId) return;
     try { await unlink(join(directory, queueName(selectionId))); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+
+  // The person confirmed again in the window: the new selection's queue starts from the old one, which open() reduces to
+  // the times its entries were first seen.
+  static async handOver(directory, from, to) {
+    if (!from) return;
+    try { await rename(join(directory, queueName(from)), join(directory, queueName(to))); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
 
   constructor(file, source, checkpoint) {
@@ -104,12 +120,14 @@ export class AgentExtraction {
       ...coverage.issues.filter(issue => issue.code === 'previous_file_missing').map(issue => issue.file_id),
       ...(coverage.moved_files ?? [])]);
     const previous = new Map(this.state.pending.map(entry => [key(entry.item_id, entry.item_version), entry]));
+    const carried = this.state.first_seen ?? {};
     const fresh = result.pending.filter(entry => entry.reason === 'extraction_pending').map(entry => {
       const known = previous.get(key(entry.item_id, entry.item_version));
       // A renamed or archived file keeps the entry's identity and waiting time under its current file.
       return known ? { ...known, file_id: entry.file_id } : { item_id: entry.item_id, item_version: entry.item_version, file_id: entry.file_id, locator: entry.locator,
-        reported_at: this.seen.get(entry.locator) ?? null, first_observed_at: this.observed_at };
+        reported_at: this.seen.get(entry.locator) ?? null, first_observed_at: carried[entry.locator] ?? this.observed_at };
     });
+    for (const entry of fresh) delete carried[entry.locator];
     const current = new Set(fresh.map(entry => key(entry.item_id, entry.item_version)));
     this.state.pending = [...this.state.pending.filter(entry => !replaced.has(entry.file_id)
       && !current.has(key(entry.item_id, entry.item_version))), ...fresh];

@@ -13,7 +13,7 @@ This repository owns the TKOS governance Runtime; Clark is maintained separately
 - `experiments/`: world 0.1 and 0.2 seeding and experiment runners.
 - `skills/`: legacy agent skills (`tkos-world`, `tkos-world-daily`), replaced by the world plugin (`world-ask`, `world-daily`); no longer installed by `tkos-world update`, removed after the 2026-11-20 cut-off.
 - `docs/`, `contracts/`, and `deploy/`: specifications, API snapshots, and environment-specific deployment tools.
-- `scripts/`: export and check tools (OpenAPI and registry exports, world 0.2 contract tables).
+- `scripts/`: world 0.2/0.3 contract-table renderers and the world plugin marketplace publisher.
 
 ## Build, Test, and Development Commands
 
@@ -38,7 +38,7 @@ For protocol changes, run the independent acceptance for the affected version in
 
 ## Commit & Pull Request Guidelines
 
-Follow recent conventions: `feat(method): ...`, `feat(runtime): ...`, `test(clark): ...`, or `docs: ...`. Keep changes focused and preserve unrelated worktree edits. PRs should describe business behavior, contract/migration changes, validation results, and limitations. Link relevant issues.
+Use a Conventional Commit prefix with the area as scope, as recent history does (`feat(world-capture): ...`, `fix(deploy): ...`, `docs: ...`); `git log` shows the scopes in use. Keep changes focused and preserve unrelated worktree edits. PRs should describe business behavior, contract/migration changes, validation results, and limitations. Link relevant issues.
 
 ## Security & Governance
 

@@ -63,8 +63,10 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 | 协议 | 模型 | 服务 | 读取 |
 | --- | --- | --- | --- |
 | legacy v0.2 / Contract-A | `models.py`、`delivery.py` | `service.py` | `readers.py` |
+| world 0.2 | `world_v02_models.py` | `world_v02.py` | `world_v02_readers.py` |
+| world 0.3 | `world_v03_models.py` | `world_v03.py` | `world_v03_readers.py` |
 
-新增一个动作通常要同时改：该协议的 `*_models.py`（严格 Pydantic：`extra="forbid"`、`Strict*`、`allow_inf_nan=False`）、`*_service.py` 的授权与状态迁移、必要时 `*_readers.py`，以及 append-only 迁移。旧协议的对象含义、角色、生效规则必须原样保留——不要为了新协议"统一"旧语义。
+新增一个动作通常要同时改：上表里该协议的模型（严格 Pydantic：`extra="forbid"`、`Strict*`、`allow_inf_nan=False`）、服务模块的授权与状态迁移（world 的生命周期在 `world_v0N_lifecycle.py`）、必要时读取模块，以及 append-only 迁移。旧协议的对象含义、角色、生效规则必须原样保留——不要为了新协议"统一"旧语义。
 
 ### 数据库侧的护栏（迁移 0018）
 
@@ -88,8 +90,8 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 `tests/` 的 pytest 不能代替独立验收矩阵，主要有：
 
 - 新建隔离验收库统一用 `acceptance/isolated_db/database.py`（`create` 再 `upgrade` 到当前源码）：它只接受 `infra.py` 起的隔离验收栈，不连 54350/54351 的 Clark 联动栈；应用角色权限取自发布规则 `deploy/offline-release/db_admin.py`。
-- Method 0.1–0.5 已退役（#245），它们的验收目录（`method_independent`、`method_v04`、`method_v05`、`anchors_v03`、`lifecycle_v02`、`pilot_workbench_v05`）移到 `acceptance/_retired/`，不再复跑。
-- `acceptance/protocol_a1_independent/`——A1 协议独立矩阵。A2 公司组合、A3 执行交接已退役（#245），它们的矩阵移到 `acceptance/_retired/composition_a2_independent/`、`acceptance/_retired/execution_a3_independent/`，不再复跑。
+- `acceptance/protocol_a1_independent/`——A1 协议独立矩阵。
+- `acceptance/_retired/`——已退役协议家族与读面的验收目录，只留档，不跑。
 - `acceptance/world_common/`——world 0.2、0.3 验收与 `experiments/world_v02` 共用的夹具、Flow 与进程控制，不随任何退役家族移走。
 - `acceptance/runtime/`——v0.2 的 HTTP/DB/S3/故障与恢复验收（`infra.py up` 后跑 `run.py`）。
 - `acceptance/narrative/`、`acceptance/clark_v02/`——叙述兼容与 Clark 联调；`acceptance/workbench/`——工作台读取接口的独立 QA（见其 `INDEPENDENT.md`）。

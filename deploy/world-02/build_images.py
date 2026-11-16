@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """world 本体服务（tkos-prod-world-ontology）的镜像构建：按指定提交构建 tkos/world-ontology-runtime 与
-tkos/world-ontology-worker 两个镜像，标签 <发布号>-<架构>，打成可传到主机的包并写 SHA256SUMS。
+tkos/world-ontology-worker 两个镜像，标签 v<版本>-<架构>，打成可传到主机的包并写 SHA256SUMS。
 
 命名 2026-11-12 起按部署规范改过（本人定）：仓库名带 world-ontology，标签里没有 world-02 也没有提交号。
 之前的 tkos/ontology-*:world-02-<发布号或短提交>-amd64 只作回滚引用留在主机上，这里不再产出；
 check_image_name 守着，新标签里出现 world-02、旧仓库名或这次提交的短 SHA 就拒绝。
-生产的 .env 按 digest 引用镜像（tkos/world-ontology-runtime@sha256:<镜像 id>），build-manifest.json 的
-images.*.reference 就是这个值；构建后核过本机能按它找到镜像。
+2026-11-16 起（本人定：docker ps 要看得出名字和版本号）镜像标签是 v<版本>-<架构>，版本取提交里 pyproject.toml 的
+version（x.y.z），不带发布号、不带日期；生产 .env 写 <仓库>:v<版本>-<架构>@sha256:<镜像 id>，内容仍按 digest 锁定，
+build-manifest.json 的 images.*.reference 就是这个值；构建后核过本机能按它找到镜像。（11/12–11/16 的构建标签是
+<发布号>-<架构>、reference 是 <仓库>@<镜像 id>，换版套件的 image_refs.py 两种都认。）
 
-发布号是「构建日期.当日序号」，例如 20261110.1，由构建人在 --release 给出；标签里不放提交号
-（部署规范禁止镜像标签含 Git 短 SHA），完整提交号只写进 OCI 标签 org.opencontainers.image.revision
-和 build-manifest.json。同一个发布号只构建一次、不重新指向：输出目录已存在、或本机已有同名镜像标签都拒绝。
+发布号是「构建日期.当日序号」，例如 20261110.1，由构建人在 --release 给出：用在包名、输出目录、清单的 release 与
+顶层 tag，并作为内部构建号写进镜像；不进镜像标签。标签里不放提交号（部署规范禁止镜像标签含 Git 短 SHA），完整提交号
+只写进 OCI 标签 org.opencontainers.image.revision 和 build-manifest.json。
+同一个发布号只构建一次：输出目录已存在就拒绝。镜像标签不重新指向：本机已有同名的 v<版本>-<架构> 标签就拒绝
+（A18 每次换版都换版本号；同版本的 GitHub Release 离线包 prepare_images.py 也打这个标签，先在本机构建过它的话，
+确认它已打包、不再要之后先 docker rmi 那个标签）。
 
 源码一律是 git archive 出来的那个提交，不用工作区。第三方 wheel 按提交里 requirements.lock 的哈希取：
 --wheel-cache 给的目录里有、架构对得上、哈希在锁里的直接复用，缺的在 Docker 里用 pip 下载（与
@@ -50,6 +55,7 @@ LEGACY_REPOSITORIES = {"tkos/ontology-runtime", "tkos/ontology-worker"}
 PACKAGE = "world-ontology"
 ARCH_TOKENS = {"amd64": "x86_64", "arm64": "aarch64"}
 RELEASE = re.compile(r"(?P<date>[0-9]{8})\.(?P<seq>[1-9][0-9]*)")
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
 def release_tag(release: str, arch: str) -> str:
@@ -61,6 +67,30 @@ def release_tag(release: str, arch: str) -> str:
     if arch not in ARCH_TOKENS:
         raise ValueError(f"ARCH:{arch}")
     return f"{release}-{arch}"
+
+
+def image_tag(version: str, arch: str) -> str:
+    """镜像标签 v<版本>-<架构>：版本只能是 x.y.z（换版套件按它写 .env、h1 按它核 A18），不带发布号。"""
+    if not VERSION.fullmatch(version):
+        raise ValueError(f"VERSION_FORMAT:{version}（应为 x.y.z，取自 pyproject.toml）")
+    if arch not in ARCH_TOKENS:
+        raise ValueError(f"ARCH:{arch}")
+    return f"v{version}-{arch}"
+
+
+def read_version(pyproject: str) -> str:
+    """pyproject.toml 正文里 [project] 的 version。"""
+    match = re.search(r'^version = "([^"]+)"$', pyproject, re.MULTILINE)
+    if not match:
+        raise ValueError("VERSION_MISSING:pyproject.toml")
+    return match.group(1)
+
+
+def image_entry(repository: str, image_id: str, arch: str, version: str, commit: str) -> dict:
+    """build-manifest.json 的 images.<角色>：reference 就是生产 .env 要写的 <仓库>:v<版本>-<架构>@<镜像 id>。"""
+    tag = f"{repository}:{image_tag(version, arch)}"
+    return {"tag": tag, "id": image_id, "reference": f"{tag}@{image_id}", "architecture": arch,
+            "version": version, "revision": commit}
 
 
 def world_build(inspected: dict) -> str | None:
@@ -79,8 +109,8 @@ def package_names(release: str, arch: str) -> dict[str, str]:
             "images": f"{PACKAGE}-{tag}-images.tar.gz"}
 
 
-def check_image_name(image: str, release: str, arch: str, commit: str) -> None:
-    """新命名的守门：仓库只能是 tkos/world-ontology-*，标签只能是 <发布号>-<架构>；
+def check_image_name(image: str, version: str, arch: str, commit: str) -> None:
+    """新命名的守门：仓库只能是 tkos/world-ontology-*，标签只能是 v<版本>-<架构>；
     出现 world-02、旧仓库名或这次提交的短 SHA 都拒绝（防止改回旧写法）。"""
     repository, _, tag = image.rpartition(":")
     problems = []
@@ -94,7 +124,7 @@ def check_image_name(image: str, release: str, arch: str, commit: str) -> None:
         problems.append("COMMIT_NOT_FULL")
     elif commit[:7] in tag:
         problems.append(f"SHORT_SHA_IN_TAG:{commit[:7]}")
-    if tag != release_tag(release, arch):
+    if tag != image_tag(version, arch):
         problems.append(f"TAG:{tag}")
     if problems:
         raise ValueError(f"IMAGE_NAME:{image}:{','.join(problems)}")
@@ -210,11 +240,14 @@ def main() -> None:
     out = args.output_dir.expanduser().resolve() / names["directory"]
     if out.exists():
         raise RuntimeError(f"OUTPUT_ALREADY_EXISTS:{out}")
+    # 镜像标签按这个提交的版本号：构建前先从提交里读，好在动手之前就核名字、查重
+    version = read_version(run(["git", "-C", str(ROOT), "show", f"{commit}:pyproject.toml"]))
     for repository in REPOSITORIES.values():
-        check_image_name(f"{repository}:{tag}", args.release, args.arch, commit)
-        # 发布号不重新指向：本机已有同名标签（哪怕换了输出目录）也拒绝，当天再构建用下一个序号。
-        if subprocess.run(["docker", "image", "inspect", f"{repository}:{tag}"], capture_output=True).returncode == 0:
-            raise RuntimeError(f"TAG_ALREADY_EXISTS:{repository}:{tag}")
+        image = f"{repository}:{image_tag(version, args.arch)}"
+        check_image_name(image, version, args.arch, commit)
+        # 标签不重新指向：本机已有同名标签（同版本的上一次内部构建，或同版本的离线包镜像）就拒绝
+        if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0:
+            raise RuntimeError(f"TAG_ALREADY_EXISTS:{image}（换版本号；或确认那份镜像已打包、不再要之后先 docker rmi 这个标签）")
     src_package = out / names["source"]
     images_package = out / names["images"]
 
@@ -226,8 +259,8 @@ def main() -> None:
         source.mkdir()
         with tarfile.open(archive) as tar:
             tar.extractall(source, filter="data")
-        version = re.search(r'^version = "([^"]+)"$', (source / "pyproject.toml").read_text(encoding="utf-8"),
-                            re.MULTILINE).group(1)
+        if read_version((source / "pyproject.toml").read_text(encoding="utf-8")) != version:
+            raise RuntimeError("VERSION_CHANGED_IN_ARCHIVE")
         wheels = work / "wheels"
         wheels.mkdir()
         wheelhouse(source, args.arch, args.wheel_cache.expanduser() if args.wheel_cache else None, wheels)
@@ -235,7 +268,7 @@ def main() -> None:
         build_date = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         images = {}
         for target, repository in REPOSITORIES.items():
-            image = f"{repository}:{tag}"
+            image = f"{repository}:{image_tag(version, args.arch)}"
             print(f"building {image} ...", flush=True)
             run(["docker", "buildx", "build", "--load", "--platform", f"linux/{args.arch}",
                  "--build-context", f"wheelhouse={wheels}", "--target", target,
@@ -250,15 +283,15 @@ def main() -> None:
             # whoami 报的内部构建号（A18）就是这个发布号：镜像里没写对就不出包
             if world_build(item) != args.release:
                 raise RuntimeError(f"WORLD_BUILD_MISMATCH:{image}:{world_build(item)}")
-            # 生产 .env 写的就是这个引用。containerd 镜像库里镜像 id 即 digest，docker load 之后也按它找得到
-            # （11/12 本机实测）；本机若是旧的 graphdriver 镜像库，这里就找不到，停下而不是产出主机起不来的引用。
-            reference = f"{repository}@{item['Id']}"
+            # 生产 .env 写的就是这个引用（<仓库>:v<版本>-<架构>@<镜像 id>）。containerd 镜像库里镜像 id 即 digest，
+            # docker load 之后也按它找得到（11/12、11/16 本机实测）；本机若是旧的 graphdriver 镜像库，这里就找不到，
+            # 停下而不是产出主机起不来的引用。
+            images[target] = image_entry(repository, item["Id"], item["Architecture"], version, commit)
+            reference = images[target]["reference"]
             found = subprocess.run(["docker", "image", "inspect", reference, "--format", "{{.Id}}"],
                                    capture_output=True, text=True)
             if found.returncode or found.stdout.strip() != item["Id"]:
                 raise RuntimeError(f"DIGEST_REFERENCE_UNRESOLVED:{reference}")
-            images[target] = {"tag": image, "id": item["Id"], "reference": reference,
-                              "architecture": item["Architecture"], "version": version, "revision": commit}
 
         probe = json.loads(run(["docker", "run", "--rm", "--platform", f"linux/{args.arch}", "--network", "none",
                                 "--entrypoint", "python", images["runtime"]["tag"], "-c", PROBE, *WORLD_02_DOCS]))

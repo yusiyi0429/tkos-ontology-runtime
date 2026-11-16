@@ -28,12 +28,12 @@
 
 ## 镜像标签与回滚镜像
 
-**命名（11/12 起，本人定）**：自建的两个镜像是 `tkos/world-ontology-runtime:<发布号>-<架构>`、`tkos/world-ontology-worker:<发布号>-<架构>`，如 `tkos/world-ontology-runtime:20261112.1-amd64`；包是 `world-ontology-<R>-src.tar.gz`、`world-ontology-<R>-amd64-images.tar.gz`，本机构建目录 `world-ontology-<R>-amd64/`，主机发布目录 `/srv/app/apps/tkos-prod-world-ontology/releases/<R>/`。生产 `.env` 按 digest 引用：11/16 起（本人定，`docker ps` 要看得出名字和版本号）写成 `tkos/world-ontology-runtime:v<版本>-amd64@sha256:<镜像 id>`，h6 加载后按镜像 id 打上 `v<版本>-amd64` 标签；之前是 `tkos/world-ontology-runtime@sha256:<镜像 id>`（构建清单的 `images.*.reference`）。`build_images.py` 拒绝标签里出现 `world-02`、旧仓库名或提交的短 SHA；换版按 `external-swap/README.md` 的「镜像命名」。
+**命名（11/12 起，本人定）**：自建的两个镜像是 `tkos/world-ontology-runtime`、`tkos/world-ontology-worker`。标签 11/16 起是 `v<版本>-<架构>`（版本取提交里 `pyproject.toml` 的 `version`），如 `tkos/world-ontology-runtime:v0.13.0-amd64`，不带发布号；11/12–11/16 的构建标签是 `<发布号>-<架构>`，如 `20261116.1-amd64`。包是 `world-ontology-<R>-src.tar.gz`、`world-ontology-<R>-amd64-images.tar.gz`，本机构建目录 `world-ontology-<R>-amd64/`，主机发布目录 `/srv/app/apps/tkos-prod-world-ontology/releases/<R>/`。生产 `.env` 按 digest 引用：11/16 起（本人定，`docker ps` 要看得出名字和版本号）写成 `tkos/world-ontology-runtime:v<版本>-amd64@sha256:<镜像 id>`，h6 加载后按镜像 id 打上 `v<版本>-amd64` 标签；之前是 `tkos/world-ontology-runtime@sha256:<镜像 id>`（构建清单的 `images.*.reference`）。`build_images.py` 拒绝标签里出现 `world-02`、旧仓库名或提交的短 SHA；换版按 `external-swap/README.md` 的「镜像命名」。
 
 **11/04–11/11 的命名**：两个镜像标签是 `tkos/ontology-runtime:world-02-<发布号>-<架构>`（worker 同），如 `world-02-20261110.1-amd64`；线上 20261111.2 仍是这个名字，它和以前的都是回滚引用，保留原名，不改不删。下面第 1、2、9.5 节等自带库时期的步骤按这套旧名写，外接后的换版不再照它们做。
 
 - 标签里不放 Git 提交号，短提交做后缀也不行。完整提交号只写在镜像的 OCI 标签 `org.opencontainers.image.revision` 和 `build-manifest.json` 里，后者同时记发布号、镜像 ID 和架构。
-- 同一个发布号只构建一次，不重新指向。`build_images.py` 遇到已存在的输出目录、或本机已有同名镜像标签都拒绝；当天第二次构建用下一个序号。
+- 同一个发布号只构建一次：`build_images.py` 遇到已存在的输出目录就拒绝，当天第二次构建用下一个序号。镜像标签不重新指向：本机已有同名的 `v<版本>-<架构>` 标签也拒绝（A18 每次换版都换版本号）。同版本的 GitHub Release 离线包（`prepare_images.py`）也打这个标签，两边是两次构建、镜像 id 不同；同一台机器上先构建了离线包的话，确认它已打包、不再要之后先 `docker rmi` 那个标签。「一个版本只有一份镜像」还没做。
 - 源码目录、构建产物目录跟着用发布号：11/04–11/11 是 `releases/world-02-<R>`、`world-02-<R>-amd64/`，11/12 起见上面。
 - 11/04 以前的标签和目录用短提交号（如 `world-02-2195811-amd64`、`world-02-f142f48-amd64`）。它们是回滚要用的引用，保留原名，不改不删。
 
@@ -65,7 +65,7 @@ python3 deploy/world-02/build_images.py --commit origin/main --release $R --arch
   [--wheel-cache <已有的 amd64 wheelhouse 目录>]
 ```
 
-脚本用 `git archive` 取提交源码（不看工作区），按提交里的 `requirements.lock` 取第三方 wheel（`--wheel-cache` 里架构与哈希对得上的直接复用，缺的在 Docker 里用 pip 下载，与发布工具同一个镜像与平台标签）、从提交源码构建项目 wheel，再按提交里的 Dockerfile 构建两个镜像（11/12 起是 `tkos/world-ontology-{runtime,worker}:<R>-amd64`，版本标签是包版本，修订标签是完整提交号）。构建后在镜像里核对 `/opt/tkos/docs` 下 0.2 的 profile、契约、登记与支持登记和提交源码逐字节一致、协议支持集合含 `tkos.world/0.2`。产物在 `~/tkos-world-02-build/world-ontology-$R-amd64/`：`world-ontology-$R-src.tar.gz`、`world-ontology-$R-amd64-images.tar.gz`、`build-manifest.json`（含 `.env` 要写的 digest 引用）、`SHA256SUMS`（11/11 及以前是 `$B/` 下的 `world-02-$R-src.tar.gz`、`$B-images.tar.gz`）。输出目录已存在就拒绝。外接后传到主机的 `releases/$R/build`，按 `external-swap/README.md` 换版。
+脚本用 `git archive` 取提交源码（不看工作区），按提交里的 `requirements.lock` 取第三方 wheel（`--wheel-cache` 里架构与哈希对得上的直接复用，缺的在 Docker 里用 pip 下载，与发布工具同一个镜像与平台标签）、从提交源码构建项目 wheel，再按提交里的 Dockerfile 构建两个镜像（11/16 起是 `tkos/world-ontology-{runtime,worker}:v<版本>-amd64`，11/12–11/16 是 `:<R>-amd64`；OCI 版本标签是包版本，修订标签是完整提交号，`TKOS_WORLD_BUILD` 是发布号）。构建后在镜像里核对 `/opt/tkos/docs` 下 0.2 的 profile、契约、登记与支持登记和提交源码逐字节一致、协议支持集合含 `tkos.world/0.2`。产物在 `~/tkos-world-02-build/world-ontology-$R-amd64/`：`world-ontology-$R-src.tar.gz`、`world-ontology-$R-amd64-images.tar.gz`、`build-manifest.json`（`images.*.reference` 就是 `.env` 要写的 `<仓库>:v<版本>-amd64@<镜像 id>`）、`SHA256SUMS`（11/11 及以前是 `$B/` 下的 `world-02-$R-src.tar.gz`、`$B-images.tar.gz`）。输出目录已存在就拒绝。外接后传到主机的 `releases/$R/build`，按 `external-swap/README.md` 换版。
 
 ```bash
 # 11/12 起的构建，传到外接后的固定目录（下文第 2 节起是自带库时期的步骤，用的还是旧的 $APP、$B）

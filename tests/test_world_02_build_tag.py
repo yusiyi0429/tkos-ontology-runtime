@@ -1,9 +1,14 @@
 """world image tags carry a release number (build date + same-day sequence), never a commit id or world-02.
 
-2026-11-12 起（本人定）仓库名是 tkos/world-ontology-runtime、tkos/world-ontology-worker，标签 <发布号>-<架构>，
-包名带 world-ontology；旧名 tkos/ontology-*:world-02-* 只作主机上的回滚引用，新构建不许再产出。
+2026-11-12 起（本人定）仓库名是 tkos/world-ontology-runtime、tkos/world-ontology-worker，包名带 world-ontology；
+旧名 tkos/ontology-*:world-02-* 只作主机上的回滚引用，新构建不许再产出。
+2026-11-16 起（本人定：docker ps 要看得出名字和版本号）镜像标签是 v<版本>-<架构>，不带发布号；发布号留在包名、
+输出目录、清单和镜像的 TKOS_WORLD_BUILD 里。清单的 images.*.reference 是 <仓库>:v<版本>-<架构>@<镜像 id>，
+换版套件的 image_refs.py 认它。
 """
 import importlib.util
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -16,7 +21,12 @@ _offline = importlib.util.spec_from_file_location("offline_prepare_images", ROOT
 prepare_images = importlib.util.module_from_spec(_offline)
 _offline.loader.exec_module(prepare_images)
 
+_refs = importlib.util.spec_from_file_location("world_swap_image_refs_for_build", ROOT / "deploy/world-02/external-swap/image_refs.py")
+image_refs = importlib.util.module_from_spec(_refs)
+_refs.loader.exec_module(image_refs)
+
 COMMIT = "2195811db8b6db728ec42349f7892f2ec8969fa0"
+IMAGE_ID = "sha256:" + "a" * 64
 
 
 def test_release_tag_uses_date_and_sequence():
@@ -47,29 +57,71 @@ def test_repositories_and_package_names_follow_the_new_naming():
         assert "world-02" not in name
 
 
+def test_the_image_tag_is_the_version_and_architecture():
+    assert build_images.image_tag("0.13.0", "amd64") == "v0.13.0-amd64"
+    assert build_images.image_tag("1.2.30", "arm64") == "v1.2.30-arm64"
+
+
+@pytest.mark.parametrize("version", ["0.13", "v0.13.0", "0.13.0rc1", "0.13.0-rc1", "0.13.0 ", "", "0.13.0.1"])
+def test_the_image_tag_refuses_anything_but_x_y_z(version):
+    with pytest.raises(ValueError, match="VERSION_FORMAT"):
+        build_images.image_tag(version, "amd64")
+
+
+def test_the_version_is_read_from_the_commit_pyproject():
+    head = subprocess.run(["git", "-C", str(ROOT), "show", "HEAD:pyproject.toml"], capture_output=True, text=True,
+                          check=True).stdout
+    assert build_images.read_version(head) == build_images.read_version((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert build_images.VERSION.fullmatch(build_images.read_version(head))
+    with pytest.raises(ValueError, match="VERSION_MISSING"):
+        build_images.read_version('[project]\nname = "x"\n')
+
+
 def test_the_new_names_pass_the_check():
     for repository in build_images.REPOSITORIES.values():
-        build_images.check_image_name(f"{repository}:20261112.1-amd64", "20261112.1", "amd64", COMMIT)
+        build_images.check_image_name(f"{repository}:v0.13.0-amd64", "0.13.0", "amd64", COMMIT)
 
 
 @pytest.mark.parametrize(("image", "problem"), [
-    ("tkos/ontology-runtime:20261112.1-amd64", "LEGACY_REPOSITORY:tkos/ontology-runtime"),
+    ("tkos/ontology-runtime:v0.13.0-amd64", "LEGACY_REPOSITORY:tkos/ontology-runtime"),
     ("tkos/ontology-worker:world-02-20261112.1-amd64", "LEGACY_REPOSITORY:tkos/ontology-worker"),
-    ("tkos/world-ontology-runtime:world-02-20261112.1-amd64", "WORLD_02_IN_NAME"),
-    ("tkos/world-ontology-runtime:20261112.1-2195811-amd64", "SHORT_SHA_IN_TAG:2195811"),
+    ("tkos/world-ontology-runtime:world-02-v0.13.0-amd64", "WORLD_02_IN_NAME"),
+    ("tkos/world-ontology-runtime:v0.13.0-2195811-amd64", "SHORT_SHA_IN_TAG:2195811"),
     ("tkos/world-ontology-runtime:2195811db8-amd64", "SHORT_SHA_IN_TAG:2195811"),
-    ("tkos/world-ontology-runtime:20261112.2-amd64", "TAG:20261112.2-amd64"),
-    ("tkos/world-02-runtime:20261112.1-amd64", "REPOSITORY:tkos/world-02-runtime"),
+    ("tkos/world-ontology-runtime:20261112.1-amd64", "TAG:20261112.1-amd64"),     # 11/12–11/16 的发布号标签
+    ("tkos/world-ontology-runtime:v0.12.0-amd64", "TAG:v0.12.0-amd64"),
+    ("tkos/world-ontology-runtime:v0.13.0-arm64", "TAG:v0.13.0-arm64"),
+    ("tkos/world-02-runtime:v0.13.0-amd64", "REPOSITORY:tkos/world-02-runtime"),
 ])
-def test_the_check_refuses_old_names_world_02_and_short_shas(image, problem):
+def test_the_check_refuses_old_names_world_02_short_shas_and_other_tags(image, problem):
     with pytest.raises(ValueError, match="IMAGE_NAME") as refused:
-        build_images.check_image_name(image, "20261112.1", "amd64", COMMIT)
+        build_images.check_image_name(image, "0.13.0", "amd64", COMMIT)
     assert problem in str(refused.value)
 
 
 def test_the_check_needs_the_full_commit():
     with pytest.raises(ValueError, match="COMMIT_NOT_FULL"):
-        build_images.check_image_name("tkos/world-ontology-runtime:20261112.1-amd64", "20261112.1", "amd64", "2195811")
+        build_images.check_image_name("tkos/world-ontology-runtime:v0.13.0-amd64", "0.13.0", "amd64", "2195811")
+
+
+def test_the_manifest_entry_pins_the_version_tag_by_digest():
+    entry = build_images.image_entry("tkos/world-ontology-runtime", IMAGE_ID, "amd64", "0.13.0", COMMIT)
+    assert entry == {"tag": "tkos/world-ontology-runtime:v0.13.0-amd64", "id": IMAGE_ID,
+                     "reference": f"tkos/world-ontology-runtime:v0.13.0-amd64@{IMAGE_ID}", "architecture": "amd64",
+                     "version": "0.13.0", "revision": COMMIT}
+
+
+def test_the_swap_kit_accepts_what_the_build_writes(tmp_path):
+    # 构建清单写出来的样子，换版套件的 image_refs.py new 直接给出同一个引用（h6 写进 .env 的就是它）
+    images = {role: build_images.image_entry(repository, "sha256:" + digit * 64, "amd64", "0.13.0", COMMIT)
+              for (role, repository), digit in zip(build_images.REPOSITORIES.items(), "ab")}
+    manifest = tmp_path / "build-manifest.json"
+    manifest.write_text(json.dumps({"schema_version": "tkos.world-ontology-build/3", "release": "20261120.1",
+                                    "commit": COMMIT, "tag": build_images.release_tag("20261120.1", "amd64"),
+                                    "architecture": "amd64", "version": "0.13.0", "images": images}), encoding="utf-8")
+    for role in ("runtime", "worker"):
+        assert image_refs.reference(str(manifest), "20261120.1", role, allow_legacy=False) == images[role]["reference"]
+        assert image_refs.reference(str(manifest), "20261120.1", role, allow_legacy=True) == images[role]["reference"]
 
 
 def test_the_offline_bundle_builds_the_same_repositories():

@@ -195,9 +195,10 @@ services:
 
   # 远程 MCP（ADR-0017）：Streamable HTTP 的 /mcp，用 API 镜像里的 tkos-world-mcp-remote。不连库、不持凭证，
   # 每个会话用调用者自己的凭证转给 runtime-api。只在给了 TKOS_WORLD_PUBLIC_URL 时由 start-offline.sh 起。
+  # WORLD_MCP_IMAGE 是 API 镜像的另一个名字（同 compose.external.yaml）；.env 没有这一行就用 API 那一行。
   world-mcp:
     <<: *runtime-security
-    image: ${RUNTIME_API_IMAGE}
+    image: ${WORLD_MCP_IMAGE:-${RUNTIME_API_IMAGE}}
     platform: linux/${TARGET_ARCH}
     profiles: [remote-mcp]
     command: [tkos-world-mcp-remote]

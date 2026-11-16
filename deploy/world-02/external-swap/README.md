@@ -14,7 +14,7 @@
 | 对象存储 | MinIO root 列版本、镜像当前版本 | 桶的只读备份账号只列版本（`object-inventory`）；桶自己的备份归对象存储负责人 |
 | MinIO 应用密钥 | 每版 `sudo cp -a` 到新发布目录 | 固定在 `secrets/`，不随版本复制，不再要 sudo |
 | 部署文件 | 跟着发布目录 | 固定目录里的 `compose.yaml`、`db_admin.py`、`db_backup.sh`；h6 换之前把现行的留底到换前那一版的发布目录下的 `deployed/` |
-| 镜像 | `tkos/ontology-*:world-02-<发布号>-amd64`，`.env` 写标签 | 11/12 起 `tkos/world-ontology-*`，`.env` 按 digest 引用；11/16 起写成 `<仓库>:v<版本>-amd64@sha256:<镜像 id>`（见下文「镜像命名」） |
+| 镜像 | `tkos/ontology-*:world-02-<发布号>-amd64`，`.env` 写标签 | 11/12 起 `tkos/world-ontology-*`，`.env` 按 digest 引用；11/16 起写成 `<仓库>:v<版本>-amd64@sha256:<镜像 id>`；11/17 起 world-mcp 用 API 镜像的另一个名字 `tkos/world-ontology-mcp`（见下文「镜像命名」） |
 
 ## 固定目录
 
@@ -37,12 +37,17 @@
 
 - 新版：仓库 `tkos/world-ontology-runtime`、`tkos/world-ontology-worker`。20261116.1 及以前的构建标签是 `<发布号>-amd64`，包是 `world-ontology-<发布号>-src.tar.gz`、`world-ontology-<发布号>-amd64-images.tar.gz`（`build_images.py` 产出，它拒绝标签里出现 `world-02`、旧仓库名或提交的短 SHA）。
 - `.env`（11/16 本人定：`docker ps` 要看得出名字和版本号，标签只带版本号和架构、不带内部构建号）：
-  `RUNTIME_API_IMAGE=tkos/world-ontology-runtime:v0.12.0-amd64@sha256:<镜像 id>`（worker 同理）。版本取构建清单的 `version`、架构取 `architecture`、镜像 id 取 `images.*.id`；内容仍按 digest 锁定，标签只管显示。h6 改这两行。
+  `RUNTIME_API_IMAGE=tkos/world-ontology-runtime:v0.12.0-amd64@sha256:<镜像 id>`（worker 同理）。版本取构建清单的 `version`、架构取 `architecture`、镜像 id 取 `images.*.id`；内容仍按 digest 锁定，标签只管显示。h6 改这两行和下面的 `WORLD_MCP_IMAGE`。
   - 本机 Docker 29.9.3（containerd 镜像库）、compose 5.7.0 实测：容器的 `Config.Image` 原样是这一串；`docker ps` 显示 `<仓库>:v<版本>-amd64`，前提是主机上同仓库还有指向这个镜像的标签（哪个标签都行，一个都没有了就只显示镜像 id）；`docker compose ps` 显示带 digest 的整串。只写 `<仓库>@sha256:<id>`（11/12–11/16）时 `docker ps` 只显示镜像 id。
   - h6 第 1 步加载镜像、核过镜像 id 之后，按镜像 id 执行 `docker tag <镜像 id> <仓库>:v<版本>-amd64`（两个镜像各一次）：`docker images` 看得到版本号，以后删了 `<发布号>-amd64` 标签 `docker ps` 也照样显示名字。已经指向这一版就跳过；同名标签指向别的镜像（例如 GitHub Release 离线包里同版本号、另一次构建的镜像）就改指这一版，那个镜像本身不删。h1 第 2 节先报一次主机上这个标签现在指向哪里。打标签不影响正在跑的容器。
   - 换版前的那一版（回滚用）`.env` 是什么写法就认什么（`image_refs.py prev` 读 `.env`）：11/16 之前换上的 `<仓库>@sha256:<id>`、之后换上的 `<仓库>:v<版本>-amd64@sha256:<id>`、旧名标签都行，但镜像 id 必须是那一版构建清单里的。
   - 11/16 以后的 `build_images.py` 直接打 `v<版本>-amd64` 标签、清单的 `reference` 就是上面那种；`image_refs.py` 两种清单都认，h6 第 1 步遇到这种构建时标签已在、跳过。同一个版本号这次有两份镜像：内部构建 20261116.1 和 GitHub Release 离线包，镜像 id 不同；「一个版本只有一份镜像」下次做。主机镜像库要能按 digest 找 `docker load` 进来的镜像：containerd 镜像库能（本机 11/12 实测），旧的 graphdriver 镜像库不能。h1 用换前那版的镜像先试一次，h6 加载新版后、改 `.env` 前再核一次，找不到就停。
-- h1、h6 的 swap：新版不是新命名、或清单没有合法的 `version` 就停（`image_refs.py new`）；`.env` 改完不是 `<新仓库>:v<版本>-amd64@<这一版的镜像 id>` 也停（`image_refs.py env`）。换前那一版是回滚用的，新旧命名都认（`image_refs.py prev`，读 `kit.env` 的 `PREV_BUILD` 下的构建清单和现在的 `.env`）。h6 第 0 步、h1 核换前的容器，h6 起服务后、h7 核换后的容器，都是核容器跑的是 `.env` 里那一串（`Config.Image` 就是它，或只剩 `<仓库>:<标签>` 而容器的镜像 id 等于那个 digest）；h7 另外核 `docker ps` 显示的名字，对不上只提示。
+- world-mcp 的名字（11/17 起，本人 11/16 定：`docker ps` 要分得出 runtime-api 和 world-mcp；不重出镜像、不拆镜像）：
+  `WORLD_MCP_IMAGE=tkos/world-ontology-mcp:v0.12.2-amd64@sha256:<API 镜像 id>`，只有 world-mcp 用。值是构建清单的 `images.mcp.reference`，镜像 id 与 `images.runtime` 相同。compose 写 `${WORLD_MCP_IMAGE:-${RUNTIME_API_IMAGE}}`，`.env` 没有这一行就用 API 那一行。
+  - 本机 Docker 29.9.3、compose 5.7.0 实测（11/17，busybox 打两个仓库名）：两个容器各自的 `Config.Image` 原样保留，`docker ps` 各显示自己的 `<仓库>:<标签>`。主机上 mcp 仓库没有指向这个镜像的标签时，world-mcp 只显示镜像 id；按镜像 id 补打上标签，正在跑的容器马上显示回名字，不用重起。
+  - h6 第 1 步按镜像 id 打上 `tkos/world-ontology-mcp:v<版本>-amd64`（规则同上）。第 2 步改三行：换前 `.env` 没有 `WORLD_MCP_IMAGE`（20261116.2 及以前）就补在末尾，行数加一。回退拷回的旧 `.env` 没有这一行，world-mcp 照旧跑 API 那一行。
+  - 换前那一版的清单没有 `images.mcp`、或 `.env` 没有（或空着）这一行时，`image_refs.py prev … mcp` 给的是 API 那一个：h1、h6 第 0 步按它核 world-mcp。
+- h1、h6 的 swap：新版不是新命名、清单没有合法的 `version`、或没有 `images.mcp` 就停（`image_refs.py new`）；`.env` 改完不是 `<新仓库>:v<版本>-amd64@<这一版的镜像 id>` 也停（`image_refs.py env`）。换前那一版是回滚用的，新旧命名都认（`image_refs.py prev`，读 `kit.env` 的 `PREV_BUILD` 下的构建清单和现在的 `.env`）。h6 第 0 步、h1 核换前的容器，h6 起服务后、h7 核换后的容器，都是核容器跑的是 `.env` 里那一串（`Config.Image` 就是它，或只剩 `<仓库>:<标签>` 而容器的镜像 id 等于那个 digest）；h7 另外核 `docker ps` 显示的名字，对不上只提示。
 - db-backup 11/12 起用 API 镜像里的 PG 17 客户端（`compose.external.yaml`），`.env` 不再要 `POSTGRES_CLIENT_IMAGE`。**过渡**：主机现行的部署文件还是旧的，它的 db-backup 用 `POSTGRES_CLIENT_IMAGE`（`tkos/offline-postgres-pgvector:v0.10.0-amd64`），h1 第 6 节和 h2 都靠它，而这个镜像 11/12 10:26 在 app-host-1 上被清理删了。第一次换到带客户端的版本之前，先从主机上 v0.10.0 离线包的 `images.tar.gz` 重新 `docker load` 它（本人 11/12 定）；h1 发现现行 compose 还用它而它不在就报停。h6 装上新部署文件后就不再用它，`.env` 里那一行留着无害，下次整理 `.env` 时删。回滚到 20261111.2 时拷回的旧部署文件又会用它，所以回滚窗口内不要删这个镜像。db-backup 报 `backup_client_missing`（带 `missing` 列出缺的程序）就是它跑的镜像里没有 PG 客户端，通常是新部署文件配了旧 `.env`（只拷回了一半）：照 h6 打印的回退命令把 `.env` 和部署文件一起拷回。
 
 ## 怎么用
@@ -72,7 +77,7 @@
 
 h1 开头先核服务版本（A18，11/12 本人定：服务每次换版都要换版本号）：新包构建清单的 `version` 和线上 API 本机端口上 `/openapi.json` 的 `info.version` 相同、或有一个读不到，h1 打印「停下：…」、退出码 2，后面几节都不核；`kit.env` 的 `OPENAPI_VERSION` 要写新包的版本，不一致 h1 报「不对」。
 
-和自带库时期同序：h1 → h2 → h6（核构建 → 加载镜像、打 `v<版本>-amd64` 标签 → `.env` 只改两行（`<仓库>:v<版本>-amd64@<镜像 id>`）→ 装部署文件 → 预检 → 换前读取 → 停三个容器 → 快照 → migrate → grants、verify → 起服务 → 探活 → 快照）→ h7。h6 核套件的部署文件和这一版源码里的逐字节相同，所以套件要用这一版的提交生成。回退：拷回 `.env` 和留底的部署文件，在固定目录里重新起三个容器；库不回退。
+和自带库时期同序：h1 → h2 → h6（核构建 → 加载镜像、打 `v<版本>-amd64` 标签（含 world-mcp 的 `tkos/world-ontology-mcp`）→ `.env` 只改三行（API、Worker、`WORLD_MCP_IMAGE`，都是 `<仓库>:v<版本>-amd64@<镜像 id>`；最后一行换前没有就补上）→ 装部署文件 → 预检 → 换前读取 → 停三个容器 → 快照 → migrate → grants、verify → 起服务 → 探活 → 快照）→ h7。h6 核套件的部署文件和这一版源码里的逐字节相同，所以套件要用这一版的提交生成。回退：拷回 `.env` 和留底的部署文件，在固定目录里重新起三个容器；库不回退。
 
 ## 没做到的
 

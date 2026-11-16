@@ -30,10 +30,12 @@
 
 **命名（11/12 起，本人定）**：自建的两个镜像是 `tkos/world-ontology-runtime`、`tkos/world-ontology-worker`。标签 11/16 起是 `v<版本>-<架构>`（版本取提交里 `pyproject.toml` 的 `version`），如 `tkos/world-ontology-runtime:v0.13.0-amd64`，不带发布号；11/12–11/16 的构建标签是 `<发布号>-<架构>`，如 `20261116.1-amd64`。包是 `world-ontology-<R>-src.tar.gz`、`world-ontology-<R>-amd64-images.tar.gz`，本机构建目录 `world-ontology-<R>-amd64/`，主机发布目录 `/srv/app/apps/tkos-prod-world-ontology/releases/<R>/`。生产 `.env` 按 digest 引用：11/16 起（本人定，`docker ps` 要看得出名字和版本号）写成 `tkos/world-ontology-runtime:v<版本>-amd64@sha256:<镜像 id>`，h6 加载后按镜像 id 打上 `v<版本>-amd64` 标签；之前是 `tkos/world-ontology-runtime@sha256:<镜像 id>`（构建清单的 `images.*.reference`）。`build_images.py` 拒绝标签里出现 `world-02`、旧仓库名或提交的短 SHA；换版按 `external-swap/README.md` 的「镜像命名」。
 
+**world-mcp 的名字（11/17 起，本人 11/16 定：`docker ps` 要分得出 runtime-api 和 world-mcp）**：不重出镜像、不拆镜像。`build_images.py` 在 API 镜像上多打一个 `tkos/world-ontology-mcp:v<版本>-<架构>`，构建清单多一项 `images.mcp`（`id` 与 `images.runtime` 相同），`docker save` 带上它。生产 `.env` 多一行 `WORLD_MCP_IMAGE=tkos/world-ontology-mcp:v<版本>-amd64@sha256:<API 镜像 id>`，只有 world-mcp 用；runtime-api 和 migrate、db-backup、control 等一次性服务照旧用 `tkos/world-ontology-runtime`。compose 写 `${WORLD_MCP_IMAGE:-${RUNTIME_API_IMAGE}}`，`.env` 没有这一行（回退拷回的旧 `.env`）就用 API 那一行。
+
 **11/04–11/11 的命名**：两个镜像标签是 `tkos/ontology-runtime:world-02-<发布号>-<架构>`（worker 同），如 `world-02-20261110.1-amd64`；线上 20261111.2 仍是这个名字，它和以前的都是回滚引用，保留原名，不改不删。下面第 1、2、9.5 节等自带库时期的步骤按这套旧名写，外接后的换版不再照它们做。
 
 - 标签里不放 Git 提交号，短提交做后缀也不行。完整提交号只写在镜像的 OCI 标签 `org.opencontainers.image.revision` 和 `build-manifest.json` 里，后者同时记发布号、镜像 ID 和架构。
-- 同一个发布号只构建一次：`build_images.py` 遇到已存在的输出目录就拒绝，当天第二次构建用下一个序号。镜像标签不重新指向：本机已有同名的 `v<版本>-<架构>` 标签也拒绝（A18 每次换版都换版本号）。同版本的 GitHub Release 离线包（`prepare_images.py`）也打这个标签，两边是两次构建、镜像 id 不同；同一台机器上先构建了离线包的话，确认它已打包、不再要之后先 `docker rmi` 那个标签。「一个版本只有一份镜像」还没做。
+- 同一个发布号只构建一次：`build_images.py` 遇到已存在的输出目录就拒绝，当天第二次构建用下一个序号。镜像标签不重新指向：本机已有同名的 `v<版本>-<架构>` 标签也拒绝（A18 每次换版都换版本号；三个名字都查，含 `tkos/world-ontology-mcp`）。同版本的 GitHub Release 离线包（`prepare_images.py`）也打这几个标签，两边是两次构建、镜像 id 不同；同一台机器上先构建了离线包的话，确认它已打包、不再要之后先 `docker rmi` 这三个标签。「一个版本只有一份镜像」还没做。
 - 源码目录、构建产物目录跟着用发布号：11/04–11/11 是 `releases/world-02-<R>`、`world-02-<R>-amd64/`，11/12 起见上面。
 - 11/04 以前的标签和目录用短提交号（如 `world-02-2195811-amd64`、`world-02-f142f48-amd64`）。它们是回滚要用的引用，保留原名，不改不删。
 

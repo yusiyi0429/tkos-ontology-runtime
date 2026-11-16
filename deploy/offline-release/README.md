@@ -2,6 +2,8 @@
 
 2026-11-12 起每个架构包只含两个 Linux 镜像：Runtime API（`tkos/world-ontology-runtime`，带备份用的 PG 17 客户端）与 Runtime Worker（`tkos/world-ontology-worker`），以及外接版部署文件（ADR-0019）。PostgreSQL、MinIO、MinIO Client 镜像不再随包：库和对象存储由使用方提供。Clark、Nginx、模型服务、凭据、数据库备份和业务数据不在包内。
 
+2026-11-17 起 API 镜像在包里还有一个名字 `tkos/world-ontology-mcp:<版本>-<架构>`（同一个镜像 id，不是第三个镜像），只有 world-mcp 用，`docker ps` 分得出两个容器。`.env` 样例里是 `WORLD_MCP_IMAGE`；删掉这一行，world-mcp 就用 `RUNTIME_API_IMAGE`。
+
 v0.10.0 及以前的包带五个镜像、用自带库的 `compose.yaml` 和 `start-offline.sh`；那两个文件留在仓库里给旧实例和验收用，不再进包。
 
 ## 0. 使用方要先准备好
@@ -20,7 +22,7 @@ cd tkos-ontology-runtime-<版本>-linux-ARCH
 python3 deploy/offline-release/verify_bundle.py . --load
 ```
 
-校验器拒绝缺少组件、额外镜像、架构不符、内部哈希不符或危险归档路径，并核外接版 compose 恰好引用这两个镜像。`--load` 只写入本机镜像库，不启动服务。
+校验器拒绝缺少组件、额外镜像、架构不符、内部哈希不符或危险归档路径，并核外接版 compose 恰好引用包里的名字（两个镜像的标签，加 API 镜像给 world-mcp 的那个名字）。`--load` 只写入本机镜像库，不启动服务。
 
 ## 2. 摆固定目录
 

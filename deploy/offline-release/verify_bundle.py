@@ -2,6 +2,7 @@
 """Verify an extracted or compressed TKOS offline bundle; optionally load images.
 
 2026-11-12 起的包只有 Runtime API、Worker 两个镜像和外接版部署文件（compose.external.yaml、external.env.example）。
+2026-11-17 起 API 镜像还带 world-mcp 用的另一个名字（组件的 aliases）：包里的名字是各组件的标签加别名。
 """
 from __future__ import annotations
 
@@ -97,7 +98,8 @@ def verify(root: Path, load: bool) -> dict:
             manifest.get("contains_secrets"), manifest.get("contains_database_dump")) != (
             "tkos.offline-bundle/2", "linux", arch, len(COMPONENTS), False, False, False):
         raise RuntimeError("BUNDLE_HEADER_MISMATCH")
-    if arch not in {"amd64", "arm64"} or set(manifest.get("components", {})) != COMPONENTS:
+    if arch not in {"amd64", "arm64"} or set(manifest.get("components", {})) != COMPONENTS or not all(
+            isinstance(recorded.get("aliases"), list) for recorded in manifest["components"].values()):
         raise RuntimeError("BUNDLE_COMPONENTS_MISMATCH")
 
     files = manifest.get("files", {})
@@ -127,7 +129,8 @@ def verify(root: Path, load: bool) -> dict:
         for member in source.getmembers():
             validate_member(member)
     platforms = docker_archive_platforms(root / "images.tar.gz")
-    expected_tags = {item["tag"] for item in manifest["components"].values()}
+    names = {component: [recorded["tag"], *recorded["aliases"]] for component, recorded in manifest["components"].items()}
+    expected_tags = {tag for tags in names.values() for tag in tags}
     if set(platforms) != expected_tags or any(platform != ("linux", arch) for platform in platforms.values()):
         raise RuntimeError("DOCKER_ARCHIVE_IMAGE_SET_MISMATCH")
     if any("clark" in tag.lower() for tag in expected_tags):
@@ -138,9 +141,10 @@ def verify(root: Path, load: bool) -> dict:
     if load:
         run(["docker", "load", "--input", str(root / "images.tar.gz")])
         for component, recorded in manifest["components"].items():
-            item = json.loads(run(["docker", "image", "inspect", recorded["tag"]]))[0]
-            if item.get("Id") != recorded.get("id") or (item.get("Os"), item.get("Architecture")) != ("linux", arch):
-                raise RuntimeError(f"LOADED_IMAGE_MISMATCH:{component}")
+            for tag in names[component]:
+                item = json.loads(run(["docker", "image", "inspect", tag]))[0]
+                if item.get("Id") != recorded.get("id") or (item.get("Os"), item.get("Architecture")) != ("linux", arch):
+                    raise RuntimeError(f"LOADED_IMAGE_MISMATCH:{component}")
         deploy = root / "deploy" / "offline-release"
         # 模板里的项目名还是占位（大写不合法），这里用 -p 给一个只为渲染的名字
         compose_images = run([

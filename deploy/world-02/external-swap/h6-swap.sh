@@ -6,7 +6,9 @@
 #   - migrate、grants、verify 用迁移身份（db-grants），快照用备份身份（db-backup，只读）；开工前先跑 db-preflight；
 #   - 部署文件（compose.yaml、db_admin.py、db_backup.sh）来自套件的 deploy/：和现行的不同就先把现行的留底到
 #     换前那一版的发布目录（$PREV_BUILD 的上一级）下的 deployed/，再换上。这就是规范说的「配置做不可变快照」的最小做法。
-#   swap 做什么：核上传的构建 → 加载两个镜像、打上 <仓库>:v<版本>-amd64 标签、解源码 → .env 只改两个应用镜像，改成
+#   swap 做什么：核上传的构建 → 加载两个镜像、打上 <仓库>:v<版本>-amd64 标签（API 镜像另打 world-mcp 用的
+#     tkos/world-ontology-mcp:v<版本>-amd64）、解源码 → .env 只改三个镜像引用（RUNTIME_API_IMAGE、RUNTIME_WORKER_IMAGE、
+#     WORLD_MCP_IMAGE，换前没有最后这一行就补上），都写成
 #     <仓库>:v<版本>-amd64@sha256:<镜像 id>（按 digest 锁定，docker ps 显示名字和版本；先备份）→ 装部署文件 → 预检 →
 #     换前认证并读取 → 停 world-mcp、API、Worker → 换前快照 → migrate → grants、verify → 起 API、Worker、world-mcp → 本机探活 → 换后快照。
 #   cutover 做什么：守卫（新项目没有容器、旧项目都停着、两个本机端口没人监听、备份身份取的指纹等于 BASELINE_FINGERPRINT）→
@@ -100,21 +102,21 @@ if [ "$MODE" = cutover ]; then
   if [ "$fp" != "$BASELINE_FINGERPRINT" ]; then die "备份身份取的指纹 ${fp:0:16}… 不等于 BASELINE_FINGERPRINT：恢复出来的库和导出的不一样"; fi
   echo "恢复出来的库的指纹＝最后一次导出：${fp:0:16}…"
 else
-  if [ -z "$RUNTIME_NEW" ] || [ -z "$WORKER_NEW" ]; then die "新版 $RELEASE 不是新命名 tkos/world-ontology-*、构建清单没有合法的 version，或读不了（见上面 image_refs 那行）"; fi
-  if [ -z "$RUNTIME_OLD" ] || [ -z "$WORKER_OLD" ]; then die "换前 $PREV_RELEASE 的构建清单（$PREV_BUILD）读不了或对不上（见上面 image_refs 那行；20261111.2 及以前的在 releases/world-02-<发布号>/build）"; fi
+  if [ -z "$RUNTIME_NEW" ] || [ -z "$WORKER_NEW" ] || [ -z "$MCP_NEW" ]; then die "新版 $RELEASE 不是新命名 tkos/world-ontology-*、构建清单没有合法的 version 或 images.mcp，或读不了（见上面 image_refs 那行）"; fi
+  if [ -z "$RUNTIME_OLD" ] || [ -z "$WORKER_OLD" ] || [ -z "$MCP_OLD" ]; then die "换前 $PREV_RELEASE 的构建清单（${PREV_BUILD}）读不了或对不上（见上面 image_refs 那行；20261111.2 及以前的在 releases/world-02-<发布号>/build）"; fi
   for svc in runtime-api world-mcp; do
-    c=$(cid "$svc")
-    if [ -z "$c" ] || ! image_is "$c" "$RUNTIME_OLD"; then die "$svc 跑的不是 $RUNTIME_OLD"; fi
+    c=$(cid "$svc") want=$(service_ref "$svc" OLD)
+    if [ -z "$c" ] || ! image_is "$c" "$want"; then die "$svc 跑的不是 $want"; fi
     if [ "$(workdir_of "$c")" != "$APP" ]; then die "$svc 的 compose working_dir 不是 $APP"; fi
   done
   c=$(cid runtime-worker)
   if [ -z "$c" ] || ! image_is "$c" "$WORKER_OLD"; then die "runtime-worker 跑的不是 $WORKER_OLD"; fi
-  for img in "$RUNTIME_OLD" "$WORKER_OLD"; do
+  for img in "$RUNTIME_OLD" "$WORKER_OLD" "$MCP_OLD"; do
     if ! docker image inspect "$img" >/dev/null 2>&1; then die "回滚要用的镜像不在主机上：$img"; fi
   done
-  if [ "$(env_value RUNTIME_API_IMAGE)" != "$RUNTIME_OLD" ] || [ "$(env_value RUNTIME_WORKER_IMAGE)" != "$WORKER_OLD" ]; then
-    die ".env 里的两个应用镜像不是 $PREV_RELEASE 的：先人工看"
-  fi
+  for svc in $RESIDENT; do
+    if [ "$(env_ref "$svc")" != "$(service_ref "$svc" OLD)" ]; then die ".env 给 $svc 的镜像不是 $PREV_RELEASE 的：先人工看"; fi
+  done
   if [ -e "$SRC" ] || [ -e "$BAK" ]; then
     die "目标已存在：$SRC 或 ${BAK}。上一次 h6 停下留下的？确认服务和库没动、.env 已拷回之后挪开（不删），再重跑 h2、h6"
   fi
@@ -155,7 +157,8 @@ PY
   # 指向这个镜像的标签时显示 <仓库>:v<版本>-amd64，一个都没有了就只显示镜像 id（本机 docker 29 实测）。按镜像 id 打上
   # v<版本> 标签：docker images 看得到版本，以后删了 <发布号> 标签 docker ps 也照样显示名字。
   # 已有同名标签指向别的镜像（比如 GitHub Release 离线包里同版本号、另一次构建的镜像）就改指这一版，那个镜像本身不动。
-  for img in "$RUNTIME_NEW" "$WORKER_NEW"; do
+  # world-mcp 的 tkos/world-ontology-mcp 同理：主机上这个仓库没有指向 API 镜像的标签，world-mcp 在 docker ps 上就只显示镜像 id。
+  for img in "$RUNTIME_NEW" "$WORKER_NEW" "$MCP_NEW"; do
     name=${img%@*} iid=${img#*@}
     was=$(docker image inspect "$name" --format '{{.Id}}' 2>/dev/null || true)
     if [ "$was" = "$iid" ]; then echo "标签已在：$name → ${iid:7:12}"; continue; fi
@@ -163,7 +166,7 @@ PY
     [ "$(docker image inspect "$name" --format '{{.Id}}' 2>/dev/null)" = "$iid" ] || die "标签 $name 没有指向 ${iid:0:19}"
     echo "打上标签：$name → ${iid:7:12}${was:+（原来指向 ${was:7:12}，已改指这一版）}"
   done
-  for img in "$RUNTIME_NEW" "$WORKER_NEW"; do
+  for img in "$RUNTIME_NEW" "$WORKER_NEW" "$MCP_NEW"; do
     if ! docker image inspect "$img" >/dev/null 2>&1; then die "加载后按 digest 找不到 ${img}：主机镜像库不支持按 digest 引用（.env 还没改），先报本人"; fi
   done
   mkdir -p "$SRC"
@@ -179,15 +182,19 @@ PY
     die "套件的 deploy/compose.yaml 和这一版源码里的 compose.external.yaml 不同"
   fi
 
-  echo "== 2 .env：先备份，再只改两个应用镜像（<仓库>:v<版本>-amd64@<镜像 id>）"
+  echo "== 2 .env：先备份，再只改三个镜像引用（<仓库>:v<版本>-amd64@<镜像 id>；换前没有 WORLD_MCP_IMAGE 就补在末尾）"
   cp -p "$APP/.env" "$BAK"
   STAGE=env
-  sed -i -E "s#^RUNTIME_API_IMAGE=.*#RUNTIME_API_IMAGE=$RUNTIME_NEW#; s#^RUNTIME_WORKER_IMAGE=.*#RUNTIME_WORKER_IMAGE=$WORKER_NEW#" "$APP/.env"
-  if [ "$(grep -c -F -x -e "RUNTIME_API_IMAGE=$RUNTIME_NEW" -e "RUNTIME_WORKER_IMAGE=$WORKER_NEW" "$APP/.env")" != 2 ]; then die ".env 的两个应用镜像没改对"; fi
-  if ! python3 "$HERE/image_refs.py" env "$APP/.env" "$RUNTIME_NEW" "$WORKER_NEW"; then die ".env 的两个应用镜像不是 <仓库>:v<版本>-amd64@<镜像 id> 的新版"; fi
-  if [ "$(grep -c '' "$APP/.env")" != "$(grep -c '' "$BAK")" ]; then die ".env 行数变了"; fi
-  if [ "$(diff "$BAK" "$APP/.env" | grep -c '^>' || true)" != 2 ]; then die ".env 改动的不是恰好 2 行"; fi
-  echo ".env 换了两行（sha256 前 ${BAK##*/} $(sha "$BAK" | cut -c1-16) → 后 $(sha "$APP/.env" | cut -c1-16)）"
+  sed -i -E "s#^RUNTIME_API_IMAGE=.*#RUNTIME_API_IMAGE=$RUNTIME_NEW#; s#^RUNTIME_WORKER_IMAGE=.*#RUNTIME_WORKER_IMAGE=$WORKER_NEW#; s#^WORLD_MCP_IMAGE=.*#WORLD_MCP_IMAGE=$MCP_NEW#" "$APP/.env"
+  added=0
+  if ! grep -q '^WORLD_MCP_IMAGE=' "$APP/.env"; then printf 'WORLD_MCP_IMAGE=%s\n' "$MCP_NEW" >> "$APP/.env"; added=1; fi
+  if [ "$(grep -c -F -x -e "RUNTIME_API_IMAGE=$RUNTIME_NEW" -e "RUNTIME_WORKER_IMAGE=$WORKER_NEW" -e "WORLD_MCP_IMAGE=$MCP_NEW" "$APP/.env")" != 3 ]; then die ".env 的三个镜像引用没改对"; fi
+  if ! python3 "$HERE/image_refs.py" env "$APP/.env" "$RUNTIME_NEW" "$WORKER_NEW" "$MCP_NEW"; then die ".env 的三个镜像引用不是 <仓库>:v<版本>-amd64@<镜像 id> 的新版"; fi
+  if [ "$(grep -c '' "$APP/.env")" != "$(( $(grep -c '' "$BAK") + added ))" ]; then die ".env 行数不对"; fi
+  if [ "$(diff "$BAK" "$APP/.env" | grep -c '^>' || true)" != 3 ]; then die ".env 改动的不是恰好 3 行"; fi
+  note=
+  [ "$added" = 0 ] || note="WORLD_MCP_IMAGE 是新补的；"
+  echo ".env 换了三行（${note}sha256 前 ${BAK##*/} $(sha "$BAK" | cut -c1-16) → 后 $(sha "$APP/.env" | cut -c1-16)）"
 fi
 
 echo "== 3 部署文件：和套件的不同就先留底，再换上"
@@ -270,8 +277,7 @@ echo "== 8 起 API、Worker，再起 world-mcp（只动这三个；没有数据�
 STAGE=starting
 dc up -d --no-deps --no-build --pull never --wait runtime-api runtime-worker
 dc --profile remote-mcp up -d --no-deps --no-build --pull never --wait world-mcp
-for svc in runtime-api world-mcp; do image_is "$(cid "$svc")" "$RUNTIME_NEW" || die "$svc 起来后不是 $RUNTIME_NEW"; done
-image_is "$(cid runtime-worker)" "$WORKER_NEW" || die "runtime-worker 起来后不是 $WORKER_NEW"
+for svc in $RESIDENT; do want=$(service_ref "$svc" NEW); image_is "$(cid "$svc")" "$want" || die "$svc 起来后不是 $want"; done
 for svc in $RESIDENT; do [ "$(workdir_of "$(cid "$svc")")" = "$APP" ] || die "$svc 的 compose working_dir 不是 $APP"; done
 
 echo "== 9 本机探活"

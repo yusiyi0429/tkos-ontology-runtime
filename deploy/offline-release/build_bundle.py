@@ -2,6 +2,8 @@
 """Create one checksummed two-image offline bundle (Runtime API, Worker) from a verified image set.
 
 2026-11-12 起（本人定）包里不带 PostgreSQL、MinIO、mc 镜像，只带外接版部署文件：库和对象存储由使用方提供（ADR-0019）。
+2026-11-17 起 API 镜像还带 world-mcp 用的另一个名字（组件的 aliases），docker save 一并带上；包里 .env 样例引用的镜像
+必须正好是包里的这些名字。
 """
 from __future__ import annotations
 
@@ -53,14 +55,35 @@ def validate_image_set(path: Path, release: str, source_ref: str, arch: str) -> 
         raise RuntimeError("IMAGE_SET_COMPONENTS_MISMATCH")
     tags: set[str] = set()
     for component, recorded in data["images"].items():
-        tag = recorded.get("tag", "")
-        if "clark" in component.lower() or "clark" in tag.lower() or tag in tags:
-            raise RuntimeError("IMAGE_SET_TAG_REJECTED")
-        item = json.loads(run(["docker", "image", "inspect", tag]))[0]
-        if item.get("Id") != recorded.get("id") or item.get("Os") != "linux" or item.get("Architecture") != arch:
-            raise RuntimeError(f"IMAGE_SET_LOCAL_MISMATCH:{component}")
-        tags.add(tag)
+        aliases = recorded.get("aliases")
+        if not isinstance(aliases, list) or not all(isinstance(alias, str) for alias in aliases):
+            raise RuntimeError(f"IMAGE_SET_ALIASES_INVALID:{component}")
+        for tag in (recorded.get("tag", ""), *aliases):
+            if "clark" in component.lower() or "clark" in tag.lower() or tag in tags:
+                raise RuntimeError("IMAGE_SET_TAG_REJECTED")
+            item = json.loads(run(["docker", "image", "inspect", tag]))[0]
+            if item.get("Id") != recorded.get("id") or item.get("Os") != "linux" or item.get("Architecture") != arch:
+                raise RuntimeError(f"IMAGE_SET_LOCAL_MISMATCH:{component}")
+            tags.add(tag)
     return data
+
+
+def bundle_tags(image_set: dict) -> list[str]:
+    """docker save 的全部名字：每个组件的标签和它的别名。"""
+    return [tag for name in sorted(COMPONENTS)
+            for tag in (image_set["images"][name]["tag"], *image_set["images"][name]["aliases"])]
+
+
+def env_template(text: str, release: str, arch: str, tags: list[str]) -> str:
+    """渲染包里的 .env 样例；渲染后引用的镜像（*_IMAGE）必须正好是包里的 tags。"""
+    rendered = text.replace("__RELEASE__", release).replace("__ARCH__", arch)
+    if "__RELEASE__" in rendered or "__ARCH__" in rendered:
+        raise RuntimeError("ENV_TEMPLATE_NOT_RENDERED")
+    images = {value for key, _, value in (line.partition("=") for line in rendered.splitlines() if not line.startswith("#"))
+              if key.endswith("_IMAGE")}
+    if images != set(tags):
+        raise RuntimeError("ENV_TEMPLATE_IMAGES_MISMATCH")
+    return rendered
 
 
 def gzip_file(source: Path, target: Path) -> None:
@@ -123,10 +146,8 @@ def main() -> None:
             raise RuntimeError(f"DEPLOY_FILE_MISSING:{name}")
         shutil.copy2(source, deploy / name)
     env_path = deploy / ENV_TEMPLATE
-    rendered = env_path.read_text(encoding="utf-8").replace("__RELEASE__", args.release).replace("__ARCH__", args.arch)
-    if "__RELEASE__" in rendered or "__ARCH__" in rendered:
-        raise RuntimeError("ENV_TEMPLATE_NOT_RENDERED")
-    env_path.write_text(rendered, encoding="utf-8")
+    tags = bundle_tags(image_set)
+    env_path.write_text(env_template(env_path.read_text(encoding="utf-8"), args.release, args.arch, tags), encoding="utf-8")
 
     with tempfile.TemporaryDirectory(dir=output_dir) as temporary:
         temporary_path = Path(temporary)
@@ -134,7 +155,6 @@ def main() -> None:
         run(["git", "archive", "--format=tar", f"--output={source_tar}", args.source_ref])
         gzip_file(source_tar, expanded / "runtime-source.tar.gz")
         images_tar = temporary_path / "images.tar"
-        tags = [image_set["images"][name]["tag"] for name in sorted(COMPONENTS)]
         with images_tar.open("wb") as stream:
             run(["docker", "save", *tags], stdout=stream)
         gzip_file(images_tar, expanded / "images.tar.gz")

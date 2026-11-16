@@ -1,6 +1,7 @@
 """2026-11-12 起（本人定）发布不再带 PostgreSQL、MinIO、mc 镜像：备份用的 PG 17 客户端装进 API 镜像，
 外接 compose 的 db-backup 改用 API 镜像，离线包只带 runtime、worker 两个镜像和外接版部署文件。
-不需要数据库，也不起容器。"""
+2026-11-17 起（本人 11/16 定）API 镜像多一个名字 tkos/world-ontology-mcp，只有 world-mcp 用：仍是两个镜像、两个组件，
+别名记在组件的 aliases 里，docker save 带上它。不需要数据库，也不起容器（docker 用假的）。"""
 from __future__ import annotations
 
 import importlib.util
@@ -10,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 import yaml
@@ -55,7 +57,7 @@ def test_db_backup_runs_on_the_api_image_and_no_service_needs_a_postgres_image()
     assert EXTERNAL["services"]["db-backup"]["image"] == "${RUNTIME_API_IMAGE}"
     assert "POSTGRES_CLIENT_IMAGE" not in EXTERNAL_TEXT
     images = {service["image"] for service in EXTERNAL["services"].values()}
-    assert images == {"${RUNTIME_API_IMAGE}", "${RUNTIME_WORKER_IMAGE}"}
+    assert images == {"${RUNTIME_API_IMAGE}", "${RUNTIME_WORKER_IMAGE}", "${WORLD_MCP_IMAGE:-${RUNTIME_API_IMAGE}}"}
     prod_env = (ROOT / "deploy/world-02/tkos-prod-world-ontology.env.example").read_text(encoding="utf-8")
     assert "POSTGRES_CLIENT_IMAGE" not in prod_env
 
@@ -81,6 +83,7 @@ def test_the_bundle_env_template_covers_the_external_compose_with_standard_names
     assert [name for name in env if LEGACY.match(name)] == []
     assert env["RUNTIME_API_IMAGE"] == "tkos/world-ontology-runtime:__RELEASE__-__ARCH__"
     assert env["RUNTIME_WORKER_IMAGE"] == "tkos/world-ontology-worker:__RELEASE__-__ARCH__"
+    assert env["WORLD_MCP_IMAGE"] == "tkos/world-ontology-mcp:__RELEASE__-__ARCH__"
     assert env["TARGET_ARCH"] == "__ARCH__"
     # 一个具体实例的值不进通用模板：主机、库名、租户都留占位
     assert all("CHANGE_ME_" in env[key] for key in ("POSTGRES_EXPECTED_HOST", "POSTGRES_EXPECTED_DB", "MEMORY_TENANT",
@@ -92,6 +95,99 @@ def test_the_bundle_env_template_covers_the_external_compose_with_standard_names
             f"CHANGE_ME_{kind.upper()}_PASSWORD", "Synthetic123").replace("CHANGE_ME_DB_HOST", "db.example").replace(
             "CHANGE_ME_DB_NAME", "tkos_example")
         assert admin.url_problems(kind, url, expected) == []
+
+
+# ---- world-mcp 的名字：prepare_images 打上、build_bundle 核过并带进包、包里的 .env 样例引用的正好是包里的 ----------
+
+FAKE_DOCKER = """#!/usr/bin/env python3
+# buildx build 记下每个 --tag 指向哪个镜像（runtime 的 id 全是 a，worker 的全是 b）；image inspect 按它答；别的退出 9
+import json, os, sys
+path = os.environ["FAKE_STATE"]
+state = json.load(open(path, encoding="utf-8"))
+args = sys.argv[1:]
+if args[:2] == ["buildx", "build"]:
+    image_id = "sha256:" + ("a" if args[args.index("--target") + 1] == "runtime" else "b") * 64
+    built = dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "--build-arg")
+    state["labels"][image_id] = {"org.opencontainers.image.version": built["VERSION"],
+                                 "org.opencontainers.image.revision": built["VCS_REF"]}
+    state["tags"].update({args[i + 1]: image_id for i, a in enumerate(args) if a == "--tag"})
+    json.dump(state, open(path, "w", encoding="utf-8"))
+elif args[:2] == ["image", "inspect"] and args[2] in state["tags"]:
+    image_id = state["tags"][args[2]]
+    print(json.dumps([{"Id": image_id, "Os": "linux", "Architecture": state["arch"],
+                       "Config": {"Labels": state["labels"][image_id]}}]))
+else:
+    sys.exit(9 if args[:2] != ["image", "inspect"] else 1)
+"""
+SOURCE_REF = "1" * 40
+
+
+def fake_docker(tmp_path: Path, monkeypatch, arch: str) -> Path:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(FAKE_DOCKER, encoding="utf-8")
+    (bin_dir / "docker").chmod(0o755)
+    state = tmp_path / "docker-state.json"
+    state.write_text(json.dumps({"arch": arch, "tags": {}, "labels": {}}), encoding="utf-8")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_STATE", str(state))
+    return state
+
+
+def prepared_image_set(tmp_path: Path, monkeypatch, arch: str = "arm64") -> tuple[Path, str]:
+    """用假 docker 跑一次 prepare_images.py，返回它写的镜像清单与发布号。"""
+    fake_docker(tmp_path, monkeypatch, arch)
+    release = json.loads((RELEASE / "images.json").read_text(encoding="utf-8"))["release"]
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+    wheels = tmp_path / "wheelhouse"
+    wheels.mkdir()
+    (wheels / "wheelhouse-manifest.json").write_text(json.dumps(
+        {"architecture": arch, "release": release, "source_ref": SOURCE_REF}), encoding="utf-8")
+    output = tmp_path / "image-set.json"
+    done = subprocess.run([sys.executable, str(RELEASE / "prepare_images.py"), "--release", release, "--arch", arch,
+                           "--source-ref", SOURCE_REF, "--source-dir", str(source), "--wheelhouse", str(wheels),
+                           "--output", str(output)], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return output, release
+
+
+def test_the_api_image_gets_the_world_mcp_name_and_the_bundle_carries_it(tmp_path, monkeypatch):
+    path, release = prepared_image_set(tmp_path, monkeypatch)
+    image_set = json.loads(path.read_text(encoding="utf-8"))
+    runtime, worker = image_set["images"]["runtime_api"], image_set["images"]["runtime_worker"]
+    assert set(image_set["images"]) == {"runtime_api", "runtime_worker"}           # 仍是两个组件
+    assert runtime["tag"] == f"tkos/world-ontology-runtime:{release}-arm64"
+    assert runtime["aliases"] == [f"tkos/world-ontology-mcp:{release}-arm64"] and worker["aliases"] == []
+    bundle = load("build_bundle")
+    bundle.validate_image_set(path, release, SOURCE_REF, "arm64")
+    tags = bundle.bundle_tags(image_set)
+    assert sorted(tags) == sorted([runtime["tag"], *runtime["aliases"], worker["tag"]])
+    rendered = bundle.env_template(TEMPLATE.read_text(encoding="utf-8"), release, "arm64", tags)
+    assert f"WORLD_MCP_IMAGE=tkos/world-ontology-mcp:{release}-arm64\n" in rendered
+    assert "__RELEASE__" not in rendered and "__ARCH__" not in rendered
+
+
+def test_the_bundle_refuses_an_image_set_whose_world_mcp_name_is_missing_or_elsewhere(tmp_path, monkeypatch):
+    path, release = prepared_image_set(tmp_path, monkeypatch)
+    image_set = json.loads(path.read_text(encoding="utf-8"))
+    bundle = load("build_bundle")
+    alias = image_set["images"]["runtime_api"]["aliases"][0]
+    with pytest.raises(RuntimeError, match="ENV_TEMPLATE_IMAGES_MISMATCH"):     # v0.12.1 那样没有别名的镜像清单
+        bundle.env_template(TEMPLATE.read_text(encoding="utf-8"), release, "arm64",
+                            [tag for tag in bundle.bundle_tags(image_set) if tag != alias])
+    missing = json.loads(path.read_text(encoding="utf-8"))
+    del missing["images"]["runtime_api"]["aliases"]
+    (tmp_path / "missing.json").write_text(json.dumps(missing), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="IMAGE_SET_ALIASES_INVALID"):
+        bundle.validate_image_set(tmp_path / "missing.json", release, SOURCE_REF, "arm64")
+    state_path = Path(os.environ["FAKE_STATE"])
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["tags"][alias] = "sha256:" + "b" * 64                                    # 这个名字在本机指向了 worker 镜像
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    with pytest.raises(RuntimeError, match="IMAGE_SET_LOCAL_MISMATCH:runtime_api"):
+        bundle.validate_image_set(path, release, SOURCE_REF, "arm64")
 
 
 def run_db_backup(tmp_path: Path, operation: str, clients: tuple[str, ...]) -> subprocess.CompletedProcess:

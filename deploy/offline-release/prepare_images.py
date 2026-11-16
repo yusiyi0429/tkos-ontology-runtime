@@ -3,6 +3,8 @@
 
 2026-11-12 起（本人定）离线包不再带 PostgreSQL、MinIO、mc 三个基础镜像：库和对象存储由使用方提供（外接版，ADR-0019）。
 备份用的 PG 17 客户端在 API 镜像里（Dockerfile 的 pgclient 段）。images.json 只剩发布号。
+2026-11-17 起（本人 11/16 定）API 镜像构建时多打一个名字 tkos/world-ontology-mcp:<发布号>-<架构>，只有 world-mcp 用：
+仍是两个镜像，别名记在组件的 aliases 里。
 """
 from __future__ import annotations
 
@@ -22,6 +24,8 @@ RUNTIME_COMPONENTS = {
     "runtime_api": ("runtime", "tkos/world-ontology-runtime"),
     "runtime_worker": ("worker", "tkos/world-ontology-worker"),
 }
+# 组件 → 同一个镜像的其他仓库名：world-mcp 跑 API 镜像，换个仓库名 docker ps 才分得出来
+ALIASES = {"runtime_api": ("tkos/world-ontology-mcp",)}
 
 
 def run(argv: list[str]) -> str:
@@ -80,6 +84,7 @@ def main() -> None:
     images: dict[str, dict] = {}
     for component, (target, repository) in RUNTIME_COMPONENTS.items():
         tag = f"{repository}:{args.release}-{args.arch}"
+        aliases = [f"{alias}:{args.release}-{args.arch}" for alias in ALIASES.get(component, ())]
         run([
             "docker", "buildx", "build", "--load", "--platform", f"linux/{args.arch}",
             "--build-context", f"wheelhouse={wheelhouse}",
@@ -87,12 +92,14 @@ def main() -> None:
             "--build-arg", f"VERSION={version}",
             "--build-arg", f"VCS_REF={args.source_ref}",
             "--build-arg", f"BUILD_DATE={build_date}",
-            "--tag", tag, str(source),
+            "--tag", tag, *(part for alias in aliases for part in ("--tag", alias)), str(source),
         ])
-        images[component] = inspect(tag, args.arch)
+        images[component] = {**inspect(tag, args.arch), "aliases": aliases}
         labels = images[component]["labels"]
         if labels.get("org.opencontainers.image.version") != version or labels.get("org.opencontainers.image.revision") != args.source_ref:
             raise RuntimeError(f"RUNTIME_LABEL_MISMATCH:{component}")
+        if any(inspect(alias, args.arch)["id"] != images[component]["id"] for alias in aliases):
+            raise RuntimeError(f"ALIAS_MISMATCH:{component}")
 
     result = {
         "schema_version": "tkos.offline-image-set/2",

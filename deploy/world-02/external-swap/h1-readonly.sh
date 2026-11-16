@@ -10,6 +10,7 @@
 #   swap：三个应用容器 healthy、跑的是 $PREV_RELEASE；上传的构建哈希与清单对得上；各读取目录的凭证实际认证一次。
 #     新版必须是新命名 tkos/world-ontology-*，.env 将写成 <仓库>:v<版本>-amd64@sha256:<镜像 id>（11/16 本人定：按 digest 锁定，
 #     docker ps 显示名字和版本），主机镜像库要能按 digest 找镜像；换前那一版（回滚用）按 .env 上现有的写法认，旧命名也认。
+#     world-mcp 跑的是 .env 给它的那一串：WORLD_MCP_IMAGE，没有这一行（20261116.2 及以前）就是 RUNTIME_API_IMAGE。
 #     开头先核服务版本（A18）：新包构建清单的 version 不能等于线上 API 自己报的 openapi 版本；读不到或相同就停。
 #   会改什么：不写库；只在套件目录写 h1-preflight.*、h1-fingerprint.json（db-preflight、db-backup 是 --rm 的一次性容器）。
 #   成功标记：最后一行 READONLY_OK；有不符合预期的项就逐条打印「不对：…」，以 READONLY_CHECK_FAILED 结束（退出码 1），不中途停。
@@ -22,9 +23,9 @@ bad=0
 no() { echo "不对：$*"; bad=1; }
 echo "模式 ${MODE}，发布号 ${RELEASE}，固定目录 ${APP}，项目 $PROJECT"
 if [ "$MODE" = swap ]; then
-  if [ -n "$RUNTIME_NEW" ] && [ -n "$WORKER_NEW" ]; then echo "新版镜像（.env 将这样写）：${RUNTIME_NEW}、$WORKER_NEW"
-  else no "新版 $RELEASE 不是新命名 tkos/world-ontology-*、构建清单没有合法的 version，或 $BUILD 的构建清单读不了（原因见上面 image_refs 那行）"; fi
-  if [ -n "$RUNTIME_OLD" ] && [ -n "$WORKER_OLD" ]; then echo "换前那一版（回滚用）：${RUNTIME_OLD}、$WORKER_OLD"
+  if [ -n "$RUNTIME_NEW" ] && [ -n "$WORKER_NEW" ] && [ -n "$MCP_NEW" ]; then echo "新版镜像（.env 将这样写）：${RUNTIME_NEW}、${WORKER_NEW}、$MCP_NEW"
+  else no "新版 $RELEASE 不是新命名 tkos/world-ontology-*、构建清单没有合法的 version 或 images.mcp，或 $BUILD 的构建清单读不了（原因见上面 image_refs 那行）"; fi
+  if [ -n "$RUNTIME_OLD" ] && [ -n "$WORKER_OLD" ] && [ -n "$MCP_OLD" ]; then echo "换前那一版（回滚用）：${RUNTIME_OLD}、${WORKER_OLD}、world-mcp $MCP_OLD"
   else no "换前 $PREV_RELEASE 的构建清单（${PREV_BUILD}）读不了或对不上（原因见上面 image_refs 那行；20261111.2 及以前的在 releases/world-02-<发布号>/build）"; fi
   # A18（11/12 本人定）：服务每次换版都要换版本号。新包的版本取上传构建的清单（build_images.py 从 pyproject 写进 version），
   # 线上的取正在跑的 API 自己报的 openapi info.version（和本节探活同一个本机端口；h6、h7 换后也这样核）。
@@ -55,8 +56,7 @@ if [ "$MODE" = cutover ]; then
   done
 else
   for svc in $RESIDENT; do
-    c=$(cid "$svc"); want=$RUNTIME_OLD
-    [ "$svc" = runtime-worker ] && want=$WORKER_OLD
+    c=$(cid "$svc"); want=$(service_ref "$svc" OLD)
     if [ -n "$c" ] && image_is "$c" "$want" && [ "$(health_of "$c")" = healthy ]; then
       echo "  ${svc}：$want healthy"
     else
@@ -93,6 +93,7 @@ if [ -f "$APP/.env" ]; then
   # 11/12 以前的部署文件里 db-backup 用 POSTGRES_CLIENT_IMAGE（tkos/offline-postgres-pgvector）；现行 compose 还这样写时
   # h1、h2 都要它在（主机上没有就从 v0.10.0 离线包的 images.tar.gz 重新 docker load）。新部署文件的 db-backup 用 API 镜像。
   image_keys="RUNTIME_API_IMAGE RUNTIME_WORKER_IMAGE"
+  [ -z "$(env_value WORLD_MCP_IMAGE)" ] || image_keys="$image_keys WORLD_MCP_IMAGE"
   if grep -q 'POSTGRES_CLIENT_IMAGE' "$APP/compose.yaml" 2>/dev/null; then image_keys="$image_keys POSTGRES_CLIENT_IMAGE"; fi
   for k in $image_keys; do
     v=$(env_value "$k"); echo "  $k=$v"
@@ -104,15 +105,16 @@ if [ -f "$APP/.env" ]; then
     [ "$(env_value RUNTIME_API_IMAGE)" = "$RUNTIME_NEW" ] && [ "$(env_value RUNTIME_WORKER_IMAGE)" = "$WORKER_NEW" ] \
       || no "cutover 时 .env 的两个应用镜像应已是 $RELEASE"
   else
-    [ "$(env_value RUNTIME_API_IMAGE)" = "$RUNTIME_OLD" ] && [ "$(env_value RUNTIME_WORKER_IMAGE)" = "$WORKER_OLD" ] \
-      || no ".env 的两个应用镜像不是换前的 $PREV_RELEASE"
-    for img in "$RUNTIME_OLD" "$WORKER_OLD"; do docker image inspect "$img" >/dev/null 2>&1 || no "回滚要用的镜像不在：$img"; done
+    for svc in $RESIDENT; do
+      [ "$(env_ref "$svc")" = "$(service_ref "$svc" OLD)" ] || no ".env 给 $svc 的镜像不是换前的 ${PREV_RELEASE}：$(env_ref "$svc")"
+    done
+    for img in "$RUNTIME_OLD" "$WORKER_OLD" "$MCP_OLD"; do docker image inspect "$img" >/dev/null 2>&1 || no "回滚要用的镜像不在：$img"; done
     # 新版还没加载，用换前那版试主机镜像库能不能按 <仓库>@<镜像 id> 找镜像（只读）
     if [ -z "$RUNTIME_OLD" ]; then echo "  换前那版的引用取不到（见开头），不试按 digest 找镜像"
     elif digest_lookup_ok "$RUNTIME_OLD"; then echo "  镜像库能按 digest 找镜像（用换前的 API 镜像试的）"
     else no "主机镜像库按 <仓库>@<镜像 id> 找不到换前的 API 镜像：新版 .env 按 digest 引用会起不来，先报本人"; fi
-    # h6 加载新版后按镜像 id 打上 <仓库>:v<版本>-amd64；同名标签已指向别的镜像，h6 会改指这一版。只提示
-    for img in "$RUNTIME_NEW" "$WORKER_NEW"; do
+    # h6 加载新版后按镜像 id 打上 <仓库>:v<版本>-amd64（含 world-mcp 那个）；同名标签已指向别的镜像，h6 会改指这一版。只提示
+    for img in "$RUNTIME_NEW" "$WORKER_NEW" "$MCP_NEW"; do
       [ -n "$img" ] || continue
       name=${img%@*} iid=${img#*@}
       was=$(docker image inspect "$name" --format '{{.Id}}' 2>/dev/null || true)

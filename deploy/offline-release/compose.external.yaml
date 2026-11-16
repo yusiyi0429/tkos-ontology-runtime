@@ -268,9 +268,11 @@ services:
 
   # 远程 MCP（ADR-0017）：不连库、不持凭证，每个会话用调用者自己的凭证转给 runtime-api。
   # 运行日志卷 world-mcp-runs 可丢（不是业务事实源）；改项目名以后在新项目下新建，旧卷原样留着。
+  # 镜像就是 API 镜像，WORLD_MCP_IMAGE 只是换了个仓库名（tkos/world-ontology-mcp，同一个镜像 id），docker ps 分得出
+  # runtime-api 和 world-mcp；.env 没有这一行（回退拷回的旧 .env、离线包的老用户）就用 API 那一行。
   world-mcp:
     <<: *runtime-security
-    image: ${RUNTIME_API_IMAGE}
+    image: ${WORLD_MCP_IMAGE:-${RUNTIME_API_IMAGE}}
     platform: linux/${TARGET_ARCH}
     profiles: [remote-mcp]
     command: [tkos-world-mcp-remote]

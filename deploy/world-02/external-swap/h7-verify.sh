@@ -2,7 +2,8 @@
 # 外接版换版（或外接切换）之后的核对（只读，h6 之后）：由自带库时期的 h7-verify（world-swap-20261109.1）改出。
 #   和自带库时期不同：只核三个应用容器（按 compose 标签，不认容器名）；库经备份身份只读读；入口函数清单取固定目录里现行的 db_admin.py。
 #   做什么：
-#   1 三个应用容器 healthy、镜像是这一版、compose working_dir 是固定目录；
+#   1 三个应用容器 healthy、跑的是 .env 给它的那一串且就是这一版（world-mcp 是 WORLD_MCP_IMAGE，API 镜像的另一个名字
+#     tkos/world-ontology-mcp）、compose working_dir 是固定目录；docker ps 显示的名字对不上只提示；
 #   2 迁移行数与 head、gov 表全部 ENABLE+FORCE RLS、h6 存下的 verify、入口函数（db_admin.py 的 APP_FUNCTIONS）应用身份能执行而 PUBLIC 不能；
 #   3 h6 换前→换后快照的逐项差异（diffs.py）；swap 另比 h6 换前与本脚本的各 scope 读取；cutover 没有换前读取，
 #     改核备份身份取的指纹在换前快照时等于 BASELINE_FINGERPRINT（h6 已核）、读取全部 200；
@@ -23,10 +24,10 @@ bad() { echo "FAIL $*"; fail=1; }
 echo "== 1 容器"
 docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}} {{.Image}} {{.Status}}'
 for svc in $RESIDENT; do
-  c=$(cid "$svc"); want=$RUNTIME_NEW
-  [ "$svc" = runtime-worker ] && want=$WORKER_NEW
+  c=$(cid "$svc"); want=$(service_ref "$svc" NEW)
   got="$(image_of "$c") $(health_of "$c")"
   [ -n "$c" ] && image_is "$c" "$want" && [ "$(health_of "$c")" = healthy ] || bad "容器 ${svc}：${got:-不存在}（应 $want healthy）"
+  [ "$(env_ref "$svc")" = "$want" ] || bad ".env 给 $svc 的是 $(env_ref "$svc")，应是 $want"
   [ -z "$c" ] || [ "$(workdir_of "$c")" = "$APP" ] || bad "$svc 的 compose working_dir 不是 $APP"
   # 11/16 本人要 docker ps 看得出名字和版本：显示的应是 <仓库>:v<版本>-amd64。对不上只提示（服务不受影响）
   shown=$([ -z "$c" ] || docker ps -a --filter "id=$c" --format '{{.Image}}')

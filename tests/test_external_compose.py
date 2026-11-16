@@ -161,20 +161,33 @@ def test_the_env_example_urls_pass_the_preflight_shape_once_passwords_are_filled
         assert module.url_problems(kind, ENV[f"POSTGRES_{kind.upper()}_URL"], expected) == [f"{kind}_url_placeholder"]
 
 
+def test_world_mcp_runs_the_api_image_under_its_own_name():
+    # 本人 11/16 定：同一个镜像再打一个 tkos/world-ontology-mcp 的标签，只有 world-mcp 用；.env 没这一行就用 API 那一行
+    assert SERVICES["world-mcp"]["image"] == "${WORLD_MCP_IMAGE:-${RUNTIME_API_IMAGE}}"
+    others = {name: service["image"] for name, service in SERVICES.items() if name != "world-mcp"}
+    assert set(others.values()) == {"${RUNTIME_API_IMAGE}", "${RUNTIME_WORKER_IMAGE}"}
+    assert others["runtime-worker"] == "${RUNTIME_WORKER_IMAGE}"
+    assert ENV["WORLD_MCP_IMAGE"] == "tkos/world-ontology-mcp@sha256:__RUNTIME_IMAGE_ID__"
+
+
 def test_the_self_hosted_compose_is_untouched_by_the_external_variant():
     old = yaml.safe_load((RELEASE / "compose.yaml").read_text(encoding="utf-8"))
     assert {"postgres", "minio", "minio-init", "db-admin", "migrate"} <= set(old["services"])
     assert old["networks"]["data-internal"] == {"internal": True}
 
 
-@pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
-def test_docker_compose_renders_it_with_the_example_env(tmp_path):
+RUNTIME_ID, WORKER_ID = "a" * 64, "b" * 64
+
+
+def render(tmp_path: Path, drop: str | None = None) -> dict:
+    """在临时固定目录里用样例 .env（占位换成镜像 id；drop 给了就删掉那个键的一行）渲染 compose。"""
     for name in ("db_admin.py", "db_backup.sh"):
         shutil.copy2(RELEASE / name, tmp_path / name)
     shutil.copy2(RELEASE / "compose.external.yaml", tmp_path / "compose.yaml")
-    runtime_id, worker_id = "a" * 64, "b" * 64
-    (tmp_path / ".env").write_text(ENV_EXAMPLE.read_text(encoding="utf-8").replace(
-        "__RUNTIME_IMAGE_ID__", runtime_id).replace("__WORKER_IMAGE_ID__", worker_id), encoding="utf-8")
+    lines = ENV_EXAMPLE.read_text(encoding="utf-8").replace(
+        "__RUNTIME_IMAGE_ID__", RUNTIME_ID).replace("__WORKER_IMAGE_ID__", WORKER_ID).splitlines(keepends=True)
+    (tmp_path / ".env").write_text("".join(line for line in lines if not (drop and line.startswith(f"{drop}="))),
+                                   encoding="utf-8")
     (tmp_path / "secrets").mkdir()
     for name in ("object-store-access-key", "object-store-secret-key"):
         (tmp_path / "secrets" / name).write_text("synthetic", encoding="utf-8")
@@ -186,7 +199,13 @@ def test_docker_compose_renders_it_with_the_example_env(tmp_path):
     if result.returncode and "is not a docker command" in result.stderr:
         pytest.skip("没有 docker compose 插件")
     assert result.returncode == 0, result.stderr[-500:]
-    rendered = yaml.safe_load(result.stdout)
+    return yaml.safe_load(result.stdout)
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
+def test_docker_compose_renders_it_with_the_example_env(tmp_path):
+    runtime_id, worker_id = RUNTIME_ID, WORKER_ID
+    rendered = render(tmp_path)
     assert rendered["name"] == "tkos-prod-world-ontology"
     assert set(rendered["services"]) == RESIDENT | ONE_SHOT
     api = rendered["services"]["runtime-api"]
@@ -195,6 +214,16 @@ def test_docker_compose_renders_it_with_the_example_env(tmp_path):
     # 2026-11-12 起按 digest 引用新命名的镜像
     assert api["image"] == f"tkos/world-ontology-runtime@sha256:{runtime_id}"
     assert rendered["services"]["runtime-worker"]["image"] == f"tkos/world-ontology-worker@sha256:{worker_id}"
+    assert rendered["services"]["world-mcp"]["image"] == f"tkos/world-ontology-mcp@sha256:{runtime_id}"
+    assert {rendered["services"][name]["image"] for name in ONE_SHOT} == {api["image"]}
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
+def test_an_env_without_the_world_mcp_line_still_starts_world_mcp_on_the_api_image(tmp_path):
+    # 回退拷回的旧 .env、离线包的老用户：没有 WORLD_MCP_IMAGE 照旧能起
+    rendered = render(tmp_path, drop="WORLD_MCP_IMAGE")
+    assert rendered["services"]["world-mcp"]["image"] == rendered["services"]["runtime-api"]["image"] == \
+        f"tkos/world-ontology-runtime@sha256:{RUNTIME_ID}"
 
 
 def _load(name: str, path: Path):

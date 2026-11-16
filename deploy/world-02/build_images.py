@@ -9,6 +9,9 @@ check_image_name 守着，新标签里出现 world-02、旧仓库名或这次提
 version（x.y.z），不带发布号、不带日期；生产 .env 写 <仓库>:v<版本>-<架构>@sha256:<镜像 id>，内容仍按 digest 锁定，
 build-manifest.json 的 images.*.reference 就是这个值；构建后核过本机能按它找到镜像。（11/12–11/16 的构建标签是
 <发布号>-<架构>、reference 是 <仓库>@<镜像 id>，换版套件的 image_refs.py 两种都认。）
+2026-11-17 起（本人 11/16 定：docker ps 要分得出 runtime-api 和 world-mcp，不重出镜像、不拆镜像）runtime 镜像再打一个
+tkos/world-ontology-mcp:v<版本>-<架构>，只有 world-mcp 容器用它；清单多一项 images.mcp（id 与 images.runtime 相同），
+docker save 带上这个标签。
 
 发布号是「构建日期.当日序号」，例如 20261110.1，由构建人在 --release 给出：用在包名、输出目录、清单的 release 与
 顶层 tag，并作为内部构建号写进镜像；不进镜像标签。标签里不放提交号（部署规范禁止镜像标签含 Git 短 SHA），完整提交号
@@ -28,7 +31,7 @@ deploy/offline-release/prepare_wheelhouse.py 同一个镜像与平台标签）�
       --output-dir ~/tkos-world-02-build [--wheel-cache <已有 wheelhouse 目录>]
 产物在 <输出目录>/world-ontology-<发布号>-<架构>/：
   world-ontology-<发布号>-src.tar.gz            提交源码，主机上解到 releases/<发布号>/src
-  world-ontology-<发布号>-<架构>-images.tar.gz   两个镜像的 docker save（gzip）
+  world-ontology-<发布号>-<架构>-images.tar.gz   两个镜像（runtime 带 mcp 那个名字）的 docker save（gzip）
   build-manifest.json                           发布号、完整提交号、版本、镜像 id、标签与 digest 引用、镜像内 0.2 安装材料的核对
   SHA256SUMS                                    以上三个文件
 发布号也作为内部构建号写进两个镜像的 TKOS_WORLD_BUILD（--build-arg WORLD_BUILD），GET /v1/whoami 报出（A18）。
@@ -50,6 +53,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORIES = {"runtime": "tkos/world-ontology-runtime", "worker": "tkos/world-ontology-worker"}
+# 不另构建的名字：角色 → (它就是哪个角色的镜像, 仓库)。world-mcp 跑 runtime 镜像，换个仓库名 docker ps 才分得出来
+ALIASES = {"mcp": ("runtime", "tkos/world-ontology-mcp")}
+NAMES = {**REPOSITORIES, **{role: repository for role, (_, repository) in ALIASES.items()}}
 # 2026-11-11 以前的仓库名：主机上的回滚引用还用着，新构建不许再用
 LEGACY_REPOSITORIES = {"tkos/ontology-runtime", "tkos/ontology-worker"}
 PACKAGE = "world-ontology"
@@ -93,6 +99,12 @@ def image_entry(repository: str, image_id: str, arch: str, version: str, commit:
             "version": version, "revision": commit}
 
 
+def with_aliases(images: dict, arch: str, version: str, commit: str) -> dict:
+    """构建出的 images 加上别名各一项：id 就是它所指角色的镜像 id，标签、reference 换成别名的仓库。"""
+    return {**images, **{role: image_entry(repository, images[of]["id"], arch, version, commit)
+                         for role, (of, repository) in ALIASES.items()}}
+
+
 def world_build(inspected: dict) -> str | None:
     """docker image inspect 的一项里 TKOS_WORLD_BUILD 的值（Dockerfile 由 --build-arg WORLD_BUILD 写入）；没有为 None。"""
     for entry in (inspected.get("Config") or {}).get("Env") or []:
@@ -116,7 +128,7 @@ def check_image_name(image: str, version: str, arch: str, commit: str) -> None:
     problems = []
     if repository in LEGACY_REPOSITORIES:
         problems.append(f"LEGACY_REPOSITORY:{repository}")
-    elif repository not in REPOSITORIES.values():
+    elif repository not in NAMES.values():
         problems.append(f"REPOSITORY:{repository}")
     if "world-02" in image:
         problems.append("WORLD_02_IN_NAME")
@@ -242,7 +254,7 @@ def main() -> None:
         raise RuntimeError(f"OUTPUT_ALREADY_EXISTS:{out}")
     # 镜像标签按这个提交的版本号：构建前先从提交里读，好在动手之前就核名字、查重
     version = read_version(run(["git", "-C", str(ROOT), "show", f"{commit}:pyproject.toml"]))
-    for repository in REPOSITORIES.values():
+    for repository in NAMES.values():
         image = f"{repository}:{image_tag(version, args.arch)}"
         check_image_name(image, version, args.arch, commit)
         # 标签不重新指向：本机已有同名标签（同版本的上一次内部构建，或同版本的离线包镜像）就拒绝
@@ -292,6 +304,14 @@ def main() -> None:
                                    capture_output=True, text=True)
             if found.returncode or found.stdout.strip() != item["Id"]:
                 raise RuntimeError(f"DIGEST_REFERENCE_UNRESOLVED:{reference}")
+        images = with_aliases(images, args.arch, version, commit)
+        for role, (of, _) in ALIASES.items():
+            run(["docker", "tag", images[of]["tag"], images[role]["tag"]])
+            for name in (images[role]["tag"], images[role]["reference"]):
+                found = subprocess.run(["docker", "image", "inspect", name, "--format", "{{.Id}}"],
+                                       capture_output=True, text=True)
+                if found.returncode or found.stdout.strip() != images[of]["id"]:
+                    raise RuntimeError(f"ALIAS_UNRESOLVED:{name}")
 
         probe = json.loads(run(["docker", "run", "--rm", "--platform", f"linux/{args.arch}", "--network", "none",
                                 "--entrypoint", "python", images["runtime"]["tag"], "-c", PROBE, *WORLD_02_DOCS]))
@@ -303,7 +323,7 @@ def main() -> None:
         out.mkdir(parents=True)
         with archive.open("rb") as stream:
             gzip_into(stream, src_package)
-        saver = subprocess.Popen(["docker", "save", images["runtime"]["tag"], images["worker"]["tag"]],
+        saver = subprocess.Popen(["docker", "save", *(entry["tag"] for entry in images.values())],
                                  stdout=subprocess.PIPE)
         gzip_into(saver.stdout, images_package)
         if saver.wait():

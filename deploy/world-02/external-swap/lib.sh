@@ -26,21 +26,32 @@ OLD_PROJECT=${OLD_PROJECT:-tkos-world-02} READ_ROOT=${READ_ROOT:-} KEEP_PATHS=${
 export ROWS_BEFORE ADDED NEW_TABLES   # diffs.py 读
 TAB=$(printf '\t')
 DAY=$(date +%Y%m%d)
-# 两个应用镜像的引用（image_refs.py）。swap：新版取 $BUILD 的构建清单，只认新命名，写成
+# 三个镜像引用（image_refs.py）：API、Worker，和 world-mcp 用的 API 镜像的另一个名字 tkos/world-ontology-mcp（11/16 本人定）。
+# swap：新版取 $BUILD 的构建清单，只认新命名，写成
 # tkos/world-ontology-*:v<版本>-amd64@sha256:<镜像 id>（11/16 本人定：docker ps 看得出名字和版本，内容仍按 digest 锁定）；
 # 换前那一版取 $PREV_BUILD 的构建清单，按 .env 上现有的写法认（<仓库>@<镜像 id>、<仓库>:v<版本>-amd64@<镜像 id>，
-# 旧名 tkos/ontology-*:world-02-* 也认，回滚用）。取不到或不合规就留空、原因打在标准错误上，由 h1、h6 报停。
-# cutover（11/11 外接切换，不换代码版本）沿用切换时的旧名标签。
+# 旧名 tkos/ontology-*:world-02-* 也认，回滚用）；换前没有 WORLD_MCP_IMAGE（20261116.2 及以前）时 MCP_OLD 就是 RUNTIME_OLD。
+# 取不到或不合规就留空、原因打在标准错误上，由 h1、h6 报停。
+# cutover（11/11 外接切换，不换代码版本）沿用切换时的旧名标签，world-mcp 跑 API 那一个。
 if [ "$MODE" = swap ]; then
   RUNTIME_NEW=$(python3 "$HERE/image_refs.py" new "$BUILD/build-manifest.json" "$RELEASE" runtime) || RUNTIME_NEW=
   WORKER_NEW=$(python3 "$HERE/image_refs.py" new "$BUILD/build-manifest.json" "$RELEASE" worker) || WORKER_NEW=
+  MCP_NEW=$(python3 "$HERE/image_refs.py" new "$BUILD/build-manifest.json" "$RELEASE" mcp) || MCP_NEW=
   RUNTIME_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" runtime "$APP/.env") || RUNTIME_OLD=
   WORKER_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" worker "$APP/.env") || WORKER_OLD=
+  MCP_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" mcp "$APP/.env") || MCP_OLD=
 else
   RUNTIME_NEW=tkos/ontology-runtime:world-02-$RELEASE-amd64
   WORKER_NEW=tkos/ontology-worker:world-02-$RELEASE-amd64
-  RUNTIME_OLD= WORKER_OLD=
+  MCP_NEW=$RUNTIME_NEW
+  RUNTIME_OLD= WORKER_OLD= MCP_OLD=
 fi
+# 常驻服务 $1 该跑的引用：$2 是 NEW（换后）或 OLD（换前）
+service_ref() {
+  local name
+  case "$1" in runtime-api) name=RUNTIME_$2 ;; runtime-worker) name=WORKER_$2 ;; world-mcp) name=MCP_$2 ;; *) return 1 ;; esac
+  echo "${!name}"
+}
 # 新版 .env 按 digest 引用：主机镜像库要能按 <仓库>@<镜像 id> 找到 docker load 进来的镜像（containerd 镜像库能；
 # 旧的 graphdriver 镜像库 load 之后没有仓库 digest）。$1 是一个已在本机的镜像引用，只读。
 digest_lookup_ok() {
@@ -79,6 +90,16 @@ image_is() {
 health_of() { docker inspect "$1" --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' 2>/dev/null; }
 workdir_of() { docker inspect "$1" --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' 2>/dev/null; }
 env_value() { awk -F= -v k="$1" '$1 == k {sub(/^[^=]*=/, ""); print}' "$APP/.env" | tail -n 1; }
+# .env 给常驻服务 $1 的镜像，同 compose：world-mcp 没有（或空着）WORLD_MCP_IMAGE 就用 RUNTIME_API_IMAGE
+env_ref() {
+  local v
+  case "$1" in
+    runtime-api) env_value RUNTIME_API_IMAGE ;;
+    runtime-worker) env_value RUNTIME_WORKER_IMAGE ;;
+    world-mcp) v=$(env_value WORLD_MCP_IMAGE); [ -n "$v" ] || v=$(env_value RUNTIME_API_IMAGE); echo "$v" ;;
+    *) return 1 ;;
+  esac
+}
 sha() { sha256sum "$1" | cut -c1-64; }
 now() { ro -tA -c "SELECT extract(epoch FROM clock_timestamp())"; }
 

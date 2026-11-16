@@ -5,10 +5,14 @@
 2026-11-16 起（本人定：docker ps 要看得出名字和版本号）镜像标签是 v<版本>-<架构>，不带发布号；发布号留在包名、
 输出目录、清单和镜像的 TKOS_WORLD_BUILD 里。清单的 images.*.reference 是 <仓库>:v<版本>-<架构>@<镜像 id>，
 换版套件的 image_refs.py 认它。
+2026-11-17 起（本人 11/16 定：不重出镜像、不拆镜像）runtime 镜像再打一个 tkos/world-ontology-mcp:v<版本>-<架构>，
+world-mcp 容器用它，docker ps 分得出 runtime-api 和 world-mcp；清单多一项 images.mcp，id 与 images.runtime 相同。
 """
 import importlib.util
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -78,7 +82,7 @@ def test_the_version_is_read_from_the_commit_pyproject():
 
 
 def test_the_new_names_pass_the_check():
-    for repository in build_images.REPOSITORIES.values():
+    for repository in [*build_images.REPOSITORIES.values(), "tkos/world-ontology-mcp"]:
         build_images.check_image_name(f"{repository}:v0.13.0-amd64", "0.13.0", "amd64", COMMIT)
 
 
@@ -92,6 +96,9 @@ def test_the_new_names_pass_the_check():
     ("tkos/world-ontology-runtime:v0.12.0-amd64", "TAG:v0.12.0-amd64"),
     ("tkos/world-ontology-runtime:v0.13.0-arm64", "TAG:v0.13.0-arm64"),
     ("tkos/world-02-runtime:v0.13.0-amd64", "REPOSITORY:tkos/world-02-runtime"),
+    ("tkos/world-ontology-mcp:20261112.1-amd64", "TAG:20261112.1-amd64"),
+    ("tkos/world-ontology-mcp:v0.13.0-2195811-amd64", "SHORT_SHA_IN_TAG:2195811"),
+    ("tkos/world-ontology-world-mcp:v0.13.0-amd64", "REPOSITORY:tkos/world-ontology-world-mcp"),
 ])
 def test_the_check_refuses_old_names_world_02_short_shas_and_other_tags(image, problem):
     with pytest.raises(ValueError, match="IMAGE_NAME") as refused:
@@ -111,17 +118,54 @@ def test_the_manifest_entry_pins_the_version_tag_by_digest():
                      "version": "0.13.0", "revision": COMMIT}
 
 
+def built_images() -> dict:
+    """两个镜像各构建一次之后的清单项（runtime 的 id 全是 a、worker 的全是 b）。"""
+    return {role: build_images.image_entry(repository, "sha256:" + digit * 64, "amd64", "0.13.0", COMMIT)
+            for (role, repository), digit in zip(build_images.REPOSITORIES.items(), "ab")}
+
+
+def test_world_mcp_is_a_second_name_for_the_runtime_image():
+    built = built_images()
+    images = build_images.with_aliases(built, "amd64", "0.13.0", COMMIT)
+    assert set(images) == {"runtime", "worker", "mcp"}
+    assert {role: images[role] for role in built} == built
+    runtime_id = "sha256:" + "a" * 64
+    assert images["mcp"] == {"tag": "tkos/world-ontology-mcp:v0.13.0-amd64", "id": runtime_id,
+                             "reference": f"tkos/world-ontology-mcp:v0.13.0-amd64@{runtime_id}",
+                             "architecture": "amd64", "version": "0.13.0", "revision": COMMIT}
+
+
 def test_the_swap_kit_accepts_what_the_build_writes(tmp_path):
     # 构建清单写出来的样子，换版套件的 image_refs.py new 直接给出同一个引用（h6 写进 .env 的就是它）
-    images = {role: build_images.image_entry(repository, "sha256:" + digit * 64, "amd64", "0.13.0", COMMIT)
-              for (role, repository), digit in zip(build_images.REPOSITORIES.items(), "ab")}
+    images = build_images.with_aliases(built_images(), "amd64", "0.13.0", COMMIT)
     manifest = tmp_path / "build-manifest.json"
     manifest.write_text(json.dumps({"schema_version": "tkos.world-ontology-build/3", "release": "20261120.1",
                                     "commit": COMMIT, "tag": build_images.release_tag("20261120.1", "amd64"),
                                     "architecture": "amd64", "version": "0.13.0", "images": images}), encoding="utf-8")
-    for role in ("runtime", "worker"):
+    for role in ("runtime", "worker", "mcp"):
         assert image_refs.reference(str(manifest), "20261120.1", role, allow_legacy=False) == images[role]["reference"]
         assert image_refs.reference(str(manifest), "20261120.1", role, allow_legacy=True) == images[role]["reference"]
+
+
+@pytest.mark.parametrize("taken", ["runtime", "worker", "mcp"])
+def test_the_build_refuses_a_name_already_on_this_machine_before_building(tmp_path, taken):
+    # 标签不重新指向：三个名字（含 world-mcp 那个）本机已有任何一个，都在构建之前就停
+    head = subprocess.run(["git", "-C", str(ROOT), "show", "HEAD:pyproject.toml"], capture_output=True, text=True,
+                          check=True).stdout
+    image = f"tkos/world-ontology-{taken}:v{build_images.read_version(head)}-amd64"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text('#!/bin/sh\n[ "$1 $2 $3" = "image inspect $TAKEN" ] && exit 0\n'
+                                    'echo "$*" >> "$CALLS"\nexit 1\n', encoding="utf-8")
+    (bin_dir / "docker").chmod(0o755)
+    calls = tmp_path / "docker-calls"
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "TAKEN": image, "CALLS": str(calls)}
+    done = subprocess.run([sys.executable, str(ROOT / "deploy/world-02/build_images.py"), "--commit", "HEAD",
+                           "--release", "20261120.1", "--arch", "amd64", "--output-dir", str(tmp_path / "out")],
+                          capture_output=True, text=True, check=False, env=env)
+    assert done.returncode != 0 and f"TAG_ALREADY_EXISTS:{image}" in done.stderr, done.stderr[-2000:]
+    assert not (tmp_path / "out").exists()
+    assert "build" not in (calls.read_text(encoding="utf-8") if calls.exists() else "")
 
 
 def test_the_offline_bundle_builds_the_same_repositories():

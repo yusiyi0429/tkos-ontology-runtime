@@ -21,17 +21,22 @@ import threading
 import time
 from uuid import uuid4
 
-from fastapi import FastAPI, Header
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
 import httpx
 from psycopg_pool import PoolTimeout
+from pydantic import BaseModel, ConfigDict
 import pytest
 
+from memory_service_app.limits import BodyLimitMiddleware
 from memory_service_runtime import observability, tracing
 from memory_service_runtime.governed import db
 from memory_service_runtime.governed.errors import GovernedError
-from memory_service_runtime.governed.routes import install_errors
+from memory_service_runtime.governed.list_query import strict_query
+from memory_service_runtime.governed.routes import bearer, install_errors
 
 SCOPE, HUMAN, AGENT, NEXUS, RECEIPT, OTHER_RECEIPT, TASK = (str(uuid4()) for _ in range(7))
 PRIVATE = "只在库里的会议原文片段"
@@ -121,7 +126,58 @@ def _app(tracer=None, env=None) -> FastAPI:
     def context(object_id: str, body: dict, pause: float = 0.0, authorization: str = Header()):  # 取上下文：落一行包，不出回执
         with db._governed(_Conn(), authorization, 0.0):
             time.sleep(pause)
-            return {"context_pack_id": RECEIPT, "context_pack": {"markdown": PRIVATE, "layers": []}}
+            return {"context_pack_id": RECEIPT, "question": PRIVATE,
+                    "context_pack": {"markdown": PRIVATE, "layers": []}, "plan": {"taken": [{"key": PRIVATE}]},
+                    "coverage": {"why": {"question": PRIVATE, "answered": True, "evidence": [{"ref": PRIVATE}],
+                                         "gap": None},
+                                 "what": {"question": PRIVATE, "answered": False, "evidence": [], "gap": PRIVATE}},
+                    "budget": {"max_chars": 24000, "used_chars": 763, "max_events_per_object": 20,
+                               "window_start": "2026-11-01T00:00:00Z", "estimated_tokens": 191, "over_budget": False}}
+
+    @app.post("/v1/world/company-context")
+    def company_context(body: dict, authorization: str = Header()):  # 公司全局取材：不落包，只有字数和上限
+        with db._governed(_Conn(), authorization, 0.0):
+            return {"question": PRIVATE, "context_pack": {"markdown": PRIVATE, "chars": 412, "max_chars": 60000,
+                                                          "materials": [{"ref": PRIVATE}]},
+                    "retrieval": {"included_refs": [PRIVATE]}}
+
+    @app.post("/v1/swallowed")
+    def swallowed(body: dict, authorization: str = Header()):  # 被吞的失败：读回失败接住了，回执照出，答 200
+        with db._governed(_Conn(), authorization, 0.0):
+            db.record_action({"action_type": "record_event", "receipt_id": RECEIPT}, replayed=False)
+        try:
+            with db._governed(_Conn(), authorization, 0.0):
+                raise GovernedError("NOT_FOUND", f"读回失败：{PRIVATE}")
+        except GovernedError:
+            pass
+        return {"receipt_id": RECEIPT}
+
+    class Strict(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        question: str
+
+    @app.post("/v1/world/strict")
+    def strict(body: Strict, request: Request, token: Annotated[str, Depends(bearer)]):  # 事务前：schema、strict_query
+        strict_query(request.query_params, set())
+        with db._governed(_Conn(), token, 0.0):
+            return {"items": []}
+
+    @app.post("/v1/task-writeback/strict")
+    def writeback(body: Strict, token: Annotated[str, Depends(bearer)]):  # FastAPI 默认形状的 422，没有 error.code
+        with db._governed(_Conn(), token, 0.0):
+            return {"items": []}
+
+    @app.post("/api/v1/clark/{k}")
+    def clark(k: int, body: dict, authorization: str = Header()):  # Clark 只读 façade 一类：Basic 认证，不进治理事务（C1）
+        return {"k": k}
+
+    @app.post("/v1/credentials/claim")
+    def claim(body: Strict):  # 不进治理事务（C1）
+        return {}
+
+    @app.post("/v1/world-app/sources/{code}")
+    def source_guard(code: str, body: dict, token: Annotated[str, Depends(bearer)]):  # 事务前抛的 403
+        raise GovernedError(code, f"没有来源权限：{PRIVATE}", status=403)
 
     @app.get("/v1/several")
     def several(authorization: str = Header()):  # 一次读里几个事务（例如逐项核验的列表）
@@ -152,6 +208,7 @@ def _app(tracer=None, env=None) -> FastAPI:
         with db.transaction(authorization):
             return {"items": []}
 
+    app.add_middleware(BodyLimitMiddleware)  # 同 main.py：在 TraceMiddleware 里面，413 也经过它
     if env is not None:
         tracer = tracing.install(app, env)
     elif tracer is not None:
@@ -364,8 +421,9 @@ def test_a_slow_read_is_always_one_span_and_context_reads_get_the_context_budget
     headers = {"Authorization": "human"}
     assert client.get("/v1/lists/items?n=2&pause=0.05", headers=headers).status_code == 200
     assert client.post("/v1/world/objects/a/context?pause=0.05", json={"question": PRIVATE}, headers=headers).status_code == 200
-    [started] = fake.started()  # 取上下文按 context 的阈值，0.05 秒不算慢、也不空（数不了条数），不发
-    metadata = started["metadata"]
+    listed, context = fake.started()  # 取上下文按 context 的阈值，0.05 秒不算慢；它是全记的，照样发
+    assert context["metadata"]["slow"] is False and context["metadata"]["budget_ms"] == 60_000
+    metadata = listed["metadata"]
     assert (metadata["route"], metadata["slow"], metadata["empty"], metadata["returned"]) == ("/v1/lists/{kind}", True, False, 2)
     assert metadata["budget_ms"] == 5 and metadata["duration_ms"] > 5
     monkeypatch.setattr(tracing, "READ_BUDGET_MS", {"context": 5, "read": 60_000})
@@ -436,6 +494,151 @@ def test_a_request_that_fails_after_its_transactions_committed_is_always_an_erro
     metadata = started["metadata"]
     assert (metadata["error_code"], metadata["status"], metadata["empty"], metadata["returned"]) == (code, status, False, None)
     assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+
+
+# 待定 5（11/16 定）：被路由接住、请求照样 200 的失败事务记 WARNING；ERROR 只留给让请求失败（答复 ≥400）的。
+
+def test_a_failed_transaction_the_route_swallowed_is_a_warning_and_the_receipt_is_unchanged(governed):
+    fake = FakeLangfuse()
+    response = TestClient(_app(_tracer(fake))).post("/v1/swallowed", json={}, headers={"Authorization": "agent"})
+    assert response.status_code == 200
+    receipt, swallowed = fake.started()
+    assert (receipt["metadata"]["receipt_id"], receipt["level"]) == (RECEIPT, None)
+    assert (swallowed["level"], swallowed["status_message"]) == ("WARNING", "NOT_FOUND")
+    assert (swallowed["metadata"]["error_code"], swallowed["metadata"]["status"]) == ("NOT_FOUND", 200)
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+
+
+# 待定 7（11/16 定）：两条取上下文的路由成功的读全记，带包 id、覆盖情况、字数和上限；不带正文，sampled 照实写。
+
+CONTEXT_KEYS = READ_KEYS | {"context_pack_id", "coverage", "used_chars", "max_chars"}
+
+
+def test_every_object_context_read_is_a_span_with_its_pack_coverage_and_budget_and_no_content(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
+    request_ids = [uuid4().hex for _ in range(5)]
+    for request_id in request_ids:
+        assert client.post("/v1/world/objects/a/context", json={"question": PRIVATE},
+                           headers={"Authorization": "nexus", "X-Request-ID": request_id}).status_code == 200
+    started = fake.started()
+    assert [s["metadata"]["request_id"] for s in started] == request_ids
+    metadata = started[0]["metadata"]
+    assert set(metadata) == CONTEXT_KEYS and started[0]["level"] is None
+    assert (metadata["context_pack_id"], metadata["used_chars"], metadata["max_chars"]) == (RECEIPT, 763, 24000)
+    assert metadata["coverage"] == {"why": True, "what": False}
+    assert (metadata["sampled"], metadata["sample_rate"], metadata["budget_ms"]) == (False, 0.0, 8000)
+    assert (metadata["returned"], metadata["empty"]) == (None, False)
+    assert PRIVATE not in json.dumps([fake.calls, fake.propagated], ensure_ascii=False, default=str)
+
+
+def test_every_company_context_read_is_a_span_with_only_its_chars_and_limit(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    assert client.post("/v1/world/company-context", json={}, headers={"Authorization": "agent"}).status_code == 200
+    [started] = fake.started()
+    metadata = started["metadata"]
+    assert set(metadata) == READ_KEYS | {"used_chars", "max_chars"}
+    assert (metadata["used_chars"], metadata["max_chars"], metadata["sampled"]) == (412, 60000, False)
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+
+
+def test_a_context_answer_over_the_counting_limit_still_carries_its_facts(governed, monkeypatch):
+    monkeypatch.setattr(tracing, "MAX_COUNTED_BODY", 64)  # 取上下文的答复比数条数的上限大，照样取编号和数
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    assert client.post("/v1/world/objects/a/context", json={}, headers={"Authorization": "agent"}).status_code == 200
+    assert client.get("/v1/odd/big", headers={"Authorization": "agent"}).status_code == 200  # 别的读仍不数
+    [started] = fake.started()
+    assert (started["metadata"]["context_pack_id"], started["metadata"]["used_chars"]) == (RECEIPT, 763)
+
+
+def test_a_broken_route_match_names_the_span_by_its_raw_path_and_leaves_the_request_alone(governed, monkeypatch):
+    from starlette.routing import Route
+
+    def broken(self, scope):
+        raise RuntimeError("matches broke")
+
+    monkeypatch.setattr(Route, "matches", broken)
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    path = f"/v1/world/objects/{uuid4()}/context"
+    response = client.post(path, json={"question": "x" * (2 << 20)}, headers={"Authorization": "Bearer nexus"})
+    assert response.status_code == 413
+    assert [s["name"] for s in fake.started()] == [f"POST {path}"]
+
+
+def test_the_context_facts_take_only_ids_numbers_and_answered_flags():
+    pack = str(uuid4())
+    assert tracing.context_facts("/v1/world/objects/{object_id}/context", json.dumps(
+        {"context_pack_id": pack, "coverage": {"why": {"answered": True}, "now": {"answered": "yes"}, "bad key": {}},
+         "budget": {"used_chars": 5, "max_chars": True}}).encode()) == {"context_pack_id": pack,
+                                                                        "coverage": {"why": True}, "used_chars": 5}
+    assert tracing.context_facts("/v1/world/objects/{object_id}/context", json.dumps(
+        {"context_pack_id": PRIVATE, "coverage": PRIVATE, "budget": PRIVATE}).encode()) == {}
+    assert tracing.context_facts("/v1/world/company-context", b"not json") == {}
+    assert tracing.context_facts("/v1/world/company-context", None) == {}
+    assert tracing.context_facts("/v1/lists/{kind}", b'{"budget": {"used_chars": 1}}') == {}
+
+
+# 待定 1（11/16 定）：带了 Authorization 头、进事务前就被拒的 422、413、来源权限的 403，记一条 ERROR，不带身份，
+# 记法同没拿到连接的那一行。没带头的、别的码都不记。
+
+REFUSED_KEYS = {"request_id", "method", "route", "status", "duration_ms", "error_code"}
+
+
+@pytest.mark.parametrize(("path", "body", "status", "code"), [
+    ("/v1/world/strict", {"question": PRIVATE, "extra": 1}, 422, "INVALID_REQUEST"),
+    ("/v1/world/strict?limit=1", {"question": PRIVATE}, 422, "INVALID_REQUEST"),
+    ("/v1/task-writeback/strict", {"extra": PRIVATE}, 422, "HTTP_422"),
+    ("/v1/world-app/sources/SOURCE_PERMISSION_MISSING", {}, 403, "SOURCE_PERMISSION_MISSING"),
+    ("/v1/world/strict", {"question": "x" * (2 << 20)}, 413, "REQUEST_TOO_LARGE"),
+])
+def test_a_request_refused_before_its_transaction_with_a_credential_is_an_error_span_without_identity(
+        governed, path, body, status, code):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
+    response = client.post(path, json=body, headers={"Authorization": "Bearer nexus", "X-Request-ID": TRACE_ID})
+    assert response.status_code == status
+    [started] = fake.started()
+    assert started["trace_context"] == {"trace_id": TRACE_ID} and started["as_type"] == "span"
+    assert (started["level"], started["status_message"]) == ("ERROR", code)
+    assert set(started["metadata"]) == REFUSED_KEYS
+    assert (started["metadata"]["error_code"], started["metadata"]["status"]) == (code, status)
+    assert started["metadata"]["request_id"] == TRACE_ID and started["metadata"]["method"] == "POST"
+    assert fake.propagated == [{"user_id": None, "tags": None}]
+    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+
+
+def test_the_refused_span_is_named_by_its_route_template_even_when_refused_before_routing(governed):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    headers = {"Authorization": "Bearer nexus"}
+    assert client.post("/v1/world-app/sources/SOURCE_PERMISSION_MISSING", json={}, headers=headers).status_code == 403
+    big = {"question": "x" * (2 << 20)}
+    assert client.post(f"/v1/world/objects/{uuid4()}/context", json=big, headers=headers).status_code == 413
+    assert client.post("/v1/no/such/route", json=big, headers=headers).status_code == 413
+    assert [s["name"] for s in fake.started()] == ["POST /v1/world-app/sources/{code}",
+                                                   "POST /v1/world/objects/{object_id}/context", "POST /v1/no/such/route"]
+
+
+@pytest.mark.parametrize(("path", "body", "headers", "status"), [
+    ("/v1/world/strict", {"question": "q"}, {}, 401),
+    ("/v1/world/strict", {"question": "x" * (2 << 20)}, {}, 413),
+    ("/v1/world/strict", {"question": "q"}, {"Authorization": "Basic abc"}, 401),
+    ("/v1/world-app/sources/FORBIDDEN", {}, {"Authorization": "Bearer nexus"}, 403),
+    ("/api/v1/clark/not-a-number", {}, {"Authorization": "Basic dXNlcjpwYXNz"}, 422),
+    ("/api/v1/clark/not-a-number", {}, {"Authorization": "Bearer nexus"}, 422),
+    ("/api/v1/clark/1", {"x": "x" * (2 << 20)}, {"Authorization": "Basic dXNlcjpwYXNz"}, 413),
+    ("/v1/credentials/claim", {"extra": 1}, {"Authorization": "Bearer nexus"}, 422),
+    ("/v1/world/strict", {"extra": 1}, {"Authorization": "Bearer  "}, 401),
+    ("/v1/nowhere", {}, {"Authorization": "Bearer nexus"}, 404),
+])
+def test_refusals_without_a_credential_header_or_outside_the_list_send_nothing(governed, path, body, headers, status):
+    fake = FakeLangfuse()
+    client = TestClient(_app(_tracer(fake)))
+    assert client.post(path, json=body, headers=headers).status_code == status
+    assert fake.calls == []
 
 
 def test_the_error_code_of_a_failed_answer_is_only_a_registered_looking_code():

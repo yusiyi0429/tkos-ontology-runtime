@@ -25,8 +25,14 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
   事务失败（运行记录的 outcome 不是 committed）的，各一条。一个请求里有几个这样的事务就几条（来源导入会有多条），都在同一个
   trace 里。没拿到连接的（池满的 SERVICE_BUSY、库连不上的 EVIDENCE_UNAVAILABLE）没有事务、没有运行记录，db.transaction
   另交来一行（只有错误码和等连接耗时），也算失败的事务。
+- 进事务之前就被拒的（没有运行记录），只在请求带了 Bearer 凭证（credentialed）、答复在 PRE_TRANSACTION 里时记一条失败（11/16 定）：
+  422（请求体不合 schema、strict_query、事务前的命令校验；FastAPI 默认形状没有 error.code 的记 HTTP_422）、413、
+  来源权限的 403 SOURCE_PERMISSION_MISSING。不知道是谁，记法同没拿到连接的那一行：没有 user、tag，metadata 只有
+  请求编号、方法、路由模板、状态码、耗时与错误码。缺头的 401 多是扫描，不记。
 - 读，一个请求最多一条：请求里的事务都是成功又没出回执的（读、prepare、取上下文落包，以及工作台不出回执的保存一类），
-  算一次读。返回为空的、超过耗时阈值的全记，其余按请求编号抽样；有回执或失败的请求里夹着的读事务不另记。
+  算一次读。返回为空的、超过耗时阈值的全记，取上下文两条路由（CONTEXT_ROUTES）全记（11/16 定），其余按请求编号抽样；
+  有回执或失败的请求里夹着的读事务不另记。取上下文的另记 context_facts 取的编号和数（上下文包 id、六问答没答、
+  用掉的字数和上限），不记正文。
   事务都提交了、答复却是 4xx、5xx 的（提交之后才出错，例如事务外的 404、没接住的异常）不管抽没抽中都记，按失败记：
   错误码取 JSON 答复的 error.code，取不到记 HTTP_<状态码>，不记 message。
   - 返回条数（returned）：2xx 的 JSON 答复（不超过 1 MiB），顶层的 items（各列表端点）、events（取事件）、children
@@ -50,7 +56,8 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
   不知道是谁的不打 tag、不记 user。
 - input、output 不记。metadata 是请求编号、方法、路由模板、状态码、请求耗时，加运行记录那一行（scope、动作类型、回执 id、
   效果任务 id、是否重放、等连接、等锁、持锁耗时）；失败的另记错误码（运行记录的 outcome；提交之后才出错的读取答复的
-  error.code，见上），不记 message、detail，level 是 ERROR。读的另记 returned、empty、slow、budget_ms、sampled、
+  error.code，见上），不记 message、detail。level：请求失败了（status ≥400）是 ERROR；事务失败、被路由接住、请求照样
+  成功的是 WARNING（11/16 定）。请求成没成仍看 status（C10），不看 level。读的另记 returned、empty、slow、budget_ms、sampled、
   sample_rate 和这次读的事务数 transactions，几个事务的等连接、等锁、持锁耗时各自相加；没失败的读 level 不设。
 - 不打分数：tool_ok、latency_ok 只由 world-mcp 打，插件那一路一条 trace 只有一份分数。
 - span 在请求结束、响应发完之后才交给 SDK（SDK 不收起始时刻），所以它在时间轴上没有宽度；耗时看 metadata。
@@ -87,8 +94,16 @@ READ_SAMPLE_RATE, DEFAULT_READ_SAMPLE_RATE = "TKOS_RUNTIME_API_TRACING_READ_SAMP
 # 慢读的阈值（毫秒），同 world-mcp 的 latency_ok 预算（tkos_world_mcp.tracing.BUDGET_MS 的 context、read）；
 # 取上下文是 world-mcp 的 CONTEXT_TOOLS 转发到的两条路由。
 READ_BUDGET_MS = {"context": 8000, "read": 3000}
-CONTEXT_ROUTES = frozenset({"/v1/world/objects/{object_id}/context", "/v1/world/company-context"})
-# 数返回条数的答复：只数这么大以内的 JSON；顶层这几个键是数组就是条数（列表端点、取事件、取子对象），snapshot 另算。
+OBJECT_CONTEXT, COMPANY_CONTEXT = "/v1/world/objects/{object_id}/context", "/v1/world/company-context"
+CONTEXT_ROUTES = frozenset({OBJECT_CONTEXT, COMPANY_CONTEXT})
+# 进事务前就被拒、带了 Authorization 头的请求记一条失败（待定 1）：状态码 → 只记哪些错误码，None 是都记。
+# 缺头的 401（多是扫描）、别的状态码不记。
+PRE_TRANSACTION: dict[int, frozenset[str] | None] = {413: None, 422: None,
+                                                     403: frozenset({"SOURCE_PERMISSION_MISSING"})}
+# 「带了凭证」只认治理面收的 Bearer 头（routes.bearer 的形状），只在 /v1/ 下、不在这几条不进治理事务的路由上（C1）；
+# Clark 只读 façade 的 Basic 认证、/healthz、/api/v1/*、/oauth/* 都在外面。
+UNTRACED = frozenset({"/v1/health", "/v1/credentials/claim", "/v1/world-app/source-notifications/oauth/callback"})
+# 数返回条数的答复：只数这么大以内的 JSON（取上下文两条路由不设上限，要从里面取编号和数）；顶层这几个键是数组就是条数（列表端点、取事件、取子对象），snapshot 另算。
 MAX_COUNTED_BODY = 1 << 20
 COUNTED = ("items", "events", "children")
 BASE_URL, PUBLIC_KEY, SECRET_KEY_FILE = "TKOS_LANGFUSE_BASE_URL", "TKOS_LANGFUSE_PUBLIC_KEY", "TKOS_LANGFUSE_SECRET_KEY_FILE"
@@ -100,6 +115,7 @@ _SEND_FAILED = re.compile(r"(?i)^(failed to (export|encode)|transient error|drop
                           r"queue full)")
 _NAME = re.compile(r"[a-z0-9-]{1,40}\Z")
 _CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")  # 治理面答复的错误码（errors.py 登记的那种）
+_QUESTION = re.compile(r"[a-z_]{1,32}")  # 取上下文 coverage 的键（why、what、who、now、happened、basis）
 # W3C traceparent：版本-trace id-父 span id-标志位，只认小写十六进制。版本 ff、全零的 id 不合格；版本 00 正好四段，
 # 更高的版本按规范只取前四段，后面还可以有。
 _TRACEPARENT = re.compile(r"(?!ff)([0-9a-f]{2})-(?!0{32})([0-9a-f]{32})-(?!0{16})([0-9a-f]{16})-[0-9a-f]{2}(-.*)?")
@@ -174,17 +190,70 @@ def error_code(status: int, body: bytes | None) -> str:
     return code if isinstance(code, str) and _CODE.fullmatch(code) else f"HTTP_{status}"
 
 
+def refused(status: int, body: bytes | None) -> dict[str, Any] | None:
+    """没进事务（noted 为空）、带了 Authorization 头的请求记不记：PRE_TRANSACTION 里的按失败记一条，没有身份，
+    记法同没拿到连接的那一行；错误码同 error_code。不在里面的交回 None。"""
+    if status not in PRE_TRANSACTION:
+        return None
+    code, codes = error_code(status, body), PRE_TRANSACTION[status]
+    if codes is not None and code not in codes:
+        return None
+    return {"line": {"outcome": code}, "principal_type": None, "principal_id": None}
+
+
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def context_facts(route: str, body: bytes | None) -> dict[str, Any]:
+    """取上下文两条路由答复里的编号和数（待定 7，对齐插件 TOOL output 的 context_pack_id、coverage、budget）：按对象取的
+    有上下文包 id、六问各答没答（coverage，{问: bool}）、用掉的字数和上限；公司全局取材只有字数和上限。问题、依据、
+    缺口说明、正文都不取。不是这两条路由、数不了的（没留正文、不是 JSON）为 {}，形状不对的那一项不写。"""
+    if route not in CONTEXT_ROUTES or body is None:
+        return {}
+    try:
+        answer = json.loads(body)
+    except ValueError:
+        return {}
+    if not isinstance(answer, dict):
+        return {}
+    facts: dict[str, Any] = {}
+    if route == COMPANY_CONTEXT:
+        budget, used = answer.get("context_pack"), "chars"
+    else:
+        budget, used = answer.get("budget"), "used_chars"
+        try:
+            facts["context_pack_id"] = str(UUID(answer.get("context_pack_id")))
+        except (TypeError, ValueError, AttributeError):
+            pass
+        coverage = answer.get("coverage")
+        if isinstance(coverage, dict):
+            answered = {name: item["answered"] for name, item in coverage.items()
+                        if _QUESTION.fullmatch(name) and isinstance(item, dict) and isinstance(item.get("answered"), bool)}
+            if answered:
+                facts["coverage"] = answered
+    if isinstance(budget, dict):
+        for key, given in (("used_chars", used), ("max_chars", "max_chars")):
+            if _count(budget.get(given)) is not None:
+                facts[key] = budget[given]
+    return facts
+
+
 def read(noted: list[dict[str, Any]], *, route: str, status: int, duration_ms: float, body: bytes | None,
          request_id: str | None, rate: float) -> dict[str, Any] | None:
-    """一次读（noted 里都是成功又没出回执的事务）记不记：答复是 4xx、5xx 的（提交之后才出错）按失败记，空的、慢的、抽中的
-    记，交回并成一行的记录（交给 attributes）；都不是交回 None。"""
+    """一次读（noted 里都是成功又没出回执的事务）记不记：答复是 4xx、5xx 的（提交之后才出错）按失败记，取上下文两条路由
+    全记（另带 context_facts），其余空的、慢的、抽中的记，交回并成一行的记录（交给 attributes）；都不是交回 None。
+    sampled 总按请求编号照实写，全记的取上下文也不改它，按 sampled 筛出来的还是不偏的样本。"""
     count = returned(status, body)
-    budget = READ_BUDGET_MS["context" if route in CONTEXT_ROUTES else "read"]
+    context = route in CONTEXT_ROUTES
+    budget = READ_BUDGET_MS["context" if context else "read"]
     facts = {"returned": count, "empty": count == 0, "slow": duration_ms > budget, "budget_ms": budget,
              "sampled": sampled(request_id, rate), "sample_rate": rate}
     failed = status >= 400
-    if not (failed or facts["empty"] or facts["slow"] or facts["sampled"]):
+    if not (failed or context or facts["empty"] or facts["slow"] or facts["sampled"]):
         return None
+    if not failed:
+        facts.update(context_facts(route, body))
     lines = [item["line"] for item in noted]
 
     def total(key: str) -> float | None:
@@ -272,7 +341,8 @@ def caller(principal_type: Any, principal_id: Any, table: Mapping[str, str]) -> 
 
 def attributes(noted: Mapping[str, Any], *, request_id: str | None, method: str, route: str, status: int,
                duration_ms: float, table: Mapping[str, str]) -> dict[str, Any]:
-    """一条 span 交给 SDK 的全部内容：名字、user、tags、metadata、level、status_message。只有标识、状态与耗时，没有正文。"""
+    """一条 span 交给 SDK 的全部内容：名字、user、tags、metadata、level、status_message。只有标识、状态与耗时，没有正文。
+    失败的事务：请求失败了（status ≥400）是 ERROR；被路由接住、请求照样成功的是 WARNING（待定 5），错误码照记。"""
     line = noted["line"]
     failed = line.get("outcome") != "committed"
     metadata = {"request_id": request_id, "method": method, "route": route, "status": status, "duration_ms": duration_ms,
@@ -283,7 +353,8 @@ def attributes(noted: Mapping[str, Any], *, request_id: str | None, method: str,
     name = caller(noted.get("principal_type"), principal_id, table)
     return {"name": f"{method} {route}", "user_id": f"{scope_id}/{principal_id}" if principal_id and scope_id else None,
             "tags": [f"caller:{name}"] if name else None, "metadata": metadata,
-            "level": "ERROR" if failed else None, "status_message": metadata.get("error_code")}
+            "level": ("ERROR" if status >= 400 else "WARNING") if failed else None,
+            "status_message": metadata.get("error_code")}
 
 
 class _SdkLogs(logging.Handler):
@@ -329,13 +400,18 @@ class LangfuseTracer:
             logger.propagate = False
 
     def send(self, noted: list[dict[str, Any]], *, method: str, route: str, status: int, duration_ms: float,
-             parent: tuple[str, str] | None = None, body: bytes | None = None) -> None:
+             parent: tuple[str, str] | None = None, body: bytes | None = None, credentialed: bool = False) -> None:
         """请求结束后发 span（upstream 认 parent 就挂在它下面）：出了回执、失败的运行记录各一条；都不是的算一次读，按 read
-        的规则至多一条（body 是答复正文，只用来数返回条数）。出什么错都只提示一次，不往外抛。"""
+        的规则至多一条（body 是答复正文，只用来数返回条数、取上下文的编号和数）。没进事务的（noted 为空）只在带了
+        Bearer 凭证（credentialed）时按 refused 至多一条。出什么错都只提示一次，不往外抛。"""
         request_id = observability.REQUEST_ID.get()
         try:
-            items = [item for item in noted if recorded(item["line"])]
-            if not items:
+            if not noted:
+                taken = refused(status, body) if credentialed else None
+                items = [taken] if taken else []
+            else:
+                items = [item for item in noted if recorded(item["line"])]
+            if noted and not items:
                 taken = read(noted, route=route, status=status, duration_ms=duration_ms, body=body,
                              request_id=request_id, rate=self.read_sample_rate)
                 items = [taken] if taken else []
@@ -377,6 +453,7 @@ class TraceMiddleware:
             return
         noted: list[dict[str, Any]] = []
         parent = parent_of([value.decode("latin-1") for key, value in scope["headers"] if key == b"traceparent"])
+        carries = credentialed(scope)
         marker = NOTED.set(noted)
         started, status = time.perf_counter(), 500
         # JSON 答复的正文分片（只留引用，不复制），给读数返回条数；不是 JSON、超过 MAX_COUNTED_BODY 的不留（None）。
@@ -392,7 +469,7 @@ class TraceMiddleware:
             elif message["type"] == "http.response.body" and chunks is not None:
                 body = message.get("body", b"")
                 size += len(body)
-                if size > MAX_COUNTED_BODY:
+                if size > MAX_COUNTED_BODY and getattr(scope.get("route"), "path", None) not in CONTEXT_ROUTES:
                     chunks = None
                 else:
                     chunks.append(body)
@@ -402,11 +479,38 @@ class TraceMiddleware:
             await self.app(scope, receive, send_status)
         finally:
             NOTED.reset(marker)
-            if noted:
-                route = getattr(scope.get("route"), "path", None) or scope["path"]
+            if noted or (carries and status in PRE_TRANSACTION):
+                route = route_of(scope)
                 self.tracer.send(noted, method=scope["method"], route=route, status=status,
                                  duration_ms=round((time.perf_counter() - started) * 1000, 1), parent=parent,
-                                 body=None if chunks is None else b"".join(chunks))
+                                 body=None if chunks is None else b"".join(chunks), credentialed=carries)
+
+
+def route_of(scope: dict) -> str:
+    """span 名与 metadata 里的路由模板：路由过的取它的模板；没走到路由就被拒的（413 在 BodyLimitMiddleware 里拒）按 app 的
+    路由表找完全匹配的那条，名字里不带实际 id；都匹配不上、匹配时出了错的用原始 path（C8：不往外抛）。"""
+    route = scope.get("route")
+    if route is None:
+        try:
+            from starlette.routing import Match
+
+            route = next((candidate for candidate in getattr(scope.get("app"), "routes", ())
+                          if candidate.matches(scope)[0] == Match.FULL), None)
+        except Exception:  # noqa: BLE001 追踪的任何错都不能变成请求的错
+            route = None
+    return getattr(route, "path", None) or scope["path"]
+
+
+def credentialed(scope: dict) -> bool:
+    """这个请求算不算带了凭证（只用来判进事务前被拒的记不记）：见 UNTRACED 上面的说明。"""
+    path = scope["path"]
+    if not path.startswith("/v1/") or path in UNTRACED:
+        return False
+    for key, value in scope["headers"]:
+        if key == b"authorization":
+            text = value.decode("latin-1")
+            return text.startswith("Bearer ") and bool(text[7:].strip())
+    return False
 
 
 def _off(reason: str) -> None:

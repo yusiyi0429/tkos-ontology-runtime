@@ -26,15 +26,16 @@ OLD_PROJECT=${OLD_PROJECT:-tkos-world-02} READ_ROOT=${READ_ROOT:-} KEEP_PATHS=${
 export ROWS_BEFORE ADDED NEW_TABLES   # diffs.py 读
 TAB=$(printf '\t')
 DAY=$(date +%Y%m%d)
-# 两个应用镜像的引用（image_refs.py）。swap：新版取 $BUILD 的构建清单，只认新命名、按 digest 引用
-# （tkos/world-ontology-*@sha256:<镜像 id>）；换前那一版取 $PREV_BUILD 的构建清单，旧名 tkos/ontology-*:world-02-*
-# 也认（回滚用）。取不到或不合规就留空、原因打在标准错误上，由 h1、h6 报停。
+# 两个应用镜像的引用（image_refs.py）。swap：新版取 $BUILD 的构建清单，只认新命名，写成
+# tkos/world-ontology-*:v<版本>-amd64@sha256:<镜像 id>（11/16 本人定：docker ps 看得出名字和版本，内容仍按 digest 锁定）；
+# 换前那一版取 $PREV_BUILD 的构建清单，按 .env 上现有的写法认（<仓库>@<镜像 id>、<仓库>:v<版本>-amd64@<镜像 id>，
+# 旧名 tkos/ontology-*:world-02-* 也认，回滚用）。取不到或不合规就留空、原因打在标准错误上，由 h1、h6 报停。
 # cutover（11/11 外接切换，不换代码版本）沿用切换时的旧名标签。
 if [ "$MODE" = swap ]; then
   RUNTIME_NEW=$(python3 "$HERE/image_refs.py" new "$BUILD/build-manifest.json" "$RELEASE" runtime) || RUNTIME_NEW=
   WORKER_NEW=$(python3 "$HERE/image_refs.py" new "$BUILD/build-manifest.json" "$RELEASE" worker) || WORKER_NEW=
-  RUNTIME_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" runtime) || RUNTIME_OLD=
-  WORKER_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" worker) || WORKER_OLD=
+  RUNTIME_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" runtime "$APP/.env") || RUNTIME_OLD=
+  WORKER_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" worker "$APP/.env") || WORKER_OLD=
 else
   RUNTIME_NEW=tkos/ontology-runtime:world-02-$RELEASE-amd64
   WORKER_NEW=tkos/ontology-worker:world-02-$RELEASE-amd64
@@ -66,6 +67,15 @@ ro() { dci run --rm --no-deps -T db-backup psql -q "$@" 2>| >(grep -v -E '^ ?Con
 # 某个服务在本项目里的容器 id（停着的也算）；不用 container_name，按 compose 的标签找
 cid() { docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$1" | head -n 1; }
 image_of() { docker inspect "$1" --format '{{.Config.Image}}' 2>/dev/null; }
+# 容器 $1 跑的是不是引用 $2：Config.Image 就是 $2（docker 29 + compose 本机实测：<仓库>:<标签>@<镜像 id> 原样保留）；
+# 也认 Config.Image 只剩 <仓库>:<标签>、但容器的镜像 id 就是 $2 的 digest 的情况（compose 版本不同时可能这样记）。
+image_is() {
+  local got
+  got=$(image_of "$1") || return 1
+  [ "$got" = "$2" ] && return 0
+  case "$2" in *:*@sha256:*) ;; *) return 1 ;; esac
+  [ "$got" = "${2%@*}" ] && [ "$(docker inspect "$1" --format '{{.Image}}' 2>/dev/null)" = "${2#*@}" ]
+}
 health_of() { docker inspect "$1" --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' 2>/dev/null; }
 workdir_of() { docker inspect "$1" --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' 2>/dev/null; }
 env_value() { awk -F= -v k="$1" '$1 == k {sub(/^[^=]*=/, ""); print}' "$APP/.env" | tail -n 1; }

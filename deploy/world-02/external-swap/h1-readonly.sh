@@ -8,8 +8,8 @@
 #   cutover：新项目不该有任何容器，旧项目 $OLD_PROJECT 的容器都不该在跑，两个本机端口没人监听；
 #     库是刚恢复的，备份身份取的指纹必须等于 kit.env 的 BASELINE_FINGERPRINT。
 #   swap：三个应用容器 healthy、跑的是 $PREV_RELEASE；上传的构建哈希与清单对得上；各读取目录的凭证实际认证一次。
-#     新版必须是新命名（tkos/world-ontology-*:<发布号>-amd64，.env 将按 digest 引用），主机镜像库要能按 digest 找镜像；
-#     换前那一版（回滚用）新旧命名都认。
+#     新版必须是新命名 tkos/world-ontology-*，.env 将写成 <仓库>:v<版本>-amd64@sha256:<镜像 id>（11/16 本人定：按 digest 锁定，
+#     docker ps 显示名字和版本），主机镜像库要能按 digest 找镜像；换前那一版（回滚用）按 .env 上现有的写法认，旧命名也认。
 #     开头先核服务版本（A18）：新包构建清单的 version 不能等于线上 API 自己报的 openapi 版本；读不到或相同就停。
 #   会改什么：不写库；只在套件目录写 h1-preflight.*、h1-fingerprint.json（db-preflight、db-backup 是 --rm 的一次性容器）。
 #   成功标记：最后一行 READONLY_OK；有不符合预期的项就逐条打印「不对：…」，以 READONLY_CHECK_FAILED 结束（退出码 1），不中途停。
@@ -23,7 +23,7 @@ no() { echo "不对：$*"; bad=1; }
 echo "模式 ${MODE}，发布号 ${RELEASE}，固定目录 ${APP}，项目 $PROJECT"
 if [ "$MODE" = swap ]; then
   if [ -n "$RUNTIME_NEW" ] && [ -n "$WORKER_NEW" ]; then echo "新版镜像（.env 将这样写）：${RUNTIME_NEW}、$WORKER_NEW"
-  else no "新版 $RELEASE 不是新命名 tkos/world-ontology-*:$RELEASE-amd64，或 $BUILD 的构建清单读不了（原因见上面 image_refs 那行）"; fi
+  else no "新版 $RELEASE 不是新命名 tkos/world-ontology-*、构建清单没有合法的 version，或 $BUILD 的构建清单读不了（原因见上面 image_refs 那行）"; fi
   if [ -n "$RUNTIME_OLD" ] && [ -n "$WORKER_OLD" ]; then echo "换前那一版（回滚用）：${RUNTIME_OLD}、$WORKER_OLD"
   else no "换前 $PREV_RELEASE 的构建清单（${PREV_BUILD}）读不了或对不上（原因见上面 image_refs 那行；20261111.2 及以前的在 releases/world-02-<发布号>/build）"; fi
   # A18（11/12 本人定）：服务每次换版都要换版本号。新包的版本取上传构建的清单（build_images.py 从 pyproject 写进 version），
@@ -57,7 +57,7 @@ else
   for svc in $RESIDENT; do
     c=$(cid "$svc"); want=$RUNTIME_OLD
     [ "$svc" = runtime-worker ] && want=$WORKER_OLD
-    if [ -n "$c" ] && [ "$(image_of "$c")" = "$want" ] && [ "$(health_of "$c")" = healthy ]; then
+    if [ -n "$c" ] && image_is "$c" "$want" && [ "$(health_of "$c")" = healthy ]; then
       echo "  ${svc}：$want healthy"
     else
       no "$svc 应是 $want 且 healthy，实际 ${c:+$(image_of "$c") $(health_of "$c")}${c:-不存在}"
@@ -111,6 +111,15 @@ if [ -f "$APP/.env" ]; then
     if [ -z "$RUNTIME_OLD" ]; then echo "  换前那版的引用取不到（见开头），不试按 digest 找镜像"
     elif digest_lookup_ok "$RUNTIME_OLD"; then echo "  镜像库能按 digest 找镜像（用换前的 API 镜像试的）"
     else no "主机镜像库按 <仓库>@<镜像 id> 找不到换前的 API 镜像：新版 .env 按 digest 引用会起不来，先报本人"; fi
+    # h6 加载新版后按镜像 id 打上 <仓库>:v<版本>-amd64；同名标签已指向别的镜像，h6 会改指这一版。只提示
+    for img in "$RUNTIME_NEW" "$WORKER_NEW"; do
+      [ -n "$img" ] || continue
+      name=${img%@*} iid=${img#*@}
+      was=$(docker image inspect "$name" --format '{{.Id}}' 2>/dev/null || true)
+      if [ -z "$was" ]; then echo "  标签 $name 主机上还没有：h6 加载后打上"
+      elif [ "$was" = "$iid" ]; then echo "  标签 $name 已指向这一版"
+      else echo "  注意：标签 $name 现在指向 ${was:7:12}（另一次构建），h6 会改指这一版 ${iid:7:12}"; fi
+    done
   fi
 fi
 perm_problems || no "部署文件或密钥文件的权限（见上一行）"

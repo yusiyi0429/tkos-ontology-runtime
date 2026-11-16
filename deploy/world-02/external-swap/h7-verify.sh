@@ -26,8 +26,11 @@ for svc in $RESIDENT; do
   c=$(cid "$svc"); want=$RUNTIME_NEW
   [ "$svc" = runtime-worker ] && want=$WORKER_NEW
   got="$(image_of "$c") $(health_of "$c")"
-  [ -n "$c" ] && [ "$got" = "$want healthy" ] || bad "容器 ${svc}：${got:-不存在}（应 $want healthy）"
+  [ -n "$c" ] && image_is "$c" "$want" && [ "$(health_of "$c")" = healthy ] || bad "容器 ${svc}：${got:-不存在}（应 $want healthy）"
   [ -z "$c" ] || [ "$(workdir_of "$c")" = "$APP" ] || bad "$svc 的 compose working_dir 不是 $APP"
+  # 11/16 本人要 docker ps 看得出名字和版本：显示的应是 <仓库>:v<版本>-amd64。对不上只提示（服务不受影响）
+  shown=$([ -z "$c" ] || docker ps -a --filter "id=$c" --format '{{.Image}}')
+  [ -z "$c" ] || [ "$shown" = "${want%@*}" ] || echo "注意：$svc 在 docker ps 上显示 ${shown}，不是 ${want%@*}（服务不受影响；主机上同仓库已没有指向这个镜像的标签？）"
 done
 [ -z "$(docker ps -q --filter "label=com.docker.compose.project=$OLD_PROJECT")" ] || bad "旧项目 $OLD_PROJECT 有容器在跑"
 

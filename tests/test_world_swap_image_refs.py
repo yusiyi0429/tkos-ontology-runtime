@@ -1,5 +1,6 @@
-"""外接换版套件的镜像引用（2026-11-12 起的新命名）：新版只认 tkos/world-ontology-* 且 .env 按 digest 引用，
-换前那一版（回滚用）旧名 tkos/ontology-*:world-02-* 也认；h6 停在改 .env、换部署文件那一步时打印的回退命令；
+"""外接换版套件的镜像引用（2026-11-12 起的新命名）：新版只认 tkos/world-ontology-*，.env 按 digest 锁定、
+11/16 起写成 <仓库>:v<版本>-amd64@sha256:<镜像 id>（docker ps 看得出名字和版本），h6 加载后打上这个标签；
+换前那一版（回滚用）按 .env 上现有的写法认，旧名 tkos/ontology-*:world-02-* 也认；h6 停在改 .env、换部署文件那一步时打印的回退命令；
 h1 开头的服务版本预检（A18：新包和线上同一个版本号就停）。不需要数据库，也不起容器（docker、curl 用假的）。"""
 from __future__ import annotations
 
@@ -27,14 +28,27 @@ RUNTIME_ID = "sha256:" + "a" * 64
 WORKER_ID = "sha256:" + "b" * 64
 
 
-def new_manifest(path: Path, release: str = "20261112.1") -> Path:
+VERSION = "0.12.0"
+SHOWN_RUNTIME = f"tkos/world-ontology-runtime:v{VERSION}-amd64@{RUNTIME_ID}"
+SHOWN_WORKER = f"tkos/world-ontology-worker:v{VERSION}-amd64@{WORKER_ID}"
+
+
+def new_manifest(path: Path, release: str = "20261112.1", *, version: str | None = VERSION, by_version: bool = False,
+                 ids: tuple[str, str] = (RUNTIME_ID, WORKER_ID)) -> Path:
+    """by_version=False：11/12–11/16 的 build_images.py（标签 <发布号>-amd64、reference <仓库>@<id>，20261116.1 就是它）；
+    True：以后的（标签 v<版本>-amd64、reference <仓库>:v<版本>-amd64@<id>）。"""
     images = {}
-    for role, repository, image_id in (("runtime", "tkos/world-ontology-runtime", RUNTIME_ID),
-                                       ("worker", "tkos/world-ontology-worker", WORKER_ID)):
-        images[role] = {"tag": f"{repository}:{release}-amd64", "id": image_id,
-                        "reference": f"{repository}@{image_id}", "architecture": "amd64"}
-    path.write_text(json.dumps({"schema_version": "tkos.world-ontology-build/3", "release": release,
-                                "tag": f"{release}-amd64", "architecture": "amd64", "images": images}), encoding="utf-8")
+    for role, repository, image_id in (("runtime", "tkos/world-ontology-runtime", ids[0]),
+                                       ("worker", "tkos/world-ontology-worker", ids[1])):
+        tag = f"v{version}-amd64" if by_version else f"{release}-amd64"
+        images[role] = {"tag": f"{repository}:{tag}", "id": image_id,
+                        "reference": f"{repository}:{tag}@{image_id}" if by_version else f"{repository}@{image_id}",
+                        "architecture": "amd64", "version": version}
+    manifest = {"schema_version": "tkos.world-ontology-build/3", "release": release,
+                "tag": f"{release}-amd64", "architecture": "amd64", "images": images}
+    if version is not None:
+        manifest["version"] = version
+    path.write_text(json.dumps(manifest), encoding="utf-8")
     return path
 
 
@@ -48,10 +62,22 @@ def legacy_manifest(path: Path, release: str = "20261111.2") -> Path:
     return path
 
 
-def test_the_new_release_is_referenced_by_digest(tmp_path):
-    manifest = str(new_manifest(tmp_path / "m.json"))
-    assert refs.reference(manifest, "20261112.1", "runtime", allow_legacy=False) == f"tkos/world-ontology-runtime@{RUNTIME_ID}"
-    assert refs.reference(manifest, "20261112.1", "worker", allow_legacy=False) == f"tkos/world-ontology-worker@{WORKER_ID}"
+@pytest.mark.parametrize("by_version", [False, True], ids=["release-tagged-build", "version-tagged-build"])
+def test_the_new_release_is_pinned_by_digest_and_shown_with_its_version(tmp_path, by_version):
+    # 11/16 本人定：.env 写 <仓库>:v<版本>-<架构>@sha256:<镜像 id>，不带内部构建号；两种构建清单写出来的一样
+    manifest = str(new_manifest(tmp_path / "m.json", by_version=by_version))
+    assert refs.reference(manifest, "20261112.1", "runtime", allow_legacy=False) == SHOWN_RUNTIME
+    assert refs.reference(manifest, "20261112.1", "worker", allow_legacy=False) == SHOWN_WORKER
+
+
+@pytest.mark.parametrize("version", [None, "", "0.12", "v0.12.0", "0.12.0-rc1", 12])
+def test_a_new_release_without_a_plain_version_is_refused(tmp_path, version):
+    path = new_manifest(tmp_path / "m.json")
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["version"] = version
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(refs.Refused, match="version"):
+        refs.reference(str(path), "20261112.1", "runtime", allow_legacy=False)
 
 
 def test_a_new_release_under_the_old_name_is_refused(tmp_path):
@@ -68,6 +94,27 @@ def test_the_previous_release_may_still_carry_the_old_name(tmp_path):
         "tkos/ontology-worker:world-02-20261111.2-amd64"
     current = str(new_manifest(tmp_path / "new.json"))
     assert refs.reference(current, "20261112.1", "runtime", allow_legacy=True) == f"tkos/world-ontology-runtime@{RUNTIME_ID}"
+    no_version = str(new_manifest(tmp_path / "nov.json", version=None))
+    assert refs.reference(no_version, "20261112.1", "runtime", allow_legacy=True) == f"tkos/world-ontology-runtime@{RUNTIME_ID}"
+
+
+@pytest.mark.parametrize(("on_env", "by_version", "expected"), [
+    # 今晚：线上 .env 是 11/12–11/16 换上的 <仓库>@<id>
+    (f"tkos/world-ontology-runtime@{RUNTIME_ID}", False, f"tkos/world-ontology-runtime@{RUNTIME_ID}"),
+    # 下一次：线上 .env 是今晚换上的 <仓库>:v<版本>-amd64@<id>，构建清单还是 20261116.1 那种
+    (SHOWN_RUNTIME, False, SHOWN_RUNTIME),
+    (SHOWN_RUNTIME, True, SHOWN_RUNTIME),
+    # 对不上（镜像 id 不同、标签版本不同、只写标签）：给清单原样的 reference，后面的比对会报停
+    (f"tkos/world-ontology-runtime@sha256:{'c' * 64}", False, f"tkos/world-ontology-runtime@{RUNTIME_ID}"),
+    (f"tkos/world-ontology-runtime:v0.11.1-amd64@{RUNTIME_ID}", False, f"tkos/world-ontology-runtime@{RUNTIME_ID}"),
+    ("tkos/world-ontology-runtime:20261112.1-amd64", True, SHOWN_RUNTIME),
+])
+def test_the_previous_release_is_taken_as_written_on_the_env(tmp_path, on_env, by_version, expected):
+    manifest = str(new_manifest(tmp_path / "m.json", by_version=by_version))
+    env = env_file(tmp_path / ".env", on_env, SHOWN_WORKER)
+    assert refs.reference(manifest, "20261112.1", "runtime", allow_legacy=True, env_path=str(env)) == expected
+    assert refs.reference(manifest, "20261112.1", "runtime", allow_legacy=True, env_path=str(tmp_path / "none")) == \
+        (SHOWN_RUNTIME if by_version else f"tkos/world-ontology-runtime@{RUNTIME_ID}")
 
 
 @pytest.mark.parametrize("change", [
@@ -79,6 +126,11 @@ def test_the_previous_release_may_still_carry_the_old_name(tmp_path):
     lambda m: m["images"]["runtime"].update(reference="tkos/world-ontology-runtime:20261112.1-amd64"),
     lambda m: m["images"]["runtime"].update(tag="tkos/ontology-runtime-x:20261112.1-amd64"),
     lambda m: m["images"].pop("runtime"),
+    lambda m: m["images"]["runtime"].update(tag="tkos/world-ontology-runtime:v0.12.0-amd64"),   # 标签换了、reference 没跟
+    lambda m: m["images"]["runtime"].update(tag="tkos/world-ontology-runtime:v0.11.1-amd64",
+                                            reference=f"tkos/world-ontology-runtime:v0.11.1-amd64@{RUNTIME_ID}"),
+    lambda m: m["images"]["runtime"].update(tag="tkos/world-ontology-runtime:v0.12.0-arm64",
+                                            reference=f"tkos/world-ontology-runtime:v0.12.0-arm64@{RUNTIME_ID}"),
 ])
 def test_a_manifest_that_does_not_match_is_refused(tmp_path, change):
     path = new_manifest(tmp_path / "m.json")
@@ -100,16 +152,22 @@ def env_file(path: Path, api: str, worker: str) -> Path:
     return path
 
 
-def test_the_env_must_reference_the_new_release_by_digest(tmp_path):
-    api, worker = f"tkos/world-ontology-runtime@{RUNTIME_ID}", f"tkos/world-ontology-worker@{WORKER_ID}"
+def test_the_env_must_pin_the_new_release_by_digest_under_its_version_tag(tmp_path):
+    api, worker = SHOWN_RUNTIME, SHOWN_WORKER
     assert refs.env_problems(str(env_file(tmp_path / ".env", api, worker)), api, worker) == []
-    by_tag = env_file(tmp_path / "tag.env", "tkos/world-ontology-runtime:20261112.1-amd64", worker)
+    by_tag = env_file(tmp_path / "tag.env", "tkos/world-ontology-runtime:v0.12.0-amd64", worker)
     assert refs.env_problems(str(by_tag), api, worker) == [
-        "RUNTIME_API_IMAGE 不是按 digest 引用的 tkos/world-ontology-runtime：tkos/world-ontology-runtime:20261112.1-amd64"]
-    old_name = env_file(tmp_path / "old.env", f"tkos/ontology-runtime@{RUNTIME_ID}", worker)
-    assert len(refs.env_problems(str(old_name), api, worker)) == 1
-    other = env_file(tmp_path / "other.env", api, f"tkos/world-ontology-worker@sha256:{'c' * 64}")
+        "RUNTIME_API_IMAGE 不是 tkos/world-ontology-runtime:v<版本>-amd64@sha256:<镜像 id>：tkos/world-ontology-runtime:v0.12.0-amd64"]
+    for i, wrong in enumerate((f"tkos/world-ontology-runtime@{RUNTIME_ID}",                      # 11/12–11/16 的写法
+                               f"tkos/world-ontology-runtime:20261112.1-amd64@{RUNTIME_ID}",     # 带内部构建号
+                               f"tkos/world-ontology-runtime:v0.12.0-arm64@{RUNTIME_ID}",
+                               f"tkos/ontology-runtime:v0.12.0-amd64@{RUNTIME_ID}")):
+        problems = refs.env_problems(str(env_file(tmp_path / f"wrong{i}.env", wrong, worker)), api, worker)
+        assert problems == [f"RUNTIME_API_IMAGE 不是 tkos/world-ontology-runtime:v<版本>-amd64@sha256:<镜像 id>：{wrong}"]
+    other = env_file(tmp_path / "other.env", api, f"tkos/world-ontology-worker:v0.12.0-amd64@sha256:{'c' * 64}")
     assert refs.env_problems(str(other), api, worker)[0].startswith("RUNTIME_WORKER_IMAGE 不是这一版")
+    older = env_file(tmp_path / "older.env", api, f"tkos/world-ontology-worker:v0.11.1-amd64@{WORKER_ID}")
+    assert refs.env_problems(str(older), api, worker)[0].startswith("RUNTIME_WORKER_IMAGE 不是这一版")
     twice = tmp_path / "twice.env"
     twice.write_text(env_file(tmp_path / "x.env", api, worker).read_text() + f"RUNTIME_API_IMAGE={api}\n", encoding="utf-8")
     assert refs.env_problems(str(twice), api, worker) == ["RUNTIME_API_IMAGE 有 2 行"]
@@ -119,7 +177,7 @@ def test_the_cli_prints_only_the_reference_and_fails_with_a_reason(tmp_path):
     manifest = str(new_manifest(tmp_path / "m.json"))
     ok = subprocess.run(["python3", str(KIT / "image_refs.py"), "new", manifest, "20261112.1", "worker"],
                         capture_output=True, text=True, check=False)
-    assert (ok.returncode, ok.stdout, ok.stderr) == (0, f"tkos/world-ontology-worker@{WORKER_ID}\n", "")
+    assert (ok.returncode, ok.stdout, ok.stderr) == (0, f"{SHOWN_WORKER}\n", "")
     legacy = str(legacy_manifest(tmp_path / "old.json", "20261112.1"))
     refused = subprocess.run(["python3", str(KIT / "image_refs.py"), "new", legacy, "20261112.1", "runtime"],
                              capture_output=True, text=True, check=False)
@@ -157,8 +215,23 @@ def test_lib_takes_the_new_reference_from_build_and_the_rollback_one_from_prev_b
     done = source_lib(kit(tmp_path), 'printf "%s\\n" "$RUNTIME_NEW" "$WORKER_NEW" "$RUNTIME_OLD" "$WORKER_OLD"')
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.splitlines() == [
-        f"tkos/world-ontology-runtime@{RUNTIME_ID}", f"tkos/world-ontology-worker@{WORKER_ID}",
+        SHOWN_RUNTIME, SHOWN_WORKER,
         "tkos/ontology-runtime:world-02-20261111.2-amd64", "tkos/ontology-worker:world-02-20261111.2-amd64"]
+
+
+def test_lib_takes_the_rollback_reference_as_written_on_the_live_env(tmp_path):
+    # 今晚的情形：换前那一版是 11/12 以后的新命名构建，线上 .env 是 <仓库>@<镜像 id>
+    host = kit(tmp_path)
+    prev_ids = ("sha256:" + "c" * 64, "sha256:" + "d" * 64)
+    new_manifest(tmp_path / "app" / "releases" / "world-02-20261111.2" / "build" / "build-manifest.json", "20261111.2",
+                 version="0.11.1", ids=prev_ids)
+    env = tmp_path / "app" / ".env"
+    env.write_text(env.read_text(encoding="utf-8") + f"RUNTIME_API_IMAGE=tkos/world-ontology-runtime@{prev_ids[0]}\n"
+                   f"RUNTIME_WORKER_IMAGE=tkos/world-ontology-worker:v0.11.1-amd64@{prev_ids[1]}\n", encoding="utf-8")
+    done = source_lib(host, 'printf "%s\\n" "$RUNTIME_OLD" "$WORKER_OLD"')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.splitlines() == [f"tkos/world-ontology-runtime@{prev_ids[0]}",
+                                        f"tkos/world-ontology-worker:v0.11.1-amd64@{prev_ids[1]}"]
 
 
 def test_lib_leaves_the_new_reference_empty_when_the_new_build_has_the_old_name(tmp_path):
@@ -198,6 +271,7 @@ echo "Error response from daemon: No such image: $3" >&2; exit 1
     ([("tkos/ontology-runtime:world-02-20261111.2-amd64", RUNTIME_ID), (f"tkos/ontology-runtime@{RUNTIME_ID}", RUNTIME_ID)],
      "tkos/ontology-runtime:world-02-20261111.2-amd64", True),
     ([(f"tkos/world-ontology-runtime@{RUNTIME_ID}", RUNTIME_ID)], f"tkos/world-ontology-runtime@{RUNTIME_ID}", True),
+    ([(SHOWN_RUNTIME, RUNTIME_ID), (f"tkos/world-ontology-runtime@{RUNTIME_ID}", RUNTIME_ID)], SHOWN_RUNTIME, True),
     # graphdriver 镜像库：docker load 之后只有标签，按 digest 找不到
     ([("tkos/ontology-runtime:world-02-20261111.2-amd64", RUNTIME_ID)], "tkos/ontology-runtime:world-02-20261111.2-amd64", False),
     ([], "tkos/ontology-runtime:world-02-20261111.2-amd64", False),
@@ -247,6 +321,12 @@ if args[:2] == ["image", "inspect"]:
     print(state["images"][args[2]] if "--format" in args else "[]")
 elif args[:1] == ["load"]:
     sys.stdin.buffer.read()
+elif args[:1] == ["tag"]:
+    if args[1] not in state["images"].values():
+        sys.exit(1)
+    state["images"][args[2]] = args[1]
+    state.setdefault("tagged", []).append(args[2])
+    json.dump(state, open(os.environ["FAKE_STATE"], "w", encoding="utf-8"))
 elif args[:1] == ["ps"]:
     print(f"c-{service[0]}" if service else "runtime-api-1 x Up")
 elif args[:1] == ["inspect"]:
@@ -277,8 +357,15 @@ def tar_gz(path: Path, files: dict[str, str]) -> None:
             archive.addfile(info, io.BytesIO(data))
 
 
-def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool = False) -> tuple[Path, Path, dict]:
-    """套件目录、固定目录和假 docker 的环境：线上跑 20261111.2（旧名），换到 20261112.1；部署文件现行的是 current_deploy。
+PREV_IDS = ("sha256:" + "c" * 64, "sha256:" + "d" * 64)
+# 今晚的情形：换前那一版是 11/12 以后的新命名构建，.env 是 <仓库>@<镜像 id>
+PREV_BY_DIGEST = (f"tkos/world-ontology-runtime@{PREV_IDS[0]}", f"tkos/world-ontology-worker@{PREV_IDS[1]}")
+
+
+def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool = False, *,
+              prev: tuple[str, str] = (PREV_RUNTIME, PREV_WORKER), images_extra: dict | None = None) -> tuple[Path, Path, dict]:
+    """套件目录、固定目录和假 docker 的环境：线上跑 20261111.2，换到 20261112.1；部署文件现行的是 current_deploy。
+    prev 是线上 .env 与容器上的两个引用：默认旧名标签；PREV_BY_DIGEST 是 11/12–11/16 换上的 <仓库>@<镜像 id>。
     预检默认不通过（停在第 3 步）；通过的话，下一步的 docker stop 假 docker 不认（停在第 5 步）。"""
     host, app, release = tmp_path / "host", tmp_path / "app", "20261112.1"
     (host / "deploy").mkdir(parents=True)
@@ -293,12 +380,15 @@ def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool
         (app / name).chmod(0o644)
     for name in ("object-store-access-key", "object-store-secret-key"):
         (app / "secrets" / name).write_text("synthetic", encoding="utf-8")
-    (app / ".env").write_text(OLD_ENV, encoding="utf-8")
+    (app / ".env").write_text(OLD_ENV.replace(PREV_RUNTIME, prev[0]).replace(PREV_WORKER, prev[1]), encoding="utf-8")
     (app / ".env").chmod(0o600)
     prev_build, build = app / "releases" / "world-02-20261111.2" / "build", app / "releases" / release / "build"
     prev_build.mkdir(parents=True)
     build.mkdir(parents=True)
-    legacy_manifest(prev_build / "build-manifest.json")
+    if prev == (PREV_RUNTIME, PREV_WORKER):
+        legacy_manifest(prev_build / "build-manifest.json")
+    else:
+        new_manifest(prev_build / "build-manifest.json", "20261111.2", version="0.11.1", ids=PREV_IDS)
     manifest = json.loads(new_manifest(build / "build-manifest.json", release).read_text(encoding="utf-8"))
     (build / "build-manifest.json").write_text(json.dumps({**manifest, "commit": SWAP_COMMIT}), encoding="utf-8")
     (build / f"world-ontology-{release}-amd64-images.tar.gz").write_bytes(gzip.compress(b"images"))
@@ -320,11 +410,14 @@ def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool
               "HEAD_AFTER": "0001_x.sql", "TABLES_AFTER": 1, "FORCED_AFTER": 1, "OPENAPI_VERSION": "0.10.0",
               "PREV_RELEASE": "20261111.2", "PREV_BUILD": prev_build, "BUILD": build, "SRC": build.parent / "src"}
     (host / "kit.env").write_text("".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
-    images = {PREV_RUNTIME: "sha256:" + "c" * 64, PREV_WORKER: "sha256:" + "d" * 64}
-    for role, image_id in (("runtime", RUNTIME_ID), ("worker", WORKER_ID)):
+    images = {prev[0]: PREV_IDS[0], prev[1]: PREV_IDS[1]}
+    for role, image_id, shown in (("runtime", RUNTIME_ID, SHOWN_RUNTIME), ("worker", WORKER_ID, SHOWN_WORKER)):
+        # docker load 进来的是 <仓库>:<发布号>-amd64；带 digest 的引用不看标签、按 digest 就找得到（本机 docker 29 实测）
         images[f"tkos/world-ontology-{role}:{release}-amd64"] = images[f"tkos/world-ontology-{role}@{image_id}"] = image_id
+        images[shown] = image_id
+    images |= images_extra or {}
     state = {"app": str(app), "images": images, "migrations": "1 0001_x.sql", "preflight_ok": preflight_ok,
-             "containers": {"runtime-api": PREV_RUNTIME, "world-mcp": PREV_RUNTIME, "runtime-worker": PREV_WORKER}}
+             "containers": {"runtime-api": prev[0], "world-mcp": prev[0], "runtime-worker": prev[1]}}
     (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -350,6 +443,7 @@ def test_h6_stopped_after_installing_deploy_files_prints_a_rollback_of_env_and_d
     output, command = stop_at_preflight(host, env)
     assert "换了： compose.yaml db_admin.py db_backup.sh" in output
     assert (app / ".env").read_text(encoding="utf-8") != OLD_ENV
+    assert f"RUNTIME_API_IMAGE={SHOWN_RUNTIME}\n" in (app / ".env").read_text(encoding="utf-8")
     assert "一起拷回" in output and "docker" not in command  # 服务没停，不用重起
     done = subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
@@ -424,7 +518,9 @@ def run_h1(tmp_path: Path, new_version: str | None, live_openapi: str, openapi_v
     (host / "kit.env").write_text(text, encoding="utf-8")
     manifest_path = tmp_path / "app" / "releases" / "20261112.1" / "build" / "build-manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if new_version is not None:
+    if new_version is None:
+        manifest.pop("version", None)
+    else:
         manifest["version"] = new_version
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     bin_dir = tmp_path / "bin"
@@ -478,3 +574,97 @@ def test_h1_flags_a_kit_whose_openapi_version_is_not_the_new_package(tmp_path):
     done, _ = run_h1(tmp_path, "0.11.1", openapi("0.11.0"), openapi_version="0.11.0")
     assert "不对：kit.env 的 OPENAPI_VERSION 是 0.11.0，新包是 0.11.1" in done.stdout, done.stdout
     assert "## 0 容器" in done.stdout and "停下：" not in done.stdout
+
+
+# ---- h6 第 1、2 步：打 v<版本> 标签、.env 写 <仓库>:v<版本>-amd64@<镜像 id>（11/16 本人定） ---------------------------
+
+def tagged_state(tmp_path: Path) -> dict:
+    return json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
+
+
+def test_h6_tags_the_loaded_images_and_pins_the_env_from_the_live_digest_reference(tmp_path):
+    # 今晚：换前 .env 是 <仓库>@<镜像 id>（换前那一版认这种写法），换后是 <仓库>:v0.12.0-amd64@<镜像 id>
+    host, app, env = swap_host(tmp_path, NEW_DEPLOY, prev=PREV_BY_DIGEST)
+    before = (app / ".env").read_text(encoding="utf-8")
+    output, command = stop_at_preflight(host, env)
+    for name, image_id in ((SHOWN_RUNTIME.split("@")[0], RUNTIME_ID), (SHOWN_WORKER.split("@")[0], WORKER_ID)):
+        assert f"打上标签：{name} → {image_id[7:19]}" in output
+        assert tagged_state(tmp_path)["images"][name] == image_id
+    assert tagged_state(tmp_path)["tagged"] == [SHOWN_RUNTIME.split("@")[0], SHOWN_WORKER.split("@")[0]]
+    after = (app / ".env").read_text(encoding="utf-8")
+    assert after == before.replace(PREV_BY_DIGEST[0], SHOWN_RUNTIME).replace(PREV_BY_DIGEST[1], SHOWN_WORKER)
+    assert "RUNTIME_API_IMAGE=tkos/world-ontology-runtime:v0.12.0-amd64@sha256:" in after
+    done = subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert (app / ".env").read_text(encoding="utf-8") == before          # 回退拷回的是旧格式的那份
+
+
+def test_h6_moves_a_version_tag_that_points_at_another_build(tmp_path):
+    # 同版本号、另一次构建（比如 GitHub Release 离线包）的镜像先占了这个标签：改指这一版，那个镜像不动
+    other = "sha256:" + "e" * 64
+    name = SHOWN_RUNTIME.split("@")[0]
+    host, _, env = swap_host(tmp_path, NEW_DEPLOY, prev=PREV_BY_DIGEST,
+                             images_extra={name: other, "tkos/world-ontology-runtime:v0.12.0-amd64-release": other})
+    output, _ = stop_at_preflight(host, env)
+    assert f"打上标签：{name} → {RUNTIME_ID[7:19]}（原来指向 {other[7:19]}，已改指这一版）" in output
+    images = tagged_state(tmp_path)["images"]
+    assert images[name] == RUNTIME_ID and images["tkos/world-ontology-runtime:v0.12.0-amd64-release"] == other
+
+
+def test_h6_skips_a_version_tag_already_on_this_build(tmp_path):
+    host, _, env = swap_host(tmp_path, NEW_DEPLOY, prev=PREV_BY_DIGEST,
+                             images_extra={SHOWN_WORKER.split("@")[0]: WORKER_ID})
+    output, _ = stop_at_preflight(host, env)
+    assert f"标签已在：{SHOWN_WORKER.split('@')[0]} → {WORKER_ID[7:19]}" in output
+    assert tagged_state(tmp_path)["tagged"] == [SHOWN_RUNTIME.split("@")[0]]
+
+
+def test_h6_next_swap_accepts_the_version_tagged_env_it_left_tonight(tmp_path):
+    # 下一次换版：换前 .env 与容器是今晚换上的 <仓库>:v<版本>-amd64@<镜像 id>，换前那版的清单还是 20261116.1 那种
+    prev = (f"tkos/world-ontology-runtime:v0.11.1-amd64@{PREV_IDS[0]}", f"tkos/world-ontology-worker:v0.11.1-amd64@{PREV_IDS[1]}")
+    host, app, env = swap_host(tmp_path, NEW_DEPLOY, prev=prev)
+    before = (app / ".env").read_text(encoding="utf-8")
+    output, command = stop_at_preflight(host, env)
+    assert "停下：" in output and "跑的不是" not in output and "不是 20261111.2 的" not in output
+    after = (app / ".env").read_text(encoding="utf-8")
+    assert after == before.replace(prev[0], SHOWN_RUNTIME).replace(prev[1], SHOWN_WORKER)
+    done = subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert (app / ".env").read_text(encoding="utf-8") == before
+
+
+def test_h6_stops_before_touching_the_env_when_the_live_env_is_not_the_previous_release(tmp_path):
+    # .env 上是另一份镜像（id 不是换前那一版清单里的）：第 0 步就停，什么都没改
+    host, app, env = swap_host(tmp_path, NEW_DEPLOY, prev=(f"tkos/world-ontology-runtime@sha256:{'f' * 64}", PREV_BY_DIGEST[1]))
+    before = (app / ".env").read_text(encoding="utf-8")
+    done = subprocess.run(["bash", str(host / "h6-swap.sh")], capture_output=True, text=True, check=False, env=env)
+    assert done.returncode == 2 and "（阶段 guards）" in done.stdout and "回退：什么都没改。" in done.stdout, done.stdout
+    assert (app / ".env").read_text(encoding="utf-8") == before
+
+
+FAKE_DOCKER_INSPECT = """#!/bin/sh
+# docker inspect <容器> --format …：Config.Image 回 $CONFIG_IMAGE，.Image 回 $IMAGE_ID
+case "$4" in *Config.Image*) echo "$CONFIG_IMAGE" ;; *) echo "$IMAGE_ID" ;; esac
+"""
+
+
+@pytest.mark.parametrize(("config_image", "image_id", "want", "ok"), [
+    (SHOWN_RUNTIME, RUNTIME_ID, SHOWN_RUNTIME, True),                        # docker 29 + compose：原样保留（本机实测）
+    (SHOWN_RUNTIME.split("@")[0], RUNTIME_ID, SHOWN_RUNTIME, True),          # 只剩 <仓库>:<标签>，镜像 id 对得上
+    (SHOWN_RUNTIME.split("@")[0], WORKER_ID, SHOWN_RUNTIME, False),          # 只剩标签，镜像 id 不是这一版
+    (f"tkos/world-ontology-runtime@{RUNTIME_ID}", RUNTIME_ID, SHOWN_RUNTIME, False),
+    (PREV_BY_DIGEST[0], PREV_IDS[0], PREV_BY_DIGEST[0], True),               # 换前那一版的写法照旧要逐字相同
+    ("tkos/world-ontology-runtime", PREV_IDS[0], PREV_BY_DIGEST[0], False),
+    (PREV_RUNTIME, PREV_IDS[0], PREV_RUNTIME, True),
+])
+def test_image_is_accepts_the_pinned_reference_or_its_tag_with_the_same_image(tmp_path, config_image, image_id, want, ok):
+    host = kit(tmp_path)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(FAKE_DOCKER_INSPECT, encoding="utf-8")
+    (bin_dir / "docker").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "CONFIG_IMAGE": config_image,
+           "IMAGE_ID": image_id}
+    done = source_lib(host, f'if image_is c1 "{want}"; then echo yes; else echo no; fi', env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout == ("yes\n" if ok else "no\n")

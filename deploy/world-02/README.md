@@ -28,7 +28,7 @@
 
 ## 镜像标签与回滚镜像
 
-**命名（11/12 起，本人定）**：自建的两个镜像是 `tkos/world-ontology-runtime:<发布号>-<架构>`、`tkos/world-ontology-worker:<发布号>-<架构>`，如 `tkos/world-ontology-runtime:20261112.1-amd64`；包是 `world-ontology-<R>-src.tar.gz`、`world-ontology-<R>-amd64-images.tar.gz`，本机构建目录 `world-ontology-<R>-amd64/`，主机发布目录 `/srv/app/apps/tkos-prod-world-ontology/releases/<R>/`。生产 `.env` 按 digest 引用（`tkos/world-ontology-runtime@sha256:<镜像 id>`，即构建清单的 `images.*.reference`）。`build_images.py` 拒绝标签里出现 `world-02`、旧仓库名或提交的短 SHA；换版按 `external-swap/README.md` 的「镜像命名」。
+**命名（11/12 起，本人定）**：自建的两个镜像是 `tkos/world-ontology-runtime:<发布号>-<架构>`、`tkos/world-ontology-worker:<发布号>-<架构>`，如 `tkos/world-ontology-runtime:20261112.1-amd64`；包是 `world-ontology-<R>-src.tar.gz`、`world-ontology-<R>-amd64-images.tar.gz`，本机构建目录 `world-ontology-<R>-amd64/`，主机发布目录 `/srv/app/apps/tkos-prod-world-ontology/releases/<R>/`。生产 `.env` 按 digest 引用：11/16 起（本人定，`docker ps` 要看得出名字和版本号）写成 `tkos/world-ontology-runtime:v<版本>-amd64@sha256:<镜像 id>`，h6 加载后按镜像 id 打上 `v<版本>-amd64` 标签；之前是 `tkos/world-ontology-runtime@sha256:<镜像 id>`（构建清单的 `images.*.reference`）。`build_images.py` 拒绝标签里出现 `world-02`、旧仓库名或提交的短 SHA；换版按 `external-swap/README.md` 的「镜像命名」。
 
 **11/04–11/11 的命名**：两个镜像标签是 `tkos/ontology-runtime:world-02-<发布号>-<架构>`（worker 同），如 `world-02-20261110.1-amd64`；线上 20261111.2 仍是这个名字，它和以前的都是回滚引用，保留原名，不改不删。下面第 1、2、9.5 节等自带库时期的步骤按这套旧名写，外接后的换版不再照它们做。
 

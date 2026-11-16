@@ -167,7 +167,7 @@ def test_world_mcp_runs_the_api_image_under_its_own_name():
     others = {name: service["image"] for name, service in SERVICES.items() if name != "world-mcp"}
     assert set(others.values()) == {"${RUNTIME_API_IMAGE}", "${RUNTIME_WORKER_IMAGE}"}
     assert others["runtime-worker"] == "${RUNTIME_WORKER_IMAGE}"
-    assert ENV["WORLD_MCP_IMAGE"] == "tkos/world-ontology-mcp@sha256:__RUNTIME_IMAGE_ID__"
+    assert ENV["WORLD_MCP_IMAGE"] == "tkos/world-ontology-mcp:v__VERSION__-amd64@sha256:__RUNTIME_IMAGE_ID__"
 
 
 def test_the_self_hosted_compose_is_untouched_by_the_external_variant():
@@ -176,7 +176,24 @@ def test_the_self_hosted_compose_is_untouched_by_the_external_variant():
     assert old["networks"]["data-internal"] == {"internal": True}
 
 
-RUNTIME_ID, WORKER_ID = "a" * 64, "b" * 64
+RUNTIME_ID, WORKER_ID, VERSION = "a" * 64, "b" * 64, "0.12.2"
+SHOWN = {"runtime": f"tkos/world-ontology-runtime:v{VERSION}-amd64@sha256:{RUNTIME_ID}",
+         "worker": f"tkos/world-ontology-worker:v{VERSION}-amd64@sha256:{WORKER_ID}",
+         "mcp": f"tkos/world-ontology-mcp:v{VERSION}-amd64@sha256:{RUNTIME_ID}"}
+
+
+def filled_example() -> str:
+    """样例 .env 的镜像占位换成版本号与镜像 id。"""
+    return ENV_EXAMPLE.read_text(encoding="utf-8").replace("__VERSION__", VERSION).replace(
+        "__RUNTIME_IMAGE_ID__", RUNTIME_ID).replace("__WORKER_IMAGE_ID__", WORKER_ID)
+
+
+def test_the_example_image_lines_are_what_the_swap_kit_writes_and_accepts(tmp_path):
+    # 11/17 本人定：样例三行与 h6 写的同一种写法 <仓库>:v<版本>-amd64@sha256:<镜像 id>，照样例手填 h1、h6 也认
+    refs = _load("image_refs", ROOT / "deploy" / "world-02" / "external-swap" / "image_refs.py")
+    env = tmp_path / ".env"
+    env.write_text(filled_example(), encoding="utf-8")
+    assert refs.env_problems(str(env), SHOWN) == []
 
 
 def render(tmp_path: Path, drop: str | None = None) -> dict:
@@ -184,8 +201,7 @@ def render(tmp_path: Path, drop: str | None = None) -> dict:
     for name in ("db_admin.py", "db_backup.sh"):
         shutil.copy2(RELEASE / name, tmp_path / name)
     shutil.copy2(RELEASE / "compose.external.yaml", tmp_path / "compose.yaml")
-    lines = ENV_EXAMPLE.read_text(encoding="utf-8").replace(
-        "__RUNTIME_IMAGE_ID__", RUNTIME_ID).replace("__WORKER_IMAGE_ID__", WORKER_ID).splitlines(keepends=True)
+    lines = filled_example().splitlines(keepends=True)
     (tmp_path / ".env").write_text("".join(line for line in lines if not (drop and line.startswith(f"{drop}="))),
                                    encoding="utf-8")
     (tmp_path / "secrets").mkdir()
@@ -204,17 +220,16 @@ def render(tmp_path: Path, drop: str | None = None) -> dict:
 
 @pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
 def test_docker_compose_renders_it_with_the_example_env(tmp_path):
-    runtime_id, worker_id = RUNTIME_ID, WORKER_ID
     rendered = render(tmp_path)
     assert rendered["name"] == "tkos-prod-world-ontology"
     assert set(rendered["services"]) == RESIDENT | ONE_SHOT
     api = rendered["services"]["runtime-api"]
     assert api["environment"]["TKOS_OBJECT_STORE_CA_FILE"] == ""
     assert api["environment"]["DATABASE_EXPECTED_USER"] == "tkos_prod_world_ontology_app"
-    # 2026-11-12 起按 digest 引用新命名的镜像
-    assert api["image"] == f"tkos/world-ontology-runtime@sha256:{runtime_id}"
-    assert rendered["services"]["runtime-worker"]["image"] == f"tkos/world-ontology-worker@sha256:{worker_id}"
-    assert rendered["services"]["world-mcp"]["image"] == f"tkos/world-ontology-mcp@sha256:{runtime_id}"
+    # 新命名的镜像，标签 v<版本>-amd64 给 docker ps 看，内容按 digest 锁定
+    assert api["image"] == SHOWN["runtime"]
+    assert rendered["services"]["runtime-worker"]["image"] == SHOWN["worker"]
+    assert rendered["services"]["world-mcp"]["image"] == SHOWN["mcp"]
     assert {rendered["services"][name]["image"] for name in ONE_SHOT} == {api["image"]}
 
 
@@ -223,7 +238,7 @@ def test_an_env_without_the_world_mcp_line_still_starts_world_mcp_on_the_api_ima
     # 回退拷回的旧 .env、离线包的老用户：没有 WORLD_MCP_IMAGE 照旧能起
     rendered = render(tmp_path, drop="WORLD_MCP_IMAGE")
     assert rendered["services"]["world-mcp"]["image"] == rendered["services"]["runtime-api"]["image"] == \
-        f"tkos/world-ontology-runtime@sha256:{RUNTIME_ID}"
+        SHOWN["runtime"]
 
 
 def _load(name: str, path: Path):

@@ -63,6 +63,24 @@ tkos-governed-control disable-account --scope-id "$SCOPE" --email "<邮箱>" --r
 - 连续输错 10 次锁 15 分钟，`unlock-account` 立即解锁；`disable-account` 后登录不进任何 scope，已签的凭证另行吊销。
 - 登录与设密码按来源每分钟 10 次；API 在反向代理后面时来源多半都是代理，等于全站每分钟 10 次。
 
+## 用飞书登录（ADR-0023，迁移 0065）
+
+部署迁移 `0065_feishu_login.sql` 后跑 grants/verify：应用角色多 3 个入口函数（`gov_login_feishu_start`、`gov_login_feishu_open`、`gov_login_feishu`），读不到两张新表 `gov_login_feishu_links`、`gov_login_feishu_states`。env 里 `FEISHU_APP_ID`、`FEISHU_TENANT_KEY`、`FEISHU_APP_SECRET_FILE` 三项都填了，登录页才出「用飞书登录」（`/oauth/feishu/start`、`/oauth/feishu/callback`）；空着照旧只有邮箱密码。App Secret 放 `./secrets/feishu-app-secret`（属主 10001:0、权限 440），不进 `.env`。飞书应用的重定向 URL 填 `https://world.example.com/oauth/feishu/callback`，权限开读企业邮箱那一项。
+
+```bash
+tkos-governed-control add-login-account --scope-id "$SCOPE" --principal-id "$PERSON" \
+  --email "<本人 @example.com 企业邮箱>" --reason "飞书登录：新人"
+
+tkos-governed-control link-feishu --scope-id "$SCOPE" --email "<登录邮箱>" \
+  --tenant-key "<公司 tenant_key>" --union-id "<登录页显示的 union_id>" --reason "企业邮箱对不上，手工绑"
+tkos-governed-control unlink-feishu --scope-id "$SCOPE" --email "<登录邮箱>" --reason "换人"
+```
+
+- `add-login-account` 建没有密码的账号（邮箱已有账号就沿用），同时连上这个人，不签码、不签凭证。这个人或这个账号在本 scope 已连着别的，命令拒绝；要换连接仍用带 `--email` 的 `issue-invite`。
+- 第一次用飞书登录时，飞书给的企业邮箱（只认 `@example.com`，不认飞书资料里的「邮箱」）等于账号邮箱就自动绑上，审计 `login_feishu_linked`，actor `login-feishu`。绑上以后只认飞书身份。
+- 对不上的人，登录页显示「你的飞书账号还没连上 world」和他的 `union_id`，用 `link-feishu` 绑。已绑的账号或已用过的飞书身份再绑会被拒，先 `unlink-feishu`。
+- 没有密码的账号用任何密码都登不进、改不了密码；凭带 `--email` 的码照旧能给它设上密码（兜底）。密码锁定不挡飞书登录，`disable-account` 两条路都挡。
+
 ## 签发与轮换
 
 新签发时填写接收方角色／接入维护方和用途，不把个人姓名写进这两项。例如在 spec 或追加清单的主体上加：

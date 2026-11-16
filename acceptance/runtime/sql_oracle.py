@@ -45,10 +45,12 @@ MUTABLE_GOV_TABLES = frozenset({
 # quietly represent an RLS-filtered zero count as credential coverage.
 # The login tables of migration 0044 have no scope at all: their RLS admits only
 # the login service (owner plus app.login_service) and the control plane, so the
-# application role this oracle runs as never sees a row.
+# application role this oracle runs as never sees a row. Migration 0065's two
+# Feishu login tables are the same.
 AUTH_BOOTSTRAP_TABLES = frozenset({
     "gov_credentials",
     "gov_login_accounts", "gov_login_secrets", "gov_login_tickets", "gov_oauth_clients",
+    "gov_login_feishu_links", "gov_login_feishu_states",
 })
 _SECRET_MARKERS = (
     "password", "credential", "bearer", "secret", "token", "private_key",

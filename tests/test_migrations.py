@@ -95,6 +95,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0062_world_event_lookup_indexes.sql",
             "0063_world_structure.sql",
             "0064_world_event_citations.sql",
+            "0065_feishu_login.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []

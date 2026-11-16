@@ -1,4 +1,5 @@
-"""邮箱加密码登录（ADR-0017 决定二，#262）：远程 MCP 的授权服务经这里读写账号、授权码与凭证。
+"""邮箱加密码登录（ADR-0017 决定二，#262）与用飞书登录（ADR-0023，迁移 0065）：远程 MCP 的授权服务经这里读写账号、授权码与凭证。
+飞书登录时库核不了飞书身份（App Secret 在 API 进程），它只要求身份出自一次 start 存下、没用过的 state。
 
 密码在这里用 scrypt 拉长（OWASP 参数 N=2^17、r=8、p=1），库里只存盐、参数与派生键的 SHA-256；每一步都调迁移 0044（0056 改了其中两个、加了吊销，0057 加了非回环跳转的确认）的
 SECURITY DEFINER 入口，由库在一个事务里核派生键、一次性邀请码、票据或授权码，应用角色自己签不出凭证。
@@ -99,6 +100,27 @@ def change_password(email: str, current: str, new: str, host: str) -> dict:
     salt = secrets.token_hex(16)
     return _call("gov_login_change_password", email, derive(current, salted["salt"], salted["params"]),
                  salt, PARAMS, derive(new, salt, PARAMS), requester(host))
+
+
+def feishu_start(pending: dict[str, str], host: str) -> dict:
+    """用飞书登录的第一步（迁移 0065）：Agent 的待办授权请求存进库，交回飞书 state；库里只有它的摘要。"""
+    state = secrets.token_urlsafe(32)
+    result = _call("gov_login_feishu_start", _digest(state), Jsonb(pending), _digest(f"feishu-start:{host}"))
+    return result if "error" in result else {**result, "state": state}
+
+
+def feishu_open(state: str, host: str) -> dict:
+    """飞书回调先过这一步（限流、state 还有效）才去问飞书；什么都不用掉。"""
+    return _call("gov_login_feishu_open", _digest(state), _digest(f"feishu-callback:{host}"))
+
+
+def feishu_login(state: str, failure: str | None, tenant_key: str | None, union_id: str | None,
+                 enterprise_email: str | None) -> dict:
+    """飞书回调：用掉 state，交回 start 存的待办请求，加上票据与能进的 scope，或出错的原因。"""
+    ticket = secrets.token_urlsafe(32)
+    result = _call("gov_login_feishu", _digest(state), failure, tenant_key, union_id, enterprise_email,
+                   _digest(ticket))
+    return result if "error" in result else {**result, "ticket": ticket}
 
 
 def authorize(ticket: str, scope_id: str, client_id: str, redirect_uri: str, explicit: bool, challenge: str,

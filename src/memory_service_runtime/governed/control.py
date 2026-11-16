@@ -1060,6 +1060,74 @@ def disable_account(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
     return {"account_id": account["account_id"], "disabled_at": row["disabled_at"]}
 
 
+def add_login_account(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """用飞书登录的新人（ADR-0023）：建没有密码的登录账号（邮箱已有账号就用它），连上本 scope 里的这个人。
+    能进哪家公司全看这条连接；第一次用飞书登录时按企业邮箱绑上飞书身份。不签码、不签凭证、不改角色。"""
+    email = _email(args.email)
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id, lock=True)
+    principal = conn.execute("SELECT principal_type,active FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
+                             (args.scope_id, args.principal_id)).fetchone()
+    if not principal or not principal["active"] or principal["principal_type"] != "human":
+        _fail("PRINCIPAL_NOT_FOUND", "Login accounts link only to an existing active human principal in this scope.")
+    account = conn.execute("SELECT account_id, disabled_at FROM gov_login_accounts WHERE email=%s FOR UPDATE",
+                           (email,)).fetchone()
+    if account is not None and account["disabled_at"] is not None:
+        _fail("INVALID_STATE", "The login account with this email is disabled.")
+    taken = conn.execute("SELECT account_id FROM gov_login_account_principals WHERE scope_id=%s AND"
+                         " (principal_id=%s OR account_id=%s)",
+                         (args.scope_id, args.principal_id, account and account["account_id"])).fetchone()
+    if taken is not None:
+        _fail("INVALID_STATE", "This person, or this account, is already linked in this scope; issue-invite relinks.")
+    created = account is None
+    if created:
+        account = conn.execute("INSERT INTO gov_login_accounts(email, password_set_at) VALUES (%s, NULL)"
+                               " RETURNING account_id", (email,)).fetchone()
+    level = "read" if args.read_only else "full"
+    conn.execute("INSERT INTO gov_login_account_principals(scope_id,principal_id,account_id,access_level)"
+                 " VALUES (%s,%s,%s,%s)", (args.scope_id, args.principal_id, account["account_id"], level))
+    detail = {"account_id": str(account["account_id"]), "principal_id": args.principal_id, "access_level": level,
+              "account_created": created}
+    _audit(conn, args.scope_id, "login_account_added", {**detail, "reason": args.reason}, args.actor)
+    return detail
+
+
+def link_feishu(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """企业邮箱对不上的人：管理员把飞书身份 (tenant_key, union_id) 手工绑到本 scope 里连着人的登录账号。"""
+    email = _email(args.email)
+    tenant, union = args.tenant_key.strip(), args.union_id.strip()
+    if not 0 < len(tenant) <= 200 or not 0 < len(union) <= 200:
+        _fail("INVALID_REQUEST", "tenant_key and union_id must be 1–200 characters.")
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id, lock=True)
+    account = _linked_account(conn, args.scope_id, email)
+    held = conn.execute("SELECT account_id FROM gov_login_feishu_links WHERE account_id=%s"
+                        " OR (tenant_key=%s AND union_id=%s)", (account["account_id"], tenant, union)).fetchone()
+    if held is not None:
+        _fail("INVALID_STATE", "This account, or this Feishu identity, is already linked; unlink-feishu first.")
+    conn.execute("INSERT INTO gov_login_feishu_links(tenant_key,union_id,account_id,linked_via)"
+                 " VALUES (%s,%s,%s,'control_plane')", (tenant, union, account["account_id"]))
+    detail = {"account_id": str(account["account_id"]), "tenant_key": tenant, "union_id": union,
+              "linked_via": "control_plane"}
+    _audit(conn, args.scope_id, "login_feishu_linked", {**detail, "reason": args.reason}, args.actor)
+    return detail
+
+
+def unlink_feishu(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """解开登录账号的飞书绑定（换人、飞书账号出问题）：之后这个飞书身份登不进，下次可以重新绑。"""
+    email = _email(args.email)
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id, lock=True)
+    account = _linked_account(conn, args.scope_id, email)
+    row = conn.execute("DELETE FROM gov_login_feishu_links WHERE account_id=%s RETURNING tenant_key, union_id",
+                       (account["account_id"],)).fetchone()
+    if row is None:
+        _fail("INVALID_STATE", "The login account has no Feishu link.")
+    detail = {"account_id": str(account["account_id"]), "tenant_key": row["tenant_key"], "union_id": row["union_id"]}
+    _audit(conn, args.scope_id, "login_feishu_unlinked", {**detail, "reason": args.reason}, args.actor)
+    return detail
+
+
 def rotate_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     """为同一主体签发新凭证，访问级别沿用旧凭证；旧凭证在宽限期后过期，宽限期为 0 则立即吊销（先推进 auth_epoch）。"""
     inviting = getattr(args, "invite", False)
@@ -1309,6 +1377,25 @@ def main() -> None:
         p.add_argument("--email", required=True)
         p.add_argument("--reason", required=True)
 
+    p = base("add-login-account", help="给本 scope 里的人建（或沿用）没有密码的登录账号并连上，用飞书登录（ADR-0023）")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--principal-id", required=True)
+    p.add_argument("--email", required=True, help="这个人的 @example.com 企业邮箱，第一次飞书登录按它绑定")
+    p.add_argument("--read-only", action="store_true")
+    p.add_argument("--reason", required=True)
+
+    p = base("link-feishu", help="把飞书身份手工绑到登录账号（企业邮箱对不上的人）")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--email", required=True)
+    p.add_argument("--tenant-key", required=True)
+    p.add_argument("--union-id", required=True, help="登录页「还没连上 world」时显示的那串")
+    p.add_argument("--reason", required=True)
+
+    p = base("unlink-feishu", help="解开登录账号的飞书绑定")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--email", required=True)
+    p.add_argument("--reason", required=True)
+
     p = base("rotate-credential", help="为同一主体签发新凭证，访问级别沿用旧凭证，旧凭证在宽限期后过期（0 为立即吊销）")
     p.add_argument("--scope-id", required=True)
     p.add_argument("--credential-id", required=True)
@@ -1369,6 +1456,9 @@ def main() -> None:
         "disable-source-service": disable_source_service,
         "unlock-account": unlock_account,
         "disable-account": disable_account,
+        "add-login-account": add_login_account,
+        "link-feishu": link_feishu,
+        "unlink-feishu": unlink_feishu,
     }[args.command]
     try:
         with _connect() as conn:

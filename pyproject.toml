@@ -69,7 +69,7 @@ type = "layers"
 containers = ["memory_service_runtime.governed"]
 layers = [
     "routes : task_writeback_routes : oauth_routes",
-    "service : workbench : credential_invites : login_accounts : world_structure",
+    "service : workbench : credential_invites : login_accounts : feishu_login : world_structure",
     """protocol : readers \
     : world_v01_readers : world_v02_readers : world_v03_readers \
     : world_v01_lifecycle : world_v02_lifecycle : world_v03_lifecycle \

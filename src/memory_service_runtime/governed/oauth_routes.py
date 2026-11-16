@@ -17,17 +17,22 @@ provider，加上三张页：登录（/oauth/login）、凭邀请码设密码（
   允许后网页地址照旧 303；应用自己的 scheme（如桌面端 Claude 的 claude://）浏览器交给系统去开、自己停在原页，
   所以改答一张“授权成功”页，由页面跳转把授权码交给应用。
 - 表单带防伪造的令牌（同值的 cookie 与隐藏字段），页面禁止被嵌入，不缓存。
+- 用飞书登录（ADR-0023，配了飞书应用才出按钮）：/oauth/feishu/start 把待办存进库、302 到飞书；/oauth/feishu/callback
+  核过 state 与同名 cookie、向飞书取身份，库里用掉 state、交回存的待办与票据，之后和密码登录走同一段。飞书的 state 与
+  Agent 的 state 同名：callback 的查询串只取飞书的 code 与 state，待办只从库里取。查询串不进访问日志。
 - 资源只认整个 world、/mcp 与独立本人应用 /app/mcp：令牌的受众是整个 world（ADR-0017 决定五、ADR-0018）。
 """
 from __future__ import annotations
 
+import functools
+import hashlib
 import html
 import re
 import secrets
 import time
 from typing import Any
 import unicodedata
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import anyio
 from mcp.server.auth.middleware.client_auth import AuthenticationError, ClientAuthenticator
@@ -45,7 +50,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route, request_response
 
-from . import login_accounts
+from . import feishu_login, login_accounts
 from .errors import GovernedError
 
 CSRF = "tkos_login_csrf"
@@ -59,7 +64,12 @@ _FAILED = {"LOGIN_FAILED": "邮箱或密码不对。连续输错 10 次会锁 15
            "LOGIN_EXPIRED": "登录超时了，重新登录。",
            "CLIENT_UNAVAILABLE": "发起登录的客户端没登记，回到 Codex 或 Claude Code 重新连接。",
            "SCOPE_UNAVAILABLE": "这家公司现在进不去（身份停用或角色到期）。找管理员。",
-           "CONSENT_REQUIRED": "这个地址要你在确认页点“允许”才发授权码，重新登录一次。"}
+           "CONSENT_REQUIRED": "这个地址要你在确认页点“允许”才发授权码，重新登录一次。",
+           "FEISHU_UNAVAILABLE": "飞书登录暂时不可用。过一会儿再试，或者用邮箱和密码登录。",
+           "FEISHU_REFUSED": "飞书没有确认这次登录。重新用飞书登录，或者用邮箱和密码登录。",
+           "FEISHU_OTHER_TENANT": "这个飞书账号不是本公司的。换公司的飞书账号登录。",
+           "FEISHU_NOT_LINKED": "你的飞书账号还没连上 world。找管理员连上，把下面这串交给他。",
+           "ACCOUNT_DISABLED": "这个 world 账号已停用。找管理员。"}
 
 
 async def _off_loop(function, *args):
@@ -283,6 +293,10 @@ button{display:inline-flex;flex:1;align-items:center;justify-content:center;min-
 font-weight:600;border-radius:10px;border:1px solid transparent;cursor:pointer;
 transition:background-color .15s,border-color .15s,transform .1s}
 button:active{transform:translateY(1px)}
+a.button{display:inline-flex;flex:1;align-items:center;justify-content:center;min-height:46px;padding:0 20px;font-weight:600;
+border-radius:10px;border:1px solid transparent;text-decoration:none}
+.or{margin:20px 0 4px;text-align:center;color:var(--muted);font-size:13px}
+.union{display:block;margin-top:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .primary{background:var(--primary);color:var(--on-primary)}
 .primary:hover{background:var(--primary-down)}
 .secondary{background:var(--surface);color:var(--primary);border-color:var(--control)}
@@ -332,21 +346,29 @@ def _pending(source: Any) -> dict[str, str]:
     return {key: str(source.get(key, ""))[:2000] for key in PENDING if source.get(key)}
 
 
-def _error(message: str | None) -> str:
-    """出错提示：第一句是出了什么事，其后（如“连续输错 10 次会锁 15 分钟”）是接下来怎么办。"""
+def _error(message: str | None, detail: str = "") -> str:
+    """出错提示：第一句是出了什么事，其后（如“连续输错 10 次会锁 15 分钟”）是接下来怎么办；detail 另起一行等宽显示。"""
     if not message:
         return ""
     head, stop, rest = message.partition("。")
     text = f'<span class="alert-title">{html.escape(head + stop)}</span>{html.escape(rest)}' if rest else html.escape(message)
+    if detail:
+        text += f'<span class="union">{html.escape(detail)}</span>'
     return f'<div class="alert" role="alert">{_ALERT}<p>{text}</p></div>'
 
 
-async def _login_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
+async def _login_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200,
+                      detail: str = "") -> HTMLResponse:
     setup = f"/oauth/setup?{urlencode(pending)}" if pending else "/oauth/setup"
-    body = f"""{_error(message)}<form method="post" action="/oauth/login">{_hidden({**pending, "csrf": csrf})}
+    feishu = ""
+    if feishu_login.settings() is not None:
+        start = f"/oauth/feishu/start?{urlencode(pending)}" if pending else "/oauth/feishu/start"
+        feishu = (f'<div class="actions"><a class="button primary" href="{html.escape(start)}">用飞书登录</a></div>'
+                  '<p class="or">或用邮箱和密码</p>')
+    body = f"""{_error(message, detail)}{feishu}<form method="post" action="/oauth/login">{_hidden({**pending, "csrf": csrf})}
 <div class="field"><label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required></div>
 <div class="field"><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
-<div class="actions"><button class="primary" type="submit">登录</button></div></form>
+<div class="actions"><button class="{"secondary" if feishu else "primary"}" type="submit">登录</button></div></form>
 <p class="links"><a href="{html.escape(setup)}">用管理员给的邀请码设密码</a><span aria-hidden="true">·</span><a href="/oauth/password">改密码</a></p>"""
     return _page("登录", body, csrf, status)
 
@@ -428,7 +450,7 @@ async def consent(request: Request) -> Response:
     return await _failed(pending, csrf, result) if "error" in result else _redirect(pending, result["code"], csrf)
 
 
-async def _after_password(request: Request, pending: dict[str, str], result: dict, csrf: str) -> Response:
+async def _signed_in(request: Request, pending: dict[str, str], result: dict, csrf: str) -> Response:
     if "error" in result:
         return await _failed(pending, csrf, result)
     scopes = result["scopes"]
@@ -461,7 +483,7 @@ async def login(request: Request) -> Response:
                                  request.client.host if request.client else "unknown")
     except GovernedError:
         return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
-    return await _after_password(request, pending, result, csrf)
+    return await _signed_in(request, pending, result, csrf)
 
 
 async def choose_scope(request: Request) -> Response:
@@ -511,7 +533,7 @@ async def setup(request: Request) -> Response:
         checked_in = await _off_loop(login_accounts.check, result["email"], password, host)
     except GovernedError:
         return await _setup_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
-    return await _after_password(request, pending, checked_in, csrf)
+    return await _signed_in(request, pending, checked_in, csrf)
 
 
 def _password_form(csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
@@ -549,8 +571,90 @@ async def change_password(request: Request) -> Response:
     return _page("密码改好了", "<p>密码改好了。已经登录的客户端照常可用。</p>", csrf)
 
 
+FEISHU_COOKIE_PATH = "/oauth/feishu"
+
+
+def _feishu_cookie(state: str) -> str:
+    """每次飞书登录一个 cookie，名字带 state 摘要：两个 Agent 同时登录互不覆盖。"""
+    return "tkos_feishu_" + hashlib.sha256(state.encode("utf-8")).hexdigest()[:16]
+
+
+async def feishu_start(request: Request) -> Response:
+    """存下待办、种 state cookie、302 到飞书。cookie 是 Lax：从飞书跳回来是跨站的顶层 GET，Strict 的不会带上。"""
+    pending, csrf = _pending(request.query_params), secrets.token_urlsafe(24)
+    config = feishu_login.settings()
+    if config is None:
+        return await _login_form(pending, csrf, "飞书登录没有开。用邮箱和密码登录。", 404)
+    try:
+        result = await _off_loop(login_accounts.feishu_start, pending,
+                                 request.client.host if request.client else "unknown")
+    except GovernedError:
+        return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    if "error" in result:
+        return await _failed(pending, csrf, result)
+    response = RedirectResponse(feishu_login.authorization_url(config, result["state"]), status_code=302,
+                                headers=_HEADERS)
+    response.set_cookie(_feishu_cookie(result["state"]), result["state"], max_age=600, path=FEISHU_COOKIE_PATH,
+                        secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
+    return response
+
+
+async def feishu_callback(request: Request, query: dict[str, list[str]]) -> Response:
+    """query 是飞书带回的查询串（访问日志里已抹掉）：只取 state、code、error。Agent 的待办只从库里取。"""
+    csrf = secrets.token_urlsafe(24)
+    state, code = (query.get("state") or [""])[0], (query.get("code") or [""])[0]
+    cookie = request.cookies.get(_feishu_cookie(state), "") if state else ""
+    if not state or not cookie or not secrets.compare_digest(cookie, state):
+        return await _login_form({}, csrf, "页面过期了，重新登录。", 400)
+    host = request.client.host if request.client else "unknown"
+    try:
+        opened = await _off_loop(login_accounts.feishu_open, state, host)
+    except GovernedError:
+        return await _login_form({}, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    if "error" in opened:
+        return await _failed({}, csrf, opened)
+    config, failure, person = feishu_login.settings(), None, None
+    if config is None:
+        failure = "FEISHU_UNAVAILABLE"
+    elif not code or query.get("error"):
+        failure = "FEISHU_REFUSED"
+    else:
+        try:
+            person = await _off_loop(feishu_login.identity, config, code)
+        except feishu_login.FeishuLoginFailure as refused:
+            failure = refused.code
+    try:
+        result = await _off_loop(login_accounts.feishu_login, state, failure, person and person.tenant_key,
+                                 person and person.union_id, person and person.enterprise_email)
+    except GovernedError:
+        response = await _login_form({}, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    else:
+        pending = _pending(result.get("pending") or {})
+        if result.get("error") == "FEISHU_NOT_LINKED":
+            response = await _login_form(pending, csrf, _FAILED["FEISHU_NOT_LINKED"], 403, f"union_id：{person.union_id}")
+        elif "error" in result:
+            response = await _failed(pending, csrf, result)
+        else:
+            response = await _signed_in(request, pending, result, csrf)
+    response.delete_cookie(_feishu_cookie(state), path=FEISHU_COOKIE_PATH, secure=_SETTINGS.get("https", False),
+                           httponly=True, samesite="lax")
+    return response
+
+
+class _QueryOffTheLog:
+    """飞书回调的查询串带着一次性授权码：先拿走再交给处理器，uvicorn 的访问日志与请求日志只看到空查询串。"""
+
+    async def __call__(self, scope, receive, send) -> None:
+        raw, scope["query_string"] = scope.get("query_string", b""), b""
+        try:
+            query = parse_qs(raw.decode("latin-1"), max_num_fields=20)
+        except ValueError:
+            query = {}
+        await request_response(functools.partial(feishu_callback, query=query))(scope, receive, send)
+
+
 def routes(public_url: str) -> list[Route]:
-    """挂进 API 的路由：mcp 库的授权服务（元数据、/authorize、/token、/register）、本模块的 /revoke、三张页与确认页。"""
+    """挂进 API 的路由：mcp 库的授权服务（元数据、/authorize、/token、/register）、本模块的 /revoke、三张页、确认页与飞书登录。"""
     public = public_url.rstrip("/")
     _SETTINGS["https"] = public.startswith("https://")
     # issuer 按 RFC 8414 逐字比对：AnyUrl 会给没有路径的地址补结尾斜杠，和受保护资源元数据里的地址对不上；
@@ -573,4 +677,6 @@ def routes(public_url: str) -> list[Route]:
             Route("/oauth/login/scope", choose_scope, methods=["POST"]),
             Route("/oauth/login/consent", consent, methods=["POST"]),
             Route("/oauth/setup", setup, methods=["GET", "POST"]),
-            Route("/oauth/password", change_password, methods=["GET", "POST"])]
+            Route("/oauth/password", change_password, methods=["GET", "POST"]),
+            Route("/oauth/feishu/start", feishu_start, methods=["GET"]),
+            Route(feishu_login.CALLBACK_PATH, _QueryOffTheLog(), methods=["GET"])]

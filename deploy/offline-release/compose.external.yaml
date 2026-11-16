@@ -221,9 +221,14 @@ services:
       TKOS_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       TKOS_LANGFUSE_SECRET_KEY_FILE: ${LANGFUSE_SECRET_KEY_FILE:+/run/secrets/langfuse-secret-key}
       TKOS_LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-}
+      # 用飞书登录（ADR-0023）：三项都给了、对外地址也给了才在登录页出「用飞书登录」，默认关。App Secret 只走文件。
+      TKOS_FEISHU_APP_ID: ${FEISHU_APP_ID:-}
+      TKOS_FEISHU_TENANT_KEY: ${FEISHU_TENANT_KEY:-}
+      TKOS_FEISHU_APP_SECRET_FILE: ${FEISHU_APP_SECRET_FILE:+/run/secrets/feishu-app-secret}
       # 结构化日志（http_request、governed_transaction 等）另写到这个卷里，最多 10 个文件、各 50 MiB，换版不丢。
       TKOS_RUNTIME_LOG_DIR: /var/log/tkos-runtime
-    secrets: [object-store-access-key, object-store-secret-key, object-store-ca, postgres-ca, langfuse-secret-key]
+    secrets: [object-store-access-key, object-store-secret-key, object-store-ca, postgres-ca, langfuse-secret-key,
+              feishu-app-secret]
     volumes:
       - runtime-api-logs:/var/log/tkos-runtime
     ports:
@@ -317,6 +322,9 @@ secrets:
   # world-mcp 与 runtime-api 追踪共用的 Langfuse 私钥，也是可选的：.env 的 LANGFUSE_SECRET_KEY_FILE 写主机路径，空着挂 /dev/null，程序不读它。
   langfuse-secret-key:
     file: ${LANGFUSE_SECRET_KEY_FILE:-/dev/null}
+  # 用飞书登录的 App Secret，可选：.env 的 FEISHU_APP_SECRET_FILE 写主机路径，空着挂 /dev/null，程序不读它。
+  feishu-app-secret:
+    file: ${FEISHU_APP_SECRET_FILE:-/dev/null}
 
 # 只有一个普通 bridge 网络：容器要能出主机连库（app-host-4 的 5432）和 MinIO（app-host-3）。自带库时的 internal 网络
 # data-internal 出不了主机，外接后不再需要。只放 app-host-1 进来靠对端的 pg_hba、MinIO 和防火墙。

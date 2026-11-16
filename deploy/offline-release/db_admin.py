@@ -38,10 +38,11 @@ CONTROL_PLANE_TABLES = {
     "gov_credential_invites", "runtime_credential_claim_limits",
     "gov_login_accounts", "gov_login_account_principals", "gov_login_tickets",
     "gov_oauth_clients", "gov_oauth_codes", "gov_login_secrets",
+    "gov_login_feishu_links", "gov_login_feishu_states",
     "gov_structure_policies",
 }
 # SECURITY DEFINER entry points the API role may execute (0043 invite claim; 0044 login, ADR-0017;
-# 0056 OAuth token revocation; 0057 consent for non-loopback redirects, #311).
+# 0056 OAuth token revocation; 0057 consent for non-loopback redirects, #311; 0065 Feishu login, ADR-0023).
 APP_FUNCTIONS = (
     "gov_claim_credential(text,text,text)",
     "gov_login_salt(text)", "gov_login_setup(text,text,text,text,text)", "gov_login_check(text,text,text,text)",
@@ -51,6 +52,8 @@ APP_FUNCTIONS = (
     "gov_oauth_consent_prepare(text,uuid,text,text,boolean,text,text,text,text)",
     "gov_oauth_consent_allow(text,uuid,text,text,boolean,text,text,text,text)", "gov_oauth_consent_deny(text)",
     "gov_login_change_password(text,text,text,text,text,text)",
+    "gov_login_feishu_start(text,jsonb,text)", "gov_login_feishu_open(text,text)",
+    "gov_login_feishu(text,text,text,text,text,text)",
     "gov_source_notice_oauth_claim(text)", "gov_source_notice_oauth_result(text,uuid,jsonb)",
     "gov_source_notice_binding_confirm(uuid,uuid,uuid,jsonb)", "gov_source_notice_task_context(uuid,uuid)",
     "gov_source_notice_task_append(uuid,uuid,integer,jsonb,uuid)",

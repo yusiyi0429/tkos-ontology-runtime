@@ -116,6 +116,19 @@ def test_tracing_is_off_by_default_and_its_secret_key_is_an_optional_file():
     assert "langfuse-secret-key" not in SERVICES["runtime-worker"]["secrets"]
 
 
+def test_feishu_login_is_off_by_default_only_runtime_api_gets_it_and_its_secret_is_an_optional_file():
+    api = SERVICES["runtime-api"]["environment"]
+    assert api["TKOS_FEISHU_APP_ID"] == "${FEISHU_APP_ID:-}" and ENV["FEISHU_APP_ID"] == ""
+    assert api["TKOS_FEISHU_TENANT_KEY"] == "${FEISHU_TENANT_KEY:-}" and ENV["FEISHU_TENANT_KEY"] == ""
+    assert api["TKOS_FEISHU_APP_SECRET_FILE"] == "${FEISHU_APP_SECRET_FILE:+/run/secrets/feishu-app-secret}"
+    assert ENV["FEISHU_APP_SECRET_FILE"] == "" and "TKOS_FEISHU_APP_SECRET" not in api
+    assert "feishu-app-secret" in SERVICES["runtime-api"]["secrets"]
+    assert COMPOSE["secrets"]["feishu-app-secret"]["file"] == "${FEISHU_APP_SECRET_FILE:-/dev/null}"
+    assert [name for name in SERVICES if name != "runtime-api"
+            and ("feishu-app-secret" in SERVICES[name].get("secrets", [])
+                 or any("FEISHU" in key for key in SERVICES[name].get("environment") or {}))] == []
+
+
 def test_the_env_example_gives_every_variable_and_only_standard_names():
     used = set(re.findall(r"(?<!\$)\$\{([A-Z_]+)(?::?[-?+][^}]*)?\}", COMPOSE_TEXT))
     assert used <= set(ENV), sorted(used - set(ENV))

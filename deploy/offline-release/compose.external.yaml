@@ -225,6 +225,9 @@ services:
       TKOS_FEISHU_APP_ID: ${FEISHU_APP_ID:-}
       TKOS_FEISHU_TENANT_KEY: ${FEISHU_TENANT_KEY:-}
       TKOS_FEISHU_APP_SECRET_FILE: ${FEISHU_APP_SECRET_FILE:+/run/secrets/feishu-app-secret}
+      # 信任哪些反向代理给的 X-Forwarded-For（uvicorn 读这个变量，逗号分隔）。登录、领取邀请码、飞书登录按来源限流：宿主机
+      # nginx 经发布端口进来时，容器看到的对端是本项目网络的网关（不是 127.0.0.1），要把网关写进 .env 才按真实来源分桶。
+      FORWARDED_ALLOW_IPS: ${RUNTIME_FORWARDED_ALLOW_IPS:-127.0.0.1}
       # 结构化日志（http_request、governed_transaction 等）另写到这个卷里，最多 10 个文件、各 50 MiB，换版不丢。
       TKOS_RUNTIME_LOG_DIR: /var/log/tkos-runtime
     secrets: [object-store-access-key, object-store-secret-key, object-store-ca, postgres-ca, langfuse-secret-key,

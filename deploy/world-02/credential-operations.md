@@ -37,7 +37,9 @@ tkos-governed-control rotate-credential --scope-id "$SCOPE" --credential-id "$CR
   原子写入 `credential_claimed`；任何步骤失败都不消费码、不吊销旧凭证、不留下新凭证。
 - 数据库对请求来源散列计数，每分钟最多 10 次格式正确的领取请求；超出返回 429、`Retry-After: 60`。
   多进程和连接共享额度，不存原 IP。来源取 ASGI 的 client；应用不直接信任调用方的 X-Forwarded-For。
-  反向代理应按部署规范只信任实际代理，否则会把多个用户算成一个来源。
+  反向代理应按部署规范只信任实际代理，否则会把多个用户算成一个来源。外接版由 `.env` 的 `RUNTIME_FORWARDED_ALLOW_IPS`
+  指定信任的代理（compose 映射成 uvicorn 读的 `FORWARDED_ALLOW_IPS`）：宿主机 nginx 经发布端口进来时容器看到的是 compose
+  网络的网关，生产填网关地址；只信最右一个不受信的地址，调用方自己塞的 X-Forwarded-For 不采信。
 - 凭证丢失响应后无法重取。请先查邀请标识对应的审计，再为本人重发新码；不在聊天、日志或交付清单中补贴凭证。
   领取命令保存成功但 whoami 失败时会保留文件；替换失败会保留 0600 临时文件并报告恢复位置。
   接入方完成自检后，维护方另外完成通知与交付登记，本功能不自动发消息。

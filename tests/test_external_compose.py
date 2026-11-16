@@ -276,3 +276,61 @@ def test_only_runtime_api_writes_its_structured_log_to_a_volume_that_outlives_th
     assert api["volumes"] == ["runtime-api-logs:/var/log/tkos-runtime"]
     assert all("TKOS_RUNTIME_LOG_DIR" not in (SERVICES[name].get("environment") or {})
                for name in SERVICES if name != "runtime-api")
+
+
+def test_runtime_api_trusts_only_the_proxies_named_in_the_env_for_the_client_address():
+    """登录、领取邀请码与飞书登录按来源限流，来源取 ASGI 的 client。宿主机 nginx 经 Docker 发布端口进来时，容器看到的
+    对端是 compose 网络的网关（app-host-1 上 172.31.0.1），不是 127.0.0.1；只信 127.0.0.1 就不看 nginx 给的 X-Forwarded-For，
+    所有人共用一个限流桶（ADR-0023「接受的风险」）。信任哪些代理由 .env 给，默认仍只信 127.0.0.1。"""
+    api = SERVICES["runtime-api"]["environment"]
+    assert api["FORWARDED_ALLOW_IPS"] == "${RUNTIME_FORWARDED_ALLOW_IPS:-127.0.0.1}"
+    assert ENV["RUNTIME_FORWARDED_ALLOW_IPS"] == "172.31.0.1"
+    release_env = dict(line.split("=", 1) for line in (RELEASE / "external.env.example").read_text(encoding="utf-8")
+                       .splitlines() if line and not line.startswith("#"))
+    assert release_env["RUNTIME_FORWARDED_ALLOW_IPS"] == ""
+    assert not [name for name in SERVICES if name != "runtime-api"
+                and "FORWARDED_ALLOW_IPS" in (SERVICES[name].get("environment") or {})]
+    # runtime-api 用镜像的启动命令；在这里另写 command 并带上 --forwarded-allow-ips，又会盖过上面的环境变量。
+    assert "command" not in SERVICES["runtime-api"] and "entrypoint" not in SERVICES["runtime-api"]
+
+
+def test_the_image_leaves_the_trusted_proxies_to_the_environment():
+    """镜像的启动命令只开 --proxy-headers，不写死 --forwarded-allow-ips：写死了命令行参数会盖过 FORWARDED_ALLOW_IPS。
+    不给这个环境变量时 uvicorn 默认只信 127.0.0.1，和改之前一样。"""
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    cmd = [line for line in dockerfile.splitlines() if line.startswith("CMD ") and "uvicorn" in line]
+    assert len(cmd) == 1 and "--proxy-headers" in cmd[0] and "--forwarded-allow-ips" not in cmd[0]
+
+
+def test_uvicorn_reads_the_trusted_proxies_from_the_environment_only_without_the_flag(monkeypatch):
+    """改法的前提：没给 --forwarded-allow-ips 时 uvicorn 读 FORWARDED_ALLOW_IPS，给了就以参数为准。升级 uvicorn 改了
+    这条，这里先报。"""
+    from uvicorn.config import Config
+
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "172.31.0.1")
+    assert Config(app="memory_service_app.main:app").forwarded_allow_ips == "172.31.0.1"
+    assert Config(app="memory_service_app.main:app", forwarded_allow_ips="127.0.0.1").forwarded_allow_ips == "127.0.0.1"
+    monkeypatch.delenv("FORWARDED_ALLOW_IPS")
+    assert Config(app="memory_service_app.main:app").forwarded_allow_ips == "127.0.0.1"
+
+
+def test_with_the_gateway_trusted_the_client_is_the_address_nginx_appended():
+    """nginx 用 $proxy_add_x_forwarded_for 追加它看到的对端；调用方自己塞的 X-Forwarded-For 排在前面，不被采信。
+    对端不是信任的代理时，X-Forwarded-For 整个不看。走一遍 uvicorn 的 ProxyHeadersMiddleware，看应用拿到的 client。"""
+    import asyncio
+
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    def client_seen(peer: str, forwarded_for: bytes) -> str:
+        seen = {}
+
+        async def app(scope, receive, send):
+            seen["client"] = scope["client"][0]
+
+        scope = {"type": "http", "scheme": "http", "client": (peer, 33438), "server": ("172.31.0.3", 8010),
+                 "headers": [(b"x-forwarded-for", forwarded_for)]}
+        asyncio.run(ProxyHeadersMiddleware(app, trusted_hosts="172.31.0.1")(scope, None, None))
+        return seen["client"]
+
+    assert client_seen("172.31.0.1", b"198.51.100.7, 203.0.113.9") == "203.0.113.9"
+    assert client_seen("172.31.0.5", b"198.51.100.7, 203.0.113.9") == "172.31.0.5"

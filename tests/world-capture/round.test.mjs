@@ -202,6 +202,20 @@ test('判断里对不上这一批的记进 rounds/，漏判的条目留在队列
   assert.equal(worldState(s).runs[0].coverage_status, 'partial');
 });
 
+for (const shape of ['legacy', 'content_only', 'noted']) {
+  test(`Claude Code 的工具结果换成 ${shape} 形状：照样读到选择、目标和回执，送出并记进 delivered`, t => {
+    const s = sandbox(t);
+    world(s, { decide: { 里程碑A: MILESTONE }, result_shape: shape });
+    conversation(s, 'claude');
+    hook(s);
+    const [round] = rounds(s);
+    assert.equal(round.failure, null, JSON.stringify(round.failure));
+    assert.deepEqual(calls(s).map(c => c.kind), ['judge', 'send', 'report']);
+    assert.equal(round.report.status, 'reported');
+    assert.ok(delivered(s, 'claude').some(row => row.import_id), '送出的那条带着 world 的导入 id');
+  });
+}
+
 test('模型抄错骨架：照 world 的回执记进 delivered，另记 copy_mismatch', t => {
   const s = sandbox(t);
   world(s, { decide: { 里程碑A: MILESTONE }, copy_error: true });

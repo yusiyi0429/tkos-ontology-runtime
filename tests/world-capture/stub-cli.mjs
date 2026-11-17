@@ -125,8 +125,15 @@ function tool(name, args) {
       writeFileSync(join(saved, `toolu_${id}.json`), JSON.stringify([{ type: 'text', text }]));
       shown = `<persisted-output>\nOutput too large (${Math.round(text.length / 1024)}KB). Full output saved to: ${join(saved, `toolu_${id}.json`)}\n</persisted-output>`;
     }
+    // 真 claude 2.1.317 的 MCP 工具结果：tool_use_result 是对象，content 是完整文字，另带 _meta 与 structuredContent（11/17 本人机器实测）。
+    // 场景 result_shape 换成别的形状：legacy 是只有一块文字的内容块数组，content_only 是没有 structuredContent 的对象，
+    // noted 是 content 里在正文后面拼了一段服务端提示（正文不再是一个 JSON），只有 structuredContent 可靠。
+    const meta = { 'io.modelcontextprotocol/serverInfo': { name: 'world', version: 'stub' } };
+    const full = { legacy: [{ type: 'text', text }], content_only: { content: text, _meta: meta },
+      noted: { content: `${text}\n\nworld 服务提示：合成的版本说明。`, _meta: meta, structuredContent: body } }[scenario.result_shape]
+      ?? { content: text, _meta: meta, structuredContent: body };
     emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `toolu_${id}`, is_error: isError, content: shown }] },
-      tool_use_result: [{ type: 'text', text }] });
+      tool_use_result: full });
   } else if (body !== null) {
     const item = { id: `item_${id}`, type: 'mcp_tool_call', server: 'world', tool: name, arguments: args, result: null, error: null, status: 'in_progress' };
     emit({ type: 'item.started', item });

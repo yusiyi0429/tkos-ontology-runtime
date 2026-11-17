@@ -61,8 +61,9 @@ function install(root, skill) {
   if (skill) copyFileSync(skill, join(root, 'skills', 'world-source-extract', 'SKILL.md'));
 }
 
-// 一个隔离的本机：config.json 两种 Agent 各一项，两种 CLI 下都装了 world 插件（只带提炼技能），PATH 上是替身。
-export function sandbox(t, { agents = ['claude', 'codex'], skill = SKILL } = {}) {
+// 一个隔离的本机：config.json 两种 Agent 各一项（确认过的文件夹是 sessions/），两种 CLI 下都装了 world 插件（只带提炼技能），
+// PATH 上是替身。config 为 false 时不写 config.json，像还没有「开始采集」过的机器。
+export function sandbox(t, { agents = ['claude', 'codex'], skill = SKILL, config = true, device = DEVICE } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'world-capture-round-')));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const s = { root, profile: join(root, 'profile'), sessions: join(root, 'sessions'), bin: join(root, 'bin'), stub: join(root, 'stub') };
@@ -76,9 +77,9 @@ export function sandbox(t, { agents = ['claude', 'codex'], skill = SKILL } = {})
   s.claudeWorld = claudeWorld;
   install(join(s.profile, '.codex', 'plugins', 'cache', 'tkos-world', 'world', '0.9.0'), skill);
   install(join(s.profile, '.codex', 'plugins', 'cache', 'tkos-world', 'world', '0.12.4'), skill);
-  writeFileSync(join(s.home, 'config.json'), JSON.stringify({ device_id: DEVICE, agents: Object.fromEntries(agents.map(agent => [agent, {
-    selection_id: SELECTION[agent], selection_version: 1, source_id: SOURCE[agent], format: FORMAT[agent],
-    history_from: FROM, confirmed_at: FROM }])) }));
+  if (config) writeFileSync(join(s.home, 'config.json'), JSON.stringify({ device_id: device, agents: Object.fromEntries(agents.map(agent => [agent, {
+    selection_id: SELECTION[agent], selection_version: 1, source_id: `local-capture-${agent}-${device}`, format: FORMAT[agent],
+    history_from: FROM, confirmed_at: FROM, folder: s.sessions }])) }));
   const stub = join(repo, 'tests', 'world-capture', 'stub-cli.mjs');
   for (const agent of ['claude', 'codex']) {
     if (windows) writeFileSync(join(s.bin, `${agent}.cmd`), `@"${process.execPath}" "${stub}" "${s.stub}" ${agent} %*\r\n`);
@@ -107,6 +108,24 @@ export function world(s, scenario, { selection = {}, targets, imports = [] } = {
 }
 
 export const worldState = s => JSON.parse(readFileSync(join(s.stub, 'world.json'), 'utf8'));
+
+// World Capture 组件的私有目录（Electron 的 userData 下的 capture/）：迁移从这里只读，组件在采集时这里有 agent-channel.json。
+export const componentDir = s => windows ? join(s.profile, 'AppData', 'Roaming', 'World Capture', 'capture')
+  : join(s.profile, 'Library', 'Application Support', 'World Capture', 'capture');
+
+// 「开始采集」的三个子命令：check、enable、import。它们由对话里的 Agent 调用，结果是标准输出上的一个 JSON 对象。
+export function setup(s, command, agent, file, env = {}) {
+  const extra = file === undefined ? [] : [file];
+  const [program, args] = windows
+    ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(hooks, 'capture.ps1'), command, agent, ...extra]]
+    : ['/bin/sh', [join(hooks, 'capture.sh'), command, agent, ...extra]];
+  const result = spawnSync(program, args, { env: environment(s, env), timeout: 300000 });
+  assert.equal(result.error, undefined, String(result.error));
+  assert.equal(result.stderr.toString('utf8'), '', 'stderr must stay empty');
+  const lines = result.stdout.toString('utf8').split('\n').filter(Boolean);
+  assert.equal(lines.length, 1, `one JSON line on stdout: ${result.stdout}`);
+  return { status: result.status, out: JSON.parse(lines[0]) };
+}
 export function calls(s) {
   const dir = join(s.stub, 'calls');
   return existsSync(dir) ? readdirSync(dir).sort().map(name => JSON.parse(readFileSync(join(dir, name), 'utf8'))) : [];

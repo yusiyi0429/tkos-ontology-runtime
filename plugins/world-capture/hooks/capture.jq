@@ -210,7 +210,8 @@ def initial_state($format):
   if $format == "claude-session-jsonl/1" then {recognized: false, daily: false}
   else {session: null, subagent: false, up: -1, ap: -1, daily: false} end;
 
-# config.json 里这种 Agent 的那一项；合用时输出「source_id 历史起点(UTC)」，否则什么都不输出。
+# config.json 里这种 Agent 的那一项；合用时输出三行：source_id、历史起点(UTC)、确认过的文件夹（只读它下面的会话），
+# 否则什么都不输出。folder 是「开始采集」时 setup.jq 按数据目录写的绝对路径。
 def config_entry($agent; $format):
   (field("agents") | field($agent)) as $e
   | ($e | field("history_from") | utc) as $from
@@ -218,7 +219,8 @@ def config_entry($agent; $format):
       and ($e.selection_id | type) == "string" and ($e.selection_id | test("\\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\z"))
       and ($e.selection_version | type) == "number" and $e.selection_version >= 1 and $e.selection_version == ($e.selection_version | floor)
       and ($e.source_id | type) == "string" and ($e.source_id | test("\\A[A-Za-z0-9][A-Za-z0-9._:/@+~-]{0,199}\\z"))
-    then "\($e.source_id) \($from)" else empty end;
+      and ($e.folder | type) == "string" and ($e.folder | startswith("/")) and ($e.folder | explode | all(. >= 32))
+    then "\($e.source_id)\n\($from)\n\($e.folder)" else empty end;
 
 # 钩子 stdin 上的 JSON：配置合用时输出 transcript_path。
 def hook_transcript($config; $agent; $format):

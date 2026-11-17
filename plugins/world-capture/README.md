@@ -5,7 +5,7 @@
 拆成单独的插件，是因为 Codex 在插件里任何一个文件变了以后都要本人重新信任一次钩子；`world` 经常发版，采集逻辑很少变。
 
 - `hooks/claude.json`、`hooks/codex.json`：会话开始（新开或恢复）、每轮结束、会话结束三个钩子。
-- `hooks/capture.sh`：macOS 15 及以上，只用系统的 `/bin/sh`、`/usr/bin/jq`、`/usr/bin/openssl`。读取规则在 `hooks/capture.jq`，后台轮的数据部分在 `hooks/round.jq`。
+- `hooks/capture.sh`：macOS 15 及以上，只用系统的 `/bin/sh`、`/usr/bin/jq`、`/usr/bin/openssl`。读取规则在 `hooks/capture.jq`，后台轮的数据部分在 `hooks/round.jq`，「开始采集」与迁移的三个子命令的规则在 `hooks/setup.jq`。
 - `hooks/capture.ps1`：Windows PowerShell 5.1（`powershell.exe`），JSON 用 .NET 的 `JavaScriptSerializer`，SHA-256 用 .NET。文件带 UTF-8 BOM，注释以外只有 ASCII。
 - `hooks/round-prompt.md`：后台轮的提示词。
 
@@ -18,16 +18,18 @@ claude plugin install world-capture@tkos-world   # Claude Code
 codex plugin add world-capture@tkos-world        # Codex
 ```
 
-Codex 装好以后第一次开会话会弹「Hooks need review」，选信任；之后 `world-capture` 每次更新也会弹一次。不信任，Codex 的会话就不采集。装好以后还要在对话里确认采集范围，确认后本机才有 `config.json`；没有它，钩子什么都不做。
+Codex 装好以后第一次开会话会弹「Hooks need review」，选信任；之后 `world-capture` 每次更新也会弹一次。不信任，Codex 的会话就不采集。装好以后在对话里说「开始采集 world 进展」，Agent 按 `world` 插件的 `world-capture-start` 技能核对本机、准备来源选择，本人在对话里确认后它调下面的 `enable` 写本机 `config.json`；没有它，钩子什么都不做。每种 Agent、每台设备一项选择，在哪种 Agent 里确认就是哪种的。
 
 ## 命令行
 
 ```sh
-capture.sh  <claude|codex> <事件>   # stdin 是钩子的 JSON：session_id、transcript_path、hook_event_name
+capture.sh  <claude|codex> <事件>   # 钩子：stdin 是钩子的 JSON：session_id、transcript_path、hook_event_name
 capture.ps1 <claude|codex> <事件>
+capture.sh  <check|enable|import> <claude|codex> [选择记录文件]   # 「开始采集」那次对话里的 Agent 调用
+capture.ps1 <check|enable|import> <claude|codex> [选择记录文件]
 ```
 
-脚本只读 stdin 里的 `transcript_path`，事件取命令行参数。任何情况下退出码都是 0，标准输出和标准错误都不写：Agent 会解析钩子的标准输出，Stop 钩子输出 `{"decision":"block"}` 会拦住会话。
+钩子只读 stdin 里的 `transcript_path`，事件取命令行参数。任何情况下退出码都是 0，标准输出和标准错误都不写：Agent 会解析钩子的标准输出，Stop 钩子输出 `{"decision":"block"}` 会拦住会话。三个子命令见「开始采集与迁移」。
 
 以下情况直接退出，什么都不写：
 
@@ -36,6 +38,7 @@ capture.ps1 <claude|codex> <事件>
 - Agent 不是 `claude` 或 `codex`，事件名不全是字母。
 - `config.json` 不存在，或其中没有这种 Agent 的合用项。
 - `transcript_path` 不是绝对路径、不以 `.jsonl` 结尾、不是普通文件，或是符号链接（Windows 上是重解析点）。
+- `transcript_path` 不在这一项的 `folder`（「开始采集」时确认过的文件夹）下面。sh 版按实际所在的目录比（`cd -P`），用 `..` 或文件夹里的符号链接绕到外面的不算；ps1 版把路径规范化后比前缀（不区分大小写），并要求从文件夹往下到文件所在目录的每一层都不是重解析点。
 
 钩子拉起脱离的进程后马上返回：sh 版用 `nohup /bin/sh capture.sh __worker …  &`，ps1 版用 `Start-Process -WindowStyle Hidden`，会话文件路径经环境变量 `TKOS_CAPTURE_TRANSCRIPT` 传给新进程。
 
@@ -57,7 +60,9 @@ capture.ps1 <claude|codex> <事件>
 
 | 路径 | 内容 | 谁写 |
 | --- | --- | --- |
-| `config.json` | 见下文 | 「开始采集」那一步（不在本目录） |
+| `config.json` | 见下文 | `enable`、`import` 子命令 |
+| `import.json` | 迁移那一次的结果，见「开始采集与迁移」 | `import` 子命令 |
+| `paused.json` | `reason`、`first_seen_at`、`last_seen_at`：后台轮暂停的原因，现在只有 `component_capturing`（组件正在采集）。原因不在了，下一次钩子删掉它 | 启动脚本 |
 | `transcripts/<sha256(路径)>.json` | 位置文件，见下文 | 启动脚本 |
 | `queue/<格式>/<item_id>@<item_version>.json` | 待提炼条目，见下文。格式里的 `/` 原样成为一层目录，例如 `queue/claude-session-jsonl/1/` | 启动脚本 |
 | `results/<item_id>@<item_version>.json` | 后台轮给这一条的判断，送出前落盘，见「后台轮」 | 持锁的启动脚本 |
@@ -80,14 +85,17 @@ capture.ps1 <claude|codex> <事件>
       "source_id": "local-capture-claude-<设备 id>",
       "format": "claude-session-jsonl/1",
       "history_from": "2026-11-17T02:00:00Z",
-      "confirmed_at": "2026-11-17T02:00:00Z"
+      "confirmed_at": "2026-11-17T10:00:30+08:00",
+      "folder": "/Users/<本人>/.claude/projects"
     },
-    "codex": { "format": "codex-rollout-jsonl/1" }
+    "codex": { "format": "codex-rollout-jsonl/1", "folder": "/Users/<本人>/.codex/sessions" }
   }
 }
 ```
 
-一项合用的条件：`format` 等于这种 Agent 的格式（`claude` 对 `claude-session-jsonl/1`，`codex` 对 `codex-rollout-jsonl/1`），`selection_id` 是 UUID，`selection_version` 是正整数，`source_id` 符合库的标识规则，`history_from` 是带时区的显式时刻。不合用就当没有这一项。启动脚本只用 `source_id`（拼 locator）和 `history_from`（历史过滤），`device_id`、`confirmed_at` 留给下一步。
+一项合用的条件：`format` 等于这种 Agent 的格式（`claude` 对 `claude-session-jsonl/1`，`codex` 对 `codex-rollout-jsonl/1`），`selection_id` 是 UUID，`selection_version` 是正整数，`source_id` 符合库的标识规则，`history_from` 是带时区的显式时刻，`folder` 是绝对路径、不含控制字符。不合用就当没有这一项（没有 `folder` 的也不合用：读的范围要和确认过的对得上）。启动脚本用 `source_id`（拼 locator）、`history_from`（历史过滤）和 `folder`（只读它下面的会话）；`device_id` 是 `check` 给设备 id 的依据，`confirmed_at` 只留作记录。
+
+除了 `folder`，每项都照抄 world 交回的选择记录：`selection_version` 是记录的 `version`，`history_from` 是 `choice.history.start_at`，`confirmed_at` 是 `confirmation.confirmed_at`。`folder` 由子命令按数据目录算，不由 Agent 给：`enable` 时 Claude Code 是 `$CLAUDE_CONFIG_DIR/projects`（没设就是 `~/.claude/projects`），Codex 是 `$CODEX_HOME/sessions`（没设就是 `~/.codex/sessions`；钩子本来就只读 `.jsonl`，压缩过的 `.jsonl.zst` 不读）；`import` 时是组件 `settings.json` 里它读的位置 `location.root`。
 
 ### 位置文件
 
@@ -119,8 +127,9 @@ capture.ps1 <claude|codex> <事件>
 
 ## 起轮决定
 
-队列不空，并且事件是 `SessionEnd`（`reason` 为 `session_end`），或最早一条的 `first_seen_at` 已过 30 分钟（`reason` 为 `waited`），这一种格式就该起后台轮（`due`）。真起不起（`run`）还看两条：
+队列不空，并且事件是 `SessionEnd`（`reason` 为 `session_end`），或最早一条的 `first_seen_at` 已过 30 分钟（`reason` 为 `waited`），这一种格式就该起后台轮（`due`）。真起不起（`run`）还看三条：
 
+- 组件：World Capture 组件的 `agent-channel.json` 在（组件正在采集时才有；Mac 上在 `~/Library/Application Support/World Capture/capture/`，Windows 上在 `%APPDATA%\World Capture\capture\`），就不起，不管组件采的是哪种会话（`blocked` 为 `component_capturing`）。同一时间只有一方送；条目照常排队，原因记进 `paused.json`，不记进 `rounds/`，也不算失败。组件停下以后，下一次钩子照常起轮、删掉 `paused.json`。
 - 间隔：这种格式的上一轮开始后至少隔 30 分钟；最近连续失败了几轮，间隔就翻几倍，最长 4 小时（`blocked` 为 `too_soon`）。
 - 锁：`round.lock/` 在、而且不比硬时限再老 10 分钟以上，说明另一轮正在跑（`blocked` 为 `round_running`）。两种格式共用这一把锁，同一时间只跑一轮。
 
@@ -195,6 +204,46 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 ### 时限
 
 一轮硬时限 20 分钟（`ROUND_LIMIT`，1200 秒）。判断每次最多 5 分钟，并且要给送出（最多 4 分钟）和回执（最多 5 分钟）留够时间，不够就不再起新的一批；到点 CLI 先收 TERM、再收 KILL（Windows 上 `taskkill /T /F`），这一轮记 `other`/`timeout`。
+
+## 开始采集与迁移
+
+三个子命令给「开始采集」那次对话里的 Agent 用（流程在 `world` 插件的 `world-capture-start` 技能里）。每次在标准输出上交一行 JSON（ps1 版按 UTF-8 写），标准错误不写；`enable`、`import` 拒绝时退出码 1，交回 `{"ok":false,"reason":"…"}`，什么都不写。选择记录文件是 world 交回的 `selection` 对象（`world_app_sources_select` 或 `world_app_sources_read`），原样存成 JSON。
+
+**`check <Agent>`**：什么都不写。不支持的机器交回 `supported: false` 和原因（同 `unsupported.json` 的 `reason`）。支持时交回：
+
+| 字段 | 内容 |
+| --- | --- |
+| `data_dir`、`folder`、`folder_present` | 数据目录叫什么（`~/.claude`、`CLAUDE_CONFIG_DIR`、`~/.codex`、`CODEX_HOME`）、要读的文件夹名（`projects` 或 `sessions`）、它在不在。不交路径 |
+| `device_id`、`device_from`、`source_id` | 设备 id 先用 `config.json` 的（`config`），没有再用组件 `settings.json` 的（`component`，迁移时来源标识才和组件建的选择对得上），都没有就新起一个 UUID（`new`，不落盘，`enable` 时才写）；`source_id` 是 `local-capture-<Agent>-<设备 id>` |
+| `capturing` | 这种 Agent 在 `config.json` 里已有合用项时，它的 `selection_id`、`selection_version`、`history_from`、`confirmed_at`；没有是 null |
+| `component` | 组件 `settings.json` 合用时，它的 `selection_id`、`source_format`、`capture_enabled`、`running`（`agent-channel.json` 在不在）、`open_at_login`；没有组件是 null |
+
+**`enable <Agent> <文件>`**：对话里确认、world 已建好的选择写进 `config.json`，别的 Agent 的那一项留着。要过的关，按顺序，不过就拒绝：
+
+| `reason` | 情况 |
+| --- | --- |
+| `selection_file_missing`、`selection_unreadable`、`config_unreadable` | 文件不在或读不出；本机 `config.json` 在、却读不出 |
+| `selection_not_active` | `status` 不是 `active` |
+| `source_mismatch` | `adapter` 不是 `work-increment/0.1`、`source_id` 不是 `local-capture-<这种 Agent>-<设备 id>`，或 `locator` 不是 `local-capture:<source_id>` |
+| `device_mismatch` | 设备 id 不是 `check` 会给的那个：有 `config.json` 时要等于它的，有组件时要等于组件的，都没有时要是 UUID |
+| `history_mismatch` | 不是持续来源（`authorized_increments`）、没有合法的 `history.start_at`，或有 `end_at` |
+| `confirmation_mismatch` | 确认方式不是 `current_dialogue` |
+| `scope_not_confirmed` | 确认原话（`confirmation.text`）没有逐字写出读的范围：Claude Code 要有「Claude Code」「projects」，Codex 要有「Codex」「sessions」「.jsonl」，两边都要有「以后新开」「持续」 |
+| `data_dir_not_absolute` | `CLAUDE_CONFIG_DIR` 或 `CODEX_HOME` 是相对路径：钩子会按会话的工作目录解释它，读的范围对不上 |
+
+成功时交回 `ok`、`selection_id`、`selection_version`、`history_from`，以及 `replaced`：这种 Agent 原来那一项的 `selection_id`（换了选择时），否则 null。
+
+**`import <Agent> <文件>`**：迁移，沿用 World Capture 组件在窗口里建的选择（不新建：新建会换掉 world 的幂等键，已送过的会作为新导入再进一次 world）。组件目录只读不写。先核：组件 `settings.json` 在（`component_missing`）且读得出（`component_settings_unreadable`）、没在运行（`agent-channel.json` 不在，`component_running`）、`capture_enabled` 为 false（`component_capture_enabled`）、会话种类就是这种 Agent（`component_format_mismatch`）、有选择（`component_no_selection`）；本机 `config.json` 的设备 id 若有要等于组件的（`device_mismatch`）；文件里的选择就是组件那一项（`selection_mismatch`），确认方式是 `component_window`，其余同 `enable` 的关。这种 Agent 在 `config.json` 里已经是这项选择的，交回 `already: true`，什么都不改；是别的选择的，拒绝（`agent_already_configured`）。然后按顺序：
+
+1. 组件检查点 `source-<选择>.json` 的 `progress.entries`（送出的和判为无增量的）记进 `delivered/`，`status` 为 `component`，`import_id` 为 null；已在里面的不重记。
+2. 补读组件读的那个文件夹：里面每个 `.jsonl`（不跟符号链接、不进重解析点，最后修改早于历史起点的跳过）按读增量的同一套规则从头读，已送出、已在队列的不入队，写好位置文件，之后的钩子接着读。组件检查点里记着的文件和组件停下以后新出现的文件都在其中；这是唯一一次扫目录。组件的待提炼条目就这样连原文进了队列。
+3. 组件的待提炼 `extraction-<选择>.json` 里交回了、还没送出的结果（`results`），条目已在队列、`results/` 里还没有的，写成判过一次的判断（`round_id` 为 `import`，`judged_at` 是组件收下它的时刻）。之后的后台轮原样送出：组件其实已经送过的，world 按幂等键返回原导入。
+4. 组件的待提炼和交回的结果里，补读之后既不在队列、也不在 `delivered/` 的，原文已经读不到（会话文件被清掉了），记为覆盖缺口。
+5. 写 `import.json`，最后写 `config.json`：钩子要等它才读这种 Agent 的会话、起后台轮。中途断了重跑，每一步都按已有的状态推。
+
+成功时交回、也记在 `import.json` 里：`delivered`（这次记进 `delivered/` 的条数）、`queued`（这次新入队的条数）、`results`（带着组件交回结果的条数）、`missing`（覆盖缺口的条数，`import.json` 的 `missing_items` 列出 `item_id`、`item_version`）、`files`、`skipped_files`（读了和跳过的会话文件数）、`component_plan_pending`（组件检查点里还有一份没收尾的送出计划：那几条会重新判断，组件若已送出，world 报冲突后按读回记）、`open_at_login`（组件的开机运行还开着）。
+
+组件的待提炼条目不存原文，只能从会话文件重读；Codex 的会话被压成 `.jsonl.zst` 或挪进 `archived_sessions` 以后插件读不到，这样的条目也记为覆盖缺口。
 
 ## 参数
 

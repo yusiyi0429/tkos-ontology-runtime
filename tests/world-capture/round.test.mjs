@@ -372,7 +372,7 @@ test('插件里只有钩子、两份脚本和它们的规则文件、后台轮�
   const root = join(hooks, '..');
   assert.deepEqual(readdirSync(root).sort(), ['.claude-plugin', '.codex-plugin', 'README.md', 'hooks', 'plugin.json']);
   assert.deepEqual(readdirSync(hooks).sort(), ['capture.jq', 'capture.ps1', 'capture.sh', 'claude.json', 'codex.json',
-    'round-prompt.md', 'round.jq']);
+    'round-prompt.md', 'round.jq', 'setup.jq']);
   const url = WORLD_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   assert.match(readFileSync(join(hooks, 'capture.sh'), 'utf8'), new RegExp(`^WORLD_URL=${url}$`, 'm'));
   assert.match(readFileSync(join(hooks, 'capture.ps1'), 'utf8'), new RegExp(`^  \\$script:WorldUrl = '${url}'$`, 'm'));

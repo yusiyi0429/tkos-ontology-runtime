@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync,
   writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { capture, prepareSourceLocation } from '../../packages/world-capture/index.mjs';
@@ -36,7 +36,7 @@ function writeConfig(s, agents, from = FROM, edit = config => config) {
   mkdirSync(s.home, { recursive: true });
   const config = { device_id: DEVICE, agents: Object.fromEntries(agents.map(agent => [agent, {
     selection_id: SELECTION[agent], selection_version: 1, source_id: SOURCE[agent], format: FORMAT[agent],
-    history_from: from, confirmed_at: '2026-10-01T00:00:00Z' }])) };
+    history_from: from, confirmed_at: '2026-10-01T00:00:00Z', folder: s.sessions }])) };
   writeFileSync(join(s.home, 'config.json'), JSON.stringify(edit(config)));
 }
 
@@ -451,6 +451,41 @@ test('没有这种 Agent 的选择、格式对不上、配置坏了、路径不�
     untouched();
   }
   hook(s, { agent: 'claude', transcript: path });
+  assert.deepEqual(queue(s, CLAUDE), (await reference(CLAUDE, whole(f))).entries);
+});
+
+// 读的范围收紧到「开始采集」时确认过的文件夹（config.json 的 folder）：钩子给的路径要实际在它下面。
+test('只读确认过的文件夹里的会话：文件夹外的、用 .. 或符号链接绕出去的、名字只是前缀相同的都不读；缺 folder 的配置不用', async t => {
+  const f = fixture('claude-pending');
+  const s = sandbox(t);
+  const untouched = () => assert.deepEqual(readdirSync(s.home), ['config.json']);
+  const outside = join(s.root, 'elsewhere');
+  const sibling = `${s.sessions}-other`;
+  for (const dir of [outside, sibling]) {
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'session.jsonl'), whole(f));
+  }
+  for (const path of [join(outside, 'session.jsonl'), join(sibling, 'session.jsonl'),
+    `${s.sessions}${sep}..${sep}elsewhere${sep}session.jsonl`]) {
+    hook(s, { agent: 'claude', transcript: path });
+    untouched();
+  }
+  if (!windows) {
+    symlinkSync(outside, join(s.sessions, 'linked'));
+    hook(s, { agent: 'claude', transcript: join(s.sessions, 'linked', 'session.jsonl') });
+    untouched();
+  }
+  mkdirSync(join(s.sessions, 'project-a'));
+  const inside = join(s.sessions, 'project-a', 'session.jsonl');
+  writeFileSync(inside, whole(f));
+  writeConfig(s, ['claude'], FROM, config => { delete config.agents.claude.folder; return config; });
+  hook(s, { agent: 'claude', transcript: inside });
+  untouched();
+  writeConfig(s, ['claude'], FROM, config => { config.agents.claude.folder = 'relative/sessions'; return config; });
+  hook(s, { agent: 'claude', transcript: inside });
+  untouched();
+  writeConfig(s, ['claude']);
+  hook(s, { agent: 'claude', transcript: inside });
   assert.deepEqual(queue(s, CLAUDE), (await reference(CLAUDE, whole(f))).entries);
 });
 

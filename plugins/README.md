@@ -43,7 +43,11 @@ claude plugin install world-capture@tkos-world   # Claude Code
 codex plugin add world-capture@tkos-world        # Codex
 ```
 
-Codex 装好后第一次开会话会弹「Hooks need review」，选信任；之后 `world-capture` 每次更新也会弹一次，不信任就不采集。装好以后要在对话里确认采集范围才开始采集。
+Codex 装好后第一次开会话会弹「Hooks need review」，选信任；之后 `world-capture` 每次更新也会弹一次，不信任就不采集。
+
+装好以后对 Agent 说「开始采集 world 进展」。它先核这台机器能不能采（Mac 要 macOS 15 及以上），再列出读哪个文件夹、从什么时候起、送到哪个公司、记到哪些 Task 和 Mission，你在对话里明确同意后才开始。Claude Code 和 Codex 各说一次，各是一项。从确认的时刻起采，之前的会话不补。
+
+以前用过 World Capture 组件的，在 Claude Code 里说「开始采集 world 进展」时，Agent 会请你先在组件里停止采集并退出，再问你是否同意把组件的采集迁到插件；迁过来以后组件已送出的不会再送一遍。
 
 ## 许可
 

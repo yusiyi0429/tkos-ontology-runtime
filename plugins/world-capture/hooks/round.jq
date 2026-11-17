@@ -322,8 +322,10 @@ def gate($now):
      next_round_at: (if $at == null then null else ($at + $gap | todate) end),
      too_soon: ($at != null and ($now | fromdateiso8601) < $at + $gap)};
 
-# 起轮决定加上间隔与锁：due 仍是队列规则（capture.jq 的 decision），run 才是这次真起不起。
-def with_gate($gate; $locked):
-  . + {run: (.due and ($gate.too_soon | not) and ($locked | not)),
-       blocked: (if .due | not then null elif $locked then "round_running" elif $gate.too_soon then "too_soon" else null end),
+# 起轮决定加上组件、间隔与锁：due 仍是队列规则（capture.jq 的 decision），run 才是这次真起不起。
+# World Capture 组件正在采集（它的 agent-channel.json 在）时不起：同一时间只有一方送。
+def with_gate($gate; $locked; $component):
+  . + {run: (.due and ($component | not) and ($gate.too_soon | not) and ($locked | not)),
+       blocked: (if .due | not then null elif $component then "component_capturing" elif $locked then "round_running"
+         elif $gate.too_soon then "too_soon" else null end),
        failures: $gate.failures, next_round_at: $gate.next_round_at};

@@ -1,4 +1,5 @@
-# 本机采集的两份启动脚本：读取对照 Node 库（packages/world-capture），后台轮用替身 claude / codex 核对调用与落盘。
+# 本机采集的两份启动脚本：读取对照 Node 库（packages/world-capture），后台轮用替身 claude / codex 核对调用与落盘，
+# 「开始采集」与迁移的子命令用合成的选择记录和组件目录核对写出的本机状态。
 # macOS 上跑 capture.sh（系统 sh、/usr/bin/jq），Windows 上跑 capture.ps1（Windows PowerShell 5.1 的 powershell.exe，不是 pwsh）。
 # 同一组测试，按系统挑脚本。
 name: world-capture-plugin
@@ -8,6 +9,7 @@ on:
     paths:
       - 'plugins/world-capture/**'
       - 'plugins/world/skills/world-source-extract/**'
+      - 'plugins/world/skills/world-capture-start/**'
       - 'plugins/world/mcp.json'
       - 'tests/world-capture/**'
       - 'packages/world-capture/**'
@@ -17,6 +19,7 @@ on:
     paths:
       - 'plugins/world-capture/**'
       - 'plugins/world/skills/world-source-extract/**'
+      - 'plugins/world/skills/world-capture-start/**'
       - 'plugins/world/mcp.json'
       - 'tests/world-capture/**'
       - 'packages/world-capture/**'
@@ -54,3 +57,6 @@ jobs:
       - name: Round tests
         timeout-minutes: 10
         run: node --test --test-reporter=spec tests/world-capture/round.test.mjs
+      - name: Start-capture and migration tests
+        timeout-minutes: 10
+        run: node --test --test-reporter=spec tests/world-capture/start.test.mjs

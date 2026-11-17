@@ -3,11 +3,19 @@
 # 钩子的标准输出会被 Agent 当作指令解析（Stop 钩子输出 {"decision":"block"} 会拦住会话），所以这里什么都不输出，
 # 任何失败都静默 exit 0。只用系统自带的 sh、/usr/bin/jq 和 /usr/bin/openssl；读取规则在同目录的 capture.jq，
 # 后台轮（判断、落盘、送出、回执）的数据部分在 round.jq，提示词在 round-prompt.md。
+# 另有三个子命令给「开始采集」那次对话里的 Agent 用（capture.sh <check|enable|import> <claude|codex> [选择记录文件]）：
+# 它们在标准输出上交一行 JSON，拒绝时退出码 1；规则在 setup.jq。
 
 [ -n "${WORLD_AUTO_EXTRACT_ROUND:-}" ] && exit 0
-exec >/dev/null 2>&1
+case "${1:-}" in
+  check | enable | import) command=$1; shift; exec 2>/dev/null ;;
+  *) command=; exec >/dev/null 2>&1 ;;
+esac
 # 装了 Git Bash 的 Windows 会把 Claude Code 那一行钩子整行交给 Git Bash，PowerShell 那段已经干过活了。
-case "$(uname -s 2>/dev/null)" in MINGW* | MSYS* | CYGWIN*) exit 0 ;; esac
+case "$(uname -s 2>/dev/null)" in MINGW* | MSYS* | CYGWIN*)
+  [ -n "$command" ] && printf '{"ok":false,"reason":"use_powershell"}\n' && exit 1
+  exit 0 ;;
+esac
 # 钩子环境里的 PATH 只用来找 claude、codex（经环境变量传给脱离的进程）；脚本自己只用系统目录。
 AGENT_PATH=${TKOS_CAPTURE_AGENT_PATH:-${PATH:-}}
 TKOS_CAPTURE_AGENT_PATH=$AGENT_PATH
@@ -30,16 +38,20 @@ mode=hook
 if [ "${1:-}" = __worker ]; then mode=worker; shift; fi
 agent=${1:-}
 event=${2:-}
+# 子命令拒绝时：标准输出上一行 {"ok":false,"reason":…}，退出码 1。
+refuse() { printf '{"ok":false,"reason":"%s"}\n' "$1"; exit 1; }
 case "$agent" in
   claude) format=claude-session-jsonl/1 ;;
   codex) format=codex-rollout-jsonl/1 ;;
-  *) exit 0 ;;
+  *) [ -n "$command" ] && refuse unknown_agent; exit 0 ;;
 esac
-case "$event" in '' | *[!A-Za-z]*) exit 0 ;; esac
+[ -n "$command" ] || case "$event" in '' | *[!A-Za-z]*) exit 0 ;; esac
 if [ -n "${TKOS_CAPTURE_HOME:-}" ]; then home=$TKOS_CAPTURE_HOME
 elif [ -n "${HOME:-}" ]; then home="$HOME/.tkos-world/capture"
-else exit 0
+else [ -n "$command" ] && refuse no_home; exit 0
 fi
+# World Capture 组件的私有目录（Electron 的 userData 下的 capture/）。迁移只读它；它在采集时这里有 agent-channel.json。
+component="${HOME:-}/Library/Application Support/World Capture/capture"
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 sha256() { "$OPENSSL" dgst -sha256 -r | cut -c1-64; }
@@ -51,8 +63,8 @@ private_dir() {
   mkdir -p "$1" && chmod 700 "$1"
 }
 
-# 这台机器上采集能不能工作。不能的，只把原因写进 unsupported.json（临时文件再改名），别的什么都不做。
-unsupported() {
+# 这台机器上采集能不能工作：不能时 reason 是原因，能时为空。
+support_reason() {
   reason= system=$(uname -s | tr -cd 'A-Za-z0-9._-') version=
   if [ "$system" != Darwin ]; then
     reason=not_macos
@@ -65,6 +77,11 @@ unsupported() {
   fi
   [ -n "$reason" ] || [ -x "$JQ" ] || reason=jq_missing
   [ -n "$reason" ] || [ -x "$OPENSSL" ] || reason=openssl_missing
+}
+
+# 钩子用：不能工作时只把原因写进 unsupported.json（临时文件再改名），别的什么都不做。
+unsupported() {
+  support_reason
   [ -n "$reason" ] || return 1
   [ -d "$home" ] || private_dir "$home" || return 0
   seen=$(now)
@@ -91,25 +108,48 @@ release_lock() {
   held=
 }
 
+# 这个会话文件读不读：确认过的文件夹（config.json 的 folder）下面的 .jsonl，本身不是符号链接；
+# 按实际所在的目录比，用 .. 或文件夹里的符号链接绕到外面的不读。
+transcript_ok() {
+  case "$1" in /*.jsonl) ;; *) return 1 ;; esac
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  dir=$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) || return 1
+  root=$(cd -P -- "$folder" 2>/dev/null && pwd -P) || return 1
+  case "$dir/" in "$root"/*) return 0 ;; esac
+  return 1
+}
+
+# 本机状态目录和这一次运行的临时目录。
+prepare_state() {
+  private_dir "$home" && private_dir "$home/transcripts" && private_dir "$home/tmp" || return 1
+  queue="$home/queue/$format"
+  mkdir -p "$queue" && chmod 700 "$home/queue" "$home/queue/${format%%/*}" "$queue" || return 1
+  find "$home/tmp" -mindepth 1 -maxdepth 1 -mtime +0 -exec rm -rf {} + 2>/dev/null
+  work=$(mktemp -d "$home/tmp/run.XXXXXX") || return 1
+  trap cleanup EXIT
+  trap 'cleanup; exit 0' HUP INT TERM
+}
+
 # 读这个会话文件上次读到的位置之后、已经写完整的行，新条目放进队列，最后做起轮决定。
 worker() {
   path=$1
-  case "$path" in /*.jsonl) ;; *) return ;; esac
-  [ -f "$path" ] && [ ! -L "$path" ] || return
   [ -f "$home/config.json" ] || return
   entry=$(jqc -n -r --arg agent "$agent" --arg format "$format" --slurpfile config "$home/config.json" \
     'include "capture"; $config[0] | config_entry($agent; $format)') || return
   [ -n "$entry" ] || return
-  source_id=${entry%% *}
-  from=${entry#* }
-  private_dir "$home" && private_dir "$home/transcripts" && private_dir "$home/tmp" || return
-  queue="$home/queue/$format"
-  mkdir -p "$queue" && chmod 700 "$home/queue" "$home/queue/${format%%/*}" "$queue" || return
-  find "$home/tmp" -mindepth 1 -maxdepth 1 -mtime +0 -exec rm -rf {} + 2>/dev/null
-  work=$(mktemp -d "$home/tmp/run.XXXXXX") || return
-  trap cleanup EXIT
-  trap 'cleanup; exit 0' HUP INT TERM
+  { IFS= read -r source_id; IFS= read -r from; IFS= read -r folder; } <<EOF
+$entry
+EOF
+  transcript_ok "$path" || return
+  prepare_state || return
+  read_file "$path"
+  decide
+}
 
+# 读一个会话文件，新条目放进队列。用到 source_id、from（历史起点）、queue、work。
+read_file() {
+  path=$1
+  rm -rf "$work/h" "$work/q"
   key=$(printf '%s' "$path" | sha256)
   position="$home/transcripts/$key.json"
   set -- $(stat -f '%z %m' "$path")
@@ -138,7 +178,7 @@ worker() {
       read_increment
     fi
   fi
-  decide
+  return 0
 }
 
 # UTF-8 合法的一行。不合法的行 TextDecoder（fatal）读不出，jq 却会换成 U+FFFD 照读，所以先挑出来。
@@ -185,7 +225,16 @@ read_increment() {
   head -n 1 "$work/out" >"$work/position" && mv -f "$work/position" "$home/transcripts/$key.json"
 }
 
-# 起轮决定：队列规则（最早一条等了 30 分钟或会话结束）加上间隔与锁。设了 TKOS_CAPTURE_DECISION_FILE 时把决定写出来供测试核对。
+# 后台轮不起的原因写进 paused.json（首次和最近一次碰到的时刻）；原因不在了，下一次钩子删掉它。
+paused() {
+  seen=$(now)
+  first=$(sed -n 's/.*"first_seen_at":"\([0-9TZ:-]*\)".*/\1/p' "$home/paused.json" 2>/dev/null)
+  [ -n "$first" ] || first=$seen
+  printf '{"reason":"%s","first_seen_at":"%s","last_seen_at":"%s"}\n' "$1" "$first" "$seen" >"$work/paused" \
+    && mv -f "$work/paused" "$home/paused.json"
+}
+
+# 起轮决定：队列规则（最早一条等了 30 分钟或会话结束）加上组件、间隔与锁。设了 TKOS_CAPTURE_DECISION_FILE 时把决定写出来供测试核对。
 decide() {
   find "$queue" -type f -name 'entry-*.json' -exec grep -h -o '"first_seen_at":"[^"]*"' {} + 2>/dev/null \
     | jqc -n -R -c --arg agent "$agent" --arg event "$event" --arg format "$format" --arg now "$(now)" \
@@ -193,8 +242,12 @@ decide() {
   rounds_of_format >"$work/rounds.json"
   locked=false
   [ -d "$home/round.lock" ] && ! lock_stale && locked=true
-  jqc -c --slurpfile rounds "$work/rounds.json" --arg now "$(now)" --argjson locked "$locked" \
-    'include "round"; with_gate($rounds[0] | gate($now); $locked)' "$work/decision" >"$work/decision.gated" || return 0
+  capturing=false
+  if [ -e "$component/agent-channel.json" ]; then capturing=true; paused component_capturing
+  else rm -f "$home/paused.json"
+  fi
+  jqc -c --slurpfile rounds "$work/rounds.json" --arg now "$(now)" --argjson locked "$locked" --argjson component "$capturing" \
+    'include "round"; with_gate($rounds[0] | gate($now); $locked; $component)' "$work/decision" >"$work/decision.gated" || return 0
   if [ -n "${TKOS_CAPTURE_DECISION_FILE:-}" ]; then
     cp "$work/decision.gated" "$work/decision.out" && mv -f "$work/decision.out" "$TKOS_CAPTURE_DECISION_FILE"
   fi
@@ -498,6 +551,143 @@ round() {
   ls "$home/rounds" | sort -r | tail -n +401 | while IFS= read -r old; do rm -f "$home/rounds/$old"; done
   release_lock
 }
+
+# ---------- 「开始采集」与迁移（ADR 决定七、八）：对话里的 Agent 调用的三个子命令 ----------
+
+# 这种 Agent 的数据目录下要读的文件夹：Claude Code 是 projects，Codex 是 sessions（钩子只读其中未压缩的 .jsonl）。
+data_folder() {
+  if [ "$agent" = claude ]; then printf '%s/projects' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  else printf '%s/sessions' "${CODEX_HOME:-$HOME/.codex}"
+  fi
+}
+data_dir_name() {
+  if [ "$agent" = claude ]; then if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then printf CLAUDE_CONFIG_DIR; else printf '~/.claude'; fi
+  elif [ -n "${CODEX_HOME:-}" ]; then printf CODEX_HOME; else printf '~/.codex'
+  fi
+}
+# 交给 jq --rawfile 的文件：不在就是空文件。
+raw() { if [ -f "$1" ]; then printf '%s' "$1"; else printf /dev/null; fi; }
+
+# check：能不能采、设备 id 与来源标识、要读的文件夹名（不交路径）、已在采的选择、组件在不在。什么都不写。
+setup_check() {
+  support_reason
+  if [ -n "$reason" ]; then
+    printf '{"supported":false,"reason":"%s","system":"%s","os_version":"%s"}\n' "$reason" "$system" "$version"
+    exit 0
+  fi
+  present=false
+  [ -d "$(data_folder)" ] && present=true
+  running=false
+  [ -e "$component/agent-channel.json" ] && running=true
+  jqc -n -c --arg agent "$agent" --arg format "$format" --rawfile config "$(raw "$home/config.json")" \
+    --rawfile settings "$(raw "$component/settings.json")" --arg new "$(/usr/bin/uuidgen | tr A-F a-f)" --argjson running "$running" \
+    --argjson present "$present" --arg system "$system" --arg version "$version" --arg dataDir "$(data_dir_name)" \
+    --arg folder "$(basename "$(data_folder)")" \
+    'include "setup"; check_view($agent; $format; $config; $settings; $new; $running; $present; $system; $version; $dataDir; $folder)' \
+    || refuse check_failed
+  exit 0
+}
+
+# 先把这次要写的东西算成 plan（setup.jq），拒绝时什么都不写。
+refused_in() {
+  why=$(printf '%s' "$1" | jqc -r '.refused // empty')
+  [ -z "$why" ] || refuse "$why"
+}
+
+# enable：对话里确认、world 已建好的选择（selection 对象的 JSON 文件）写进 config.json。读的文件夹按数据目录算，不由 Agent 给。
+setup_enable() {
+  support_reason
+  [ -z "$reason" ] || refuse "$reason"
+  [ -n "${1:-}" ] && [ -f "$1" ] || refuse selection_file_missing
+  # 数据目录是相对路径时，钩子按会话的工作目录解释它，读的范围对不上，从此静默不采；直接拒。
+  case "$(data_folder)" in /*) ;; *) refuse data_dir_not_absolute ;; esac
+  plan=$(jqc -n -c --arg agent "$agent" --arg format "$format" --arg folder "$(data_folder)" --rawfile config "$(raw "$home/config.json")" \
+    --rawfile settings "$(raw "$component/settings.json")" --rawfile selection "$1" \
+    'include "setup"; enable_plan($agent; $format; $folder; $config; $settings; $selection)') || refuse selection_unreadable
+  refused_in "$plan"
+  private_dir "$home" || refuse state_unwritable
+  printf '%s' "$plan" | jqc -c '.config' >"$home/.config.$$" && mv -f "$home/.config.$$" "$home/config.json" \
+    || { rm -f "$home/.config.$$"; refuse state_unwritable; }
+  printf '%s' "$plan" | jqc -c '.result'
+  exit 0
+}
+
+# import：沿用组件在窗口里建的选择（selection 对象的 JSON 文件），接过它的进度。组件目录只读不写。
+# 顺序：已处理的进 delivered/，补读文件夹里的会话文件，交回未送的进 results/，记下读不到原文的，最后写 config.json；
+# 中途断了重跑，每一步都按已有的状态推（delivered 不重记、队列与 results/ 不覆盖、位置文件接着读）。
+setup_import() {
+  support_reason
+  [ -z "$reason" ] || refuse "$reason"
+  [ -n "${1:-}" ] && [ -f "$1" ] || refuse selection_file_missing
+  [ -f "$component/settings.json" ] || refuse component_missing
+  [ -e "$component/agent-channel.json" ] && refuse component_running
+  chosen=$(jqc -r 'include "setup"; component_settings | .selection_id // empty' "$component/settings.json")
+  checkpoint=/dev/null extraction=/dev/null
+  if [ -n "$chosen" ]; then
+    checkpoint=$(raw "$component/source-$chosen.json")
+    extraction=$(raw "$component/extraction-$chosen.json")
+  fi
+  plan=$(jqc -n -c --arg agent "$agent" --arg format "$format" --rawfile config "$(raw "$home/config.json")" \
+    --rawfile settings "$component/settings.json" --rawfile selection "$1" --rawfile checkpoint "$checkpoint" --rawfile extraction "$extraction" \
+    'include "setup"; import_plan($agent; $format; $config; $settings; $selection; $checkpoint; $extraction)') || refuse selection_unreadable
+  refused_in "$plan"
+  if [ "$(printf '%s' "$plan" | jqc -r '.already')" = true ]; then
+    printf '%s' "$plan" | jqc -c --arg agent "$agent" '{ok: true, agent: $agent, selection_id, already: true}'
+    exit 0
+  fi
+  { IFS= read -r source_id; IFS= read -r from; IFS= read -r folder; } <<EOF
+$(printf '%s' "$plan" | jqc -r '.source_id, .from, .folder')
+EOF
+  prepare_state || refuse state_unwritable
+  for dir in delivered results; do private_dir "$home/$dir" || refuse state_unwritable; done
+  mkdir -p "$home/delivered/${format%%/*}" && chmod 700 "$home/delivered/${format%%/*}" || refuse state_unwritable
+  done_file="$home/delivered/$format.jsonl"
+  at=$(now)
+  jqc -n -r --rawfile checkpoint "$checkpoint" --rawfile delivered "$(raw "$done_file")" --arg at "$at" \
+    'include "setup"; import_delivered($checkpoint; $delivered; $at)' >"$work/component.jsonl" || refuse checkpoint_unreadable
+  added=$(wc -l <"$work/component.jsonl" | tr -d ' ')
+  [ "$added" -eq 0 ] || cat "$work/component.jsonl" >>"$done_file" || refuse state_unwritable
+  # 补读确认过的文件夹：组件检查点里记着的和之后新出现的会话文件都在这里，按读增量的同一套规则从头读。唯一一次扫目录。
+  before=$(ls "$queue" | wc -l | tr -d ' ')
+  since=$(jqc -n -r --arg from "$from" '$from[0:19] + "Z" | fromdateiso8601')
+  find -H "$folder" -type f -name '*.jsonl' >"$work/files" 2>/dev/null
+  files=0 skipped=0
+  while IFS= read -r file <&3; do
+    transcript_ok "$file" || continue
+    # 最后修改早于历史起点的文件里没有起点以后的条目（与库相同）。
+    if [ "$(stat -f %m "$file")" -lt "$since" ]; then skipped=$((skipped + 1)); continue; fi
+    files=$((files + 1))
+    read_file "$file"
+  done 3<"$work/files"
+  queued=$(( $(ls "$queue" | wc -l | tr -d ' ') - before ))
+  # 组件交回了、还没送出的结果：重送时内容与当初逐字相同，world 认得出同一条。
+  ls "$queue" >"$work/queued"
+  ls "$home/results" >"$work/judged"
+  jqc -n -r --rawfile extraction "$extraction" --rawfile queued "$work/queued" --rawfile judged "$work/judged" --arg format "$format" \
+    'include "setup"; import_results($extraction; $queued; $judged; $format)' >"$work/carried" || refuse extraction_unreadable
+  carried=0
+  while IFS="$(printf '\t')" read -r name value; do
+    printf '%s\n' "$value" >"$work/result.tmp" && ln "$work/result.tmp" "$home/results/$name.json" 2>/dev/null && carried=$((carried + 1))
+    rm -f "$work/result.tmp"
+  done <"$work/carried"
+  jqc -n -c --rawfile extraction "$extraction" --rawfile queued "$work/queued" --rawfile delivered "$(raw "$done_file")" \
+    'include "setup"; import_missing($extraction; $queued; $delivered)' >"$work/missing.json" || refuse extraction_unreadable
+  jqc -n -c --arg agent "$agent" --arg at "$at" --argjson plan "$plan" --slurpfile missing "$work/missing.json" --argjson delivered "$added" \
+    --argjson queued "$queued" --argjson results "$carried" --argjson files "$files" --argjson skipped "$skipped" \
+    '{format: "world-capture-import/0.1", agent: $agent, selection_id: $plan.selection_id, imported_at: $at, delivered: $delivered,
+      queued: $queued, results: $results, missing: ($missing[0] | length), missing_items: $missing[0], files: $files, skipped_files: $skipped,
+      component_plan_pending: $plan.plan_pending, open_at_login: $plan.open_at_login}' >"$work/import.json" \
+    && mv -f "$work/import.json" "$home/import.json" || refuse state_unwritable
+  printf '%s' "$plan" | jqc -c '.config' >"$work/config.json" && mv -f "$work/config.json" "$home/config.json" || refuse state_unwritable
+  jqc -c '{ok: true, agent, selection_id, already: false} + (del(.format, .agent, .selection_id, .imported_at, .missing_items))' "$home/import.json"
+  exit 0
+}
+
+case "$command" in
+  check) setup_check ;;
+  enable) setup_enable "${2:-}" ;;
+  import) setup_import "${2:-}" ;;
+esac
 
 if [ "$mode" = worker ]; then
   worker "${3:-}"

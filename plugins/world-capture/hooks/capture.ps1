@@ -3,6 +3,8 @@
 # 所以这里什么都不输出，任何失败都静默 exit 0。读取规则逐条照 packages/world-capture 的 adapters.mjs、index.mjs、
 # contract.mjs，语义按 JS 算：字符串比较一律区分大小写、按序号比，正则只用显式字符类（.NET 的 \w \s \b 认 Unicode）。
 # 文件带 UTF-8 BOM：PowerShell 5.1 读没有 BOM 的脚本时按系统 ANSI 代码页解码。代码里不写非 ASCII 字面量。
+# 另有三个子命令给「开始采集」那次对话里的 Agent 用（capture.ps1 <check|enable|import> <claude|codex> [选择记录文件]），
+# 规则同 setup.jq，见文件末尾那一节。
 
 if ($env:WORLD_AUTO_EXTRACT_ROUND) { exit 0 }
 $ErrorActionPreference = 'Stop'
@@ -50,6 +52,11 @@ function Initialize-Capture {
   $script:DailyMark = [string][char]0x3010 + [char]0x65E5 + [char]0x8FDB + [char]0x5C55
   $script:UtcPattern = New-Object System.Text.RegularExpressions.Regex('\A(?<y>[0-9]{4})-(?<mo>[0-9]{2})-(?<d>[0-9]{2})T(?<h>[0-9]{2}):(?<mi>[0-9]{2}):(?<s>[0-9]{2})(?:\.(?<f>[0-9]+))?(?<z>Z|(?<sign>[+-])(?<oh>[0-9]{2}):(?<om>[0-9]{2}))\z')
   $script:Control = New-Object System.Text.RegularExpressions.Regex('[\x00-\x08\x0b\x0c\x0e-\x1f]')
+  # 确认原话里要逐字出现的词（同 setup.jq 的 SCOPE_WORDS）：读的是哪种会话、哪个文件夹、包括以后新开的、持续采集；
+  # Codex 还要写明只读没压缩的 .jsonl。中文词按码点拼，代码行保持 ASCII。
+  $later = -join @([char]0x4EE5, [char]0x540E, [char]0x65B0, [char]0x5F00)
+  $continuous = -join @([char]0x6301, [char]0x7EED)
+  $script:ScopeWords = @{ claude = @('Claude Code', 'projects', $later, $continuous); codex = @('Codex', 'sessions', '.jsonl', $later, $continuous) }
   Initialize-Round
 }
 
@@ -487,9 +494,17 @@ function Test-NonNegativeInteger($v) {
 
 function Get-Bool($d, [string]$key) { $v = Get-Field $d $key; return ($v -is [bool]) -and $v }
 
-# config.json 里这种 Agent 的那一项；合用时返回 source_id 与历史起点（UTC）。
+# config.json 里这种 Agent 的那一项；合用时返回 source_id、历史起点（UTC）和确认过的文件夹（只读它下面的会话）。
 function Get-ConfigEntry([string]$text, [string]$agent, [string]$format) {
   try { $config = $script:Json.DeserializeObject($text) } catch { return $null }
+  return Get-ConfigEntryOf $config $agent $format
+}
+
+function Test-RootedPath($v) {
+  return ($v -is [string]) -and ($v -cmatch '\A(?:[A-Za-z]:[\\/]|\\\\)') -and -not ($v -match '[\x00-\x1f]')
+}
+
+function Get-ConfigEntryOf($config, [string]$agent, [string]$format) {
   $e = Get-Field (Get-Field $config 'agents') $agent
   if (-not ($e -is [System.Collections.IDictionary])) { return $null }
   if (-not (Test-Is (Get-Field $e 'format') $format)) { return $null }
@@ -501,7 +516,30 @@ function Get-ConfigEntry([string]$text, [string]$agent, [string]$format) {
   if (-not ((Test-NonNegativeInteger $version) -and ($version -ge 1))) { return $null }
   $source = Get-Field $e 'source_id'
   if (-not (($source -is [string]) -and ($source -cmatch '\A[A-Za-z0-9][A-Za-z0-9._:/@+~-]{0,199}\z'))) { return $null }
-  return @{ source_id = $source; start = $from }
+  $folder = Get-Field $e 'folder'
+  if (-not (Test-RootedPath $folder)) { return $null }
+  return @{ source_id = $source; start = $from; folder = $folder }
+}
+
+# 这个会话文件读不读：确认过的文件夹下面的 .jsonl，本身不是重解析点；规范化后（.. 已消掉）在文件夹里，
+# 从文件夹往下到它所在目录的每一层都不是重解析点（同 sh 版按实际所在目录比）。
+function Test-Transcript([string]$path, [string]$folder) {
+  if (-not ($path -cmatch '\A(?:[A-Za-z]:[\\/]|\\\\)')) { return $false }
+  if (-not $path.EndsWith('.jsonl', $script:Ordinal)) { return $false }
+  if (-not [System.IO.File]::Exists($path)) { return $false }
+  if (Test-ReparsePoint $path) { return $false }
+  try {
+    $full = [System.IO.Path]::GetFullPath($path)
+    $root = [System.IO.Path]::GetFullPath($folder).TrimEnd([char[]]@([char]92, [char]47))
+  }
+  catch { return $false }
+  if (-not $full.StartsWith($root + [string][char]92, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+  $dir = [System.IO.Path]::GetDirectoryName($full)
+  while ($dir.Length -gt $root.Length) {
+    if (Test-ReparsePoint $dir) { return $false }
+    $dir = [System.IO.Path]::GetDirectoryName($dir)
+  }
+  return $true
 }
 
 # 上次的位置文件；合用时返回它。
@@ -534,15 +572,21 @@ function Get-Now { return [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"
 # ---------- 读一段增量、入队 ----------
 
 function Invoke-Worker([string]$agent, [string]$hookEvent, [string]$format, [string]$stateDir, [string]$path) {
-  if (-not ($path -cmatch '\A(?:[A-Za-z]:[\\/]|\\\\)')) { return }
-  if (-not $path.EndsWith('.jsonl', $script:Ordinal)) { return }
-  if (-not [System.IO.File]::Exists($path)) { return }
-  if (Test-ReparsePoint $path) { return }
   $configPath = Join-Path $stateDir 'config.json'
   if (-not [System.IO.File]::Exists($configPath)) { return }
   $entry = Get-ConfigEntry (Read-SharedText $configPath) $agent $format
   if ($null -eq $entry) { return }
+  if (-not (Test-Transcript $path $entry.folder)) { return }
+  $state = Initialize-State $stateDir $format
+  try {
+    Read-Increment $format $entry $path $state.transcripts $state.queue $state.work $stateDir
+    Write-Decision $agent $hookEvent $format $state.queue $state.work $stateDir
+  }
+  finally { try { [System.IO.Directory]::Delete($state.work, $true) } catch { } }
+}
 
+# 本机状态目录和这一次运行的临时目录。
+function Initialize-State([string]$stateDir, [string]$format) {
   New-PrivateRoot $stateDir
   $transcripts = Join-Path $stateDir 'transcripts'
   $tmpRoot = Join-Path $stateDir 'tmp'
@@ -555,11 +599,7 @@ function Invoke-Worker([string]$agent, [string]$hookEvent, [string]$format, [str
   }
   $work = Join-Path $tmpRoot ('run.' + [guid]::NewGuid().ToString('N'))
   [void][System.IO.Directory]::CreateDirectory($work)
-  try {
-    Read-Increment $format $entry $path $transcripts $queue $work $stateDir
-    Write-Decision $agent $hookEvent $format $queue $work $stateDir
-  }
-  finally { try { [System.IO.Directory]::Delete($work, $true) } catch { } }
+  return @{ transcripts = $transcripts; queue = $queue; work = $work }
 }
 
 function Read-Increment([string]$format, $entry, [string]$path, [string]$transcripts, [string]$queue, [string]$work, [string]$stateDir) {
@@ -669,7 +709,30 @@ function Read-Increment([string]$format, $entry, [string]$path, [string]$transcr
   Write-Atomic $positionPath (ConvertTo-JsJson $position) $work $true
 }
 
-# 起轮决定：队列规则（最早入队的一条等了 30 分钟以上，或会话结束；队列空时不起）加上间隔与锁。
+# World Capture 组件的私有目录（Electron 的 userData 下的 capture\）。迁移只读它；它在采集时这里有 agent-channel.json。
+function Get-ComponentDir {
+  if (-not $env:APPDATA) { return $null }
+  return Join-Path (Join-Path ([string]$env:APPDATA) 'World Capture') 'capture'
+}
+
+function Test-Exists([string]$path) { return [System.IO.File]::Exists($path) -or [System.IO.Directory]::Exists($path) }
+
+function Test-ComponentCapturing {
+  $dir = Get-ComponentDir
+  return ($null -ne $dir) -and (Test-Exists (Join-Path $dir 'agent-channel.json'))
+}
+
+# 后台轮不起的原因写进 paused.json（首次和最近一次碰到的时刻）；原因不在了，下一次钩子删掉它。
+function Write-Paused([string]$file, [string]$reason, [string]$work) {
+  $now = Get-Now
+  $first = $now
+  if ([System.IO.File]::Exists($file)) {
+    try { $m = [regex]::Match((Read-SharedText $file), '"first_seen_at":"([0-9TZ:-]*)"'); if ($m.Success) { $first = $m.Groups[1].Value } } catch { }
+  }
+  Write-Atomic $file (ConvertTo-JsJson ([ordered]@{ reason = $reason; first_seen_at = $first; last_seen_at = $now })) $work $true
+}
+
+# 起轮决定：队列规则（最早入队的一条等了 30 分钟以上，或会话结束；队列空时不起）加上组件、间隔与锁。
 # 设了 TKOS_CAPTURE_DECISION_FILE 时把决定写出来，供测试核对。
 function Write-Decision([string]$agent, [string]$hookEvent, [string]$format, [string]$queue, [string]$work, [string]$stateDir) {
   $target = $env:TKOS_CAPTURE_DECISION_FILE
@@ -696,8 +759,13 @@ function Write-Decision([string]$agent, [string]$hookEvent, [string]$format, [st
   $gate = Get-Gate (Join-Path $stateDir 'rounds') $format
   $lock = Join-Path $stateDir 'round.lock'
   $locked = [System.IO.Directory]::Exists($lock) -and -not (Test-LockStale $lock)
+  # World Capture 组件正在采集（它的 agent-channel.json 在）时不起后台轮：同一时间只有一方送。原因记进 paused.json。
+  $capturing = Test-ComponentCapturing
+  $pausedFile = Join-Path $stateDir 'paused.json'
+  if ($capturing) { Write-Paused $pausedFile 'component_capturing' $work }
+  elseif ([System.IO.File]::Exists($pausedFile)) { [System.IO.File]::Delete($pausedFile) }
   $blocked = $null
-  if ($decision.due) { if ($locked) { $blocked = 'round_running' } elseif ($gate.too_soon) { $blocked = 'too_soon' } }
+  if ($decision.due) { if ($capturing) { $blocked = 'component_capturing' } elseif ($locked) { $blocked = 'round_running' } elseif ($gate.too_soon) { $blocked = 'too_soon' } }
   $decision['run'] = $decision.due -and ($null -eq $blocked)
   $decision['blocked'] = $blocked
   $decision['failures'] = $gate.failures
@@ -1832,19 +1900,22 @@ function Invoke-Round([string]$agent, [string]$format, [string]$stateDir, [strin
 
 # ---------- 钩子 ----------
 
-# 这台机器上采集能不能工作。不能的，只把原因写进 unsupported.json（临时文件再改名），别的什么都不做。
-function Test-Unsupported([string]$stateDir) {
-  $reason = $null
-  if ($PSVersionTable.PSEdition -ceq 'Core') { $reason = 'powershell_core' }
-  else {
-    try {
-      Add-Type -AssemblyName System.Web.Extensions
-      $script:Json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-      $script:Json.MaxJsonLength = [int]::MaxValue
-      $script:Json.RecursionLimit = 1000
-    }
-    catch { $reason = 'json_parser_unavailable' }
+# 这台机器上采集能不能工作：不能时交出原因，能时是 $null（顺带准备好 JSON 解析器）。
+function Get-SupportReason {
+  if ($PSVersionTable.PSEdition -ceq 'Core') { return 'powershell_core' }
+  try {
+    Add-Type -AssemblyName System.Web.Extensions
+    $script:Json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $script:Json.MaxJsonLength = [int]::MaxValue
+    $script:Json.RecursionLimit = 1000
   }
+  catch { return 'json_parser_unavailable' }
+  return $null
+}
+
+# 钩子用：不能工作时只把原因写进 unsupported.json（临时文件再改名），别的什么都不做。
+function Test-Unsupported([string]$stateDir) {
+  $reason = Get-SupportReason
   if ($null -eq $reason) { return $false }
   try {
     New-Directory $stateDir
@@ -1863,6 +1934,352 @@ function Test-Unsupported([string]$stateDir) {
   return $true
 }
 
+# ---------- 「开始采集」与迁移（ADR 决定七、八）：对话里的 Agent 调用的三个子命令，同 setup.jq ----------
+# capture.ps1 <check|enable|import> <claude|codex> [选择记录文件]：标准输出上交一行 JSON（UTF-8），拒绝时退出码 1。
+
+function Write-Out($value) {
+  $bytes = $script:Utf8.GetBytes((ConvertTo-JsJson $value) + "`n")
+  $out = [Console]::OpenStandardOutput()
+  $out.Write($bytes, 0, $bytes.Length)
+  $out.Flush()
+  $script:Answered = $true
+}
+
+function Write-Refusal([string]$reason) {
+  $script:ExitCode = 1
+  Write-Out ([ordered]@{ ok = $false; reason = $reason })
+}
+
+# 读一个 JSON 文件：present 是文件在不在，ok 是读不读得出（文件内容是 null 时 value 也是 $null）。
+function Read-JsonFile([string]$path) {
+  if ((-not $path) -or (-not [System.IO.File]::Exists($path))) { return @{ present = $false; ok = $true; value = $null } }
+  try { $v = ConvertFrom-JsText (Read-SharedText $path) } catch { return @{ present = $true; ok = $false; value = $null } }
+  return @{ present = $true; ok = $true; value = $v }
+}
+
+# 文件在、读出来却不是对象（或读不出）：不能拿来改写。
+function Test-Unusable($file) {
+  return $file.present -and ((-not $file.ok) -or (($null -ne $file.value) -and -not ($file.value -is [System.Collections.IDictionary])))
+}
+
+function Test-Uuid($v) { return ($v -is [string]) -and ($v -cmatch '\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z') }
+
+function Test-ItemShape($e) {
+  $id = Get-Field $e 'item_id'
+  $version = Get-Field $e 'item_version'
+  return ($id -is [string]) -and ($id -cmatch '\Aentry-[0-9a-f]{64}\z') -and ($version -is [string]) -and ($version -cmatch '\A[0-9a-f]{64}\z')
+}
+
+# 这种 Agent 的数据目录下要读的文件夹：Claude Code 是 projects，Codex 是 sessions（钩子只读其中未压缩的 .jsonl）。
+function Get-DataFolder([string]$agent) {
+  if ($agent -ceq 'claude') {
+    if ($env:CLAUDE_CONFIG_DIR) { $base = $env:CLAUDE_CONFIG_DIR } else { $base = Join-Path ([string]$env:USERPROFILE) '.claude' }
+    return Join-Path $base 'projects'
+  }
+  if ($env:CODEX_HOME) { $base = $env:CODEX_HOME } else { $base = Join-Path ([string]$env:USERPROFILE) '.codex' }
+  return Join-Path $base 'sessions'
+}
+
+function Get-DataDirName([string]$agent) {
+  if ($agent -ceq 'claude') { if ($env:CLAUDE_CONFIG_DIR) { return 'CLAUDE_CONFIG_DIR' } else { return '~/.claude' } }
+  if ($env:CODEX_HOME) { return 'CODEX_HOME' } else { return '~/.codex' }
+}
+
+# 组件的 settings.json（host.mjs 的格式）：合用时交出要用的几项，否则 $null。
+function Get-ComponentSettings($s) {
+  if (-not ($s -is [System.Collections.IDictionary])) { return $null }
+  if (-not (Test-Is (Get-Field $s 'format') 'world-capture-host/1')) { return $null }
+  $device = Get-Field $s 'device_id'
+  if (-not (($device -is [string]) -and ($device -cmatch '\A[0-9a-f-]{36}\z'))) { return $null }
+  $format = Get-Field $s 'source_format'
+  if (-not ($format -is [string])) { $format = $null }
+  $selection = Get-Field $s 'selection_id'
+  if (-not (Test-Uuid $selection)) { $selection = $null }
+  $root = Get-Field (Get-Field $s 'location') 'root'
+  if (-not ($root -is [string])) { $root = $null }
+  $open = Get-Field $s 'open_at_login'
+  return @{ device_id = $device; source_format = $format; selection_id = $selection; root = $root; capture_enabled = (Get-Bool $s 'capture_enabled');
+    open_at_login = -not (($open -is [bool]) -and (-not $open)) }
+}
+
+function Read-ComponentSettings {
+  $dir = Get-ComponentDir
+  if ($null -eq $dir) { return $null }
+  return (Read-JsonFile (Join-Path $dir 'settings.json')).value
+}
+
+function Get-ConfigDevice($config) {
+  $d = Get-Field $config 'device_id'
+  if (($d -is [string]) -and ($d -cmatch '\A[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z')) { return $d }
+  return $null
+}
+
+# 这台设备的 id：已有 config.json 的；没有就用组件的（迁移时来源标识要和组件建的选择对得上）；都没有是 $null。
+function Get-DeviceChoice($config, $settings) {
+  $c = Get-ConfigDevice $config
+  if ($null -ne $c) { return @{ device = $c; from = 'config' } }
+  $comp = Get-ComponentSettings $settings
+  if ($null -ne $comp) { return @{ device = $comp.device_id; from = 'component' } }
+  return $null
+}
+
+# 选择记录对得上这台设备这种 Agent 的本机采集时，交出 config.json 里的那一项和设备 id；否则 @{ refused = code }。
+# $mode 是确认方式：对话里新建的是 current_dialogue，迁移沿用的组件选择是 component_window。$device 为 $null 时设备 id 要是 UUID。
+function Get-SelectionEntry($sel, [string]$agent, [string]$format, [string]$mode, $device, [string]$folder) {
+  if (-not ($sel -is [System.Collections.IDictionary])) { return @{ refused = 'selection_unreadable' } }
+  $version = Get-Field $sel 'version'
+  if ((-not (Test-Uuid (Get-Field $sel 'selection_id'))) -or (-not ((Test-NonNegativeInteger $version) -and ($version -ge 1)))) { return @{ refused = 'selection_unreadable' } }
+  if (-not (Test-Is (Get-Field $sel 'status') 'active')) { return @{ refused = 'selection_not_active' } }
+  $choice = Get-Field $sel 'choice'
+  $src = Get-Field $choice 'source'
+  $history = Get-Field $choice 'history'
+  $k = Get-Field $sel 'confirmation'
+  $sid = Get-Field $src 'source_id'
+  $prefix = 'local-capture-' + $agent + '-'
+  $own = $null
+  if (($sid -is [string]) -and $sid.StartsWith($prefix, $script:Ordinal)) { $own = $sid.Substring($prefix.Length) }
+  if ((-not (Test-Is (Get-Field $src 'adapter') 'work-increment/0.1')) -or ($null -eq $own) -or (-not ($sid -cmatch '\A[A-Za-z0-9][A-Za-z0-9._:/@+~-]{0,199}\z')) `
+      -or (-not (Test-Is (Get-Field $src 'locator') ('local-capture:' + $sid)))) { return @{ refused = 'source_mismatch' } }
+  if ((($null -ne $device) -and (-not ($own -ceq $device))) -or (($null -eq $device) -and (-not (Test-Uuid $own)))) { return @{ refused = 'device_mismatch' } }
+  $start = Get-Field $history 'start_at'
+  if ((-not (Test-Is (Get-Field $choice 'version_scope') 'authorized_increments')) -or ($null -eq (ConvertTo-Utc $start)) -or ($null -ne (Get-Field $history 'end_at'))) {
+    return @{ refused = 'history_mismatch' }
+  }
+  if (-not (Test-Is (Get-Field $k 'mode') $mode)) { return @{ refused = 'confirmation_mismatch' } }
+  if ($mode -ceq 'current_dialogue') {
+    $text = Get-Field $k 'text'
+    if (-not ($text -is [string])) { return @{ refused = 'scope_not_confirmed' } }
+    foreach ($word in $script:ScopeWords[$agent]) { if ($text.IndexOf($word, $script:Ordinal) -lt 0) { return @{ refused = 'scope_not_confirmed' } } }
+  }
+  $entry = [ordered]@{ selection_id = (Get-Field $sel 'selection_id'); selection_version = $version; source_id = $sid; format = $format; history_from = $start;
+    confirmed_at = (Get-Field $k 'confirmed_at'); folder = $folder }
+  return @{ device = $own; entry = $entry }
+}
+
+function New-ConfigWithEntry($config, [string]$agent, [string]$device, $entry) {
+  $agents = [ordered]@{}
+  $old = Get-Field $config 'agents'
+  if ($old -is [System.Collections.IDictionary]) { foreach ($k in $old.Keys) { $agents[[string]$k] = $old[$k] } }
+  $agents[$agent] = $entry
+  return [ordered]@{ device_id = $device; agents = $agents }
+}
+
+# check：能不能采、设备 id 与来源标识、要读的文件夹名（不交路径）、已在采的选择、组件在不在。什么都不写。
+function Invoke-Check([string]$agent, [string]$format, [string]$stateDir) {
+  $system = [Environment]::OSVersion.Version.ToString()
+  $reason = Get-SupportReason
+  if ($null -ne $reason) { Write-Out ([ordered]@{ supported = $false; reason = $reason; system = 'Windows'; os_version = $system }); return }
+  $config = (Read-JsonFile (Join-Path $stateDir 'config.json')).value
+  $settings = Read-ComponentSettings
+  $choice = Get-DeviceChoice $config $settings
+  if ($null -eq $choice) { $device = [guid]::NewGuid().ToString(); $from = 'new' } else { $device = $choice.device; $from = $choice.from }
+  $capturing = $null
+  if ($null -ne (Get-ConfigEntryOf $config $agent $format)) {
+    $e = Get-Field (Get-Field $config 'agents') $agent
+    $capturing = [ordered]@{ selection_id = (Get-Field $e 'selection_id'); selection_version = (Get-Field $e 'selection_version');
+      history_from = (Get-Field $e 'history_from'); confirmed_at = (Get-Field $e 'confirmed_at') }
+  }
+  $comp = Get-ComponentSettings $settings
+  $component = $null
+  if ($null -ne $comp) {
+    $component = [ordered]@{ selection_id = $comp.selection_id; source_format = $comp.source_format; capture_enabled = $comp.capture_enabled;
+      running = (Test-ComponentCapturing); open_at_login = $comp.open_at_login }
+  }
+  $folder = Get-DataFolder $agent
+  Write-Out ([ordered]@{ supported = $true; system = 'Windows'; os_version = $system; agent = $agent; format = $format; data_dir = (Get-DataDirName $agent);
+    folder = [System.IO.Path]::GetFileName($folder); folder_present = [System.IO.Directory]::Exists($folder); device_id = $device; device_from = $from;
+    source_id = ('local-capture-' + $agent + '-' + $device); capturing = $capturing; component = $component })
+}
+
+# enable：对话里确认、world 已建好的选择（selection 对象的 JSON 文件）写进 config.json。读的文件夹按数据目录算，不由 Agent 给。
+function Invoke-Enable([string]$agent, [string]$format, [string]$stateDir, [string]$file) {
+  $reason = Get-SupportReason
+  if ($null -ne $reason) { Write-Refusal $reason; return }
+  if ((-not $file) -or (-not [System.IO.File]::Exists($file))) { Write-Refusal 'selection_file_missing'; return }
+  # 数据目录是相对路径时，钩子按会话的工作目录解释它，读的范围对不上，从此静默不采；直接拒。
+  if (-not ((Get-DataFolder $agent) -cmatch '\A(?:[A-Za-z]:[\\/]|\\\\)')) { Write-Refusal 'data_dir_not_absolute'; return }
+  $configFile = Read-JsonFile (Join-Path $stateDir 'config.json')
+  if (Test-Unusable $configFile) { Write-Refusal 'config_unreadable'; return }
+  $config = $configFile.value
+  $choice = Get-DeviceChoice $config (Read-ComponentSettings)
+  $expected = $null
+  if ($null -ne $choice) { $expected = $choice.device }
+  $r = Get-SelectionEntry (Read-JsonFile $file).value $agent $format 'current_dialogue' $expected (Get-DataFolder $agent)
+  if ($r.refused) { Write-Refusal $r.refused; return }
+  $old = Get-Field (Get-Field (Get-Field $config 'agents') $agent) 'selection_id'
+  New-PrivateRoot $stateDir
+  Write-Atomic (Join-Path $stateDir 'config.json') (ConvertTo-JsJson (New-ConfigWithEntry $config $agent $r.device $r.entry)) $stateDir $true
+  $replaced = $null
+  if (($null -ne $old) -and -not ($old -ceq $r.entry.selection_id)) { $replaced = $old }
+  Write-Out ([ordered]@{ ok = $true; agent = $agent; selection_id = $r.entry.selection_id; selection_version = $r.entry.selection_version;
+    history_from = $r.entry.history_from; replaced = $replaced })
+}
+
+function Test-CheckpointShape($cp) {
+  if (-not ($cp -is [System.Collections.IDictionary])) { return $false }
+  if (-not (Test-Is (Get-Field $cp 'format') 'world-source-run-checkpoint/0.1')) { return $false }
+  $progress = Get-Field $cp 'progress'
+  if ($null -eq $progress) { return $true }
+  return ($progress -is [System.Collections.IDictionary]) -and (Test-Is (Get-Field $progress 'format') 'world-capture-progress/0.1') `
+    -and ((Get-Field $progress 'entries') -is [System.Collections.IDictionary])
+}
+
+function Test-ExtractionShape($ex, [string]$format) {
+  return ($ex -is [System.Collections.IDictionary]) -and (Test-Is (Get-Field $ex 'format') 'world-capture-extraction/0.1') `
+    -and (Test-Is (Get-Field $ex 'source_format') $format) -and ((Get-Field $ex 'pending') -is [System.Collections.IList]) `
+    -and ((Get-Field $ex 'results') -is [System.Collections.IList])
+}
+
+# 确认过的文件夹里的会话文件，递归找，不进重解析点（同 sh 版 find 不跟符号链接）。
+function Get-SessionFiles([string]$root) {
+  $found = New-Object System.Collections.Generic.List[string]
+  if (-not [System.IO.Directory]::Exists($root)) { return , $found }
+  $pending = New-Object System.Collections.Generic.Stack[string]
+  $pending.Push($root)
+  while ($pending.Count -gt 0) {
+    $dir = $pending.Pop()
+    try {
+      foreach ($f in [System.IO.Directory]::GetFiles($dir, '*.jsonl')) { $found.Add($f) }
+      foreach ($d in [System.IO.Directory]::GetDirectories($dir)) { if (-not (Test-ReparsePoint $d)) { $pending.Push($d) } }
+    }
+    catch { }
+  }
+  return , $found
+}
+
+function Get-NameSet([string]$dir, [string]$pattern) {
+  $names = @{}
+  foreach ($f in [System.IO.Directory]::GetFiles($dir, $pattern)) { $names[[System.IO.Path]::GetFileNameWithoutExtension($f)] = $true }
+  return $names
+}
+
+# import：沿用组件在窗口里建的选择（selection 对象的 JSON 文件），接过它的进度。组件目录只读不写。
+# 顺序：已处理的进 delivered\，补读文件夹里的会话文件，交回未送的进 results\，记下读不到原文的，最后写 config.json；
+# 中途断了重跑，每一步都按已有的状态推（delivered 不重记、队列与 results\ 不覆盖、位置文件接着读）。
+function Invoke-Import([string]$agent, [string]$format, [string]$stateDir, [string]$file) {
+  $reason = Get-SupportReason
+  if ($null -ne $reason) { Write-Refusal $reason; return }
+  if ((-not $file) -or (-not [System.IO.File]::Exists($file))) { Write-Refusal 'selection_file_missing'; return }
+  $component = Get-ComponentDir
+  if (($null -eq $component) -or (-not [System.IO.File]::Exists((Join-Path $component 'settings.json')))) { Write-Refusal 'component_missing'; return }
+  if (Test-Exists (Join-Path $component 'agent-channel.json')) { Write-Refusal 'component_running'; return }
+  $s = Get-ComponentSettings (Read-JsonFile (Join-Path $component 'settings.json')).value
+  $checkpoint = @{ present = $false; ok = $true; value = $null }
+  $extraction = @{ present = $false; ok = $true; value = $null }
+  if (($null -ne $s) -and ($null -ne $s.selection_id)) {
+    $checkpoint = Read-JsonFile (Join-Path $component ('source-' + $s.selection_id + '.json'))
+    $extraction = Read-JsonFile (Join-Path $component ('extraction-' + $s.selection_id + '.json'))
+  }
+  $configFile = Read-JsonFile (Join-Path $stateDir 'config.json')
+  $config = $configFile.value
+  $sel = (Read-JsonFile $file).value
+  if ($null -eq $s) { Write-Refusal 'component_settings_unreadable'; return }
+  if (-not (Test-Is $s.source_format $format)) { Write-Refusal 'component_format_mismatch'; return }
+  if ($null -eq $s.selection_id) { Write-Refusal 'component_no_selection'; return }
+  if ($s.capture_enabled) { Write-Refusal 'component_capture_enabled'; return }
+  if (-not (Test-RootedPath $s.root)) { Write-Refusal 'component_location_unreadable'; return }
+  if (Test-Unusable $configFile) { Write-Refusal 'config_unreadable'; return }
+  $configDevice = Get-ConfigDevice $config
+  if (($null -ne $configDevice) -and -not ($configDevice -ceq $s.device_id)) { Write-Refusal 'device_mismatch'; return }
+  if (-not (Test-Is (Get-Field $sel 'selection_id') $s.selection_id)) { Write-Refusal 'selection_mismatch'; return }
+  $r = Get-SelectionEntry $sel $agent $format 'component_window' $s.device_id $s.root
+  if ($r.refused) { Write-Refusal $r.refused; return }
+  if ($null -ne (Get-ConfigEntryOf $config $agent $format)) {
+    if (Test-Is (Get-Field (Get-Field (Get-Field $config 'agents') $agent) 'selection_id') $s.selection_id) {
+      Write-Out ([ordered]@{ ok = $true; agent = $agent; selection_id = $s.selection_id; already = $true })
+      return
+    }
+    Write-Refusal 'agent_already_configured'; return
+  }
+  if (Test-Unusable $checkpoint) { Write-Refusal 'checkpoint_unreadable'; return }
+  if (($null -ne $checkpoint.value) -and -not (Test-CheckpointShape $checkpoint.value)) { Write-Refusal 'checkpoint_unreadable'; return }
+  if (Test-Unusable $extraction) { Write-Refusal 'extraction_unreadable'; return }
+  if (($null -ne $extraction.value) -and -not (Test-ExtractionShape $extraction.value $format)) { Write-Refusal 'extraction_unreadable'; return }
+  $planPending = ($null -ne $checkpoint.value) -and ($null -ne (Get-Field $checkpoint.value 'pending'))
+
+  $state = Initialize-State $stateDir $format
+  $work = $state.work
+  try {
+    foreach ($d in @('delivered', 'results')) { New-Directory (Join-Path $stateDir $d) }
+    New-Directory (Join-Path (Join-Path $stateDir 'delivered') ($format.Split('/')[0]))
+    $doneFile = Join-Path (Join-Path $stateDir 'delivered') ($format.Replace('/', '\') + '.jsonl')
+    $resultsDir = Join-Path $stateDir 'results'
+    $at = Get-Now
+    $done = @{}
+    if ([System.IO.File]::Exists($doneFile)) { $done = Get-DeliveredSet (Read-SharedText $doneFile) }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $entries = Get-Field (Get-Field $checkpoint.value 'progress') 'entries'
+    if ($entries -is [System.Collections.IDictionary]) {
+      foreach ($key in $entries.Keys) {
+        $row = @{ item_id = [string]$key; item_version = $entries[$key] }
+        if (-not (Test-ItemShape $row)) { continue }
+        $name = $row.item_id + '@' + $row.item_version
+        if ($done.ContainsKey($name)) { continue }
+        $done[$name] = $true
+        $lines.Add((ConvertTo-JsJson ([ordered]@{ item_id = $row.item_id; item_version = $row.item_version; import_id = $null; status = 'component'; round_id = $null; at = $at })))
+      }
+    }
+    if ($lines.Count -gt 0) { [System.IO.File]::AppendAllText($doneFile, (($lines -join "`n") + "`n"), $script:Utf8) }
+
+    # 补读确认过的文件夹：组件检查点里记着的和之后新出现的会话文件都在这里，按读增量的同一套规则从头读。唯一一次扫目录。
+    $entry = @{ source_id = $r.entry.source_id; start = (ConvertTo-Utc $r.entry.history_from); folder = $s.root }
+    $since = ConvertTo-UtcTime ($entry.start.Substring(0, 19) + 'Z')
+    $before = (Get-NameSet $state.queue 'entry-*.json').Count
+    $files = 0
+    $skipped = 0
+    foreach ($path in (Get-SessionFiles $s.root)) {
+      if (-not (Test-Transcript $path $s.root)) { continue }
+      # 最后修改早于历史起点的文件里没有起点以后的条目（与库相同）。
+      if ([System.IO.File]::GetLastWriteTimeUtc($path) -lt $since) { $skipped++; continue }
+      $files++
+      Read-Increment $format $entry $path $state.transcripts $state.queue $work $stateDir
+    }
+    $queuedNames = Get-NameSet $state.queue 'entry-*.json'
+    $queued = $queuedNames.Count - $before
+
+    # 组件交回了、还没送出的结果：重送时内容与当初逐字相同，world 认得出同一条。
+    $judged = Get-NameSet $resultsDir '*.json'
+    $carried = 0
+    $seen = @{}
+    foreach ($row in (Get-List $extraction.value 'results')) {
+      if (-not (($row -is [System.Collections.IDictionary]) -and (Test-ItemShape $row) -and (Test-HasKey $row 'result'))) { continue }
+      $name = Get-Name $row
+      if ($seen.ContainsKey($name) -or (-not $queuedNames.ContainsKey($name)) -or $judged.ContainsKey($name)) { continue }
+      $seen[$name] = $true
+      $submitted = Get-Field $row 'submitted_at'
+      if (-not ($submitted -is [string])) { $submitted = $null }
+      $target = Join-Path $resultsDir ($name + '.json')
+      if ([System.IO.File]::Exists($target)) { continue }
+      Write-Atomic $target (ConvertTo-JsJson ([ordered]@{ format = $format; item_id = $row['item_id']; item_version = $row['item_version']; result = $row['result'];
+        attempt = 1; round_id = 'import'; judged_at = $submitted })) $work $false
+      $carried++
+    }
+
+    # 组件的待提炼和交回的结果里，补读之后既不在待提炼、也不在已送出的：原文已经读不到，是覆盖缺口。
+    $missing = New-Object System.Collections.Generic.List[object]
+    $missed = @{}
+    foreach ($key in @('pending', 'results')) {
+      foreach ($row in (Get-List $extraction.value $key)) {
+        if (-not (($row -is [System.Collections.IDictionary]) -and (Test-ItemShape $row))) { continue }
+        $name = Get-Name $row
+        if ($missed.ContainsKey($name) -or $queuedNames.ContainsKey($name) -or $done.ContainsKey($name)) { continue }
+        $missed[$name] = $true
+        $missing.Add([ordered]@{ item_id = $row['item_id']; item_version = $row['item_version'] })
+      }
+    }
+
+    $record = [ordered]@{ format = 'world-capture-import/0.1'; agent = $agent; selection_id = $s.selection_id; imported_at = $at; delivered = $lines.Count;
+      queued = $queued; results = $carried; missing = $missing.Count; missing_items = $missing; files = $files; skipped_files = $skipped;
+      component_plan_pending = $planPending; open_at_login = $s.open_at_login }
+    Write-Atomic (Join-Path $stateDir 'import.json') (ConvertTo-JsJson $record) $work $true
+    # 最后写 config.json：钩子要等它才读这种 Agent 的会话、起后台轮。
+    Write-Atomic (Join-Path $stateDir 'config.json') (ConvertTo-JsJson (New-ConfigWithEntry $config $agent $s.device_id $r.entry)) $work $true
+    Write-Out ([ordered]@{ ok = $true; agent = $agent; selection_id = $s.selection_id; already = $false; delivered = $lines.Count; queued = $queued;
+      results = $carried; missing = $missing.Count; files = $files; skipped_files = $skipped; component_plan_pending = $planPending; open_at_login = $s.open_at_login })
+  }
+  finally { try { [System.IO.Directory]::Delete($work, $true) } catch { } }
+}
+
 function Read-Stdin {
   $stream = [Console]::OpenStandardInput()
   $memory = New-Object System.IO.MemoryStream
@@ -1873,16 +2290,20 @@ function Read-Stdin {
 function Invoke-Main($cli) {
   $mode = 'hook'
   $at = 0
-  if (($cli.Count -gt 0) -and ($cli[0] -ceq '__worker')) { $mode = 'worker'; $at = 1 }
+  if (($cli.Count -gt 0) -and (@('check', 'enable', 'import') -ccontains [string]$cli[0])) { $mode = [string]$cli[0]; $at = 1; $script:Command = $mode }
+  elseif (($cli.Count -gt 0) -and ($cli[0] -ceq '__worker')) { $mode = 'worker'; $at = 1 }
   $agent = [string]$cli[$at]
   $hookEvent = [string]$cli[$at + 1]
   if ($agent -ceq 'claude') { $format = 'claude-session-jsonl/1' }
   elseif ($agent -ceq 'codex') { $format = 'codex-rollout-jsonl/1' }
-  else { return }
-  if (-not ($hookEvent -cmatch '\A[A-Za-z]+\z')) { return }
+  else { if ($script:Command) { Write-Refusal 'unknown_agent' }; return }
+  if ((-not $script:Command) -and -not ($hookEvent -cmatch '\A[A-Za-z]+\z')) { return }
   if ($env:TKOS_CAPTURE_HOME) { $stateDir = $env:TKOS_CAPTURE_HOME }
   elseif ($env:USERPROFILE) { $stateDir = Join-Path $env:USERPROFILE '.tkos-world\capture' }
-  else { return }
+  else { if ($script:Command) { Write-Refusal 'no_home' }; return }
+  if ($mode -ceq 'check') { Invoke-Check $agent $format $stateDir; return }
+  if ($mode -ceq 'enable') { Invoke-Enable $agent $format $stateDir $hookEvent; return }
+  if ($mode -ceq 'import') { Invoke-Import $agent $format $stateDir $hookEvent; return }
 
   if (Test-Unsupported $stateDir) { return }
   if ($mode -ceq 'worker') {
@@ -1907,5 +2328,10 @@ function Invoke-Main($cli) {
   Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -WindowStyle Hidden
 }
 
-try { Initialize-Capture; $null = Invoke-Main @($args) } catch { }
-exit 0
+# 钩子任何情况下都退出码 0、什么都不输出；子命令出了意外也交一行拒绝。
+$script:ExitCode = 0
+$script:Command = $null
+$script:Answered = $false
+try { Initialize-Capture; $null = Invoke-Main @($args) }
+catch { if ($script:Command -and -not $script:Answered) { try { Write-Refusal 'failed' } catch { } } }
+exit $script:ExitCode

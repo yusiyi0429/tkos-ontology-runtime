@@ -132,6 +132,20 @@ const pickRun = ({ request_key, selection_id, coverage_status, coverage_code, pe
   ({ request_key, selection_id, coverage_status, coverage_code, pending_count, import_count, delivery_status });
 const resultFile = (s, name) => JSON.parse(readFileSync(join(s.home, 'results', `${name}.json`), 'utf8'));
 
+test('queue/ 里有一个被截断的文件（末尾没换行）：只跳过它自己，别的条目照常判断', t => {
+  const s = sandbox(t);
+  world(s, { decide: { 里程碑A: MILESTONE } });
+  conversation(s, 'claude');
+  hook(s, { event: 'Stop' });
+  const queued = queue(s, 'claude').map(e => e.value.text).sort();
+  assert.ok(queued.length > 1);
+  // 名字排在所有正常文件前面：几个文件直接拼起来读时，它会和下一个文件的第一行接成一行，两条都读不出。
+  writeFileSync(join(s.home, 'queue', ...FORMAT.claude.split('/'), `entry-${'0'.repeat(64)}@${'0'.repeat(64)}.json`), '{"item_id":"entry-');
+  hook(s);
+  const judge = calls(s).find(c => c.kind === 'judge');
+  assert.deepEqual(judge.batch.items.map(e => e.text).sort(), queued, '截断的那个以外，队列里的条目都交给了判断');
+});
+
 test('送出时 world 的回执丢了（CLI 中途断了）：下一轮不再判断，原样重送落盘的那一份，world 返回原导入', t => {
   const s = sandbox(t);
   world(s, { decide: { 里程碑A: MILESTONE }, lose_receipt: true });

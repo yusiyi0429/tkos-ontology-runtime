@@ -316,21 +316,23 @@ world_skill() {
   fi
 }
 
-# 队列、results/、delivered/ 读一遍，算这一轮该做什么（round.jq 的 plan）。
+# 一个目录下的 entry-*.json，每行前面加上文件名（不带 .json）和一个制表符；round.jq 的 by_file 按文件名拼回去再逐个解析。
+# awk 按文件分行：末尾没换行（被截断）的文件不会和下一个文件接成一行。直接 cat 拼起来，或一次把几个文件交给 jq 解析都不行：
+# 前者会把截断的文件和下一个文件的第一行接成一行，两条都读不出；后者读到第一个坏文件就停，后面的都读不到。
+labeled_lines() {
+  find "$1" -type f -name 'entry-*.json' -exec /usr/bin/awk \
+    '{ n = FILENAME; sub(/.*\//, "", n); sub(/\.json$/, "", n); print n "\t" $0 }' {} + 2>/dev/null
+}
+
+# 队列、results/、delivered/ 读一遍，算这一轮该做什么（round.jq 的 plan）。读不出的文件只跳过它自己。
 make_plan() {
-  find "$queue" -type f -name 'entry-*.json' -exec cat {} + 2>/dev/null >"$work/queue.jsonl"
+  labeled_lines "$queue" >"$work/queue.jsonl"
   : >"$work/results.jsonl"
-  if [ -n "$(ls "$home/results" 2>/dev/null)" ]; then
-    # 每行前面加上文件名（awk 按文件分行，末尾没换行的文件也不会和下一个文件接成一行），下面按文件名拼回去再逐个解析：
-    # 读不出的文件只跳过它自己。一次把几个文件交给 jq 解析不行：它读到第一个坏文件就停，后面的都读不到。
-    find "$home/results" -type f -name 'entry-*.json' -exec /usr/bin/awk \
-      '{ n = FILENAME; sub(/.*\//, "", n); sub(/\.json$/, "", n); print n "\t" $0 }' {} + 2>/dev/null >"$work/results.jsonl"
-  fi
+  [ -n "$(ls "$home/results" 2>/dev/null)" ] && labeled_lines "$home/results" >"$work/results.jsonl"
   [ -f "$delivered" ] && src=$delivered || src=/dev/null
   jqc -n -c --rawfile queue "$work/queue.jsonl" --rawfile results "$work/results.jsonl" --rawfile delivered "$src" --arg format "$format" \
-    --rawfile prompts "$here/round-prompt.md" 'include "round"; plan($queue | split("\n") | map(fromjson? // empty);
-       $results | split("\n") | map(select(length > 0) | index("\t") as $t | {name: .[:$t], line: .[$t + 1:]}) | group_by(.name)
-         | map({name: .[0].name, value: (map(.line) | join("\n") | fromjson?)}) | map(select(.value.format == $format)); $delivered;
+    --rawfile prompts "$here/round-prompt.md" 'include "round"; plan($queue | by_file | map(.value);
+       $results | by_file | map(select(.value.format == $format)); $delivered;
        prompt_section($prompts; "omitted"))' >"$work/plan.json"
 }
 

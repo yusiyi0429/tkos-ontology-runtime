@@ -359,3 +359,8 @@ def with_gate($gate; $locked; $component):
        blocked: (if .due | not then null elif $component then "component_capturing" elif $locked then "round_running"
          elif $gate.too_soon then "too_soon" else null end),
        failures: $gate.failures, next_round_at: $gate.next_round_at};
+
+# capture.sh 的 labeled_lines 交出的「文件名\t一行」按文件名拼回去，逐个解析成 {name, value}；读不出的文件只跳过它自己。
+def by_file:
+  split("\n") | map(select(length > 0) | index("\t") as $t | {name: .[:$t], line: .[$t + 1:]}) | group_by(.name)
+  | map({name: .[0].name, value: (map(.line) | join("\n") | fromjson?)});

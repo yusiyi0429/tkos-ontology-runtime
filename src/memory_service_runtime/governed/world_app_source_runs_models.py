@@ -79,8 +79,11 @@ class SourceRun(SourceModel):
             raise ValueError("The coverage outcome must retain its actual state, not report a failure as empty work.")
         if self.finished_at < self.started_at or self.finished_at < self.observed_at or self.read_files > self.discovered_files:
             raise ValueError("The source observation has inconsistent times or file counts.")
-        if len(self.issues) != min(self.issue_count, 200) or len(self.pending) != min(self.pending_count, 200):
-            raise ValueError("Truncated issue and pending lists retain their complete counts.")
+        # 缺口清单列全（最多 200 条）；待处理清单可以只列最早的几条（本机采集的积压上千条，逐条照抄太贵），
+        # 但有待处理就至少点名一条，条数照实报。
+        if len(self.issues) != min(self.issue_count, 200) or not (
+                min(self.pending_count, 1) <= len(self.pending) <= min(self.pending_count, 200)):
+            raise ValueError("Truncated issue and pending lists retain their complete counts; pending names at least one item.")
         if self.coverage_status == "ready" and (self.issue_count or self.issues):
             raise ValueError("An incomplete source is not a complete check.")
         if self.coverage_status == "partial" and self.issue_count == 0:

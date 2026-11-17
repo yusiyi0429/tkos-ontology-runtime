@@ -20,11 +20,16 @@ uv build                                         # sdist + wheel
 ```bash
 uv run pytest tests -q -m "not db"                                             # 全部无库用例，无需 DATABASE_URL
 uv run pytest tests/test_world_v03_dispatch.py -q -k profile                   # 按名字挑用例
+uv run lint-imports                                                            # governed/ 分层，CI 必跑
+uvx ruff@0.16.7 check --select E9,F63,F7,F82 src tests acceptance scripts deploy experiments   # CI 的最小 ruff 规则
+npm --prefix packages/world-capture test                                       # Node：本机来源增量库
+npm --prefix packages/world-capture-host test                                  # Node：World Capture 本机宿主
 python3 acceptance/runtime/infra.py up                                         # 隔离 PG+MinIO
-python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytest tests/test_migrations.py -q
+python3 acceptance/runtime/infra.py run -- .venv/bin/python -m pytest tests -q -m "db and not owner"   # 应用角色那一轮
+python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytest tests -q -m owner    # 迁移所有者那一轮
 ```
 
-`infra.py run` 只注入应用角色；`--migration` 才切到 owner DSN 并注入 `TEST_ADMIN_DATABASE_URL`（`test_migrations.py` 需要它建临时库）。角色分离不是可选项：API/Worker 与迁移所有者必须是不同的数据库身份。
+`infra.py run` 只注入应用角色；`--migration` 才切到 owner DSN 并注入 `TEST_ADMIN_DATABASE_URL`（标了 `owner` 的用例要它建临时库或角色、经 bootstrap 播种，如 `test_migrations.py`）。CI 就按这两轮跑有库用例。角色分离不是可选项：API/Worker 与迁移所有者必须是不同的数据库身份。
 
 ## 架构
 
@@ -36,6 +41,8 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 - `routes_native`（`/v1/health`）——进程自身健康；
 - `memory_service_runtime.governed.routes`（`/v1/actions`、`/v1/objects`、`/v1/context-packs`、`/v1/evidence-assets`）——治理内核，Bearer 身份；
+- `governed/` 下其余 `*_routes`：world 应用面（`world_app_*`：任务、个人动作、工作请求、来源及其更正、运行、通知、可观测）、服务侧来源与候选（`world_service_*`）、公司上下文（`world_company_context_routes`）、任务回写（`task_writeback_routes`）；
+- 设了 `TKOS_WORLD_PUBLIC_URL` 才挂远程 MCP 的 OAuth 路由（`oauth_routes`，ADR-0017）；
 - `memory_service_app.narrative`（`/v1/context-graph/narrative`）——Clark 叙述兼容，`TKOS_NARRATIVE_ENABLED` 默认关闭，只读、不产生业务记录或回执；
 - `adapter.routes_*`——保留的 Clark GraphKnowledge 只读 façade，统一挂 `require_clark_auth`（`ADAPTER_AUTH`）。
 
@@ -66,6 +73,8 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 | world 0.2 | `world_v02_models.py` | `world_v02.py` | `world_v02_readers.py` |
 | world 0.3 | `world_v03_models.py` | `world_v03.py` | `world_v03_readers.py` |
 
+`world_v01_lifecycle.py` 与 `world_v01_readers.py` 只为解读 0.1 的读历史保留，不要往里加写路径。
+
 新增一个动作通常要同时改：上表里该协议的模型（严格 Pydantic：`extra="forbid"`、`Strict*`、`allow_inf_nan=False`）、服务模块的授权与状态迁移（world 的生命周期在 `world_v0N_lifecycle.py`）、必要时读取模块，以及 append-only 迁移。旧协议的对象含义、角色、生效规则必须原样保留——不要为了新协议"统一"旧语义。
 
 ### 数据库侧的护栏（迁移 0018）
@@ -84,6 +93,12 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 ### 迁移
 
 `src/memory_service_app/migrations/` 严格 append-only，`migrate.py` 按文件名排序、记录在 `schema_migrations` 表里各应用一次。`tests/test_migrations.py` 硬断言完整文件清单，**新增 `NNNN_*.sql` 必须同步更新该列表**。新迁移取目录里下一个未用的编号；前缀并不唯一（已有两个 `0028_*`），执行顺序按完整文件名。
+
+## 治理内核以外
+
+- `src/tkos_world_mcp/`、`src/tkos_world_cli/`、`src/tkos_world_gate/`：world 的 MCP 服务（`tkos-world-mcp`、`tkos-world-mcp-remote`）、`tkos-world` CLI 与 `tkos-task-writeback`、`tkos-gate`。
+- `packages/world-capture/`（本机来源增量库）与 `packages/world-capture-host/`（World Capture 本机宿主，Electron；提炼规则见其 `EXTRACTION.md`）是 Node ES 模块，用 Node 自带的测试运行器，不进 Python 测试。
+- `plugins/world/`、`plugins/world-capture/`：Claude Code / Codex 插件（ADR-0024）。根目录的旧 `skills/` 已被 world 插件替代，2026-11-20 后删除。
 
 ## 验收与测试的分工
 

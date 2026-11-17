@@ -158,6 +158,24 @@ test('送出时 world 的回执丢了（CLI 中途断了）：下一轮不再判
   assert.deepEqual(queue(s, 'claude'), []);
 });
 
+test('results/ 里有一个读不出的文件：只跳过它自己，别的判断照样用，不重判', t => {
+  const s = sandbox(t);
+  world(s, { decide: { 里程碑A: MILESTONE }, lose_receipt: true });
+  conversation(s, 'claude');
+  hook(s);
+  const sent = worldState(s).ingests;
+  assert.equal(sent.length, 1);
+  // 名字排在所有正常文件前面：一次把整个目录交给 jq 时，它读到这里就停，后面的文件都读不到。
+  writeFileSync(join(s.home, 'results', `entry-${'0'.repeat(64)}@${'0'.repeat(64)}.json`), '{not json');
+  clearCalls(s);
+  world(s, { decide: { 里程碑A: item('【ac-1】这一轮模型会给出不同的判断') } });
+  ageRounds(s, 61);
+  hook(s);
+  assert.deepEqual(calls(s).map(c => c.kind), ['send', 'report'], '已有判断的不再判');
+  assert.deepEqual(worldState(s).ingests[1].increment.items, sent[0].increment.items, '重送的条目与第一次逐字相同');
+  assert.deepEqual(queue(s, 'claude'), []);
+});
+
 test('world 拒了一条（422 SOURCE_ITEMS_REJECTED）：这一轮只送一次；下一轮带着 code 重判这一条，其余原样重送', t => {
   const s = sandbox(t);
   transcript(s, 'claude', [['user', '里程碑A 已完成'], ['user', '里程碑B 已完成']]);

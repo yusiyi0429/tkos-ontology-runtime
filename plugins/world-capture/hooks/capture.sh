@@ -321,13 +321,16 @@ make_plan() {
   find "$queue" -type f -name 'entry-*.json' -exec cat {} + 2>/dev/null >"$work/queue.jsonl"
   : >"$work/results.jsonl"
   if [ -n "$(ls "$home/results" 2>/dev/null)" ]; then
-    find "$home/results" -type f -name 'entry-*.json' -exec "$JQ" -c \
-      '{name: (input_filename | sub(".*/"; "") | sub("\\.json$"; "")), value: .}' {} + 2>/dev/null >"$work/results.jsonl"
+    # 每行前面加上文件名（awk 按文件分行，末尾没换行的文件也不会和下一个文件接成一行），下面按文件名拼回去再逐个解析：
+    # 读不出的文件只跳过它自己。一次把几个文件交给 jq 解析不行：它读到第一个坏文件就停，后面的都读不到。
+    find "$home/results" -type f -name 'entry-*.json' -exec /usr/bin/awk \
+      '{ n = FILENAME; sub(/.*\//, "", n); sub(/\.json$/, "", n); print n "\t" $0 }' {} + 2>/dev/null >"$work/results.jsonl"
   fi
   [ -f "$delivered" ] && src=$delivered || src=/dev/null
   jqc -n -c --rawfile queue "$work/queue.jsonl" --rawfile results "$work/results.jsonl" --rawfile delivered "$src" --arg format "$format" \
     --rawfile prompts "$here/round-prompt.md" 'include "round"; plan($queue | split("\n") | map(fromjson? // empty);
-       $results | split("\n") | map(fromjson? // empty) | map(select(.value.format == $format)); $delivered;
+       $results | split("\n") | map(select(length > 0) | index("\t") as $t | {name: .[:$t], line: .[$t + 1:]}) | group_by(.name)
+         | map({name: .[0].name, value: (map(.line) | join("\n") | fromjson?)}) | map(select(.value.format == $format)); $delivered;
        prompt_section($prompts; "omitted"))' >"$work/plan.json"
 }
 

@@ -1,4 +1,4 @@
-// 「开始采集」与迁移（ADR-0024 决定七、八）：启动脚本的 check、enable、import 三个子命令，以及组件还在采集时
+// 「开始采集」与迁移（ADR-0024 决定七、八）：启动脚本的 check、enable、import 三个子命令，回退到组件的 export，以及组件还在采集时
 // 钩子只排队、不起后台轮。子命令由对话里的 Agent 调用；选择记录是 world_app_sources_select / _read 交回的 selection。
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -344,6 +344,198 @@ test('import：组件还开着采集、还在运行，或选择、设备、格�
     const { status, out } = setup(s, 'import', 'claude', selectionFile(s, selection));
     assert.deepEqual([status, out], [1, { ok: false, reason }], reason);
     assert.deepEqual(snapshot(s.home), kept, reason);
+  }
+});
+
+// ---------- export（回退到组件，docs/world-capture-rollback.md 第 3 节） ----------
+
+const FAKE = { item_id: `entry-${'e'.repeat(64)}`, item_version: 'f'.repeat(64) };
+const checkpointFile = s => join(componentDir(s), `source-${COMPONENT_SELECTION}.json`);
+const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
+
+// 迁移过来以后插件干过的活：s3 那条送出了（记进 delivered/）；s2 用户那条判过、送出没收到回执、world 里也没有；
+// 另有一条判为 null 的；迁移带过来的「交回未记」那条还在 results/，world 里其实有它。
+async function migrated(t) {
+  const s = sandbox(t, { config: false });
+  const ran = await componentRan(s);
+  assert.equal(setup(s, 'import', 'claude', selectionFile(s, componentView())).status, 0);
+  const queued = queue(s, 'claude');
+  const sent = queued.find(e => e.value.text === '组件停了以后的里程碑B').value;
+  const unsent = queued.find(e => e.value.text === '待提炼的里程碑C').value;
+  writeFileSync(join(s.home, 'delivered', 'claude-session-jsonl', '1.jsonl'), readFileSync(join(s.home, 'delivered', 'claude-session-jsonl', '1.jsonl'), 'utf8')
+    + JSON.stringify({ item_id: sent.item_id, item_version: sent.item_version, import_id: '22222222-2222-4222-8222-222222222222', status: 'imported',
+      round_id: 'r1', at: '2026-11-17T09:00:00Z' }) + '\n');
+  rmSync(join(s.home, 'queue', 'claude-session-jsonl', '1', `${name(sent)}.json`));
+  writeFileSync(join(s.home, 'results', `${name(unsent)}.json`), JSON.stringify({ format: CLAUDE, item_id: unsent.item_id, item_version: unsent.item_version,
+    result: item('【ac-1】里程碑C 完成（实测）'), attempt: 1, round_id: 'r1', judged_at: '2026-11-17T09:00:00Z' }) + '\n');
+  writeFileSync(join(s.home, 'results', `${name(FAKE)}.json`), JSON.stringify({ format: CLAUDE, ...FAKE, result: null, attempt: 1, round_id: 'r1',
+    judged_at: '2026-11-17T09:00:00Z' }) + '\n');
+  const readback = { selection_id: COMPONENT_SELECTION, complete: true, imports: ran.imports.map(({ import_id, item: e }) => ({ import_id,
+    selection_id: COMPONENT_SELECTION, selection_version: 1, source_item_id: e.item_id, source_version: e.item_version })) };
+  return { s, ran, sent, unsent, readback };
+}
+const exportFiles = (s, readback, selection = componentView()) =>
+  [selectionFile(s, selection), selectionFile(s, readback, 'readback.json')];
+
+test('export：插件已处理的写进组件检查点，组件再读时只剩没进过 world 的待提炼；config.json 摘掉这一项；再跑交回 already；之后还能再迁回插件', async t => {
+  const { s, ran, sent, unsent, readback } = await migrated(t);
+  const original = readFileSync(checkpointFile(s), 'utf8');
+  const before = [snapshot(s.home), snapshot(componentDir(s))];
+  const dry = setup(s, 'export', 'claude');
+  assert.equal(dry.status, 0, JSON.stringify(dry.out));
+  assert.deepEqual({ ...dry.out, readback: [...dry.out.readback].sort(byName) }, { ok: true, agent: 'claude', selection_id: COMPONENT_SELECTION,
+    dry_run: true, configured: true, round_running: false, added: 2, pending_cleared: false,
+    readback: [ran.returned, unsent].map(({ item_id, item_version }) => ({ item_id, item_version })).sort(byName), rejudge: 0 });
+  assert.deepEqual([snapshot(s.home), snapshot(componentDir(s))], before, '不带文件时什么都不写');
+
+  const { status, out } = setup(s, 'export', 'claude', exportFiles(s, readback));
+  assert.equal(status, 0, JSON.stringify(out));
+  assert.deepEqual(out, { ok: true, agent: 'claude', selection_id: COMPONENT_SELECTION, already: false, added: 3, pending_cleared: false,
+    readback: 2, found: 1, rejudge: 1 });
+  const was = JSON.parse(original);
+  const now = readJson(checkpointFile(s));
+  assert.deepEqual(now, { ...was, progress: { ...was.progress, entries: { ...was.progress.entries, [sent.item_id]: sent.item_version,
+    [FAKE.item_id]: FAKE.item_version, [ran.returned.item_id]: ran.returned.item_version } }, pending: null });
+  assert.equal(readFileSync(join(s.home, 'export', `source-${COMPONENT_SELECTION}.json`), 'utf8'), original, '改之前的检查点原样留在插件目录');
+  assert.deepEqual(config(s), { device_id: DEVICE_ID, agents: {} });
+  const record = readJson(join(s.home, 'export.json'));
+  assert.equal(record.selection_id, COMPONENT_SELECTION);
+  assert.match(record.done_at, /Z$/);
+
+  // 组件拿这份检查点再读：已处理的不再交提炼，只剩判过却没进 world 的那一条，hash 照样认得。
+  const source = { ...await prepareSourceLocation(ran.projects), format: CLAUDE, source_id: `local-capture-claude-${DEVICE_ID}`, device_id: DEVICE_ID,
+    selection_id: COMPONENT_SELECTION, selection_version: 1, binding: BINDING, history: { from: START, to: null } };
+  const plan = await capture({ source, device_id: DEVICE_ID, authorize: async () => true, observed_at: '2026-11-18T00:00:00.000Z',
+    progress: now.progress, resolve: () => extractionPending });
+  assert.ok(['ready', 'partial'].includes(plan.coverage.status), plan.coverage.code);
+  assert.deepEqual(plan.pending.filter(e => e.reason === 'extraction_pending').map(e => name(e)), [name(unsent)]);
+  // 组件的 Agent 对每条都交出一条事实时，也只有那一条会送出。
+  const judged = await capture({ source, device_id: DEVICE_ID, authorize: async () => true, observed_at: '2026-11-18T00:00:00.000Z',
+    progress: now.progress, resolve: () => MILESTONE });
+  assert.deepEqual(judged.batches.flatMap(batch => batch.increment.items).map(name), [name(unsent)]);
+
+  const kept = [snapshot(s.home), snapshot(componentDir(s))];
+  const again = setup(s, 'export', 'claude', exportFiles(s, readback));
+  assert.deepEqual([again.status, again.out], [0, { ok: true, agent: 'claude', selection_id: COMPONENT_SELECTION, already: true }]);
+  assert.deepEqual([snapshot(s.home), snapshot(componentDir(s))], kept, '已经做完，什么都不改');
+
+  const back = setup(s, 'import', 'claude', selectionFile(s, componentView()));
+  assert.deepEqual([back.status, back.out.ok, back.out.already], [0, true, false]);
+  assert.equal(config(s).agents.claude.selection_id, COMPONENT_SELECTION);
+});
+
+test('export：组件没收尾的送出计划置空，其余原样', async t => {
+  const { s, readback } = await migrated(t);
+  const was = readJson(checkpointFile(s));
+  const plan = { phase: 'prepared', plan: { batches: [] }, run: null };
+  writeFileSync(checkpointFile(s), JSON.stringify({ ...was, pending: plan }));
+  const { status, out } = setup(s, 'export', 'claude', exportFiles(s, readback));
+  assert.deepEqual([status, out.pending_cleared], [0, true]);
+  const now = readJson(checkpointFile(s));
+  assert.deepEqual({ ...now, progress: { ...now.progress, entries: null } }, { ...was, pending: null, progress: { ...was.progress, entries: null } });
+  assert.deepEqual(readJson(join(s.home, 'export', `source-${COMPONENT_SELECTION}.json`)).pending, plan);
+});
+
+test('export：手上那一轮还在跑时先摘掉这一项再拒绝，等它结束再跑一次接着做', async t => {
+  const { s, readback } = await migrated(t);
+  const original = readFileSync(checkpointFile(s), 'utf8');
+  mkdirSync(join(s.home, 'round.lock'));
+  assert.equal(setup(s, 'export', 'claude').out.round_running, true);
+  const first = setup(s, 'export', 'claude', exportFiles(s, readback));
+  assert.deepEqual([first.status, first.out], [1, { ok: false, reason: 'round_running' }]);
+  assert.deepEqual(config(s).agents, {}, '这一项已经摘掉，钩子不再起新的一轮');
+  assert.equal(readJson(join(s.home, 'export.json')).done_at, null);
+  assert.equal(readFileSync(checkpointFile(s), 'utf8'), original, '组件检查点没动');
+  rmSync(join(s.home, 'round.lock'), { recursive: true });
+  const second = setup(s, 'export', 'claude', exportFiles(s, readback));
+  assert.deepEqual([second.status, second.out.already, second.out.added], [0, false, 3]);
+});
+
+test('export：同一个 item_id 取时刻最晚的版本，delivered/ 的几种 status 都记上，检查点里已有、值不同的用插件的；坏的 results 文件只跳过它自己；别的 Agent 的项留着', async t => {
+  const { s, readback } = await migrated(t);
+  const hex = c => c.repeat(64);
+  const id = c => `entry-${hex(c)}`;
+  const deliveredFile = join(s.home, 'delivered', 'claude-session-jsonl', '1.jsonl');
+  const line = (c, v, status, at) => JSON.stringify({ item_id: id(c), item_version: hex(v), import_id: null, status, round_id: 'r2', at }) + '\n';
+  const was = readJson(checkpointFile(s));
+  const [componentId] = Object.keys(was.progress.entries);
+  writeFileSync(deliveredFile, readFileSync(deliveredFile, 'utf8')
+    + line('1', 'a', 'imported', '2026-11-17T10:00:00Z') // 1：delivered 的 a 比 results 的 b 晚
+    + line('2', 'a', 'null', '2026-11-17T08:00:00Z') // 2：results 的 b 比 delivered 的 a 晚
+    + line('3', 'a', 'dropped', '2026-11-17T08:00:00Z') + line('4', 'a', 'conflict', '2026-11-17T08:00:00Z')
+    + JSON.stringify({ item_id: componentId, item_version: hex('9'), import_id: null, status: 'null', round_id: 'r2', at: '2099-01-01T00:00:00Z' }) + '\n'); // 比迁移时记的那一行晚
+  const result = (c, v, judged_at, extra = { result: null }) => writeFileSync(join(s.home, 'results', `${id(c)}@${hex(v)}.json`),
+    JSON.stringify({ format: CLAUDE, item_id: id(c), item_version: hex(v), ...extra, attempt: 1, round_id: 'r2', judged_at }) + '\n');
+  result('1', 'b', '2026-11-17T09:00:00Z');
+  result('2', 'b', '2026-11-17T09:00:00Z');
+  result('5', 'a', '2026-11-17T09:00:00Z', { rejected: [{ code: 'criterion_unlinked', round_id: 'r2' }] });
+  writeFileSync(join(s.home, 'results', `${id('0')}@${hex('0')}.json`), '{not json');
+  const codex = { selection_id: SELECTION.codex, selection_version: 1, source_id: `local-capture-codex-${DEVICE_ID}`, format: CODEX,
+    history_from: START, confirmed_at: START, folder: join(s.profile, '.codex', 'sessions') };
+  writeFileSync(join(s.home, 'config.json'), JSON.stringify({ ...config(s), agents: { ...config(s).agents, codex } }));
+
+  assert.equal(setup(s, 'export', 'claude').out.rejudge, 1, '不带文件时只数等重判的');
+  const { status, out } = setup(s, 'export', 'claude', exportFiles(s, readback));
+  assert.equal(status, 0, JSON.stringify(out));
+  assert.equal(out.rejudge, 2, '等重判的一条，读回没找到的一条');
+  const entries = readJson(checkpointFile(s)).progress.entries;
+  assert.equal(entries[id('1')], hex('a'));
+  assert.equal(entries[id('2')], hex('b'));
+  assert.equal(entries[id('3')], hex('a'));
+  assert.equal(entries[id('4')], hex('a'));
+  assert.equal(entries[componentId], hex('9'));
+  assert.equal(entries[id('5')], undefined, '等重判的留给组件');
+  assert.deepEqual(config(s), { device_id: DEVICE_ID, agents: { codex } });
+});
+
+test('export：本人从备份恢复了组件目录时再做一次；切回插件以后再退回是新的一次，备份换成那时的检查点', async t => {
+  const { s, readback } = await migrated(t);
+  const original = readFileSync(checkpointFile(s), 'utf8');
+  assert.equal(setup(s, 'export', 'claude', exportFiles(s, readback)).status, 0);
+  const exported = readFileSync(checkpointFile(s), 'utf8');
+  writeFileSync(checkpointFile(s), original);
+  const redo = setup(s, 'export', 'claude', exportFiles(s, readback));
+  assert.deepEqual([redo.status, redo.out.already, redo.out.added], [0, false, 3]);
+  assert.deepEqual(readJson(checkpointFile(s)), JSON.parse(exported));
+  assert.equal(setup(s, 'export', 'claude', exportFiles(s, readback)).out.already, true);
+
+  // 组件回退期间自己又往检查点里记了一条，之后切回插件、再退回。
+  const during = readJson(checkpointFile(s));
+  during.progress.entries[`entry-${'d'.repeat(64)}`] = 'd'.repeat(64);
+  writeFileSync(checkpointFile(s), JSON.stringify(during));
+  assert.equal(setup(s, 'import', 'claude', selectionFile(s, componentView())).status, 0);
+  const second = setup(s, 'export', 'claude', exportFiles(s, readback));
+  assert.deepEqual([second.status, second.out.already], [0, false]);
+  assert.deepEqual(readJson(join(s.home, 'export', `source-${COMPONENT_SELECTION}.json`)), during, '备份是这一次改之前的检查点');
+  assert.equal(readJson(checkpointFile(s)).progress.entries[`entry-${'d'.repeat(64)}`], 'd'.repeat(64));
+});
+
+test('export：组件还开着采集、还在运行，没迁移过，选择变了，读回没读完或不是这项选择时拒绝，什么都不写', async t => {
+  const cases = [
+    ['component_capture_enabled', s => {
+      const path = join(componentDir(s), 'settings.json');
+      writeFileSync(path, JSON.stringify({ ...readJson(path), capture_enabled: true }));
+    }],
+    ['component_running', s => writeFileSync(join(componentDir(s), 'agent-channel.json'), '{}')],
+    ['not_migrated', s => writeFileSync(join(s.home, 'config.json'), JSON.stringify({ device_id: DEVICE_ID, agents: {} }))],
+    ['selection_version_changed', () => {}, { selection: componentView(v => ({ ...v, version: 2 })) }],
+    ['selection_not_active', () => {}, { selection: componentView(v => ({ ...v, status: 'revoked' })) }],
+    ['readback_incomplete', () => {}, { readback: rb => ({ ...rb, complete: false }) }],
+    ['readback_mismatch', () => {}, { readback: rb => ({ ...rb, selection_id: SELECTION.claude }) }],
+    ['readback_file_missing', () => {}, { files: s => [selectionFile(s, componentView())] }],
+    ['readback_unreadable', () => {}, { readback: () => ({ selection_id: COMPONENT_SELECTION, complete: true }) }],
+    ['selection_mismatch', () => {}, { selection: view('claude') }],
+    ['export_record_unreadable', s => writeFileSync(join(s.home, 'export.json'), '[1]')],
+    ['checkpoint_without_progress', s => writeFileSync(checkpointFile(s), JSON.stringify({ ...readJson(checkpointFile(s)), progress: null }))],
+    ['checkpoint_unreadable', s => rmSync(checkpointFile(s))],
+  ];
+  for (const [reason, arrange, { selection, readback: edit = rb => rb, files } = {}] of cases) {
+    const { s, readback } = await migrated(t);
+    arrange(s);
+    const kept = [snapshot(s.home), snapshot(componentDir(s))];
+    const { status, out } = setup(s, 'export', 'claude', files ? files(s) : exportFiles(s, edit(readback), selection));
+    assert.deepEqual([status, out], [1, { ok: false, reason }], reason);
+    assert.deepEqual([snapshot(s.home), snapshot(componentDir(s))], kept, reason);
   }
 });
 

@@ -1,11 +1,11 @@
 # world-capture 插件
 
-工程包版本：0.1.3。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮只带 world 工具的 Agent 判断，再经 world 插件的连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
+工程包版本：0.1.4。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮只带 world 工具的 Agent 判断，再经 world 插件的连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
 
 拆成单独的插件，是因为 Codex 在插件里任何一个文件变了以后都要本人重新信任一次钩子；`world` 经常发版，采集逻辑很少变。
 
 - `hooks/claude.json`、`hooks/codex.json`：会话开始（新开或恢复）、每轮结束、会话结束三个钩子。
-- `hooks/capture.sh`：macOS 15 及以上，只用系统的 `/bin/sh`、`/usr/bin/jq`、`/usr/bin/openssl`。读取规则在 `hooks/capture.jq`，后台轮的数据部分在 `hooks/round.jq`，「开始采集」与迁移的三个子命令的规则在 `hooks/setup.jq`。
+- `hooks/capture.sh`：macOS 15 及以上，只用系统的 `/bin/sh`、`/usr/bin/jq`、`/usr/bin/openssl`。读取规则在 `hooks/capture.jq`，后台轮的数据部分在 `hooks/round.jq`，「开始采集」、迁移与回退的四个子命令的规则在 `hooks/setup.jq`。
 - `hooks/capture.ps1`：Windows PowerShell 5.1（`powershell.exe`），JSON 用 .NET 的 `JavaScriptSerializer`，SHA-256 用 .NET。文件带 UTF-8 BOM，注释以外只有 ASCII。
 - `hooks/round-prompt.md`：后台轮的提示词。
 
@@ -27,9 +27,11 @@ capture.sh  <claude|codex> <事件>   # 钩子：stdin 是钩子的 JSON：sessi
 capture.ps1 <claude|codex> <事件>
 capture.sh  <check|enable|import> <claude|codex> [选择记录文件]   # 「开始采集」那次对话里的 Agent 调用
 capture.ps1 <check|enable|import> <claude|codex> [选择记录文件]
+capture.sh  export <claude|codex> [选择记录文件 读回记录文件]      # 回退到组件时调用
+capture.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 ```
 
-钩子只读 stdin 里的 `transcript_path`，事件取命令行参数。任何情况下退出码都是 0，标准输出和标准错误都不写：Agent 会解析钩子的标准输出，Stop 钩子输出 `{"decision":"block"}` 会拦住会话。三个子命令见「开始采集与迁移」。
+钩子只读 stdin 里的 `transcript_path`，事件取命令行参数。任何情况下退出码都是 0，标准输出和标准错误都不写：Agent 会解析钩子的标准输出，Stop 钩子输出 `{"decision":"block"}` 会拦住会话。四个子命令见「开始采集与迁移」「回退到组件」。
 
 以下情况直接退出，什么都不写：
 
@@ -60,8 +62,9 @@ capture.ps1 <check|enable|import> <claude|codex> [选择记录文件]
 
 | 路径 | 内容 | 谁写 |
 | --- | --- | --- |
-| `config.json` | 见下文 | `enable`、`import` 子命令 |
+| `config.json` | 见下文 | `enable`、`import`、`export` 子命令 |
 | `import.json` | 迁移那一次的结果，见「开始采集与迁移」 | `import` 子命令 |
+| `export.json`、`export/` | 回退那一次的记录，和改之前的组件检查点，见「回退到组件」 | `export` 子命令 |
 | `paused.json` | `reason`、`first_seen_at`、`last_seen_at`：后台轮暂停的原因，现在只有 `component_capturing`（组件正在采集）。原因不在了，下一次钩子删掉它 | 启动脚本 |
 | `transcripts/<sha256(路径)>.json` | 位置文件，见下文 | 启动脚本 |
 | `queue/<格式>/<item_id>@<item_version>.json` | 待提炼条目，见下文。格式里的 `/` 原样成为一层目录，例如 `queue/claude-session-jsonl/1/` | 启动脚本 |
@@ -248,6 +251,37 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 成功时交回、也记在 `import.json` 里：`delivered`（这次记进 `delivered/` 的条数）、`queued`（这次新入队的条数）、`results`（带着组件交回结果的条数）、`missing`（覆盖缺口的条数，`import.json` 的 `missing_items` 列出 `item_id`、`item_version`）、`files`、`skipped_files`（读了和跳过的会话文件数）、`component_plan_pending`（组件检查点里还有一份没收尾的送出计划：那几条会重新判断，组件若已送出，world 报冲突后按读回记）、`open_at_login`（组件的开机运行还开着）。
 
 组件的待提炼条目不存原文，只能从会话文件重读；Codex 的会话被压成 `.jsonl.zst` 或挪进 `archived_sessions` 以后插件读不到，这样的条目也记为覆盖缺口。
+
+## 回退到组件
+
+**`export <Agent> [<选择记录文件> <读回记录文件>]`**：迁移的反方向，插件出了问题、要退回 World Capture 组件时用；做法与前后步骤见 `docs/world-capture-rollback.md`。把插件已处理的条目写进组件检查点 `source-<选择>.json` 的 `progress.entries`，置空它没收尾的送出计划 `pending`，组件之后不再重判、重送这些条目。组件目录只改检查点这一个文件，改之前的原样存进 `export/source-<选择>.json`（已有就不覆盖）；`format`、`source_hash`、`progress.context_hash`、`progress.files` 原样不动。
+
+不带文件时只看，什么都不写：交回 `dry_run: true`、`configured`（`config.json` 里还有没有这种 Agent 的合用项）、`round_running`、`added`（不含读回会找到的）、`pending_cleared`、`readback`（要读回的条目，`item_id`、`item_version`）、`rejudge`（只数等重判的；读回没找到的，做的时候再加上）。
+
+要过的关，按顺序，不过就拒绝、什么都不写：
+
+| `reason` | 情况 |
+| --- | --- |
+| `selection_file_missing`、`readback_file_missing` | 给了选择记录却没给读回记录，或文件不在 |
+| `component_missing`、`component_running`、`component_settings_unreadable`、`component_format_mismatch`、`component_no_selection`、`component_capture_enabled` | 同 `import` |
+| `config_unreadable`、`device_mismatch` | 同 `import` |
+| `export_record_unreadable` | `export.json` 在、却读不出 |
+| `not_migrated` | `config.json` 里没有这种 Agent 的合用项，也没有上次做到一半的 `export.json`：只交回迁移来的那一项，不要先手工摘掉它 |
+| `selection_mismatch` | 那一项、选择记录不是组件的那项选择 |
+| `checkpoint_unreadable`、`checkpoint_without_progress` | 组件检查点不在、读不出，或还没有进度 |
+| `selection_not_active`、`selection_version_changed` 及 `import` 的其余选择关 | 选择记录不再生效，或版本和那一项记的不同（组件检查点按选择版本认人） |
+| `readback_unreadable`、`readback_mismatch`、`readback_incomplete` | 读回记录不是 `{selection_id, complete, imports: [...]}`、不是这项选择的，或 `complete` 不是 true |
+
+读回记录由 Agent 写：用 `world_app_sources_imports`（`selection_id` 填这项选择）翻完所有页，把每页的 `items` 接起来放进 `imports`，翻完才写 `complete: true`。只用每项的 `selection_id`、`source_item_id`、`source_version`。
+
+过了关，按顺序：
+
+1. 这种 Agent 在 `config.json` 里还有合用项时，先在 `export.json` 记下它（`format` 为 `world-capture-export/0.1`、`agent`、`selection_id`、`entry`、`started_at`、`done_at: null`），再从 `config.json` 摘掉它，别的 Agent 的项和 `device_id` 留着。从这时起钩子不读这种 Agent 的会话、不起后台轮。
+2. `round.lock/` 在、又不比硬时限老 10 分钟以上：拒绝 `round_running`。从这一步起的拒绝（`round_running`、`state_unwritable`、`component_unwritable`、`failed`）都已经做过第 1 步，等原因过去再跑一次，按 `export.json` 接着做；在这之前的拒绝什么都没写。新的一次在第 1 步还删掉上一次回退存的 `export/source-<选择>.json`，它已经不是这一次「改之前」的那份。
+3. 算要写进 `entries` 的条目：`delivered/<格式>.jsonl` 的每一行（各种 `status`）；`results/` 里还没进 `delivered/` 的，判为 null 的记上，判了非 null 的看读回记录，world 里有这个版本的记上，没有的留给组件重判（`rejudge`），等重判的（没有 `result`）也留给组件。插件的判断不交给组件：判得早的到组件送出时目标可能已经变了，模型抄错骨架、world 照收的那份也可能和落盘的不同，原样再送会被拒或冲突，组件碰到这两种都会停住。同一个 `item_id` 有几个版本时取时刻最晚的（`delivered/` 按 `at`，`results/` 按 `judged_at`，相同时取 `delivered/` 的）；`entries` 里已有、值不同的，用插件的。`results/` 里读不出的文件只跳过它自己。留给组件重判的条目里，迁移时从组件带过来的那种（`round_id` 为 `import`），组件的待提炼文件里还存着它当初交回的结果，组件会原样再送、不重判；export 不改待提炼文件。
+4. 存一份改之前的检查点，写新的检查点（临时文件再改名），在 `export.json` 记上 `done_at` 和下面几个数。
+
+成功时交回 `ok`、`agent`、`selection_id`、`already: false`、`added`（`entries` 里新增或改了的条数）、`pending_cleared`、`readback`、`found`（读回找到的）、`rejudge`。做完以后再跑（`config.json` 里没有这种 Agent 的合用项、`export.json` 有 `done_at`），交回 `already: true`，什么都不改；只有组件检查点又和 `export/` 里存的那份相同时（本人从备份恢复了组件目录）才再做一次。之后要切回插件，照迁移再跑一次 `import`：它把这一项写回 `config.json`，再退回就是新的一次 `export`。`results/` 和 `queue/` 不随 export 交出去，切回以后插件会照旧送它回退前判的那几条；world 拒了的照「后台轮」重判，报冲突的读回。
 
 ## 参数
 

@@ -116,9 +116,9 @@ export const worldState = s => JSON.parse(readFileSync(join(s.stub, 'world.json'
 export const componentDir = s => windows ? join(s.profile, 'AppData', 'Roaming', 'World Capture', 'capture')
   : join(s.profile, 'Library', 'Application Support', 'World Capture', 'capture');
 
-// 「开始采集」的三个子命令：check、enable、import。它们由对话里的 Agent 调用，结果是标准输出上的一个 JSON 对象。
+// 「开始采集」与回退的子命令：check、enable、import、export（file 可以是几个文件）。它们由对话里的 Agent 调用，结果是标准输出上的一个 JSON 对象。
 export function setup(s, command, agent, file, env = {}) {
-  const extra = file === undefined ? [] : [file];
+  const extra = file === undefined ? [] : Array.isArray(file) ? file : [file];
   const [program, args] = windows
     ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(hooks, 'capture.ps1'), command, agent, ...extra]]
     : ['/bin/sh', [join(hooks, 'capture.sh'), command, agent, ...extra]];

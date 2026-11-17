@@ -4,6 +4,7 @@
 # contract.mjs，语义按 JS 算：字符串比较一律区分大小写、按序号比，正则只用显式字符类（.NET 的 \w \s \b 认 Unicode）。
 # 文件带 UTF-8 BOM：PowerShell 5.1 读没有 BOM 的脚本时按系统 ANSI 代码页解码。代码里不写非 ASCII 字面量。
 # 另有三个子命令给「开始采集」那次对话里的 Agent 用（capture.ps1 <check|enable|import> <claude|codex> [选择记录文件]），
+# 一个给回退到组件时用（capture.ps1 export <claude|codex> [选择记录文件 读回记录文件]），
 # 规则同 setup.jq，见文件末尾那一节。
 
 if ($env:WORLD_AUTO_EXTRACT_ROUND) { exit 0 }
@@ -2025,7 +2026,7 @@ function Test-Unsupported([string]$stateDir) {
   return $true
 }
 
-# ---------- 「开始采集」与迁移（ADR 决定七、八）：对话里的 Agent 调用的三个子命令，同 setup.jq ----------
+# ---------- 「开始采集」与迁移（ADR 决定七、八）：对话里的 Agent 调用的三个子命令，同 setup.jq（回退用的 export 在后面） ----------
 # capture.ps1 <check|enable|import> <claude|codex> [选择记录文件]：标准输出上交一行 JSON（UTF-8），拒绝时退出码 1。
 
 function Write-Out($value) {
@@ -2371,6 +2372,217 @@ function Invoke-Import([string]$agent, [string]$format, [string]$stateDir, [stri
   finally { try { [System.IO.Directory]::Delete($work, $true) } catch { } }
 }
 
+# ---------- export：回退到组件（docs/world-capture-rollback.md 第 3 节），迁移的反方向；规则同 setup.jq 的 export_* ----------
+
+function Test-ExportRecord($rec, [string]$agent, [string]$selection) {
+  return ($rec -is [System.Collections.IDictionary]) -and (Test-Is (Get-Field $rec 'format') 'world-capture-export/0.1') `
+    -and (Test-Is (Get-Field $rec 'agent') $agent) -and (Test-Is (Get-Field $rec 'selection_id') $selection)
+}
+
+# results\ 里每个文件读成一项（读不出的跳过）。
+function Read-ResultFiles([string]$dir) {
+  $rows = New-Object System.Collections.Generic.List[object]
+  if (-not [System.IO.Directory]::Exists($dir)) { return , $rows }
+  foreach ($f in [System.IO.Directory]::GetFiles($dir, '*.json')) {
+    try { $v = ConvertFrom-JsText (Read-SharedText $f) } catch { continue }
+    $rows.Add($v)
+  }
+  return , $rows
+}
+
+# 要写进组件检查点的条目（同 setup.jq 的 export_entries）。同一个 item_id 有几个版本时取时刻最晚的
+# （delivered\ 按 at，results\ 按 judged_at；时刻相同取 delivered\ 的）。
+function Get-ExportEntries($cp, [string]$deliveredText, $resultRows, $readback, [string]$selection, [string]$format) {
+  $lines = New-Object System.Collections.Generic.List[object]
+  $done = @{}
+  foreach ($line in $deliveredText.Split([char]10)) {
+    try { $d = ConvertFrom-JsText $line } catch { continue }
+    if (-not (($d -is [System.Collections.IDictionary]) -and (Test-ItemShape $d))) { continue }
+    $done[(Get-Name $d)] = $true
+    $lines.Add($d)
+  }
+  $world = @{}
+  foreach ($row in (Get-List $readback 'imports')) {
+    if (-not ($row -is [System.Collections.IDictionary])) { continue }
+    $sid = Get-Field $row 'source_item_id'
+    $sv = Get-Field $row 'source_version'
+    if ((Test-Is (Get-Field $row 'selection_id') $selection) -and ($sid -is [string]) -and ($sv -is [string])) { $world[$sid + '@' + $sv] = $true }
+  }
+  $candidates = New-Object System.Collections.Generic.List[object]
+  $seen = @{}
+  $nulls = 0
+  $found = 0
+  $open = 0
+  $unjudged = 0
+  $readbackItems = New-Object System.Collections.Generic.List[object]
+  foreach ($r in $resultRows) {
+    if (-not (($r -is [System.Collections.IDictionary]) -and (Test-Is (Get-Field $r 'format') $format) -and (Test-ItemShape $r))) { continue }
+    $name = Get-Name $r
+    if ($done.ContainsKey($name) -or $seen.ContainsKey($name)) { continue }
+    $seen[$name] = $true
+    $open++
+    if (-not (Test-HasKey $r 'result')) { $unjudged++; continue }
+    if ($null -eq $r['result']) { $candidates.Add($r); $nulls++; continue }
+    $readbackItems.Add([ordered]@{ item_id = $r['item_id']; item_version = $r['item_version'] })
+    if ($world.ContainsKey($name)) { $candidates.Add($r); $found++ }
+  }
+  $add = [ordered]@{}
+  $when = @{}
+  foreach ($pass in @(@{ rows = $candidates; key = 'judged_at' }, @{ rows = $lines; key = 'at' })) {
+    foreach ($row in $pass.rows) {
+      $id = [string]$row['item_id']
+      $t = Get-Field $row $pass.key
+      if (-not ($t -is [string])) { $t = '' }
+      if ((-not $add.Contains($id)) -or ([string]::CompareOrdinal($t, $when[$id]) -ge 0)) { $add[$id] = [string]$row['item_version']; $when[$id] = $t }
+    }
+  }
+  $progress = Get-Field $cp 'progress'
+  $before = Get-Field $progress 'entries'
+  $merged = [ordered]@{}
+  foreach ($k in $before.Keys) { $merged[[string]$k] = $before[$k] }
+  $added = 0
+  foreach ($k in $add.Keys) {
+    if (-not ($merged.Contains($k) -and ($merged[$k] -ceq $add[$k]))) { $added++ }
+    $merged[$k] = $add[$k]
+  }
+  $nextProgress = [ordered]@{}
+  foreach ($k in $progress.Keys) { $nextProgress[[string]$k] = $progress[$k] }
+  $nextProgress['entries'] = $merged
+  $next = [ordered]@{}
+  foreach ($k in $cp.Keys) { $next[[string]$k] = $cp[$k] }
+  $next['progress'] = $nextProgress
+  $next['pending'] = $null
+  return @{ checkpoint = $next; added = $added; pending_cleared = ($null -ne (Get-Field $cp 'pending')); readback = $readbackItems; found = $found;
+    unjudged = $unjudged; rejudge = ($open - $nulls - $found) }
+}
+
+# 写组件检查点：临时文件放在同一目录，再整份替换（目标在时用 File.Replace，不先删）。杀毒或索引一时占着文件时，
+# 有限次重试（同库的 renameOver）。
+function Write-Replace([string]$path, [string]$text) {
+  $tmp = Join-Path (Split-Path -Parent $path) ('.' + [guid]::NewGuid().ToString('N') + '.tmp')
+  [System.IO.File]::WriteAllText($tmp, $text, $script:Utf8)
+  try {
+    for ($attempt = 1; ; $attempt++) {
+      try {
+        # 不要备份文件：传 $null 会被 PowerShell 换成空串，File.Replace 拿到空路径就报参数错，要用 [NullString]::Value。
+        if ([System.IO.File]::Exists($path)) { [System.IO.File]::Replace($tmp, $path, [NullString]::Value) } else { [System.IO.File]::Move($tmp, $path) }
+        return
+      }
+      catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+        if ($attempt -ge 10) { throw }
+        Start-Sleep -Milliseconds (10 * $attempt)
+      }
+    }
+  }
+  finally { if ([System.IO.File]::Exists($tmp)) { [System.IO.File]::Delete($tmp) } }
+}
+
+# 不带文件时只看要读回哪几条，什么都不写。带文件时：先在 export.json 记下这一项、从 config.json 摘掉它，
+# 等手上那一轮结束，再把插件已处理的条目写进组件检查点、置空组件没收尾的送出计划；改之前的原样存进 export\。
+function Invoke-Export([string]$agent, [string]$format, [string]$stateDir, [string]$file, [string]$readbackFile) {
+  $reason = Get-SupportReason
+  if ($null -ne $reason) { Write-Refusal $reason; return }
+  if ($file) {
+    if (-not [System.IO.File]::Exists($file)) { Write-Refusal 'selection_file_missing'; return }
+    if ((-not $readbackFile) -or (-not [System.IO.File]::Exists($readbackFile))) { Write-Refusal 'readback_file_missing'; return }
+  }
+  $component = Get-ComponentDir
+  if (($null -eq $component) -or (-not [System.IO.File]::Exists((Join-Path $component 'settings.json')))) { Write-Refusal 'component_missing'; return }
+  if (Test-Exists (Join-Path $component 'agent-channel.json')) { Write-Refusal 'component_running'; return }
+  $s = Get-ComponentSettings (Read-JsonFile (Join-Path $component 'settings.json')).value
+  $configFile = Read-JsonFile (Join-Path $stateDir 'config.json')
+  $config = $configFile.value
+  $recordFile = Read-JsonFile (Join-Path $stateDir 'export.json')
+  if ($null -eq $s) { Write-Refusal 'component_settings_unreadable'; return }
+  if (-not (Test-Is $s.source_format $format)) { Write-Refusal 'component_format_mismatch'; return }
+  if ($null -eq $s.selection_id) { Write-Refusal 'component_no_selection'; return }
+  if ($s.capture_enabled) { Write-Refusal 'component_capture_enabled'; return }
+  if (Test-Unusable $configFile) { Write-Refusal 'config_unreadable'; return }
+  $configDevice = Get-ConfigDevice $config
+  if (($null -ne $configDevice) -and -not ($configDevice -ceq $s.device_id)) { Write-Refusal 'device_mismatch'; return }
+  if (Test-Unusable $recordFile) { Write-Refusal 'export_record_unreadable'; return }
+  $rec = $recordFile.value
+  $configured = $null -ne (Get-ConfigEntryOf $config $agent $format)
+  $resume = Test-ExportRecord $rec $agent $s.selection_id
+  $checkpointPath = Join-Path $component ('source-' + $s.selection_id + '.json')
+  $checkpoint = Read-JsonFile $checkpointPath
+  $backup = Join-Path (Join-Path $stateDir 'export') ('source-' + $s.selection_id + '.json')
+  $saved = Read-JsonFile $backup
+  # 做完了只在组件检查点又和改之前存的那份相同时（本人从备份恢复了组件目录）才再做一次。
+  $restored = $saved.present -and $saved.ok -and $checkpoint.ok -and ($null -ne $saved.value) -and (Test-SameJson $saved.value $checkpoint.value)
+  if ((-not $configured) -and $resume -and ($null -ne (Get-Field $rec 'done_at')) -and (-not $restored)) {
+    Write-Out ([ordered]@{ ok = $true; agent = $agent; selection_id = $s.selection_id; already = $true }); return
+  }
+  if ($configured) { $entry = Get-Field (Get-Field $config 'agents') $agent } elseif ($resume) { $entry = Get-Field $rec 'entry' } else { $entry = $null }
+  if ($null -eq $entry) { Write-Refusal 'not_migrated'; return }
+  if (-not (Test-Is (Get-Field $entry 'selection_id') $s.selection_id)) { Write-Refusal 'selection_mismatch'; return }
+  if ((-not $checkpoint.present) -or (Test-Unusable $checkpoint) -or (-not (Test-CheckpointShape $checkpoint.value))) { Write-Refusal 'checkpoint_unreadable'; return }
+  if ($null -eq (Get-Field $checkpoint.value 'progress')) { Write-Refusal 'checkpoint_without_progress'; return }
+  $deliveredPath = Join-Path (Join-Path $stateDir 'delivered') ($format.Replace('/', '\') + '.jsonl')
+  $lock = Join-Path $stateDir 'round.lock'
+  if (-not $file) {
+    $deliveredText = ''
+    if ([System.IO.File]::Exists($deliveredPath)) { $deliveredText = Read-SharedText $deliveredPath }
+    $e = Get-ExportEntries $checkpoint.value $deliveredText (Read-ResultFiles (Join-Path $stateDir 'results')) $null $s.selection_id $format
+    Write-Out ([ordered]@{ ok = $true; agent = $agent; selection_id = $s.selection_id; dry_run = $true; configured = $configured;
+      round_running = ([System.IO.Directory]::Exists($lock) -and -not (Test-LockStale $lock)); added = $e.added; pending_cleared = $e.pending_cleared;
+      readback = $e.readback; rejudge = $e.unjudged })
+    return
+  }
+  $sel = (Read-JsonFile $file).value
+  if (-not (Test-Is (Get-Field $sel 'selection_id') $s.selection_id)) { Write-Refusal 'selection_mismatch'; return }
+  $r = Get-SelectionEntry $sel $agent $format 'component_window' $s.device_id $s.root
+  if ($r.refused) { Write-Refusal $r.refused; return }
+  $wanted = Get-Field $entry 'selection_version'
+  if (-not ((Test-Number $wanted) -and ($r.entry.selection_version -eq $wanted))) { Write-Refusal 'selection_version_changed'; return }
+  $rbFile = Read-JsonFile $readbackFile
+  $rb = $rbFile.value
+  if ((-not $rbFile.ok) -or (-not ($rb -is [System.Collections.IDictionary])) -or (-not ((Get-Field $rb 'imports') -is [System.Collections.IList]))) {
+    Write-Refusal 'readback_unreadable'; return
+  }
+  if (-not (Test-Is (Get-Field $rb 'selection_id') $s.selection_id)) { Write-Refusal 'readback_mismatch'; return }
+  if (-not ((Get-Field $rb 'complete') -is [bool] -and (Get-Field $rb 'complete'))) { Write-Refusal 'readback_incomplete'; return }
+
+  $state = Initialize-State $stateDir $format
+  $work = $state.work
+  try {
+    $at = Get-Now
+    if ($configured) {
+      Write-Atomic (Join-Path $stateDir 'export.json') (ConvertTo-JsJson ([ordered]@{ format = 'world-capture-export/0.1'; agent = $agent;
+        selection_id = $s.selection_id; entry = $entry; started_at = $at; done_at = $null })) $work $true
+      # 新的一次：上一次回退存的检查点不再是「改之前」的那份。
+      if ([System.IO.File]::Exists($backup)) { [System.IO.File]::Delete($backup) }
+      $agents = [ordered]@{}
+      foreach ($k in $config['agents'].Keys) { if (-not ([string]$k -ceq $agent)) { $agents[[string]$k] = $config['agents'][$k] } }
+      $nextConfig = [ordered]@{}
+      foreach ($k in $config.Keys) { $nextConfig[[string]$k] = $config[$k] }
+      $nextConfig['agents'] = $agents
+      Write-Atomic (Join-Path $stateDir 'config.json') (ConvertTo-JsJson $nextConfig) $work $true
+    }
+    # 这一项已经摘掉，不会再起新的一轮；手上那一轮还在跑，等它结束再跑一次。
+    if ([System.IO.Directory]::Exists($lock) -and -not (Test-LockStale $lock)) { Write-Refusal 'round_running'; return }
+    $deliveredText = ''
+    if ([System.IO.File]::Exists($deliveredPath)) { $deliveredText = Read-SharedText $deliveredPath }
+    $e = Get-ExportEntries $checkpoint.value $deliveredText (Read-ResultFiles (Join-Path $stateDir 'results')) $rb $s.selection_id $format
+    New-Directory (Join-Path $stateDir 'export')
+    if (-not [System.IO.File]::Exists($backup)) { [System.IO.File]::Copy($checkpointPath, $backup) }
+    try { Write-Replace $checkpointPath (ConvertTo-JsJson $e.checkpoint) } catch { Write-Refusal 'component_unwritable'; return }
+    $record = (Read-JsonFile (Join-Path $stateDir 'export.json')).value
+    $nextRecord = [ordered]@{}
+    foreach ($k in $record.Keys) { $nextRecord[[string]$k] = $record[$k] }
+    $nextRecord['done_at'] = $at
+    $nextRecord['added'] = $e.added
+    $nextRecord['pending_cleared'] = $e.pending_cleared
+    $nextRecord['readback'] = $e.readback.Count
+    $nextRecord['found'] = $e.found
+    $nextRecord['rejudge'] = $e.rejudge
+    Write-Atomic (Join-Path $stateDir 'export.json') (ConvertTo-JsJson $nextRecord) $work $true
+    Write-Out ([ordered]@{ ok = $true; agent = $agent; selection_id = $s.selection_id; already = $false; added = $e.added; pending_cleared = $e.pending_cleared;
+      readback = $e.readback.Count; found = $e.found; rejudge = $e.rejudge })
+  }
+  finally { try { [System.IO.Directory]::Delete($work, $true) } catch { } }
+}
+
 function Read-Stdin {
   $stream = [Console]::OpenStandardInput()
   $memory = New-Object System.IO.MemoryStream
@@ -2381,7 +2593,7 @@ function Read-Stdin {
 function Invoke-Main($cli) {
   $mode = 'hook'
   $at = 0
-  if (($cli.Count -gt 0) -and (@('check', 'enable', 'import') -ccontains [string]$cli[0])) { $mode = [string]$cli[0]; $at = 1; $script:Command = $mode }
+  if (($cli.Count -gt 0) -and (@('check', 'enable', 'import', 'export') -ccontains [string]$cli[0])) { $mode = [string]$cli[0]; $at = 1; $script:Command = $mode }
   elseif (($cli.Count -gt 0) -and ($cli[0] -ceq '__worker')) { $mode = 'worker'; $at = 1 }
   $agent = [string]$cli[$at]
   $hookEvent = [string]$cli[$at + 1]
@@ -2395,6 +2607,7 @@ function Invoke-Main($cli) {
   if ($mode -ceq 'check') { Invoke-Check $agent $format $stateDir; return }
   if ($mode -ceq 'enable') { Invoke-Enable $agent $format $stateDir $hookEvent; return }
   if ($mode -ceq 'import') { Invoke-Import $agent $format $stateDir $hookEvent; return }
+  if ($mode -ceq 'export') { Invoke-Export $agent $format $stateDir $hookEvent ([string]$cli[$at + 2]); return }
 
   if (Test-Unsupported $stateDir) { return }
   if ($mode -ceq 'worker') {

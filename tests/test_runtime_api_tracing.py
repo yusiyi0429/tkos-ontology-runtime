@@ -142,9 +142,10 @@ def _app(tracer=None, env=None) -> FastAPI:
         return {"done": len(plan)}
 
     @app.post("/v1/fenced")
-    def fenced(wait: float = 0.0, busy: bool = False, authorization: str = Header()):  # 等连接、等栅栏、执行都花了时间
+    def fenced(wait: float = 0.0, busy: bool = False, lent: float = 0.005,
+               authorization: str = Header()):  # 等连接、等栅栏、执行都花了时间
         asked = time.perf_counter()
-        time.sleep(0.005)  # 同 db.transaction：借连接等了多久按实测交给 _governed
+        time.sleep(lent)  # 同 db.transaction：借连接等了多久按实测交给 _governed
         with db._governed(_Conn(fence=wait, busy=busy), authorization, (time.perf_counter() - asked) * 1000):
             time.sleep(0.01)
             return db.record_action({"action_type": "record_event", "receipt_id": RECEIPT}, replayed=False)
@@ -381,6 +382,39 @@ def test_every_node_spans_its_real_time_and_the_phases_tile_their_transaction(go
     assert abs(_ms(root) - root.metadata["duration_ms"]) <= 0.06
 
 
+def test_a_transaction_that_did_not_wait_has_no_phase_nodes(governed):
+    """11/17 定的 F、G（阶段节点按需画）：等连接、等 scope 栅栏锁都不到 STAGE_WAIT_MS（1 ms）的事务不画三段，Tree 停在事务
+    节点，宽度与 metadata 照旧；任一段到了就三段都画。"""
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake)))
+    headers = {"Authorization": "agent"}
+    assert client.post("/v1/imports", json={}, headers=headers).status_code == 200  # 借连接 0、栅栏不等
+    assert client.post("/v1/batch?plan=R", headers=headers).status_code == 200  # 借连接 0.5 ms，不到 1 ms
+    assert client.post("/v1/fenced?lent=0&wait=0", headers=headers).status_code == 200
+    imports, batch, quick = fake.roots()
+    assert _shape(imports) == ("POST /v1/imports", ("事务 1 · 读",), ("事务 2 · 回执",), ("事务 3 · 回执",))
+    assert _shape(batch) == ("POST /v1/batch", ("事务 1 · 回执",))
+    assert _shape(quick) == ("POST /v1/fenced", ("事务 1 · 回执",))
+    [receipt] = quick.children
+    assert receipt.end > receipt.start and receipt.metadata["held_ms"] >= 10  # 执行的 10 ms 还在事务节点的宽度里
+    assert tracing.STAGE_WAIT_MS == 1
+
+
+def test_a_transaction_that_waited_at_least_a_millisecond_on_either_wait_draws_all_three_phases(governed):
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake)))
+    headers = {"Authorization": "agent"}
+    assert client.post("/v1/fenced?lent=0&wait=0.005", headers=headers).status_code == 200  # 只等了栅栏
+    assert client.post("/v1/fenced?lent=0.005&wait=0", headers=headers).status_code == 200  # 只等了连接
+    for root in fake.roots():
+        assert _shape(root) == ("POST /v1/fenced", ("事务 1 · 回执", *PHASES))
+        [receipt] = root.children
+        waiting, fencing, running = receipt.children
+        assert waiting.start == receipt.start and running.end == receipt.end
+    fenced, lent = fake.roots()
+    assert _ms(fenced.children[0].children[1]) >= 5 and _ms(lent.children[0].children[0]) >= 5
+
+
 def test_a_fence_wait_that_timed_out_runs_to_the_end_of_its_transaction_with_no_execution(governed):
     fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
@@ -431,7 +465,7 @@ def test_a_failed_transaction_is_an_error_request_over_an_error_transaction_with
     response = client.post("/v1/things/a/refused", json={"content": PRIVATE}, headers={"Authorization": "agent"})
     assert response.status_code == 409 and PRIVATE in response.text  # 调用方照样拿到原来的答复
     [root] = fake.roots()
-    assert _shape(root) == ("POST /v1/things/{thing_id}/refused", ("事务 1 · 失败", *PHASES))
+    assert _shape(root) == ("POST /v1/things/{thing_id}/refused", ("事务 1 · 失败",))  # 没等过，不画阶段
     assert (root.level, root.status_message) == ("ERROR", "VERSION_CONFLICT")
     assert (root.metadata["error_code"], root.metadata["status"]) == ("VERSION_CONFLICT", 409)
     [failed] = root.children
@@ -459,8 +493,8 @@ def test_every_transaction_of_one_request_is_a_numbered_child_of_its_one_request
     assert response.status_code == 200
     [sent] = fake.sent
     assert sent.trace_id == TRACE_ID and sent.root.metadata["transactions"] == 3
-    assert _shape(sent.root) == ("POST /v1/imports", ("事务 1 · 读", *PHASES), ("事务 2 · 回执", *PHASES),
-                                 ("事务 3 · 回执", *PHASES))
+    assert _shape(sent.root) == ("POST /v1/imports", ("事务 1 · 读",), ("事务 2 · 回执",),
+                                 ("事务 3 · 回执",))  # 都没等过，不画阶段
     read, first, second = sent.root.children
     assert set(read.metadata) == TRANSACTION_KEYS and read.level is None
     assert [(node.metadata["receipt_id"], node.metadata["replayed"]) for node in (first, second)] == [
@@ -481,7 +515,7 @@ def test_more_than_twenty_transactions_fold_the_reads_into_one_node_with_their_t
     folded, first, failed, last = root.children  # 按开始先后：最早的是第一个读
     assert _shape(folded) == ("另有 23 个读事务",)
     assert [node.name for node in (first, failed, last)] == ["事务 11 · 回执", "事务 17 · 失败", "事务 26 · 回执"]
-    assert [_shape(node)[1:] for node in (first, last)] == [PHASES, PHASES]
+    assert [_shape(node)[1:] for node in (first, last)] == [(), ()]  # 借连接 0.5 ms，不到 STAGE_WAIT_MS
     assert (failed.level, failed.status_message) == ("WARNING", "NOT_FOUND")
     assert folded.metadata == {"transactions": 23, "pool_wait_ms": 11.5, "lock_wait_ms": folded.metadata["lock_wait_ms"],
                                "held_ms": folded.metadata["held_ms"]}
@@ -601,7 +635,8 @@ def test_a_read_of_several_transactions_is_one_tree_with_each_wait_on_its_own_tr
     assert root.metadata["transactions"] == 3 and root.metadata["empty"] is True
     assert [node.name for node in root.children] == ["事务 1 · 读", "事务 2 · 读", "事务 3 · 读"]
     assert [node.metadata["pool_wait_ms"] for node in root.children] == [1.5, 2.0, 0.5]
-    assert [round(_ms(node.children[0]), 1) for node in root.children] == [1.5, 2.0, 0.5]  # 等连接的宽度就是它
+    assert [len(node.children) for node in root.children] == [3, 3, 0]  # 0.5 ms 不到 STAGE_WAIT_MS，不画阶段
+    assert [round(_ms(node.children[0]), 1) for node in root.children[:2]] == [1.5, 2.0]  # 等连接的宽度就是它
 
 
 @pytest.mark.parametrize(("how", "status", "code"), [("missing", 404, "NOT_FOUND"), ("odd", 409, "HTTP_409"),
@@ -1225,7 +1260,7 @@ app = FastAPI()
 @app.post("/v1/things")
 def write():
     now = time.perf_counter()  # 同 db._governed 交出的一行和时间点
-    tracing.note({"scope_id": "s", "outcome": "committed", "receipt_id": "r-1"}, None, pool=(now - 0.001, now),
+    tracing.note({"scope_id": "s", "outcome": "committed", "receipt_id": "r-1"}, None, pool=(now - 0.002, now),
                  end=time.perf_counter())
     return {"ok": True}
 

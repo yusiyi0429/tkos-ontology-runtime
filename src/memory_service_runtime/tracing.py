@@ -31,7 +31,8 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
   请求成没成仍看请求节点的 status（C10），不看 level。
 - 阶段节点：等连接（借连接的起止）；等 scope 栅栏锁（栅栏那条 FOR UPDATE 语句的起止，没走到栅栏的不出，语句没返回的
   （等锁超时一类）到事务结束，也就没有执行）；执行（拿到锁起，没走到栅栏的从拿到连接起，到事务结束）。没拿到连接的只有
-  等连接。
+  等连接。按需画（11/17 定的 F、G）：等连接、等 scope 栅栏锁都不到 STAGE_WAIT_MS（1 ms）的事务不画，Tree 停在事务节点，
+  这几个数照旧在事务节点的 metadata 里；任一段到了就三段都画。没拿到连接的、等锁超时的照旧画。
 - 一个请求多于 FOLD_OVER（20）个事务（来源导入）时只展开出回执的和失败的，其余的读并成一个「另有 k 个读事务」：起止取
   它们最早、最晚，metadata 是 k 和它们等连接、等锁、持锁耗时之和。
 
@@ -142,6 +143,8 @@ _CLAIM = "langfuse_trace_id"
 # 一个请求多于这么多个事务（来源导入）时，只展开出回执的和失败的，其余的读并成一个节点（11/17 定的 B）。
 FOLD_OVER = 20
 WAIT_CONNECTION, WAIT_FENCE, EXECUTE = "等连接", "等 scope 栅栏锁", "执行"
+# 阶段节点按需画（11/17 定的 F、G）：等连接、等 scope 栅栏锁都不到这么多毫秒的事务不画三段，任一段到了就三段都画。
+STAGE_WAIT_MS = 1
 
 # 本请求的运行记录：TraceMiddleware 在请求开始时放一个空列表，db._governed 每个事务结束时、db.transaction 没拿到连接时
 # 经 note 放进来；没开追踪（没装中间件）时为 None，note 什么都不做。列表跨线程共享（同步路由在线程池里跑，拿到的是同一个对象）。
@@ -369,7 +372,16 @@ def transaction(number: int, item: Mapping[str, Any], status: int, clock: Callab
     stages = phases(item["marks"], clock)
     return Node(f"事务 {number} · {'失败' if failed else '回执' if line.get('receipt_id') else '读'}",
                 stages[0].start, stages[-1].end, metadata, ("ERROR" if status >= 400 else "WARNING") if failed else None,
-                metadata.get("error_code"), stages)
+                metadata.get("error_code"), stages if waited(item["marks"]) else ())
+
+
+def waited(marks: Marks) -> bool:
+    """这个事务画不画阶段节点：等连接或等 scope 栅栏锁有一段到了 STAGE_WAIT_MS 就画。没拿到连接的、栅栏语句没返回的（等锁
+    超时一类）照旧画：它们等的就是出事的那一段。"""
+    if marks.end is None or (marks.fence is not None and marks.fence[1] is None):
+        return True
+    waits = [marks.pool[1] - marks.pool[0]] + ([marks.fence[1] - marks.fence[0]] if marks.fence is not None else [])
+    return max(waits) * 1000 >= STAGE_WAIT_MS
 
 
 def phases(marks: Marks, clock: Callable[[float], int]) -> tuple[Node, ...]:

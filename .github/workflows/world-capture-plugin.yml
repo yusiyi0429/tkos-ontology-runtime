@@ -1,0 +1,56 @@
+# 本机采集的两份启动脚本：读取对照 Node 库（packages/world-capture），后台轮用替身 claude / codex 核对调用与落盘。
+# macOS 上跑 capture.sh（系统 sh、/usr/bin/jq），Windows 上跑 capture.ps1（Windows PowerShell 5.1 的 powershell.exe，不是 pwsh）。
+# 同一组测试，按系统挑脚本。
+name: world-capture-plugin
+
+on:
+  pull_request:
+    paths:
+      - 'plugins/world-capture/**'
+      - 'plugins/world/skills/world-source-extract/**'
+      - 'plugins/world/mcp.json'
+      - 'tests/world-capture/**'
+      - 'packages/world-capture/**'
+      - '.github/workflows/world-capture-plugin.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/world-capture/**'
+      - 'plugins/world/skills/world-source-extract/**'
+      - 'plugins/world/mcp.json'
+      - 'tests/world-capture/**'
+      - 'packages/world-capture/**'
+      - '.github/workflows/world-capture-plugin.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    name: Capture scripts vs library (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - if: runner.os == 'macOS'
+        name: System tools the sh script relies on
+        run: /usr/bin/jq --version && /usr/bin/sw_vers -productVersion && /usr/bin/openssl version
+      - if: runner.os == 'Windows'
+        name: Windows PowerShell version the ps1 script runs on
+        shell: powershell
+        run: $PSVersionTable.PSVersion.ToString(); [Environment]::OSVersion.Version.ToString()
+      # Node 只是测试的驱动、对照基准和替身 CLI；两份脚本本身不用 Node。读取与后台轮分两步跑，各自限时。
+      - name: Capture tests
+        timeout-minutes: 15
+        run: node --test --test-reporter=spec tests/world-capture/capture.test.mjs
+      - name: Round tests
+        timeout-minutes: 10
+        run: node --test --test-reporter=spec tests/world-capture/round.test.mjs

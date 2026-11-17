@@ -6,7 +6,11 @@
 公开仓库的根目录就是私有 `plugins/`，两份市场清单、公开 README 和 LICENSE 都在里面，随普通 PR 评审。
 发布后公开克隆的 `HEAD^{tree}` 与私有 `<提交>:plugins` 是同一个 tree 对象（同一个 sha），所以公开了什么
 只由私有仓库的那一个提交决定，可以重跑，可以核对。私有提交、历史和提交说明不进公开仓库。
-发布提交上打轻量 tag `world-v<版本>`，打印的 push 命令把 main 和这个 tag 一起推。
+
+市场里的插件登记在 PLUGINS。每个插件的子树和公开 origin/main 比：新增或有改动的插件随这次发布下发，版本必须
+变大；没有改动的插件版本不变，不下发。Codex 在插件任何文件变动后都要本人重新信任它的 hook，所以 world-capture
+可以一直不动，world 照常发版。发布提交上给每个下发的插件打轻量 tag `<插件>-v<版本>`，打印的 push 命令把 main
+和这些 tag 一起推。
 
 `--deployed` 必填：线上跑的是哪个提交，只有发布记录知道，健康检查不报版本。
 
@@ -24,13 +28,15 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from typing import Callable, Literal, Sequence
+from typing import Callable, Iterable, Literal, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BRANCH = "main"
 MARKETPLACE = "tkos-world"
 CLAUDE_MARKETPLACE = ".claude-plugin/marketplace.json"
 CODEX_MARKETPLACE = ".agents/plugins/marketplace.json"
+PLUGINS = ("world", "world-capture")
+SERVICE_PLUGIN = "world"
 SERVER_PATHS = ("src", "pyproject.toml", "uv.lock")
 PUBLIC_IDENTITY = ("ExampleOrg", "noreply@example.com")
 PUBLIC_ROOT_FIXED = frozenset({"README.md", "LICENSE", ".claude-plugin", ".agents"})
@@ -69,29 +75,23 @@ class Version:
 
 @dataclass(frozen=True)
 class Release:
-    plugin: str
-    version: Version
+    """公开树里每个登记插件的版本（按 PLUGINS 的顺序），和 world 插件 README 写的最低服务版本。"""
+
+    versions: dict[str, Version]
     service: Version
-
-    @property
-    def tag(self) -> str:
-        return f"{self.plugin}-v{self.version}"
-
-    @property
-    def title(self) -> str:
-        return f"{self.plugin} 插件 {self.version}"
 
 
 @dataclass(frozen=True)
 class Outcome:
     """
     prepared：本次新做了一个本地提交。pending：此前已做好，尚未 push。published：公开 origin/main 已是这棵树。
-    三种都是成功，调用方不必区分第一次和又一次。previous 是这次发布之前的公开版本，首发为 None。
+    三种都是成功，调用方不必区分第一次和又一次。previous 的键是这次下发的插件，按 PLUGINS 的顺序，值是这次发布
+    之前的公开版本，首发为 None；没有改动的插件不下发，不在里面。
     """
 
     state: Literal["prepared", "pending", "published"]
     release: Release
-    previous: Version | None
+    previous: dict[str, Version | None]
     source_commit: str
     public_head: str
     push_command: str
@@ -103,15 +103,14 @@ Validator = Callable[[Path], str | None]
 def check_public_tree(root: Path) -> Release:
     """`root` 是公开仓库的根目录。通过时返回 Release，否则抛 PublishRefused。"""
     reasons: list[str] = []
-    plugin = _check_marketplaces(root, reasons)
-    version = _check_plugin(root, plugin, reasons) if plugin else None
-    service = _check_service_requirement(root, plugin, reasons) if plugin else None
-    if plugin:
-        _check_root_entries(root, plugin, reasons)
+    _check_marketplaces(root, reasons)
+    versions = {plugin: _check_plugin(root, plugin, reasons) for plugin in PLUGINS}
+    service = _check_service_requirement(root, SERVICE_PLUGIN, reasons)
+    _check_root_entries(root, reasons)
     _check_private_markers(root, reasons)
     if reasons:
         raise PublishRefused(reasons)
-    return Release(plugin, version, service)
+    return Release(versions, service)
 
 
 def _read_json(root: Path, relative: str, reasons: list[str]) -> dict | None:
@@ -144,8 +143,17 @@ def _listed_plugins(root: Path, relative: str, directory_of: Callable[[object], 
     if not isinstance(entries, list) or not all(isinstance(e, dict) and isinstance(e.get("name"), str) for e in entries):
         reasons.append(f"{relative} 的 plugins 必须是带 name 的条目列表")
         return None
-    if len(entries) != 1:
-        reasons.append(f"{relative} 必须恰好列出一个插件，现在是 {len(entries)} 个")
+    names = [entry["name"] for entry in entries]
+    unregistered = [name for name in names if name not in PLUGINS]
+    if unregistered:
+        reasons.append(f"{relative} 列了未登记的插件 {'、'.join(unregistered)}：只发 {'、'.join(PLUGINS)}，"
+                       "新插件先登记进发布脚本的 PLUGINS")
+    missing = [plugin for plugin in PLUGINS if plugin not in names]
+    if missing:
+        reasons.append(f"{relative} 缺少插件 {'、'.join(missing)}")
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        reasons.append(f"{relative} 把 {'、'.join(repeated)} 列了不止一次")
     listed: dict[str, str] = {}
     for entry in entries:
         if "version" in entry:
@@ -159,19 +167,14 @@ def _listed_plugins(root: Path, relative: str, directory_of: Callable[[object], 
     return listed
 
 
-def _check_marketplaces(root: Path, reasons: list[str]) -> str | None:
-    before = len(reasons)
+def _check_marketplaces(root: Path, reasons: list[str]) -> None:
     claude = _listed_plugins(root, CLAUDE_MARKETPLACE, lambda source: source, reasons)
     codex = _listed_plugins(root, CODEX_MARKETPLACE, _codex_directory, reasons)
     if claude is not None and codex is not None and claude != codex:
         reasons.append(f"两份市场清单列出的插件不一致：Claude Code {claude}，Codex {codex}")
-    if len(reasons) > before or not claude:
-        return None
-    [(name, directory)] = claude.items()
-    if name != directory:
-        reasons.append(f"插件名 {name} 必须等于它的目录名 {directory}")
-        return None
-    return name
+    for name, directory in (claude or {}).items():
+        if name != directory:
+            reasons.append(f"插件名 {name} 必须等于它的目录名 {directory}")
 
 
 def _check_plugin(root: Path, plugin: str, reasons: list[str]) -> Version | None:
@@ -214,8 +217,8 @@ def _check_service_requirement(root: Path, plugin: str, reasons: list[str]) -> V
     return None
 
 
-def _check_root_entries(root: Path, plugin: str, reasons: list[str]) -> None:
-    expected = PUBLIC_ROOT_FIXED | {plugin}
+def _check_root_entries(root: Path, reasons: list[str]) -> None:
+    expected = PUBLIC_ROOT_FIXED | set(PLUGINS)
     actual = {path.name for path in root.iterdir()}
     if actual - expected:
         reasons.append(f"根目录多出未登记的条目，发布会把它们一起公开：{', '.join(sorted(actual - expected))}")
@@ -352,7 +355,7 @@ def _vet_source(private: Path, public: Path, source: str, deployed: str, validat
             reasons.extend(refused.reasons)
         else:
             if service is not None and release.service != service:
-                reasons.append(f"{release.plugin}/README.md 写的是需要 world 服务 v{release.service} 及以上，已部署的 "
+                reasons.append(f"{SERVICE_PLUGIN}/README.md 写的是需要 world 服务 v{release.service} 及以上，已部署的 "
                                f"{_short(deployed)} 的 pyproject.toml 是 {service}：把那一句改成 v{service}")
             problem = validate(Path(exported))
             if problem:
@@ -388,27 +391,71 @@ def _version_at(public: Path, rev: str | None, plugin: str) -> Version | None:
         raise PublishRefused([f"公开仓库 {_short(rev)} 上的 {plugin}/plugin.json 读不出版本，请人工看一眼"])
 
 
-def _check_tag(public: Path, tag: str, commit: str | None) -> None:
-    """本地或公开 origin 上已有 `tag` 且不指向 `commit`（None 表示还没有提交）时拒发。"""
-    ref = f"refs/tags/{tag}"
-    listed = _run(public, "ls-remote", "origin", ref)
+def _check_tags(public: Path, tags: Sequence[str], commit: str | None) -> None:
+    """本地或公开 origin 上已有 `tags` 里的某个 tag 且不指向 `commit`（None 表示还没有提交）时拒发。"""
+    if not tags:
+        return
+    listed = _run(public, "ls-remote", "origin", *(f"refs/tags/{tag}" for tag in tags))
     if listed.returncode:
         raise PublishRefused([f"git ls-remote origin 失败：{listed.stderr.decode(errors='replace').strip()}"])
-    remote = next((sha for sha, _, name in (line.partition("\t") for line in listed.stdout.decode().splitlines())
-                   if name == ref), None)
-    local = rev_parse(public, ref)
+    on_origin = {name: sha for sha, _, name in (line.partition("\t") for line in listed.stdout.decode().splitlines())}
     reasons = []
-    if remote and remote != commit:
-        reasons.append(f"公开 origin 上已有 tag {tag}，指向 {_short(remote)}：同一版本只打一次 tag，先在私有仓库升版本")
-    if local and local not in (commit, remote):
-        delete = f"git -C {shlex.quote(str(public))} tag -d {tag}"
-        reasons.append(f"公开克隆本地有 tag {tag}，指向 {_short(local)}，没有推上去，多半是上次准备后放弃的发布留下的："
-                       f"确认后删掉（{delete}）再重跑")
+    for tag in tags:
+        remote, local = on_origin.get(f"refs/tags/{tag}"), rev_parse(public, f"refs/tags/{tag}")
+        if remote and remote != commit:
+            reasons.append(f"公开 origin 上已有 tag {tag}，指向 {_short(remote)}：同一版本只打一次 tag，先在私有仓库升版本")
+        if local and local not in (commit, remote):
+            delete = f"git -C {shlex.quote(str(public))} tag -d {tag}"
+            reasons.append(f"公开克隆本地有 tag {tag}，指向 {_short(local)}，没有推上去，多半是上次准备后放弃的发布留下的："
+                           f"确认后删掉（{delete}）再重跑")
     if reasons:
         raise PublishRefused(reasons)
 
 
-def _commit_tree(private: Path, public: Path, source: str, tree: str, release: Release, parent: str | None) -> str:
+def _top_entries(repo: Path, rev: str | None) -> dict[str, str]:
+    """`rev` 根目录下每一项的名字到对象 sha，没有 `rev` 时为空。内容相同的子树在两个仓库里 sha 相同。"""
+    if rev is None:
+        return {}
+    listed = filter(None, git_bytes(repo, "ls-tree", "-z", rev).decode().split("\0"))
+    return {path: meta.split()[2] for meta, path in (entry.split("\t", 1) for entry in listed)}
+
+
+def _changed(public: Path, parent: str | None, private: Path, tree: str) -> list[str]:
+    """私有 `tree` 与公开 `parent` 根目录下不同的条目名（新增、改动或删掉的），按名字排序。"""
+    before, after = _top_entries(public, parent), _top_entries(private, tree)
+    return sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
+
+
+def _previous_versions(public: Path, parent: str | None, changed: Sequence[str]) -> dict[str, Version | None]:
+    """有改动的插件（按 PLUGINS 的顺序）到它在公开 `parent` 上的版本，新插件为 None。"""
+    return {plugin: _version_at(public, parent, plugin) for plugin in PLUGINS if plugin in changed}
+
+
+def _check_versions(release: Release, previous: dict[str, Version | None], changed: Sequence[str]) -> None:
+    reasons = [f"{plugin} 有改动，版本 {release.versions[plugin]} 却不大于公开仓库已有的 {before}："
+               "宿主只在版本串变大时才下发，先在私有仓库升版本"
+               for plugin, before in previous.items() if before is not None and release.versions[plugin] <= before]
+    if not previous:
+        reasons.append(f"只有根目录的 {'、'.join(changed)} 有改动，没有插件要下发：宿主只在插件版本变大时才更新，"
+                       "至少给一个插件升版本")
+    if reasons:
+        raise PublishRefused(reasons)
+
+
+def _tags(release: Release, shipped: Iterable[str]) -> list[str]:
+    return [f"{plugin}-v{release.versions[plugin]}" for plugin in shipped]
+
+
+def _title(release: Release, shipped: Iterable[str]) -> str:
+    return "、".join(f"{plugin} 插件 {release.versions[plugin]}" for plugin in shipped)
+
+
+def _push_command(public: Path, tags: Sequence[str]) -> str:
+    return " ".join([f"git -C {shlex.quote(str(public))} push --atomic origin {BRANCH}",
+                     *(f"refs/tags/{tag}" for tag in tags)])
+
+
+def _commit_tree(private: Path, public: Path, source: str, tree: str, title: str, parent: str | None) -> str:
     objects = git(private, "rev-list", "--objects", tree)
     git(public, "unpack-objects", "-q", input=git_bytes(private, "pack-objects", "--stdout", "-q", input=objects.encode()))
     stamp = git(private, "show", "-s", "--format=%cI", source)
@@ -417,7 +464,7 @@ def _commit_tree(private: Path, public: Path, source: str, tree: str, release: R
            "GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email, "GIT_AUTHOR_DATE": stamp,
            "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email, "GIT_COMMITTER_DATE": stamp}
     return git(public, "-c", "commit.gpgsign=false", "commit-tree", tree, *(["-p", parent] if parent else []),
-               "-m", release.title, env=env)
+               "-m", title, env=env)
 
 
 def publish(private: Path, public: Path, *, commit: str, deployed: str, validate: Validator = claude_validate) -> Outcome:
@@ -433,28 +480,32 @@ def publish(private: Path, public: Path, *, commit: str, deployed: str, validate
 
     head = rev_parse(public, "HEAD")
     upstream = rev_parse(public, f"origin/{BRANCH}")
-    push = f"git -C {shlex.quote(str(public))} push --atomic origin {BRANCH} refs/tags/{release.tag}"
     if head and rev_parse(public, "HEAD^{tree}") == tree:
-        parent_version = _version_at(public, rev_parse(public, f"{head}^"), release.plugin)
+        parent = rev_parse(public, f"{head}^")
+        previous = _previous_versions(public, parent, _changed(public, parent, private, tree))
+        tags = _tags(release, previous)
+        push = _push_command(public, tags)
         if head == upstream:
-            return Outcome("published", release, parent_version, source, head, push)
+            return Outcome("published", release, previous, source, head, push)
         if upstream is None or _run(public, "merge-base", "--is-ancestor", upstream, head).returncode == 0:
-            _check_tag(public, release.tag, head)
-            if rev_parse(public, f"refs/tags/{release.tag}") is None:
-                git(public, "-c", "tag.gpgSign=false", "tag", release.tag, head)
-            return Outcome("pending", release, parent_version, source, head, push)
+            _check_tags(public, tags, head)
+            for tag in tags:
+                if rev_parse(public, f"refs/tags/{tag}") is None:
+                    git(public, "-c", "tag.gpgSign=false", "tag", tag, head)
+            return Outcome("pending", release, previous, source, head, push)
     if head != upstream:
         raise PublishRefused([f"公开克隆 HEAD（{_short(head)}）与 origin/{BRANCH}（{_short(upstream)}）不一致：先 push "
                               f"上一个准备好的发布，或让克隆回到 origin/{BRANCH}（git reset --hard origin/{BRANCH}）"])
-    previous = _version_at(public, upstream, release.plugin)
-    if previous is not None and release.version <= previous:
-        raise PublishRefused([f"{release.plugin} 的版本 {release.version} 不大于公开仓库已有的 {previous}："
-                              "宿主只在版本串变大时才下发，先在私有仓库升版本"])
-    _check_tag(public, release.tag, None)
-    created = _commit_tree(private, public, source, tree, release, head)
+    changed = _changed(public, upstream, private, tree)
+    previous = _previous_versions(public, upstream, changed)
+    _check_versions(release, previous, changed)
+    tags = _tags(release, previous)
+    _check_tags(public, tags, None)
+    created = _commit_tree(private, public, source, tree, _title(release, previous), head)
     git(public, "merge", "--ff-only", "-q", created)
-    git(public, "-c", "tag.gpgSign=false", "tag", release.tag, created)
-    return Outcome("prepared", release, previous, source, created, push)
+    for tag in tags:
+        git(public, "-c", "tag.gpgSign=false", "tag", tag, created)
+    return Outcome("prepared", release, previous, source, created, _push_command(public, tags))
 
 
 def main(argv: Sequence[str] | None = None, *, private: Path = REPO_ROOT, validate: Validator = claude_validate) -> int:
@@ -472,15 +523,18 @@ def main(argv: Sequence[str] | None = None, *, private: Path = REPO_ROOT, valida
             print(f"- {reason}", file=sys.stderr)
         return 1
     release = outcome.release
-    print(f"{release.plugin} 插件 {outcome.previous or '无（首发）'} -> {release.version}   源 {_short(outcome.source_commit)}"
-          f"   服务端代码与已部署 {args.deployed} 一致")
-    print(f"需要 world 服务 v{release.service} 及以上，与已部署 {args.deployed} 的 pyproject.toml 一致")
+    for plugin, before in outcome.previous.items():
+        print(f"{plugin} 插件 {before or '无（首发）'} -> {release.versions[plugin]}")
+    print(f"源 {_short(outcome.source_commit)}   服务端代码与已部署 {args.deployed} 一致")
+    print(f"{SERVICE_PLUGIN} 插件需要 world 服务 v{release.service} 及以上，与已部署 {args.deployed} 的 pyproject.toml 一致")
     print("claude plugin validate：通过（导出树）")
     if outcome.state == "published":
         print(f"公开 origin/{BRANCH} 已是这棵树，无事可做。")
         return 0
     note = "本次新做的本地提交" if outcome.state == "prepared" else "此前已准备好、尚未 push 的本地提交"
-    print(f"公开克隆 {BRANCH} {_short(outcome.public_head)} \"{release.title}\" tag {release.tag}：{note}，未 push")
+    shipped = outcome.previous
+    print(f"公开克隆 {BRANCH} {_short(outcome.public_head)} \"{_title(release, shipped)}\" "
+          f"tag {' '.join(_tags(release, shipped))}：{note}，未 push")
     print(git(public, "show", "--stat", "--format=", "HEAD"))
     print(f"审过后由你执行：{outcome.push_command}")
     return 0

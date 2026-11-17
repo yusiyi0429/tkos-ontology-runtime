@@ -34,6 +34,17 @@
 
 Codex 每次启动都会更新市场和已装的插件，不用另外设置。插件更新改动了 hook 时，新的 hook 要你再用一次 `/hooks` 信任后才会运行。
 
+## 本机采集（world-capture）
+
+`world-capture` 是第二个插件：会话每轮结束时读这个会话新增的记录，攒够了在后台起一轮只带 world 工具的 Agent，判断后经 `world` 插件的连接送进 world。先按上面装好 `world` 并登录，再装它：
+
+```sh
+claude plugin install world-capture@tkos-world   # Claude Code
+codex plugin add world-capture@tkos-world        # Codex
+```
+
+Codex 装好后第一次开会话会弹「Hooks need review」，选信任；之后 `world-capture` 每次更新也会弹一次，不信任就不采集。装好以后要在对话里确认采集范围才开始采集。
+
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。

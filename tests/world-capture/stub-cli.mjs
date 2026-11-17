@@ -1,0 +1,243 @@
+// 替身 claude / codex：后台轮测试里放在 PATH 上（或经 TKOS_CAPTURE_CLAUDE / TKOS_CAPTURE_CODEX 指定），
+// 记下每次被调用时的命令行、环境、工作目录和标准输入，再按场景文件扮演模型和 world，输出与真 CLI 同形的事件流。
+// 用法：node stub-cli.mjs <场景目录> <claude|codex> [CLI 的参数...]。不连任何网络。
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const [, , dir, agent, ...argv] = process.argv;
+const PREFIX = 'mcp__plugin_world_world__';
+const world = () => JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'));
+const save = state => writeFileSync(join(dir, 'world.json'), JSON.stringify(state, null, 2));
+const stdin = readFileSync(0, 'utf8');
+
+// 这次调用能用的工具：Claude 看 --allowedTools，Codex 看 mcp_servers.world.enabled_tools。
+function allowed() {
+  if (agent === 'claude') {
+    const value = argv[argv.indexOf('--allowedTools') + 1] ?? '';
+    return value.split(',').filter(Boolean).map(name => name.startsWith(PREFIX) ? name.slice(PREFIX.length) : `!${name}`);
+  }
+  const flag = argv.find(arg => arg.startsWith('mcp_servers.world.enabled_tools='));
+  return flag ? JSON.parse(flag.slice(flag.indexOf('=') + 1)) : [];
+}
+const tools = allowed();
+const kind = tools.includes('world_app_sources_ingest') ? 'send' : tools.includes('world_app_sources_report_run') ? 'report'
+  : tools.includes('world_app_sources_targets') ? 'judge' : 'unknown';
+
+mkdirSync(join(dir, 'calls'), { recursive: true });
+const number = readdirSync(join(dir, 'calls')).length + 1;
+const record = { n: number, agent, kind, argv, cwd: process.cwd(), env: process.env, stdin, tool_calls: [] };
+const writeRecord = () => writeFileSync(join(dir, 'calls', `${String(number).padStart(3, '0')}.json`), JSON.stringify(record, null, 2));
+writeRecord();
+
+// 真 claude -p 在 projects 下按工作目录留一个只有空 memory/ 的目录（ADR 核查 9），替身照做。
+if (agent === 'claude') {
+  const config = process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME, '.claude');
+  mkdirSync(join(config, 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'), 'memory'), { recursive: true });
+}
+
+const blocks = [...stdin.matchAll(/```json\n([\s\S]*?)\n```/g)].map(match => JSON.parse(match[1]));
+const out = [];
+const emit = line => out.push(JSON.stringify(line));
+let state = world();
+const scenario = state.scenario ?? {};
+const failure = (scenario.fail ?? {})[kind] ?? (scenario.fail ?? {})['*'];
+// 场景 take_lock：这次调用期间锁被判为无主、由另一轮接手（锁目录换成别人的 owner）。
+if ((scenario.take_lock ?? null) === kind) {
+  const lock = join(state.capture_home, 'round.lock');
+  rmSync(lock, { recursive: true, force: true });
+  mkdirSync(lock);
+  writeFileSync(join(lock, 'owner'), JSON.stringify({ pid: 1, round_id: 'other-round', started_at: '2026-11-17T00:00:00.000Z' }) + '\n');
+}
+const usage = { input_tokens: 1000, output_tokens: 50, cache_creation_input_tokens: 10, cache_read_input_tokens: 200 };
+
+function finish(code) {
+  process.stdout.write(out.map(line => line + '\n').join(''));
+  writeRecord();
+  process.exit(code);
+}
+
+
+function run() {
+  if (failure === 'garbage') { process.stdout.write('this is not json\n'); process.exit(0); }
+  if (agent === 'codex' && failure === 'world_down') {
+    process.stderr.write('ERROR codex_core::session: Failed to create session: required MCP servers failed to initialize: world: handshaking with MCP server failed: AuthRequired\n');
+    process.exit(1);
+  }
+  if (agent === 'claude') {
+    emit({ type: 'system', subtype: 'init', cwd: process.cwd(), session_id: 'stub', tools: failure === 'world_down' ? [] : tools.map(t => PREFIX + t),
+      mcp_servers: [{ name: 'plugin:world:world', status: failure === 'world_down' ? 'failed' : 'connected', source: 'plugin' }], model: 'stub' });
+  } else {
+    emit({ type: 'thread.started', thread_id: 'stub' });
+    emit({ type: 'turn.started' });
+  }
+  if (failure === 'login' || failure === 'network') {
+    const message = failure === 'login' ? 'Invalid API key · Fix external API key' : 'API Error: Connection refused (ECONNREFUSED)';
+    if (agent === 'claude') emit({ type: 'result', subtype: 'success', is_error: true, result: message, api_error_status: failure === 'login' ? 401 : null, usage });
+    else {
+      const text = failure === 'login' ? 'unexpected status 401 Unauthorized: Incorrect API key provided' : 'stream disconnected before completion: error sending request for url';
+      emit({ type: 'error', message: text });
+      emit({ type: 'turn.failed', error: { message: text } });
+    }
+    return finish(1);
+  }
+  let final = 'done';
+  if (failure === 'world_down') {
+    // world 连不上时真模型照样会答一份；这里故意交一份全是 null 的结果，启动脚本必须不收。
+    final = JSON.stringify({ results: (blocks.at(-1)?.items ?? []).map(({ item_id, item_version }) => ({ item_id, item_version, result: null })) });
+  } else if (kind === 'judge') final = judge();
+  else if (kind === 'send') send();
+  else if (kind === 'report') report();
+  if (agent === 'claude') {
+    emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: final }] } });
+    emit({ type: 'result', subtype: 'success', is_error: false, result: final, usage, permission_denials: [] });
+  } else {
+    emit({ type: 'item.completed', item: { id: 'item_final', type: 'agent_message', text: final } });
+    emit({ type: 'turn.completed', usage: { input_tokens: 1000, cached_input_tokens: 200, output_tokens: 50 } });
+  }
+  finish(failure === 'exit2' ? 2 : 0);
+}
+
+// 一次工具调用：模型发出调用，替身的 world 作答，两边各出一条事件。
+let id = 0;
+function tool(name, args) {
+  id += 1;
+  let body;
+  if (!tools.includes(name)) body = null;
+  else body = answer(name, args);
+  record.tool_calls.push({ name, args, body });
+  // 回执丢了：world 已经收下，CLI 在把工具结果写出来之前就断了。
+  if (scenario.lose_receipt && name === 'world_app_sources_ingest' && body && !body.error) {
+    if (agent === 'claude') emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `toolu_${id}`, name: PREFIX + name, input: args }] } });
+    else emit({ type: 'item.started', item: { id: `item_${id}`, type: 'mcp_tool_call', server: 'world', tool: name, arguments: args, result: null, error: null, status: 'in_progress' } });
+    finish(1);
+  }
+  const text = body === null ? `unsupported call: ${name}` : JSON.stringify(body);
+  const isError = body === null || !!body.error;
+  if (agent === 'claude') {
+    emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `toolu_${id}`, name: PREFIX + name, input: args }] } });
+    // 真 claude：返回超过约 50 KB 时模型只看到一句「已存到文件」，完整的返回在 tool_use_result 里，文件存在 projects 下（实测）。
+    let shown = [{ type: 'text', text }];
+    if (text.length > 50000) {
+      const config = process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME, '.claude');
+      const saved = join(config, 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'), 'stub-session', 'tool-results');
+      mkdirSync(saved, { recursive: true });
+      writeFileSync(join(saved, `toolu_${id}.json`), JSON.stringify([{ type: 'text', text }]));
+      shown = `<persisted-output>\nOutput too large (${Math.round(text.length / 1024)}KB). Full output saved to: ${join(saved, `toolu_${id}.json`)}\n</persisted-output>`;
+    }
+    emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `toolu_${id}`, is_error: isError, content: shown }] },
+      tool_use_result: [{ type: 'text', text }] });
+  } else if (body !== null) {
+    const item = { id: `item_${id}`, type: 'mcp_tool_call', server: 'world', tool: name, arguments: args, result: null, error: null, status: 'in_progress' };
+    emit({ type: 'item.started', item });
+    emit({ type: 'item.completed', item: { ...item, result: { content: [{ type: 'text', text }], structured_content: null }, status: 'completed' } });
+  }
+  return body;
+}
+
+const key = item => `${item.item_id}@${item.item_version}`;
+const view = row => ({ import_id: row.import_id, version: 1, status: 'completed', selection_id: state.selection.selection_id,
+  selection_version: state.selection.version, source_item_id: row.item.item_id, source_version: row.item.item_version, item: row.item });
+
+function answer(name, args) {
+  if (name === 'world_app_sources_read') return { selection: state.selection };
+  if (name === 'world_app_sources_targets') {
+    return { selection_id: args.selection_id, selection_version: state.selection.version, since: args.since, targets: state.targets };
+  }
+  if (name === 'world_app_sources_imports') {
+    const size = args.limit ?? 50;
+    const start = args.cursor ? Number(args.cursor) : 0;
+    const page = state.imports.slice(start, start + size);
+    return { items: page.map(view), next_cursor: start + size < state.imports.length ? String(start + size) : null };
+  }
+  if (name === 'world_app_sources_ingest') {
+    const items = args.increment.items;
+    const rejected = items.filter(item => (scenario.reject ?? {})[key(item)] && !state.imports.some(row => key(row.item) === key(item)))
+      .map(item => ({ item_id: item.item_id, item_version: item.item_version, code: scenario.reject[key(item)] }));
+    if (rejected.length) {
+      return { error: { code: 'SOURCE_ITEMS_REJECTED', message: 'Some local capture items do not fit the selected targets.', rejected } };
+    }
+    const rows = [];
+    for (const item of items) {
+      const known = state.imports.find(row => key(row.item) === key(item));
+      if (known && JSON.stringify(sortKeys(known.item)) !== JSON.stringify(sortKeys(item))) {
+        return { error: { code: 'IDEMPOTENCY_CONFLICT', message: 'The same source item version has different increment content.' } };
+      }
+      rows.push(known ?? { import_id: randomUUID(), item });
+    }
+    for (const row of rows) if (!state.imports.includes(row)) state.imports.push(row);
+    state.ingests = [...(state.ingests ?? []), args];
+    save(state);
+    return { imports: rows.map(row => ({ ...view(row), ...(scenario.pad ? { padding: 'x'.repeat(scenario.pad) } : {}) })), business_successes: rows.length };
+  }
+  if (name === 'world_app_sources_report_run') {
+    state.runs = [...(state.runs ?? []), args];
+    save(state);
+    return { run: { request_key: args.request_key } };
+  }
+  return { error: { code: 'NOT_FOUND', message: name } };
+}
+
+const sortKeys = value => Array.isArray(value) ? value.map(sortKeys)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, sortKeys(value[k])])) : value;
+
+// 判断：先读选择和目标（模型照提示词做），再按场景里的规则给每条一个结果。
+function judge() {
+  const batch = blocks.at(-1);
+  record.batch = batch;
+  record.rules_present = stdin.includes('## 什么值得记') && stdin.includes('## 逐条提炼');
+  if (!scenario.skip_read) tool('world_app_sources_read', { selection_id: batch.selection_id });
+  const targets = scenario.skip_targets ? null : tool('world_app_sources_targets', { selection_id: batch.selection_id, since: batch.since });
+  if (targets && !targets.targets?.length) return '{"results":[]}';
+  const results = [];
+  for (const item of batch.items) {
+    if ((scenario.omit ?? []).some(text => item.text.includes(text))) continue;
+    const rule = Object.entries(scenario.decide ?? {}).find(([text]) => item.text.includes(text));
+    let result = rule ? rule[1] : null;
+    if (item.rejected && scenario.fix?.[item.rejected] !== undefined) result = scenario.fix[item.rejected];
+    results.push({ item_id: item.item_id, item_version: item.item_version, result });
+  }
+  for (const extra of scenario.extra_results ?? []) results.push(extra);
+  return (scenario.chatty ? '好的，结果如下：\n' : '') + JSON.stringify({ results });
+}
+
+// 送出：把提示词里的骨架照抄给工具；场景可以让它抄错一个字，或在送出时核对 results/ 里是否已落盘。
+function send() {
+  const home = state.capture_home;
+  const prompt = stdin;
+  let index = 0;
+  if (prompt.includes('调 `world_app_sources_imports`')) {
+    let args = blocks[index++];
+    for (let page = 0; page < 10; page += 1) {
+      const body = tool('world_app_sources_imports', args);
+      if (!body?.next_cursor) break;
+      args = { ...args, cursor: body.next_cursor };
+    }
+  }
+  record.persisted = [];
+  for (const increment of blocks.slice(index)) {
+    for (const item of increment.increment.items) {
+      const file = join(home, 'results', `${key(item)}.json`);
+      const stored = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+      const { item_id, item_version, locator, ...fields } = item;
+      record.persisted.push({ name: key(item), on_disk: !!stored,
+        same: !!stored && JSON.stringify(sortKeys(stored.result)) === JSON.stringify(sortKeys(fields)) });
+    }
+    let args = increment;
+    if (scenario.copy_error) {
+      args = structuredClone(increment);
+      const victim = args.increment.items.find(item => typeof item.value === 'string');
+      if (victim) victim.value += '。';
+    }
+    tool('world_app_sources_ingest', args);
+  }
+}
+
+function report() {
+  const args = structuredClone(blocks.at(-1));
+  if (scenario.report_copy_error) args.read_files += 1;
+  tool('world_app_sources_report_run', args);
+}
+
+if (failure === 'hang') { record.hung = true; writeRecord(); setInterval(() => {}, 1000); }
+else run();

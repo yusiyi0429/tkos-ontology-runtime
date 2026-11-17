@@ -1,4 +1,4 @@
-"""world 插件包：整棵公开树通过发布检查，每个技能目录都有同名 SKILL.md。"""
+"""world 与 world-capture 插件包：整棵公开树通过发布检查，每个技能目录都有同名 SKILL.md，钩子配置各自固定。"""
 import importlib.util
 import json
 import re
@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins/world"
+CAPTURE = ROOT / "plugins/world-capture"
 
 spec = importlib.util.spec_from_file_location("publish_world_marketplace", ROOT / "scripts/publish_world_marketplace.py")
 publish = importlib.util.module_from_spec(spec)
@@ -15,16 +16,19 @@ assert spec.loader is not None
 spec.loader.exec_module(publish)
 
 
-def test_the_plugins_directory_passes_the_publish_checks_for_the_version_in_plugin_json(tmp_path):
-    """三份清单、两份市场清单、根目录条目、README 版本句与私有标记，都由发布脚本的同一份规则检查。
+def test_the_plugins_directory_passes_the_publish_checks_for_the_versions_in_plugin_json(tmp_path):
+    """每个插件的三份清单、两份市场清单、根目录条目、README 版本句与私有标记，都由发布脚本的同一份规则检查。
     检查的是 plugins/ 的副本，去掉本机杂物 .DS_Store 和 __pycache__（git 忽略它们，不会进提交）。"""
-    version = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))["version"]
+    versions = {plugin.name: json.loads((plugin / "plugin.json").read_text(encoding="utf-8"))["version"]
+                for plugin in (PLUGIN, CAPTURE)}
     shutil.copytree(ROOT / "plugins", tmp_path / "tree", ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
     release = publish.check_public_tree(tmp_path / "tree")
-    assert (release.plugin, release.version) == ("world", publish.Version.parse(version))
+    assert release.versions == {name: publish.Version.parse(version) for name, version in versions.items()}
     source = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     assert release.service <= publish.Version.parse(source), "插件不声明需要比本源码更新的服务"
-    assert version not in (ROOT / "plugins/README.md").read_text(encoding="utf-8"), "公开 README 不写版本号"
+    readme = (ROOT / "plugins/README.md").read_text(encoding="utf-8")
+    for version in versions.values():
+        assert version not in readme, "公开 README 不写版本号"
 
 
 def test_the_zip_command_in_the_connection_doc_names_the_plugin_version():
@@ -98,3 +102,48 @@ def test_one_mcp_server_key_world_in_every_config_and_all_point_at_one_url():
     for name, servers in configs.items():
         assert list(servers) == ["world"], f"{name} 的服务键必须是 'world'：改键会让所有成员重新登录一次，要改先通知成员"
     assert {servers["world"]["url"] for servers in configs.values()} == {"https://world.example.com/app/mcp"}
+
+
+CAPTURE_EVENTS = ["SessionStart", "Stop", "SessionEnd"]
+
+
+def test_world_capture_manifests_load_only_their_own_hook_files_and_bring_no_skills_or_mcp_server():
+    """world-capture 只带钩子：后台那一轮用 world 插件的连接和技能，所以它自己不带技能、不连 MCP。"""
+    claude = json.loads((CAPTURE / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+    codex = json.loads((CAPTURE / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))
+    assert claude["hooks"] == "./hooks/claude.json"
+    assert codex["hooks"] == "./hooks/codex.json"
+    for manifest in (claude, codex):
+        assert "skills" not in manifest and "mcpServers" not in manifest
+    for name in (".mcp.json", "mcp.json", "skills"):
+        assert not (CAPTURE / name).exists(), name
+
+
+def test_world_capture_claude_hooks_run_the_powershell_script_then_the_sh_script_as_claude():
+    hooks = json.loads((CAPTURE / "hooks/claude.json").read_text(encoding="utf-8"))["hooks"]
+    assert list(hooks) == CAPTURE_EVENTS
+    assert hooks["SessionStart"][0]["matcher"] == "startup|resume"
+    for event, groups in hooks.items():
+        [group] = groups
+        [hook] = group["hooks"]
+        assert hook["command"] == (
+            f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${{CLAUDE_PLUGIN_ROOT}}/hooks/capture.ps1" claude {event}; '
+            f'sh "${{CLAUDE_PLUGIN_ROOT}}/hooks/capture.sh" claude {event}; exit 0')
+        assert hook["timeout"] == 10
+
+
+def test_world_capture_codex_hooks_run_the_sh_script_and_on_windows_the_powershell_script_as_codex():
+    hooks = json.loads((CAPTURE / "hooks/codex.json").read_text(encoding="utf-8"))["hooks"]
+    assert list(hooks) == CAPTURE_EVENTS
+    for event, groups in hooks.items():
+        [group] = groups
+        assert group["matcher"] == ("startup|resume" if event == "SessionStart" else "*")
+        [hook] = group["hooks"]
+        assert hook["command"] == f'sh "${{PLUGIN_ROOT}}/hooks/capture.sh" codex {event}'
+        assert hook["commandWindows"] == (
+            f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${{PLUGIN_ROOT}}/hooks/capture.ps1" codex {event}')
+    assert (CAPTURE / "hooks/capture.sh").is_file() and (CAPTURE / "hooks/capture.ps1").is_file()
+
+
+def test_world_capture_hooks_directory_holds_only_the_two_named_hook_files_never_a_default_hooks_json():
+    assert sorted(path.name for path in (CAPTURE / "hooks").glob("*.json")) == ["claude.json", "codex.json"]

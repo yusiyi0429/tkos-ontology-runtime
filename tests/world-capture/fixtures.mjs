@@ -1,0 +1,240 @@
+// 合成样例：每个样例按轮给出字节，整份文件是各轮依次相接，轮与轮之间就是钩子触发的位置（每轮结束）。
+// 内容全部是编造的，不取任何真实会话。样例在代码里按字节拼出来，CRLF、BOM、0x7F 这类字节不经 git 换行转换。
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+export const CLAUDE = 'claude-session-jsonl/1';
+export const CODEX = 'codex-rollout-jsonl/1';
+
+const lines = (rows, eol = '\n') => Buffer.from(rows.map(row => (typeof row === 'string' ? row : JSON.stringify(row)) + eol).join(''));
+const library = name => readFileSync(fileURLToPath(new URL(`../../packages/world-capture/tests/fixtures/${name}`, import.meta.url)));
+
+// Claude Code 的行
+const S = 'syn-claude-session';
+const cu = (uuid, timestamp, content, extra = {}) => ({ type: 'user', sessionId: S, uuid, timestamp, message: { role: 'user', content }, ...extra });
+const ca = (uuid, id, timestamp, content, extra = {}) => ({ type: 'assistant', sessionId: S, uuid, timestamp,
+  message: { id, role: 'assistant', content: typeof content === 'string' ? [{ type: 'text', text: content }] : content }, ...extra });
+const toolResult = (uuid, timestamp, body) => cu(uuid, timestamp, [{ type: 'tool_result', tool_use_id: 'toolu_syn', content: body }]);
+
+// Codex 的行
+const meta = (id, payload = {}) => ({ type: 'session_meta', timestamp: '2026-10-28T01:59:00Z', payload: { id, cwd: '/syn/project', ...payload } });
+const um = (timestamp, message) => ({ type: 'event_msg', timestamp, payload: { type: 'user_message', message } });
+const ru = (timestamp, text) => ({ type: 'response_item', timestamp, payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+const ra = (timestamp, text, extra = { phase: 'final_answer' }) => ({ type: 'response_item', timestamp,
+  payload: { type: 'message', role: 'assistant', ...extra, content: [{ type: 'output_text', text }] } });
+const tc = (timestamp, turn, message) => ({ type: 'event_msg', timestamp, payload: { type: 'task_complete', turn_id: turn, last_agent_message: message } });
+const icu = (timestamp, id, text) => ({ type: 'event_msg', timestamp, payload: { type: 'item_completed', item: { type: 'UserMessage', id, content: [{ type: 'text', text }] } } });
+const ica = (timestamp, id, text, kind = 'text') => ({ type: 'event_msg', timestamp,
+  payload: { type: 'item_completed', item: { type: 'AgentMessage', id, phase: 'final_answer', content: [{ type: kind, text }] } } });
+const call = (timestamp, name, args) => ({ type: 'response_item', timestamp, payload: { type: 'function_call', name, arguments: args, call_id: 'call_syn' } });
+const output = (timestamp, text) => ({ type: 'response_item', timestamp, payload: { type: 'function_call_output', call_id: 'call_syn', output: text } });
+
+const tricky = '含"引号"与\\反斜杠\b\f\n\r\t、控制\u0001\u001f、删除\u007f、<标签> & 符号、😀𝟘、\u2028\u2029、中间\ufeffBOM';
+
+const claude = {
+  'library-claude-session': [library('claude-session.jsonl')],
+  'claude-text-edges': [
+    lines([
+      cu('u1', '2026-10-28T10:00:00+08:00', tricky),
+      ca('a1', 'm1', '2026-10-28T10:00:05+08:00', [{ type: 'thinking', thinking: '合成思考\ud800' },
+        { type: 'text', text: '先看一下' }, { type: 'tool_use', id: 'toolu_syn', name: 'Bash', input: { command: 'echo \udc00 孤立代理' } }]),
+      toolResult('u2', '2026-10-28T10:00:06+08:00', '合成工具输出\ud83d'),
+      ca('a2', 'm2', '2026-10-28T10:00:09+08:00', `答复：${tricky}\u0000结尾`),
+    ]),
+    lines([
+      cu('u3', '2026-10-28T10:01:00+08:00', [{ type: 'text', text: '块一' }, { type: 'image', source: { type: 'base64', data: 'AAAA' } },
+        { type: 'text', text: '   \n ' }, { type: 'text', text: '块二' }]),
+      ca('a3', 'm3', '2026-10-28T10:01:05+08:00', [{ type: 'text', text: '前一段' }, { type: 'text', text: '<b>后一段</b> & 结束' }]),
+    ]),
+    lines([
+      cu('u4', '2026-10-28T10:02:00+08:00', ' \t\n 前导空白的请求  '),
+      ca('a4', 'm4', '2026-10-28T10:02:05+08:00', '前导空白的答复'),
+      cu('u5', '2026-10-28T10:03:00+08:00', '\u3000\u00a0<不是请求：全角空格后是尖括号'),
+      cu('u6', '2026-10-28T10:03:01+08:00', '\u0085<NEL 不算空白，这是请求'),
+      ca('a6', 'm6', '2026-10-28T10:03:05+08:00', 'NEL 那一轮的答复'),
+    ]),
+    lines([
+      cu('u7', '2026-10-28T10:04:00+08:00', '\u200b零宽空格开头也是请求'),
+      ca('a7', 'm7', '2026-10-28T10:04:05+08:00', '零宽那一轮的答复'),
+    ]),
+  ],
+  'claude-meta-sidechain': [
+    lines([
+      { type: 'summary', summary: '合成摘要', leafUuid: 'u1' },
+      { type: 'file-history-snapshot', messageId: 'x', snapshot: {} },
+      cu('u1', '2026-10-28T02:10:00Z', '核对合成计划。'),
+      cu('u1m', '2026-10-28T02:10:01Z', [{ type: 'text', text: '这条是 meta，不算请求' }], { isMeta: true }),
+      cu('u1s', '2026-10-28T02:10:02Z', '支线请求不记', { isSidechain: true }),
+      ca('a1s', 'm1s', '2026-10-28T02:10:03Z', '支线答复不记', { isSidechain: true }),
+      { type: 'system', subtype: 'informational', sessionId: S, timestamp: '2026-10-28T02:10:04Z', content: '系统行' },
+      ca('a1', 'm1', '2026-10-28T02:10:05Z', '中间一句'),
+      cu('u1c', '2026-10-28T02:10:06Z', 'Caveat: The messages below were generated by the user while running local commands.'),
+      cu('u1l', '2026-10-28T02:10:07Z', '<local-command-stdout>合成输出</local-command-stdout>'),
+      cu('u1a', '2026-10-28T02:10:08Z', '# AGENTS.md instructions for /syn'),
+      cu('u1w', '2026-10-28T02:10:09Z', '  \n\t '),
+      ca('a1b', 'm1b', '2026-10-28T02:10:10Z', '这一轮最后的答复'),
+      cu('u1i', '2026-10-28T02:10:11Z', [{ type: 'text', text: '[Request interrupted by user]' }]),
+    ]),
+    lines([
+      cu('u2', '2026-10-28T02:11:00Z', '第二个请求', { isSidechain: false, isMeta: false }),
+      ca('a2', 'm2', '2026-10-28T02:11:05Z', [{ type: 'tool_use', id: 't', name: 'Read', input: {} }]),
+      ca('a2b', 'm2b', '2026-10-28T02:11:06Z', [{ type: 'text', text: '  ' }]),
+      ca('a2c', 'm2c', '2026-10-28T02:11:07Z', '第二轮答复'),
+      cu('u2s', '2026-10-28T02:11:08Z', 'sidechain 为 0 时不算支线', { isSidechain: 0 }),
+      ca('a2d', 'm2d', '2026-10-28T02:11:09Z', '支线标记为 0 的答复'),
+      cu('u2e', '2026-10-28T02:11:10Z', 'isMeta 为空串时照常是请求', { isMeta: '' }),
+      ca('a2e', 'm2e', '2026-10-28T02:11:11Z', 'isMeta 空串那一轮的答复'),
+    ]),
+  ],
+  'claude-self-report': [
+    lines([cu('d1', '2026-10-28T03:00:00Z', '/world-daily'), ca('d1a', 'dm1', '2026-10-28T03:00:05Z', '日进展答复不记')]),
+    lines([cu('k1', '2026-10-28T03:01:00Z', '普通请求一'), ca('k1a', 'km1', '2026-10-28T03:01:05Z', '普通答复一')]),
+    lines([cu('d2', '2026-10-28T03:02:00Z', '/world:world-source-extract 处理待提炼'), ca('d2a', 'dm2', '2026-10-28T03:02:05Z', '提炼答复不记')]),
+    lines([cu('d3', '2026-10-28T03:03:00Z', '<command-name>/world:world-daily</command-name>\n<command-message>world-daily</command-message>'),
+      ca('d3a', 'dm3', '2026-10-28T03:03:05Z', '命令式日进展答复不记')]),
+    lines([cu('k2', '2026-10-28T03:04:00Z', '核对来源覆盖。'),
+      cu('k2m', '2026-10-28T03:04:01Z', [{ type: 'text', text: 'Base directory for this skill: /syn/.claude/plugins/world/skills/world-daily\n\n# 合成技能正文' }], { isMeta: true }),
+      ca('k2a', 'km2', '2026-10-28T03:04:05Z', '加载日进展技能后的答复不记')]),
+    lines([cu('k3', '2026-10-28T03:05:00Z', '/world-daily-notes 整理'), ca('k3a', 'km3', '2026-10-28T03:05:05Z', '相近名字照常记')]),
+    lines([cu('k4', '2026-10-28T03:06:00Z', '/world-source-extractor 不是那个技能'), ca('k4a', 'km4', '2026-10-28T03:06:05Z', 'extractor 照常记')]),
+    lines([cu('d4', '2026-10-28T03:07:00Z', '/world-source-extract处理'), ca('d4a', 'dm4', '2026-10-28T03:07:05Z', '紧跟汉字也是提炼调用')]),
+    lines([cu('d5', '2026-10-28T03:08:00Z', '  /skill:tkos-world-daily 定时运行'), ca('d5a', 'dm5', '2026-10-28T03:08:05Z', '前导空白也排除')]),
+    lines([cu('k5', '2026-10-28T03:09:00Z', '顺手写个日进展'), ca('k5a', 'km5', '2026-10-28T03:09:02Z', '写之前的结论'),
+      ca('k5b', 'km5b', '2026-10-28T03:09:03Z', [{ type: 'text', text: '这就写' },
+        { type: 'tool_use', id: 't', name: 'mcp__plugin_world_world__world_record_event', input: { title: '【日进展】合成' } }]),
+      ca('k5c', 'km5c', '2026-10-28T03:09:05Z', '写完之后的答复不记')]),
+    lines([cu('d6', '2026-10-28T03:10:00Z', '<skill name="world-daily" location="/syn/skills/world-daily/SKILL.md">\n正文\n</skill>'),
+      ca('d6a', 'dm6', '2026-10-28T03:10:05Z', 'pi 式技能正文也排除')]),
+    lines([cu('k6', '2026-10-28T03:11:00Z', '日进展之后的普通请求'),
+      cu('k6m', '2026-10-28T03:11:01Z', [{ type: 'text', text: 'Base directory for this skill: /syn\r/world-daily' }], { isMeta: true }),
+      ca('k6a', 'km6', '2026-10-28T03:11:05Z', '回车把那一行断开了，照常记')]),
+    lines([cu('k7', '2026-10-28T03:12:00Z', '再一个请求'),
+      cu('k7m', '2026-10-28T03:12:01Z', [{ type: 'text', text: 'Base directory for this skill: C:\\syn\\skills\\world-source-extract  \n\n# 正文' }], { isMeta: true }),
+      ca('k7a', 'km7', '2026-10-28T03:12:05Z', 'Windows 路径的提炼技能也排除')]),
+    lines([cu('k8', '2026-10-28T03:13:00Z', '最后一个普通请求'), ca('k8a', 'km8', '2026-10-28T03:13:05Z', '最后的普通答复')]),
+  ],
+  'claude-pending': [
+    lines([cu('p1', '2026-10-28T04:00:00Z', '多段答复的请求'), ca('p1a', 'pm1', '2026-10-28T04:00:01Z', [{ type: 'text', text: '中间答复 A' },
+      { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'true' } }]), toolResult('p1r', '2026-10-28T04:00:02Z', 'ok'),
+    ca('p1b', 'pm1b', '2026-10-28T04:00:03Z', '最终答复 B'), ca('p1c', 'pm1c', '2026-10-28T04:00:04Z', [{ type: 'tool_use', id: 't2', name: 'X', input: {} }])]),
+    lines([cu('p2', '2026-10-28T04:01:00Z', '两块文字'), ca('p2a', 'pm2', '2026-10-28T04:01:01Z', [{ type: 'text', text: 'x' }, { type: 'text', text: 'y' }])]),
+    lines([cu('p3', '2026-10-28T04:02:00Z', '被打断、没有答复的请求')]),
+    lines([cu('p4', '2026-10-28T04:03:00Z', '接着问'), ca('p4a', 'pm4', '2026-10-28T04:03:01Z', '接着答')]),
+  ],
+  'claude-ids': [
+    lines([
+      cu('i1', '2026-10-28T05:00:00Z', 'message 没有 id，用 uuid'),
+      { type: 'assistant', sessionId: S, uuid: 'i1a', timestamp: '2026-10-28T05:00:01Z', message: { role: 'assistant', content: [{ type: 'text', text: '没有 message.id' }] } },
+    ]),
+    lines([
+      { type: 'user', sessionId: S, timestamp: '2026-10-28T05:01:00Z', message: { role: 'user', content: '连 uuid 都没有，用时间' } },
+      { type: 'assistant', sessionId: S, uuid: 'i2a', timestamp: '2026-10-28T05:01:01Z', message: { id: null, role: 'assistant', content: [{ type: 'text', text: 'message.id 为 null 时用 uuid' }] } },
+    ]),
+    lines([
+      { type: 'user', sessionId: 'syn-claude-resumed', uuid: 'i3', timestamp: '2026-10-28T05:02:00Z', message: { role: 'user', content: '换了 sessionId 的行' } },
+      { type: 'assistant', sessionId: S, uuid: 'i3a', timestamp: '2026-10-28T05:02:01Z', message: { id: false, role: 'assistant', content: [{ type: 'text', text: 'message.id 为 false 时就用 false' }] } },
+    ]),
+    lines([
+      { type: 'user', uuid: 'i4', timestamp: '2026-10-28T05:03:00Z', message: { role: 'user', content: '没有 sessionId 的行' } },
+      { type: 'assistant', sessionId: null, uuid: 'i4a', timestamp: '2026-10-28T05:03:01Z', message: { id: 'm4', role: 'assistant', content: [{ type: 'text', text: 'sessionId 为 null' }] } },
+    ]),
+  ],
+  'claude-time': [
+    ...[
+      '2026-10-28T10:00:00+08:00', '2026-10-28T02:00:00.5Z', '2026-10-28T02:00:00.123456789Z', '2026-12-31T23:30:00-01:00',
+      '2028-02-29T12:00:00Z', '2026-10-28T02:00:00.000+00:00', '2026-10-28T10:00:00+23:59', '2026-10-28T10:00:59.9999Z',
+      '0001-01-01T00:00:00+01:00', '9999-12-31T23:59:59-01:00',
+      '2026-10-28t02:00:00z', '2026-02-30T00:00:00Z', '2026-10-28T02:00:00', undefined, '2026-10-28T02:00:60Z',
+      '2026-10-28 02:00:00Z', '２０２６-10-28T02:00:00Z', '2026-10-28T02:00:00Z\n', '2026-10-28T02:00:00.Z', '2026-10-28T24:00:00Z',
+      '2026-10-28T02:00:00+24:00', '0000-01-01T00:00:00Z',
+    ].map((timestamp, n) => lines([cu(`t${n}`, timestamp, `时间样例 ${n}`), ca(`t${n}a`, `tm${n}`, timestamp, `时间样例 ${n} 的答复`)])),
+  ],
+  'claude-history': [
+    ...['2026-10-28T02:00:00.4999Z', '2026-10-28T02:00:00.5Z', '2026-10-28T02:00:00.50Z', '2026-10-28T02:00:00.5001Z',
+      '2026-10-28T01:59:59Z', '2026-10-28T10:00:00.5+08:00', '2026-10-28T10:00:00.4+08:00'].map((timestamp, n) =>
+      lines([cu(`h${n}`, timestamp, `历史样例 ${n}`), ca(`h${n}a`, `hm${n}`, timestamp, `历史样例 ${n} 的答复`)])),
+  ],
+  'claude-long': [
+    lines([cu('l1', '2026-10-28T06:00:00Z', ('很长的请求，含"引号"与\n换行。').repeat(60000)),
+      ca('l1a', 'lm1', '2026-10-28T06:00:05Z', ('长答复 \\ "x"\t').repeat(30000))]),
+    lines([cu('l2', '2026-10-28T06:01:00Z', '长行之后的短请求'), ca('l2a', 'lm2', '2026-10-28T06:01:05Z', '短答复')]),
+  ],
+};
+
+// 同一份 Claude 内容，换成 CRLF 行尾，文件开头和中间一行各带一个 BOM，再插几处空行。
+const crlfRows = [
+  cu('c1', '2026-10-28T07:00:00Z', 'CRLF 文件里的请求'), ca('c1a', 'cm1', '2026-10-28T07:00:05Z', 'CRLF 文件里的答复'),
+];
+const crlfRows2 = [cu('c2', '2026-10-28T07:01:00Z', '第二轮请求'), ca('c2a', 'cm2', '2026-10-28T07:01:05Z', '第二轮答复')];
+claude['claude-crlf-bom'] = [
+  Buffer.concat([Buffer.from('\ufeff'), lines(crlfRows, '\r\n'), Buffer.from('\n\n')]),
+  Buffer.concat([Buffer.from('\ufeff' + JSON.stringify(crlfRows2[0]) + '\r\n'), lines(crlfRows2.slice(1), '\r\n')]),
+];
+
+const codex = {
+  'library-codex-old-session': [library('codex-old-session.jsonl')],
+  'codex-p1': [
+    lines([meta('syn-codex-p1'), ru('2026-10-28T08:00:00Z', '请合成核对一'), um('2026-10-28T08:00:00Z', '请合成核对一'),
+      call('2026-10-28T08:00:01Z', 'shell', '{"command":["true"]}'), output('2026-10-28T08:00:02Z', '工具输出不记'),
+      ra('2026-10-28T08:00:03Z', '中途说明', { phase: 'commentary' }), tc('2026-10-28T08:00:04Z', 'turn-1', '核对一完成')]),
+    lines([ru('2026-10-28T08:01:00Z', '请合成核对二'), um('2026-10-28T08:01:00Z', '请合成核对二'), tc('2026-10-28T08:01:04Z', 'turn-2', '核对二完成')]),
+  ],
+  'codex-p2': [
+    lines([meta('syn-codex-p2'), ru('2026-10-28T08:10:00Z', '新格式请求一'), um('2026-10-28T08:10:00Z', '新格式请求一'),
+      icu('2026-10-28T08:10:00Z', 'item-u1', '新格式请求一'), ra('2026-10-28T08:10:02Z', '中途', { phase: 'commentary' }),
+      ica('2026-10-28T08:10:03Z', 'item-a1', '新格式答复一', 'Text'), ra('2026-10-28T08:10:03Z', '新格式答复一'),
+      tc('2026-10-28T08:10:04Z', 'turn-1', '新格式答复一')]),
+    lines([ru('2026-10-28T08:11:00Z', '新格式请求二'), um('2026-10-28T08:11:00Z', '新格式请求二'),
+      icu('2026-10-28T08:11:00Z', 'item-u2', '新格式请求二'), ica('2026-10-28T08:11:03Z', 'item-a2', '新格式答复二'),
+      tc('2026-10-28T08:11:04Z', 'turn-2', '新格式答复二')]),
+  ],
+  'codex-p0': [
+    lines([meta('syn-codex-p0'), ru('2026-10-28T08:20:00Z', '最老格式请求'), ra('2026-10-28T08:20:01Z', '中途', { phase: 'commentary' }),
+      ra('2026-10-28T08:20:02Z', '最老格式答复')]),
+    lines([ru('2026-10-28T08:21:00Z', '<environment_context>不是请求</environment_context>'), ru('2026-10-28T08:21:01Z', '第二个老格式请求'),
+      ra('2026-10-28T08:21:02Z', 'channel 为 final 的答复', { channel: 'final' })]),
+  ],
+  'codex-self-report': [
+    lines([meta('syn-codex-self'), um('2026-10-28T09:00:00Z', '$world-daily 定时运行'), tc('2026-10-28T09:00:05Z', 't1', '日进展答复不记')]),
+    lines([um('2026-10-28T09:01:00Z', '普通请求'), tc('2026-10-28T09:01:05Z', 't2', '普通答复')]),
+    lines([um('2026-10-28T09:02:00Z', '/world:world-source-extract'), tc('2026-10-28T09:02:05Z', 't3', '提炼答复不记')]),
+    lines([um('2026-10-28T09:03:00Z', '顺手写日进展'), call('2026-10-28T09:03:01Z', 'mcp__world__world_record_event', '{"title":"【日进展】合成"}'),
+      tc('2026-10-28T09:03:05Z', 't4', '写完之后的答复不记')]),
+    lines([um('2026-10-28T09:04:00Z', '自定义工具写日进展'),
+      { type: 'response_item', timestamp: '2026-10-28T09:04:01Z', payload: { type: 'custom_tool_call', name: 'world_record_event', input: '【日进展】' } },
+      tc('2026-10-28T09:04:05Z', 't5', '自定义工具之后不记')]),
+    lines([um('2026-10-28T09:05:00Z', 'MCP 写日进展'),
+      { type: 'event_msg', timestamp: '2026-10-28T09:05:01Z', payload: { type: 'item_completed', item: { type: 'McpToolCall', tool: 'world_record_event', arguments: { title: '【日进展】合成' } } } },
+      tc('2026-10-28T09:05:05Z', 't6', 'MCP 之后不记')]),
+    lines([um('2026-10-28T09:06:00Z', '/world-daily-notes 整理'), tc('2026-10-28T09:06:05Z', 't7', '相近名字照常记')]),
+    lines([um('2026-10-28T09:07:00Z', '写日进展但没有那个标记'), call('2026-10-28T09:07:01Z', 'mcp__world__world_record_event', { title: '普通事件' }),
+      tc('2026-10-28T09:07:05Z', 't8', '没有日进展标记，照常记')]),
+  ],
+  'codex-text-edges': [
+    lines([meta('syn-codex-edges'), um('2026-10-28T09:10:00+08:00', tricky), output('2026-10-28T09:10:01+08:00', '孤立代理在工具输出里\ud800'),
+      tc('2026-10-28T09:10:05+08:00', 'turn-e1', `答复：${tricky}`)]),
+    lines([um('2026-10-28T09:11:00+08:00', '   '), um('2026-10-28T09:11:01+08:00', '空白请求之后的请求'), tc('2026-10-28T09:11:05+08:00', 'turn-e2', '  ')]),
+  ],
+  'codex-ids': [
+    lines([meta('syn-codex-ids'), um('2026-10-28T09:20:00Z', '有时间的请求'),
+      { type: 'event_msg', timestamp: '2026-10-28T09:20:05Z', payload: { type: 'task_complete', last_agent_message: '没有 turn_id，用时间' } }]),
+    lines([{ type: 'event_msg', payload: { type: 'user_message', message: '没有时间的请求' } }, tc('2026-10-28T09:21:05Z', 'turn-i2', '没有时间那轮的答复')]),
+  ],
+  'codex-subagent': [
+    lines([meta('syn-codex-sub', { thread_source: 'subagent' }), um('2026-10-28T09:30:00Z', '子 Agent 请求'), tc('2026-10-28T09:30:05Z', 's1', '子 Agent 答复')]),
+  ],
+  'codex-subagent-source': [
+    lines([meta('syn-codex-sub2', { source: { subagent: { parent: 'x' } } }), um('2026-10-28T09:31:00Z', '子 Agent 请求'), tc('2026-10-28T09:31:05Z', 's2', '子 Agent 答复')]),
+  ],
+  'codex-crlf-bom': [
+    Buffer.concat([Buffer.from('\ufeff'), lines([meta('syn-codex-crlf'), um('2026-10-28T09:40:00Z', 'CRLF 请求'), tc('2026-10-28T09:40:05Z', 'c1', 'CRLF 答复')], '\r\n')]),
+    Buffer.concat([Buffer.from('\n'), lines([um('2026-10-28T09:41:00Z', 'CRLF 第二个请求'), tc('2026-10-28T09:41:05Z', 'c2', 'CRLF 第二个答复')], '\r\n')]),
+  ],
+};
+
+export const fixtures = [
+  ...Object.entries(claude).map(([name, turns]) => ({ name, agent: 'claude', format: CLAUDE, turns })),
+  ...Object.entries(codex).map(([name, turns]) => ({ name, agent: 'codex', format: CODEX, turns })),
+];
+
+export const rows = { cu, ca, meta, um, tc, icu, ica, lines };

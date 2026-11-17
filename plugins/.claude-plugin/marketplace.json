@@ -3,6 +3,7 @@
   "owner": { "name": "ExampleOrg" },
   "metadata": { "description": "ExampleOrg 成员接入 world 的插件。" },
   "plugins": [
-    { "name": "world", "source": "./world" }
+    { "name": "world", "source": "./world" },
+    { "name": "world-capture", "source": "./world-capture" }
   ]
 }

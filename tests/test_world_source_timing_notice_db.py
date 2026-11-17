@@ -8,9 +8,9 @@ import pytest
 import psycopg
 
 from memory_service_runtime.governed.world_app_source_pending import unresolved
-from memory_service_runtime.governed import control, db, task_writeback_routes as writeback
+from memory_service_runtime.governed import control, db, task_writeback_engine as writeback
 from memory_service_runtime.governed.errors import GovernedError
-from memory_service_runtime.governed.world_app_routes import TaskSubmission, _execution_command
+from memory_service_runtime.governed.world_app_tasks import TaskSubmission, _execution_command
 from memory_service_runtime.governed.world_source_notice_reads import read_context
 from tests.test_task_writeback_db import world, seeded_world  # noqa: F401
 from tests.test_world_app_sources_db import _prepared_definition, _confirm

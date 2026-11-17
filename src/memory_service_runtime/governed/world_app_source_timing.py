@@ -56,7 +56,7 @@ def _linked_roots(conn, ctx, request):
 
 
 def note_submission(request, confirmation, command, token, *, saved_work_item=False):
-    from . import task_writeback_routes as writeback
+    from . import task_writeback_engine as writeback
 
     with db.transaction(token) as (conn, ctx):
         require_source_person(conn, ctx, write=True)

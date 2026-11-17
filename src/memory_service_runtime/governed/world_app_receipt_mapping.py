@@ -3,6 +3,7 @@ import re
 
 from . import canon, readers, world_v03_readers
 from .models import ActionRequest
+from .task_writeback_models import Conclusion
 from .world_v03_models import parse_ref
 
 
@@ -60,7 +61,7 @@ def prepare_service_decision_proof(conn, ctx, action, event_ref=None, *, conclus
     """Before a new write, match the exact shared proposal; no personal confirmation is copied."""
     if ctx.principal_type != "human":
         return None
-    from . import task_writeback_routes as task_writeback
+    from . import task_writeback_engine as task_writeback
     from .world_app_sources_models import source_item_from_event
     from .world_app_sources_mapping import map_item, source_operation_params
     from .task_writeback import prepare_change
@@ -75,7 +76,7 @@ def prepare_service_decision_proof(conn, ctx, action, event_ref=None, *, conclus
     rows = world_v03_readers.event_rows(conn, ctx, "e.event_id=%s::uuid", [event_ref.removeprefix("event:")], about=None)
     event = world_v03_readers.event_views(conn, ctx, rows)[0]
     item = source_item_from_event(event)
-    expected_conclusion = task_writeback.Conclusion(event_ref=event_ref, conclusion_id=item.item_id, source_version=item.item_version,
+    expected_conclusion = Conclusion(event_ref=event_ref, conclusion_id=item.item_id, source_version=item.item_version,
         classification=item.classification, quote=item.quote, locator=item.locator)
     if conclusion is not None and conclusion != expected_conclusion:
         return None
@@ -121,7 +122,7 @@ def service_decision_result(conn, ctx, source_event):
     """Read only public business history linked by the same-transaction proposal proof."""
     from .world_app_sources_models import source_item_from_event
     from .world_app_sources_mapping import map_item
-    from . import task_writeback_routes as task_writeback
+    from . import task_writeback_engine as task_writeback
 
     row = conn.execute("""SELECT r.* FROM gov_world_app_receipt_mappings m
         JOIN gov_action_receipts r ON r.scope_id=m.scope_id AND r.receipt_id=m.receipt_id

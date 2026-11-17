@@ -92,6 +92,6 @@ Record 的 subject_refs 钉不可变历史修订，不因对象后来有新 head
 
 MCP 接线只合并 work_items 的 TOOLS/READS/POSTS。三个 GET（列表、当前/历史项、只读结果）属于 READS；其余七个写工作流的操作属于 POSTS，不放到只读工具面。模板 POST 的 item_id 写入路径并从 JSON 体剔除，其他字段原样转发；原静态 POST 行为保持不变。
 
-公共依赖是 `world_app_routes` 的 TaskRequest/Submission/Verification 与 submit_task/verify_task，以及 `world_app_personal_routes` 的 PersonalRequest/Submission/Verification 与 submit_personal/verify_personal。普通 Record 分支由 world_app_requests_record 绑定原命令，直接调用原 service、回执和事件读侧，不改核心 reason 或另造业务引擎；0045/0046 不变，没有新增迁移。
+公共依赖是 `world_app_tasks` 的 TaskRequest/Submission/Verification 与 submit_saved_task/verify_task，以及 `world_app_personal_routes` 的 PersonalRequest/Submission/Verification 与 submit_personal/verify_personal。普通 Record 分支由 world_app_requests_record 绑定原命令，直接调用原 service、回执和事件读侧，不改核心 reason 或另造业务引擎；0045/0046 不变，没有新增迁移。
 
 `tests/test_read_only_credential.py` 的新增非 GET 入口分类全部为 REFUSED：保存、附加请求、确认、提交、恢复记录、原样重试、拒绝。GET 列表、当前/历史项和只读结果核对可读。公共测试名单与 MCP 工具清单由主代理统一更新。

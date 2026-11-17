@@ -3,7 +3,7 @@ from datetime import date
 
 from . import canon
 from .task_quality import repair_fields
-from .task_writeback_routes import ComponentChange, DependencyChange, StateBlockDelta, StateChange
+from .task_writeback_models import ComponentChange, DependencyChange, StateBlockDelta, StateChange
 from .world_v03_models import ObjectRefText, parse_ref
 from pydantic import TypeAdapter, ValidationError
 

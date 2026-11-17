@@ -28,7 +28,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 ## 架构
 
-`governed/` 的 import 分层（路由 → 服务 → 协议、生命周期与读取 → 库与基础件）和「各版本模块不直接互引」由 import-linter 守：`uv run lint-imports`，CI 也跑；规则与例外在 `pyproject.toml` 的 `[tool.importlinter]`。例外只减不加；新增版本模块要加进对应清单。分层契约开了 `exhaustive`：`governed/` 下每个顶层模块都要归进某一层，新模块不归层 `lint-imports` 直接失败。各协议版本共用的严格标量与模型基类（`CanonicalUUID`、`NEStr`、`PositiveInt`、`StrictModel`）放在基础件层的 `strict_types.py`，不属于任何一个家族；游标编解码和查询参数白名单（`encode_cursor`、`decode_cursor`、`strict_query` 等）放在同一层的 `list_query.py`。World 0.2/0.3 的模型、列表和各 world 路由只从这两处取，不经 `workbench`。
+`governed/` 的 import 分层（路由 → 服务 → 协议、生命周期与读取 → 库与基础件）和「各版本模块不直接互引」由 import-linter 守：`uv run lint-imports`，CI 也跑；规则与例外在 `pyproject.toml` 的 `[tool.importlinter]`。例外只减不加；新增版本模块要加进对应清单。分层契约开了 `exhaustive`：`governed/` 下每个顶层模块都要归进某一层，新模块不归层 `lint-imports` 直接失败。路由层只放 `routes` 与 `*_routes`，路由模块也都在路由层（`tests/test_governed_layers.py` 守着）：别的模块要用路由模块里的请求模型或函数，把模型挪到 `*_models`、函数挪到不是路由的模块（如 `task_writeback_models`、`task_writeback_engine`、`world_app_tasks`），不要把引用方写进路由层。各协议版本共用的严格标量与模型基类（`CanonicalUUID`、`NEStr`、`PositiveInt`、`StrictModel`）放在基础件层的 `strict_types.py`，不属于任何一个家族；游标编解码和查询参数白名单（`encode_cursor`、`decode_cursor`、`strict_query` 等）放在同一层的 `list_query.py`。World 0.2/0.3 的模型、列表和各 world 路由只从这两处取，不经 `workbench`。
 
 ### 进程与 HTTP 边界
 

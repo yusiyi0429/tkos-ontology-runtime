@@ -5,12 +5,13 @@ from uuid import UUID
 
 import psycopg
 
-from . import canon, checkpoints, db, readers, service, task_writeback_routes as task_writeback, world_v03_readers
+from . import canon, checkpoints, db, readers, service, task_writeback_engine as task_writeback, world_v03_readers
 from . import world_app_source_capture as capture
 from .errors import GovernedError
 from .models import ActionRequest
 from .task_quality import repair_fields
-from .world_app_routes import TaskRequest, prepare_task
+from .task_writeback_models import PrepareChange, VerifyTaskChange
+from .world_app_tasks import TaskRequest, prepare_task
 from .world_app_sources_guards import assert_selection_current, assert_source_history, assert_managed_record_source, require_source_person
 from .world_app_sources_mapping import map_item
 from .world_app_sources_models import SourceChoice, SourceItem
@@ -417,7 +418,7 @@ def _prepare_change(import_id, token):
                 "business_approval": "not_granted"}
             return sources.advance_import(conn, ctx, current, "task_prepared", {
                 **current["payload"], "candidate": candidate, "handler": candidate["required_handler"]})
-    incoming = task_writeback.PrepareChange.model_validate({"task_id": parse_ref(item.target_ref)["object_id"],
+    incoming = PrepareChange.model_validate({"task_id": parse_ref(item.target_ref)["object_id"],
         "source": {"event_ref": source_ref, "conclusion_id": item.item_id, "source_version": item.item_version,
                    "classification": item.classification, "quote": item.quote, "locator": item.locator}, "change": mapping["change"]})
     if service_source:
@@ -485,7 +486,7 @@ def _prepare_change(import_id, token):
 def _verify_state(current, token):
     request = TaskRequest.model_validate(current["payload"]["task_request"])
     composed = current["payload"].get("service_action")
-    result = task_writeback.verify_change(task_writeback.VerifyTaskChange(command=request.command), token,
+    result = task_writeback.verify_change(VerifyTaskChange(command=request.command), token,
         expected_actor_id=str(request.binding.principal_id), composed_action=ActionRequest.model_validate(composed) if composed else None)
     return {**result, "verification_command": request.command.model_dump(mode="json")}
 
@@ -649,7 +650,7 @@ def source_result(import_id, token):
             if current["payload"]["mapping"]["ordinary_fact"]:
                 response["task_verification"] = _verify_state(current, token)
             elif submission:
-                from .world_app_routes import TaskSubmission, TaskVerification, verify_task
+                from .world_app_tasks import TaskSubmission, TaskVerification, verify_task
 
                 response["task_verification"] = verify_task(TaskVerification(submission=TaskSubmission.model_validate(submission)), token)
             if response.get("known_task_receipt") and not (response["task_verification"] or {}).get("recorded"):

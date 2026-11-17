@@ -8,8 +8,8 @@ import pytest
 
 from memory_service_app.main import app
 from memory_service_runtime.governed import bootstrap, control, db
-from memory_service_runtime.governed.world_app_routes import TaskSubmission, _execution_command
-from memory_service_runtime.governed import task_writeback_routes as writeback
+from memory_service_runtime.governed.world_app_tasks import TaskSubmission, _execution_command
+from memory_service_runtime.governed import task_writeback_engine as writeback
 from memory_service_runtime.governed import world_app_sources_engine as engine
 from tests.test_task_writeback_db import world, seeded_world  # noqa: F401
 from tests.test_world_app_sources_db import _choice, _confirm, _increment, _select

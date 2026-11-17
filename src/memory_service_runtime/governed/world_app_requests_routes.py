@@ -10,8 +10,8 @@ from . import db, list_query, world_app_requests as work_items
 from .routes import bearer
 from .errors import GovernedError
 from .world_app_common import Binding, DialogueConfirmation, authorize_binding
-from .world_app_routes import INTERFACE_VERSION as TASK_INTERFACE_VERSION
-from .world_app_routes import TaskRequest, TaskSubmission, TaskVerification, submit_saved_task as submit_task, verify_task
+from .world_app_tasks import INTERFACE_VERSION as TASK_INTERFACE_VERSION
+from .world_app_tasks import TaskRequest, TaskSubmission, TaskVerification, submit_saved_task as submit_task, verify_task
 from .world_app_personal_routes import PersonalRequest, PersonalSubmission, PersonalVerification, submit_personal, verify_personal
 from .world_app_requests_record import INTERFACE_VERSION as RECORD_INTERFACE_VERSION
 from .world_app_requests_record import RecordCommand, RecordRequest, RecordSubmission, bind_record, command_hash, submit_record, verify_record

@@ -265,7 +265,8 @@ def test_a_committed_legacy_cloud_item_and_its_original_digest_survive_without_n
 
 @pytest.mark.parametrize("stage", ["record", "task"])
 def test_preexisting_intents_use_their_persisted_source_date_in_the_actual_write_transaction(world, stage):
-    from memory_service_runtime.governed import db, task_writeback_routes as writeback
+    from memory_service_runtime.governed import db, task_writeback_engine as writeback
+    from memory_service_runtime.governed.task_writeback_models import GuardedTaskAction
     from memory_service_runtime.governed import world_app_sources_engine as engine
     from memory_service_runtime.governed import world_app_sources_store as sources
     from memory_service_runtime.governed.world_app_sources_guards import require_source_person
@@ -292,7 +293,7 @@ def test_preexisting_intents_use_their_persisted_source_date_in_the_actual_write
                        "classification": item.classification, "quote": item.quote}, "change": mapping["change"]})
         assert prepared.status_code == 200
         request = prepared.json()["request"]
-        command = writeback.GuardedTaskAction.model_validate(request["command"])
+        command = GuardedTaskAction.model_validate(request["command"])
         effective = writeback._bound_action(command)
     # Upgrade fixture: only the previously persisted application intent is seeded.
     with db.transaction(client.headers["authorization"].removeprefix("Bearer ")) as (conn, ctx):

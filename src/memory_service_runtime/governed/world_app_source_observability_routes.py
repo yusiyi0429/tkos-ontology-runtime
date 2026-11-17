@@ -137,8 +137,8 @@ def _linked_decisions(conn, ctx, current, now):
 
 
 def _linked_current(timing, token):
-    from . import task_writeback_routes as writeback
-    from .world_app_routes import TaskSubmission, TaskVerification, verify_task
+    from . import task_writeback_engine as writeback
+    from .world_app_tasks import TaskSubmission, TaskVerification, verify_task
 
     request = timing.pop("_request")
     submission = timing.pop("_verification_submission")

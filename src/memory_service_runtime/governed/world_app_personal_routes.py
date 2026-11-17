@@ -13,6 +13,7 @@ from . import canon, db, readers, service, world_v03_readers, world_v03_registry
 from .errors import GovernedError
 from .models import ActionRequest, ActionTarget
 from .routes import bearer
+from .task_writeback_models import Conclusion
 from .world_app_common import Binding, DialogueConfirmation, authorize_binding
 
 
@@ -128,7 +129,7 @@ def _target_state(conn, ctx, command):
 def _check_service_source(conn, ctx, command):
     if "[world-service-event:" not in command.reason and "[world-service-source:" not in command.reason:
         return None
-    from . import task_writeback_routes as task_writeback
+    from . import task_writeback_engine as task_writeback
     from .world_app_sources_mapping import source_operation_params
     from .world_app_sources_models import source_item_from_event
 
@@ -154,7 +155,7 @@ def _check_service_source(conn, ctx, command):
         "params": source_operation_params(item, f"event:{markers[0]}")})
     if command.params.model_dump(mode="json", exclude_none=True) != expected.params.model_dump(mode="json", exclude_none=True):
         raise GovernedError("SOURCE_REQUEST_CHANGED", "The personal action parameters differ from the exact source proposal.", status=409)
-    source = task_writeback.Conclusion(event_ref=f"event:{markers[0]}", conclusion_id=item.item_id,
+    source = Conclusion(event_ref=f"event:{markers[0]}", conclusion_id=item.item_id,
         source_version=item.item_version, classification=item.classification, quote=item.quote, locator=item.locator)
     binding = task_writeback._current_service_source(conn, source, command.reason)
     if binding is None:

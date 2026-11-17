@@ -7,12 +7,13 @@ from . import canon, db, list_query, service, world_app_requests as work_items, 
 from .errors import GovernedError
 from .routes import bearer
 from .world_app_common import Binding, authorize_binding
-from .world_app_routes import prepare_task
+from .world_app_tasks import prepare_task
 from .world_app_sources_mapping import map_item, source_operation_params
 from .world_app_sources_models import source_item_from_event, SourceItem
 from . import world_app_personal_routes as personal
 from .models import ActionRequest
-from . import task_writeback_routes as task_writeback
+from .task_writeback_models import GuardedTaskAction, PrepareChange, SnapshotBaseline
+from . import task_writeback_engine as task_writeback
 
 
 router = APIRouter(prefix="/v1/world-app/service-candidates", tags=["world-service-candidates-0.1"])
@@ -160,7 +161,7 @@ def prepare_candidate(event_id: UUID, token: Annotated[str, Depends(bearer)]):
             work_items.append(conn, ctx, previous, previous["version"], "stale", {
                 **previous["payload"], "approval_status": "historical_request_changed"})
         if item.operation is None:
-            incoming = task_writeback.PrepareChange.model_validate({"task_id": baseline["subject_ref"].split("@", 1)[0],
+            incoming = PrepareChange.model_validate({"task_id": baseline["subject_ref"].split("@", 1)[0],
                 "source": {"event_ref": candidate["event_ref"], "conclusion_id": candidate["item"]["item_id"],
                            "source_version": candidate["source_version"], "classification": candidate["classification"],
                            "quote": candidate["quote"], "locator": candidate["item"]["locator"]}, "change": candidate["mapping"]["change"]})
@@ -180,8 +181,8 @@ def prepare_candidate(event_id: UUID, token: Annotated[str, Depends(bearer)]):
             service.prepare_action(conn, ctx, prepared_request.command)
         else:
             source_binding = task_writeback._current_service_source(conn, incoming.source, card["request"]["command"]["action"]["reason"])
-            task_writeback._baseline_check(conn, ctx, task_writeback.SnapshotBaseline.model_validate(baseline))
-            command = task_writeback.GuardedTaskAction.model_validate(card["request"]["command"])
+            task_writeback._baseline_check(conn, ctx, SnapshotBaseline.model_validate(baseline))
+            command = GuardedTaskAction.model_validate(card["request"]["command"])
             prepared = service.prepare_action(conn, ctx, command.action)
             exact = command.model_dump(mode="json", exclude={"approval_digest"})
             exact["action"]["expected_versions"] = prepared["expected_versions"]

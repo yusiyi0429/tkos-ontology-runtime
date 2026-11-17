@@ -177,8 +177,8 @@ def test_runs_project_current_saved_work_and_actual_commit_without_reasking_for_
         changed = api.post(work_path + "/request", json={"expected_version": 1, "request": replacement["task_request"]})
         assert changed.status_code == 200, f"HTTP {changed.status_code}"
     else:
-        from memory_service_runtime.governed.world_app_routes import TaskSubmission, _execution_command
-        from memory_service_runtime.governed.task_writeback_routes import _bound_action
+        from memory_service_runtime.governed.world_app_tasks import TaskSubmission, _execution_command
+        from memory_service_runtime.governed.task_writeback_engine import _bound_action
 
         confirmed = api.post(work_path + "/confirm", json={"expected_version": 1, "confirmation": confirmation})
         assert confirmed.status_code == 200, f"HTTP {confirmed.status_code}"

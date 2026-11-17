@@ -20,8 +20,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SPEC = HERE / "AuthorityFence.tla"
-TLC_TOOL = ("http:tla2tools[url=https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar,"
-            "checksum=sha256:936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88]@1.7.4")
+# The pinned TLC: mise installs it locally; .github/workflows/authority-fence.yml downloads the same URL and checks
+# the same sha256, reading both from here.
+TLC_VERSION = "1.7.4"
+TLC_URL = f"https://github.com/tlaplus/tlaplus/releases/download/v{TLC_VERSION}/tla2tools.jar"
+TLC_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+TLC_TOOL = f"http:tla2tools[url={TLC_URL},checksum=sha256:{TLC_SHA256}]@{TLC_VERSION}"
 JAVA_TOOL = "java@zulu-21.50.19.0"
 
 

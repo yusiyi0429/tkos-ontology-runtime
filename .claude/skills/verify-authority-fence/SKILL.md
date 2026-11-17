@@ -41,6 +41,8 @@ ADR-0006 的承诺是「撤权提交之后开始的事务，一律按新权限�
 git diff --stat 62935a1e5318d440da111888e64b421acad4bf60 -- src/memory_service_runtime/governed/db.py src/memory_service_runtime/governed/service.py src/memory_service_runtime/governed/control.py src/memory_service_runtime/governed/protocol.py src/memory_service_runtime/governed/routes.py src/memory_service_runtime/governed/effects.py src/memory_service_runtime/repository.py src/memory_service_runtime/worker.py src/memory_service_runtime/governed/world_structure.py deploy/world-02/change_roles.py src/memory_service_app/migrations
 ```
 
+命令里的路径就是 `verification/authority_fence/covered-paths.txt` 那一份（命令里写全，是为了能原样粘贴运行）。覆盖清单加减文件时三处一起改：那份文件、这条命令、CI 的触发路径（`.github/workflows/authority-fence.yml`）；`tests/test_authority_fence_ci.py` 守着三处一致。
+
 这条命令里的提交就是下面「覆盖清单」记的同步提交。它拿工作区（已提交加未提交的改动）和同步提交比，看不到还没 `git add` 的新文件。有输出时，对照覆盖清单看改的是不是清单里的函数。迁移目录只能追加：新迁移用 `CREATE OR REPLACE` 改写清单里的 SQL 函数，也算碰到了。
 
 还要找新增的改权限路径，下面这条搜索连新文件一起搜。每处命中都必须在改权限之前锁 scope 行，或者本来就跑在一个已经取了栅栏的治理事务里：
@@ -78,7 +80,7 @@ rg -n -i "(ALTER|DROP)\s+TABLE\s+(IF EXISTS\s+)?(ONLY\s+)?(public\.)?gov_protoco
 uv run python verification/authority_fence/check.py
 ```
 
-大约 20 秒。最后一行是「全部符合预期」才算过。`--trace` 打出每个失败配置的反例；在后面加配置名，只跑那几份，比如 `check.py --trace AuthorityFence PostUnderFence`。
+大约 20 秒。最后一行是「全部符合预期」才算过。PR 或 main 改到上面那份路径清单、模型或本说明时，CI 自动跑这一条，并在 PR 上列出改到了哪些被覆盖的文件。CI 过了只说明模型自洽：第 1 步的对照、第 3、4 步的判断仍要人做。`--trace` 打出每个失败配置的反例；在后面加配置名，只跑那几份，比如 `check.py --trace AuthorityFence PostUnderFence`。
 
 工具是钉死版本的：TLC 2.19（`tla2tools` 1.7.4，带 sha256 校验）和 Java `zulu-21.50.19.0`，都经 mise 取。脚本不会自己安装；找不到时会打印 `mise install` 命令，要不要装由本人决定。
 

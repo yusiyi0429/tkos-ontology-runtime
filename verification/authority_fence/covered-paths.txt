@@ -1,0 +1,11 @@
+src/memory_service_runtime/governed/db.py
+src/memory_service_runtime/governed/service.py
+src/memory_service_runtime/governed/control.py
+src/memory_service_runtime/governed/protocol.py
+src/memory_service_runtime/governed/routes.py
+src/memory_service_runtime/governed/effects.py
+src/memory_service_runtime/repository.py
+src/memory_service_runtime/worker.py
+src/memory_service_runtime/governed/world_structure.py
+deploy/world-02/change_roles.py
+src/memory_service_app/migrations

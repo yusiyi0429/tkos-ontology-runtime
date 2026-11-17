@@ -42,6 +42,7 @@ import argparse
 from datetime import datetime, timezone
 import gzip
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -52,16 +53,21 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-REPOSITORIES = {"runtime": "tkos/world-ontology-runtime", "worker": "tkos/world-ontology-worker"}
+# 仓库名、版本号和生产镜像引用的写法只在换版套件的 image_refs.py 定（主机上核 .env 的就是它），这里取用，不另写一份。
+_refs = importlib.util.spec_from_file_location("world_swap_image_refs",
+                                               Path(__file__).resolve().parent / "external-swap" / "image_refs.py")
+image_refs = importlib.util.module_from_spec(_refs)
+_refs.loader.exec_module(image_refs)
+REPOSITORIES = {role: repository for role, repository in image_refs.NEW.items() if role not in image_refs.ALIAS_OF}
 # 不另构建的名字：角色 → (它就是哪个角色的镜像, 仓库)。world-mcp 跑 runtime 镜像，换个仓库名 docker ps 才分得出来
-ALIASES = {"mcp": ("runtime", "tkos/world-ontology-mcp")}
+ALIASES = {role: (of, image_refs.NEW[role]) for role, of in image_refs.ALIAS_OF.items()}
 NAMES = {**REPOSITORIES, **{role: repository for role, (_, repository) in ALIASES.items()}}
 # 2026-11-11 以前的仓库名：主机上的回滚引用还用着，新构建不许再用
-LEGACY_REPOSITORIES = {"tkos/ontology-runtime", "tkos/ontology-worker"}
+LEGACY_REPOSITORIES = set(image_refs.LEGACY.values())
 PACKAGE = "world-ontology"
 ARCH_TOKENS = {"amd64": "x86_64", "arm64": "aarch64"}
 RELEASE = re.compile(r"(?P<date>[0-9]{8})\.(?P<seq>[1-9][0-9]*)")
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+VERSION = image_refs.VERSION
 
 
 def release_tag(release: str, arch: str) -> str:
@@ -81,7 +87,7 @@ def image_tag(version: str, arch: str) -> str:
         raise ValueError(f"VERSION_FORMAT:{version}（应为 x.y.z，取自 pyproject.toml）")
     if arch not in ARCH_TOKENS:
         raise ValueError(f"ARCH:{arch}")
-    return f"v{version}-{arch}"
+    return image_refs.shown_tag(version, arch)
 
 
 def read_version(pyproject: str) -> str:
@@ -93,9 +99,14 @@ def read_version(pyproject: str) -> str:
 
 
 def image_entry(repository: str, image_id: str, arch: str, version: str, commit: str) -> dict:
-    """build-manifest.json 的 images.<角色>：reference 就是生产 .env 要写的 <仓库>:v<版本>-<架构>@<镜像 id>。"""
+    """build-manifest.json 的 images.<角色>：reference 就是生产 .env 要写的 <仓库>:v<版本>-<架构>@<镜像 id>。
+    写进清单前按换版套件核 .env 的同一个函数核一遍：主机上会被拒的引用，在构建这一步就停。"""
     tag = f"{repository}:{image_tag(version, arch)}"
-    return {"tag": tag, "id": image_id, "reference": f"{tag}@{image_id}", "architecture": arch,
+    reference = image_refs.reference_for(repository, version, image_id, arch)
+    problem = image_refs.reference_problem(reference, repository, arch)
+    if problem:
+        raise ValueError(f"REFERENCE_FORMAT:{problem}")
+    return {"tag": tag, "id": image_id, "reference": reference, "architecture": arch,
             "version": version, "revision": commit}
 
 

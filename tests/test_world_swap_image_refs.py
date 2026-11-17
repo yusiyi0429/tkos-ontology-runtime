@@ -929,3 +929,33 @@ def test_h7_notes_a_world_mcp_shown_only_by_image_id(tmp_path):
     out = done.stdout
     assert f"注意：world-mcp 在 docker ps 上显示 {RUNTIME_ID[7:19]}，不是 tkos/world-ontology-mcp:v{VERSION}-amd64" in out, out
     assert "FAIL 容器 world-mcp" not in out and "FAIL .env" not in out, out
+
+
+# ---- 生产镜像引用的写法只在 image_refs.py 定：reference_for 拼，reference_problem 核 ------------------------------------
+
+def test_the_one_reference_shape_round_trips():
+    for repository, image_id in (("tkos/world-ontology-runtime", RUNTIME_ID), ("tkos/world-ontology-mcp", RUNTIME_ID)):
+        value = refs.reference_for(repository, VERSION, image_id)
+        assert value == f"{repository}:v{VERSION}-amd64@{image_id}"
+        assert refs.reference_problem(value, repository) is None
+    arm = refs.reference_for("tkos/world-ontology-worker", "1.2.30", WORKER_ID, "arm64")
+    assert arm == f"tkos/world-ontology-worker:v1.2.30-arm64@{WORKER_ID}"
+    assert refs.reference_problem(arm, "tkos/world-ontology-worker", "arm64") is None
+
+
+@pytest.mark.parametrize("value", [
+    f"tkos/world-ontology-runtime@{RUNTIME_ID}",                      # 11/12–11/16 的写法：只有镜像 id
+    "tkos/world-ontology-runtime:v0.12.0-amd64",                      # 只有标签
+    f"tkos/world-ontology-runtime:20261116.1-amd64@{RUNTIME_ID}",     # 发布号标签
+    f"tkos/world-ontology-runtime:0.12.0-amd64@{RUNTIME_ID}",         # 少了 v
+    f"tkos/world-ontology-runtime:v0.12-amd64@{RUNTIME_ID}",          # 版本不是 x.y.z
+    f"tkos/world-ontology-runtime:v0.12.0-arm64@{RUNTIME_ID}",        # 别的架构
+    f"tkos/world-ontology-runtime:v0.12.0-amd64@sha256:{'a' * 63}",   # 镜像 id 短一位
+    f"tkos/world-ontology-runtime:v0.12.0-amd64@{RUNTIME_ID}\n",      # 尾巴多了东西
+    f"tkos/ontology-runtime:v0.12.0-amd64@{RUNTIME_ID}",              # 旧仓库名
+    f"tkos/world-ontology-worker:v0.12.0-amd64@{RUNTIME_ID}",         # 别的角色的仓库
+    "",
+])
+def test_anything_else_is_not_a_production_reference(value):
+    problem = refs.reference_problem(value, "tkos/world-ontology-runtime")
+    assert problem is not None and "tkos/world-ontology-runtime:v<版本>-amd64@sha256:<镜像 id>" in problem

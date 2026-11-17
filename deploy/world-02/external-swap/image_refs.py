@@ -38,16 +38,29 @@ ALIAS_OF = {"mcp": "runtime"}
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 ARCH = "amd64"
-SHOWN_TAG = re.compile(rf"v{VERSION.pattern}-{ARCH}")
 
 
 class Refused(Exception):
     pass
 
 
-def shown_tag(version: str) -> str:
+def shown_tag(version: str, arch: str = ARCH) -> str:
     """docker ps 上看到的标签：v<版本>-<架构>。"""
-    return f"v{version}-{ARCH}"
+    return f"v{version}-{arch}"
+
+
+def reference_for(repository: str, version: str, image_id: str, arch: str = ARCH) -> str:
+    """生产镜像引用只有这一种写法：<仓库>:v<版本>-<架构>@sha256:<镜像 id>。只在这里拼，build_images.py 写清单也调它。"""
+    return f"{repository}:{shown_tag(version, arch)}@{image_id}"
+
+
+def reference_problem(value: str, repository: str, arch: str = ARCH) -> str | None:
+    """value 是不是 repository 在 arch 上的生产镜像引用（reference_for 那一种写法）：是给 None，不是给一句原因。
+    build_images.py 出清单前、这里核 .env 时用的是同一个，写法改了只改这两个函数。"""
+    shape = rf"{re.escape(repository)}:v{VERSION.pattern}-{re.escape(arch)}@{IMAGE_ID.pattern}"
+    if re.fullmatch(shape, value) is None:
+        return f"不是 {repository}:v<版本>-{arch}@sha256:<镜像 id>：{value}"
+    return None
 
 
 def load(manifest_path: str, release: str) -> dict:
@@ -79,7 +92,7 @@ def accepted(manifest: dict, release: str, role: str, *, allow_legacy: bool) -> 
         if tag == f"{release}-{ARCH}":                      # 11/12–11/16 的 build_images.py
             listed = f"{repository}@{image_id}"
         elif version is not None and tag == shown_tag(version):
-            listed = f"{repository}:{tag}@{image_id}"
+            listed = reference_for(repository, version, image_id)
         else:
             raise Refused(f"{role} 的标签不对：{entry.get('tag')}")
         if entry.get("reference") != listed:
@@ -88,7 +101,7 @@ def accepted(manifest: dict, release: str, role: str, *, allow_legacy: bool) -> 
             if not allow_legacy:
                 raise Refused(f"构建清单没有合法的 version：{manifest.get('version')!r}（.env 的标签要 v<版本>-{ARCH}）")
             return [listed]
-        shown = f"{repository}:{shown_tag(version)}@{image_id}"
+        shown = reference_for(repository, version, image_id)
         return [shown] if shown == listed else [shown, listed]
     if allow_legacy and repository == LEGACY.get(role) and tag == f"world-02-{release}-{ARCH}":
         return [f"{repository}:{tag}"]
@@ -136,10 +149,9 @@ def env_problems(env_path: str, wanted: dict[str, str]) -> list[str]:
         if len(got) != 1:
             problems.append(f"{key} 有 {len(got)} 行")
             continue
-        name, at, image_id = got[0].partition("@")
-        repository, _, tag = name.rpartition(":")
-        if not at or repository != NEW[role] or not SHOWN_TAG.fullmatch(tag) or not IMAGE_ID.fullmatch(image_id):
-            problems.append(f"{key} 不是 {NEW[role]}:v<版本>-{ARCH}@sha256:<镜像 id>：{got[0]}")
+        problem = reference_problem(got[0], NEW[role])
+        if problem:
+            problems.append(f"{key} {problem}")
         elif got[0] != want:
             problems.append(f"{key} 不是这一版：{got[0]}，要 {want}")
     return problems

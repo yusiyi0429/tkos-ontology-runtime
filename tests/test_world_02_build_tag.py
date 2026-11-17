@@ -118,6 +118,19 @@ def test_the_manifest_entry_pins_the_version_tag_by_digest():
                      "version": "0.13.0", "revision": COMMIT}
 
 
+@pytest.mark.parametrize("image_id", ["sha256:" + "a" * 63, "a" * 64, "sha256:" + "A" * 64, ""])
+def test_the_manifest_entry_refuses_a_reference_the_swap_kit_would_not_accept(image_id):
+    # 清单的 reference 出包前就按换版套件核 .env 的同一个函数核：主机上会被拒的引用，构建这一步就停
+    with pytest.raises(ValueError, match="REFERENCE_FORMAT"):
+        build_images.image_entry("tkos/world-ontology-runtime", image_id, "amd64", "0.13.0", COMMIT)
+
+
+def test_the_build_takes_its_names_from_the_swap_kit():
+    assert build_images.NAMES == build_images.image_refs.NEW
+    assert build_images.LEGACY_REPOSITORIES == set(build_images.image_refs.LEGACY.values())
+    assert build_images.VERSION is build_images.image_refs.VERSION
+
+
 def built_images() -> dict:
     """两个镜像各构建一次之后的清单项（runtime 的 id 全是 a、worker 的全是 b）。"""
     return {role: build_images.image_entry(repository, "sha256:" + digit * 64, "amd64", "0.13.0", COMMIT)

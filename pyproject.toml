@@ -67,15 +67,39 @@ id = "governed-layers"
 name = "governed 分层：路由 → 服务 → 协议、生命周期与读取 → 库与基础件，下层不引上层"
 type = "layers"
 containers = ["memory_service_runtime.governed"]
+# governed 的每个顶层模块都要归进某一层；新模块没写进来，lint-imports 直接失败。
+exhaustive = true
 layers = [
-    "routes : task_writeback_routes : oauth_routes",
-    "service : workbench : credential_invites : login_accounts : feishu_login : world_structure",
+    # 最后两行的 9 个不是路由：它们直接或间接 import 了 task_writeback_routes、world_app_routes
+    # （取里面的请求模型与函数），放不进更低的层。是待清的债，清掉一个就往下挪一个。
+    """routes : task_writeback_routes : oauth_routes \
+    : world_app_routes : world_app_personal_routes : world_app_requests_routes \
+    : world_app_sources_routes : world_app_source_corrections_routes : world_app_source_notifications_routes \
+    : world_app_source_observability_routes : world_app_source_runs_routes \
+    : world_company_context_routes : world_service_candidates_routes : world_service_sources_routes \
+    : world_app_sources_engine : world_app_sources_mapping : world_app_receipt_mapping : world_app_source_corrections \
+    : world_app_source_observability : world_app_source_pending : world_app_source_timing \
+    : world_source_notification_worker : effects""",
+    """service : workbench : credential_invites : login_accounts : feishu_login : world_structure \
+    : world_v02 : world_v03 : world_v03_gates : control : world_app_requests_record""",
     """protocol : readers \
     : world_v01_readers : world_v02_readers : world_v03_readers \
     : world_v01_lifecycle : world_v02_lifecycle : world_v03_lifecycle \
     : world_v01_context : world_v02_context : world_v03_context : world_v02_list : world_v03_list : task_writeback : task_quality \
-    : world_roster""",
-    "db : canon : errors : models : strict_types : list_query : world_common",
+    : world_roster \
+    : world_v02_legacy : world_v03_strategy : world_v03_upgrade \
+    : bootstrap : delivery : narrative_facts : world_company_context : world_event_search \
+    : world_app_source_fields : world_app_source_reviews : world_source_notice_reads""",
+    """db : canon : errors : models : strict_types : list_query : world_common \
+    : world_v01_models : world_v01_profile : world_v01_registry \
+    : world_v02_models : world_v02_profile : world_v02_registry : world_v02_registry_check : world_v02_strategy \
+    : world_v03_models : world_v03_profile : world_v03_registry : world_v03_registry_check \
+    : world_structure_models : world_app_sources_models : world_app_source_corrections_models \
+    : world_app_source_notifications_models : world_app_source_runs_models \
+    : artifacts : checkpoints : evidence : profile : world_client : world_event_subjects \
+    : feishu_source_notifications : world_source_services \
+    : world_app_common : world_app_requests : world_app_source_history : world_app_source_notifications \
+    : world_app_sources_adapters : world_app_sources_guards : world_app_sources_store""",
 ]
 
 [[tool.importlinter.contracts]]

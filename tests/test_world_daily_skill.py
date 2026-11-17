@@ -465,7 +465,7 @@ def _skill(skill: Path) -> str:
 
 def test_step_zero_takes_the_route_from_the_scripts_mode_and_not_from_the_agents_own_judgement(skill):
     skill = _skill(skill)
-    step_zero = skill.split("### 0. ")[1].split("### 只查漏")[0]
+    step_zero = skill.split("### 0. ")[1].split("\n### ")[0]
     assert all(word in step_zero for word in ("`mode`", "`check_only`", "`write`", "`capture_switch`", "不自己判断"))
     rule, = [line for line in skill.split("## 不做的事")[1].split("## 收集范围")[0].splitlines()
              if line.startswith("- 不自己判断")]
@@ -474,8 +474,9 @@ def test_step_zero_takes_the_route_from_the_scripts_mode_and_not_from_the_agents
     assert "尚未启用持续来源" not in skill and "已启用持续来源的人日终只核覆盖" not in skill
 
 
-def test_the_check_only_route_reads_the_source_tools_and_never_writes_the_daily(skill):
-    route = _skill(skill).split("### 只查漏")[1].split("### 1. 收集今天的进展")[0]
+def test_the_old_skills_check_only_route_reads_the_source_tools_and_never_writes_the_daily():
+    """老技能 11/20 下线前照旧只查漏；插件 world-daily 已切换的人那一路见下面「只属于插件 world-daily 的」。"""
+    route = _skill(SKILL).split("### 只查漏")[1].split("### 1. 收集今天的进展")[0]
     assert "不调用 `world_record_event`、`world_refresh_state`" in route
     for line in route.splitlines():
         for write_tool in ("world_record_event", "world_refresh_state"):
@@ -548,15 +549,105 @@ def test_the_plugin_skill_finds_python_and_stops_without_it():
     skill = docs["SKILL.md"]
     step_zero = skill.split("### 0. ")[1].split("### 只查漏")[0]
     order = ["~/.tkos-world/venv/bin/python", "`python3`", "\\.tkos-world\\venv\\Scripts\\python.exe", "`py -3`",
-             "「world-daily（写日报和只查漏）都要 Python；没有就先用 world-record 在对话里记」", "`<python>` 运行 `<skill 目录>/scripts/collect_sessions.py --select-dates`"]
+             "「world-daily（写日报、日终快照与查漏）都要 Python；没有就先用 world-record 在对话里记」",
+             "`<python>` 运行 `<skill 目录>/scripts/collect_sessions.py --select-dates`"]
     positions = [step_zero.index(phrase) for phrase in order]
     assert positions == sorted(positions)
     collect = skill.split("### 1. 收集今天的进展")[1].split("### 2. 按目标对象整理")[0]
     assert "`<python> <skill 目录>/scripts/collect_sessions.py`" in collect
     assert "& <python> <skill 目录>\\scripts\\collect_sessions.py" in collect
-    assert "写日报和只查漏都要 Python" in skill.split("---")[1]
-    assert "写日报和只查漏都要先跑它们" in docs["scheduling.md"].split("2. **备好 Python。**")[1].split("3. ")[0]
-    assert "写日报和只查漏都要本机有 Python" in (PLUGIN_SKILL.parents[1] / "README.md").read_text(encoding="utf-8")
+    assert "写日报、日终快照与查漏都要 Python" in skill.split("---")[1]
+    assert "写日报、日终快照与查漏都要先跑它们" in docs["scheduling.md"].split("2. **备好 Python。**")[1].split("3. ")[0]
+    assert "写日报、日终快照与查漏都要本机有 Python" in (PLUGIN_SKILL.parents[1] / "README.md").read_text(encoding="utf-8")
+
+
+def test_without_python_the_local_capture_checks_are_said_to_go_unreported():
+    """没有 Python 停在第 0 步：本机采集的三项查漏（后台轮失败、Codex 钩子没在跑、这台机器为什么不采集）都报不出来，要说出来。"""
+    step_zero = _plugin_docs()["SKILL.md"].split("### 0. ")[1].split("\n### ")[0]
+    stop = step_zero.split("都没有就停下")[1].split("\n")[0]
+    assert all(word in stop for word in ("后台轮", "Codex", "钩子", "不采集", "报不出来"))
+
+
+def _switched_route() -> str:
+    """插件技能里 `mode` 为 `check_only` 的那一节（标题里写着 `check_only`）。"""
+    route, = [section for section in _plugin_docs()["SKILL.md"].split("\n### ")
+              if "`check_only`" in section.split("\n", 1)[0]]
+    return route
+
+
+def test_the_switched_route_checks_the_local_capture_through_the_installed_command():
+    """查本机采集也从收集脚本这条命令进（定时任务已放行它），读的是它交回的 selections 与 findings；每项选择都在 world 里核。"""
+    route = _switched_route()
+    assert "`<python>` 运行 `<skill 目录>/scripts/collect_sessions.py --capture-check" in route
+    assert "`selections`" in route and "`findings`" in route and "/hooks" in route
+    for tool in ("world_app_sources_list", "world_app_sources_runs", "world_app_sources_imports"):
+        assert f"`{tool}`" in route, tool
+    assert "capture_switch.selection_id" in route and "selection_version" in route
+    assert "world-record" in route and "不转去" in route
+
+
+def test_the_switched_route_records_what_capture_cannot_read_and_writes_the_snapshot_from_the_days_events():
+    """决定十：会话进展由采集记，日进展不再从会话提四段事件；飞书、extra_sources、会上的结论照旧记事件；日终快照按当天
+    本人名下进 world 的事件写，不重读会话；没有素材不写。会话只拿来列采集没盖到的缺口。"""
+    route = _switched_route()
+    for word in ("飞书", "`extra_sources`", "会", "`world_record_event`", "`world_refresh_state`", "world-source-evidence/0.1",
+                 "`person.principal_id`", "`recorded_at`", "不重读会话", "只用来列缺口", "不写快照"):
+        assert word in route, word
+    plugin = _plugin_docs()
+    assert all("这一路不读" not in text and "日终不再读它们" not in text for text in plugin.values())
+    flow = plugin["SKILL.md"].split("## 切换到本机采集")[1].split("## 出错怎么办")[0]
+    sources, = [line for line in flow.splitlines() if "`extra_sources`" in line]
+    assert "照旧" in sources and "`world-record`" in sources
+
+
+def _step(route: str, number: int) -> str:
+    return route.split(f"\n{number}. **")[1].split(f"\n{number + 1}. **")[0]
+
+
+def test_the_snapshot_window_starts_at_the_earlier_of_the_day_and_the_previous_snapshot():
+    """定时任务 20:30 跑，之后到 24:00 记下的事实第二天也要进快照；同一天第二次写快照不能丢掉第一次的素材。
+    所以素材窗口从「这一天 00:00（本机时区）」和「上一条快照记下的时刻」中更早的那个起，往前最多 7 天；
+    当天本人在目标上记的日进展事件都算素材，不只这一次记的；被撤回、被更正的不算；别的来源的事实 source 取 other。"""
+    snapshot = _step(_switched_route(), 5)
+    for word in ("本机时区", "上一条快照记下的时刻", "`confirmed_at`", "更早的那个", "最多往前 7 天", "`corrected_by`",
+                 "`【日进展`", "`other`"):
+        assert word in snapshot, word
+    assert "只留 `recorded_at` 落在 `date` 这一天" not in snapshot
+
+
+def test_the_snapshot_reads_the_selected_tasks_under_each_target_and_filters_by_recorded_at():
+    """world_get_events 只给主体就是这个对象的事件，采集事实多半记在所选的 Task 上：每个目标的素材还要加上本机采集选择
+    所选目标里、parent_ref 指向它的 Task 的事件；不在任何日进展目标之下的，汇报里列出、不另写快照。since 过滤的是
+    occurred_at：往前放宽（7 天或上一条快照更早的那个），再按 recorded_at 落在这一天筛，补送的旧事实才进得来。"""
+    route = _switched_route()
+    snapshot = _step(route, 5)
+    for word in ("`world_app_sources_targets`", "`world_get_object`", "`parent_ref`", "7 天", "上一条快照", "`recorded_at`",
+                 "`source_event_refs`", "`content.text`", "`source.source_id`", "`web`"):
+        assert word in snapshot, word
+    assert "`occurred_at` 或 `recorded_at` 落在" not in route  # since 按发生时刻筛，按记下时刻算这一天要放宽 since 再本地筛
+    report = _step(route, 6)
+    assert "不在任何日进展目标之下" in report and "漏跑" in report and "不会补" in report
+
+
+def test_the_switched_route_names_the_session_command_apart_from_the_capture_check():
+    route = _switched_route()
+    assert "不带 `--capture-check`" in _step(route, 3)
+    local = _step(route, 1)
+    assert all(word in local for word in ("Claude Code 的采集钩子没在跑", "对不上 world 的导入", "读不了的会话文件"))
+
+
+def test_the_plugin_description_and_scheduling_say_what_the_switched_route_does_now():
+    docs = _plugin_docs()
+    head = docs["SKILL.md"].split("---")[1]
+    assert "改为只查漏、提醒，不写日报" not in head
+    switched = head.split("`capture_switch`")[1]
+    assert all(word in switched for word in ("飞书", "快照", "查漏"))
+    scheduling = docs["scheduling.md"]
+    assert "--capture-check" in scheduling and "不写日报" not in scheduling and "由组件沿原进度" not in scheduling
+    # 写快照要先读所选目标：定时运行没人点批准，四个来源读取工具都要事先放行
+    grants = [line for line in scheduling.splitlines() if "已切换到本机采集的人" in line and "放行" in line]
+    assert len(grants) == 2 and all("`world_app_sources_targets`" in line for line in grants)
+    assert "`world_app_sources_targets`" in _switched_route().split("\n\n")[1]
 
 
 def test_the_plugin_skill_needs_no_local_mcp_config_and_restarts_on_a_contract_mismatch():

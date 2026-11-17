@@ -303,9 +303,11 @@ test('import：组件已送出的进 delivered/，待提炼和交回未送的连
   // 之后第一轮：world 里已有组件送过的两条（一条记进了检查点，一条交回后送出但没来得及记）。
   world(s, { decide: { 里程碑B: item('【ac-1】里程碑B 完成（实测）'), 里程碑C: item('【ac-1】里程碑C 完成（实测）') } },
     { selection: { selection_id: COMPONENT_SELECTION }, imports: ran.imports });
+  const queued = new Map(queue(s, 'claude').map(e => [e.value.text, e.name]));
   hook(s, { agent: 'claude', event: 'SessionEnd', transcript: join(ran.projects, 'p2', 's3.jsonl') });
   assert.deepEqual(calls(s).map(c => c.kind), ['judge', 'send', 'report']);
-  const judged = calls(s)[0].batch.items.map(name);
+  const judged = calls(s)[0].batch.items.map(e => queued.get(e.text));
+  assert.ok(judged.every(n => n !== undefined));
   assert.ok(!judged.includes(name(ran.returned)), '交回过的不再判');
   assert.ok(judged.every(n => !committed.includes(n)), '组件已处理的不再判');
   const { ingests, imports } = worldState(s);

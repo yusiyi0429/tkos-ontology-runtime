@@ -385,9 +385,12 @@ call() {
   if [ "$agent" = claude ]; then
     [ -n "${CLAUDE_CONFIG_DIR:-}" ] && set -- "$@" CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR"
     tools=$(jqc -n -r --arg kind "$kind" 'include "round"; TOOLS[$kind] | map(CLAUDE_PREFIX + .) | join(",")')
+    hidden=
+    [ -f "$home/world-tools.json" ] && hidden=$(jqc -r --arg kind "$kind" 'include "round"; hidden_tools($kind)' "$home/world-tools.json" 2>/dev/null)
     set -- "$@" "$program" -p --no-session-persistence --setting-sources "" --plugin-dir "${skill%/skills/*}" --tools "" \
-      --allowedTools "$tools" --permission-mode dontAsk --output-format stream-json --verbose \
-      --model "${TKOS_CAPTURE_CLAUDE_MODEL:-sonnet}"
+      --allowedTools "$tools"
+    [ -n "$hidden" ] && set -- "$@" --disallowedTools "$hidden"
+    set -- "$@" --permission-mode dontAsk --output-format stream-json --verbose --model "${TKOS_CAPTURE_CLAUDE_MODEL:-sonnet}"
   else
     [ -n "${CODEX_HOME:-}" ] && set -- "$@" CODEX_HOME="$CODEX_HOME"
     tools=$(jqc -n -c --arg kind "$kind" 'include "round"; TOOLS[$kind]')
@@ -407,12 +410,26 @@ call() {
   jqc -n -R -c --arg agent "$agent" --argjson status "$status" --argjson timeout "$timed_out" --rawfile err "$work/err.tail" \
     "include \"round\"; [inputs | fromjson? // empty] | $parser | . + {failure: classify(\$agent; \$status; \$timeout; \$err)}" \
     "$work/out" >"$work/call.json" || printf '{"calls":[],"failure":{"class":"other","detail":"output_unreadable"}}' >"$work/call.json"
-  note '.calls += [{kind: $kind, exit_code: $status, seconds: $seconds, timed_out: $timeout, failure: $call[0].failure, usage: $call[0].usage}]
+  [ "$agent" = claude ] && learn_tools
+  note '.calls += [{kind: $kind, exit_code: $status, seconds: $seconds, timed_out: $timeout, failure: $call[0].failure, usage: $call[0].usage,
+      visible_tools: ($call[0].world_tools | if type == "array" then length else null end), requests: $call[0].requests}]
     | .exit_code = $status
     | .usage = (if $call[0].usage == null then .usage else
         {input_tokens: ((.usage.input_tokens // 0) + $call[0].usage.input_tokens), cached_input_tokens: ((.usage.cached_input_tokens // 0) + $call[0].usage.cached_input_tokens),
          output_tokens: ((.usage.output_tokens // 0) + $call[0].usage.output_tokens)} end)' \
     --arg kind "$kind" --argjson status "$status" --argjson seconds "$seconds" --argjson timeout "$timed_out" --slurpfile call "$work/call.json"
+}
+
+# init 里列过的 world 工具名并进 world-tools.json（round.jq 的 known_tools）；文件坏了就只按这一次的重写。
+learn_tools() {
+  file="$home/world-tools.json"
+  # 空文件 jq 什么都不输出、退出码却是 0，所以还要核输出不空。
+  if ! { [ -f "$file" ] && jqc -c --slurpfile call "$work/call.json" 'include "round"; known_tools(.; $call[0].world_tools)' "$file" >"$work/tools.json" 2>/dev/null \
+      && [ -s "$work/tools.json" ]; }; then
+    jqc -n -c --slurpfile call "$work/call.json" 'include "round"; known_tools([]; $call[0].world_tools)' >"$work/tools.json" 2>/dev/null || return 0
+  fi
+  cmp -s "$work/tools.json" "$file" || mv -f "$work/tools.json" "$file"
+  return 0
 }
 
 # claude -p 每次在 projects 下按工作目录留一个目录：里面是空的 memory/（核查 9），工具返回超过约 50 KB 时还有

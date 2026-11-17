@@ -1,6 +1,6 @@
 # world-capture 插件
 
-工程包版本：0.1.1。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮只带 world 工具的 Agent 判断，再经 world 插件的连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
+工程包版本：0.1.2。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮只带 world 工具的 Agent 判断，再经 world 插件的连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
 
 拆成单独的插件，是因为 Codex 在插件里任何一个文件变了以后都要本人重新信任一次钩子；`world` 经常发版，采集逻辑很少变。
 
@@ -68,6 +68,7 @@ capture.ps1 <check|enable|import> <claude|codex> [选择记录文件]
 | `results/<item_id>@<item_version>.json` | 后台轮给这一条的判断，送出前落盘，见「后台轮」 | 持锁的启动脚本 |
 | `delivered/<格式>.jsonl` | 已收到 world 回执或已判为无增量的条目，每行一个 JSON 对象：`item_id`、`item_version`、`import_id`、`status`、`round_id`、`at`，见「后台轮」。读增量时只认前两项 | 持锁的启动脚本 |
 | `rounds/<round_id>.json` | 每一轮的经过，见「后台轮」。只留最近 400 份 | 持锁的启动脚本 |
+| `world-tools.json` | Claude Code 的后台调用见过的 world 工具名（不带前缀），用来关掉每次用不到的，见「后台轮」。删了也行，下一次调用重新学 | 持锁的启动脚本 |
 | `round.lock/` | 目录，里面的 `owner` 记着持锁进程的 `pid`、`round_id`、`started_at`。一轮结束就删 | 持锁的启动脚本 |
 | `work/` | 后台轮里 CLI 的工作目录，一直是空的 | 持锁的启动脚本 |
 | `unsupported.json` | `reason`、`system`、`os_version`、`first_seen_at`、`last_seen_at`。机器恢复支持后，下一次钩子删掉它 | 启动脚本 |
@@ -153,8 +154,11 @@ Claude Code：
 
 ```sh
 claude -p --no-session-persistence --setting-sources "" --plugin-dir <world 插件的 installPath> --tools "" \
-  --allowedTools <这次的工具全名，逗号分隔> --permission-mode dontAsk --output-format stream-json --verbose --model sonnet
+  --allowedTools <这次的工具全名，逗号分隔> [--disallowedTools <这次用不到的 world 工具全名，逗号分隔>] \
+  --permission-mode dontAsk --output-format stream-json --verbose --model sonnet
 ```
+
+`--allowedTools` 只管免确认：world 连接上的六十来个工具（schema 约 70 KB）照样每次请求都带给模型。`--disallowedTools` 才把工具从模型看到的里拿掉（CLI 说明）。world 有哪些工具从各次调用 `init` 事件的 `tools` 学来，并进状态目录的 `world-tools.json`；第一次调用还没学到，全带着；world 以后新加的工具在被学到之前也照样带着，只是多花一点。
 
 `installPath` 每次从 `~/.claude/plugins/installed_plugins.json` 的 `world@tkos-world` 取（用户级优先），升级后目录会变。工具全名是 `mcp__plugin_world_world__<工具>`。`claude -p` 每次在 `~/.claude/projects` 下按 `work/` 留一个目录：里面是空的 `memory/`，工具返回超过约 50 KB 时还有 `<会话 id>/tool-results/` 下存的完整返回（`--no-session-persistence` 也存）。这个目录只属于后台轮，每次调用后删掉存下的工具返回，再删空目录，别的文件不动。返回超过约 50 KB 时模型只看到一句「已存到文件」，启动脚本照样从事件流的 `tool_use_result` 读完整的回执。
 
@@ -176,7 +180,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 一轮的步骤，每一步都按已有状态推，中途断了重跑结果相同：
 
 1. 已判为 null 还没记进 `delivered/` 的记上；`results/` 里条目已不在待提炼的、已记进 `delivered/` 却还留着的队列文件，删掉。
-2. 判断：没有判断、或上次被 world 拒了要重判的条目，按入队先后排成最多 5 批、每批最多 20 条（原文合计超过 60000 字就少放几条；一条超过 8000 字时只交头 6000 字和尾 2000 字）。每批一次判断调用。只有这次调用里真的读到了生效的选择（`selection_id`、`selection_version` 都对得上、`status` 为 `active`）和非空的目标，才收它的判断：world 连不上时模型照样会交一份全是 null 的结果。合规的判断写进 `results/`（已有的不覆盖），对不上这一批 `item_id`、`item_version` 的、重复的、没交 `result` 的记进这一轮的 `mismatches`，漏判的条目留在队列。字段不合规（多了字段、越界、格式不对）的算被 world 拒了一次（`invalid_increment`）。
+2. 判断：没有判断、或上次被 world 拒了要重判的条目，按入队先后排成最多 5 批、每批最多 100 条（原文合计超过 60000 字就少放几条；一条超过 8000 字时只交头 6000 字和尾 2000 字）。每批一次判断调用。批内每条用短编号 `key`（`"1"` 起）代替 `item_id`、`item_version`（各 64 位十六进制），模型按 `key` 交回，启动脚本再对回条目。提示词让模型在同一次回复里同时调两个读工具，少一次请求。只有这次调用里真的读到了生效的选择（`selection_id`、`selection_version` 都对得上、`status` 为 `active`）和非空的目标，才收它的判断：world 连不上时模型照样会交一份全是 null 的结果。合规的判断写进 `results/`（已有的不覆盖），`key` 对不上这一批的、重复的、没交 `result` 的记进这一轮的 `mismatches`，漏判的条目留在队列。字段不合规（多了字段、越界、格式不对）的算被 world 拒了一次（`invalid_increment`）。
 3. 判为 null 的记进 `delivered/`（`status` 为 `null`），再删队列文件和 `results/`。
 4. 送出：已有判断（非 null）的条目，按每份 50 条拼成骨架：`selection_id`、`selection_version`、`source_id`、`batch_id`、`snapshot_version`、`source_ready_at`（这一份里最晚的上报时刻）和每条的 `item_id`、`item_version`、`locator` 都是启动脚本填的，模型只交判断字段。一轮最多 5 份，一次送出调用。
    - 收到回执的记进 `delivered/`（`status` 为 `imported`，带 `import_id`），再删队列文件和 `results/`。模型交给工具的参数和骨架不一致、world 也收下了的，照回执记，另记 `copy_mismatch`。
@@ -195,7 +199,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 
 ### rounds/
 
-`round_id`（`<UTC 时刻>-<随机>`）、`agent`、`format`、`trigger`（`session_end` 或 `waited`）、`started_at`、`finished_at`、`taken`（判断了几条）、`accepted`（收到回执几条）、`nulls`、`rejected`、`calls`（每次调用的种类、退出码、秒数、是否超时、失败类别、用量）、`exit_code`（最后一次调用的）、`usage`（合计）、`failure`、`mismatches`、`imports`、`report`（回执交上去没有）、`backlog`。
+`round_id`（`<UTC 时刻>-<随机>`）、`agent`、`format`、`trigger`（`session_end` 或 `waited`）、`started_at`、`finished_at`、`taken`（判断了几条）、`accepted`（收到回执几条）、`nulls`、`rejected`、`calls`（每次调用的种类、退出码、秒数、是否超时、失败类别、用量，以及 Claude Code 的 `visible_tools`：模型看得到几个 world 工具，`requests`：这次调用里模型请求了几次；Codex 这两项是 null）、`exit_code`（最后一次调用的）、`usage`（合计）、`failure`、`mismatches`、`imports`、`report`（回执交上去没有）、`backlog`。
 
 ### 失败
 
@@ -253,7 +257,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 | 起轮的等待 | 30 分钟 | 与现在的自动整理相同 |
 | 临时目录残留 | 超过一天删掉 | 正常运行结束时就删了，残留只来自中途被杀的运行 |
 | `first_seen_at` 的精度 | 秒 | `date -u` 只到秒，两份脚本写同一种格式 |
-| 每批、每轮 | 20 条一批、5 批一轮 | 与原来的自动整理相同 |
+| 每批、每轮 | 100 条一批、5 批一轮 | 原来是 20 条一批（同组件）。每次判断调用都固定带着系统提示和工具 schema，按请求次数重复计；本人队列（11/17，2375 条）原文中位数 113 字、平均约 480 字，20 条一批原文只有几千字，固定部分占了大头。一批原文合计仍不超过 60000 字 |
 | 两轮的间隔 | 30 分钟，连续失败翻倍，最长 4 小时 | 与原来的自动整理相同 |
 | 一轮的硬时限 | 20 分钟 | 估计的一轮最长约 15 分钟：判断 5 批各一两分钟、送出与回执各一两分钟；锁再宽 10 分钟 |
 | 被拒后重判 | 最多判两次 | 第二次还被拒就当 null，不一直重判 |

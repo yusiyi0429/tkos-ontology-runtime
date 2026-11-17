@@ -17,6 +17,9 @@ export const SOURCE = { claude: `local-capture-claude-${DEVICE}`, codex: `local-
 export const SELECTION = { claude: '8bcc1024-f20a-4baf-a55b-a017f3564606', codex: '3a0c3cc1-6c55-4f43-9d0f-6f5a2e1f0b11' };
 export const FORMAT = { claude: CLAUDE, codex: CODEX };
 export const TARGET = 'a6b1c2d3-0000-4000-8000-00000000c0de@3';
+// 替身 world 连接上的全部工具：后台轮用的五个，加两个用不到的（真 world 有六十来个）。替身 claude 的 init 按 --disallowedTools 去掉被关的。
+export const WORLD_TOOLS = ['world_app_sources_read', 'world_app_sources_targets', 'world_app_sources_ingest', 'world_app_sources_imports',
+  'world_app_sources_report_run', 'world_get_connection', 'world_app_sources_list'];
 export const FROM = '2026-10-01T00:00:00Z';
 const SYSTEM_PATH = windows ? [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'), process.env.SystemRoot ?? 'C:\\Windows',
   join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0')] : ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];

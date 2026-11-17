@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FORMAT, SELECTION, SKILL, SOURCE, WORLD_URL, ageRounds, hooks, calls, clearCalls, delivered, hook, item, queue,
+import { FORMAT, SELECTION, SKILL, SOURCE, WORLD_TOOLS, WORLD_URL, ageRounds, hooks, calls, clearCalls, delivered, hook, item, queue,
   results, rounds, sandbox, transcript, windows, world, worldState } from './harness.mjs';
 
 const PREFIX = 'mcp__plugin_world_world__';
@@ -27,19 +27,24 @@ for (const agent of ['claude', 'codex']) {
     const s = sandbox(t);
     world(s, { decide: { 里程碑A: MILESTONE } }, { selection: { selection_id: SELECTION[agent] } });
     conversation(s, agent);
+    hook(s, { agent, event: 'Stop' });
+    const queued = new Map(queue(s, agent).map(e => [e.value.text, e.value]));
     hook(s, { agent });
     const made = calls(s);
     assert.deepEqual(made.map(c => c.kind), ['judge', 'send', 'report']);
     const [round] = rounds(s);
-    for (const c of made) {
+    for (const [n, c] of made.entries()) {
       assert.equal(c.env.WORLD_AUTO_EXTRACT_ROUND, round.round_id, '后台轮里的钩子靠它一进来就退出');
       assert.equal(c.cwd, join(s.home, 'work'));
       assert.equal(c.env.HOME, s.profile);
       assert.deepEqual(Object.keys(c.env).filter(name => /^(CLAUDE_CODE|TKOS_CAPTURE|ANTHROPIC)/.test(name)), [], '不把钩子环境里的变量带进后台轮');
       if (agent === 'claude') {
+        // 第一次调用还不知道 world 有哪些工具，看得到全部；之后按 init 里列过的，把这次用不到的 world 工具都关掉，模型就看不到它们的 schema。
+        const hidden = n === 0 ? [] : ['--disallowedTools', WORLD_TOOLS.filter(name => !TOOLS[c.kind].includes(name)).sort().map(name => PREFIX + name).join(',')];
         assert.deepEqual(c.argv, ['-p', '--no-session-persistence', '--setting-sources', '', '--plugin-dir', s.claudeWorld, '--tools', '',
-          '--allowedTools', TOOLS[c.kind].map(name => PREFIX + name).join(','), '--permission-mode', 'dontAsk',
+          '--allowedTools', TOOLS[c.kind].map(name => PREFIX + name).join(','), ...hidden, '--permission-mode', 'dontAsk',
           '--output-format', 'stream-json', '--verbose', '--model', 'sonnet']);
+        assert.equal(round.calls[n].visible_tools, n === 0 ? WORLD_TOOLS.length : TOOLS[c.kind].length);
       } else {
         assert.deepEqual(c.argv.slice(0, 8), ['exec', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '--sandbox', 'read-only',
           '-C', join(s.home, 'work')]);
@@ -51,13 +56,20 @@ for (const agent of ['claude', 'codex']) {
           'mcp_servers.world.default_tools_approval_mode="approve"', 'mcp_servers.world.required=true',
           'mcp_servers.world.omit_tools_from=["deferred","code_mode"]']);
         assert.deepEqual(c.argv.slice(-2), ['--json', '-']);
+        assert.equal(round.calls[n].visible_tools, null);
       }
+    }
+    if (agent === 'claude') {
+      assert.deepEqual(JSON.parse(readFileSync(join(s.home, 'world-tools.json'), 'utf8')), [...WORLD_TOOLS].sort(), '记下 world 的全部工具名');
+      assert.deepEqual(round.calls.map(c => c.requests), [2, 2, 2], '判断那次两个读工具在同一次回复里调，一共两次请求（按 assistant 消息 id 计）');
     }
     const [judge, send, report] = made;
     assert.equal(judge.rules_present, true);
     assert.ok(judge.stdin.includes(rulesOf(readFileSync(SKILL, 'utf8'))), '判断规则与 world-source-extract 逐字相同');
     assert.equal(judge.batch.selection_id, SELECTION[agent]);
     assert.equal(judge.batch.items.length, 6);
+    assert.deepEqual(judge.batch.items.map(e => e.key), ['1', '2', '3', '4', '5', '6'], '批内用短编号，不抄 64 位的 item_id、item_version');
+    assert.ok(judge.batch.items.every(e => !('item_id' in e) && !('item_version' in e)));
     const earliest = judge.batch.items.map(e => e.reported_at).sort()[0];
     assert.equal(judge.batch.since, new Date(Date.parse(earliest) - 86400000).toISOString().replace(/\.\d{3}Z$/, 'Z'));
     assert.ok(send.persisted.length > 0 && send.persisted.every(p => p.on_disk && p.same), '送出前判断已在 results/，送的就是落盘的那一份');
@@ -66,7 +78,7 @@ for (const agent of ['claude', 'codex']) {
     const sent = ingests[0];
     assert.deepEqual([sent.selection_id, sent.selection_version, sent.increment.source_id, sent.increment.format],
       [SELECTION[agent], 1, SOURCE[agent], 'world-source-increment/0.1']);
-    const valuable = judge.batch.items.filter(e => e.text.includes('里程碑A'));
+    const valuable = judge.batch.items.filter(e => e.text.includes('里程碑A')).map(e => queued.get(e.text));
     assert.deepEqual(sent.increment.items, valuable.map(e => ({ item_id: e.item_id, item_version: e.item_version, ...MILESTONE,
       locator: `local-capture:${SOURCE[agent]}/${key(e)}` })));
     assert.deepEqual(queue(s, agent), []);
@@ -91,6 +103,28 @@ for (const agent of ['claude', 'codex']) {
     }
   });
 }
+
+test('world-tools.json 只记着一个工具：照样关掉它，再按 init 并进全部', t => {
+  const s = sandbox(t);
+  writeFileSync(join(s.home, 'world-tools.json'), '["world_get_connection"]');
+  conversation(s, 'claude');
+  hook(s);
+  assert.equal(argvOf(calls(s)[0], '--disallowedTools'), PREFIX + 'world_get_connection');
+  assert.deepEqual(JSON.parse(readFileSync(join(s.home, 'world-tools.json'), 'utf8')), [...WORLD_TOOLS].sort());
+});
+
+for (const [label, broken] of [['坏了', '{坏的'], ['是空文件', '']]) test(`world-tools.json ${label}：这一次不关工具，按 init 重写；下一次照常关掉用不到的`, t => {
+  const s = sandbox(t);
+  world(s, { decide: { 里程碑A: MILESTONE } });
+  writeFileSync(join(s.home, 'world-tools.json'), broken);
+  conversation(s, 'claude');
+  hook(s);
+  const [judge, send] = calls(s);
+  assert.equal(judge.argv.includes('--disallowedTools'), false);
+  assert.deepEqual(JSON.parse(readFileSync(join(s.home, 'world-tools.json'), 'utf8')), [...WORLD_TOOLS].sort());
+  assert.equal(argvOf(send, '--disallowedTools').split(',').length, WORLD_TOOLS.length - TOOLS.send.length);
+  assert.equal(rounds(s)[0].failure, null);
+});
 
 const pick = ({ agent, format, trigger, taken, accepted, nulls, failure, backlog, report }) =>
   ({ agent, format, trigger, taken, accepted, nulls, failure, backlog, report });
@@ -144,7 +178,7 @@ test('world 拒了一条（422 SOURCE_ITEMS_REJECTED）：这一轮只送一次�
   ageRounds(s, 31);
   hook(s);
   const [judge] = calls(s);
-  assert.deepEqual(judge.batch.items.map(e => [e.item_id, e.rejected]), [[b.item_id, 'criterion_unlinked']]);
+  assert.deepEqual(judge.batch.items.map(e => [e.text, e.rejected]), [[b.text, 'criterion_unlinked']]);
   assert.equal(worldState(s).imports.length, 0, 'B 改了以后 world 还是拒（场景如此），A 跟着这一批不进');
   assert.deepEqual(delivered(s, 'claude').map(l => [l.item_id, l.status, l.code]), [[b.item_id, 'dropped', 'criterion_unlinked']],
     '判过两次还被拒的当 null，不一直重判');
@@ -187,11 +221,11 @@ test('IDEMPOTENCY_CONFLICT：world 已有这个版本的另一份内容；下一
 test('判断里对不上这一批的记进 rounds/，漏判的条目留在队列；不合规的判断算被拒一次', t => {
   const s = sandbox(t);
   world(s, { decide: { 里程碑A: MILESTONE, 天气: { classification: 'fact', value: 'x', operation: { action_type: 'world_assign' } } },
-    omit: ['PR 合并'], extra_results: [{ item_id: 'entry-not-in-batch', item_version: 'v', result: null }] });
+    omit: ['PR 合并'], extra_results: [{ key: '99', result: null }, { item_id: 'entry-old-shape', item_version: 'v', result: null }] });
   conversation(s, 'claude');
   hook(s);
   const [round] = rounds(s);
-  assert.deepEqual(round.mismatches.filter(m => m.reason === 'not_in_batch').map(m => m.item_id), ['entry-not-in-batch']);
+  assert.deepEqual(round.mismatches.filter(m => m.reason === 'not_in_batch').map(m => m.key), ['99', null]);
   const left = queue(s, 'claude').map(e => e.value);
   assert.deepEqual(left.map(e => e.text).sort(), ['PR 合并了，版本号升到 0.2.0', '今天天气不错', '随便聊聊天气'].sort());
   assert.deepEqual(round.mismatches.filter(m => m.reason === 'unanswered').map(m => m.name), left.filter(e => e.text.includes('PR')).map(key));
@@ -333,16 +367,26 @@ test('硬时限到了就结束这一轮：CLI 被停掉，条目留在队列，�
   assert.equal(existsSync(join(s.home, 'round.lock')), false);
 });
 
-test('一轮最多 5 批、每批 20 条；剩下的留到下一轮，回执报积压', t => {
+test('一轮最多 5 批、每批 100 条；剩下的留到下一轮，回执报积压', t => {
   const s = sandbox(t);
-  transcript(s, 'claude', Array.from({ length: 105 }, (_, n) => ['user', `第 ${n} 条消息`]));
+  transcript(s, 'claude', Array.from({ length: 505 }, (_, n) => ['user', `第 ${n} 条消息`]));
   hook(s);
   const made = calls(s);
   assert.deepEqual(made.map(c => c.kind), ['judge', 'judge', 'judge', 'judge', 'judge', 'report']);
-  assert.deepEqual(made.slice(0, 5).map(c => c.batch.items.length), [20, 20, 20, 20, 20]);
+  assert.deepEqual(made.slice(0, 5).map(c => c.batch.items.length), [100, 100, 100, 100, 100]);
   assert.equal(queue(s, 'claude').length, 5);
   assert.equal(worldState(s).runs[0].pending_count, 5);
-  assert.equal(rounds(s)[0].nulls, 100);
+  assert.equal(rounds(s)[0].nulls, 500);
+});
+
+test('一批原文合计最多 60000 字：条数没到 100 也另起一批', t => {
+  const s = sandbox(t);
+  transcript(s, 'claude', Array.from({ length: 30 }, (_, n) => ['user', `第 ${n} 条` + '长'.repeat(5000)]));
+  hook(s);
+  const made = calls(s).filter(c => c.kind === 'judge');
+  assert.deepEqual(made.map(c => c.batch.items.length), [11, 11, 8]);
+  assert.ok(made.every(c => c.batch.items.reduce((sum, e) => sum + e.text.length, 0) <= 60000));
+  assert.equal(queue(s, 'claude').length, 0);
 });
 
 test('很长的原文只交头尾给判断，队列里的原文不动', t => {

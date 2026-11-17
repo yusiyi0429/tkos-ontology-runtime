@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { WORLD_TOOLS } from './harness.mjs';
 
 const [, , dir, agent, ...argv] = process.argv;
 const PREFIX = 'mcp__plugin_world_world__';
@@ -21,6 +22,9 @@ function allowed() {
   return flag ? JSON.parse(flag.slice(flag.indexOf('=') + 1)) : [];
 }
 const tools = allowed();
+// 真 claude 把 --disallowedTools 里的工具从模型看到的工具里拿掉，init 的 tools 也不再列它们（CLI 说明）；--allowedTools 只管免确认。
+const disallowed = agent === 'claude' && argv.includes('--disallowedTools') ? argv[argv.indexOf('--disallowedTools') + 1].split(',') : [];
+const visible = WORLD_TOOLS.map(t => PREFIX + t).filter(name => !disallowed.includes(name));
 const kind = tools.includes('world_app_sources_ingest') ? 'send' : tools.includes('world_app_sources_report_run') ? 'report'
   : tools.includes('world_app_sources_targets') ? 'judge' : 'unknown';
 
@@ -65,7 +69,7 @@ function run() {
     process.exit(1);
   }
   if (agent === 'claude') {
-    emit({ type: 'system', subtype: 'init', cwd: process.cwd(), session_id: 'stub', tools: failure === 'world_down' ? [] : tools.map(t => PREFIX + t),
+    emit({ type: 'system', subtype: 'init', cwd: process.cwd(), session_id: 'stub', tools: failure === 'world_down' ? [] : visible,
       mcp_servers: [{ name: 'plugin:world:world', status: failure === 'world_down' ? 'failed' : 'connected', source: 'plugin' }], model: 'stub' });
   } else {
     emit({ type: 'thread.started', thread_id: 'stub' });
@@ -84,12 +88,12 @@ function run() {
   let final = 'done';
   if (failure === 'world_down') {
     // world 连不上时真模型照样会答一份；这里故意交一份全是 null 的结果，启动脚本必须不收。
-    final = JSON.stringify({ results: (blocks.at(-1)?.items ?? []).map(({ item_id, item_version }) => ({ item_id, item_version, result: null })) });
+    final = JSON.stringify({ results: (blocks.at(-1)?.items ?? []).map(({ key }) => ({ key, result: null })) });
   } else if (kind === 'judge') final = judge();
   else if (kind === 'send') send();
   else if (kind === 'report') report();
   if (agent === 'claude') {
-    emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: final }] } });
+    emit({ type: 'assistant', message: { id: `msg_${++request}`, role: 'assistant', content: [{ type: 'text', text: final }] } });
     emit({ type: 'result', subtype: 'success', is_error: false, result: final, usage, permission_denials: [] });
   } else {
     emit({ type: 'item.completed', item: { id: 'item_final', type: 'agent_message', text: final } });
@@ -98,9 +102,12 @@ function run() {
   finish(failure === 'exit2' ? 2 : 0);
 }
 
-// 一次工具调用：模型发出调用，替身的 world 作答，两边各出一条事件。
+// 一次工具调用：模型发出调用，替身的 world 作答，两边各出一条事件。真 claude 每个内容块一条 assistant 事件，
+// 同一次请求里的块 message.id 相同；same 为真时这次调用和上一次在同一次回复里（并行调用）。
 let id = 0;
-function tool(name, args) {
+let request = 0;
+function tool(name, args, same = false) {
+  if (!same) request += 1;
   id += 1;
   let body;
   if (!tools.includes(name)) body = null;
@@ -108,14 +115,14 @@ function tool(name, args) {
   record.tool_calls.push({ name, args, body });
   // 回执丢了：world 已经收下，CLI 在把工具结果写出来之前就断了。
   if (scenario.lose_receipt && name === 'world_app_sources_ingest' && body && !body.error) {
-    if (agent === 'claude') emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `toolu_${id}`, name: PREFIX + name, input: args }] } });
+    if (agent === 'claude') emit({ type: 'assistant', message: { id: `msg_${request}`, role: 'assistant', content: [{ type: 'tool_use', id: `toolu_${id}`, name: PREFIX + name, input: args }] } });
     else emit({ type: 'item.started', item: { id: `item_${id}`, type: 'mcp_tool_call', server: 'world', tool: name, arguments: args, result: null, error: null, status: 'in_progress' } });
     finish(1);
   }
   const text = body === null ? `unsupported call: ${name}` : JSON.stringify(body);
   const isError = body === null || !!body.error;
   if (agent === 'claude') {
-    emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `toolu_${id}`, name: PREFIX + name, input: args }] } });
+    emit({ type: 'assistant', message: { id: `msg_${request}`, role: 'assistant', content: [{ type: 'tool_use', id: `toolu_${id}`, name: PREFIX + name, input: args }] } });
     // 真 claude：返回超过约 50 KB 时模型只看到一句「已存到文件」，完整的返回在 tool_use_result 里，文件存在 projects 下（实测）。
     let shown = [{ type: 'text', text }];
     if (text.length > 50000) {
@@ -193,8 +200,11 @@ function judge() {
   const batch = blocks.at(-1);
   record.batch = batch;
   record.rules_present = stdin.includes('## 什么值得记') && stdin.includes('## 逐条提炼');
+  // 提示词让两个读工具在同一次回复里调，替身照做。
+  const together = stdin.includes('同一次回复');
   if (!scenario.skip_read) tool('world_app_sources_read', { selection_id: batch.selection_id });
-  const targets = scenario.skip_targets ? null : tool('world_app_sources_targets', { selection_id: batch.selection_id, since: batch.since });
+  const targets = scenario.skip_targets ? null
+    : tool('world_app_sources_targets', { selection_id: batch.selection_id, since: batch.since }, together && !scenario.skip_read);
   if (targets && !targets.targets?.length) return '{"results":[]}';
   const results = [];
   for (const item of batch.items) {
@@ -202,7 +212,7 @@ function judge() {
     const rule = Object.entries(scenario.decide ?? {}).find(([text]) => item.text.includes(text));
     let result = rule ? rule[1] : null;
     if (item.rejected && scenario.fix?.[item.rejected] !== undefined) result = scenario.fix[item.rejected];
-    results.push({ item_id: item.item_id, item_version: item.item_version, result });
+    results.push({ key: item.key, result });
   }
   for (const extra of scenario.extra_results ?? []) results.push(extra);
   return (scenario.chatty ? '好的，结果如下：\n' : '') + JSON.stringify({ results });

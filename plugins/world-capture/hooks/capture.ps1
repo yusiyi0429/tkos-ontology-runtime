@@ -784,9 +784,10 @@ function Initialize-Round {
   $script:ClaudePrefix = 'mcp__plugin_world_world__'
   $script:RoundTools = @{ judge = @('world_app_sources_read', 'world_app_sources_targets');
     send = @('world_app_sources_ingest', 'world_app_sources_imports'); report = @('world_app_sources_report_run') }
-  # 一轮最多 5 批、每批 20 条；每条原文最多交 8000 字，一批合计最多 60000 字；每份骨架最多 50 条、一轮最多 5 份。
+  # 一轮最多 5 批、每批 100 条；每条原文最多交 8000 字，一批合计最多 60000 字；每份骨架最多 50 条、一轮最多 5 份。
+  # 每次调用固定带着系统提示和工具 schema，一批的原文反倒不多（本人队列中位数 113 字），所以按条数多放（原来每批 20 条）。
   # 读回导入每页 10 条：一页太大时 Claude Code 只给模型看一句「已存到文件」（约 50 KB 起，实测），模型看不到 next_cursor。
-  $script:Limits = @{ batches = 5; batch = 20; item_chars = 8000; batch_chars = 60000; increment = 50; increments = 5; readback_pages = 20; readback_page = 10; pending = 200 }
+  $script:Limits = @{ batches = 5; batch = 100; item_chars = 8000; batch_chars = 60000; increment = 50; increments = 5; readback_pages = 20; readback_page = 10; pending = 200 }
   $script:ItemFields = @('classification', 'target_ref', 'field_key', 'value', 'quote', 'occurred_at', 'links', 'source_event_ref', 'constraint')
   # 一轮的硬时限（秒）。各次调用的时限按它的比例算，锁比它再老 LockMargin 秒就当持锁的进程已不在。
   $script:RoundLimit = 1200
@@ -1002,11 +1003,14 @@ function Get-Since($batch) {
   return $min.AddDays(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", $script:Invariant)
 }
 
+# 批内每条用短编号 key（"1" 起）代替 item_id、item_version：两个都是 64 位十六进制，模型要读一遍、答的时候再抄一遍。
 function Get-JudgePrompt([string]$prompts, [string]$rules, $cfg, $batch) {
   $items = New-Object System.Collections.Generic.List[object]
+  $n = 0
   foreach ($e in $batch) {
-    $item = [ordered]@{}
-    foreach ($k in $e.Keys) { if (@('name', 'attempt') -notcontains $k) { $item[$k] = $e[$k] } }
+    $n++
+    $item = [ordered]@{ key = $n.ToString($script:Invariant) }
+    foreach ($k in $e.Keys) { if (@('name', 'attempt', 'item_id', 'item_version') -notcontains $k) { $item[$k] = $e[$k] } }
     $items.Add($item)
   }
   $data = [ordered]@{ selection_id = $cfg.selection_id; selection_version = $cfg.selection_version; since = (Get-Since $batch); items = $items }
@@ -1070,10 +1074,13 @@ function Add-Usage($total, $inTokens, $cachedTokens, $outTokens) {
 }
 
 # claude -p --output-format stream-json --verbose 的每一行。init 里有 world 连接的状态，result 里有用量与最终答复。
+# world_tools 是 init 里列的 world 工具（不带前缀），记下来，之后的调用把用不到的关掉；requests 是这次调用里模型请求的次数
+# （同一次请求的各个内容块 message.id 相同），用来核对用量花在哪。
 function Read-ClaudeStream($rows) {
   $parsed = @{ events = $rows.Count; mcp = $null; calls = (New-Object System.Collections.Generic.List[object]); final = $null;
-    errors = (New-Object System.Collections.Generic.List[string]); api_status = $null; usage = $null }
+    errors = (New-Object System.Collections.Generic.List[string]); api_status = $null; usage = $null; world_tools = $null; requests = $null }
   $outs = @{}
+  $requests = @{}
   $uses = New-Object System.Collections.Generic.List[object]
   $init = $null; $result = $null
   foreach ($r in $rows) {
@@ -1082,6 +1089,8 @@ function Read-ClaudeStream($rows) {
     if ((Test-Is $type 'system') -and (Test-Is (Get-Field $r 'subtype') 'init') -and ($null -eq $init)) { $init = $r }
     elseif (Test-Is $type 'result') { $result = $r }
     elseif ((Test-Is $type 'assistant') -or (Test-Is $type 'user')) {
+      $messageId = Get-Field (Get-Field $r 'message') 'id'
+      if ((Test-Is $type 'assistant') -and ($messageId -is [string])) { $requests[$messageId] = $true }
       $content = Get-Field (Get-Field $r 'message') 'content'
       if (-not ($content -is [System.Collections.IList])) { continue }
       # 工具返回超过约 50 KB 时，content 里只剩一句「已存到文件」，完整的返回在这一行的 tool_use_result 里（实测）。
@@ -1101,7 +1110,13 @@ function Read-ClaudeStream($rows) {
   if ($null -ne $init) {
     $parsed.mcp = 'missing'
     foreach ($server in (Get-List $init 'mcp_servers')) { if (Test-Is (Get-Field $server 'name') 'plugin:world:world') { $parsed.mcp = Get-Field $server 'status' } }
+    $seen = New-Object System.Collections.Generic.List[string]
+    foreach ($t in (Get-List $init 'tools')) {
+      if (($t -is [string]) -and $t.StartsWith($script:ClaudePrefix, $script:Ordinal)) { $seen.Add($t.Substring($script:ClaudePrefix.Length)) }
+    }
+    $parsed.world_tools = $seen
   }
+  if ($requests.Count -gt 0) { $parsed.requests = $requests.Count }
   foreach ($use in $uses) {
     $name = [string](Get-Field $use 'name')
     if (-not $name.StartsWith($script:ClaudePrefix, $script:Ordinal)) { continue }
@@ -1126,7 +1141,7 @@ function Read-ClaudeStream($rows) {
 # codex exec --json 的每一行。world 连接设成 required，连不上时 codex 不起会话、只在标准错误里说。
 function Read-CodexStream($rows) {
   $parsed = @{ events = $rows.Count; mcp = $null; calls = (New-Object System.Collections.Generic.List[object]); final = $null;
-    errors = (New-Object System.Collections.Generic.List[string]); api_status = $null; usage = $null }
+    errors = (New-Object System.Collections.Generic.List[string]); api_status = $null; usage = $null; world_tools = $null; requests = $null }
   foreach ($r in $rows) {
     if (-not ($r -is [System.Collections.IDictionary])) { continue }
     $type = Get-Field $r 'type'
@@ -1259,18 +1274,25 @@ function Get-JudgeOutcome($parsed, $batch, $cfg) {
   if ($targets.Count -eq 0) { $outcome.failure = New-Failure 'other' 'targets_empty'; return $outcome }
   $answer = Get-Field (Get-Answer $parsed) 'results'
   if (-not ($answer -is [System.Collections.IList])) { $outcome.failure = New-Failure 'other' 'answer_unreadable'; return $outcome }
+  # 答复里的 key 是 Get-JudgePrompt 给的编号；模型把它写成数字也认。
   $by = @{}
-  foreach ($e in $batch) { $by[$e['name']] = $e }
+  $n = 0
+  foreach ($e in $batch) { $n++; $by[$n.ToString($script:Invariant)] = $e }
   $seen = @{}
   foreach ($r in $answer) {
     $name = ''
-    if ($r -is [System.Collections.IDictionary]) { $name = Get-Name $r }
+    $raw = Get-Field $r 'key'
+    if ($raw -is [string]) { $name = $raw }
+    elseif (Test-Number $raw) { $name = Format-JsNumber $raw }
     if (-not $by.ContainsKey($name)) {
-      $outcome.mismatches.Add([ordered]@{ item_id = (Get-Field $r 'item_id'); item_version = (Get-Field $r 'item_version'); reason = 'not_in_batch' })
+      $outcome.mismatches.Add([ordered]@{ key = $raw; reason = 'not_in_batch' })
     }
-    elseif ($seen.ContainsKey($name)) { $outcome.mismatches.Add([ordered]@{ item_id = $r['item_id']; item_version = $r['item_version']; reason = 'duplicate' }) }
+    elseif ($seen.ContainsKey($name)) {
+      $outcome.mismatches.Add([ordered]@{ key = $name; item_id = $by[$name]['item_id']; item_version = $by[$name]['item_version']; reason = 'duplicate' })
+    }
     elseif (-not (Test-HasKey $r 'result')) {
-      $outcome.mismatches.Add([ordered]@{ item_id = $r['item_id']; item_version = $r['item_version']; reason = 'no_result' }); $seen[$name] = $true
+      $outcome.mismatches.Add([ordered]@{ key = $name; item_id = $by[$name]['item_id']; item_version = $by[$name]['item_version']; reason = 'no_result' })
+      $seen[$name] = $true
     }
     elseif ($null -eq $r['result']) { $outcome.accepted.Add(@{ row = $by[$name]; result = $null }); $seen[$name] = $true }
     elseif (Test-ValidItem $r['result']) {
@@ -1280,7 +1302,8 @@ function Get-JudgeOutcome($parsed, $batch, $cfg) {
     }
     else { $outcome.invalid.Add($by[$name]); $seen[$name] = $true }
   }
-  foreach ($e in $batch) { if (-not $seen.ContainsKey($e['name'])) { $outcome.unanswered.Add($e['name']) } }
+  $n = 0
+  foreach ($e in $batch) { $n++; if (-not $seen.ContainsKey($n.ToString($script:Invariant))) { $outcome.unanswered.Add($e['name']) } }
   return $outcome
 }
 
@@ -1646,14 +1669,51 @@ function ConvertTo-ArgString([string]$a) {
   return $sb.ToString()
 }
 
+# ---------- 只给模型看这次要用的 world 工具（Claude Code） ----------
+# --allowedTools 只管免确认，world 连接上的六十来个工具（schema 约 70 KB）照样每次请求都带上；--disallowedTools 才把工具从模型看到的里拿掉。
+# 工具名从各次调用 init 里列的学来（world-tools.json），第一次调用还不知道，就全带着。
+
+# ConvertFrom-JsText 交出的数组只有一项时会被拆成那一项本身，这里包回数组。
+function Get-ToolNames($v) {
+  $names = New-Object System.Collections.Generic.List[string]
+  if ($v -is [string]) { $v = @($v) }
+  if ($v -is [System.Collections.IList]) {
+    foreach ($x in $v) { if (($x -is [string]) -and ($x -cmatch '\A[A-Za-z0-9_-]{1,128}\z') -and -not $names.Contains($x)) { $names.Add($x) } }
+  }
+  $sorted = $names.ToArray()
+  [System.Array]::Sort($sorted, [System.StringComparer]::Ordinal)
+  return , $sorted
+}
+
+function Get-HiddenTools([string]$kind) {
+  $known = Read-JsonFile (Join-Path $script:StateDir 'world-tools.json')
+  if (-not $known.ok) { return '' }
+  $hidden = @((Get-ToolNames $known.value) | Where-Object { $script:RoundTools[$kind] -notcontains $_ } | ForEach-Object { $script:ClaudePrefix + $_ })
+  return ($hidden -join ',')
+}
+
+function Update-KnownTools($seen) {
+  if (-not ($seen -is [System.Collections.IList])) { return }
+  $file = Join-Path $script:StateDir 'world-tools.json'
+  $known = Read-JsonFile $file
+  $all = New-Object System.Collections.Generic.List[object]
+  if ($known.ok) { foreach ($x in (Get-ToolNames $known.value)) { $all.Add($x) } }
+  foreach ($x in $seen) { $all.Add($x) }
+  $text = ConvertTo-JsJson (Get-ToolNames $all)
+  if ($known.present -and $known.ok -and ((ConvertTo-JsJson (Get-ToolNames $known.value)) -ceq $text)) { return }
+  try { Write-Atomic $file $text $script:Work $true } catch { }
+}
+
 function Get-CliArguments([string]$kind) {
   $list = New-Object System.Collections.Generic.List[string]
   if ($script:Agent -ceq 'claude') {
     $tools = @($script:RoundTools[$kind] | ForEach-Object { $script:ClaudePrefix + $_ }) -join ','
     $model = $env:TKOS_CAPTURE_CLAUDE_MODEL
     if (-not $model) { $model = 'sonnet' }
-    foreach ($a in @('-p', '--no-session-persistence', '--setting-sources', '', '--plugin-dir', $script:WorldPlugin, '--tools', '', '--allowedTools', $tools,
-        '--permission-mode', 'dontAsk', '--output-format', 'stream-json', '--verbose', '--model', $model)) { $list.Add($a) }
+    foreach ($a in @('-p', '--no-session-persistence', '--setting-sources', '', '--plugin-dir', $script:WorldPlugin, '--tools', '', '--allowedTools', $tools)) { $list.Add($a) }
+    $hidden = Get-HiddenTools $kind
+    if ($hidden) { $list.Add('--disallowedTools'); $list.Add($hidden) }
+    foreach ($a in @('--permission-mode', 'dontAsk', '--output-format', 'stream-json', '--verbose', '--model', $model)) { $list.Add($a) }
     return , $list
   }
   $enabled = '[' + ((@($script:RoundTools[$kind] | ForEach-Object { '"' + $_ + '"' })) -join ',') + ']'
@@ -1761,12 +1821,15 @@ function Get-Left { return $script:RoundLimit - [int]([DateTime]::UtcNow - $scri
 # 一次模型调用：记进这一轮的经过，交出解析好的输出（带 failure）。
 function Invoke-Call([string]$kind, [int]$limit, [string]$prompt) {
   $run = Invoke-Cli $kind $limit $prompt
-  if ($script:Agent -ceq 'claude') { Remove-ClaudeProject; $parsed = Read-ClaudeStream (Read-Lines $run.out) }
+  if ($script:Agent -ceq 'claude') { Remove-ClaudeProject; $parsed = Read-ClaudeStream (Read-Lines $run.out); Update-KnownTools $parsed.world_tools }
   else { $parsed = Read-CodexStream (Read-Lines $run.out) }
+  $visible = $null
+  if ($parsed.world_tools -is [System.Collections.IList]) { $visible = $parsed.world_tools.Count }
   $tail = [string]$run.err
   if ($tail.Length -gt 4000) { $tail = $tail.Substring($tail.Length - 4000) }
   $parsed.failure = Get-Failure $parsed $script:Agent ([int]$run.status) ([bool]$run.timed_out) $tail
-  $script:State.calls.Add([ordered]@{ kind = $kind; exit_code = $run.status; seconds = $run.seconds; timed_out = $run.timed_out; failure = $parsed.failure; usage = $parsed.usage })
+  $script:State.calls.Add([ordered]@{ kind = $kind; exit_code = $run.status; seconds = $run.seconds; timed_out = $run.timed_out; failure = $parsed.failure; usage = $parsed.usage;
+    visible_tools = $visible; requests = $parsed.requests })
   $script:State.exit_code = $run.status
   if ($null -ne $parsed.usage) {
     if ($null -eq $script:State.usage) { $script:State.usage = [ordered]@{ input_tokens = 0; cached_input_tokens = 0; output_tokens = 0 } }

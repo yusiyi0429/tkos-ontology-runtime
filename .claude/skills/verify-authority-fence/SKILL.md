@@ -38,7 +38,7 @@ ADR-0006 的承诺是「撤权提交之后开始的事务，一律按新权限�
 ## 1. 先看改动碰没碰覆盖的代码
 
 ```bash
-git diff --stat 62935a1e5318d440da111888e64b421acad4bf60 -- src/memory_service_runtime/governed/db.py src/memory_service_runtime/governed/service.py src/memory_service_runtime/governed/control.py src/memory_service_runtime/governed/protocol.py src/memory_service_runtime/governed/routes.py src/memory_service_runtime/governed/effects.py src/memory_service_runtime/repository.py src/memory_service_runtime/worker.py src/memory_service_runtime/governed/world_structure.py deploy/world-02/change_roles.py src/memory_service_app/migrations
+git diff --stat de92e9ed4cb29026050719670b6007f42719fd57 -- src/memory_service_runtime/governed/db.py src/memory_service_runtime/governed/service.py src/memory_service_runtime/governed/control.py src/memory_service_runtime/governed/protocol.py src/memory_service_runtime/governed/routes.py src/memory_service_runtime/governed/effects.py src/memory_service_runtime/repository.py src/memory_service_runtime/worker.py src/memory_service_runtime/governed/world_structure.py deploy/world-02/change_roles.py src/memory_service_app/migrations
 ```
 
 命令里的路径就是 `verification/authority_fence/covered-paths.txt` 那一份（命令里写全，是为了能原样粘贴运行）。覆盖清单加减文件时三处一起改：那份文件、这条命令、CI 的触发路径（`.github/workflows/authority-fence.yml`）；`tests/test_authority_fence_ci.py` 守着三处一致。
@@ -135,7 +135,7 @@ uv run python verification/authority_fence/check.py
 
 - PostgreSQL 的隔离级别是 READ COMMITTED（默认，治理路径没有改）。取栅栏之后的每条语句都能看到之前已经提交的撤权与停写。
 - 行锁 `FOR UPDATE` 在事务结束时释放；进程死掉时，数据库回滚它的事务。
-- 外键检查对被引用的行取 `FOR KEY SHARE`，它与 `FOR UPDATE` 冲突，与 `FOR NO KEY UPDATE` 不冲突。这是 PostgreSQL 的行锁规则。2026-11-10 用 `freeze_lock_probe.py` 在隔离验收栈（PostgreSQL 17.10）、同步提交的源码上测过：三个命令都等在 `Lock/transactionid` 上，阻塞者是在途动作，卡住的是那条 INSERT。
+- 外键检查对被引用的行取 `FOR KEY SHARE`，它与 `FOR UPDATE` 冲突，与 `FOR NO KEY UPDATE` 不冲突。这是 PostgreSQL 的行锁规则。2026-11-10 用 `freeze_lock_probe.py` 在隔离验收栈（PostgreSQL 17.10）、当时的同步提交 `62935a1` 的源码上测过：三个命令都等在 `Lock/transactionid` 上，阻塞者是在途动作，卡住的是那条 INSERT。之后栅栏的锁模式和这两张表的外键没有改过，没有重跑。
 - 模型把停写与撤权也当成互斥。代码里 `FOR KEY SHARE` 与 `_advance_epoch` 的 UPDATE 并不冲突，模型只少了两者同时持锁的交错，它们改的东西互不相干。
 - 接收端按 `Idempotency-Key` 持久去重，这是部署要求（`docs/deployment.md`），模型没有核接收端。
 
@@ -166,13 +166,13 @@ uv run python verification/authority_fence/check.py
 
 ## 覆盖清单与同步提交
 
-同步提交：`62935a1e5318d440da111888e64b421acad4bf60`。上次在这个提交上确认过：模型描述的就是下列代码。2026-11-10 从 `fabe3f2` 挪过来：#354 加了结构核心，新的撤角色路径 `world_structure.commit` 先锁 scope 行、推进 `auth_epoch`，`db.py` 只多清一个会话变量，模型不用改。
+同步提交：`de92e9ed4cb29026050719670b6007f42719fd57`。上次在这个提交上确认过：模型描述的就是下列代码。2026-11-17 从 `62935a1` 挪过来，模型不用改：#245 退役 world 0.1 写入、Method、A2、A3，协议门删掉这几家的分支，开头加了只查编译期常量的 `refuse_retired`，留下的路径照旧在栅栏内读登记与策略；`acquire_fence`、`_governed` 只改了计时与追踪的记法；Worker 的新连接先核库名与身份（`db.check_identity`），`run_once` 没动；控制面新增的 `add-login-account`、`link-feishu`、`unlink-feishu` 先锁 scope 行，不改权限；迁移 0064、0065 不碰登记表、策略表和下表的 SQL 函数。
 
 | 文件 | 函数 |
 | --- | --- |
 | `src/memory_service_runtime/governed/db.py` | `authenticate`、`acquire_fence`（栅栏的锁模式 `FOR UPDATE`）、`_assignments`、`authorize_domain`、`set_timeouts`、`_governed` |
 | `src/memory_service_runtime/governed/service.py` | `ActionExecution.authorize`（协议门在判权之后）、`finish`、`_enqueue_effects`、`recheck_final_barrier`、`revoke_assignment`、`execute_action` |
-| `src/memory_service_runtime/governed/protocol.py` | `current_registry`、`creation_policy`、`_check_registry`、`gate_target_action`、`gate_world_action`、`gate_dependency`、`resolve_creation`、`evidence_protocol_fields`；`service.py`、`world_v03.py` 的执行类在 `execute_action` 的各步里调这些门 |
+| `src/memory_service_runtime/governed/protocol.py` | `current_registry`、`creation_policy`、`_check_registry`、`gate_target_action`、`gate_world_action`、`gate_dependency`、`resolve_creation`、`evidence_protocol_fields`；`service.py`、`world_v02.py`、`world_v03.py` 的执行类在 `execute_action` 的各步里调这些门 |
 | `src/memory_service_runtime/governed/routes.py` | `evidence_create`（第二段在新取的栅栏内重查登记） |
 | `src/memory_service_runtime/governed/control.py` | `_require_scope`、`_advance_epoch`、`revoke_credential`、`rotate_credential`、`install_activation_policy`、`upgrade_world`、`configure_source_service`、`disable_source_service`、`freeze_writes`、`set_registry`、`install_policy`（`_append_policy`、`_append_registry`）、`install_structure_policy`、`structure_apply` |
 | `src/memory_service_runtime/governed/world_structure.py` | `_lock_scope`、`commit`、`_write`、`apply_as_control_plane` |

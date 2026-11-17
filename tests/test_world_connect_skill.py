@@ -41,3 +41,9 @@ def test_the_tools_and_parameters_it_names_are_on_the_plugin_connection():
     assert "since" in tools["world_get_events"][1]["properties"]
     assert {"principal", "on_behalf_of", "subject", "occurred_from", "occurred_to", "limit", "cursor"} <= set(
         tools["world_find_events"][1]["properties"])
+
+
+def test_the_identity_check_reports_the_company_name_the_connection_returns():
+    """A27：核身份时报公司名（world_get_connection 的 scope.company_name），没有公司名才报 tenant_id。"""
+    text = (ROOT / "plugins/world/skills/world-connect/SKILL.md").read_text(encoding="utf-8").split("## 接入与核对")[1]
+    assert "`scope.company_name`" in text and "null 时才报 `scope.tenant_id`" in text

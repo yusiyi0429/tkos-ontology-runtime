@@ -130,3 +130,11 @@ tkos-world whoami
 2. 接入方运行 `tkos-world whoami`（或调用 `GET /v1/whoami`），核对主体、scope、访问级别与到期时间。
 3. 接入方回报主体名、访问级别和自检时间；协调员在交付账里记下凭证标识、接收方角色、用途和这次读回结果。
 4. 尚无接入方读回的，只算已签发；收到并核对读回后才算已交付。维护方代跑不能替代接入方的自检。
+
+## 公司名（A27，迁移 0066）
+
+登录页「选公司」和 `world_get_connection` 给人看的是 `gov_scopes.company_name`；没设时照旧显示 `tenant_id`。迁移 `0066_scope_company_name.sql` 只加这一列并改登录票据函数，应用角色的权限不变（grants/verify 照常跑）。设或改名走控制面，审计 `scope_company_name_set` 记改前改后；`tenant_id`、`company_id` 不变：
+
+```bash
+tkos-governed-control set-company-name --scope-id "$SCOPE" --company-name "<公司名>" --reason "登录页和核对身份显示公司名"
+```

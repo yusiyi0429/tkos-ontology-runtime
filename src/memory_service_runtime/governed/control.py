@@ -1249,6 +1249,22 @@ def evidence_orphans(conn: psycopg.Connection, args: argparse.Namespace) -> dict
             "missing": [{"key": key, "version_id": version} for key, version in sorted(referenced - set(stored))]}
 
 
+def set_company_name(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """设登录页「选公司」与 world_get_connection 给人看的公司名（A27）；tenant_id、company_id 不变。"""
+    name = args.company_name
+    if name != name.strip() or not 1 <= len(name) <= 200:
+        _fail("INVALID_REQUEST", "--company-name must be 1-200 characters without surrounding whitespace.")
+    _begin(conn, args.scope_id)
+    previous = conn.execute("SELECT company_name FROM gov_scopes WHERE scope_id=%s FOR UPDATE",
+                            (args.scope_id,)).fetchone()
+    if previous is None:
+        _fail("SCOPE_NOT_FOUND", "The named scope does not exist.")
+    conn.execute("UPDATE gov_scopes SET company_name=%s WHERE scope_id=%s", (name, args.scope_id))
+    _audit(conn, args.scope_id, "scope_company_name_set", {"previous": previous["company_name"], "company_name": name,
+                                                            "reason": args.reason}, args.actor)
+    return {"scope_id": args.scope_id, "company_name": name, "previous": previous["company_name"]}
+
+
 # ---------------------------------------------------------------------- main
 
 
@@ -1377,6 +1393,11 @@ def main() -> None:
         p.add_argument("--email", required=True)
         p.add_argument("--reason", required=True)
 
+    p = base("set-company-name", help="设登录页「选公司」和 world_get_connection 显示的公司名；内部标识不变")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--company-name", required=True)
+    p.add_argument("--reason", required=True)
+
     p = base("add-login-account", help="给本 scope 里的人建（或沿用）没有密码的登录账号并连上，用飞书登录（ADR-0023）")
     p.add_argument("--scope-id", required=True)
     p.add_argument("--principal-id", required=True)
@@ -1456,6 +1477,7 @@ def main() -> None:
         "disable-source-service": disable_source_service,
         "unlock-account": unlock_account,
         "disable-account": disable_account,
+        "set-company-name": set_company_name,
         "add-login-account": add_login_account,
         "link-feishu": link_feishu,
         "unlink-feishu": unlink_feishu,

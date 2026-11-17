@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import json
 import os
 import re
@@ -176,6 +177,54 @@ def test_the_application_resource_completes_setup_authorization_and_token_exchan
     assert who.status_code == 200
     assert who.json()["scope"]["scope_id"] == seeded["scope_id"]
     assert who.json()["principal"]["principal_id"] == seeded["actors"]["ceo"]["principal_id"]
+
+
+def _hidden_of(page):
+    return {key: html.unescape(value) for key, value in
+            re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', page)}
+
+
+def test_choosing_a_company_shows_its_name_not_the_internal_tenant(seeded, tmp_path):
+    """A27：控制面给 scope 设了公司名，选公司页显示公司名、不露 tenant_id；没设的那家照旧显示 tenant_id。
+    whoami 的 scope 带上 company_name，tenant_id、company_id 照旧；审计记下改前改后。"""
+    client = _oauth()
+    client_id = _register(client)
+    _setup_and_log_in(seeded, tmp_path, client, client_id)
+    label = uuid4().hex[:12]
+    with psycopg.connect(os.environ["MIGRATION_DATABASE_URL"], row_factory=dict_row) as conn:
+        other = bootstrap.seed_scope(conn, f"runtime-acceptance-login-{label}", f"runtime-acceptance-login-company-{label}")
+    # 同一个邮箱再连上第二家公司：之后登录要先选公司。
+    invite = _invite({**other, "email": seeded["email"]}, tmp_path / "other.invite")
+    _, pending = _start(client, client_id)
+    fields = _form(client, "/oauth/setup", {key: value[0] for key, value in pending.items()})
+    assert client.post("/oauth/setup", data={**fields, "invite": invite, "password": PASSWORD,
+                                             "again": PASSWORD}).status_code == 200
+
+    name = "示例公司（ExampleCo）"
+    assert _run(control.set_company_name, scope_id=seeded["scope_id"], company_name=name) == {
+        "scope_id": seeded["scope_id"], "company_name": name, "previous": None}
+    verifier, choose = _log_in(client, client_id, seeded["email"], PASSWORD)
+    assert choose.status_code == 200 and "<h1>选公司</h1>" in choose.text
+    names = re.findall(r'<span class="name">([^<]*)</span>', choose.text)
+    assert sorted(html.unescape(item) for item in names) == sorted([name, other["tenant_id"]])
+    assert seeded["tenant_id"] not in choose.text
+
+    answer = client.post("/oauth/login/scope", data={**_hidden_of(choose.text), "scope_id": seeded["scope_id"]})
+    token = _token(client, client_id, _code(answer), verifier).json()["access_token"]
+    scope = _api().get("/v1/whoami", headers={"Authorization": f"Bearer {token}"}).json()["scope"]
+    assert scope == {"scope_id": seeded["scope_id"], "tenant_id": seeded["tenant_id"],
+                     "company_id": seeded["company_id"], "company_name": name}
+    other_scope = _api().get("/v1/whoami", headers={"Authorization": f"Bearer {other['actors']['ceo']['token']}"})
+    assert other_scope.json()["scope"]["company_name"] is None
+
+    renamed = _run(control.set_company_name, scope_id=seeded["scope_id"], company_name="示例公司")
+    assert renamed["previous"] == name
+    named = [e["detail"] for e in _events(seeded) if e["event_type"] == "scope_company_name_set"]
+    assert [(e["previous"], e["company_name"]) for e in named] == [(None, name), (name, "示例公司")]
+    for bad in ("", "  ", " 示例公司", "x" * 201):
+        with pytest.raises(control.ControlError) as refused:
+            _run(control.set_company_name, scope_id=seeded["scope_id"], company_name=bad)
+        assert refused.value.code == "INVALID_REQUEST"
 
 
 def test_an_authorization_code_works_once_and_only_with_its_verifier(seeded, tmp_path):

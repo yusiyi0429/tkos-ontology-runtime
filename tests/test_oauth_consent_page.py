@@ -327,14 +327,19 @@ def test_the_restyled_pages_keep_the_form_the_invite_entry_and_the_deny_button(f
     assert wrong.status_code == 400 and '<div class="alert" role="alert">' in wrong.text
     assert "邮箱或密码不对。连续输错 10 次会锁 15 分钟。" in _plain(wrong.text)
 
-    scopes = [{"scope_id": "s1", "tenant_id": "t1", "display_name": "p", "access_level": "full"},
-              {"scope_id": "s2", "tenant_id": "t2", "display_name": "p", "access_level": "read"}]
+    # 有公司名的只显示公司名、不露内部标识（A27）；没有公司名的（控制面还没设）照旧显示 tenant_id。
+    scopes = [{"scope_id": "s1", "tenant_id": "example-world-02", "company_name": "示例公司（ExampleCo）",
+               "display_name": "p", "access_level": "full"},
+              {"scope_id": "s2", "tenant_id": "t2", "company_name": None, "display_name": "p", "access_level": "read"},
+              {"scope_id": "s3", "tenant_id": "t3", "company_name": "A&<b>B", "display_name": "p", "access_level": "read"}]
     monkeypatch.setattr(login_accounts, "check", lambda email, password, host: {"scopes": scopes, "ticket": "T"})
     choose = client.post("/oauth/login", data={**_hidden(client.get("/oauth/login", params=pending).text),
                                                "email": "e@example.test", "password": "p"})
     assert "<h1>选公司</h1>" in choose.text and '<form method="post" action="/oauth/login/scope">' in choose.text
     assert re.findall(r'<input type="radio" name="scope_id" value="(\w+)"( checked)?', choose.text) == [
-        ("s1", " checked"), ("s2", "")]
+        ("s1", " checked"), ("s2", ""), ("s3", "")]
+    assert '<span class="name">A&amp;&lt;b&gt;B</span>' in choose.text
+    assert "示例公司（ExampleCo）p · 可读可写" in _plain(choose.text) and "example-world-02" not in choose.text
     assert "t2p · 只读" in _plain(choose.text) and "授权码将送到" not in _plain(choose.text)
     assert [name for name, _ in fake] == ["prepare"]  # 只到确认页；本机那几次没落码
 

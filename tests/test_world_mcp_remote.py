@@ -33,6 +33,7 @@ from tkos_world_mcp.remote import KEEP_SECONDS, RemoteTools, create_app  # noqa:
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 SCOPE = "7c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 TENANT, COMPANY = str(uuid4()), str(uuid4())
+COMPANY_NAME = "示例公司（ExampleCo）"
 RECEIPT, FACT_EVENT = "dc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06", "ec5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 PEOPLE = {"remote-full-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-read-token-for-tests": ("human", "read", "9c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
@@ -53,6 +54,7 @@ class FakeApi(ThreadingHTTPServer):
         self.list_busy = 0  # 接下来这么多次列对象回 503 SERVICE_BUSY
         self.assignments = [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
         self.service: object = SERVICE  # whoami 的 service（A18）；None 表示不给这一项（早于 v0.11.1 的服务端）
+        self.company_name: object = COMPANY_NAME  # whoami 的 scope.company_name（A27）；None 表示不给这一项（更早的服务端）
         self.recorded: dict[str, dict] = {}
         self.lose_record_reply = False
         self.application_requests: list[tuple[str, dict]] = []
@@ -96,6 +98,8 @@ class Handler(BaseHTTPRequestHandler):
                    "assignments": self.server.assignments}
             if self.server.service is not None:
                 who["service"] = self.server.service
+            if self.server.company_name is not None:
+                who["scope"]["company_name"] = self.server.company_name
             return self.answer(200, who)
         if self.path.startswith("/v1/world/objects?") and self.server.list_busy:
             self.server.list_busy -= 1
@@ -235,7 +239,7 @@ def test_connection_reports_identity_and_distinguishes_unconnected_capabilities(
 
     status, changed = anyio.run(connected)
     assert status["principal"]["principal_id"] == PEOPLE[token][2]
-    assert status["scope"] == {"scope_id": SCOPE, "tenant_id": TENANT, "company_id": COMPANY}
+    assert status["scope"] == {"scope_id": SCOPE, "tenant_id": TENANT, "company_id": COMPANY, "company_name": COMPANY_NAME}
     assert status["assignments"] == [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
     assert changed["assignments"] == [{"domain_id": SCOPE, "domain_name": "test domain", "role": "OWNER", "valid_to": None}]
     assert status["access_level"] == level
@@ -272,6 +276,26 @@ def test_connection_passes_the_service_version_and_build_through(world, path, re
                     return json.loads(answer.content[0].text)
 
     assert anyio.run(connection)["service"] == shown
+
+
+@pytest.mark.parametrize(("reported", "shown"), [(COMPANY_NAME, COMPANY_NAME), (None, None), (7, None)],
+                         ids=["named", "older-server", "not-a-string"])
+def test_connection_names_the_company_and_keeps_the_internal_ids(world, reported, shown) -> None:
+    """A27：whoami 给的公司名原样交给 Agent，tenant_id、company_id 照旧；没有或不是字符串的是 null，不报错。"""
+    api, public, _ = world
+    api.company_name = reported
+
+    async def connection() -> dict:
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    answer = await session.call_tool("world_get_connection", {})
+                    assert not answer.is_error
+                    return json.loads(answer.content[0].text)
+
+    assert anyio.run(connection)["scope"] == {"scope_id": SCOPE, "tenant_id": TENANT, "company_id": COMPANY,
+                                              "company_name": shown}
 
 
 def test_record_preparation_returns_a_stable_command_without_committing(world) -> None:

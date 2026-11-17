@@ -459,8 +459,10 @@ async def _signed_in(request: Request, pending: dict[str, str], result: dict, cs
     if len(scopes) == 1:
         return await _finish(request, pending, result["ticket"], scopes[0]["scope_id"], csrf)
     # 每家公司一行单选（字段仍是 scope_id，默认选第一家，和原来的下拉框一样）：公司在上，下面是你在那里的身份与权限。
+    # 公司显示控制面设的公司名（A27）；还没设的照旧显示 tenant_id。
     options = "".join(f'<label class="choice"><input type="radio" name="scope_id" value="{html.escape(item["scope_id"])}"'
-                      f'{" checked" if index == 0 else ""} required><span><span class="name">{html.escape(str(item["tenant_id"]))}'
+                      f'{" checked" if index == 0 else ""} required><span><span class="name">'
+                      f'{html.escape(str(item.get("company_name") or item["tenant_id"]))}'
                       f'</span><span class="meta">{html.escape(str(item["display_name"]))} · '
                       f'{"只读" if item["access_level"] == "read" else "可读可写"}</span></span></label>'
                       for index, item in enumerate(scopes))

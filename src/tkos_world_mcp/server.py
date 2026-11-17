@@ -521,8 +521,11 @@ class WorldTools:
             principal, scope = who["principal"], who["scope"]
             level = who["credential"]["access_level"]
             identity = {key: principal[key] for key in ("principal_id", "principal_type", "display_name")}
+            # 公司名（A27）给人看，tenant_id、company_id 照旧给；更早的服务端没有、或给的不是字符串，就是 null。
+            name = scope.get("company_name")
             company = {"scope_id": scope["scope_id"],
-                       **{key: scope[key] for key in ("tenant_id", "company_id") if key in scope}}
+                       **{key: scope[key] for key in ("tenant_id", "company_id") if key in scope},
+                       "company_name": name if isinstance(name, str) else None}
             assignments = who["assignments"]
         except (ValueError, KeyError, TypeError):
             return httpx.Response(502, json={"error": {"code": "HTTP_UNEXPECTED", "message": "whoami returned no identity."}})

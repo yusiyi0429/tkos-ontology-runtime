@@ -1289,3 +1289,18 @@ def test_an_unreachable_langfuse_leaves_requests_alone_and_says_so_once(tmp_path
     # 每批发送失败的那一两行不再往上传（不开时它们经根 logger 的兜底处理器每批都上 stderr）。
     assert not [record for record in caplog.records if record.name.startswith(tracing.SDK_LOGGERS)
                 and tracing._SEND_FAILED.search(record.getMessage())]
+
+
+@pytest.mark.parametrize(("method", "path", "template"), [
+    ("POST", "/v1/world/objects/0b0e6c0a-1c1a-4b6e-9c55-0d9f0a3d3b11/context", "/v1/world/objects/{object_id}/context"),
+    ("GET", "/v1/objects/0b0e6c0a-1c1a-4b6e-9c55-0d9f0a3d3b11", "/v1/objects/{object_id}"),
+    ("POST", "/v1/no/such/route", "/v1/no/such/route"),
+])
+def test_a_request_refused_before_routing_is_named_by_the_real_apps_route_template(method, path, template):
+    # 真 main.app 的顶层是 include_router 装进来的路由组（FastAPI 0.141 起是没有 .path 的 _IncludedRouter），
+    # 只扫顶层会找不到模板、退回带实际 id 的原始 path（C3.2）。
+    from memory_service_app.main import app
+
+    scope = {"type": "http", "method": method, "path": path, "root_path": "", "headers": [], "query_string": b"",
+             "app": app}
+    assert tracing.route_of(scope) == template

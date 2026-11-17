@@ -627,13 +627,16 @@ class TraceMiddleware:
 
 def route_of(scope: dict) -> str:
     """span 名与 metadata 里的路由模板：路由过的取它的模板；没走到路由就被拒的（413 在 BodyLimitMiddleware 里拒）按 app 的
-    路由表找完全匹配的那条，名字里不带实际 id；都匹配不上、匹配时出了错的用原始 path（C8：不往外抛）。"""
+    路由表找完全匹配的那条，名字里不带实际 id；都匹配不上、匹配时出了错的用原始 path（C8：不往外抛）。
+    include_router 装进来的路由在 app.routes 顶层是一组（FastAPI 0.141 起是没有 .path 的 _IncludedRouter），要用
+    fastapi.routing.iter_route_contexts 展开成一条条带完整前缀的路由再配。"""
     route = scope.get("route")
     if route is None:
         try:
+            from fastapi.routing import iter_route_contexts
             from starlette.routing import Match
 
-            route = next((candidate for candidate in getattr(scope.get("app"), "routes", ())
+            route = next((candidate for candidate in iter_route_contexts(getattr(scope.get("app"), "routes", ()))
                           if candidate.matches(scope)[0] == Match.FULL), None)
         except Exception:  # noqa: BLE001 追踪的任何错都不能变成请求的错
             route = None

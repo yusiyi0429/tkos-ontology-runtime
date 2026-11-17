@@ -406,6 +406,33 @@ def test_the_personal_application_is_a_separate_channel_and_forwards_exact_reque
     assert metadata["resource"] == f"{public}/app/mcp" and metadata["authorization_servers"] == [public]
 
 
+# Codex 把插件（根目录带 plugin.json）的 MCP 工具按名字顺序计入 64,000 字节的总预算，单个上限 8,000，超出的静默隐藏
+# （openai/codex#44308，0.167 已核）；initialize 的 instructions 还会摊进每个工具。下面按紧凑 UTF-8 JSON 量，和 Codex
+# 自己的计量不完全一样：11/17 用本机 Codex 实测，这么量 66,917 字节时 62 个工具全在，只剩约 1.5 KB 余量。
+# 所以这里只许不涨：加工具或加长说明之前先删减别处，再用 Codex 实测一遍，才能调这个数。
+APP_TOOLS_BUDGET, APP_TOOL_MAX = 67_000, 7_000
+
+
+def test_the_personal_application_fits_the_codex_plugin_tool_budget(world) -> None:
+    _, public, _ = world
+
+    async def listing():
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    initialized = await session.initialize()
+                    return initialized.instructions, (await session.list_tools()).tools
+
+    instructions, tools = anyio.run(listing)
+    assert not instructions
+    sizes = {tool.name: len(json.dumps({"name": tool.name, "description": tool.description,
+                                        "inputSchema": tool.input_schema},
+                                       ensure_ascii=False, separators=(",", ":")).encode()) for tool in tools}
+    assert {"world_get_connection", "world_app_submit_work_item", "world_refresh_state"} <= set(sizes)
+    assert sum(sizes.values()) <= APP_TOOLS_BUDGET, sum(sizes.values())
+    assert max(sizes.values()) <= APP_TOOL_MAX, max(sizes, key=sizes.get)
+
+
 def test_the_personal_application_writes_a_state_snapshot_with_prepare_then_commit_and_not_on_a_read_only_credential(world) -> None:
     api, public, _ = world
     snapshot = {"payload": {"title": "日进展", "subject_ref": f"{OBJ}@1", "as_of": "2026-11-06T18:00:00Z",

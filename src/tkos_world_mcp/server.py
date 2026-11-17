@@ -79,7 +79,8 @@ _OBJECT_ID = {"type": "string", "pattern": f"^(?i:{_UUID})$", "maxLength": 36, "
 _DECLARATION = {"type": ["object", "null"], "description": "写入声明三项：scene（所属 Mission 或 Task 的引用 <id>@<版本>）、"
                 "trigger（触发事件的文字）、human_acceptance（{required, acceptor}）。Agent 写入必须带齐，缺一项由 HTTP 面拒绝。"}
 _KEY = {"type": "string", "minLength": 16, "maxLength": 128, "description": "幂等键；不给则每次调用生成一个。"}
-# 服务忙（503 SERVICE_BUSY）与证据存储坏了（503 EVIDENCE_UNAVAILABLE）是两回事，附在每个入口的 instructions 后面。
+# 服务忙（503 SERVICE_BUSY）与证据存储坏了（503 EVIDENCE_UNAVAILABLE）是两回事，附在 /mcp 与本机入口的 instructions 后面；
+# /app/mcp 不带 instructions（Codex 会把它摊进每个工具的预算），同样的话在 world 插件的技能里。
 BUSY = ("服务忙时 HTTP 面答 503 SERVICE_BUSY，什么都没有提交，返回里有 retry_after_seconds：读请求等这么多秒后原样重试；"
         "写入等同样的秒数，用返回里交回的 idempotency_key 原样重放同一条命令，不要换键。"
         "503 EVIDENCE_UNAVAILABLE 不是忙（证据存储或数据库不可用），没有等多久的说法：重试一次仍不行就如实告诉用户，不要连续重试。")

@@ -237,8 +237,10 @@ def _channel(api_url: str, public_url: str, log_dir: Path, version: str, applica
     http = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=60, event_hooks=tracing.REQUEST_HOOKS)
     tokens = WorldTokens(http)
     tools = RemoteTools(http, log_dir, version, tokens, application, tracer)
-    instructions = "world 本人应用：逐项准备、明确确认、提交与读回；准备不是批准，动作以支持清单为准。" if application else INSTRUCTIONS
-    server = Server("tkos-world-app" if application else "tkos-world", instructions=f"{instructions} {BUSY}", on_list_tools=tools.list_tools,
+    # /app/mcp 不带 instructions：Codex 把它摊进插件每个工具的字节预算，545 字节就让 62 个工具只剩 43 个（openai/codex#44308）。
+    # 准备、确认、提交与读回的做法和服务忙怎么办，world 插件的技能里都有。
+    instructions = None if application else f"{INSTRUCTIONS} {BUSY}"
+    server = Server("tkos-world-app" if application else "tkos-world", instructions=instructions, on_list_tools=tools.list_tools,
                     on_call_tool=tools.call_tool)
     host = urlsplit(public).netloc
     path = "/app/mcp" if application else "/mcp"

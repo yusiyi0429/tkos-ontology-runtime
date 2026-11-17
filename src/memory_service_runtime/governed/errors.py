@@ -77,8 +77,10 @@ RETRY = {
 
 
 class GovernedError(Exception):
-    def __init__(self, code: str, message: str = "", status: int | None = None, retry_after: int | None = None):
+    def __init__(self, code: str, message: str = "", status: int | None = None, retry_after: int | None = None,
+                 details: dict | None = None):
         self.code = code
+        self.details = details
         self.message = message or _MESSAGES.get(code, "The governed operation failed.")
         self.status = status if status is not None else _STATUS.get(code, 500)
         self.status_code = self.status
@@ -87,7 +89,7 @@ class GovernedError(Exception):
         super().__init__(self.message)
 
     def body(self) -> dict:
-        error = {"code": self.code, "message": self.message}
+        error = {"code": self.code, "message": self.message, **(self.details or {})}
         if self.retry_after is not None:
             retry = RETRY[self.code]
             error.update(retryable=True, retry_after_seconds=self.retry_after,

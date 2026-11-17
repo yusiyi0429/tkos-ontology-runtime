@@ -58,10 +58,14 @@ def imported(conn, ctx, import_id, version=None):
     return row
 
 
-def create_import(conn, ctx, selected, key, item_id, item_version, fingerprint, payload):
-    first = conn.execute("""SELECT * FROM gov_world_app_source_imports
+def received(conn, ctx, key):
+    return conn.execute("""SELECT * FROM gov_world_app_source_imports
         WHERE scope_id=%s AND principal_id=%s AND idempotency_key=%s AND version=1""",
         (ctx.scope_id, ctx.principal_id, key)).fetchone()
+
+
+def create_import(conn, ctx, selected, key, item_id, item_version, fingerprint, payload):
+    first = received(conn, ctx, key)
     if first:
         if first["source_hash"] != fingerprint:
             raise GovernedError("IDEMPOTENCY_CONFLICT", "The same source item version has different increment content.")

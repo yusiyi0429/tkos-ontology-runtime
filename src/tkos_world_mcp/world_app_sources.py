@@ -41,6 +41,11 @@ TOOLS = {
         "world 来源应用：列本人来源处理回执及待处理项；来源缺口和业务成功分别显示，未接通不说无进展。",
         _schema({"selection_id": _OBJECT_ID, "limit": {"type": "integer", "minimum": 1, "maximum": 100},
                  "cursor": {"type": "string"}}, [])),
+    "world_app_sources_targets": (
+        "world 来源应用：读一项生效来源选择所选 Task、Mission 的 ref、该写的 field_key、验收条目和 since 以来已记的事实，"
+        "供原来源 Agent 判断该不该记、记到哪条。since 传这一批条目里最早的上报时刻往前 24 小时；缺省为现在往前 24 小时，"
+        "不早于选择的历史起点。只读，不授权写入。",
+        _schema({"selection_id": _OBJECT_ID, "since": {"type": "string", "format": "date-time"}}, ["selection_id"])),
     "world_app_sources_result": (
         "world 来源应用：只读核对原来源处理回执、真实事件及当前Task字段/业务状态或Mission普通事实。"
         "已提交、独立核验、待本人、未经确认状态和后续新知识分开；旧回执不批准另一项新动作。",
@@ -58,6 +63,7 @@ READS = {
     "world_app_sources_list": ("GET", "/v1/world-app/sources", ("limit", "cursor")),
     "world_app_sources_read": ("GET", "/v1/world-app/sources/{selection_id}", ("version",)),
     "world_app_sources_imports": ("GET", "/v1/world-app/sources/imports", ("limit", "cursor", "selection_id")),
+    "world_app_sources_targets": ("GET", "/v1/world-app/sources/{selection_id}/targets", ("since",)),
     "world_app_sources_result": ("GET", "/v1/world-app/sources/imports/{import_id}/result", ()),
 }
 POSTS = {

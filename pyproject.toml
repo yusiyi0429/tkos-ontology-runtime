@@ -89,7 +89,8 @@ layers = [
     : world_roster \
     : world_v02_legacy : world_v03_strategy : world_v03_upgrade \
     : bootstrap : delivery : narrative_facts : world_company_context : world_event_search \
-    : world_app_source_fields : world_app_source_reviews : world_source_notice_reads""",
+    : world_app_source_fields : world_app_source_reviews : world_source_notice_reads \
+    : world_app_source_capture""",
     """db : canon : errors : models : strict_types : list_query : world_common \
     : world_v01_models : world_v01_profile : world_v01_registry \
     : world_v02_models : world_v02_profile : world_v02_registry : world_v02_registry_check : world_v02_strategy \

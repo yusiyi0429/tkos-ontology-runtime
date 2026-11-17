@@ -6,6 +6,7 @@ from uuid import UUID
 import psycopg
 
 from . import canon, checkpoints, db, readers, service, task_writeback_routes as task_writeback, world_v03_readers
+from . import world_app_source_capture as capture
 from .errors import GovernedError
 from .models import ActionRequest
 from .task_quality import repair_fields
@@ -183,6 +184,11 @@ def clarify_import(import_id, body, token):
     return sources.import_view(process_import(import_id, token))
 
 
+def _import_key(selection_id, selection_version, item):
+    return "source-import:" + canon.digest({"selection": selection_id, "version": selection_version,
+                                            "item": item.item_id, "item_version": item.item_version})
+
+
 def receive_increment(selection_id, body, token, *, correction=None):
     increment = body.increment
     with db.transaction(token) as (conn, ctx):
@@ -193,6 +199,10 @@ def receive_increment(selection_id, body, token, *, correction=None):
             raise GovernedError("SOURCE_SCOPE_MISMATCH", "The source identity or originating company does not match the selected destination.", status=403)
         if choice.version_scope == "selected_snapshot" and choice.selected_snapshot != increment.snapshot_version:
             raise GovernedError("SOURCE_VERSION_NOT_SELECTED", "This source snapshot was not selected for transfer.", status=403)
+        if capture.is_local_capture(choice.source.source_id):
+            # 已收下的同一版本原样重放不再过关：它当时过了，之后目标的验收条目变了也不该让它卡住。
+            capture.refuse_unfit(conn, ctx, choice, [item for item in increment.items if sources.received(
+                conn, ctx, _import_key(selection_id, body.selection_version, item)) is None], datetime.now(timezone.utc))
         metadata = {"source": choice.source.model_dump(mode="json"), "snapshot_version": increment.snapshot_version,
                     "received_at": datetime.now(timezone.utc).isoformat(),
                     "source_ready_at": increment.source_ready_at and increment.source_ready_at.isoformat(),
@@ -220,8 +230,7 @@ def receive_increment(selection_id, body, token, *, correction=None):
                 recorded = _event(conn, ctx, item.source_event_ref.removeprefix("event:"))
                 if recorded["principal"]["principal_id"] != ctx.principal_id:
                     raise GovernedError("SOURCE_EVIDENCE_MISMATCH", "A bounded service may reuse only its own recorded source event.", status=403)
-            key = "source-import:" + canon.digest({"selection": selection_id, "version": body.selection_version,
-                                                 "item": item.item_id, "item_version": item.item_version})
+            key = _import_key(selection_id, body.selection_version, item)
             current = sources.create_import(conn, ctx, selected, key, item.item_id, item.item_version,
                                             _fingerprint(item), {**metadata, "item": item.model_dump(mode="json")})
             if correction:

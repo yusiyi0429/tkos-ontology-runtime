@@ -5,12 +5,13 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import AwareDatetime
 
 from . import canon, db, list_query, world_v03_readers
 from .errors import GovernedError
 from .routes import bearer
 from .world_app_common import authorize_binding
-from .world_app_sources_models import AUTHORIZATION_BASIS, INTERFACE_VERSION, PrepareSourceChoice, SourceChoiceSubmission, SourceVersion, ImportSource, ClarifySource
+from .world_app_sources_models import AUTHORIZATION_BASIS, INTERFACE_VERSION, PrepareSourceChoice, SourceChoice, SourceChoiceSubmission, SourceVersion, ImportSource, ClarifySource
 from . import world_app_sources_store as sources
 from .world_app_sources_guards import require_source_person as _personal
 
@@ -151,6 +152,27 @@ def read_source(selection_id: UUID, request: Request, token: Annotated[str, Depe
     with db.transaction(token) as (conn, ctx):
         _personal(conn, ctx)
         return {"selection": sources.selection_view(sources.selection(conn, ctx, str(selection_id), version))}
+
+
+@router.get("/{selection_id}/targets")
+def read_source_targets(selection_id: UUID, request: Request, token: Annotated[str, Depends(bearer)],
+                        since: Annotated[AwareDatetime | None, Query()] = None):
+    """所选 Task、Mission 的验收条目与 since 以来已记的事实，供原来源 Agent 判断（ADR-0024 决定四）。"""
+    from . import world_app_source_capture as capture
+
+    list_query.strict_query(request.query_params, {"since"})
+    with db.transaction(token) as (conn, ctx):
+        _personal(conn, ctx)
+        selected = sources.selection(conn, ctx, str(selection_id))
+        if selected["status"] != "active":
+            raise GovernedError("SOURCE_AUTHORIZATION_CHANGED", "The source choice was revoked; it has no targets to read.", status=403)
+        choice = SourceChoice.model_validate(selected["payload"]["choice"])
+        since = since or datetime.now(timezone.utc) - capture.REPORT_LAG
+        if choice.history:
+            since = max(since, choice.history.start_at)
+        return {"selection_id": str(selection_id), "selection_version": selected["version"],
+                "since": since.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                "targets": capture.targets_view(conn, ctx, choice, since)}
 
 
 @router.post("/{selection_id}/revoke")

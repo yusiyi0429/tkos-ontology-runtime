@@ -6,6 +6,7 @@
 name: authority-fence
 
 on:
+  workflow_dispatch:   # automerge 用 GITHUB_TOKEN 合并后在 main 上手动触发，代替不会自己起的 push
   push:
     branches: [main]
     paths:

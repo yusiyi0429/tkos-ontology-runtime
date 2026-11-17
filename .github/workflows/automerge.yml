@@ -1,0 +1,68 @@
+# 打了 automerge 标签的 PR，检查全部通过后由这里 squash 合并（维护人 2026-11-17 授权）。
+# 仓库不允许 GitHub 自动合并，当前套餐下 main 也设不了必过检查，所以每个 PR 工作流跑完、或 PR 打上标签时，
+# 这里重新判一次：同仓库、非草稿、目标 main、带 automerge 标签、除本工作流外的检查都是 pass 或 skipping。
+# 用 GITHUB_TOKEN 合并不会触发「推到 main」的工作流，所以合并后把在这个 PR 上跑过的工作流在 main 上手动触发一遍。
+# 不检出、不执行 PR 的代码，只调 gh；PR 的标题、正文不进 shell。
+name: automerge
+
+on:
+  workflow_run:
+    workflows: [ci, authority-fence, world-capture-host, world-capture-plugin]
+    types: [completed]
+  pull_request_target:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+  checks: read
+
+concurrency:
+  group: automerge-${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: 检查全绿后合并
+    if: >-
+      (github.event_name == 'workflow_run'
+        && github.event.workflow_run.event == 'pull_request'
+        && github.event.workflow_run.conclusion == 'success')
+      || (github.event_name == 'pull_request_target' && github.event.label.name == 'automerge')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
+    steps:
+      - name: 判定并合并
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" --jq "
+            [.[] | select(.state == \"open\" and (.draft | not) and .base.ref == \"main\"
+                          and .head.sha == \"$HEAD_SHA\" and .head.repo.full_name == \"$GH_REPO\"
+                          and ([.labels[].name] | index(\"automerge\")))][0].number // empty")
+          if [ -z "$pr" ]; then
+            echo "没有带 automerge 标签、指向 $HEAD_SHA 的打开 PR，不合并。"
+            exit 0
+          fi
+          # 有检查没跑完时 gh pr checks 退出码非零但照样给 JSON；一项检查都没有时什么也不给。
+          checks=$(gh pr checks "$pr" --json name,workflow,bucket || true)
+          [ -n "$checks" ] || checks='[]'
+          others=$(printf '%s' "$checks" | jq '[.[] | select(.workflow != "automerge")]')
+          passed=$(printf '%s' "$others" | jq '[.[] | select(.bucket == "pass")] | length')
+          waiting=$(printf '%s' "$others" | jq -r '[.[] | select(.bucket != "pass" and .bucket != "skipping") | "\(.name)=\(.bucket)"] | join(", ")')
+          if [ "$passed" -eq 0 ] || [ -n "$waiting" ]; then
+            echo "#$pr 还不能合：通过 $passed 项；未通过或未跑完：${waiting:-无}。"
+            exit 0
+          fi
+          gh pr merge "$pr" --squash --match-head-commit "$HEAD_SHA"
+          echo "#$pr 已合并（$HEAD_SHA）。"
+          # 合并用的是 GITHUB_TOKEN，main 上的 push 工作流不会自己起；在这个 PR 上跑过的，逐个在 main 上触发。
+          gh run list --commit "$HEAD_SHA" --event pull_request --limit 50 --json workflowDatabaseId \
+            --jq '[.[].workflowDatabaseId] | unique[]' | while read -r id; do
+            gh workflow run "$id" --ref main
+            echo "已在 main 上触发工作流 $id。"
+          done

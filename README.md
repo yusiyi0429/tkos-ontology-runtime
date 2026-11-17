@@ -49,7 +49,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 ## 部署与发布
 
 - **实例**：`https://world.example.com`（试用，部署目录沿用原代号 world-02）。库在外接的 PostgreSQL，证据在外接的 S3 兼容存储（[ADR-0019](docs/adr/0019-world-external-database.md)）；部署、加域、加主体与调角色见 [deploy/world-02/](deploy/world-02/README.md)，换版用[外接版换版套件](deploy/world-02/external-swap/README.md)（`.env` 按 digest 引用镜像，并检查没有回退到旧名）。正式 profile 尚未放开（[ADR-0008](docs/adr/0008-enterprise-identity-and-formal-profile-path.md)）。
-- **Release**：当前为 [v0.12.2](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.12.2)（[发布说明](docs/releases/v0.12.2.md)，历史版本见 [docs/releases/](docs/releases/)）。每个架构一个离线包，只含两个镜像 `tkos/world-ontology-runtime`、`tkos/world-ontology-worker`（API 镜像自带备份用的 PostgreSQL 17 客户端，另有一个名字 `tkos/world-ontology-mcp` 只给 world-mcp 用）和外接版部署文件；库与对象存储由使用方提供，Clark 与宿主机 Nginx 不在包内。附件还有 wheel、sdist、`SHA256SUMS` 与 manifest。tag、包版本、离线包与镜像标签用同一个版本号；仓库是私有的，附件要用登录过的 `gh release download` 下载。
+- **Release**：当前为 [v0.12.3](https://github.com/example-org/tkos-ontology-runtime/releases/tag/v0.12.3)（[发布说明](docs/releases/v0.12.3.md)，历史版本见 [docs/releases/](docs/releases/)）。每个架构一个离线包，只含两个镜像 `tkos/world-ontology-runtime`、`tkos/world-ontology-worker`（API 镜像自带备份用的 PostgreSQL 17 客户端，另有一个名字 `tkos/world-ontology-mcp` 只给 world-mcp 用）和外接版部署文件；库与对象存储由使用方提供，Clark 与宿主机 Nginx 不在包内。附件还有 wheel、sdist、`SHA256SUMS` 与 manifest。tag、包版本、离线包与镜像标签用同一个版本号；仓库是私有的，附件要用登录过的 `gh release download` 下载。
 - **做法**：[离线包](deploy/offline-release/README.md)、[部署边界](docs/deployment.md)。迁移只追加，升级后要跑 `db-admin grants` 与 `verify`；根目录没有可直接投产的 Compose。
 
 ## 代码结构

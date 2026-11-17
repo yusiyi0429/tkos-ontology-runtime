@@ -138,3 +138,16 @@ tkos-world whoami
 ```bash
 tkos-governed-control set-company-name --scope-id "$SCOPE" --company-name "<公司名>" --reason "登录页和核对身份显示公司名"
 ```
+
+## 改 scope 的内部标识（A27）
+
+`tenant_id` 可以原地改，`scope_id`、`company_id`、凭证、登录账号和历史记录都不动，成员不用重新登录。命令先核当前名等于 `--expect-tenant-id`，已是新名就不写；冒烟 scope 必须仍以 `-smoke` 结尾、别的 scope 不能改成以它结尾；新名不能已被任何 scope 用；这家公司还有没结束的运行任务（`runtime_tasks` 按 `(tenant_id, company_id)` 配对）或带效果任务的回执时拒绝。审计 `scope_tenant_renamed` 记改前改后。回退就是反着改一次。
+
+两种 scope 不要改：一是 `tenant_id` 等于部署 `.env` 里 `MEMORY_TENANT` 的 scope（Worker 只认领 `MEMORY_TENANT`、`MEMORY_ORG` 这一对的任务，legacy 叙述与 `deploy/remote-production/db_admin.py` 的核对也按它配，改了任务会一直排着、叙述答 403；world 生产的 `MEMORY_TENANT=example`，五个 scope 都不是它）；二是有过带效果任务回执的 legacy scope，回执不可变，命令会一直拒绝。Worker 只认 `MEMORY_*` 那一对，所以 scope 名下排着的任务可能永远不会结束：先 `--dry-run` 看有没有挡着的。不要放在换版的 h1 到 h7 之间：换版套件比对 scope 指纹，会把改名记成窗口内的变化。
+
+```bash
+tkos-governed-control rename-tenant --scope-id "$SCOPE" --expect-tenant-id "<现在的名字>" --tenant-id "<新名字>" --reason "<为什么>" --dry-run
+tkos-governed-control rename-tenant --scope-id "$SCOPE" --expect-tenant-id "<现在的名字>" --tenant-id "<新名字>" --reason "<为什么>"
+```
+
+加人、换角色、加域的工具（`add_principals.py`、`change_roles.py`、`add_domains.py`）只按 `ids.json` 的 `scope_id` 认库里的 scope，改名后不用同步 `ids.json`。规则分取数（`scripts/rule_scores/extract.sql`）按 `-v scope=<scope_id>` 取。

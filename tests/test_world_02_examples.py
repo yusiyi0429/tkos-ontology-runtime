@@ -146,7 +146,7 @@ def test_pretty_keeps_the_json_and_only_folds_long_lines() -> None:
     assert all(len(line) <= examples.WIDTH + 40 for line in examples.pretty(value).splitlines())
 
 
-@pytest.mark.parametrize(("tenant", "allowed"), [("example-world-02", False), ("example-world-02-smoke", True)])
+@pytest.mark.parametrize(("tenant", "allowed"), [("example-world", False), ("example-world-smoke", True)])
 def test_run_takes_only_the_smoke_scope_and_refuses_before_any_request(tmp_path, monkeypatch, tenant, allowed) -> None:
     ids = {"scope_id": "s", "tenant_id": tenant, "domains": {k: k for k in examples.smoke.DOMAINS},
            "principals": {k: {"principal_id": k} for k in examples.smoke.KEYS}}

@@ -4,16 +4,20 @@
 -- （主体只带「是否测试身份」一项）。母体口径同第一轮取样（artifacts/langfuse-eval-round1-20261113/sample.sql）：
 -- 生产 scope，外部事件按 recorded_at、快照修订按 valid_from 不早于 :since，去掉显示名含「测试」的主体。
 --
--- 变量：tenant（生产是 example-world-02）、since（如 2026-10-31 16:00+00）。
+-- 变量：scope（生产 scope 的 scope_id；tenant_id 可改名，不当键，A27）、since（如 2026-10-31 16:00+00）。
 \set ON_ERROR_STOP on
+\if :{?scope}
+\else
+DO $$BEGIN RAISE EXCEPTION '缺 -v scope=<生产 scope 的 scope_id>（A27 起不再按 -v tenant 取）'; END$$;
+\endif
 \pset footer off
 \t on
 \a
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '60s';
 
--- 只读事务里不能建临时视图：scope 用 \gset 取进变量
-SELECT scope_id AS prod_scope FROM gov_scopes WHERE tenant_id = :'tenant' \gset
+-- 只读事务里不能建临时视图：scope 用 \gset 取进变量；库里没有这个 scope 时取不到，后面引用未设的变量报错退出
+SELECT scope_id AS prod_scope FROM gov_scopes WHERE scope_id = :'scope' \gset
 
 -- 取数时刻：判「满 7 天」不能晚于它（之后的读与引用不在这份事实里）
 SELECT json_build_object('t', 'extracted', 'at', clock_timestamp());

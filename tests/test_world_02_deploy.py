@@ -570,7 +570,7 @@ def test_the_mcp_cli_part_follows_the_scope_with_auto() -> None:
     assert '"TKOS_WORLD_CONTRACT_VERSION": "auto"' in source and "== V02" not in source
 
 
-@pytest.mark.parametrize(("tenant", "allowed"), [("example-world-02", False), ("example-world-02-smoke", True)])
+@pytest.mark.parametrize(("tenant", "allowed"), [("example-world", False), ("example-world-smoke", True)])
 def test_the_full_smoke_runs_only_on_the_smoke_scope(tmp_path, tenant, allowed) -> None:
     ids = {"scope_id": "s", "tenant_id": tenant, "domains": {key: key for key in smoke.DOMAINS},
            "principals": {key: {"principal_id": key} for key in smoke.KEYS}}

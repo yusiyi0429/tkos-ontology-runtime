@@ -105,7 +105,9 @@ python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); s["tenant_id"]+="-s
 
 MinIO 应用密钥文件必须是属主 10001、属组 0、权限 440：`minio-init` 以 root 运行但 `cap_drop: [ALL]`，只能按普通的 uid 0 / gid 0 判权限，API 与 Worker 以 uid 10001 运行；停在部署用户的 600 会让 `minio-init` 读不到（world-lab 2026-09-28 主机实测）。之后部署用户读这两个文件要 `sudo cat`。
 
-一个实例供给两个 scope：**实验 scope**（`spec.json` → `out/`，tenant `example-world-02`）给天枢与 E&O 用，冒烟一个对象都不在里面建；**冒烟 scope**（`spec-smoke.json` → `out-smoke/`，tenant `example-world-02-smoke`，域与主体按 `spec.example.json`）只给 `smoke.py` 建对象。两个 scope 的身份、凭证、对象互不可见（scope 外 404）。
+一个实例供给两个 scope：**实验 scope**（`spec.json` → `out/`，tenant `example-world`）给天枢与 E&O 用，冒烟一个对象都不在里面建；**冒烟 scope**（`spec-smoke.json` → `out-smoke/`，tenant `example-world-smoke`，域与主体按 `spec.example.json`）只给 `smoke.py` 建对象。两个 scope 的身份、凭证、对象互不可见（scope 外 404）。
+
+`tenant_id` 是可改名的内部标识：治理路径、凭证、登录和历史记录都按 `scope_id` 认 scope；运行任务与回执的效果按 `(tenant_id, company_id)` 副本配对，改名命令在有未结束任务或带效果回执时拒绝。生产的五个 scope 建时叫 `example-world-02`、`-smoke`、`-test`、`-demo`、`-group`，A27 起改为 `example-world` 加同样的后缀（`tkos-governed-control rename-tenant`，scope_id 不变，审计 `scope_tenant_renamed` 记旧名）；上线前的历史记录照旧写旧名。冒烟只认 `-smoke` 结尾的 scope，改名命令守着这一条。
 
 spec 的键就是凭证文件名。实验 scope 的名单见第 11 节。冒烟 scope 按 `spec.example.json`，完整冒烟按它的键写（改键就改 `smoke.py` 的 `KEYS`）：公司域 `company`、责任单元 `eo`（E&O）与 `agents`（Agents）；人 `ceo`、`eo-dri`、`agents-dri`、`eo-owner`（E&O 的 Mission Owner，兼 IC）、`eo-ic`、`agents-ic`；Agent `tianshu`（天枢服务主体，在三个域都持 AGENT，用于代记与每周快照）、`eo-coagent`（E&O 的 Co-Agent）、`exec-agent`（执行 Agent，在 E&O 持 AGENT）。CEO 在三个域都持 CEO（确认单元里的周期目标、在单元域建责任单元要用）。
 

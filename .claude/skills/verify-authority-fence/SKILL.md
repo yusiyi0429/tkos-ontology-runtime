@@ -53,7 +53,7 @@ rg -n -i "revoked_at\s*=|expires_at\s*=\s*LEAST|SET active\s*=\s*false|INSERT IN
 
 在同步提交上，命中的每一处都核过：`control.py`、两份 SQL 函数、`world_structure.py`（`commit` 里先 `_lock_scope` 再推进 `auth_epoch`，结构接口与 `structure-apply` 共用）和 `deploy/world-02/change_roles.py` 都先锁 scope 行；`service.py` 的 `revoke_assignment` 跑在动作自己的栅栏里；`bootstrap.py`、`deploy/remote-production/db_admin.py`、`deploy/world-02/provision.py`、`deploy/world-lab/provision.py` 是建新 scope 时的初始写入，`world_structure._write` 的建域与授角色只增不撤，都不算撤权。
 
-停写那道防线靠锁模式和外键，再搜两样。第一条在同步提交上命中 4 处（`db.authenticate`、`governance_dispatch`、`control._require_scope`、`world_structure._lock_scope`），每一处都必须是 `FOR UPDATE`；第二条在同步提交上没有命中，有命中就要看是不是动了那两张表的外键：
+停写那道防线靠锁模式和外键，再搜两样。第一条在同步提交上命中 4 处（`db.authenticate`、`governance_dispatch`、`control._require_scope`、`world_structure._lock_scope`），之后控制面加的 `set_company_name`、`rename_tenant`（A27）又各命中 1 处，都只锁 scope 行、不改权限；每一处都必须是 `FOR UPDATE`；第二条在同步提交上没有命中，有命中就要看是不是动了那两张表的外键：
 
 ```bash
 rg -n "FROM gov_scopes WHERE scope_id=%s.*FOR (NO KEY UPDATE|UPDATE|SHARE|KEY SHARE)" src/memory_service_runtime

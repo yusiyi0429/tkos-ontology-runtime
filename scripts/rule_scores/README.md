@@ -28,7 +28,7 @@
 取数在 app-host-1 上用只读备份身份连 app-host-4，SQL 从本机经 stdin 送过去，结果回到本机；密码只在主机上从文件读：
 
 ```bash
-ssh prod-host 'cd /srv/app/apps/tkos-prod-world-ontology && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U tkos_prod_world_ontology_backup -d tkos_prod_world_ontology -v tenant=example-world-02 -v since="2026-10-31 16:00+00" -f -' < scripts/rule_scores/extract.sql | grep -v '^$' > facts.jsonl
+ssh prod-host 'cd /srv/app/apps/tkos-prod-world-ontology && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U tkos_prod_world_ontology_backup -d tkos_prod_world_ontology -v scope=a92430fd-e1fc-4a42-8a04-bc2faa0a34cc -v since="2026-10-31 16:00+00" -f -' < scripts/rule_scores/extract.sql | grep -v '^$' > facts.jsonl
 ```
 
 ```bash

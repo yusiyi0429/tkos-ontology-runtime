@@ -98,9 +98,9 @@ def apply(conn, ids: dict, grants: dict, revokes: dict) -> tuple[dict, set[str]]
     conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
     conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
     conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (ids["scope_id"],))
-    if conn.execute("SELECT 1 FROM gov_scopes WHERE scope_id=%s AND tenant_id=%s",
-                    (ids["scope_id"], ids["tenant_id"])).fetchone() is None:
-        raise ValueError(f"库里没有 ids.json 指的 scope {ids['scope_id']}（{ids['tenant_id']}）：连错了库，或输出目录不对")
+    # 只核 scope_id：tenant_id 是可改的内部标识（控制面 rename-tenant，A27），ids.json 里可能还是旧名。
+    if conn.execute("SELECT 1 FROM gov_scopes WHERE scope_id=%s", (ids["scope_id"],)).fetchone() is None:
+        raise ValueError(f"库里没有 ids.json 指的 scope {ids['scope_id']}：连错了库，或输出目录不对")
     present = {str(row[0]) for row in conn.execute("SELECT domain_id FROM gov_domains WHERE scope_id=%s",
                                                     (ids["scope_id"],))}
     missing = sorted(key for key, domain_id in ids["domains"].items() if domain_id not in present)

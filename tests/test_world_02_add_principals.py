@@ -292,6 +292,18 @@ def test_when_ids_json_cannot_be_replaced_the_database_rolls_back(provisioned, m
 
 @pytest.mark.db
 @pytest.mark.owner
+def test_an_ids_json_that_still_has_the_old_tenant_name_finds_its_scope(provisioned, monkeypatch) -> None:
+    """A27：控制面 rename-tenant 改名后，ids.json 里的 tenant_id 还是旧名；护栏只核 scope_id，照常办。"""
+    ids = json.loads((provisioned / "ids.json").read_text(encoding="utf-8"))
+    (provisioned / "ids.json").write_text(json.dumps(ids | {"tenant_id": ids["tenant_id"] + "-old"}, ensure_ascii=False,
+                                                     indent=1), encoding="utf-8")
+    before = _rows(ids["scope_id"])
+    _add(provisioned, DEPLOY / "principals-add.example.json", monkeypatch)
+    assert _rows(ids["scope_id"]) != before
+
+
+@pytest.mark.db
+@pytest.mark.owner
 def test_an_ids_json_for_a_scope_this_database_does_not_have_is_refused(provisioned, monkeypatch) -> None:
     ids = json.loads((provisioned / "ids.json").read_text(encoding="utf-8"))
     (provisioned / "ids.json").write_text(json.dumps(ids | {"scope_id": str(uuid4())}, ensure_ascii=False, indent=1),

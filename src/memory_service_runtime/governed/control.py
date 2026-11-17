@@ -1265,6 +1265,47 @@ def set_company_name(conn: psycopg.Connection, args: argparse.Namespace) -> dict
     return {"scope_id": args.scope_id, "company_name": name, "previous": previous["company_name"]}
 
 
+TENANT_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+OPEN_TASK_STATES = ("queued", "retryable", "in_progress")
+
+
+def rename_tenant(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """原地改 scope 的内部标识 tenant_id（A27）；scope_id、company_id、凭证与历史都不动，审计记下旧名。
+    已是新名就不写（重跑安全）。scope 行锁与治理事务的栅栏是同一把，等在途动作提交。"""
+    new = args.tenant_id
+    if len(new) > 200 or not TENANT_NAME.fullmatch(new):
+        _fail("INVALID_REQUEST", "--tenant-id must be lowercase letters and digits joined by single hyphens, 1-200 long.")
+    _begin(conn, args.scope_id)
+    row = conn.execute("SELECT tenant_id, company_id FROM gov_scopes WHERE scope_id=%s FOR UPDATE",
+                       (args.scope_id,)).fetchone()
+    if row is None:
+        _fail("SCOPE_NOT_FOUND", "The named scope does not exist.")
+    old = row["tenant_id"]
+    report = {"scope_id": args.scope_id, "previous": old, "tenant_id": new}
+    if old == new:
+        return {**report, "status": "unchanged"}
+    if old != args.expect_tenant_id:
+        _fail("INVALID_STATE", f"The scope is now named {old!r}, not --expect-tenant-id.")
+    # 冒烟只认 -smoke 结尾的 scope（deploy/world-02/smoke.py）：冒烟 scope 不能改掉它，别的 scope 不能改成它。
+    if old.endswith("-smoke") != new.endswith("-smoke"):
+        _fail("INVALID_REQUEST", "Only the smoke scope may be named *-smoke, and it must stay *-smoke.")
+    if conn.execute("SELECT 1 FROM gov_scopes WHERE tenant_id=%s", (new,)).fetchone() is not None:
+        _fail("INVALID_REQUEST", "Another scope already uses this tenant_id.")
+    # 运行任务与回执的效果按 (tenant_id, company_id) 副本配对：没结束的任务、带效果的回执改名后会配不上。
+    if conn.execute("SELECT 1 FROM runtime_tasks WHERE tenant_id=%s AND organization_id=%s AND state = ANY(%s) LIMIT 1",
+                    (old, row["company_id"], list(OPEN_TASK_STATES))).fetchone() is not None:
+        _fail("INVALID_STATE", "The scope has unfinished runtime tasks; wait until they finish.")
+    if conn.execute("SELECT 1 FROM gov_action_receipts WHERE scope_id=%s AND jsonb_array_length(effect_task_ids) > 0"
+                    " LIMIT 1", (args.scope_id,)).fetchone() is not None:
+        _fail("INVALID_STATE", "The scope has receipts with effect tasks, which are matched by tenant_id.")
+    if args.dry_run:
+        return {**report, "status": "dry_run"}
+    conn.execute("UPDATE gov_scopes SET tenant_id=%s WHERE scope_id=%s", (new, args.scope_id))
+    _audit(conn, args.scope_id, "scope_tenant_renamed", {"previous": old, "tenant_id": new, "reason": args.reason},
+           args.actor)
+    return {**report, "status": "renamed"}
+
+
 # ---------------------------------------------------------------------- main
 
 
@@ -1398,6 +1439,14 @@ def main() -> None:
     p.add_argument("--company-name", required=True)
     p.add_argument("--reason", required=True)
 
+    text = "原地改 scope 的内部标识 tenant_id；scope_id、company_id、凭证与历史不动。先 --dry-run"
+    p = base("rename-tenant", help=text, description=text)
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--expect-tenant-id", required=True, help="现在的名字；对不上就拒绝，防止改错 scope")
+    p.add_argument("--tenant-id", required=True, help="新名字：小写字母与数字，用单个连字符连")
+    p.add_argument("--reason", required=True)
+    p.add_argument("--dry-run", action="store_true", help="同样的检查，不写库")
+
     p = base("add-login-account", help="给本 scope 里的人建（或沿用）没有密码的登录账号并连上，用飞书登录（ADR-0023）")
     p.add_argument("--scope-id", required=True)
     p.add_argument("--principal-id", required=True)
@@ -1478,6 +1527,7 @@ def main() -> None:
         "unlock-account": unlock_account,
         "disable-account": disable_account,
         "set-company-name": set_company_name,
+        "rename-tenant": rename_tenant,
         "add-login-account": add_login_account,
         "link-feishu": link_feishu,
         "unlink-feishu": unlink_feishu,

@@ -38,7 +38,7 @@ For protocol changes, run the independent acceptance for the affected version in
 
 ## Commit & Pull Request Guidelines
 
-Use a Conventional Commit prefix with the area as scope, as recent history does (`feat(world-capture): ...`, `fix(deploy): ...`, `docs: ...`); `git log` shows the scopes in use. Keep changes focused and preserve unrelated worktree edits. PRs should describe business behavior, contract/migration changes, validation results, and limitations. Link relevant issues.
+Use a Conventional Commit prefix with the area as scope, as recent history does (`feat(world-capture): ...`, `fix(deploy): ...`, `docs: ...`); `git log` shows the scopes in use. Keep changes focused and preserve unrelated worktree edits. PRs should describe business behavior, contract/migration changes, validation results, and limitations. Link relevant issues. Add the `automerge` label to a PR that may land as soon as every check passes: `.github/workflows/automerge.yml` then squash-merges it and reruns its workflows on `main`. Leave the label off when a person should look first.
 
 ## Security & Governance
 

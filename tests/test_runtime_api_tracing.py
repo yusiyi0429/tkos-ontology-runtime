@@ -1,13 +1,14 @@
-"""runtime-api 的追踪（memory_service_runtime.tracing，A23）：默认关，不开时什么都不变；开了给出了回执或失败的治理事务
-各发一条只有元数据的 span，读按空、慢、抽样至多一条，没拿到连接的 503 也发一条；trace id 规则、caller 对照、不记正文、
-追踪出错不外抛、Langfuse 连不上只提示一次。
+"""runtime-api 的追踪（memory_service_runtime.tracing，A23）：默认关，不开时什么都不变；开了给有回执或失败的事务的请求、
+按空、慢、抽样记下的读、没拿到连接的 503、带凭证进事务前就被拒的，各发一棵只有元数据的树（请求 → 事务 → 阶段，11/17 立项），
+节点有真实起止；trace id 规则、caller 对照、不记正文、追踪出错不外抛、Langfuse 连不上只提示一次。
 
-不连数据库、不连真 Langfuse：治理事务走真的 db._governed，连接是假的（同 test_service_busy），认证换成按 token 给身份；
-Langfuse 用假客户端，或本进程起的假服务（真 SDK 发 OTLP 给它）、一个没人听的端口。
+不连数据库、不连真 Langfuse：治理事务走真的 db._governed 与 db.acquire_fence，连接是假的（同 test_service_busy），认证换成
+按 token 给身份；Langfuse 用记下树的假发送端，或本进程起的假服务（真 SDK 发 OTLP 给它）、一个没人听的端口。
 """
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import asdict
 import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -27,6 +28,7 @@ from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
 import httpx
+import psycopg
 from psycopg_pool import PoolTimeout
 from pydantic import BaseModel, ConfigDict
 import pytest
@@ -45,20 +47,41 @@ UPSTREAM = uuid4().hex[:16]  # 上游 span 的 id（world-mcp 那条 tool observ
 PEOPLE = {"human": (HUMAN, "human"), "agent": (AGENT, "agent"), "nexus": (NEXUS, "agent")}
 LINE_KEYS = {"event", "request_id", "scope_id", "pool_wait_ms", "lock_wait_ms", "held_ms", "outcome"}
 ACTION_KEYS = {"action_type", "receipt_id", "effect_task_ids", "replayed"}
+WRITE = "POST /v1/things/{thing_id}/actions"
+PHASES = (("等连接",), ("等 scope 栅栏锁",), ("执行",))  # 走到了栅栏的事务的三段
+REQUEST_KEYS = {"request_id", "method", "route", "status", "duration_ms", "transactions"}
+TRANSACTION_KEYS = {"scope_id", "pool_wait_ms", "lock_wait_ms", "held_ms"}
 
 
 class _Conn:
+    """假连接：scope 栅栏那条 FOR UPDATE 语句等 fence 秒才返回；busy 时它像等锁超时那样抛 LockNotAvailable。"""
+
+    def __init__(self, fence: float = 0.0, busy: bool = False) -> None:
+        self.fence, self.busy = fence, busy
+
     @contextmanager
     def transaction(self):
         yield
 
+    def execute(self, query, params=()):
+        if "FOR UPDATE" in query:
+            time.sleep(self.fence)
+            if self.busy:
+                raise psycopg.errors.LockNotAvailable("lock_timeout")
+        return self
+
+    def fetchone(self):
+        return {"scope_id": SCOPE}
+
 
 @pytest.fixture
 def governed(monkeypatch):
-    """真的 db._governed，假的连接与认证：token 是 PEOPLE 的键，别的都当凭证无效。交回记下的运行记录。"""
+    """真的 db._governed，假的连接与认证：token 是 PEOPLE 的键就取 scope 栅栏（真的 acquire_fence）再给身份，别的都当凭证
+    查不到（没走到栅栏）。交回记下的运行记录。"""
     def authenticate(conn, token):
         if token not in PEOPLE:
             raise GovernedError("UNAUTHENTICATED")
+        db.acquire_fence(conn, "SELECT * FROM gov_scopes WHERE scope_id=%s FOR UPDATE", (SCOPE,))
         principal_id, principal_type = PEOPLE[token]
         return db.AuthContext(scope_id=SCOPE, tenant_id="t", company_id="c", principal_id=principal_id,
                               principal_type=principal_type, auth_epoch=1, assignments=[])
@@ -104,6 +127,27 @@ def _app(tracer=None, env=None) -> FastAPI:
             with db._governed(_Conn(), authorization, 0.0):
                 db.record_action({"action_type": "record_event", "receipt_id": receipt}, replayed=receipt == OTHER_RECEIPT)
         return {"imports": 2}
+
+    @app.post("/v1/batch")
+    def batch(plan: str, authorization: str = Header()):  # 导入一类的大请求：plan 一个字一个事务（r 读、R 回执、f 接住的失败）
+        for kind in plan:
+            try:
+                with db._governed(_Conn(), authorization, 0.5):
+                    if kind == "R":
+                        db.record_action({"action_type": "record_event", "receipt_id": RECEIPT}, replayed=False)
+                    elif kind == "f":
+                        raise GovernedError("NOT_FOUND", f"读回失败：{PRIVATE}")
+            except GovernedError:
+                pass
+        return {"done": len(plan)}
+
+    @app.post("/v1/fenced")
+    def fenced(wait: float = 0.0, busy: bool = False, authorization: str = Header()):  # 等连接、等栅栏、执行都花了时间
+        asked = time.perf_counter()
+        time.sleep(0.005)  # 同 db.transaction：借连接等了多久按实测交给 _governed
+        with db._governed(_Conn(fence=wait, busy=busy), authorization, (time.perf_counter() - asked) * 1000):
+            time.sleep(0.01)
+            return db.record_action({"action_type": "record_event", "receipt_id": RECEIPT}, replayed=False)
 
     @app.get("/v1/things/{thing_id}")
     def read(thing_id: str, authorization: str = Header()):
@@ -218,44 +262,36 @@ def _app(tracer=None, env=None) -> FastAPI:
     return app
 
 
-class FakeObservation:
-    def __init__(self, calls: list, fail: str | None) -> None:
-        self.calls, self.fail = calls, fail
-
-    def end(self):
-        if self.fail == "end":
-            raise RuntimeError("end broke")
-        self.calls.append(("end", {}))
-
-
-class FakeLangfuse:
-    """记下追踪交给 SDK 的每一步；fail 指定哪一步抛错。没有 create_score：打了分数就会报错。"""
+class FakeSender:
+    """记下追踪交给发送端的每棵树；fail 指定哪一步抛错。没有打分的入口：打了分数就会报错。"""
 
     def __init__(self, fail: str | None = None) -> None:
-        self.calls: list = []
-        self.propagated: list[dict] = []
+        self.sent: list[tracing.Trace] = []
         self.fail = fail
 
-    @contextmanager
-    def propagate(self, **attributes):
-        if self.fail == "propagate":
-            raise RuntimeError("propagate broke")
-        self.propagated.append(attributes)
-        yield
-
-    def start_observation(self, **fields):
-        if self.fail == "start":
-            raise RuntimeError("start broke")
-        self.calls.append(("start", fields))
-        return FakeObservation(self.calls, self.fail)
-
-    def started(self) -> list[dict]:
-        return [fields for name, fields in self.calls if name == "start"]
+    def send(self, trace: tracing.Trace) -> None:
+        if self.fail == "send":
+            raise RuntimeError("send broke")
+        self.sent.append(trace)
 
     def shutdown(self):
         if self.fail == "shutdown":
             raise RuntimeError("shutdown broke")
-        self.calls.append(("shutdown", {}))
+
+    def roots(self) -> list[tracing.Node]:
+        return [trace.root for trace in self.sent]
+
+    def dump(self) -> str:
+        return json.dumps([asdict(trace) for trace in self.sent], ensure_ascii=False, default=str)
+
+
+def _shape(node: tracing.Node) -> tuple:
+    """树的形状：(节点名, 各子节点的形状…)。"""
+    return (node.name, *(_shape(child) for child in node.children))
+
+
+def _ms(node: tracing.Node) -> float:
+    return (node.end - node.start) / 1e6
 
 
 def _create_trace_id(*, seed=None):
@@ -263,9 +299,9 @@ def _create_trace_id(*, seed=None):
     return Langfuse.create_trace_id(seed=seed)
 
 
-def _tracer(fake: FakeLangfuse, table=None, rate=0.0) -> tracing.LangfuseTracer:
-    """抽样比例默认 0：读只有空的、慢的才发，用例不随请求编号偶然多出一条。"""
-    return tracing.LangfuseTracer(fake, fake.propagate, _create_trace_id, table, rate)
+def _tracer(fake: FakeSender, table=None, rate=0.0) -> tracing.LangfuseTracer:
+    """抽样比例默认 0：读只有空的、慢的才发，用例不随请求编号偶然多出一棵。"""
+    return tracing.LangfuseTracer(fake, _create_trace_id, table, rate)
 
 
 def _write(client: TestClient, token: str = "human", **headers):
@@ -288,42 +324,87 @@ def test_without_tracing_requests_and_their_log_lines_are_unchanged(governed):
     assert response.headers["x-request-id"] == TRACE_ID
     [line] = [line for line in governed if line["event"] == "governed_transaction"]
     assert set(line) == LINE_KEYS - {"request_id"} | ACTION_KEYS and line["outcome"] == "committed"
+    assert isinstance(line["lock_wait_ms"], float) and isinstance(line["held_ms"], float)
     assert client.post("/v1/things/a/refused", json={}, headers={"Authorization": "human"}).status_code == 409
     assert tracing.NOTED.get() is None
     assert not [line for line in governed if line["event"].startswith("tracing")]
 
 
-# 第 3 条（无库的那一半）与第 6 条：只记元数据，名字是路由模板，caller 按对照表。
+# 第 3 条（无库的那一半）与第 6 条：只记元数据，名字是路由模板，caller 按对照表；请求 → 事务 → 阶段。
 
-def test_a_write_is_one_span_named_by_its_route_with_metadata_and_no_content(governed):
-    fake = FakeLangfuse()
+def test_a_write_is_a_request_node_over_its_receipt_transaction_and_three_phases(governed):
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
     response = _write(client, "nexus", **{"X-Request-ID": TRACE_ID})
     assert response.status_code == 200
-    [started] = fake.started()
-    assert started["name"] == "POST /v1/things/{thing_id}/actions" and started["as_type"] == "span"
-    assert started["trace_context"] == {"trace_id": TRACE_ID}
-    assert "input" not in started and "output" not in started
-    assert started["level"] is None and started["status_message"] is None
-    metadata = started["metadata"]
-    assert set(metadata) == {"request_id", "method", "route", "status", "duration_ms", "scope_id", "pool_wait_ms",
-                             "lock_wait_ms", "held_ms"} | ACTION_KEYS
-    assert (metadata["request_id"], metadata["route"], metadata["status"]) == (TRACE_ID, "/v1/things/{thing_id}/actions", 200)
-    assert (metadata["receipt_id"], metadata["effect_task_ids"], metadata["replayed"]) == (RECEIPT, [TASK], False)
-    assert (metadata["scope_id"], metadata["action_type"], metadata["pool_wait_ms"]) == (SCOPE, "record_event", 1.5)
-    assert metadata["duration_ms"] >= 0 and metadata["held_ms"] >= 0
-    assert fake.propagated == [{"user_id": f"{SCOPE}/{NEXUS}", "tags": ["caller:nexus"]}]
-    assert [name for name, _ in fake.calls] == ["start", "end"]  # 不打分数
-    assert PRIVATE not in json.dumps([fake.calls, fake.propagated], ensure_ascii=False, default=str)
+    [sent] = fake.sent
+    assert (sent.trace_id, sent.parent) == (TRACE_ID, None)  # 自己是 trace 的开头
+    assert (sent.user_id, sent.tags) == (f"{SCOPE}/{NEXUS}", ["caller:nexus"])
+    root = sent.root
+    assert _shape(root) == (WRITE, ("事务 1 · 回执", *PHASES))
+    assert set(root.metadata) == REQUEST_KEYS and (root.level, root.status_message) == (None, None)
+    assert (root.metadata["request_id"], root.metadata["route"], root.metadata["status"]) == (
+        TRACE_ID, "/v1/things/{thing_id}/actions", 200)
+    assert (root.metadata["method"], root.metadata["transactions"]) == ("POST", 1) and root.metadata["duration_ms"] >= 0
+    [receipt] = root.children
+    assert set(receipt.metadata) == TRANSACTION_KEYS | ACTION_KEYS and (receipt.level, receipt.status_message) == (None, None)
+    assert (receipt.metadata["receipt_id"], receipt.metadata["effect_task_ids"], receipt.metadata["replayed"]) == (
+        RECEIPT, [TASK], False)
+    assert (receipt.metadata["scope_id"], receipt.metadata["action_type"], receipt.metadata["pool_wait_ms"]) == (
+        SCOPE, "record_event", 1.5)
+    assert receipt.metadata["held_ms"] >= 0 and receipt.metadata["lock_wait_ms"] >= 0
+    assert all(phase.metadata is None and phase.level is None for phase in receipt.children)  # 阶段只有名字和起止
+    assert PRIVATE not in fake.dump()
     assert not [line for line in governed if line["event"] == "tracing_skipped"]
+
+
+def test_every_node_spans_its_real_time_and_the_phases_tile_their_transaction(governed):
+    """11/17 立项：Timeline 上有真实宽度。请求节点从进门到响应发完；事务从开始借连接到结束；等连接、等 scope 栅栏锁、执行
+    首尾相接（等连接与等栅栏之间是认凭证的那几条语句），宽度与 metadata 里的毫秒数一致。"""
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake)))
+    before = time.time_ns()
+    assert client.post("/v1/fenced?wait=0.02", headers={"Authorization": "agent"}).status_code == 200
+    after = time.time_ns()
+    [root] = fake.roots()
+    assert _shape(root) == ("POST /v1/fenced", ("事务 1 · 回执", *PHASES))
+    [receipt] = root.children
+    waiting, fencing, running = receipt.children
+    assert before <= root.start <= waiting.start == receipt.start
+    assert waiting.end <= fencing.start and fencing.end == running.start and running.end == receipt.end
+    assert receipt.end <= root.end <= after + 1_000_000  # 墙钟与单调钟各取一次，留 1 毫秒
+    metadata = receipt.metadata
+    assert _ms(waiting) >= 5 and abs(_ms(waiting) - metadata["pool_wait_ms"]) <= 0.06
+    assert _ms(fencing) >= 20 and abs(_ms(fencing) - metadata["lock_wait_ms"]) <= 0.06
+    assert _ms(running) >= 10
+    assert abs(_ms(receipt) - metadata["pool_wait_ms"] - metadata["held_ms"]) <= 0.11
+    assert abs(_ms(root) - root.metadata["duration_ms"]) <= 0.06
+
+
+def test_a_fence_wait_that_timed_out_runs_to_the_end_of_its_transaction_with_no_execution(governed):
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake)))
+    response = client.post("/v1/fenced?wait=0.02&busy=true", headers={"Authorization": "agent"})
+    assert response.status_code == 503 and response.json()["error"]["code"] == "SERVICE_BUSY"
+    [root] = fake.roots()
+    assert _shape(root) == ("POST /v1/fenced", ("事务 1 · 失败", ("等连接",), ("等 scope 栅栏锁",)))
+    assert (root.level, root.status_message, root.metadata["error_code"]) == ("ERROR", "SERVICE_BUSY", "SERVICE_BUSY")
+    [failed] = root.children
+    assert (failed.level, failed.status_message) == ("ERROR", "SERVICE_BUSY")
+    _, fencing = failed.children
+    assert fencing.end == failed.end and _ms(fencing) >= 20
+    # 运行记录那一行不变：没拿到锁的没有等锁耗时
+    [line] = [line for line in governed if line["event"] == "governed_transaction"]
+    assert (line["outcome"], line["lock_wait_ms"]) == ("SERVICE_BUSY", None) and failed.metadata["lock_wait_ms"] is None
 
 
 @pytest.mark.parametrize(("token", "principal", "tag"), [("human", HUMAN, "caller:human"), ("agent", AGENT, "caller:agent")])
 def test_people_are_human_and_agents_off_the_table_are_agent(governed, token, principal, tag):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     # 对照表里写了人的 id 也不改：人一律 human，不写名字。
     assert _write(TestClient(_app(_tracer(fake, {HUMAN: "somebody", NEXUS: "nexus"}))), token).status_code == 200
-    assert fake.propagated == [{"user_id": f"{SCOPE}/{principal}", "tags": [tag]}]
+    [sent] = fake.sent
+    assert (sent.user_id, sent.tags) == (f"{SCOPE}/{principal}", [tag])
 
 
 def test_the_caller_table_takes_uuid_and_lowercase_name_pairs_and_counts_the_rest():
@@ -334,118 +415,165 @@ def test_the_caller_table_takes_uuid_and_lowercase_name_pairs_and_counts_the_res
     assert tracing.caller("human", NEXUS, table) == "human" and tracing.caller(None, None, table) is None
 
 
-# 第 4 条：失败的事务出一条 ERROR。成功的读不空、不慢、没抽中就不出（读的规则见下面「读」一节）。
+# 第 4 条：失败的事务让请求出一棵 ERROR 的树。成功的读不空、不慢、没抽中就不出（读的规则见下面「读」一节）。
 
 def test_a_read_that_is_neither_empty_slow_nor_sampled_sends_nothing(governed):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     assert client.get("/v1/things/a", headers={"Authorization": "agent"}).json() == {"thing": PRIVATE}
     assert client.get("/v1/lists/items?n=2", headers={"Authorization": "agent"}).status_code == 200
-    assert fake.calls == []
+    assert fake.sent == []
 
 
-def test_a_failed_transaction_is_one_error_span_with_its_code_and_no_message(governed):
-    fake = FakeLangfuse()
+def test_a_failed_transaction_is_an_error_request_over_an_error_transaction_with_its_code_and_no_message(governed):
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     response = client.post("/v1/things/a/refused", json={"content": PRIVATE}, headers={"Authorization": "agent"})
     assert response.status_code == 409 and PRIVATE in response.text  # 调用方照样拿到原来的答复
-    [started] = fake.started()
-    assert started["name"] == "POST /v1/things/{thing_id}/refused"
-    assert started["level"] == "ERROR" and started["status_message"] == "VERSION_CONFLICT"
-    assert started["metadata"]["error_code"] == "VERSION_CONFLICT" and started["metadata"]["status"] == 409
-    assert "receipt_id" not in started["metadata"] and "outcome" not in started["metadata"]
-    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+    [root] = fake.roots()
+    assert _shape(root) == ("POST /v1/things/{thing_id}/refused", ("事务 1 · 失败", *PHASES))
+    assert (root.level, root.status_message) == ("ERROR", "VERSION_CONFLICT")
+    assert (root.metadata["error_code"], root.metadata["status"]) == ("VERSION_CONFLICT", 409)
+    [failed] = root.children
+    assert (failed.level, failed.status_message, failed.metadata["error_code"]) == ("ERROR",) + ("VERSION_CONFLICT",) * 2
+    assert set(failed.metadata) == TRANSACTION_KEYS | {"error_code"}  # 没有回执字段，也没有 outcome
+    assert PRIVATE not in fake.dump()
 
 
-def test_a_credential_that_does_not_authenticate_is_an_error_span_without_user_or_caller(governed):
-    fake = FakeLangfuse()
+def test_a_credential_that_does_not_authenticate_never_reaches_the_fence_and_has_no_user_or_caller(governed):
+    fake = FakeSender()
     assert _write(TestClient(_app(_tracer(fake))), "revoked").status_code == 401
-    [started] = fake.started()
-    assert started["level"] == "ERROR" and started["metadata"]["error_code"] == "UNAUTHENTICATED"
-    assert started["metadata"]["scope_id"] is None
-    assert fake.propagated == [{"user_id": None, "tags": None}]
+    [sent] = fake.sent
+    assert _shape(sent.root) == (WRITE, ("事务 1 · 失败", ("等连接",), ("执行",)))
+    assert (sent.root.level, sent.root.metadata["error_code"]) == ("ERROR", "UNAUTHENTICATED")
+    [failed] = sent.root.children
+    assert (failed.metadata["error_code"], failed.metadata["scope_id"], failed.metadata["lock_wait_ms"]) == (
+        "UNAUTHENTICATED", None, None)
+    assert (sent.user_id, sent.tags) == (None, None)
 
 
-def test_each_receipt_in_one_request_is_its_own_span_in_the_same_trace(governed):
-    fake = FakeLangfuse()
+def test_every_transaction_of_one_request_is_a_numbered_child_of_its_one_request_node(governed):
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     response = client.post("/v1/imports", json={}, headers={"Authorization": "agent", "X-Request-ID": TRACE_ID})
     assert response.status_code == 200
-    started = fake.started()
-    assert [(s["metadata"]["receipt_id"], s["metadata"]["replayed"]) for s in started] == [(RECEIPT, False),
-                                                                                           (OTHER_RECEIPT, True)]
-    assert {s["trace_context"]["trace_id"] for s in started} == {TRACE_ID}
-    assert {s["name"] for s in started} == {"POST /v1/imports"}
+    [sent] = fake.sent
+    assert sent.trace_id == TRACE_ID and sent.root.metadata["transactions"] == 3
+    assert _shape(sent.root) == ("POST /v1/imports", ("事务 1 · 读", *PHASES), ("事务 2 · 回执", *PHASES),
+                                 ("事务 3 · 回执", *PHASES))
+    read, first, second = sent.root.children
+    assert set(read.metadata) == TRANSACTION_KEYS and read.level is None
+    assert [(node.metadata["receipt_id"], node.metadata["replayed"]) for node in (first, second)] == [
+        (RECEIPT, False), (OTHER_RECEIPT, True)]
+    assert read.end <= first.start and first.end <= second.start  # 按请求里的先后
+    assert "sampled" not in sent.root.metadata  # 有回执的请求不是读
 
 
-# 读（11/13 本人定）：空的、慢的全记，其余按请求编号抽样；一个请求至多一条，只有元数据。
+# B（11/17 定）：事务多于 20 个时只展开出回执的和失败的，其余的读并成一个节点。
 
-READ_KEYS = {"request_id", "method", "route", "status", "duration_ms", "scope_id", "pool_wait_ms", "lock_wait_ms",
-             "held_ms", "transactions", "returned", "empty", "slow", "budget_ms", "sampled", "sample_rate"}
+def test_more_than_twenty_transactions_fold_the_reads_into_one_node_with_their_totals(governed):
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    plan = "r" * 10 + "R" + "r" * 5 + "f" + "r" * 8 + "R"  # 26 个：第 11、26 个出回执，第 17 个失败被接住
+    assert client.post(f"/v1/batch?plan={plan}", headers={"Authorization": "agent"}).status_code == 200
+    [root] = fake.roots()
+    assert root.metadata["transactions"] == 26 and root.level is None
+    folded, first, failed, last = root.children  # 按开始先后：最早的是第一个读
+    assert _shape(folded) == ("另有 23 个读事务",)
+    assert [node.name for node in (first, failed, last)] == ["事务 11 · 回执", "事务 17 · 失败", "事务 26 · 回执"]
+    assert [_shape(node)[1:] for node in (first, last)] == [PHASES, PHASES]
+    assert (failed.level, failed.status_message) == ("WARNING", "NOT_FOUND")
+    assert folded.metadata == {"transactions": 23, "pool_wait_ms": 11.5, "lock_wait_ms": folded.metadata["lock_wait_ms"],
+                               "held_ms": folded.metadata["held_ms"]}
+    assert folded.metadata["lock_wait_ms"] >= 0 and folded.metadata["held_ms"] >= 0
+    assert folded.start < first.start and failed.end < folded.end <= last.end  # 起止取最早、最晚的读
+    assert PRIVATE not in fake.dump()
+
+
+@pytest.mark.parametrize(("plan", "names"), [
+    ("r" * 19 + "R", [f"事务 {n} · 读" for n in range(1, 20)] + ["事务 20 · 回执"]),  # 正好 20 个：都展开
+    ("r" * 25, ["另有 25 个读事务"]),  # 全是读（抽中了）：只有并成的那一个
+])
+def test_twenty_transactions_are_all_shown_and_an_all_read_request_folds_whole(governed, plan, names):
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    assert client.post(f"/v1/batch?plan={plan}", headers={"Authorization": "agent"}).status_code == 200
+    [root] = fake.roots()
+    assert [child.name for child in root.children] == names
+
+
+# 读（11/13 本人定）：空的、慢的全记，其余按请求编号抽样；一个请求至多一棵，读的那组字段在请求节点上。
+
+READ_KEYS = REQUEST_KEYS | {"returned", "empty", "slow", "budget_ms", "sampled", "sample_rate"}
 
 
 @pytest.mark.parametrize(("path", "count"), [("/v1/lists/items", 0), ("/v1/lists/events", 0), ("/v1/lists/children", 0),
                                              ("/v1/lists/snapshot", 0)])
-def test_an_empty_read_is_always_one_span_with_metadata_only(governed, path, count):
-    fake = FakeLangfuse()
+def test_an_empty_read_is_always_one_tree_with_metadata_only(governed, path, count):
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
     assert client.get(path, headers={"Authorization": "nexus", "X-Request-ID": TRACE_ID}).status_code == 200
-    [started] = fake.started()
-    assert started["name"] == "GET /v1/lists/{kind}" and started["trace_context"] == {"trace_id": TRACE_ID}
-    assert started["level"] is None and started["status_message"] is None
-    assert "input" not in started and "output" not in started
-    metadata = started["metadata"]
+    [sent] = fake.sent
+    root = sent.root
+    assert _shape(root) == ("GET /v1/lists/{kind}", ("事务 1 · 读", *PHASES)) and sent.trace_id == TRACE_ID
+    assert (root.level, root.status_message) == (None, None)
+    metadata = root.metadata
     assert set(metadata) == READ_KEYS
     assert (metadata["returned"], metadata["empty"], metadata["slow"], metadata["sampled"]) == (count, True, False, False)
-    assert (metadata["status"], metadata["scope_id"], metadata["transactions"], metadata["pool_wait_ms"]) == (200, SCOPE, 1, 1.5)
-    assert (metadata["budget_ms"], metadata["sample_rate"]) == (3000, 0.0)
-    assert fake.propagated == [{"user_id": f"{SCOPE}/{NEXUS}", "tags": ["caller:nexus"]}]
-    assert [name for name, _ in fake.calls] == ["start", "end"]
+    assert (metadata["status"], metadata["transactions"], metadata["budget_ms"], metadata["sample_rate"]) == (
+        200, 1, 3000, 0.0)
+    [read] = root.children
+    assert (read.metadata["scope_id"], read.metadata["pool_wait_ms"], read.level) == (SCOPE, 1.5, None)
+    assert (sent.user_id, sent.tags) == (f"{SCOPE}/{NEXUS}", ["caller:nexus"])
+    assert PRIVATE not in fake.dump()
 
 
 @pytest.mark.parametrize(("path", "count"), [("/v1/lists/items?n=3", 3), ("/v1/lists/events?n=1", 1),
                                              ("/v1/lists/snapshot?n=1", 1), ("/v1/things/a", None)])
 def test_a_read_that_returns_something_counts_it_and_is_not_empty(governed, path, count):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake, rate=1.0)))
     assert client.get(path, headers={"Authorization": "agent"}).status_code == 200
-    [started] = fake.started()
-    assert (started["metadata"]["returned"], started["metadata"]["empty"]) == (count, False)
-    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+    [root] = fake.roots()
+    assert (root.metadata["returned"], root.metadata["empty"]) == (count, False)
+    assert PRIVATE not in fake.dump()
 
 
-def test_a_slow_read_is_always_one_span_and_context_reads_get_the_context_budget(governed, monkeypatch):
+def test_a_slow_read_is_always_one_tree_and_context_reads_get_the_context_budget(governed, monkeypatch):
     monkeypatch.setattr(tracing, "READ_BUDGET_MS", {"context": 60_000, "read": 5})
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     headers = {"Authorization": "human"}
     assert client.get("/v1/lists/items?n=2&pause=0.05", headers=headers).status_code == 200
     assert client.post("/v1/world/objects/a/context?pause=0.05", json={"question": PRIVATE}, headers=headers).status_code == 200
-    listed, context = fake.started()  # 取上下文按 context 的阈值，0.05 秒不算慢；它是全记的，照样发
-    assert context["metadata"]["slow"] is False and context["metadata"]["budget_ms"] == 60_000
-    metadata = listed["metadata"]
+    listed, context = fake.roots()  # 取上下文按 context 的阈值，0.05 秒不算慢；它是全记的，照样发
+    assert context.metadata["slow"] is False and context.metadata["budget_ms"] == 60_000
+    metadata = listed.metadata
     assert (metadata["route"], metadata["slow"], metadata["empty"], metadata["returned"]) == ("/v1/lists/{kind}", True, False, 2)
     assert metadata["budget_ms"] == 5 and metadata["duration_ms"] > 5
+    [read] = listed.children
+    _, _, running = read.children
+    assert _ms(running) >= 50  # 慢在执行那一段
     monkeypatch.setattr(tracing, "READ_BUDGET_MS", {"context": 5, "read": 60_000})
     assert client.post("/v1/world/objects/a/context?pause=0.05", json={}, headers=headers).status_code == 200
-    started = fake.started()[-1]
-    assert started["name"] == "POST /v1/world/objects/{object_id}/context"
-    assert (started["metadata"]["slow"], started["metadata"]["budget_ms"]) == (True, 5)
-    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+    root = fake.roots()[-1]
+    assert root.name == "POST /v1/world/objects/{object_id}/context"
+    assert (root.metadata["slow"], root.metadata["budget_ms"]) == (True, 5)
+    assert PRIVATE not in fake.dump()
 
 
 def test_reads_are_sampled_by_their_request_id_at_the_configured_rate(governed):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake, rate=0.25)))
     request_ids = [uuid4().hex for _ in range(200)]
     for request_id in request_ids + request_ids[:20]:  # 同一个编号再读一次，结果一样
         assert client.get("/v1/things/a", headers={"Authorization": "agent", "X-Request-ID": request_id}).status_code == 200
     expected = [request_id for request_id in request_ids + request_ids[:20] if tracing.sampled(request_id, 0.25)]
-    started = fake.started()
-    assert [s["metadata"]["request_id"] for s in started] == expected
-    assert 20 <= len({s["metadata"]["request_id"] for s in started}) <= 85  # 200 个里约 50 个
-    assert all(s["metadata"]["sampled"] and not s["metadata"]["empty"] and s["metadata"]["sample_rate"] == 0.25
-               for s in started)
+    roots = fake.roots()
+    assert [root.metadata["request_id"] for root in roots] == expected
+    assert 20 <= len({root.metadata["request_id"] for root in roots}) <= 85  # 200 个里约 50 个
+    assert all(root.metadata["sampled"] and not root.metadata["empty"] and root.metadata["sample_rate"] == 0.25
+               for root in roots)
 
 
 def test_sampling_is_a_fixed_fraction_of_request_ids():
@@ -458,55 +586,53 @@ def test_sampling_is_a_fixed_fraction_of_request_ids():
 
 
 def test_an_empty_read_also_says_whether_it_was_sampled(governed):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake, rate=0.5)))
     request_ids = [uuid4().hex for _ in range(20)]
     for request_id in request_ids:
         client.get("/v1/lists/items", headers={"Authorization": "agent", "X-Request-ID": request_id})
-    assert [s["metadata"]["sampled"] for s in fake.started()] == [tracing.sampled(i, 0.5) for i in request_ids]
+    assert [root.metadata["sampled"] for root in fake.roots()] == [tracing.sampled(i, 0.5) for i in request_ids]
 
 
-def test_a_read_of_several_transactions_is_one_span_with_their_waits_added(governed):
-    fake = FakeLangfuse()
+def test_a_read_of_several_transactions_is_one_tree_with_each_wait_on_its_own_transaction(governed):
+    fake = FakeSender()
     assert TestClient(_app(_tracer(fake))).get("/v1/several", headers={"Authorization": "agent"}).status_code == 200
-    [started] = fake.started()
-    assert (started["metadata"]["transactions"], started["metadata"]["pool_wait_ms"]) == (3, 4.0)
-    assert started["metadata"]["lock_wait_ms"] is None and started["metadata"]["empty"] is True
-
-
-def test_reads_inside_a_request_with_receipts_are_not_spans_of_their_own(governed):
-    fake = FakeLangfuse()
-    client = TestClient(_app(_tracer(fake, rate=1.0)))
-    assert client.post("/v1/imports", json={}, headers={"Authorization": "agent"}).status_code == 200
-    assert [s["metadata"]["receipt_id"] for s in fake.started()] == [RECEIPT, OTHER_RECEIPT]
-    assert not [s for s in fake.started() if "sampled" in s["metadata"]]
+    [root] = fake.roots()
+    assert root.metadata["transactions"] == 3 and root.metadata["empty"] is True
+    assert [node.name for node in root.children] == ["事务 1 · 读", "事务 2 · 读", "事务 3 · 读"]
+    assert [node.metadata["pool_wait_ms"] for node in root.children] == [1.5, 2.0, 0.5]
+    assert [round(_ms(node.children[0]), 1) for node in root.children] == [1.5, 2.0, 0.5]  # 等连接的宽度就是它
 
 
 @pytest.mark.parametrize(("how", "status", "code"), [("missing", 404, "NOT_FOUND"), ("odd", 409, "HTTP_409"),
                                                     ("broken", 500, "HTTP_500")])
-def test_a_request_that_fails_after_its_transactions_committed_is_always_an_error_span(governed, how, status, code):
-    """独立核验（11/13）：事务都提交了、答复却是 4xx、5xx 的，失败都记，不按读抽样；错误码不带 message。"""
-    fake = FakeLangfuse()
+def test_a_request_that_fails_after_its_transactions_committed_is_always_an_error_tree(governed, how, status, code):
+    """独立核验（11/13）：事务都提交了、答复却是 4xx、5xx 的，失败都记，不按读抽样；错误码不带 message，落在请求节点上。"""
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)), raise_server_exceptions=False)
     assert client.get(f"/v1/after/{how}", headers={"Authorization": "agent"}).status_code == status
-    [started] = fake.started()
-    assert started["level"] == "ERROR" and started["status_message"] == code
-    metadata = started["metadata"]
+    [root] = fake.roots()
+    assert (root.level, root.status_message) == ("ERROR", code)
+    metadata = root.metadata
     assert (metadata["error_code"], metadata["status"], metadata["empty"], metadata["returned"]) == (code, status, False, None)
-    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+    [read] = root.children
+    assert (read.name, read.level) == ("事务 1 · 读", None)  # 事务本身是好的
+    assert PRIVATE not in fake.dump()
 
 
 # 待定 5（11/16 定）：被路由接住、请求照样 200 的失败事务记 WARNING；ERROR 只留给让请求失败（答复 ≥400）的。
 
 def test_a_failed_transaction_the_route_swallowed_is_a_warning_and_the_receipt_is_unchanged(governed):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     response = TestClient(_app(_tracer(fake))).post("/v1/swallowed", json={}, headers={"Authorization": "agent"})
     assert response.status_code == 200
-    receipt, swallowed = fake.started()
-    assert (receipt["metadata"]["receipt_id"], receipt["level"]) == (RECEIPT, None)
-    assert (swallowed["level"], swallowed["status_message"]) == ("WARNING", "NOT_FOUND")
-    assert (swallowed["metadata"]["error_code"], swallowed["metadata"]["status"]) == ("NOT_FOUND", 200)
-    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+    [root] = fake.roots()
+    assert (root.level, root.metadata["status"]) == (None, 200) and "error_code" not in root.metadata
+    receipt, swallowed = root.children
+    assert (receipt.name, receipt.metadata["receipt_id"], receipt.level) == ("事务 1 · 回执", RECEIPT, None)
+    assert (swallowed.name, swallowed.level, swallowed.status_message) == ("事务 2 · 失败", "WARNING", "NOT_FOUND")
+    assert swallowed.metadata["error_code"] == "NOT_FOUND"
+    assert PRIVATE not in fake.dump()
 
 
 # 待定 7（11/16 定）：两条取上下文的路由成功的读全记，带包 id、覆盖情况、字数和上限；不带正文，sampled 照实写。
@@ -514,58 +640,58 @@ def test_a_failed_transaction_the_route_swallowed_is_a_warning_and_the_receipt_i
 CONTEXT_KEYS = READ_KEYS | {"context_pack_id", "coverage", "used_chars", "max_chars"}
 
 
-def test_every_object_context_read_is_a_span_with_its_pack_coverage_and_budget_and_no_content(governed):
-    fake = FakeLangfuse()
+def test_every_object_context_read_is_a_tree_with_its_pack_coverage_and_budget_and_no_content(governed):
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
     request_ids = [uuid4().hex for _ in range(5)]
     for request_id in request_ids:
         assert client.post("/v1/world/objects/a/context", json={"question": PRIVATE},
                            headers={"Authorization": "nexus", "X-Request-ID": request_id}).status_code == 200
-    started = fake.started()
-    assert [s["metadata"]["request_id"] for s in started] == request_ids
-    metadata = started[0]["metadata"]
-    assert set(metadata) == CONTEXT_KEYS and started[0]["level"] is None
+    roots = fake.roots()
+    assert [root.metadata["request_id"] for root in roots] == request_ids
+    metadata = roots[0].metadata
+    assert set(metadata) == CONTEXT_KEYS and roots[0].level is None
     assert (metadata["context_pack_id"], metadata["used_chars"], metadata["max_chars"]) == (RECEIPT, 763, 24000)
     assert metadata["coverage"] == {"why": True, "what": False}
     assert (metadata["sampled"], metadata["sample_rate"], metadata["budget_ms"]) == (False, 0.0, 8000)
     assert (metadata["returned"], metadata["empty"]) == (None, False)
-    assert PRIVATE not in json.dumps([fake.calls, fake.propagated], ensure_ascii=False, default=str)
+    assert PRIVATE not in fake.dump()
 
 
-def test_every_company_context_read_is_a_span_with_only_its_chars_and_limit(governed):
-    fake = FakeLangfuse()
+def test_every_company_context_read_is_a_tree_with_only_its_chars_and_limit(governed):
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     assert client.post("/v1/world/company-context", json={}, headers={"Authorization": "agent"}).status_code == 200
-    [started] = fake.started()
-    metadata = started["metadata"]
+    [root] = fake.roots()
+    metadata = root.metadata
     assert set(metadata) == READ_KEYS | {"used_chars", "max_chars"}
     assert (metadata["used_chars"], metadata["max_chars"], metadata["sampled"]) == (412, 60000, False)
-    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+    assert PRIVATE not in fake.dump()
 
 
 def test_a_context_answer_over_the_counting_limit_still_carries_its_facts(governed, monkeypatch):
     monkeypatch.setattr(tracing, "MAX_COUNTED_BODY", 64)  # 取上下文的答复比数条数的上限大，照样取编号和数
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     assert client.post("/v1/world/objects/a/context", json={}, headers={"Authorization": "agent"}).status_code == 200
     assert client.get("/v1/odd/big", headers={"Authorization": "agent"}).status_code == 200  # 别的读仍不数
-    [started] = fake.started()
-    assert (started["metadata"]["context_pack_id"], started["metadata"]["used_chars"]) == (RECEIPT, 763)
+    [root] = fake.roots()
+    assert (root.metadata["context_pack_id"], root.metadata["used_chars"]) == (RECEIPT, 763)
 
 
-def test_a_broken_route_match_names_the_span_by_its_raw_path_and_leaves_the_request_alone(governed, monkeypatch):
+def test_a_broken_route_match_names_the_tree_by_its_raw_path_and_leaves_the_request_alone(governed, monkeypatch):
     from starlette.routing import Route
 
     def broken(self, scope):
         raise RuntimeError("matches broke")
 
     monkeypatch.setattr(Route, "matches", broken)
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     path = f"/v1/world/objects/{uuid4()}/context"
     response = client.post(path, json={"question": "x" * (2 << 20)}, headers={"Authorization": "Bearer nexus"})
     assert response.status_code == 413
-    assert [s["name"] for s in fake.started()] == [f"POST {path}"]
+    assert [root.name for root in fake.roots()] == [f"POST {path}"]
 
 
 def test_the_context_facts_take_only_ids_numbers_and_answered_flags():
@@ -581,10 +707,10 @@ def test_the_context_facts_take_only_ids_numbers_and_answered_flags():
     assert tracing.context_facts("/v1/lists/{kind}", b'{"budget": {"used_chars": 1}}') == {}
 
 
-# 待定 1（11/16 定）：带了 Authorization 头、进事务前就被拒的 422、413、来源权限的 403，记一条 ERROR，不带身份，
-# 记法同没拿到连接的那一行。没带头的、别的码都不记。
+# 待定 1（11/16 定）：带了 Authorization 头、进事务前就被拒的 422、413、来源权限的 403，记一棵只有请求节点的 ERROR 树，
+# 不带身份。没带头的、别的码都不记。
 
-REFUSED_KEYS = {"request_id", "method", "route", "status", "duration_ms", "error_code"}
+REFUSED_KEYS = REQUEST_KEYS | {"error_code"}
 
 
 @pytest.mark.parametrize(("path", "body", "status", "code"), [
@@ -594,32 +720,34 @@ REFUSED_KEYS = {"request_id", "method", "route", "status", "duration_ms", "error
     ("/v1/world-app/sources/SOURCE_PERMISSION_MISSING", {}, 403, "SOURCE_PERMISSION_MISSING"),
     ("/v1/world/strict", {"question": "x" * (2 << 20)}, 413, "REQUEST_TOO_LARGE"),
 ])
-def test_a_request_refused_before_its_transaction_with_a_credential_is_an_error_span_without_identity(
+def test_a_request_refused_before_its_transaction_with_a_credential_is_only_an_error_request_node(
         governed, path, body, status, code):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
     response = client.post(path, json=body, headers={"Authorization": "Bearer nexus", "X-Request-ID": TRACE_ID})
     assert response.status_code == status
-    [started] = fake.started()
-    assert started["trace_context"] == {"trace_id": TRACE_ID} and started["as_type"] == "span"
-    assert (started["level"], started["status_message"]) == ("ERROR", code)
-    assert set(started["metadata"]) == REFUSED_KEYS
-    assert (started["metadata"]["error_code"], started["metadata"]["status"]) == (code, status)
-    assert started["metadata"]["request_id"] == TRACE_ID and started["metadata"]["method"] == "POST"
-    assert fake.propagated == [{"user_id": None, "tags": None}]
-    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False, default=str)
+    [sent] = fake.sent
+    assert (sent.trace_id, sent.parent) == (TRACE_ID, None)
+    root = sent.root
+    assert root.children == () and root.end > root.start
+    assert (root.level, root.status_message) == ("ERROR", code)
+    assert set(root.metadata) == REFUSED_KEYS
+    assert (root.metadata["error_code"], root.metadata["status"], root.metadata["transactions"]) == (code, status, 0)
+    assert root.metadata["request_id"] == TRACE_ID and root.metadata["method"] == "POST"
+    assert (sent.user_id, sent.tags) == (None, None)
+    assert PRIVATE not in fake.dump()
 
 
-def test_the_refused_span_is_named_by_its_route_template_even_when_refused_before_routing(governed):
-    fake = FakeLangfuse()
+def test_the_refused_request_is_named_by_its_route_template_even_when_refused_before_routing(governed):
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     headers = {"Authorization": "Bearer nexus"}
     assert client.post("/v1/world-app/sources/SOURCE_PERMISSION_MISSING", json={}, headers=headers).status_code == 403
     big = {"question": "x" * (2 << 20)}
     assert client.post(f"/v1/world/objects/{uuid4()}/context", json=big, headers=headers).status_code == 413
     assert client.post("/v1/no/such/route", json=big, headers=headers).status_code == 413
-    assert [s["name"] for s in fake.started()] == ["POST /v1/world-app/sources/{code}",
-                                                   "POST /v1/world/objects/{object_id}/context", "POST /v1/no/such/route"]
+    assert [root.name for root in fake.roots()] == ["POST /v1/world-app/sources/{code}",
+                                                    "POST /v1/world/objects/{object_id}/context", "POST /v1/no/such/route"]
 
 
 @pytest.mark.parametrize(("path", "body", "headers", "status"), [
@@ -635,10 +763,10 @@ def test_the_refused_span_is_named_by_its_route_template_even_when_refused_befor
     ("/v1/nowhere", {}, {"Authorization": "Bearer nexus"}, 404),
 ])
 def test_refusals_without_a_credential_header_or_outside_the_list_send_nothing(governed, path, body, headers, status):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     assert client.post(path, json=body, headers=headers).status_code == status
-    assert fake.calls == []
+    assert fake.sent == []
 
 
 def test_the_error_code_of_a_failed_answer_is_only_a_registered_looking_code():
@@ -650,11 +778,11 @@ def test_the_error_code_of_a_failed_answer_is_only_a_registered_looking_code():
 
 @pytest.mark.parametrize("shape", ["big", "text"])
 def test_an_answer_too_big_or_not_json_is_not_counted_and_not_empty(governed, shape):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     response = client.get(f"/v1/odd/{shape}", headers={"Authorization": "agent"})
     assert response.status_code == 200 and '"items"' in response.text  # 调用方照样拿到全文
-    assert fake.calls == []
+    assert fake.sent == []
 
 
 def test_returned_counts_only_the_known_top_level_lists_of_a_2xx_json_object():
@@ -683,7 +811,7 @@ def test_the_slow_read_budgets_are_world_mcps_latency_budgets_on_the_routes_it_c
     assert tracing.CONTEXT_ROUTES <= set(main.app.openapi()["paths"])
 
 
-# 池满（SERVICE_BUSY）、库连不上（EVIDENCE_UNAVAILABLE）：没拿到连接，没有事务，也各发一条 ERROR span。
+# 池满（SERVICE_BUSY）、库连不上（EVIDENCE_UNAVAILABLE）：没拿到连接，没有事务，也各发一棵 ERROR 树，事务下只有等连接。
 
 class _Pool:
     def __init__(self, before: dict, after: dict, error: Exception):
@@ -693,6 +821,7 @@ class _Pool:
         return self.stats.pop(0)
 
     def connection(self, timeout):
+        time.sleep(0.003)
         raise self.error
 
 
@@ -702,45 +831,50 @@ FULL = {"pool_size": 10, "pool_max": 10, "pool_available": 0}
 @pytest.mark.parametrize(("after", "error", "code"), [
     (FULL, PoolTimeout("couldn't get a connection after 1.00 sec"), "SERVICE_BUSY"),
     ({**FULL, "connections_errors": 2}, PoolTimeout("couldn't get a connection after 1.00 sec"), "EVIDENCE_UNAVAILABLE"),
-    (FULL, __import__("psycopg").OperationalError("connection refused: host=10.0.0.1 password=hunter2"),
-     "EVIDENCE_UNAVAILABLE")])
-def test_no_connection_from_the_pool_is_one_error_span_with_only_its_code(governed, monkeypatch, after, error, code):
+    (FULL, psycopg.OperationalError("connection refused: host=10.0.0.1 password=hunter2"), "EVIDENCE_UNAVAILABLE")])
+def test_no_connection_from_the_pool_is_an_error_tree_whose_transaction_only_waited_for_a_connection(
+        governed, monkeypatch, after, error, code):
     monkeypatch.setenv("DATABASE_URL", "postgresql://unused@127.0.0.1:1/unused")
     monkeypatch.setenv("GOVERNED_POOL_MAX_SIZE", "10")
     monkeypatch.setenv("GOVERNED_POOL_TIMEOUT_SECONDS", "1")
     pools = []
     monkeypatch.setattr(db, "_pool", lambda *args: pools.append(_Pool(FULL, after, error)) or pools[-1])
-    fake = FakeLangfuse()
+    fake = FakeSender()
     traced = TestClient(_app(_tracer(fake, {NEXUS: "nexus"}, rate=1.0)))
     response = traced.get("/v1/pooled", headers={"Authorization": "nexus", "X-Request-ID": TRACE_ID})
     assert response.status_code == 503 and response.json()["error"]["code"] == code
-    [started] = fake.started()
-    assert started["name"] == "GET /v1/pooled" and started["trace_context"] == {"trace_id": TRACE_ID}
-    assert started["level"] == "ERROR" and started["status_message"] == code
-    metadata = started["metadata"]
-    assert set(metadata) == {"request_id", "method", "route", "status", "duration_ms", "scope_id", "pool_wait_ms",
-                             "error_code"}
-    assert (metadata["error_code"], metadata["status"], metadata["scope_id"]) == (code, 503, None)
-    assert metadata["pool_wait_ms"] >= 0
-    assert fake.propagated == [{"user_id": None, "tags": None}]  # 没认证，不知道是谁
-    sent = json.dumps([fake.calls, fake.propagated], ensure_ascii=False, default=str)
+    [sent] = fake.sent
+    root = sent.root
+    assert _shape(root) == ("GET /v1/pooled", ("事务 1 · 失败", ("等连接",))) and sent.trace_id == TRACE_ID
+    assert (root.level, root.status_message) == ("ERROR", code)
+    assert set(root.metadata) == REQUEST_KEYS | {"error_code"}
+    assert (root.metadata["error_code"], root.metadata["status"], root.metadata["transactions"]) == (code, 503, 1)
+    [failed] = root.children
+    assert set(failed.metadata) == {"scope_id", "pool_wait_ms", "error_code"}
+    assert (failed.metadata["error_code"], failed.metadata["scope_id"], failed.level) == (code, None, "ERROR")
+    [waiting] = failed.children
+    assert (waiting.start, waiting.end) == (failed.start, failed.end) and root.start <= waiting.start
+    assert _ms(waiting) >= 3 and abs(_ms(waiting) - failed.metadata["pool_wait_ms"]) <= 0.06
+    assert (sent.user_id, sent.tags) == (None, None)  # 没认证，不知道是谁
+    sent_text = fake.dump()
     message = response.json()["error"]["message"]  # 答复里的 message、detail 与异常正文都不进
-    assert message and message not in sent and "hunter2" not in sent and "refused" not in sent
+    assert message and message not in sent_text and "hunter2" not in sent_text and "refused" not in sent_text
     # 没开追踪：同样的 503、同样的答复，什么都不记
     plain = TestClient(_app()).get("/v1/pooled", headers={"Authorization": "nexus", "X-Request-ID": TRACE_ID})
     assert (plain.status_code, plain.json(), plain.headers.get("retry-after")) == (
         503, response.json(), response.headers.get("retry-after"))
-    assert tracing.NOTED.get() is None and len(fake.started()) == 1
+    assert tracing.NOTED.get() is None and len(fake.sent) == 1
 
 
-def test_no_database_configured_is_an_unavailable_error_span(governed, monkeypatch):
+def test_no_database_configured_is_an_unavailable_error_tree(governed, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("DATABASE_URL_FILE", raising=False)
-    fake = FakeLangfuse()
+    fake = FakeSender()
     response = TestClient(_app(_tracer(fake))).get("/v1/pooled", headers={"Authorization": "agent"})
     assert response.status_code == 503 and response.json()["error"]["code"] == "EVIDENCE_UNAVAILABLE"
-    [started] = fake.started()
-    assert started["metadata"]["error_code"] == "EVIDENCE_UNAVAILABLE" and started["metadata"]["pool_wait_ms"] == 0.0
+    [root] = fake.roots()
+    [failed] = root.children
+    assert (failed.metadata["error_code"], failed.metadata["pool_wait_ms"]) == ("EVIDENCE_UNAVAILABLE", 0.0)
 
 
 # 第 6 条：trace id 规则。
@@ -761,12 +895,11 @@ def test_the_trace_id_follows_the_request_id_the_middleware_settled_on(governed)
     pytest.importorskip("langfuse")
     from langfuse import Langfuse
 
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     generated = _write(client).headers["x-request-id"]  # 没带：中间件自己生成的 32 位十六进制，直接用
     seeded = _write(client, **{"X-Request-ID": "clark-7f3a:trace.01"}).headers["x-request-id"]
-    assert [s["trace_context"]["trace_id"] for s in fake.started()] == [
-        generated, Langfuse.create_trace_id(seed="clark-7f3a:trace.01")]
+    assert [sent.trace_id for sent in fake.sent] == [generated, Langfuse.create_trace_id(seed="clark-7f3a:trace.01")]
     assert seeded == "clark-7f3a:trace.01"
 
 
@@ -784,24 +917,24 @@ def test_a_traceparent_names_the_upstream_span_only_when_it_is_well_formed():
         assert tracing.parent_of(bad) is None, bad
 
 
-def test_with_an_upstream_span_the_span_is_opened_under_it_and_not_as_a_trace_of_its_own(governed):
-    fake = FakeLangfuse()
+def test_with_an_upstream_span_the_tree_hangs_under_it_and_is_not_a_trace_of_its_own(governed):
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     traceparent = f"00-{TRACE_ID}-{UPSTREAM}-01"
     assert _write(client, **{"X-Request-ID": TRACE_ID, "traceparent": traceparent}).status_code == 200
-    [started] = fake.started()
-    assert "trace_context" not in started  # 经 trace_context 开的一律标成 trace 的开头
-    assert started["name"] == "POST /v1/things/{thing_id}/actions" and started["metadata"]["receipt_id"] == RECEIPT
-    assert fake.propagated == [{"user_id": f"{SCOPE}/{HUMAN}", "tags": ["caller:human"]}]  # 不带 trace 名，caller 不变
+    [sent] = fake.sent
+    assert (sent.trace_id, sent.parent) == (TRACE_ID, UPSTREAM)
+    assert _shape(sent.root) == (WRITE, ("事务 1 · 回执", *PHASES))
+    assert (sent.user_id, sent.tags) == (f"{SCOPE}/{HUMAN}", ["caller:human"])  # caller 不变
     assert not [line for line in governed if line["event"] == "tracing_skipped"]
 
 
 def test_an_agent_off_the_caller_table_with_a_matching_traceparent_is_still_hung_under_it(governed):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
     assert _write(client, "agent", **{"X-Request-ID": TRACE_ID, "traceparent": f"00-{TRACE_ID}-{UPSTREAM}-01"}).status_code == 200
-    [started] = fake.started()
-    assert "trace_context" not in started and fake.propagated[0]["tags"] == ["caller:agent"]
+    [sent] = fake.sent
+    assert sent.parent == UPSTREAM and sent.tags == ["caller:agent"]
 
 
 @pytest.mark.parametrize("token, headers", [
@@ -816,29 +949,28 @@ def test_a_traceparent_from_a_listed_service_or_off_the_request_id_is_not_taken(
     pytest.importorskip("langfuse")
     from langfuse import Langfuse
 
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake, {NEXUS: "nexus"})))
     request_id = _write(client, token, **headers).headers["x-request-id"]
-    [started] = fake.started()  # 照没有上游 span 的规则：经 trace_context 开，trace id 按请求编号
-    assert started["trace_context"] == {"trace_id": tracing.trace_id_for(request_id, Langfuse.create_trace_id)}
+    [sent] = fake.sent  # 照没有上游 span 的规则：自己是 trace 的开头，trace id 按请求编号
+    assert (sent.trace_id, sent.parent) == (tracing.trace_id_for(request_id, Langfuse.create_trace_id), None)
     assert not [line for line in governed if line["event"] == "tracing_skipped"]
 
 
 @pytest.mark.parametrize("traceparent", ["garbage", f"00-{TRACE_ID}-{'0' * 16}-01", f"ff-{TRACE_ID}-{UPSTREAM}-01"])
 def test_a_bad_traceparent_falls_back_to_the_request_id_rule_without_a_word(governed, traceparent):
-    fake = FakeLangfuse()
+    fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
     assert _write(client, **{"X-Request-ID": TRACE_ID, "traceparent": traceparent}).status_code == 200
-    [started] = fake.started()
-    assert started["trace_context"] == {"trace_id": TRACE_ID}
+    [sent] = fake.sent
+    assert (sent.trace_id, sent.parent) == (TRACE_ID, None)
     assert not [line for line in governed if line["event"] == "tracing_skipped"]
 
 
 # 第 6 条：追踪出错不外抛，只提示一次。
 
-@pytest.mark.parametrize("fail", ["propagate", "start", "end"])
-def test_a_broken_tracer_never_changes_the_request_and_says_so_once(governed, fail):
-    fake = FakeLangfuse(fail)
+def test_a_broken_sender_never_changes_the_request_and_says_so_once(governed):
+    fake = FakeSender("send")
     client = TestClient(_app(_tracer(fake)))
     for _ in range(3):
         response = _write(client)
@@ -849,7 +981,7 @@ def test_a_broken_tracer_never_changes_the_request_and_says_so_once(governed, fa
 
 
 def test_a_broken_shutdown_only_says_so_once(governed):
-    tracer = _tracer(FakeLangfuse("shutdown"))
+    tracer = _tracer(FakeSender("shutdown"))
     tracer.shutdown()
     tracer.shutdown()
     assert [line["reason"] for line in governed if line["event"] == "tracing_skipped"] == ["RuntimeError"]
@@ -857,7 +989,7 @@ def test_a_broken_shutdown_only_says_so_once(governed):
 
 def test_only_a_failed_send_takes_the_one_hint_and_other_sdk_logs_pass_through(governed, caplog):
     """独立核验 d：SDK 与 OTel 的其他 WARNING 不占「只提示一次」的名额，照常交给根 logger；发送失败的才并进这一次。"""
-    tracer = _tracer(FakeLangfuse())
+    tracer = _tracer(FakeSender())
     tracer.quiet_sdk_logs()
     caplog.set_level(logging.WARNING)
     exporter = logging.getLogger("opentelemetry.exporter.otlp.proto.http.trace_exporter")
@@ -890,7 +1022,7 @@ def test_a_bad_setup_only_says_why_tracing_is_off(tmp_path, governed):
     assert tracing.install(app, {}) is None and app.user_middleware == []
 
 
-# 真 SDK：第 3 条在本机能核的那一半（发出去的只有元数据），第 5 条（Langfuse 连不上）。
+# 真 SDK：第 3 条在本机能核的那一半（发出去的只有元数据，树的父子与起止），第 5 条（Langfuse 连不上）。
 
 class FakeLangfuseServer:
     """假的 Langfuse：收 OTLP（gzip 的 protobuf），只记下来，一律答 200。"""
@@ -930,7 +1062,7 @@ def _environment(url: str, tmp_path) -> dict:
     secret.write_text(f"sk-lf-{uuid4()}\n")
     return {tracing.MODE: "langfuse", tracing.BASE_URL: url, tracing.PUBLIC_KEY: f"pk-lf-{uuid4()}",
             tracing.SECRET_KEY_FILE: str(secret), tracing.ENVIRONMENT: "test", tracing.CALLERS: f"{NEXUS}=nexus",
-            tracing.READ_SAMPLE_RATE: "0"}  # 读只有空的、慢的才发：用例不随请求编号偶然多出一条
+            tracing.READ_SAMPLE_RATE: "0"}  # 读只有空的、慢的才发：用例不随请求编号偶然多出一棵
 
 
 def _attributes(span) -> dict:
@@ -938,28 +1070,60 @@ def _attributes(span) -> dict:
             for attribute in span.attributes}
 
 
-def test_the_real_sdk_sends_a_metadata_only_span_under_the_callers_trace_id(tmp_path, governed):
+def _flags(span) -> dict:
+    return {attribute.key: attribute.value.bool_value for attribute in span.attributes
+            if attribute.value.WhichOneof("value") == "bool_value"}
+
+
+ROOT_FLAGS = ("langfuse.internal.as_root", "langfuse.internal.is_app_root")
+PHASE_NAMES = ("等连接", "等 scope 栅栏锁", "执行")
+
+
+def test_the_real_sdk_sends_the_tree_with_its_parents_times_and_only_metadata(tmp_path, governed):
     pytest.importorskip("langfuse")
     langfuse = FakeLangfuseServer()
     app = _app(env=_environment(langfuse.url, tmp_path))
     tracer, client = app.state.tracer, TestClient(app)
     assert isinstance(tracer, tracing.LangfuseTracer)
+    began = time.time_ns()
     try:
-        assert _write(client, "nexus", **{"X-Request-ID": TRACE_ID}).status_code == 200
-        assert client.get("/v1/things/a", headers={"Authorization": "nexus"}).status_code == 200
-        tracer.client.flush()
+        response = client.post("/v1/fenced?wait=0.005", headers={"Authorization": "nexus", "X-Request-ID": TRACE_ID})
+        assert response.status_code == 200
+        assert client.get("/v1/things/a", headers={"Authorization": "nexus"}).status_code == 200  # 没抽中的读：一个都不发
+        tracer.sender.client.flush()
     finally:
-        tracer.client.shutdown()
+        tracer.sender.client.shutdown()
         langfuse.close()
-    [span] = langfuse.spans
-    assert span.trace_id.hex() == TRACE_ID and span.name == "POST /v1/things/{thing_id}/actions"
-    attributes = _attributes(span)
-    assert attributes["langfuse.observation.type"] == "span"
-    assert attributes["user.id"] == f"{SCOPE}/{NEXUS}"
-    assert [tag.string_value for tag in attributes["langfuse.trace.tags"]] == ["caller:nexus"]
-    assert json.loads(attributes["langfuse.observation.metadata.receipt_id"]) == RECEIPT  # SDK 把值编成 JSON
-    assert not [key for key in attributes if key.endswith((".input", ".output"))]
-    assert PRIVATE not in json.dumps({key: str(value) for key, value in attributes.items()}, ensure_ascii=False)
+    spans = langfuse.spans
+    named = {span.name: span for span in spans}
+    assert len(spans) == 5 and set(named) == {"POST /v1/fenced", "事务 1 · 回执", *PHASE_NAMES}
+    assert {span.trace_id.hex() for span in spans} == {TRACE_ID}
+    root, receipt = named["POST /v1/fenced"], named["事务 1 · 回执"]
+    # 父子：请求 → 事务 → 阶段；请求节点的父是本进程的随机父节点（同 SDK 的 trace_context），不在发出的 span 里
+    assert receipt.parent_span_id == root.span_id
+    assert all(named[name].parent_span_id == receipt.span_id for name in PHASE_NAMES)
+    assert root.parent_span_id and root.parent_span_id not in {span.span_id for span in spans}
+    # trace 的开头只有请求节点：只它标 as_root，谁都没有 trace 名，Langfuse 就拿它的名字当 trace 名
+    assert _flags(root)["langfuse.internal.as_root"] is True
+    assert not [span.name for span in spans if span is not root and set(_flags(span)) & set(ROOT_FLAGS)]
+    assert not [span.name for span in spans if "langfuse.trace.name" in _attributes(span)]
+    # 起止：真实宽度，子在父里面，等栅栏接着执行
+    assert all(span.end_time_unix_nano > span.start_time_unix_nano for span in spans)
+    assert root.start_time_unix_nano <= receipt.start_time_unix_nano < receipt.end_time_unix_nano <= root.end_time_unix_nano
+    assert named["等连接"].start_time_unix_nano == receipt.start_time_unix_nano
+    assert named["等 scope 栅栏锁"].end_time_unix_nano == named["执行"].start_time_unix_nano
+    assert named["执行"].end_time_unix_nano == receipt.end_time_unix_nano
+    assert abs(root.start_time_unix_nano - began) < 60 * 10 ** 9  # 墙钟纳秒
+    # user、tags 每个节点都有（子节点的上下文从父节点派生）；只有元数据
+    for span in spans:
+        attributes = _attributes(span)
+        assert attributes["langfuse.observation.type"] == "span" and attributes["user.id"] == f"{SCOPE}/{NEXUS}"
+        assert [tag.string_value for tag in attributes["langfuse.trace.tags"]] == ["caller:nexus"]
+        assert not [key for key in attributes if key.endswith((".input", ".output"))]
+    assert json.loads(_attributes(receipt)["langfuse.observation.metadata.receipt_id"]) == RECEIPT  # SDK 把值编成 JSON
+    assert json.loads(_attributes(root)["langfuse.observation.metadata.transactions"]) == 1
+    assert PRIVATE not in json.dumps([{key: str(value) for key, value in _attributes(span).items()} for span in spans],
+                                     ensure_ascii=False)
     [on] = [line for line in governed if line["event"] == "tracing_on"]
     assert on["callers"] == ["nexus"] and on["ignored_callers"] == 0
     assert on["read_sample_rate"] == 0.0 and on["read_sample_rate_ignored"] is False
@@ -967,15 +1131,10 @@ def test_the_real_sdk_sends_a_metadata_only_span_under_the_callers_trace_id(tmp_
     assert isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)  # 没接管进程全局的 TracerProvider
 
 
-def _flags(span) -> dict:
-    return {attribute.key: attribute.value.bool_value for attribute in span.attributes
-            if attribute.value.WhichOneof("value") == "bool_value"}
-
-
-def test_the_real_sdk_hangs_the_span_under_the_upstream_span_and_leaves_the_trace_name_to_it(tmp_path, governed):
+def test_the_real_sdk_hangs_the_tree_under_the_upstream_span_and_leaves_the_trace_name_to_it(tmp_path, governed):
     """问题 a：Langfuse（v4.77.0 eventsTable.ts）给 observation 的 trace 名是它自己设的 trace 名，没设时只有根才拿自己的名字；
-    根是没有父节点或带 is_app_root 的。所以有上游 span 时，这里的 span 要有父节点、没有 as_root、没有 is_app_root、
-    没有 trace 名；没带、坏的、对照表里的服务主体带来的、trace id 不是请求编号的 traceparent 照旧是 trace 的开头（as_root）。"""
+    根是没有父节点或带 is_app_root 的。所以有上游 span 时，请求节点要以它为父，树上谁都没有 as_root、is_app_root、trace 名；
+    没带、坏的、对照表里的服务主体带来的、trace id 不是请求编号的 traceparent 照旧是 trace 的开头（只请求节点 as_root）。"""
     pytest.importorskip("langfuse")
     langfuse = FakeLangfuseServer()
     app = _app(env=_environment(langfuse.url, tmp_path))
@@ -989,25 +1148,55 @@ def test_the_real_sdk_hangs_the_span_under_the_upstream_span_and_leaves_the_trac
                 ("human", elsewhere, f"00-{uuid4().hex}-{UPSTREAM}-01")):  # trace id 不是请求编号：不认
             headers = {"X-Request-ID": trace_id, **({"traceparent": traceparent} if traceparent else {})}
             assert _write(client, token, **headers).status_code == 200
-        tracer.client.flush()
+        tracer.sender.client.flush()
     finally:
-        tracer.client.shutdown()
+        tracer.sender.client.shutdown()
         langfuse.close()
-    spans = {span.trace_id.hex(): span for span in langfuse.spans}
-    assert set(spans) == {child, unsampled, plain, broken, listed, elsewhere}
+    traces: dict[str, list] = {}
+    for span in langfuse.spans:
+        traces.setdefault(span.trace_id.hex(), []).append(span)
+    assert set(traces) == {child, unsampled, plain, broken, listed, elsewhere}
+    assert all(len(spans) == 5 for spans in traces.values())
+
+    def root_of(trace_id):
+        [root] = [span for span in traces[trace_id] if span.name == WRITE]
+        return root
+
     for trace_id in (child, unsampled):  # 上游没采样也照样记
-        span = spans[trace_id]
-        assert span.parent_span_id.hex() == UPSTREAM
-        assert "langfuse.internal.as_root" not in _flags(span) and "langfuse.internal.is_app_root" not in _flags(span)
-        attributes = _attributes(span)
-        assert span.name == "POST /v1/things/{thing_id}/actions" and attributes["user.id"] == f"{SCOPE}/{HUMAN}"
-        assert [tag.string_value for tag in attributes["langfuse.trace.tags"]] == ["caller:human"]
-        # 没有 trace 名（langfuse.trace.name），也没有从别处带进来的其他 trace 级属性
-        assert not [key for key in attributes if key.startswith("langfuse.trace.") and key != "langfuse.trace.tags"]
+        root = root_of(trace_id)
+        assert root.parent_span_id.hex() == UPSTREAM
+        assert not [span.name for span in traces[trace_id] if set(_flags(span)) & set(ROOT_FLAGS)]
+        for span in traces[trace_id]:
+            attributes = _attributes(span)
+            assert attributes["user.id"] == f"{SCOPE}/{HUMAN}"
+            assert [tag.string_value for tag in attributes["langfuse.trace.tags"]] == ["caller:human"]
+            # 没有 trace 名（langfuse.trace.name），也没有从别处带进来的其他 trace 级属性
+            assert not [key for key in attributes if key.startswith("langfuse.trace.") and key != "langfuse.trace.tags"]
     for trace_id in (plain, broken, listed, elsewhere):
-        assert _flags(spans[trace_id])["langfuse.internal.as_root"] is True
-        assert spans[trace_id].parent_span_id.hex() != UPSTREAM
+        root = root_of(trace_id)
+        assert _flags(root)["langfuse.internal.as_root"] is True and root.parent_span_id.hex() != UPSTREAM
+        assert not [span.name for span in traces[trace_id] if span is not root and set(_flags(span)) & set(ROOT_FLAGS)]
     assert not [line for line in governed if line["event"] == "tracing_skipped"]
+
+
+def test_a_real_sdk_that_changed_under_us_leaves_requests_alone_and_says_so_once(tmp_path, governed, monkeypatch):
+    """发送端用了 SDK 的私有属性 _otel_tracer：哪天 SDK 改了它，请求照常，只提示一次，什么都不发。"""
+    pytest.importorskip("langfuse")
+    langfuse = FakeLangfuseServer()
+    app = _app(env=_environment(langfuse.url, tmp_path))
+    tracer, client = app.state.tracer, TestClient(app)
+    monkeypatch.delattr(tracer.sender.client, "_otel_tracer")
+    try:
+        for _ in range(2):
+            response = _write(client, "nexus")
+            assert response.status_code == 200 and response.json()["receipt_id"] == RECEIPT
+        assert client.post("/v1/things/a/refused", json={}, headers={"Authorization": "human"}).status_code == 409
+        tracer.sender.client.flush()
+    finally:
+        tracer.sender.client.shutdown()
+        langfuse.close()
+    assert langfuse.spans == []
+    assert [line["reason"] for line in governed if line["event"] == "tracing_skipped"] == ["AttributeError"]
 
 
 def test_the_app_sends_what_is_buffered_when_it_shuts_down(tmp_path, governed):
@@ -1021,10 +1210,12 @@ def test_the_app_sends_what_is_buffered_when_it_shuts_down(tmp_path, governed):
             assert langfuse.spans == []  # 还在缓冲里
     finally:
         langfuse.close()
-    assert [span.trace_id.hex() for span in langfuse.spans] == [TRACE_ID]
+    assert len(langfuse.spans) == 5 and {span.trace_id.hex() for span in langfuse.spans} == {TRACE_ID}
 
 
 PROBE_APP = """
+import time
+
 from fastapi import FastAPI
 from memory_service_runtime import observability, tracing
 
@@ -1033,7 +1224,9 @@ app = FastAPI()
 
 @app.post("/v1/things")
 def write():
-    tracing.note({"scope_id": "s", "outcome": "committed", "receipt_id": "r-1"}, None)  # 同 db._governed 交出的一行
+    now = time.perf_counter()  # 同 db._governed 交出的一行和时间点
+    tracing.note({"scope_id": "s", "outcome": "committed", "receipt_id": "r-1"}, None, pool=(now - 0.001, now),
+                 end=time.perf_counter())
     return {"ok": True}
 
 
@@ -1044,7 +1237,7 @@ app.add_middleware(observability.RequestIdMiddleware)
 
 def test_a_sigterm_to_uvicorn_still_sends_the_last_spans(tmp_path):
     """A23 验收 11/13 实测：uvicorn 收到 SIGTERM 正常关闭后会再抛一次信号，进程按信号退出、atexit 不跑；
-    发完缓冲要在 lifespan 收尾里做，写完 0.3 秒就关进程，span 也要发出去。"""
+    发完缓冲要在 lifespan 收尾里做，写完 0.3 秒就关进程，整棵树也要发出去。"""
     pytest.importorskip("langfuse")
     (tmp_path / "probe_app.py").write_text(PROBE_APP, encoding="utf-8")
     with socket.socket() as probe:
@@ -1071,7 +1264,7 @@ def test_a_sigterm_to_uvicorn_still_sends_the_last_spans(tmp_path):
         if server.poll() is None:
             server.kill()
         langfuse.close()
-    assert [span.name for span in langfuse.spans] == ["POST /v1/things"]
+    assert sorted(span.name for span in langfuse.spans) == sorted(["POST /v1/things", "事务 1 · 回执", "等连接", "执行"])
 
 
 def test_an_unreachable_langfuse_leaves_requests_alone_and_says_so_once(tmp_path, governed, caplog):
@@ -1088,9 +1281,9 @@ def test_an_unreachable_langfuse_leaves_requests_alone_and_says_so_once(tmp_path
             assert _write(client).status_code == 200
             assert client.post("/v1/things/a/refused", json={}, headers={"Authorization": "human"}).status_code == 409
             assert time.monotonic() - began < 2  # 请求不等 Langfuse
-            tracer.client.flush()  # 每批都真发一次、都失败
+            tracer.sender.client.flush()  # 每批都真发一次、都失败
     finally:
-        tracer.client.shutdown()
+        tracer.sender.client.shutdown()
     said = [line for line in governed if line["event"] == "tracing_skipped"]
     assert len(said) == 1 and str(port) in said[0]["reason"]
     # 每批发送失败的那一两行不再往上传（不开时它们经根 logger 的兜底处理器每批都上 stderr）。

@@ -1,5 +1,6 @@
 """world-mcp 的追踪（tracing 模块）：默认关；开了每次工具调用一个 trace；写入全文、读取只记元数据、来源工具只记投影；
-凭证一类的值抹掉；追踪出任何错都不影响工具调用；真 SDK 把 trace 与两项规则分发到 Langfuse 的两个端点。
+转发的每个请求是 tool 下的一跳，traceparent 指向它；凭证一类的值抹掉；追踪出任何错都不影响工具调用；真 SDK 把 trace
+与两项规则分发到 Langfuse 的两个端点。
 
 不连数据库、不连真 Langfuse：HTTP 面用 httpx.MockTransport，Langfuse 用本进程起的假服务。
 """
@@ -50,17 +51,39 @@ class Session:
     client_params = SimpleNamespace(client_info=types.Implementation(**CLIENT))
 
 
+TOOL_ID = "0123456789abcdef"
+
+
+def hop_id(n: int) -> str:
+    """第 n 跳（从 1 起）的 observation id。"""
+    return f"{n:016x}"
+
+
 class FakeObservation:
-    def __init__(self, calls: list, fail: str | None) -> None:
-        self.calls, self.fail, self.id = calls, fail, "0123456789abcdef"
+    """kind 是记进 calls 的前缀：tool observation 记 update、end，它下面的跳记 hop、hop.update、hop.end。"""
+
+    def __init__(self, calls: list, fail: str | None, id: str = TOOL_ID, kind: str = "") -> None:
+        self.calls, self.fail, self.id, self.kind = calls, fail, id, kind
+        self.hops: list[FakeObservation] = []
+
+    def start_observation(self, **fields):
+        if self.fail == "hop":
+            raise RuntimeError("hop broke")
+        self.calls.append(("hop", fields))
+        self.hops.append(FakeObservation(self.calls, self.fail, hop_id(len(self.hops) + 1), "hop."))
+        return self.hops[-1]
 
     def update(self, **fields):
-        if self.fail == "update":
+        if self.fail == f"{self.kind}update":
             raise RuntimeError("update broke")
-        self.calls.append(("update", fields))
+        self.calls.append((f"{self.kind}update", fields))
 
     def end(self):
-        self.calls.append(("end", {}))
+        self.calls.append((f"{self.kind}end", {}))
+
+
+def _unexpected(exc: BaseException) -> None:
+    raise AssertionError(f"tracing warned: {exc!r}")
 
 
 class FakeLangfuse:
@@ -94,7 +117,7 @@ class FakeLangfuse:
         return [fields for name, fields in self.calls if name == kind]
 
 
-def call(tmp_path, tracer, name, arguments, response, *, application=False):
+def call(tmp_path, tracer, name, arguments, response, *, application=False, version="tkos.world/0.3"):
     """经远程入口的 RemoteTools 办一次工具调用，交回结果、HTTP 面收到的请求与运行日志那一行。"""
     requests = []
 
@@ -109,7 +132,7 @@ def call(tmp_path, tracer, name, arguments, response, *, application=False):
         # 和两个入口一样装上 REQUEST_HOOKS：开了 trace 的调用，转发的请求带 X-Request-ID。
         async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply),
                                      event_hooks=tracing.REQUEST_HOOKS) as http:
-            remote = RemoteTools(http, tmp_path, "tkos.world/0.3", application=application, tracer=tracer)
+            remote = RemoteTools(http, tmp_path, version, application=application, tracer=tracer)
             result = await remote.call_tool(ctx, types.CallToolRequestParams(name=name, arguments=arguments))
             tools = await remote.tools_for(ctx)
             return result, requests, json.loads(tools.log.path.read_text()), tools.log.session
@@ -172,7 +195,9 @@ def test_a_write_is_traced_in_full_with_its_trace_attributes_and_two_rule_scores
     assert updated["metadata"]["idempotency_key"] == EVENT_ARGS["idempotency_key"]
     assert "arguments" not in updated["metadata"] and updated["metadata"]["elapsed_ms"] >= 0
     assert updated["level"] is None and updated["status_message"] is None
-    assert [name for name, _ in fake.calls] == ["start", "update", "end", "score", "score"]
+    # 两跳（prepare、提交）各自开了又结束，都在 tool observation 之前结束。
+    assert [name for name, _ in fake.calls] == ["start", "hop", "hop.update", "hop.end", "hop", "hop.update", "hop.end",
+                                                "update", "end", "score", "score"]
     scores = {score["name"]: score for score in fake.step("score")}
     assert scores["tool_ok"]["value"] == 1 and scores["latency_ok"]["value"] == 1
     assert {score["trace_id"] for score in scores.values()} == {line["trace_id"]}
@@ -188,6 +213,8 @@ def test_a_refused_write_scores_zero_with_its_error_code(tmp_path):
     [updated] = fake.step("update")
     assert updated["output"] == {"status": 422, "error": refusal["error"]}
     assert updated["level"] == "ERROR" and updated["status_message"] == "INVALID_REQUEST"
+    [hop] = fake.step("hop.update")  # prepare 被拒就没有提交那一跳；被拒的这一跳记 ERROR
+    assert hop["metadata"]["status"] == 422 and hop["level"] == "ERROR"
     assert "agent:world-daily" not in fake.propagated[0]["tags"]
     scores = {score["name"]: score for score in fake.step("score")}
     assert scores["tool_ok"]["value"] == 0 and scores["tool_ok"]["comment"] == "INVALID_REQUEST"
@@ -269,7 +296,7 @@ def test_a_failed_read_reaches_the_trace_only_with_its_error_code(tmp_path):
     assert fake.step("update")[0]["output"] == {"status": 404, "error": {"code": "NOT_FOUND"}}
 
 
-@pytest.mark.parametrize("fail", ["start", "update", "score"])
+@pytest.mark.parametrize("fail", ["start", "update", "score", "hop", "hop.update"])
 def test_a_broken_tracer_never_changes_the_tool_call(tmp_path, capsys, fail):
     fake = FakeLangfuse(fail)
     tracer = tracing.LangfuseTracer(fake, fake.propagate)
@@ -290,17 +317,125 @@ def test_an_untraced_call_logs_no_trace_id(tmp_path):
 
 
 @pytest.mark.parametrize("application", [False, True])
-def test_every_request_of_a_traced_call_carries_its_trace_id_as_the_request_id(tmp_path, application):
-    """A23：prepare 与 commit 都带同一个 X-Request-ID，就是这次的 trace id；runtime-api 的 span 据此落进同一条 trace。
-    两个请求也都带同一个 traceparent，父节点是这次的 tool observation：runtime-api 的 span 挂在它下面（问题 a）。"""
+def test_every_request_of_a_traced_call_is_a_hop_under_the_tool_and_the_parent_of_its_traceparent(tmp_path, application):
+    """A23：prepare 与提交都带同一个 X-Request-ID，就是这次的 trace id；runtime-api 的 span 据此落进同一条 trace。
+    11/17 第 4 项：两个请求各是 tool 下的一跳「转发 方法 路由模板」，各自的 traceparent 指向自己那一跳：runtime-api 的请求节点
+    挂在跳下面；跳的 metadata 只有 status 与耗时。"""
     fake = FakeLangfuse()
     result, requests, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event",
                                      EVENT_ARGS, prepared, application=application)
     assert not result.is_error and [r.url.path for r in requests] == ["/v1/actions/prepare", "/v1/actions"]
     assert {r.headers["x-request-id"] for r in requests} == {line["trace_id"]}
-    assert {r.headers["traceparent"] for r in requests} == {f"00-{line['trace_id']}-0123456789abcdef-01"}
+    assert [r.headers["traceparent"] for r in requests] == [f"00-{line['trace_id']}-{hop_id(n)}-01" for n in (1, 2)]
+    assert fake.step("hop") == [{"name": "转发 POST /v1/actions/prepare", "as_type": "span"},
+                                {"name": "转发 POST /v1/actions", "as_type": "span"}]
+    hops = fake.step("hop.update")
+    assert [hop["metadata"]["status"] for hop in hops] == [200, 200] and {hop["level"] for hop in hops} == {None}
+    assert all(set(hop) == {"metadata", "level"} and set(hop["metadata"]) == {"status", "elapsed_ms"}
+               and isinstance(hop["metadata"]["elapsed_ms"], int) and hop["metadata"]["elapsed_ms"] >= 0 for hop in hops)
     assert "path:plugin" in fake.propagated[0]["tags"]
     assert tracing.SPAN.get() is None  # 调用结束就复位，下一次调用不会带上这一次的
+
+
+def _work_item_rejected(request):
+    return httpx.Response(200, json={"item": {"item_id": SELECTION, "version": 2}})
+
+
+@pytest.mark.parametrize("tool, arguments, reply, application, hop", [
+    ("world_get_object", {"object_id": OBJECT}, httpx.Response(200, json={}), False, "转发 GET /v1/world/objects/{object_id}"),
+    ("world_get_context", {"object_id": OBJECT, "question": "为什么？"}, httpx.Response(200, json=PACK), False,
+     "转发 POST /v1/world/objects/{object_id}/context"),
+    ("world_prepare_record", EVENT_ARGS, httpx.Response(200, json={"expected_versions": []}), False,
+     "转发 POST /v1/actions/prepare"),
+    ("world_app_reject_work_item", {"item_id": SELECTION, "expected_version": 1, "reason": None}, _work_item_rejected,
+     True, "转发 POST /v1/world-app/work-items/{item_id}/reject"),
+])
+def test_a_hop_is_named_by_the_route_template_without_the_actual_id(tmp_path, tool, arguments, reply, application, hop):
+    """跳的名字取 Agent 面里 format 之前的模板（读、本人应用的写都一样），前缀「转发」后面和 runtime-api 请求节点的名字对得上，不带实际 id。"""
+    fake = FakeLangfuse()
+    result, requests, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), tool, arguments, reply,
+                                  application=application)
+    assert not result.is_error, result.content[0].text
+    [request] = requests
+    assert [opened["name"] for opened in fake.step("hop")] == [hop]
+    assert f"{tracing.HOP} {request.method} {request.url.path}" == hop.format(object_id=OBJECT, item_id=SELECTION)
+    assert OBJECT not in hop and SELECTION not in hop
+
+
+def test_a_request_that_got_no_answer_ends_its_hop_as_an_error_when_the_tool_call_ends(tmp_path):
+    """连不上、超时：答复钩子等不到，这一跳在工具调用收尾时以 ERROR、status=None 结束，在 tool 之前，不留着不结束。"""
+    def refuse(request):
+        raise httpx.ConnectError("connection refused", request=request)
+
+    fake = FakeLangfuse()
+    result, requests, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event",
+                                  EVENT_ARGS, refuse)
+    assert json.loads(result.content[0].text)["error"]["code"] == "HTTP_UNAVAILABLE"
+    assert requests[0].headers["traceparent"].split("-")[2] == hop_id(1)
+    [hop] = fake.step("hop.update")
+    assert hop["metadata"]["status"] is None and hop["level"] == "ERROR" and hop["metadata"]["elapsed_ms"] >= 0
+    assert [name for name, _ in fake.calls][:5] == ["start", "hop", "hop.update", "hop.end", "update"]
+
+
+class Body(httpx.AsyncByteStream):
+    """答复正文：等 delay 秒再给；broken 的给不完，读到一半断掉。"""
+
+    def __init__(self, delay: float = 0.0, broken: bool = False) -> None:
+        self.delay, self.broken = delay, broken
+
+    async def __aiter__(self):
+        await anyio.sleep(self.delay)
+        if self.broken:
+            raise httpx.ReadError("connection dropped while reading the body")
+        yield json.dumps({"object_id": OBJECT}).encode()
+
+
+def test_a_hop_lasts_until_the_answer_body_is_read(tmp_path):
+    fake = FakeLangfuse()
+    slow = lambda request: httpx.Response(200, headers={"Content-Type": "application/json"}, stream=Body(delay=0.3))  # noqa: E731
+    result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_get_object",
+                           {"object_id": OBJECT}, slow)
+    assert json.loads(result.content[0].text) == {"object_id": OBJECT}
+    [hop] = fake.step("hop.update")
+    assert hop["metadata"]["status"] == 200 and hop["metadata"]["elapsed_ms"] >= 300
+
+
+def test_a_body_that_breaks_off_fails_the_call_as_it_does_untraced_and_its_hop_ends_as_an_error(tmp_path):
+    """钩子里读正文断了：错原样抛给转发的那一处，工具调用的结果和不追踪时一样；这一跳没拿到完整答复，收尾时 ERROR。"""
+    broken = lambda request: httpx.Response(200, stream=Body(broken=True))  # noqa: E731
+    fake = FakeLangfuse()
+    traced, _, _, _ = call(tmp_path / "traced", tracing.LangfuseTracer(fake, fake.propagate), "world_get_object",
+                           {"object_id": OBJECT}, broken)
+    untraced, _, _, _ = call(tmp_path / "untraced", tracing.Tracer(), "world_get_object", {"object_id": OBJECT}, broken)
+    assert traced.content[0].text == untraced.content[0].text
+    assert json.loads(traced.content[0].text)["error"] == {"code": "HTTP_UNAVAILABLE", "message": "ReadError"}
+    [hop] = fake.step("hop.update")
+    assert hop["metadata"]["status"] is None and hop["level"] == "ERROR"
+
+
+def test_a_hop_that_failed_to_open_leaves_the_tool_observation_as_the_parent(tmp_path, capsys):
+    fake = FakeLangfuse("hop")
+    result, requests, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event",
+                                     EVENT_ARGS, prepared)
+    assert not result.is_error
+    assert {r.headers["traceparent"] for r in requests} == {f"00-{line['trace_id']}-{TOOL_ID}-01"}
+    assert fake.step("update") and fake.step("hop.update") == []
+    assert capsys.readouterr().err.count("tracing skipped") == 1
+
+
+def test_choosing_the_contract_version_is_outside_the_tool_call_and_opens_no_hop(tmp_path):
+    """远程入口 auto 选面时列的那一个对象不在工具调用里：不带头、不开跳（C2「不带头的请求」）。"""
+    def reply(request):
+        if request.url.path == "/v1/world/objects":
+            return httpx.Response(200, json={"items": [{"contract_version": "tkos.world/0.3"}]})
+        return httpx.Response(200, json={})
+
+    fake = FakeLangfuse()
+    _, requests, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_get_object",
+                             {"object_id": OBJECT}, reply, version="auto")
+    assert [r.url.path for r in requests] == ["/v1/world/objects", f"/v1/world/objects/{OBJECT}"]
+    assert "x-request-id" not in requests[0].headers and "traceparent" not in requests[0].headers
+    assert [opened["name"] for opened in fake.step("hop")] == ["转发 GET /v1/world/objects/{object_id}"]
 
 
 def test_a_trace_that_failed_to_open_sends_no_request_id(tmp_path):
@@ -327,11 +462,12 @@ def test_the_remote_channels_forward_through_a_client_with_the_request_id_hook(t
 
 
 def test_the_local_entry_forwards_through_a_client_that_sends_the_request_id(tmp_path, monkeypatch):
-    """本机 stdio 入口（server._serve，独立核验 g）：按它实际建客户端的参数发一个请求，开了 trace 就带 X-Request-ID。"""
+    """本机 stdio 入口（server._serve，独立核验 g）：按它实际建客户端的参数发一个请求，开了 trace 就带 X-Request-ID，
+    开一跳、答复回来把它结束。"""
     from contextlib import asynccontextmanager
     from tkos_world_mcp import server
 
-    made, seen = [], []
+    made, seen, calls = [], [], []
     real = httpx.AsyncClient
 
     class Stop(Exception):
@@ -353,7 +489,7 @@ def test_the_local_entry_forwards_through_a_client_that_sends_the_request_id(tmp
         transport = httpx.MockTransport(lambda request: seen.append(request) or httpx.Response(200, json={}))
         async with real(**kwargs, transport=transport) as http:
             await http.get("/v1/whoami")  # 不在工具调用里：不带
-            marker = tracing.SPAN.set(tracing.Span(FakeObservation([], None), TRACE, 0.0, 1))
+            marker = tracing.SPAN.set(tracing.Span(FakeObservation(calls, None), TRACE, 0.0, 1, _unexpected))
             try:
                 await http.post("/v1/actions", json={})
             finally:
@@ -361,7 +497,8 @@ def test_the_local_entry_forwards_through_a_client_that_sends_the_request_id(tmp
 
     anyio.run(send)
     assert [request.headers.get("x-request-id") for request in seen] == [None, TRACE]
-    assert [request.headers.get("traceparent") for request in seen] == [None, f"00-{TRACE}-0123456789abcdef-01"]
+    assert [request.headers.get("traceparent") for request in seen] == [None, f"00-{TRACE}-{hop_id(1)}-01"]
+    assert [name for name, _ in calls] == ["hop", "hop.update", "hop.end"]  # 不在工具调用里的 whoami 没开跳
 
 
 class FakeLangfuseServer:
@@ -435,8 +572,17 @@ def test_the_real_sdk_sends_the_trace_and_both_scores_to_langfuse(tmp_path):
         langfuse.close()
     [span] = [span for span in langfuse.spans if span.name == "world_record_event"]
     assert span.trace_id.hex() == line["trace_id"]
-    # 转发请求带的 traceparent 指的正是发出去的这条 tool observation（runtime-api 据此把它的 span 挂在下面）。
-    assert {r.headers["traceparent"] for r in requests} == {f"00-{line['trace_id']}-{span.span_id.hex()}-01"}
+    # 两跳是 tool observation 的子节点；转发请求带的 traceparent 指的正是发出去的那一跳（runtime-api 据此把它的请求节点
+    # 挂在下面）。
+    hops = [hop for hop in langfuse.spans if hop.name.startswith("转发 ")]
+    assert [hop.name for hop in hops] == ["转发 POST /v1/actions/prepare", "转发 POST /v1/actions"]
+    assert {(hop.trace_id.hex(), hop.parent_span_id.hex()) for hop in hops} == {(line["trace_id"], span.span_id.hex())}
+    assert [r.headers["traceparent"] for r in requests] == [f"00-{line['trace_id']}-{hop.span_id.hex()}-01" for hop in hops]
+    for hop in hops:
+        given = _attributes(hop)
+        assert given["langfuse.observation.type"] == "span"
+        assert given["langfuse.observation.metadata.status"] == "200" and "langfuse.observation.metadata.elapsed_ms" in given
+        assert "langfuse.observation.level" not in given and hop.end_time_unix_nano <= span.end_time_unix_nano
     attributes = _attributes(span)
     assert attributes["langfuse.observation.type"] == "tool"
     assert attributes["user.id"] == PRINCIPAL and attributes["session.id"] == session
@@ -451,12 +597,52 @@ def test_the_real_sdk_sends_the_trace_and_both_scores_to_langfuse(tmp_path):
     assert isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)
 
 
-def test_runtime_api_reads_the_traceparent_world_mcp_sends_as_the_tool_observation():
-    """两边对上（问题 a）：world-mcp 带的 traceparent，runtime-api 解出来就是这次的 trace id 和 tool observation 的 id。"""
+def test_the_real_sdk_sends_a_hop_that_got_no_answer_as_an_error(tmp_path):
+    """真 SDK：连不上的那一跳以 ERROR 发出去；status=None 的键 SDK 不写，Langfuse 里就是没有 status、只有耗时。"""
+    pytest.importorskip("langfuse")
+
+    def refuse(request):
+        raise httpx.ConnectError("connection refused", request=request)
+
+    langfuse = FakeLangfuseServer()
+    try:
+        tracer = tracing.from_env(_environment(langfuse.url, tmp_path))
+        call(tmp_path, tracer, "world_get_object", {"object_id": OBJECT}, refuse)
+        tracer.shutdown()
+    finally:
+        langfuse.close()
+    [tool] = [span for span in langfuse.spans if span.name == "world_get_object"]
+    [hop] = [span for span in langfuse.spans if span.name == "转发 GET /v1/world/objects/{object_id}"]
+    given = _attributes(hop)
+    assert hop.parent_span_id == tool.span_id and given["langfuse.observation.level"] == "ERROR"
+    assert "langfuse.observation.metadata.status" not in given and "langfuse.observation.metadata.elapsed_ms" in given
+    assert hop.end_time_unix_nano <= tool.end_time_unix_nano
+
+
+def test_runtime_api_reads_the_traceparent_world_mcp_sends_as_the_hop(tmp_path):
+    """两边对上（问题 a）：world-mcp 带的 traceparent，runtime-api 解出来就是这次的 trace id 和这个请求那一跳的 id。"""
     from memory_service_runtime import tracing as runtime_tracing
 
-    span = tracing.Span(FakeObservation([], None), TRACE, 0.0, 1)
-    assert runtime_tracing.parent_of([span.traceparent]) == (TRACE, "0123456789abcdef")
+    fake = FakeLangfuse()
+    _, requests, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event",
+                                EVENT_ARGS, prepared)
+    assert [runtime_tracing.parent_of([r.headers["traceparent"]]) for r in requests] == [
+        (line["trace_id"], hop_id(1)), (line["trace_id"], hop_id(2))]
+
+
+def test_every_route_world_mcp_forwards_to_is_a_runtime_api_route():
+    """跳的名字「转发」后面的「方法 路由模板」要和 runtime-api 请求节点的名字对得上（那边取路由的模板）：各面转发的每个模板都得是
+    runtime-api 路由表里的一条，方法也对。加工具、改路径时漏改一边，这里就不过。"""
+    from memory_service_app.main import app
+    from tkos_world_mcp import application, server
+
+    faces = [server.face_for(version) for version in server.CONTRACT_VERSIONS]
+    faces.append(application.face(server.face_for("tkos.world/0.3")))  # 本人应用入口只跟 0.3
+    forwarded = {(method, path) for face in faces for method, path, _ in face.reads.values()}
+    forwarded |= {("POST", path) for face in faces for path in face.posts.values()}
+    forwarded |= {("POST", server.PREPARE), ("POST", server.COMMIT), ("GET", application.NOTIFICATION_CONNECTION)}
+    routes = {(method.upper(), path) for path, operations in app.openapi()["paths"].items() for method in operations}
+    assert len(forwarded) > 50 and forwarded - routes == set()
 
 
 def test_an_unreachable_langfuse_does_not_slow_the_tool_call(tmp_path):

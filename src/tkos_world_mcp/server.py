@@ -68,6 +68,8 @@ from .tracing import Span, Tracer
 CONTRACT_VERSION = "tkos.world/0.1"
 CONTRACT_VERSIONS = (CONTRACT_VERSION, "tkos.world/0.2", "tkos.world/0.3")
 REASON = "Agent write through tkos-world-mcp"
+# 写入的两跳：同一条命令先 prepare 再提交。
+PREPARE, COMMIT = "/v1/actions/prepare", "/v1/actions"
 _UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 # 引用的业务形式 `<对象 id>@<版本号>#<块路径>`（契约第 5 节）：运行日志按它从返回里取引用集合。
 _REF = re.compile(_UUID + r"@[1-9][0-9]*(?:#[a-z][a-z0-9_]*)?")
@@ -470,17 +472,18 @@ class WorldTools:
             if name in self.face.posts:
                 path = self.face.posts[name]
                 response = await self.http.post(path.format(**arguments), json={
-                    field: value for field, value in arguments.items() if "{" + field + "}" not in path})
+                    field: value for field, value in arguments.items() if "{" + field + "}" not in path},
+                    extensions={tracing.ROUTE: path})
             elif body is None:
                 response = await self.read(name, arguments)
             else:
-                response = await self.http.post("/v1/actions/prepare", json=body)
+                response = await self.http.post(PREPARE, json=body)
                 if response.status_code == 200:
                     versions = response.json().get("expected_versions") if _is_object(response) else None
                     if not isinstance(versions, list):
                         return finish(name, arguments, 200, _error(
                             "HTTP_UNEXPECTED", "prepare answered without expected_versions", idempotency_key=key), key)
-                    response = await self.http.post("/v1/actions", json={**body, "expected_versions": versions})
+                    response = await self.http.post(COMMIT, json={**body, "expected_versions": versions})
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             # 写入可能已经提交：把用过的幂等键交回去，调用方用它重放即可，不会重复写。
             detail = {"idempotency_key": key} if key else {}
@@ -488,12 +491,12 @@ class WorldTools:
         return finish(name, arguments, response.status_code, response.text, key)
 
     async def read(self, name: str, arguments: dict[str, Any]) -> httpx.Response:
-        method, path, queries = self.face.reads[name]
-        path = path.format(**arguments)
+        method, template, queries = self.face.reads[name]
+        path, route = template.format(**arguments), {tracing.ROUTE: template}  # 转发跳按模板起名，不带实际 id
         if method == "POST":
             if name == "world_prepare_record":
                 command = _envelope("world_record_event", arguments, self.face.contract_version)
-                response = await self.http.post(path, json=command)
+                response = await self.http.post(path, json=command, extensions=route)
                 if response.status_code != 200:
                     return response
                 try:
@@ -506,8 +509,10 @@ class WorldTools:
                     return httpx.Response(502, json={"error": {"code": "HTTP_UNEXPECTED",
                         "message": "Record preparation did not return an empty immutable-reference baseline."}})
                 return httpx.Response(200, json={"status": "prepared", "command": command})
-            return await self.http.post(path, json={key: value for key, value in arguments.items() if key != "object_id"})
-        response = await self.http.get(path, params={key: arguments[key] for key in queries if key in arguments} or None)
+            return await self.http.post(path, json={key: value for key, value in arguments.items() if key != "object_id"},
+                                        extensions=route)
+        response = await self.http.get(path, params={key: arguments[key] for key in queries if key in arguments} or None,
+                                       extensions=route)
         if name != "world_get_connection" or response.status_code != 200:
             return response
         try:

@@ -35,8 +35,9 @@ from memory_service_runtime import observability, tracing
 from . import checkpoints
 from .errors import GovernedError
 
-# 本事务等 scope 栅栏的耗时（毫秒）：authenticate 拿到锁后写入，事务结束记运行记录时读出。
-LOCK_WAIT_MS: ContextVar[float | None] = ContextVar("governed_lock_wait_ms", default=None)
+# 本事务 scope 栅栏那条语句的起止（time.perf_counter 的秒）：acquire_fence 发语句前写下开始、拿到锁后补上结束（语句没返回的
+# 结束为 None）；事务结束时算运行记录的等锁耗时，并交给追踪。
+FENCE: ContextVar[tuple[float, float | None] | None] = ContextVar("governed_fence", default=None)
 # 本事务提交的动作（动作类型、回执、效果任务）：只在事务提交后随运行记录写出。
 ACTION: ContextVar[dict[str, Any] | None] = ContextVar("governed_action", default=None)
 
@@ -359,14 +360,15 @@ def acquire_fence(conn: psycopg.Connection, query: str, params: tuple) -> dict[s
     """取 scope 栅栏（FOR UPDATE 那一条语句），整体受 GOVERNED_LOCK_TIMEOUT_MS 约束。
 
     lock_timeout 按每次取锁计：排在别人后面时要先等元组锁、再等持锁事务，最多两倍。
-    这条语句另用 statement_timeout 限在同一上限内，之后恢复平常的语句上限；等锁耗时记入运行记录。
+    这条语句另用 statement_timeout 限在同一上限内，之后恢复平常的语句上限；起止记进 FENCE，运行记录的等锁耗时由它算。
     """
     lock, statement = _timeouts()
     if lock:
         conn.execute("SELECT set_config('statement_timeout', %s, true)", (f"{lock}ms",))
     waited = time.perf_counter()
+    FENCE.set((waited, None))
     row = conn.execute(query, params).fetchone()
-    LOCK_WAIT_MS.set(round((time.perf_counter() - waited) * 1000, 1))
+    FENCE.set((waited, time.perf_counter()))
     if lock:
         conn.execute("SELECT set_config('statement_timeout', %s, true)", (f"{statement}ms",))
     return row
@@ -429,7 +431,7 @@ def _pool_saturated(pool: ConnectionPool, refused_before: int) -> bool:
 def _governed(conn: psycopg.Connection, token: str,
               pool_wait_ms: float) -> Iterator[tuple[psycopg.Connection, AuthContext]]:
     """一个治理事务：设超时、认证并拿 scope 栅栏；超时是可重试的 503（SERVICE_BUSY）；结束后记一行运行记录。"""
-    LOCK_WAIT_MS.set(None)
+    FENCE.set(None)
     ACTION.set(None)
     started, scope_id, outcome, ctx = time.perf_counter(), None, "error", None
     try:
@@ -448,20 +450,25 @@ def _governed(conn: psycopg.Connection, token: str,
         outcome = exc.code
         raise
     finally:
+        ended, fence = time.perf_counter(), FENCE.get()
         action = ACTION.get() if outcome == "committed" else None
-        line = {"scope_id": scope_id, "pool_wait_ms": round(pool_wait_ms, 1), "lock_wait_ms": LOCK_WAIT_MS.get(),
-                "held_ms": round((time.perf_counter() - started) * 1000, 1), "outcome": outcome, **(action or {})}
+        locked = None if fence is None or fence[1] is None else round((fence[1] - fence[0]) * 1000, 1)
+        line = {"scope_id": scope_id, "pool_wait_ms": round(pool_wait_ms, 1), "lock_wait_ms": locked,
+                "held_ms": round((ended - started) * 1000, 1), "outcome": outcome, **(action or {})}
         observability.log("governed_transaction", **line)
-        # 开了 runtime-api 追踪的请求：这一行留到请求结束时，出了回执或失败的发成 span，读按规则抽样（没开时什么都不做）。
-        tracing.note(line, ctx)
+        # 开了 runtime-api 追踪的请求：这一行连同时间点（等连接从入口时刻按 pool_wait_ms 推回）留到请求结束时，记下的请求
+        # 发成一棵树（没开时什么都不做）。
+        tracing.note(line, ctx, pool=(started - pool_wait_ms / 1000, started), fence=fence, end=ended)
         if scope_id is not None:
             _record_credential_usage(conn, token)
 
 
 def _refused(error: GovernedError, pool_wait_ms: float) -> GovernedError:
-    """没拿到连接（池满、库连不上）：没有事务、不记运行记录；开了 runtime-api 追踪的请求另记一条 span，只有错误码和
-    等连接耗时（没开时什么都不做）。"""
-    tracing.note({"scope_id": None, "pool_wait_ms": round(pool_wait_ms, 1), "outcome": error.code}, None)
+    """没拿到连接（池满、库连不上）：没有事务、不记运行记录；开了 runtime-api 追踪的请求另记一个失败的事务，只有错误码和
+    等连接耗时，时间点只有等连接（没开时什么都不做）。"""
+    now = time.perf_counter()
+    tracing.note({"scope_id": None, "pool_wait_ms": round(pool_wait_ms, 1), "outcome": error.code}, None,
+                 pool=(now - pool_wait_ms / 1000, now))
     return error
 
 

@@ -32,6 +32,8 @@ READS = {"world_app_get_task": ("GET", "/v1/task-writeback/tasks/{task_id}", ())
          "world_app_prepare_task_change": ("POST", "/v1/world-app/task-changes/prepare", ()),
          "world_app_verify_task_change": ("POST", "/v1/world-app/task-changes/verify", ())}
 POSTS = {"world_app_submit_task_change": "/v1/world-app/task-changes/actions"}
+# 取连接时顺带问的本人提醒连接（路径没有占位，转发跳就用它起名）。
+NOTIFICATION_CONNECTION = "/v1/world-app/source-notifications/connection"
 
 
 # 从 Agent 面原样放行的写工具：和普通事件一样直接转 HTTP 面的 prepare/commit，判权与合并别人的组件仍由原服务决定。
@@ -73,7 +75,7 @@ class ApplicationTools(WorldTools):
         if human:
             notification = "unknown"
             try:
-                current = await self.http.get("/v1/world-app/source-notifications/connection")
+                current = await self.http.get(NOTIFICATION_CONNECTION)
                 if current.status_code == 200:
                     notification = current.json()["status"]
             except (httpx.HTTPError, ValueError, KeyError):

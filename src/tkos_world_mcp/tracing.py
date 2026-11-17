@@ -11,10 +11,19 @@
   （<scope>/<主体>，本机入口没有）；tags 是 path:plugin（按「插件这一路」筛就用它）、契约版本、入口、客户端名，写入声明
   的 trigger 带 world-daily 的另打 agent:world-daily。
 - 这次调用转给 HTTP 面的每个请求都带 X-Request-ID，值就是这次的 trace id（REQUEST_HOOKS 装在转发用的 httpx 客户端上）：
-  runtime-api 的运行日志与它自己的追踪（memory_service_runtime.tracing）按这个 id 落在同一个 trace 下。另带 W3C traceparent，
-  父节点是这次的 tool observation：runtime-api 的 span 挂在它下面，trace 名还是工具名（不带的话 runtime-api 那条也当
-  trace 的开头记，trace 名被换成路由模板，A23 问题 a）。没开追踪、或这次没开成 trace 的，两个头都不带，照旧由
-  runtime-api 自己生成请求编号。
+  runtime-api 的运行日志与它自己的追踪（memory_service_runtime.tracing）按这个 id 落在同一个 trace 下。
+- 每个转发的请求在 tool observation 下开一跳（类型 span），名字是「转发 方法 路由模板」（HOP）：模板是 Agent 面里 format 之前的那个
+  路径，转发时放在请求的 extensions[ROUTE] 里带给钩子，名字里不带实际 id；没带模板的（路径本身没有占位）用原始 path。
+  「转发」后面那段与 runtime-api 请求节点的名字一样（测试核每个模板都是 runtime-api 的路由）；加前缀是为了按名字
+  只数请求节点时不把插件请求数两遍（11/17 本人定）。请求另带 W3C
+  traceparent，父节点就是这一跳：runtime-api 的请求节点挂在它下面，trace 名还是工具名（不带的话 runtime-api 那条也当
+  trace 的开头记，trace 名被换成路由模板，A23 问题 a）；这一跳没开成的，父节点退回 tool observation。写入的 prepare、
+  提交各是一跳，一次调用发几个请求就有几跳，所以 runtime-api 没记下的读（抽样没抽中）在 Tree 里也看得到。
+- 一跳的 metadata 只有 status 与 elapsed_ms（从发出到读完答复正文），status ≥ 400 记 ERROR。没拿到答复的（连不上、
+  超时、读正文时断了）留到工具调用收尾时以 ERROR、status=None 结束，一跳都不漏结束；SDK 不写值为 None 的 metadata
+  键，所以 Langfuse 里这种跳没有 status，只有耗时。
+- 没开追踪、或这次没开成 trace 的，两个头都不带、也不开跳，照旧由 runtime-api 自己生成请求编号；不在工具调用里的
+  请求（认凭证、选契约版本）同样。
 - input 是解析回来的参数；来源工具不分入口一律是 source_log_arguments 的投影。metadata 是运行日志那一行的其余字段
   加耗时。
 - output：写入只记答复里的回执级字段（标识、状态、版本、时刻，见 _receipt），答复带回的工作项正文、来源摘录、被引
@@ -24,7 +33,8 @@
 - 两项规则分：tool_ok（失败为 0，comment 是错误码）、latency_ok（耗时在预算内，comment 是耗时与预算）。
 
 不影响工具调用：结果先算好、运行日志先写，再交给这里；这里出什么错都只在 stderr 提示一次，不往外抛（SDK 与 OTel
-自己的 logger 每批发送失败还会各打一行，只有地址与端口）。SDK 在后台线程批量发（trace 走 OTLP 到
+自己的 logger 每批发送失败还会各打一行，只有地址与端口）。转发跳也一样；钩子里读答复正文时出的错是那个请求自己的，
+原样抛给转发的那一处，和不追踪时同一个错。SDK 在后台线程批量发（trace 走 OTLP 到
 /api/public/otel/v1/traces，分数到 /api/public/scores），发不出去只丢 trace。
 用自己的 TracerProvider，不接管进程全局的那个：mcp 库自己开的 OTel span 不发出去；trace id 每次自己生成，
 trace 不挂到 mcp 或客户端传来的父 span 下。
@@ -32,7 +42,7 @@ trace 不挂到 mcp 或客户端传来的父 span 下。
 from __future__ import annotations
 
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import metadata as package_metadata
 import json
 import os
@@ -52,9 +62,13 @@ CONTEXT_TOOLS = frozenset({"world_get_context", "world_get_company_context"})
 # 耗时预算（毫秒）：初值，运行日志以前没记耗时、没有数据可依；跑一周按 p95 再调。写入是 prepare + commit 两跳。
 BUDGET_MS = {"context": 8000, "read": 3000, "write": 5000}
 REDACTED = "[redacted]"
-# 本次工具调用的 Span：WorldTools.call_tool 开了 trace 才设，调用结束复位；转发请求时由 REQUEST_HOOKS 带成 X-Request-ID
-# 与 traceparent。
+# 本次工具调用的 Span：WorldTools.call_tool 开了 trace 才设，调用结束复位；转发请求时由 REQUEST_HOOKS 开一跳，
+# 带成 X-Request-ID 与 traceparent。
 SPAN: ContextVar["Span | None"] = ContextVar("tkos_world_mcp_span", default=None)
+# 转发时放在 httpx 请求 extensions 里的键：ROUTE 是路由模板（Agent 面里 format 之前的路径），_HOP 是钩子开的那一跳。
+ROUTE, _HOP = "tkos_world_mcp.route", "tkos_world_mcp.hop"
+# 转发跳名字的前缀：后面是「方法 路由模板」，和 runtime-api 的请求节点区开。
+HOP = "转发"
 _SECRET_KEY = re.compile(r"(?i)token|secret|password|passwd|authorization|cookie|credential|api[_-]?key|private[_-]?key")
 _BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+")
 _LANGFUSE_SECRET = re.compile(r"\bsk-lf-[A-Za-z0-9-]+")
@@ -88,11 +102,20 @@ async def _trace_headers(request: Any) -> None:
     span = SPAN.get()
     if span is not None:
         request.headers["X-Request-ID"] = span.trace_id
-        request.headers["traceparent"] = span.traceparent
+        request.headers["traceparent"] = f"00-{span.trace_id}-{span.hop(request)}-01"
 
 
-# 转发到 HTTP 面的 httpx.AsyncClient 都装这个钩子（本机入口与远程入口）；认凭证、选面那几个请求不在工具调用里，不带。
-REQUEST_HOOKS = {"request": [_trace_headers]}
+async def _answered(response: Any) -> None:
+    span, hop = SPAN.get(), response.request.extensions.get(_HOP)
+    if span is not None and hop is not None:
+        # 先读完正文，耗时才算到答复收全；读的时候出的错不接，原样抛给转发的那一处，这一跳留给工具调用收尾。
+        await response.aread()
+        span.answered(hop, response.status_code)
+
+
+# 转发到 HTTP 面的 httpx.AsyncClient 都装这两个钩子（本机入口与远程入口）；认凭证、选面那几个请求不在工具调用里，
+# 不带头、不开跳。
+REQUEST_HOOKS = {"request": [_trace_headers], "response": [_answered]}
 
 
 def kind(tool: str, reads: Mapping[str, Any]) -> str:
@@ -161,16 +184,50 @@ def payload(tool: str, *, arguments: Any, read: bool, line: Mapping[str, Any], s
 
 
 @dataclass
+class Hop:
+    """一个转发的 HTTP 请求：tool observation 下的那一跳，与发出的时刻。"""
+    observation: Any
+    started: float
+
+
+@dataclass
 class Span:
     observation: Any
     trace_id: str
     started: float
     budget_ms: int
+    warn: Callable[[BaseException], None]  # 追踪出错时提示（LangfuseTracer._warn，只提示一次）
+    unanswered: list[Hop] = field(default_factory=list)  # 开了还没结束的跳
 
-    @property
-    def traceparent(self) -> str:
-        """W3C traceparent，父节点是这次的 tool observation（observation.id 就是它的 16 位十六进制 span id）。"""
-        return f"00-{self.trace_id}-{self.observation.id}-01"
+    def hop(self, request: Any) -> str:
+        """给这个请求在 tool observation 下开一跳「转发 方法 路由模板」，交回 traceparent 的父节点 id（16 位十六进制
+        span id）：开成了是这一跳，开不成退回 tool observation。"""
+        try:
+            route = request.extensions.get(ROUTE) or request.url.path
+            hop = Hop(self.observation.start_observation(name=f"{HOP} {request.method} {route}", as_type="span"),
+                      time.perf_counter())
+            request.extensions[_HOP] = hop
+        except Exception as exc:  # noqa: BLE001 追踪的任何错都不能变成工具调用的错
+            self.warn(exc)
+            return self.observation.id
+        self.unanswered.append(hop)
+        return hop.observation.id
+
+    def answered(self, hop: Hop, status: int | None) -> None:
+        """结束一跳：metadata 记 status 与 elapsed_ms；没拿到答复（status 为 None）或 status ≥ 400 记 ERROR。"""
+        try:
+            self.unanswered.remove(hop)
+            elapsed = round((time.perf_counter() - hop.started) * 1000)
+            hop.observation.update(metadata={"status": status, "elapsed_ms": elapsed},
+                                   level="ERROR" if status is None or status >= 400 else None)
+            hop.observation.end()
+        except Exception as exc:  # noqa: BLE001
+            self.warn(exc)
+
+    def close(self) -> None:
+        """工具调用收尾：还没结束的跳（连不上、超时、读正文时断了）都以 ERROR、status=None 结束。"""
+        for hop in list(self.unanswered):
+            self.answered(hop, None)
 
 
 class Tracer:
@@ -211,7 +268,7 @@ class LangfuseTracer(Tracer):
             with self.propagate(user_id=principal, session_id=session, tags=tags, trace_name=tool):
                 observation = self.client.start_observation(trace_context={"trace_id": trace_id}, name=tool,
                                                             as_type="tool")
-            return Span(observation, trace_id, time.perf_counter(), BUDGET_MS[kind])
+            return Span(observation, trace_id, time.perf_counter(), BUDGET_MS[kind], self._warn)
         except Exception as exc:  # noqa: BLE001 追踪的任何错都不能变成工具调用的错
             self._warn(exc)
             return None
@@ -221,6 +278,7 @@ class LangfuseTracer(Tracer):
             error_code: str | None = None) -> None:
         if span is None:
             return
+        span.close()  # 跳先结束，tool observation 后结束
         try:
             elapsed = round((time.perf_counter() - span.started) * 1000)
             given, output, meta = payload(tool, arguments=arguments, read=read, line=line, status=status,

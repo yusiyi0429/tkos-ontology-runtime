@@ -787,7 +787,8 @@ function Initialize-Round {
   # 一轮最多 5 批、每批 100 条；每条原文最多交 8000 字，一批合计最多 60000 字；每份骨架最多 50 条、一轮最多 5 份。
   # 每次调用固定带着系统提示和工具 schema，一批的原文反倒不多（本人队列中位数 113 字），所以按条数多放（原来每批 20 条）。
   # 读回导入每页 10 条：一页太大时 Claude Code 只给模型看一句「已存到文件」（约 50 KB 起，实测），模型看不到 next_cursor。
-  $script:Limits = @{ batches = 5; batch = 100; item_chars = 8000; batch_chars = 60000; increment = 50; increments = 5; readback_pages = 20; readback_page = 10; pending = 200 }
+  $script:Limits = @{ batches = 5; batch = 100; item_chars = 8000; batch_chars = 60000; increment = 50; increments = 5; readback_pages = 20; readback_page = 10; pending = 20 }
+  # 回执的积压清单只列最早的 20 条，条数照实报（要求 world 服务已允许清单只列一部分，有积压时至少一条）：原来列 200 条，模型逐条照抄太贵。
   $script:ItemFields = @('classification', 'target_ref', 'field_key', 'value', 'quote', 'occurred_at', 'links', 'source_event_ref', 'constraint')
   # 一轮的硬时限（秒）。各次调用的时限按它的比例算，锁比它再老 LockMargin 秒就当持锁的进程已不在。
   $script:RoundLimit = 1200
@@ -808,6 +809,17 @@ function Get-List($obj, [string]$key) {
   $v = Get-Field $obj $key
   if ($v -is [System.Collections.IList]) { return , $v }
   return , @()
+}
+
+# 按键数组给项数组原地排序（键按码点比）。不用 Array.Sort(keys, items, comparer)：Windows PowerShell 5.1 上它只排了键，
+# 项数组原样不动（windows-2025 实测，pwsh 7 上没这个问题）。这里给键接上下标，只排键这一个 string[]，再按下标回填。
+function Invoke-SortBy($keys, $items) {
+  $n = $items.Length
+  $tagged = New-Object string[] $n
+  for ($i = 0; $i -lt $n; $i++) { $tagged[$i] = [string]$keys[$i] + [char]0 + $i.ToString('D10', $script:Invariant) }
+  [System.Array]::Sort($tagged, [System.StringComparer]::Ordinal)
+  $copy = $items.Clone()
+  for ($i = 0; $i -lt $n; $i++) { $items[$i] = $copy[[int]$tagged[$i].Substring($tagged[$i].Length - 10)] }
 }
 
 # 时限按一轮硬时限的比例取整（同 sh 的整数除法）。
@@ -938,7 +950,7 @@ function Get-Plan([string]$queueDir, [string]$resultsDir, [string]$deliveredPath
   for ($i = 0; $i -lt $sorted.Length; $i++) {
     $keys[$i] = [string]$sorted[$i]['first_seen_at'] + [char]0 + [string]$sorted[$i]['reported_at'] + [char]0 + [string]$sorted[$i]['item_id']
   }
-  [System.Array]::Sort($keys, $sorted, [System.StringComparer]::Ordinal)
+  Invoke-SortBy $keys $sorted
   foreach ($name in $stored.Keys) { if (-not $seen.ContainsKey($name)) { $stale.Add($name) } }
   $plan = @{ backlog = $sorted.Count; pending = (New-Object System.Collections.Generic.List[object]);
     settle = (New-Object System.Collections.Generic.List[object]); judge = (New-Object System.Collections.Generic.List[object]);
@@ -1558,7 +1570,7 @@ function Get-Gate([string]$roundsDir, [string]$format) {
   $sorted = $rounds.ToArray()
   $keys = New-Object string[] $sorted.Length
   for ($i = 0; $i -lt $sorted.Length; $i++) { $keys[$i] = [string](Get-Field $sorted[$i] 'started_at') + [char]0 + [string](Get-Field $sorted[$i] 'round_id') }
-  [System.Array]::Sort($keys, $sorted, [System.StringComparer]::Ordinal)
+  Invoke-SortBy $keys $sorted
   $rounds = New-Object System.Collections.Generic.List[object]
   foreach ($r in $sorted) { $rounds.Add($r) }
   $failures = 0

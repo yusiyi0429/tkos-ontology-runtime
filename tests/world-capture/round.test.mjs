@@ -367,15 +367,29 @@ test('硬时限到了就结束这一轮：CLI 被停掉，条目留在队列，�
   assert.equal(existsSync(join(s.home, 'round.lock')), false);
 });
 
-test('一轮最多 5 批、每批 100 条；剩下的留到下一轮，回执报积压', t => {
+test('一轮最多 5 批、每批 100 条；剩下的留到下一轮，回执报积压条数、只列最早的 20 条', t => {
   const s = sandbox(t);
-  transcript(s, 'claude', Array.from({ length: 505 }, (_, n) => ['user', `第 ${n} 条消息`]));
+  transcript(s, 'claude', Array.from({ length: 530 }, (_, n) => ['user', `第 ${n} 条消息`]));
   hook(s);
   const made = calls(s);
   assert.deepEqual(made.map(c => c.kind), ['judge', 'judge', 'judge', 'judge', 'judge', 'report']);
   assert.deepEqual(made.slice(0, 5).map(c => c.batch.items.length), [100, 100, 100, 100, 100]);
-  assert.equal(queue(s, 'claude').length, 5);
-  assert.equal(worldState(s).runs[0].pending_count, 5);
+  // 按计划的排序键：入队时刻、上报时刻、item_id（同 round.jq 的 plan）。
+  const order = e => [e.first_seen_at, e.reported_at, e.item_id];
+  const left = queue(s, 'claude').map(e => e.value).sort((a, b) => {
+    const [x, y] = [order(a), order(b)];
+    for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+    return 0;
+  });
+  assert.equal(left.length, 30);
+  const [run] = worldState(s).runs;
+  assert.equal(run.pending_count, 30);
+  // 比的时候带上排序键：对不上时一眼看出是哪一边排错了。
+  const byId = new Map(left.map(e => [e.item_id, e]));
+  const keys = rows => rows.map(e => ({ item_id: e.item_id, item_version: e.item_version, first_seen_at: byId.get(e.item_id)?.first_seen_at,
+    reported_at: byId.get(e.item_id)?.reported_at }));
+  assert.ok(run.pending.every(p => p.reason === 'extraction_pending'));
+  assert.deepEqual(keys(run.pending), keys(left.slice(0, 20)), '服务端只要求至少一条、条数照实报；逐条照抄 200 条太贵');
   assert.equal(rounds(s)[0].nulls, 500);
 });
 
@@ -435,3 +449,4 @@ test('插件里只有钩子、两份脚本和它们的规则文件、后台轮�
   assert.match(readFileSync(join(hooks, 'capture.sh'), 'utf8'), new RegExp(`^WORLD_URL=${url}$`, 'm'));
   assert.match(readFileSync(join(hooks, 'capture.ps1'), 'utf8'), new RegExp(`^  \\$script:WorldUrl = '${url}'$`, 'm'));
 });
+

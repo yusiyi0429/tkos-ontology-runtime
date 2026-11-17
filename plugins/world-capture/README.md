@@ -1,6 +1,6 @@
 # world-capture 插件
 
-工程包版本：0.1.2。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮只带 world 工具的 Agent 判断，再经 world 插件的连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
+工程包版本：0.1.3。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮只带 world 工具的 Agent 判断，再经 world 插件的连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
 
 拆成单独的插件，是因为 Codex 在插件里任何一个文件变了以后都要本人重新信任一次钩子；`world` 经常发版，采集逻辑很少变。
 
@@ -187,7 +187,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
    - 422 `SOURCE_ITEMS_REJECTED`：一份骨架在一个事务里，整份不进。被点名的条目带着拒绝的 code 留到下一轮重判；同一条判过两次还被拒，就当 null（`status` 为 `dropped`）。没被点名的原样留到下一轮重送。这一轮不再送第二次。
    - `IDEMPOTENCY_CONFLICT`：这个版本 world 已经收过另一份内容，报错不说是哪一条，整份骨架标上 `conflict`。下一轮的送出调用先用 `world_app_sources_imports` 翻页读回（每页 10 条、最多 20 页：页太大时模型只看到「已存到文件」，看不到 `next_cursor`），找到的记进 `delivered/`（`status` 为 `conflict`，带 world 那边的 `import_id`），读完没找到的去掉标记照常重送。
    - 没收到回执的（调用失败、中途断了）留在队列，下一轮用 `results/` 里落盘的那一份原样重送；内容逐字相同时 world 返回原导入，不会收两次。
-5. 回执：用 `world_app_sources_report_run` 报这一轮：还有积压时 `coverage_status` 为 `partial`、`coverage_code` 为 `coverage_incomplete`、一条 `extraction_pending` 缺口，`pending_count` 是积压条数，`pending` 列出最早的 200 条；没有积压时是 `ready`。`request_key` 是 `run-<round_id>`。
+5. 回执：用 `world_app_sources_report_run` 报这一轮：还有积压时 `coverage_status` 为 `partial`、`coverage_code` 为 `coverage_incomplete`、一条 `extraction_pending` 缺口，`pending_count` 是积压条数，`pending` 只列出最早的 20 条（服务端要求有积压时至少列一条、最多 200 条，条数照实报；原来列 200 条，模型要逐条照抄两个 64 位十六进制，一次回执约 2.3 万输出 token）；没有积压时是 `ready`。`request_key` 是 `run-<round_id>`。
 
 ### results/
 
@@ -258,6 +258,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 | 临时目录残留 | 超过一天删掉 | 正常运行结束时就删了，残留只来自中途被杀的运行 |
 | `first_seen_at` 的精度 | 秒 | `date -u` 只到秒，两份脚本写同一种格式 |
 | 每批、每轮 | 100 条一批、5 批一轮 | 原来是 20 条一批（同组件）。每次判断调用都固定带着系统提示和工具 schema，按请求次数重复计；本人队列（11/17，2375 条）原文中位数 113 字、平均约 480 字，20 条一批原文只有几千字，固定部分占了大头。一批原文合计仍不超过 60000 字 |
+| 回执的积压清单 | 最早 20 条，条数照实报 | 要求 world 服务已允许清单只列一部分（有积压时至少列一条）；旧服务端要求列满 `min(积压, 200)` 条，会对回执报 422，所以先部署服务、再发这一版插件 |
 | 两轮的间隔 | 30 分钟，连续失败翻倍，最长 4 小时 | 与原来的自动整理相同 |
 | 一轮的硬时限 | 20 分钟 | 估计的一轮最长约 15 分钟：判断 5 批各一两分钟、送出与回执各一两分钟；锁再宽 10 分钟 |
 | 被拒后重判 | 最多判两次 | 第二次还被拒就当 null，不一直重判 |

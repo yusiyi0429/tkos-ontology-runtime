@@ -9,7 +9,9 @@ def TOOLS: {judge: ["world_app_sources_read", "world_app_sources_targets"],
 # 每次调用都带着 Claude Code 的系统提示和工具 schema，一批的原文反倒不多（本人队列中位数 113 字、平均约 480 字），
 # 所以按条数多放：原来每批 20 条，一批原文才几千字，固定部分占了大头。
 # 读回导入每页 10 条：一页太大时 Claude Code 只给模型看一句「输出太大、已存到文件」（约 50 KB 起，实测），模型就看不到 next_cursor 翻不了页。
-def LIMITS: {batches: 5, batch: 100, item_chars: 8000, batch_chars: 60000, increment: 50, increments: 5, readback_pages: 20, readback_page: 10, pending: 200};
+def LIMITS: {batches: 5, batch: 100, item_chars: 8000, batch_chars: 60000, increment: 50, increments: 5, readback_pages: 20, readback_page: 10, pending: 20};
+# 回执的积压清单只列最早的 20 条，条数照实报（要求 world 服务已允许清单只列一部分，有积压时至少一条）：原来列 200 条，模型逐条照抄两个 64 位十六进制，
+# 本人 Mac 实测一次回执约 2.3 万输出 token、285 秒。
 def ITEM_FIELDS: ["classification", "target_ref", "field_key", "value", "quote", "occurred_at", "links", "source_event_ref", "constraint"];
 
 def name: "\(.item_id)@\(.item_version)";

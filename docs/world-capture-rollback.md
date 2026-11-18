@@ -1,6 +1,6 @@
 # World Capture 组件下线后的回退做法（ADR-0024 附录）
 
-第 8 节各条本人 11/17 都已定。对应 ADR-0024「组件下线点」第五条：组件下线以后，插件采集出了问题，怎么退回组件。第 7 节的两点已写进 ADR 正文。
+第 8 节各条本人 11/17 都已定。组件 11/18 已在本人 Mac 上下线；本文本人 11/18 过目通过，同日按下线后的实况改了构建备份位置、行号与「没核的」几条。对应 ADR-0024「组件下线点」第五条：组件下线以后，插件采集出了问题，怎么退回组件。第 7 节的两点已写进 ADR 正文。
 
 本文只写本人这台 Mac 上的 Claude Code 选择 `7fc5a7be-1e6a-4623-8242-5a33ee1f7561`。Codex 不退回：组件从没为本人建过 Codex 选择（决定八「Codex 这边」）。标注沿用 ADR：读源码（本仓库 main `9c0986b`）、推断、没核。没读本人的组件目录和会话内容，格式都是从代码和文档推出来的。初稿另由一个不带上下文的子代理对照代码核过一遍，它指出的错处已经改进本稿。
 
@@ -55,7 +55,7 @@
 3. **备份整个插件目录。**
 4. **别的不动。** 不要手工改 `config.json`：`export` 要从 Claude 那一项认出这是迁移来的哪项选择、什么版本，手工摘掉了它会拒绝（`not_migrated`）。`queue/`、`results/`、`delivered/`、`rounds/`、`transcripts/`、`import.json` 也都留着，`export` 要读，以后切回插件也要用。
 
-Codex 那边不用停，但有个副作用。组件一采集，插件对所有格式的后台轮都会暂停，Codex 也在内（`capture.sh:246`；README「起轮决定」原话：「不管组件采的是哪种会话」）。回退期间，Codex 的条目照常排队，但送不出去；等 Codex 的钩子触发一次，就会写下 `paused.json`，日进展查漏报 `paused`。怎么处理已定，见第 8 节第 3 条。
+Codex 那边不用停，但有个副作用。组件一采集，插件对所有格式的后台轮都会暂停，Codex 也在内（`9c0986b` 的 `capture.sh:246`，0.2.0 起 Mac 上由 Go 程序做，做法相同，推断、没逐行核；README「起轮决定」原话：「不管组件采的是哪种会话」）。回退期间，Codex 的条目照常排队，但送不出去；等 Codex 的钩子触发一次，就会写下 `paused.json`，日进展查漏报 `paused`。怎么处理已定，见第 8 节第 3 条。
 
 ## 3. 把插件处理过的条目写进组件检查点：`export claude`
 
@@ -96,7 +96,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 
 ## 4. 本人在组件里的操作
 
-1. **装回组件。** 用下线前另存的 `World Capture Internal Trial.app`，放回 `~/Applications/`，按完整路径打开。按名字打开，可能会开到工作树里的测试构建。手上没有、`packages/world-capture-host/` 也已经删了的话，照组件 README 的构建办法，在提交 `646aec6` 上重新构建。构建要 `WORLD_CAPTURE_ORIGIN`（`trial.config.cjs`），产物落在构建所在检出的 `artifacts/world-capture-internal/` 下。
+1. **装回组件。** 用下线前另存的 `World Capture Internal Trial.app`（`~/tkos-backups/world-capture-component-20261118/`），放回 `~/Applications/`，按完整路径打开。按名字打开，可能会开到工作树里的测试构建。手上没有、`packages/world-capture-host/` 也已经删了的话，照组件 README 的构建办法，在提交 `646aec6` 上重新构建。构建要 `WORLD_CAPTURE_ORIGIN`（`trial.config.cjs`），产物落在构建所在检出的 `artifacts/world-capture-internal/` 下。
 2. **重新登录。** 在组件里点「连接 world」，在浏览器里登录。组件领的是它自己的新凭证，存进钥匙串，和插件那边的 world 登录无关。`account.json` 还在的话，复用原来注册的 client（组件 README「登录与凭据」）。
 3. **沿用 `7fc5a7be…`。** 登录后，窗口应当直接显示原来的来源：Claude Code、原开始日期、所选任务，状态是「采集已停止」。
    - **只点这一栏的「开始采集」**（`renderer.mjs:78` → `main.mjs:193` → `host.enable`）。
@@ -105,7 +105,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
      - 「在这里重新选」会调 `setup`：新建一项选择，再撤销 `7fc5a7be…`（`host.mjs:413–414`）。幂等键里的选择 id 一换，已经送过的条目都会作为新导入再进一次 world。
    - **窗口显示「需重新确认」，或者没显示原来的来源：删除已经发生了。** 组件发现选择对不上本机（`ownSelection`），会删掉检查点和待提炼文件，并把 `settings.json` 的 `selection_id` 清空（`host.mjs:297–298`、`:330–341`）。这时立即退出组件，用第 3 节的备份恢复整个组件目录，再查原因，不要在窗口里确认。窗口里也没有「填一个已有的选择 id」的入口。
 4. **开机运行**按本人需要打开。
-5. **自动提炼。** 组件的后台自动提炼，靠 world 插件里的 `hooks/auto-extract.sh` 去组件那里领一轮（0.12.6 里还有）。以后的 world 插件要是删了它和 `world-source-extract`，就得把 world 插件停在还带着它们的那一版，否则待提炼会一直攒着。
+5. **自动提炼。** 组件的后台自动提炼，靠 world 插件里的 `hooks/auto-extract.sh` 去组件那里领一轮（0.12.6 到 0.12.9 里都还有）。以后的 world 插件要是删了它和 `world-source-extract`，就得把 world 插件停在还带着它们的那一版，否则待提炼会一直攒着。
 
 ## 5. 回退后核对（只读）
 
@@ -144,7 +144,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
   - `settings.json` 一没，组件会起一个新的设备 id（`host.mjs:178`）。来源标识就和 `7fc5a7be…` 对不上，只能新建选择，已送出的会再进一次 world。
   - 检查点一没，组件就从历史起点全部重读、重判，撞冲突，整个来源停住。
   - 下线时「删钥匙串条目」照做：凭证要吊销，删的是钥匙串，不是这个目录。
-- **留一份最后的组件构建。** 下线把 `~/Applications/World Capture Internal Trial.app` 移走之前，先复制一份到别处。构建产物还留在哪个检出的 `artifacts/` 下，没核：主检出的 `artifacts/` 里只看到 `world-capture-0.1.x` 的目录。
+- **留一份最后的组件构建。** 下线把 `~/Applications/World Capture Internal Trial.app` 移走之前，先复制一份到别处。11/18 下线时已另存 0.1.8 到 `~/tkos-backups/world-capture-component-20261118/World Capture Internal Trial.app`。
 
 ## 8. 本人定的
 
@@ -166,7 +166,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 
 回退前插件 `results/`、`queue/` 里留下的条目，`export` 没交出去，切回以后插件会照旧处理：回退期间组件已经处理过的，`import` 记进 `delivered/` 后跳过；没处理过的，插件送它回退前的判断，world 拒了就重判、报冲突就读回（README「后台轮」），不会卡住。
 
-组件崩溃后留下的 `agent-channel.json` 会让 `import` 以 `component_running` 拒绝（`capture.sh:623`），插件也会一直暂停（`capture.sh:246`）。这时先打开再正常退出一次组件，让它把这个文件删掉。
+组件崩溃后留下的 `agent-channel.json` 会让 `import` 以 `component_running` 拒绝（`9c0986b` 的 `capture.sh:623`），插件也会一直暂停（`9c0986b` 的 `capture.sh:246`；0.2.0 起在 Go 程序里，同上）。这时先打开再正常退出一次组件，让它把这个文件删掉。
 
 ## 9. 没核的
 
@@ -174,7 +174,6 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 - 本人机器上 `import.json` 的 `component_plan_pending` 是不是 true：没读本人目录。
 - 组件待提炼文件里迁移前那 1783 条旧条目，组件重开后会不会被 `settle` 清掉。读源码推断会：读到底的文件会整体替换自己的条目，`entries` 里已有的不再列进待提炼。
 - 插件送过大量条目以后，组件首轮要重读所有变过的会话文件：要多久，要多少次授权调用（每个文件读之前查一次）。
-- macOS 上把 app 拖进废纸篓，`~/Library/Application Support/World Capture/` 会不会留下。按常规会留（推断），没在本机试过。
 - `claude plugin disable` 以后，已经脱离运行的启动脚本会不会把这一轮跑完。推断会。
-- Windows：本文只写了 Mac。要是别的同事在 Windows 上用组件迁过，路径换成 `%APPDATA%\World Capture\capture\` 和 `%USERPROFILE%\.tkos-world\capture\`；`export` 的 ps1 版只在 CI 的 Windows runner 上跑过测试，没在真机上用过。别的同事装没装组件，本身还没核（下线条件第四条）。
+- Windows：本文只写了 Mac。要是别的同事在 Windows 上用组件迁过，路径换成 `%APPDATA%\World Capture\capture\` 和 `%USERPROFILE%\.tkos-world\capture\`；`export` 的 ps1 版只在 CI 的 Windows runner 上跑过测试，没在真机上用过。组件只在本人本机装过（#435 记进 ADR-0024，下线条件第四条）。
 - 回退依赖 world 现在给组件开着的 `/v1/world-app/sources/...` 接口。以后服务端改了或收了这些接口，回退就走不通了。

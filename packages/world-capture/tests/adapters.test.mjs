@@ -81,6 +81,20 @@ test('Claude已知消息格式的非法content产生解析缺口，不能回报�
   }
 });
 
+test('Claude压缩上下文后自动写的续接摘要不交提炼，也不打断这一轮', async t => {
+  const { source, path } = await fixture(t, 'claude-session.jsonl', 'claude-session-jsonl/1');
+  const row = (uuid, second, type, content, extra = {}) => JSON.stringify({ type, sessionId: 'synthetic-continued', uuid,
+    timestamp: `2026-10-28T02:40:${second}Z`, message: type === 'assistant' ? { id: `m-${uuid}`, role: type, content: [{ type: 'text', text: content }] }
+      : { role: type, content }, ...extra });
+  const summary = 'This session is being continued from a previous conversation that ran out of context.\n合成摘要';
+  await writeFile(path, [row('u1', '00', 'user', '核对合成清单。'), row('a1', '01', 'assistant', '压缩前的中间答复'),
+    row('u2', '02', 'user', summary, { isCompactSummary: true }), row('u3', '03', 'user', [{ type: 'text', text: `  ${summary}` }]),
+    row('a3', '04', 'assistant', '续接后这一轮最后的答复'), row('u4', '05', 'user', `"${summary.slice(0, 61)}" 是什么意思`)].join('\n') + '\n');
+  const local = [];
+  await capture({ ...base, source, resolve: entry => { local.push(entry); return null; } });
+  assert.deepEqual(local.map(entry => entry.text), ['核对合成清单。', '续接后这一轮最后的答复', `"${summary.slice(0, 61)}" 是什么意思`]);
+});
+
 const pi = 'pi-session-jsonl/1';
 const piRow = (id, parentId, second, role, content) => ({ type: 'message', id, parentId, timestamp: `2026-10-28T02:30:${second}.000Z`,
   message: { role, content, timestamp: Date.parse(`2026-10-28T02:30:${second}.000Z`) } });

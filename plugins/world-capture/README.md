@@ -1,6 +1,6 @@
 # world-capture 插件
 
-工程包版本：0.2.0。0.2.0 起钩子、后台轮和子命令由 `bin/` 下的启动程序跑，代替两份脚本，不再用 jq，行为与 0.1.7 相同。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮只带 world 工具的 Agent 判断，再经 world 插件的连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
+工程包版本：0.2.0。0.2.0 起钩子、后台轮和子命令由 `bin/` 下的启动程序跑，代替两份脚本，不再用 jq，0.2.0 时行为与 0.1.7 相同，之后有意改的行为列在 `tests/world-capture/README.md`。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮只带 world 工具的 Agent 判断，再经 world 插件的连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
 
 拆成单独的插件，是因为 Codex 在插件里任何一个文件变了以后都要本人重新信任一次钩子；`world` 经常发版，采集逻辑很少变。
 
@@ -8,7 +8,7 @@
 - `bin/run.sh`、`bin/run.ps1`：钩子与子命令的包装。挑出这台机器的二进制（`bin/capture-darwin-arm64`、`capture-darwin-amd64`、`capture-windows-amd64.exe`、`capture-windows-arm64.exe`），参数原样交给它，退出码原样交回；stdin 不经包装的手。`run.ps1` 带 UTF-8 BOM，代码只有 ASCII。
 - `launcher/`：启动程序的 Go 源码，只用标准库。`build.sh` 编出四个二进制，再打出各自的 SHA-256。二进制随插件一起提交，改了源码就重编、一起提交。Go 钉在 1.27.3（`go.mod` 的 toolchain 一行，`mise.toml`），编的时候用 `CGO_ENABLED=0`、`-trimpath`、`-buildvcs=false`、`-ldflags="-s -w"`：同样的源码、Go 版本和参数，谁编出来哈希都一样（源码要按 LF 检出）。macOS 15 及以上；不用 jq、openssl。
 - `hooks/round-prompt.md`：后台轮的提示词，启动程序当数据文件读。
-- `hooks/capture.sh`、`capture.jq`、`round.jq`、`setup.jq`、`capture.ps1`：0.1.7 的两份启动脚本。钩子不再调它们，留作对照：同样的输入下启动程序写下的东西与 `capture.sh` 逐字节相同。启动程序跑稳以后删掉。
+- `hooks/capture.sh`、`capture.jq`、`round.jq`、`setup.jq`、`capture.ps1`：0.1.7 的两份启动脚本。钩子不再调它们，留作对照：同样的输入下启动程序写下的东西与 `capture.sh` 逐字节相同，0.2.0 之后有意改的行为除外（列在 `tests/world-capture/README.md`）。启动程序跑稳以后删掉。
 
 ## 安装
 

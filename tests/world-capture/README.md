@@ -47,6 +47,10 @@ node tests/world-capture/parity.mjs           # Mac：与 capture.sh 逐字节�
 
 Claude Code 和 Codex 写的会话文件不会出现这些写法，这里记下是为了说清边界。
 
+0.2.0 之后启动程序有意改了的行为，旧脚本不跟着改，`parity.mjs` 碰到时同样按「本来就不同」列出：
+
+- 不采 Claude 的续接摘要，即以 `This session is being continued from a previous conversation` 开头的用户消息（ADR-0025 决定二）。库同样不采。
+
 ## 性能
 
 钩子本身只做检查和拉起进程。本机（macOS 27、Apple 芯片，11/18）从 Node 起 `sh bin/run.sh` 连跑 10 次是 20 到 29 毫秒，0.1.6 的 `capture.sh` 是 35 到 58 毫秒；其中 `sw_vers` 要起一次进程。读增量在脱离的进程里：样例 `claude-pending` 从头读完约 25 毫秒（`capture.sh` 约 200 毫秒，大部分是十来次进程启动）；样例 `claude-long`（一段 96 万字符、含 18 万个引号和换行的请求，加一段 30 万字符、含 12 万个要转义字符的答复）约 49 毫秒，`capture.sh` 约 7.3 秒，花在 jq 手写的 JSON 转义上。

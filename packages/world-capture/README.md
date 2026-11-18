@@ -39,7 +39,7 @@
 | 格式 ID | 已实现的读取边界 | 明确限制 |
 | --- | --- | --- |
 | `codex-rollout-jsonl/1` | `session_meta`、三种用户消息表示及最终答复；沿用原解析的表示优先级、子 Agent 与日进展自身排除 | 工具输入/输出、思考、环境注入不交给提炼器 |
-| `claude-session-jsonl/1` | `sessionId`、user/assistant `message.content`，每轮最后文本；排除 sidechain、meta 与日进展自身 | 工具块与思考不交给提炼器 |
+| `claude-session-jsonl/1` | `sessionId`、user/assistant `message.content`，每轮最后文本；排除 sidechain、meta、日进展自身，以及压缩上下文后自动写的续接摘要（以 `This session is being continued from a previous conversation` 开头的用户消息，ADR-0025 决定二），续接摘要不打断这一轮 | 工具块与思考不交给提炼器 |
 | `pi-session-jsonl/1` | 首行 `type:"session"` 会话头；`type:"message"` 的 user/assistant `message.content`。会话是按 `parentId` 连起的树，每个请求取同一祖先链上文件里最后出现的有文字答复；排除日进展自身 | 工具调用、工具结果与思考不交给提炼器；条目 id 取 pi 的条目 id 与条目时间、不含会话 id，`/fork`、`/clone`、`pi --fork` 复制到新文件的历史保留原条目 id 与时间，与源文件是同一批条目，同一轮里只交一次 |
 | `grok-updates-jsonl/1` | `updates.jsonl` 中 `params.update.sessionUpdate` 的消息块，以 `turn_completed` 收束；时间取该块的报告观测时点 | 未完成的流保留覆盖缺口；消息报告时刻不等于工作发生时刻 |
 | `grok-history-jsonl/1` | `chat_history.jsonl` 的用户/答复结构 | 当前实测格式没有逐条时间，输出 `report_time_unknown`，不拿 summary、mtime 或运行时刻填事实时间 |

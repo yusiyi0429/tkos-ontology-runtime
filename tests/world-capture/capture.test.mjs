@@ -254,6 +254,35 @@ test('读不出的行跳过并记缺口，其余条目照常入队（库会因�
   assert.equal(positions(s)[0].issues.parse_failed, bad.length);
 });
 
+// ADR-0025 决定二：Claude Code 压缩上下文后自动写的续接摘要不是本人说的话，不入队，也不打断这一轮。
+// 两处压缩：提交新请求时（摘要在请求前面），一轮中途（摘要之后接着答，摘要前的中间答复不算这一轮的答复）。
+test('Claude 的续接摘要不入队，正文里提到这句话的请求照常入队', async t => {
+  const { cu, ca, lines } = rows;
+  const summary = 'This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion.\n合成摘要';
+  const mention = `解释一下 "${summary.slice(0, 61)}" 这句话`;
+  const turns = [
+    lines([cu('c1', '2026-10-28T14:00:00Z', '整理合成发布清单'), ca('c1a', 'cm1', '2026-10-28T14:00:05Z', '压缩前的结论：清单已核对')]),
+    lines([
+      cu('c2', '2026-10-28T14:10:00Z', summary, { isCompactSummary: true, isVisibleInTranscriptOnly: true }),
+      cu('c2b', '2026-10-28T14:10:01Z', '接着核对发布时间'),
+      ca('c2c', 'cm2c', '2026-10-28T14:10:03Z', '压缩前的中间答复'),
+      cu('c3', '2026-10-28T14:10:04Z', [{ type: 'text', text: ` \n${summary}` }], { isCompactSummary: true }),
+      ca('c3a', 'cm3', '2026-10-28T14:10:05Z', '续接后这一轮最后的答复'),
+    ]),
+    lines([cu('c4', '2026-10-28T14:11:00Z', mention), ca('c4a', 'cm4', '2026-10-28T14:11:05Z', '这是压缩后自动写的')]),
+  ];
+  const s = sandbox(t, { parity: '0.1.7 的 sh 版不排除续接摘要（ADR-0025 决定二只加在库和 Go 程序）' });
+  const path = transcript(s);
+  writeFileSync(path, Buffer.alloc(0));
+  for (const turn of turns) {
+    appendFileSync(path, turn);
+    hook(s, { agent: 'claude', transcript: path });
+  }
+  assert.deepEqual(queue(s, CLAUDE).map(e => e.text).sort(), ['整理合成发布清单', '压缩前的结论：清单已核对', '接着核对发布时间',
+    '续接后这一轮最后的答复', mention, '这是压缩后自动写的'].sort());
+  assert.deepEqual(queue(s, CLAUDE), (await reference(CLAUDE, Buffer.concat(turns))).entries);
+});
+
 // sh 版用 jq 读：孤立的低代理项被换成 U+FFFD 照收（原文就不再有孤立代理项），高代理项读不出、换成 U+10FFFF 再读。
 // Go 程序按 JSON.parse 读，原文里的孤立代理项（高低都算）同库的 isWellFormed。
 const LOW_SURROGATE_SH = 'sh 版把孤立的低代理项读成 U+FFFD，原文照收（tests/world-capture/README.md「与库不同的地方」）';

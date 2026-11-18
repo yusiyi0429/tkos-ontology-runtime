@@ -2,6 +2,8 @@ const textBlocks = (value, kinds) => typeof value === 'string' ? [value] : Array
   ? value.filter(block => block && kinds.includes(block.type) && typeof block.text === 'string').map(block => block.text) : [];
 const realRequest = text => text.trim() && !text.trim().startsWith('<')
   && !text.trim().startsWith('# AGENTS.md') && !text.trim().startsWith('[Request interrupted') && !text.trim().startsWith('Caveat:');
+// Claude Code writes this summary itself after compacting the context; the person did not say it (ADR-0025 decision 2).
+const continuationSummary = text => text.trim().startsWith('This session is being continued from a previous conversation');
 // Claude writes a skill's directory line before its body; another skill's body may only mention the name.
 const skillDirectory = name => new RegExp(`^Base directory for this skill: .*[\\\\/]${name}\\s*$`, 'm');
 // pi stores `/skill:<name> args` as the skill's body, opened by this tag, followed by the args.
@@ -93,7 +95,7 @@ async function claude(rows) {
       daily = true;
     } else if (row.type === 'assistant' && texts.length && !daily) pending = make('assistant', texts.at(-1));
     else if (row.type === 'user' && !row.isMeta) {
-      const requests = texts.filter(realRequest);
+      const requests = texts.filter(text => realRequest(text) && !continuationSummary(text));
       if (requests.length) {
         if (pending) records.push(pending);
         pending = null;

@@ -144,6 +144,11 @@ func realRequest(s string) bool {
 	return true
 }
 
+// Claude Code 压缩上下文后自己写的续接摘要，不是本人说的话。只用于 Claude 的会话。
+func continuationSummary(s string) bool {
+	return strings.HasPrefix(ltrimJS(s), "This session is being continued from a previous conversation")
+}
+
 // 某一行（按 JS 的行边界切）是「Base directory for this skill: …/<名字>」加上行末的空白。
 func skillDirectory(s string, names ...string) bool {
 	const prefix = "Base directory for this skill: "
@@ -301,7 +306,7 @@ func (p *parseRun) claudeStep(r Value) {
 	case isUser && !truthy(get(r, "isMeta")):
 		var requests []string
 		for _, x := range texts {
-			if realRequest(x) {
+			if realRequest(x) && !continuationSummary(x) {
 				requests = append(requests, x)
 			}
 		}

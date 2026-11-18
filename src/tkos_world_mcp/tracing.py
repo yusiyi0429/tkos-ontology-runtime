@@ -6,7 +6,7 @@
   TKOS_LANGFUSE_SECRET_KEY_FILE 指的文件读，不收环境变量。TKOS_LANGFUSE_ENVIRONMENT 可选（例如 production）。
 - 缺一项、私钥文件读不了或是空的、没装 tracing extra、SDK 起不来：stderr 打一行，服务照常，不追踪。
 
-记什么（2026-11-11 本人定：写入全文、读取只记元数据）：
+记什么（2026-11-11 定写入全文、读取只记元数据；11/18 本人改成两头都记全文，来源工具仍只记投影）：
 - 一次工具调用一个 trace，根 observation（类型 tool）名就是工具名；session 是运行日志的会话，user 是调用主体
   （<scope>/<主体>，本机入口没有）；tags 是 path:plugin（按「插件这一路」筛就用它）、契约版本、入口、客户端名，写入声明
   的 trigger 带 world-daily 的另打 agent:world-daily。
@@ -19,17 +19,19 @@
   traceparent，父节点就是这一跳：runtime-api 的请求节点挂在它下面，trace 名还是工具名（不带的话 runtime-api 那条也当
   trace 的开头记，trace 名被换成路由模板，A23 问题 a）；这一跳没开成的，父节点退回 tool observation。写入的 prepare、
   提交各是一跳，一次调用发几个请求就有几跳，所以 runtime-api 没记下的读（抽样没抽中）在 Tree 里也看得到。
-- 一跳的 metadata 只有 status 与 elapsed_ms（从发出到读完答复正文），status ≥ 400 记 ERROR。没拿到答复的（连不上、
-  超时、读正文时断了）留到工具调用收尾时以 ERROR、status=None 结束，一跳都不漏结束；SDK 不写值为 None 的 metadata
-  键，所以 Langfuse 里这种跳没有 status，只有耗时。
+- 一跳的 input 是实际发出的方法、路径（填好了真实 id）与 query，output 是状态码；请求体、答复体不在这里重复记，下面
+  runtime-api 的请求节点有。metadata 只有 status 与 elapsed_ms（从发出到读完答复正文），status ≥ 400 记 ERROR。没拿到
+  答复的（连不上、超时、读正文时断了）留到工具调用收尾时以 ERROR、status=None 结束，一跳都不漏结束；SDK 不写值为 None
+  的 metadata 键，所以 Langfuse 里这种跳没有 status，只有耗时。
 - 没开追踪、或这次没开成 trace 的，两个头都不带、也不开跳，照旧由 runtime-api 自己生成请求编号；不在工具调用里的
   请求（认凭证、选契约版本）同样。
-- input 是解析回来的参数；来源工具不分入口一律是 source_log_arguments 的投影。metadata 是运行日志那一行的其余字段
-  加耗时。
-- output：写入只记答复里的回执级字段（标识、状态、版本、时刻，见 _receipt），答复带回的工作项正文、来源摘录、被引
-  事件不进；读只记上下文包 id、六问覆盖与预算摘要，返回的正文（Markdown、对象、事件）不进；来源工具只记 HTTP 状态。
-  失败的：读只记错误码，写入另记 HTTP 面的 message（不记 detail），来源工具都不记（错误码在 metadata 里）。
-- 交给 SDK 之前抹掉凭证一类的值（redacted），SDK 的 mask 再抹一遍。
+- input 是解析回来的参数；来源工具不分入口一律是 source_log_arguments 的投影（原文留在本机）。metadata 是运行日志
+  那一行的其余字段加耗时。
+- output 是 {status, result}：result 是交给 Agent 的返回全文，读、写一样（取上下文的是交出的那部分 _shown，答复不是
+  JSON 的是原文）。失败的是 {status, error}：HTTP 面或本层的错误码与 message，不记 detail。来源工具只记 HTTP 状态
+  （错误码在 metadata 里）。
+- 交给 SDK 之前抹掉凭证一类的值（redacted），再按 LIMIT_BYTES 截断（capped，input、output 各算一次；上限按 SDK
+  发出的 JSON（汉字转义）算）；SDK 的 mask 再抹一遍。runtime-api 的追踪用的是同一份 redacted、capped。
 - 两项规则分：tool_ok（失败为 0，comment 是错误码）、latency_ok（耗时在预算内，comment 是耗时与预算）。
 
 不影响工具调用：结果先算好、运行日志先写，再交给这里；这里出什么错都只在 stderr 提示一次，不往外抛（SDK 与 OTel
@@ -50,7 +52,7 @@ from pathlib import Path
 import re
 import sys
 import time
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 from uuid import uuid4
 
 from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
@@ -62,6 +64,9 @@ CONTEXT_TOOLS = frozenset({"world_get_context", "world_get_company_context"})
 # 耗时预算（毫秒）：初值，运行日志以前没记耗时、没有数据可依；跑一周按 p95 再调。写入是 prepare + commit 两跳。
 BUDGET_MS = {"context": 8000, "read": 3000, "write": 5000}
 REDACTED = "[redacted]"
+# 一个节点的 input、output 各自的上限（字节），超了截断（capped）。上限按 SDK 发出的 JSON（汉字转义）算：Langfuse 服务端
+# 原样入库、不截，一批 512 条最坏也在客户端 64 MiB 整批丢弃线以下（11/18 核过）。world-mcp 与 runtime-api 都用这一个数。
+LIMIT_BYTES = 64 * 1024
 # 本次工具调用的 Span：WorldTools.call_tool 开了 trace 才设，调用结束复位；转发请求时由 REQUEST_HOOKS 开一跳，
 # 带成 X-Request-ID 与 traceparent。
 SPAN: ContextVar["Span | None"] = ContextVar("tkos_world_mcp_span", default=None)
@@ -92,6 +97,44 @@ def redacted(value: Any) -> Any:
     if isinstance(value, str):
         return _LONG.sub(_random, _LANGFUSE_SECRET.sub(REDACTED, _BEARER.sub(REDACTED, value)))
     return value
+
+
+def _sent(value: Any) -> int:
+    # SDK（5.2.0）发出的样子：json.dumps(cls=EventSerializer)，ensure_ascii、默认分隔符，汉字是 \uXXXX（6 字节一个），
+    # Langfuse 原样入库。结果全是 ASCII，长度就是字节数。
+    return len(json.dumps(value, default=str))
+
+
+def capped(value: Any) -> Any:
+    """一个节点的 input 或 output 不超过 LIMIT_BYTES（按 SDK 发出的 JSON 量，汉字转义）：不超就原样交回；超了交回
+    {truncated, bytes, head}，bytes 是截断前的字节数，head 是紧凑 JSON 开头那一段（按字符切，不切坏字符），整个结果
+    照同样的量法也不超过上限。先 redacted 再 capped：截下来的那一段已经抹过凭证。"""
+    size = _sent(value)
+    if size <= LIMIT_BYTES:
+        return value
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+    # 放得下的最长开头：每个字符转义后至少 1 字节，所以至多 LIMIT_BYTES 个；开头越长越大，二分找。
+    low, high = 0, min(len(text), LIMIT_BYTES)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if _sent({"truncated": True, "bytes": size, "head": text[:middle]}) <= LIMIT_BYTES:
+            low = middle
+        else:
+            high = middle - 1
+    return {"truncated": True, "bytes": size, "head": text[:low]}
+
+
+def query_of(pairs: Iterable[tuple[str, str]]) -> dict[str, Any]:
+    """query 的键值对折成 {键: 值}，同一个键出现几次的是值的列表（没抹凭证，交给 redacted）。"""
+    folded: dict[str, Any] = {}
+    for key, value in pairs:
+        if key not in folded:
+            folded[key] = value
+        elif isinstance(folded[key], list):
+            folded[key].append(value)
+        else:
+            folded[key] = [folded[key], value]
+    return folded
 
 
 def _mask(*, data: Any, **_: Any) -> Any:
@@ -135,52 +178,50 @@ def _trigger(arguments: Any) -> str:
     return trigger if isinstance(trigger, str) else ""
 
 
-# 写入答复里留下的回执级字段：键名是 id、状态、版本、类型、时刻一类的标量；*_ids、*_versions 底下整个留（只有标识与版本号）。
+# 回执级投影留下的字段：键名是 id、状态、版本、类型、时刻一类的标量；*_ids、*_versions 底下整个留（只有标识与版本号）。
 _RECEIPT_SCALAR = re.compile(r"(?:^|_)(id|status|state|version|type|epoch|at)$")
 _RECEIPT_COLLECTION = re.compile(r"(?:^|_)(ids|versions)$")
 _EMPTY = (None, {}, [])
 
 
-def _receipt(value: Any, keep: bool = False) -> Any:
-    """写入答复的回执级投影：逐层只留标识、状态、版本、时刻，正文、摘录、说明、标题一律不留，留空的层去掉。
-    写入答复可能整份带回工作项（来源摘录、待办说明）或被引事件全文，这些不能进 trace。"""
+def receipt(value: Any, keep: bool = False) -> Any:
+    """答复的回执级投影：逐层只留标识、状态、版本、时刻，正文、摘录、说明、标题一律不留，留空的层去掉。runtime-api 来源
+    与服务候选路由的答复只记这一份（来源原文留在本机）。"""
     if isinstance(value, dict):
         kept = {}
         for key, item in value.items():
             name = key if isinstance(key, str) else ""
             if isinstance(item, (dict, list)):
-                inner = _receipt(item, keep or bool(_RECEIPT_COLLECTION.search(name)))
+                inner = receipt(item, keep or bool(_RECEIPT_COLLECTION.search(name)))
             else:
                 inner = item if keep or _RECEIPT_SCALAR.search(name) or _RECEIPT_COLLECTION.search(name) else None
             if inner not in _EMPTY:
                 kept[key] = inner
         return kept
     if isinstance(value, list):
-        inners = (_receipt(item, keep) if isinstance(item, (dict, list)) else item if keep else None for item in value)
+        inners = (receipt(item, keep) if isinstance(item, (dict, list)) else item if keep else None for item in value)
         return [inner for inner in inners if inner not in _EMPTY]
     return value if keep else None
 
 
-def payload(tool: str, *, arguments: Any, read: bool, line: Mapping[str, Any], status: int | None, failed: bool,
-            body: Any, shown: Any) -> tuple[Any, dict[str, Any], dict[str, Any]]:
-    """trace 的 input、output、metadata（抹过凭证）。arguments 是解析回来的参数，line 是运行日志的那一行。
-    来源工具的参数不分入口一律先投影：/mcp 上没有来源工具，调了也会带着原文来（运行日志在那条入口不投影）。"""
+def payload(tool: str, *, arguments: Any, line: Mapping[str, Any], status: int | None, failed: bool, body: Any,
+            shown: Any, text: str | None) -> tuple[Any, dict[str, Any], dict[str, Any]]:
+    """trace 的 input、output、metadata（抹过凭证，input、output 另按 LIMIT_BYTES 截断）。arguments 是解析回来的参数，
+    line 是运行日志的那一行，body 是解析回来的答复（不是 JSON 为 None），shown 是取上下文交出的那部分，text 是交给 Agent
+    的原文。来源工具的参数不分入口一律先投影：/mcp 上没有来源工具，调了也会带着原文来（运行日志在那条入口不投影）。"""
     source = tool.startswith(SOURCE_TOOL_PREFIX)
     output: dict[str, Any] = {"status": status}
     error = body.get("error") if isinstance(body, dict) else None
     if source:
         pass  # 来源正文与报错都不进（同运行日志）
     elif failed:
-        if isinstance(error, dict):  # 读只记错误码（同运行日志）；写入另记 HTTP 面的 message，不记 detail
-            output["error"] = {key: error[key] for key in (("code",) if read else ("code", "message")) if key in error}
-    elif read:
-        if isinstance(shown, dict):
-            output.update({key: shown[key] for key in ("context_pack_id", "coverage", "budget") if key in shown})
-    elif body is not None:
-        output["result"] = _receipt(body)
+        if isinstance(error, dict):  # 错误码与 HTTP 面（或本层）的 message，不记 detail
+            output["error"] = {key: error[key] for key in ("code", "message") if key in error}
+    else:
+        output["result"] = shown if shown is not None else body if body is not None else text
     given = source_log_arguments(tool, arguments) if source else arguments
     meta = {key: value for key, value in line.items() if key != "arguments"}
-    return redacted(given), redacted(output), redacted(meta)
+    return capped(redacted(given)), capped(redacted(output)), redacted(meta)
 
 
 @dataclass
@@ -200,12 +241,16 @@ class Span:
     unanswered: list[Hop] = field(default_factory=list)  # 开了还没结束的跳
 
     def hop(self, request: Any) -> str:
-        """给这个请求在 tool observation 下开一跳「转发 方法 路由模板」，交回 traceparent 的父节点 id（16 位十六进制
-        span id）：开成了是这一跳，开不成退回 tool observation。"""
+        """给这个请求在 tool observation 下开一跳「转发 方法 路由模板」，input 是实际的方法、路径与 query（没有 query 不带
+        这个键）；交回 traceparent 的父节点 id（16 位十六进制 span id）：开成了是这一跳，开不成退回 tool observation。"""
         try:
             route = request.extensions.get(ROUTE) or request.url.path
-            hop = Hop(self.observation.start_observation(name=f"{HOP} {request.method} {route}", as_type="span"),
-                      time.perf_counter())
+            given: dict[str, Any] = {"method": request.method, "path": request.url.path}
+            pairs = request.url.params.multi_items()
+            if pairs:
+                given["query"] = query_of(pairs)
+            hop = Hop(self.observation.start_observation(name=f"{HOP} {request.method} {route}", as_type="span",
+                                                         input=capped(redacted(given))), time.perf_counter())
             request.extensions[_HOP] = hop
         except Exception as exc:  # noqa: BLE001 追踪的任何错都不能变成工具调用的错
             self.warn(exc)
@@ -214,11 +259,11 @@ class Span:
         return hop.observation.id
 
     def answered(self, hop: Hop, status: int | None) -> None:
-        """结束一跳：metadata 记 status 与 elapsed_ms；没拿到答复（status 为 None）或 status ≥ 400 记 ERROR。"""
+        """结束一跳：output 是 {status}，metadata 记 status 与 elapsed_ms；没拿到答复（status 为 None）或 status ≥ 400 记 ERROR。"""
         try:
             self.unanswered.remove(hop)
             elapsed = round((time.perf_counter() - hop.started) * 1000)
-            hop.observation.update(metadata={"status": status, "elapsed_ms": elapsed},
+            hop.observation.update(output={"status": status}, metadata={"status": status, "elapsed_ms": elapsed},
                                    level="ERROR" if status is None or status >= 400 else None)
             hop.observation.end()
         except Exception as exc:  # noqa: BLE001
@@ -237,8 +282,8 @@ class Tracer:
               client: Mapping[str, str] | None, contract_version: str, channel: str) -> Span | None:
         return None
 
-    def end(self, span: Span | None, tool: str, *, arguments: Any, read: bool, line: Mapping[str, Any],
-            status: int | None, failed: bool, body: Any = None, shown: Any = None,
+    def end(self, span: Span | None, tool: str, *, arguments: Any, line: Mapping[str, Any], status: int | None,
+            failed: bool, body: Any = None, shown: Any = None, text: str | None = None,
             error_code: str | None = None) -> None:
         return None
 
@@ -273,16 +318,16 @@ class LangfuseTracer(Tracer):
             self._warn(exc)
             return None
 
-    def end(self, span: Span | None, tool: str, *, arguments: Any, read: bool, line: Mapping[str, Any],
-            status: int | None, failed: bool, body: Any = None, shown: Any = None,
+    def end(self, span: Span | None, tool: str, *, arguments: Any, line: Mapping[str, Any], status: int | None,
+            failed: bool, body: Any = None, shown: Any = None, text: str | None = None,
             error_code: str | None = None) -> None:
         if span is None:
             return
         span.close()  # 跳先结束，tool observation 后结束
         try:
             elapsed = round((time.perf_counter() - span.started) * 1000)
-            given, output, meta = payload(tool, arguments=arguments, read=read, line=line, status=status,
-                                          failed=failed, body=body, shown=shown)
+            given, output, meta = payload(tool, arguments=arguments, line=line, status=status, failed=failed,
+                                          body=body, shown=shown, text=text)
             span.observation.update(input=given, output=output, metadata={**meta, "elapsed_ms": elapsed},
                                     level="ERROR" if failed else None, status_message=error_code)
             span.observation.end()

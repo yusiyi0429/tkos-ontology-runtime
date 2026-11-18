@@ -1018,6 +1018,7 @@ def _replay(conn: Any, ctx: Any, request: ActionRequest, digest: str) -> dict[st
 
 def prepare_action(conn: Any, ctx: Any, request: ActionRequest) -> dict[str, Any]:
     """Resolve required versions without mutating business state or receipts."""
+    db.record_intent(request.action_type, request.target, request.expected_versions)
     db.require_write(ctx)
     execution = _execution_factory(conn, ctx, request)
     execution.authorize()
@@ -1034,6 +1035,7 @@ def prepare_action(conn: Any, ctx: Any, request: ActionRequest) -> dict[str, Any
 
 def execute_action(conn: Any, ctx: Any, request: ActionRequest, *,
                    before_write: Callable[[], None] | None = None) -> dict[str, Any]:
+    db.record_intent(request.action_type, request.target, request.expected_versions)
     digest = _hash(request.model_dump(mode="json", exclude_none=True))
     # 只读凭证在这里拒（#161）：重放按主体取回执、不看是哪枚凭证，所以判定必须在 _replay 之前。
     db.require_write(ctx)

@@ -448,6 +448,7 @@ def evidence_create(body: EvidenceRequest, token: Annotated[str, Depends(bearer)
                                  "sha256": hashlib.sha256(content).hexdigest(), "length": len(content)})
     # 第一段：认证、判权与登记检查。被拒的上传不碰对象存储；重放直接返回原结果。只读凭证在重放之前就拒（#161）。
     with db.transaction(token) as (conn, ctx):
+        db.record_intent("upload_evidence")
         db.require_write(ctx)
         replayed = _evidence_replay(conn, ctx, body.idempotency_key, request_hash)
         if replayed is not None:
@@ -460,6 +461,7 @@ def evidence_create(body: EvidenceRequest, token: Annotated[str, Depends(bearer)
     payload = evidence.store_bytes(scope_id, domain, body.title, content, body.media_type)
     # 第二段：重新认证与判权后落库，授权以这一段提交为准。
     with db.transaction(token) as (conn, ctx):
+        db.record_intent("upload_evidence")
         db.require_write(ctx)
         if ctx.scope_id != scope_id:
             raise GovernedError("UNAUTHENTICATED")
@@ -492,7 +494,8 @@ def evidence_create(body: EvidenceRequest, token: Annotated[str, Depends(bearer)
             (receipt_id, ctx.scope_id, ctx.principal_id, body.idempotency_key or f"evidence-upload-{uuid.uuid4()}",
              request_hash, ctx.auth_epoch, Jsonb(result), Jsonb([{"object_id": oid, "object_version": 1}]), oid),
         )
-        db.record_action({"action_type": "upload_evidence", "receipt_id": receipt_id}, replayed=False)
+        db.record_action({"action_type": "upload_evidence", "receipt_id": receipt_id,
+                          "object_versions": [{"object_id": oid, "object_version": 1}]}, replayed=False)
         return {**result, "receipt_id": receipt_id, "recorded_at": db.jsonable(revision["recorded_at"])}
 
 

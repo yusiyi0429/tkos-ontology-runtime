@@ -1,5 +1,5 @@
-"""runtime-api 的追踪（A23）：有回执或失败的治理事务的请求、按规则抽中的读，各发一棵只有元数据的树（请求 → 事务 → 阶段）
-到 Langfuse，默认关。
+"""runtime-api 的追踪（A23）：有回执或失败的治理事务的请求、按规则抽中的读，各发一棵树（请求 → 事务 → 阶段）到 Langfuse，
+默认关。请求节点记 HTTP 上来回的正文，事务节点记它要做什么、结局与读写了哪些表（11/18 定）。
 
 插件那一路由 world-mcp 记 trace（tkos_world_mcp.tracing）；Nexus、天枢直接调 HTTP 面，只能在这里记。几方靠请求编号对上：
 调用方把自己的 trace id 当 X-Request-ID 带来，这里的树就落在同一个 trace id 下，不另起一条。world-mcp 另带 W3C traceparent
@@ -11,7 +11,8 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
 
 开关与凭证（API 容器里设）：
 - TKOS_RUNTIME_API_TRACING=langfuse 才开；空着就关；别的值提示一句，照样关。和 world-mcp 的 TKOS_WORLD_MCP_TRACING
-  各管各的。没开时不装中间件、不 import SDK，db._governed 调的 tracing.note 什么都不做，请求的行为和日志与不开时一样。
+  各管各的。没开时不装中间件（不包 receive、不收正文）、不 import SDK，db._governed 调的 tracing.note 什么都不做、
+  table_counts 一条都不查，请求的行为和日志与不开时一样。
 - 地址、公钥、私钥文件、环境名沿用 world-mcp 那套：TKOS_LANGFUSE_BASE_URL、TKOS_LANGFUSE_PUBLIC_KEY、
   TKOS_LANGFUSE_SECRET_KEY_FILE（私钥只从文件读，不收环境变量）、TKOS_LANGFUSE_ENVIRONMENT（可选）。
 - TKOS_RUNTIME_API_TRACING_CALLERS（可选）：服务主体的对照表，`<主体 id>=<名字>`，逗号分隔，例如
@@ -25,16 +26,40 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
 - 请求节点「方法 路由模板」，例如 POST /v1/actions：从进 TraceMiddleware 到响应发完。metadata 是请求编号、方法、路由模板、
   状态码、请求耗时（duration_ms）和事务数（transactions）；全是读的请求另带读的那组字段（见下）。答复 ≥400 的是 ERROR，
   另记答复的错误码：JSON 答复的 error.code，取不到记 HTTP_<状态码>，不记 message（进事务前被拒的、提交之后才出错的都落在这里）。
+  input 是 {method, path, query, body}（实际路径、query、请求体），output 是 {status, body}（答复体），按路由分三档记
+  （见下「正文」）。插件、直调两路都在这一层；转发跳（world-mcp）不再重复记正文。
 - 事务节点「事务 n · 回执|失败|读」，n 是请求里的先后，从 1 起：从开始借连接到事务结束。metadata 是那一行
   governed_transaction 运行记录（scope、等连接、等锁、持锁耗时；出了回执的另有动作类型、回执 id、效果任务 id、是否重放）；
   失败的另记错误码（运行记录的 outcome）：请求失败了（status ≥400）是 ERROR，被路由接住、请求照样成功的是 WARNING（11/16 定）。
-  请求成没成仍看请求节点的 status（C10），不看 level。
+  请求成没成仍看请求节点的 status（C10），不看 level。取到了表汇总的另记 tables_read、tables_written（表名，排好序，按表筛用）。
+  input 是这个事务要做的动作：有动作的（service.execute_action、prepare_action、证据上传经 db.record_intent 记下）是
+  {action_type, object_id, expected_version, expected_versions}（有的才带），没有的（读）是 {entry: 路由模板, object_id: 路径
+  参数里的}。output 是 {outcome: committed 或错误码, receipt_id, object_versions（回执里的 id 与版本）, tables: 表汇总}。
 - 阶段节点：等连接（借连接的起止）；等 scope 栅栏锁（栅栏那条 FOR UPDATE 语句的起止，没走到栅栏的不出，语句没返回的
   （等锁超时一类）到事务结束，也就没有执行）；执行（拿到锁起，没走到栅栏的从拿到连接起，到事务结束）。没拿到连接的只有
   等连接。按需画（11/17 定的 F、G）：等连接、等 scope 栅栏锁都不到 STAGE_WAIT_MS（1 ms）的事务不画，Tree 停在事务节点，
   这几个数照旧在事务节点的 metadata 里；任一段到了就三段都画。没拿到连接的、等锁超时的照旧画。
 - 一个请求多于 FOLD_OVER（20）个事务（来源导入）时只展开出回执的和失败的，其余的读并成一个「另有 k 个读事务」：起止取
-  它们最早、最晚，metadata 是 k 和它们等连接、等锁、持锁耗时之和。
+  它们最早、最晚，metadata 是 k 和它们等连接、等锁、持锁耗时之和。阶段节点与这个合并节点没有 input、output。
+
+正文（body_rule，11/18 定）：
+- none：NO_BODY 里的（凭证领取、来源提醒的 OAuth 回调、whoami、health）与不在 /v1/ 下的（远程 MCP 的 OAuth 路由，ADR-0017；
+  Clark 只读 façade）不记 query、不记正文，input 只有 {method, route}，output 只有 {status}。
+- projection：来源与服务候选（PROJECTED 开头的路由）的 query 与请求体只记 source_log_arguments 的投影，答复体只记回执级
+  投影（receipt：编号、状态、版本、时刻）；来源原文留在本机（World Capture 的原则）。路径里的编号照记。
+- full：其余 /v1/ 下的记全文。正文是 JSON 的解析后记；不是 JSON 的、超过 MAX_COUNTED_BODY 没留的只记 {content_type, bytes}。
+- 都先抹凭证（tkos_world_mcp.tracing.redacted，同 world-mcp 一份规则），再按 LIMIT_BYTES 截断（capped，input、output 各算
+  一次，上限按 SDK 发出的 JSON（汉字转义）算），SDK 的 mask 再抹一遍（表汇总除外，见 _mask）。metadata 不记 message、detail。
+
+表汇总（tables_since）：事务开头（设完超时）与事务体结束后（还在事务里，提交或回滚之前）各查一次 pg_stat_xact_user_tables，
+相减，得 {read: {表: 扫描次数}, inserted、updated、deleted: {表: 行数}}，只有表名和数，不记参数。
+- 选它而不是在游标上认 SQL：触发器带出的写（例如 gov_world_events 上的触发器写 gov_world_event_subjects，迁移 0061）、
+  CTE 与函数里的读写只有它看得到、记得准。应用角色在 RLS 与 0018 的 restrictive policy 下读得到这个视图（11/18 实测）。
+- 要取开头那一份：这个视图的数不是本事务独有的，同一连接上前几个事务的数没刷出去之前（PG 15+ 后端空闲约 10 秒才刷）还在
+  里面；事务中途不刷，所以差值就是这个事务的。inserted 含 savepoint 回滚掉的插入，是「这个事务试着写的行」。
+- 两次查询各包一个 savepoint、用自己的游标：出了错只回滚这一段、汇总记 None，外层事务照常；事务体里有语句失败（连接已是
+  INERROR）的末尾不查，汇总记 None。不提交、不换连接，「一个事务、一个连接、中途不 commit」不变。开了追踪时每个事务多
+  2 条 SELECT 与 2 对 SAVEPOINT/RELEASE。
 
 时间点：db 那边只记 time.perf_counter（单调钟，跨线程一致，同步路由在线程池里跑也对得上），经 note 交来，不进运行记录那一行；
 等连接从事务入口按 pool_wait_ms 推回。TraceMiddleware 进门时取一对锚点（time.time_ns()、perf_counter），所有时间点按它折成
@@ -50,11 +75,11 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
 - 读：请求里的事务都是成功又没出回执的（读、prepare、取上下文落包，以及工作台不出回执的保存一类），算一次读。返回为空的、
   超过耗时阈值的全记，取上下文两条路由（CONTEXT_ROUTES）全记（11/16 定），其余按请求编号抽样。读的那组字段（returned、
   empty、slow、budget_ms、sampled、sample_rate）记在请求节点上；取上下文的另记 context_facts 取的编号和数（上下文包 id、
-  六问答没答、用掉的字数和上限），不记正文。事务都提交了、答复却是 4xx、5xx 的（提交之后才出错，例如事务外的 404、
+  六问答没答、用掉的字数和上限），metadata 里不放正文。事务都提交了、答复却是 4xx、5xx 的（提交之后才出错，例如事务外的 404、
   没接住的异常）不管抽没抽中都记。
   - 返回条数（returned）：2xx 的 JSON 答复（不超过 1 MiB），顶层的 items（各列表端点）、events（取事件）、children
     （取子对象）是数组就取它的长度；顶层有 snapshot 的（取状态）有快照为 1、null 为 0。别的（取对象、取上下文、名册等）
-    为 null，不算空。0 就是返回为空。答复正文只在本进程里数一下，不发出去。
+    为 null，不算空。0 就是返回为空。
   - 慢：请求耗时超过阈值，阈值同 world-mcp 的 latency_ok（tkos_world_mcp.tracing.BUDGET_MS）：取上下文（READ_BUDGET_MS
     里 CONTEXT_ROUTES 那两条路由）8 秒，其余读 3 秒。
   - 抽样：请求编号的 SHA-256 前 8 字节折成 [0, 1) 里的数，小于比例就抽中；同一个编号的读要么都抽中要么都不（调用方一次
@@ -74,7 +99,6 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
 - user 是 <scope>/<主体>（同 world-mcp），取请求里第一个认证过的事务；tags 只有 caller:<名字>：对照表里的 Agent 主体用表里的
   名字，其余 Agent 是 agent，人一律是 human（不写人名，对照表也不改人的）；认证没过、不知道是谁的不打 tag、不记 user。
   两样经 propagate_attributes 设在树上每个节点。
-- input、output 不记；metadata 不记 message、detail。
 - 不打分数：tool_ok、latency_ok 只由 world-mcp 打，插件那一路一条 trace 只有一份分数。
 - 发送：SDK 5.2.0 的 start_observation 不收开始时间，所以每个节点走它底下的 OTel tracer 开、设起止，再包成 SDK 公开的
   LangfuseSpan；先开父、再开子，子先结束、父最后结束（见 LangfuseSender）。
@@ -91,7 +115,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 from importlib import metadata as package_metadata
 import json
@@ -103,9 +127,15 @@ import re
 import threading
 import time
 from typing import Any, Callable, Mapping
+from urllib.parse import parse_qsl
 from uuid import UUID
 
+from psycopg.rows import tuple_row
+from psycopg.pq import TransactionStatus
+
 from memory_service_runtime import observability
+from tkos_world_mcp.source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
+from tkos_world_mcp.tracing import capped, query_of, receipt, redacted
 
 MODE, CALLERS = "TKOS_RUNTIME_API_TRACING", "TKOS_RUNTIME_API_TRACING_CALLERS"
 READ_SAMPLE_RATE, DEFAULT_READ_SAMPLE_RATE = "TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE", 0.02
@@ -121,7 +151,8 @@ PRE_TRANSACTION: dict[int, frozenset[str] | None] = {413: None, 422: None,
 # 「带了凭证」只认治理面收的 Bearer 头（routes.bearer 的形状），只在 /v1/ 下、不在这几条不进治理事务的路由上（C1）；
 # Clark 只读 façade 的 Basic 认证、/healthz、/api/v1/*、/oauth/* 都在外面。
 UNTRACED = frozenset({"/v1/health", "/v1/credentials/claim", "/v1/world-app/source-notifications/oauth/callback"})
-# 数返回条数的答复：只数这么大以内的 JSON（取上下文两条路由不设上限，要从里面取编号和数）；顶层这几个键是数组就是条数（列表端点、取事件、取子对象），snapshot 另算。
+# 留下来数返回条数、记进 input、output 的正文：只留这么大以内的（取上下文两条路由的答复不设上限，要从里面取编号和数）；
+# 答复只留 JSON 的。顶层这几个键是数组就是条数（列表端点、取事件、取子对象），snapshot 另算。
 MAX_COUNTED_BODY = 1 << 20
 COUNTED = ("items", "events", "children")
 BASE_URL, PUBLIC_KEY, SECRET_KEY_FILE = "TKOS_LANGFUSE_BASE_URL", "TKOS_LANGFUSE_PUBLIC_KEY", "TKOS_LANGFUSE_SECRET_KEY_FILE"
@@ -145,6 +176,16 @@ FOLD_OVER = 20
 WAIT_CONNECTION, WAIT_FENCE, EXECUTE = "等连接", "等 scope 栅栏锁", "执行"
 # 阶段节点按需画（11/17 定的 F、G）：等连接、等 scope 栅栏锁都不到这么多毫秒的事务不画三段，任一段到了就三段都画。
 STAGE_WAIT_MS = 1
+# 请求节点按路由记正文（11/18 定，body_rule）：NO_BODY 里的与不在 /v1/ 下的（远程 MCP 的 OAuth 路由、Clark 只读 façade）
+# 只记方法、路由模板与状态码；PROJECTED 开头的（来源与服务候选）只记编号投影；其余 /v1/ 下的记全文。
+NO_BODY = frozenset({"/v1/credentials/claim", "/v1/world-app/source-notifications/oauth/callback", "/v1/whoami",
+                     "/v1/health"})
+PROJECTED = ("/v1/world-app/sources", "/v1/world-app/source-", "/v1/world-app/service-candidates", "/v1/world-service/")
+# 事务的表汇总（table_counts）：本后端每张表的扫描次数与插入、更新、删除行数。idx_scan 在没有索引的表上是 NULL。
+_TABLE_COUNTS = ("SELECT relid, relname, seq_scan + COALESCE(idx_scan, 0), n_tup_ins, n_tup_upd, n_tup_del"
+                 " FROM pg_stat_xact_user_tables")
+TABLE_KINDS = ("read", "inserted", "updated", "deleted")
+Counts = dict[int, tuple[str, int, int, int, int]]  # {relid: (表名, 扫描, 插入, 更新, 删除)}
 
 # 本请求的运行记录：TraceMiddleware 在请求开始时放一个空列表，db._governed 每个事务结束时、db.transaction 没拿到连接时
 # 经 note 放进来；没开追踪（没装中间件）时为 None，note 什么都不做。列表跨线程共享（同步路由在线程池里跑，拿到的是同一个对象）。
@@ -163,7 +204,7 @@ class Marks:
 @dataclass(frozen=True)
 class Node:
     """树上的一个节点，发成一条 span。start、end 是墙钟纳秒（同一对锚点折算，宽度与 metadata 里的毫秒数一致）；metadata、
-    level、status_message 原样交给 SDK；children 按开始先后。"""
+    level、status_message、input、output 原样交给 SDK（input、output 只有请求节点与事务节点有）；children 按开始先后。"""
     name: str
     start: int
     end: int
@@ -171,6 +212,24 @@ class Node:
     level: str | None = None
     status_message: str | None = None
     children: tuple[Node, ...] = ()
+    input: Any = None
+    output: Any = None
+
+
+@dataclass(frozen=True)
+class Exchange:
+    """一个请求在 HTTP 上的来回（TraceMiddleware 收下的，正文只留引用）：path 是实际路径，query 是原始 query string，
+    path_params 是路由解出的路径参数；request、answer 是请求体与答复体，没留的为 None（超过 MAX_COUNTED_BODY 的、答复
+    不是 JSON 的），*_bytes 是正文的字节数，*_type 是 content-type。"""
+    path: str
+    query: bytes = b""
+    path_params: Mapping[str, Any] = field(default_factory=dict)
+    request: bytes | None = None
+    request_bytes: int = 0
+    request_type: str = ""
+    answer: bytes | None = None
+    answer_bytes: int = 0
+    answer_type: str = ""
 
 
 @dataclass(frozen=True)
@@ -185,15 +244,52 @@ class Trace:
 
 
 def note(line: Mapping[str, Any], ctx: Any, *, pool: tuple[float, float],
-         fence: tuple[float, float | None] | None = None, end: float | None = None) -> None:
+         fence: tuple[float, float | None] | None = None, end: float | None = None,
+         intent: Mapping[str, Any] | None = None, versions: list[dict[str, Any]] | None = None,
+         tables: Mapping[str, Mapping[str, int]] | None = None) -> None:
     """db._governed 每个事务结束时调：line 是那一行 governed_transaction 运行记录，ctx 是认证出的 AuthContext（没过为 None），
-    pool、fence、end 是这个事务的时间点（见 Marks）；db.transaction 没拿到连接时也调，line 只有错误码和等连接耗时，时间点只有
-    pool。开了追踪的请求里留到请求结束时，由 TraceMiddleware 算成树；没开时什么都不做。"""
+    pool、fence、end 是这个事务的时间点（见 Marks）；intent 是这个事务要做的动作（db.record_intent，读为 None），versions
+    是提交了的回执里的对象版本，tables 是表汇总（tables_since，没取到为 None）。这三样只进树，不进运行记录那一行。
+    db.transaction 没拿到连接时也调，line 只有错误码和等连接耗时，时间点只有 pool。开了追踪的请求里留到请求结束时，由
+    TraceMiddleware 算成树；没开时什么都不做。"""
     noted = NOTED.get()
     if noted is None:
         return
     noted.append({"line": dict(line), "principal_type": getattr(ctx, "principal_type", None),
-                  "principal_id": getattr(ctx, "principal_id", None), "marks": Marks(pool, fence, end)})
+                  "principal_id": getattr(ctx, "principal_id", None), "marks": Marks(pool, fence, end),
+                  "intent": intent, "versions": versions, "tables": tables})
+
+
+def table_counts(conn: Any) -> Counts | None:
+    """开了追踪的请求里，取本后端此刻的表计数（Counts）；没开追踪、连接已出错（INERROR，
+    事务体里有语句失败）、查不了的为 None，一条都不多查。查询包在 savepoint 里、用自己的游标：出了错只回滚这一段，外层
+    事务照常，连接的 row_factory 不动；追踪的错不变成请求的错。"""
+    if NOTED.get() is None:
+        return None
+    try:
+        if conn.info.transaction_status == TransactionStatus.INERROR:
+            return None
+        with conn.transaction(), conn.cursor(row_factory=tuple_row) as cursor:
+            rows = cursor.execute(_TABLE_COUNTS).fetchall()
+    except Exception:  # noqa: BLE001 追踪的任何错都不能变成请求的错
+        return None
+    return {row[0]: (row[1], *row[2:]) for row in rows}
+
+
+def tables_since(conn: Any, before: Counts | None) -> dict[str, dict[str, int]] | None:
+    """事务末再取一次 table_counts，减去事务开头那一份（before）：{read: {表: 扫描次数}, inserted、updated、deleted: {表:
+    行数}}，表名排好序，为 0 的表、空的类不出。before 或这一次为 None 的为 None。"""
+    after = None if before is None else table_counts(conn)
+    if before is None or after is None:
+        return None
+    summary: dict[str, dict[str, int]] = {}
+    for relid, (name, *counts) in sorted(after.items(), key=lambda item: item[1][0]):
+        _, *was = before.get(relid, (name, 0, 0, 0, 0))
+        for kind, now, then in zip(TABLE_KINDS, counts, was):
+            if now != then:
+                bucket = summary.setdefault(kind, {})
+                bucket[name] = bucket.get(name, 0) + now - then
+    return {kind: summary[kind] for kind in TABLE_KINDS if kind in summary}
 
 
 def recorded(line: Mapping[str, Any]) -> bool:
@@ -312,17 +408,74 @@ def read(*, route: str, status: int, duration_ms: float, body: bytes | None, req
     return facts
 
 
+def body_rule(route: str) -> str:
+    """这条路由的正文怎么记（见 NO_BODY、PROJECTED）：none 不记 query 与正文，projection 只记编号投影，full 记全文。"""
+    if route in NO_BODY or not route.startswith("/v1/"):
+        return "none"
+    return "projection" if route.startswith(PROJECTED) else "full"
+
+
+def _body(raw: bytes | None, size: int, kind: str, shown: Callable[[Any], Any]) -> Any:
+    """一段正文记成什么：留下了、是 JSON 的，解析后交给 shown（原样或投影）；没留的、不是 JSON 的只记 content_type 与
+    字节数，不记字节。"""
+    if raw is not None:
+        try:
+            return shown(json.loads(raw))
+        except ValueError:
+            pass
+    return {"content_type": kind, "bytes": size}
+
+
+def _same(value: Any) -> Any:
+    return value
+
+
+def _projected(value: Any) -> dict[str, Any]:
+    return source_log_arguments(SOURCE_TOOL_PREFIX, value)
+
+
+def exchange_input(method: str, route: str, http: Exchange) -> dict[str, Any]:
+    """请求节点的 input，按 body_rule：none 是 {method, route}；其余是 {method, path, query, body}（实际路径；没有 query、
+    没有请求体的不带那个键），projection 的 query 与请求体只记 source_log_arguments 的投影。抹过凭证，按 LIMIT_BYTES 截断。"""
+    rule = body_rule(route)
+    if rule == "none":
+        return {"method": method, "route": route}
+    shown = _projected if rule == "projection" else _same
+    given: dict[str, Any] = {"method": method, "path": http.path}
+    query = shown(query_of(parse_qsl(http.query.decode("latin-1"), keep_blank_values=True)))
+    if query:
+        given["query"] = query
+    if http.request_bytes:
+        given["body"] = _body(http.request, http.request_bytes, http.request_type, shown)
+    return capped(redacted(given))
+
+
+def exchange_output(status: int, route: str, http: Exchange) -> dict[str, Any]:
+    """请求节点的 output，按 body_rule：none 是 {status}；其余是 {status, body}（没有答复体的不带 body），projection 的
+    答复体只记回执级投影（receipt）。抹过凭证，按 LIMIT_BYTES 截断。"""
+    rule = body_rule(route)
+    output: dict[str, Any] = {"status": status}
+    if rule == "none":
+        return output
+    if http.answer_bytes:
+        output["body"] = _body(http.answer, http.answer_bytes, http.answer_type,
+                               receipt if rule == "projection" else _same)
+    return capped(redacted(output))
+
+
 def _total(lines: list[Mapping[str, Any]], key: str) -> float | None:
     values = [line[key] for line in lines if line.get(key) is not None]
     return round(sum(values), 1) if values else None
 
 
 def request_tree(noted: list[dict[str, Any]], *, request_id: str | None, method: str, route: str, status: int,
-                 wall: int, started: float, finished: float, body: bytes | None, credentialed: bool,
+                 wall: int, started: float, finished: float, http: Exchange, credentialed: bool,
                  rate: float) -> Node | None:
     """一个请求记不记（C5，判据同 11/17 之前）与记成的树：有回执或失败的事务的必记；都是读的按 read；没进事务的只在带了
     Bearer 凭证（credentialed）时按 refused 记，只有请求节点。不记的交回 None。started、finished 是进 TraceMiddleware 与
-    响应发完的 perf_counter，wall 是进门时的 time.time_ns()：所有时间点按这对锚点折成墙钟纳秒。"""
+    响应发完的 perf_counter，wall 是进门时的 time.time_ns()：所有时间点按这对锚点折成墙钟纳秒。http 是这个请求的来回，
+    请求节点的 input、output 由它按 body_rule 算；记不记只看答复体（数条数、取错误码），同 11/17 之前。"""
+    body = http.answer
     duration_ms = round((finished - started) * 1000, 1)
     metadata: dict[str, Any] = {"request_id": request_id, "method": method, "route": route, "status": status,
                                 "duration_ms": duration_ms, "transactions": len(noted)}
@@ -340,15 +493,20 @@ def request_tree(noted: list[dict[str, Any]], *, request_id: str | None, method:
     def clock(moment: float) -> int:
         return wall + round((moment - started) * 1_000_000_000)
 
+    # 读事务的 input：读的入口（路由模板）与路径参数里的主体对象。
+    object_id = http.path_params.get("object_id")
+    entry = {"entry": route, **({"object_id": str(object_id)} if object_id is not None else {})}
     return Node(f"{method} {route}", clock(started), clock(finished), metadata, "ERROR" if status >= 400 else None,
-                metadata.get("error_code"), transactions(noted, status, clock))
+                metadata.get("error_code"), transactions(noted, status, clock, entry),
+                exchange_input(method, route, http), exchange_output(status, route, http))
 
 
-def transactions(noted: list[dict[str, Any]], status: int, clock: Callable[[float], int]) -> tuple[Node, ...]:
+def transactions(noted: list[dict[str, Any]], status: int, clock: Callable[[float], int],
+                 entry: Mapping[str, Any]) -> tuple[Node, ...]:
     """请求节点下的事务节点，按请求里的先后编号（从 1 起）。多于 FOLD_OVER 个时只展开出回执的和失败的，其余的读并成一个
-    「另有 k 个读事务」：起止取它们最早、最晚，metadata 是 k 和等连接、等锁、持锁耗时之和。"""
+    「另有 k 个读事务」：起止取它们最早、最晚，metadata 是 k 和等连接、等锁、持锁耗时之和，没有 input、output。"""
     fold = len(noted) > FOLD_OVER
-    nodes = [transaction(number, item, status, clock) for number, item in enumerate(noted, 1)
+    nodes = [transaction(number, item, status, clock, entry) for number, item in enumerate(noted, 1)
              if not fold or recorded(item["line"])]
     rest = [item for item in noted if not recorded(item["line"])] if fold else []
     if rest:
@@ -361,18 +519,32 @@ def transactions(noted: list[dict[str, Any]], status: int, clock: Callable[[floa
     return tuple(nodes)
 
 
-def transaction(number: int, item: Mapping[str, Any], status: int, clock: Callable[[float], int]) -> Node:
+def transaction(number: int, item: Mapping[str, Any], status: int, clock: Callable[[float], int],
+                entry: Mapping[str, Any]) -> Node:
     """「事务 n · 回执|失败|读」：从开始借连接到事务结束（没拿到连接的到放弃借）。metadata 是运行记录那一行（不带 outcome），
-    失败的另记错误码：请求失败了（status ≥400）是 ERROR，被路由接住、请求照样成功的是 WARNING（11/16 定）。"""
+    失败的另记错误码：请求失败了（status ≥400）是 ERROR，被路由接住、请求照样成功的是 WARNING（11/16 定）；取到了表汇总的
+    另记 tables_read、tables_written（表名，排好序，按表筛用）。input 是这个事务要做的动作（db.record_intent），没有动作
+    的是读的入口 entry；output 是结局（outcome 是 committed 或错误码，提交了的回执 id 与对象版本）和表汇总 tables。"""
     line = item["line"]
     failed = line.get("outcome") != "committed"
     metadata = {key: value for key, value in line.items() if key != "outcome"}
     if failed:
         metadata["error_code"] = line.get("outcome")
+    tables = item["tables"]
+    if tables is not None:
+        metadata["tables_read"] = sorted(tables.get("read", {}))
+        metadata["tables_written"] = sorted({name for kind in TABLE_KINDS[1:] for name in tables.get(kind, {})})
+    output: dict[str, Any] = {"outcome": line.get("outcome")}
+    if line.get("receipt_id"):
+        output["receipt_id"] = line["receipt_id"]
+    if item["versions"]:
+        output["object_versions"] = item["versions"]
+    output["tables"] = tables
     stages = phases(item["marks"], clock)
     return Node(f"事务 {number} · {'失败' if failed else '回执' if line.get('receipt_id') else '读'}",
                 stages[0].start, stages[-1].end, metadata, ("ERROR" if status >= 400 else "WARNING") if failed else None,
-                metadata.get("error_code"), stages if waited(item["marks"]) else ())
+                metadata.get("error_code"), stages if waited(item["marks"]) else (),
+                capped(item["intent"] or dict(entry)), capped(output))
 
 
 def waited(marks: Marks) -> bool:
@@ -478,8 +650,8 @@ def caller(principal_type: Any, principal_id: Any, table: Mapping[str, str]) -> 
 
 class LangfuseSender:
     """把一棵树经 OTel 发给 Langfuse。SDK 5.2.0 的 start_observation 不收开始时间，所以每个节点用它底下那个 OTel tracer 的
-    start_span(start_time=…) 开，包成 SDK 公开的 LangfuseSpan（设 observation 类型、environment、release、metadata、level、
-    status_message，同 start_observation），再 end(end_time=…)。先开父、再开子，子先结束、父最后结束：SDK 判 app root 时看
+    start_span(start_time=…) 开，包成 SDK 公开的 LangfuseSpan（设 observation 类型、environment、release、input、output、
+    metadata、level、status_message，同 start_observation），再 end(end_time=…)。先开父、再开子，子先结束、父最后结束：SDK 判 app root 时看
     父节点是不是本进程里还开着的 span，子节点才不会也被当成 trace 的开头。子节点的上下文从父节点的上下文派生，
     propagate_attributes 设的 user、tags 每个节点都有（SDK 在 on_start 从父上下文读）。"""
 
@@ -503,8 +675,8 @@ class LangfuseSender:
         from opentelemetry import trace
 
         span = tracer.start_span(node.name, context=parent, attributes=attributes, start_time=node.start)
-        observation = LangfuseSpan(otel_span=span, langfuse_client=self.client, metadata=node.metadata,
-                                   level=node.level, status_message=node.status_message)
+        observation = LangfuseSpan(otel_span=span, langfuse_client=self.client, input=node.input, output=node.output,
+                                   metadata=node.metadata, level=node.level, status_message=node.status_message)
         inner = trace.set_span_in_context(span, parent)
         for child in node.children:
             self._open(tracer, child, inner)
@@ -559,15 +731,14 @@ class LangfuseTracer:
             logger.propagate = False
 
     def send(self, noted: list[dict[str, Any]], *, method: str, route: str, status: int, wall: int, started: float,
-             finished: float, parent: tuple[str, str] | None = None, body: bytes | None = None,
+             finished: float, http: Exchange, parent: tuple[str, str] | None = None,
              credentialed: bool = False) -> None:
-        """响应发完后调：按 request_tree 判记不记、算出树（body 是答复正文，只用来数返回条数、取上下文的编号和数），
-        upstream 认 parent 就挂在它下面，否则当 trace 的开头；user、tags 取请求里第一个认证过的事务。出什么错都只提示一次，
-        不往外抛。"""
+        """响应发完后调：按 request_tree 判记不记、算出树（http 是这个请求的来回），upstream 认 parent 就挂在它下面，否则
+        当 trace 的开头；user、tags 取请求里第一个认证过的事务。出什么错都只提示一次，不往外抛。"""
         request_id = observability.REQUEST_ID.get()
         try:
             root = request_tree(noted, request_id=request_id, method=method, route=route, status=status, wall=wall,
-                                started=started, finished=finished, body=body, credentialed=credentialed,
+                                started=started, finished=finished, http=http, credentialed=credentialed,
                                 rate=self.read_sample_rate)
             if root is None:
                 return
@@ -592,7 +763,8 @@ class LangfuseTracer:
 
 class TraceMiddleware:
     """开了追踪才装（install），在 RequestIdMiddleware 里面一层：每个请求给一个收运行记录的列表，进门时取一对锚点
-    （time.time_ns()、perf_counter），响应发完后把记下的请求发成一棵树。"""
+    （time.time_ns()、perf_counter），收下请求体与答复体的分片（只留引用），响应发完后把记下的请求发成一棵树。正文
+    只在响应发完、要发树时才解析。"""
 
     def __init__(self, app: Any, tracer: LangfuseTracer) -> None:
         self.app, self.tracer = app, tracer
@@ -606,35 +778,59 @@ class TraceMiddleware:
         carries = credentialed(scope)
         marker = NOTED.set(noted)
         wall, started, status = time.time_ns(), time.perf_counter(), 500
-        # JSON 答复的正文分片（只留引用，不复制），给读数返回条数；不是 JSON、超过 MAX_COUNTED_BODY 的不留（None）。
+        # 请求体的分片（只留引用，不复制）：超过 MAX_COUNTED_BODY 的不留（None），只数字节。
+        received: list[bytes] | None = []
+        received_size = 0
+        # 答复体的分片：只留 JSON 的（数返回条数、取上下文的编号和数、记进 output）；不是 JSON、超过 MAX_COUNTED_BODY 的
+        # 不留（None），只数字节。
         chunks: list[bytes] | None = None
-        size = 0
+        size, kind = 0, b""
+
+        async def receive_body() -> dict:
+            nonlocal received, received_size
+            message = await receive()
+            if message["type"] == "http.request":
+                body = message.get("body", b"")
+                received_size += len(body)
+                if received is not None and received_size > MAX_COUNTED_BODY:
+                    received = None
+                elif received is not None:
+                    received.append(body)
+            return message
 
         async def send_status(message: dict) -> None:
-            nonlocal status, chunks, size
+            nonlocal status, chunks, size, kind
             if message["type"] == "http.response.start":
                 status = message["status"]
                 kind = dict(message.get("headers") or []).get(b"content-type", b"")
                 chunks = [] if kind.split(b";")[0].strip().lower() == b"application/json" else None
-            elif message["type"] == "http.response.body" and chunks is not None:
+            elif message["type"] == "http.response.body":
                 body = message.get("body", b"")
                 size += len(body)
-                if size > MAX_COUNTED_BODY and getattr(scope.get("route"), "path", None) not in CONTEXT_ROUTES:
+                if chunks is not None and size > MAX_COUNTED_BODY and getattr(scope.get("route"), "path", None) \
+                        not in CONTEXT_ROUTES:
                     chunks = None
-                else:
+                elif chunks is not None:
                     chunks.append(body)
             await send(message)
 
         try:
-            await self.app(scope, receive, send_status)
+            await self.app(scope, receive_body, send_status)
         finally:
             finished = time.perf_counter()
             NOTED.reset(marker)
             if noted or (carries and status in PRE_TRANSACTION):
                 route = route_of(scope)
+                headers = dict(scope["headers"])
+                declared = headers.get(b"content-length", b"")
+                # 在应用读请求体之前就被拒的（按 Content-Length 拒的 413）没收到正文：字节数取声明的长度。
+                request_size = max(received_size, int(declared) if declared.isdigit() else 0)
+                http = Exchange(scope["path"], scope.get("query_string", b""), scope.get("path_params") or {},
+                                b"".join(received) if received is not None and received_size == request_size else None,
+                                request_size, headers.get(b"content-type", b"").decode("latin-1"),
+                                None if chunks is None else b"".join(chunks), size, kind.decode("latin-1"))
                 self.tracer.send(noted, method=scope["method"], route=route, status=status, wall=wall, started=started,
-                                 finished=finished, parent=parent, body=None if chunks is None else b"".join(chunks),
-                                 credentialed=carries)
+                                 finished=finished, http=http, parent=parent, credentialed=carries)
 
 
 def route_of(scope: dict) -> str:
@@ -665,6 +861,14 @@ def credentialed(scope: dict) -> bool:
             text = value.decode("latin-1")
             return text.startswith("Bearer ") and bool(text[7:].strip())
     return False
+
+
+def _mask(*, data: Any, **_: Any) -> Any:
+    """SDK 交出前再抹一遍（同 world-mcp 的 mask）。事务节点 output 里的表汇总除外：它只有表名和数，gov_credentials、
+    gov_login_secrets 一类的表名会被按键名的规则整项换掉。"""
+    if isinstance(data, dict) and isinstance(data.get("tables"), dict):
+        return {**redacted({key: value for key, value in data.items() if key != "tables"}), "tables": data["tables"]}
+    return redacted(data)
 
 
 def _off(reason: str) -> None:
@@ -709,7 +913,7 @@ def from_env(environ: Mapping[str, str] = os.environ) -> LangfuseTracer | None:
     try:
         client = Langfuse(public_key=public_key, secret_key=secret_key, base_url=base_url, timeout=5,
                           environment=environ.get(ENVIRONMENT, "").strip() or None, release=_release(),
-                          tracer_provider=TracerProvider())
+                          tracer_provider=TracerProvider(), mask=_mask)
     except Exception as exc:  # noqa: BLE001
         return _off(f"the Langfuse client did not start ({exc.__class__.__name__})")
     tracer = LangfuseTracer(LangfuseSender(client, propagate_attributes), Langfuse.create_trace_id, table, rate)

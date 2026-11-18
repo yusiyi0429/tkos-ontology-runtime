@@ -449,8 +449,8 @@ class WorldTools:
         try:
             return await self._call_tool(params, client, span)
         except BaseException as exc:
-            self.tracer.end(span, params.name, arguments=params.arguments, read=params.name in self.face.reads, line={},
-                            status=None, failed=True, error_code=exc.__class__.__name__)
+            self.tracer.end(span, params.name, arguments=params.arguments, line={}, status=None, failed=True,
+                            error_code=exc.__class__.__name__)
             raise
         finally:
             tracing.SPAN.reset(marker)
@@ -566,8 +566,8 @@ class WorldTools:
             text = json.dumps(shown, ensure_ascii=False, separators=(",", ":"))
         line = self.log.write(name, arguments, status, code if failed else None, text, body, idempotency_key,
                               client=client, coerced=coerced, trace_id=span.trace_id if span else None)
-        self.tracer.end(span, name, arguments=arguments, read=name in self.face.reads, line=line, status=status,
-                        failed=failed, body=body, shown=shown, error_code=code if failed else None)
+        self.tracer.end(span, name, arguments=arguments, line=line, status=status, failed=failed, body=body,
+                        shown=shown, text=text, error_code=code if failed else None)
         structured = shown if shown is not None else body if isinstance(body, dict) else None
         content = [types.TextContent(type="text", text=text)]
         if self.note:

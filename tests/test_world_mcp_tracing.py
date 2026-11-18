@@ -1,5 +1,6 @@
-"""world-mcp 的追踪（tracing 模块）：默认关；开了每次工具调用一个 trace；写入全文、读取只记元数据、来源工具只记投影；
-转发的每个请求是 tool 下的一跳，traceparent 指向它；凭证一类的值抹掉；追踪出任何错都不影响工具调用；真 SDK 把 trace
+"""world-mcp 的追踪（tracing 模块）：默认关；开了每次工具调用一个 trace；参数与交给 Agent 的返回都记全文（11/18 定），
+来源工具只记投影；每个节点的 input、output 各按 LIMIT_BYTES 截断；转发的每个请求是 tool 下的一跳，input 是实际的方法、
+路径与 query，output 是状态码，traceparent 指向它；凭证一类的值抹掉；追踪出任何错都不影响工具调用；真 SDK 把 trace
 与两项规则分发到 Langfuse 的两个端点。
 
 不连数据库、不连真 Langfuse：HTTP 面用 httpx.MockTransport，Langfuse 用本进程起的假服务。
@@ -220,17 +221,17 @@ def test_a_refused_write_scores_zero_with_its_error_code(tmp_path):
     assert scores["tool_ok"]["value"] == 0 and scores["tool_ok"]["comment"] == "INVALID_REQUEST"
 
 
-def test_a_read_keeps_its_arguments_but_not_the_content_it_returned(tmp_path):
+def test_a_context_read_hands_the_trace_exactly_what_the_agent_got(tmp_path):
+    """11/18：读也记交给 Agent 的返回全文；取上下文交出的是 _shown 那部分（正文、六问覆盖、预算），答复里别的不交也不记。"""
     fake = FakeLangfuse()
     arguments = {"object_id": OBJECT, "question": "为什么做这件事？"}
     result, _, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_get_context",
-                              arguments, httpx.Response(200, json=PACK))
-    assert not result.is_error and MARKDOWN in result.content[0].text  # 调用方照样拿到正文
+                              arguments, httpx.Response(200, json={**PACK, "plan": {"trimmed": [], "taken": PRIVATE}}))
+    assert not result.is_error and MARKDOWN in result.content[0].text
     [updated] = fake.step("update")
     assert updated["input"] == arguments
-    assert updated["output"] == {"status": 200, "context_pack_id": PACK["context_pack_id"],
-                                 "coverage": PACK["coverage"], "budget": {**PACK["budget"], "trimmed": {}}}
-    assert MARKDOWN not in json.dumps(fake.calls, ensure_ascii=False)
+    assert updated["output"] == {"status": 200, "result": json.loads(result.content[0].text)}
+    assert updated["output"]["result"]["markdown"] == MARKDOWN and PRIVATE not in json.dumps(fake.calls, ensure_ascii=False)
     assert updated["metadata"]["context_pack_id"] == line["context_pack_id"]
     latency = {score["name"]: score for score in fake.step("score")}["latency_ok"]
     assert latency["comment"].endswith("budget 8000 ms")
@@ -253,8 +254,8 @@ def test_a_source_tool_hands_the_trace_only_the_logged_projection(tmp_path, stat
     assert "channel:app" in fake.propagated[0]["tags"]
 
 
-def test_a_write_answer_reaches_the_trace_only_as_its_ids_versions_and_statuses(tmp_path):
-    """写入的答复可能整份带回工作项（来源摘录、待办说明）或被引事件全文：output 只留回执级字段（独立核验 18:55 第 1 条）。"""
+def test_a_write_answer_reaches_the_trace_as_the_agent_got_it(tmp_path):
+    """11/18 改了规则：写入的答复整份记（带回的工作项、被引事件都在），不再只留回执级字段；来源工具另说（见上）。"""
     fake = FakeLangfuse()
     item = str(uuid4())
     body = {"synced": True, "item": {"item_id": item, "version": 2, "status": "rejected", "title": PRIVATE,
@@ -264,12 +265,9 @@ def test_a_write_answer_reaches_the_trace_only_as_its_ids_versions_and_statuses(
     result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_app_reject_work_item",
                            {"item_id": item, "expected_version": 1, "reason": None}, httpx.Response(200, json=body),
                            application=True)
-    assert not result.is_error and PRIVATE in result.content[0].text  # 调用方照样拿到整份答复
-    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False)
+    assert not result.is_error and PRIVATE in result.content[0].text
     [updated] = fake.step("update")
-    assert updated["output"] == {"status": 200, "result": {
-        "item": {"item_id": item, "version": 2, "status": "rejected", "recorded_at": "2026-11-11T10:00:00Z"},
-        "source_events": [{"event_id": EVENT}]}}
+    assert updated["output"] == {"status": 200, "result": body}
 
 
 def test_a_source_tool_called_on_the_agent_channel_still_reaches_the_trace_only_projected(tmp_path):
@@ -286,14 +284,28 @@ def test_a_source_tool_called_on_the_agent_channel_still_reaches_the_trace_only_
     assert updated["input"]["source_id"] == "source:1" and updated["output"] == {"status": None}
 
 
-def test_a_failed_read_reaches_the_trace_only_with_its_error_code(tmp_path):
+def test_a_failed_read_reaches_the_trace_with_its_error_code_and_message_but_no_detail(tmp_path):
     fake = FakeLangfuse()
-    refusal = {"error": {"code": "NOT_FOUND", "message": f"没有 {PRIVATE}", "detail": {"echo": PRIVATE}}}
+    echo = "只在 detail 里的回显"
+    refusal = {"error": {"code": "NOT_FOUND", "message": f"没有 {PRIVATE}", "detail": {"echo": echo}}}
     result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_get_object",
                            {"object_id": OBJECT}, httpx.Response(404, json=refusal))
     assert result.is_error
-    assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False)
-    assert fake.step("update")[0]["output"] == {"status": 404, "error": {"code": "NOT_FOUND"}}
+    assert echo not in json.dumps(fake.calls, ensure_ascii=False)
+    assert fake.step("update")[0]["output"] == {"status": 404, "error": {"code": "NOT_FOUND", "message": f"没有 {PRIVATE}"}}
+
+
+@pytest.mark.parametrize(("reply", "result"), [
+    (httpx.Response(200, json={"object_id": OBJECT, "business": {"title": PRIVATE}}),
+     {"object_id": OBJECT, "business": {"title": PRIVATE}}),
+    (httpx.Response(200, text="不是 JSON 的答复"), "不是 JSON 的答复"),
+])
+def test_a_read_hands_the_trace_its_whole_answer_and_a_non_json_answer_as_text(tmp_path, reply, result):
+    fake = FakeLangfuse()
+    called, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_get_object",
+                           {"object_id": OBJECT}, reply)
+    assert not called.is_error
+    assert fake.step("update")[0]["output"] == {"status": 200, "result": result}
 
 
 @pytest.mark.parametrize("fail", ["start", "update", "score", "hop", "hop.update"])
@@ -327,12 +339,16 @@ def test_every_request_of_a_traced_call_is_a_hop_under_the_tool_and_the_parent_o
     assert not result.is_error and [r.url.path for r in requests] == ["/v1/actions/prepare", "/v1/actions"]
     assert {r.headers["x-request-id"] for r in requests} == {line["trace_id"]}
     assert [r.headers["traceparent"] for r in requests] == [f"00-{line['trace_id']}-{hop_id(n)}-01" for n in (1, 2)]
-    assert fake.step("hop") == [{"name": "转发 POST /v1/actions/prepare", "as_type": "span"},
-                                {"name": "转发 POST /v1/actions", "as_type": "span"}]
+    # 11/18：跳的 input 是实际发出的方法与路径，output 是状态码；请求体、答复体不重复记（runtime-api 的请求节点有）。
+    assert fake.step("hop") == [
+        {"name": "转发 POST /v1/actions/prepare", "as_type": "span", "input": {"method": "POST", "path": "/v1/actions/prepare"}},
+        {"name": "转发 POST /v1/actions", "as_type": "span", "input": {"method": "POST", "path": "/v1/actions"}}]
     hops = fake.step("hop.update")
     assert [hop["metadata"]["status"] for hop in hops] == [200, 200] and {hop["level"] for hop in hops} == {None}
-    assert all(set(hop) == {"metadata", "level"} and set(hop["metadata"]) == {"status", "elapsed_ms"}
+    assert [hop["output"] for hop in hops] == [{"status": 200}, {"status": 200}]
+    assert all(set(hop) == {"output", "metadata", "level"} and set(hop["metadata"]) == {"status", "elapsed_ms"}
                and isinstance(hop["metadata"]["elapsed_ms"], int) and hop["metadata"]["elapsed_ms"] >= 0 for hop in hops)
+    assert EVENT_ARGS["content"]["summary"] not in json.dumps(fake.step("hop") + hops, ensure_ascii=False)
     assert "path:plugin" in fake.propagated[0]["tags"]
     assert tracing.SPAN.get() is None  # 调用结束就复位，下一次调用不会带上这一次的
 
@@ -360,6 +376,67 @@ def test_a_hop_is_named_by_the_route_template_without_the_actual_id(tmp_path, to
     assert [opened["name"] for opened in fake.step("hop")] == [hop]
     assert f"{tracing.HOP} {request.method} {request.url.path}" == hop.format(object_id=OBJECT, item_id=SELECTION)
     assert OBJECT not in hop and SELECTION not in hop
+
+
+def test_a_hop_input_is_the_actual_path_and_query_with_credentials_wiped(tmp_path):
+    """跳的 input 是实际发出的路径（填好了真实 id）与 query：同一个键几次的是列表，凭证一类的值抹掉。"""
+    fake = FakeLangfuse()
+    result, requests, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_find_events",
+                                  {"subject": OBJECT, "q": f"误贴的凭证 {WORLD_TOKEN}", "limit": 5},
+                                  httpx.Response(200, json={"events": []}))
+    assert not result.is_error
+    [request] = requests
+    [opened] = fake.step("hop")
+    assert opened["input"] == {"method": "GET", "path": "/v1/world/events",
+                               "query": {"subject": OBJECT, "q": f"误贴的凭证 {tracing.REDACTED}", "limit": "5"}}
+    assert WORLD_TOKEN not in json.dumps(fake.calls, ensure_ascii=False) and WORLD_TOKEN in str(request.url)
+    observation = FakeObservation([], None)
+    span = tracing.Span(observation, TRACE, 0.0, 1, _unexpected)
+    span.hop(httpx.Request("GET", f"https://world.invalid/v1/world/objects/{OBJECT}?cursor=a&cursor=b&token=s"))
+    assert observation.calls[0][1]["input"] == {"method": "GET", "path": f"/v1/world/objects/{OBJECT}",
+                                                "query": {"cursor": ["a", "b"], "token": tracing.REDACTED}}
+
+
+def _size(value) -> int:
+    """SDK 发出的字节数：langfuse 5.2.0 序列化 input、output 用 json.dumps(cls=EventSerializer)，汉字转义成 6 字节。"""
+    try:
+        from langfuse._utils.serializer import EventSerializer
+    except ImportError:
+        return len(json.dumps(value).encode())
+    return len(json.dumps(value, cls=EventSerializer).encode())
+
+
+def test_a_value_over_the_limit_is_cut_to_a_marked_head_that_fits_as_the_sdk_sends_it():
+    """上限按 SDK 发出的 JSON 量（汉字 6 字节一个）：12000 个汉字的 UTF-8 不到 64 KiB，发出去却超了，照样截。"""
+    small = {"text": "短"}
+    assert tracing.capped(small) is small and tracing.LIMIT_BYTES == 64 * 1024
+    for text in ("中" * 12_000, "a" * 70_000, '"\\' * 30_000, "e\u0301" * 8_000 + "😀" * 5_000):
+        value = {"content": text, "n": 1}
+        cut = tracing.capped(value)
+        assert set(cut) == {"truncated", "bytes", "head"} and cut["truncated"] is True
+        assert cut["bytes"] == _size(value) > tracing.LIMIT_BYTES
+        assert tracing.LIMIT_BYTES - 1024 < _size(cut) <= tracing.LIMIT_BYTES
+        assert json.dumps(value, ensure_ascii=False, separators=(",", ":")).startswith(cut["head"])
+        cut["head"].encode("utf-8")  # 没有切坏的字符（半个代理对编不成 UTF-8）
+    assert tracing.capped("x" * tracing.LIMIT_BYTES)["bytes"] == tracing.LIMIT_BYTES + 2  # 量的是 JSON：带引号
+    assert tracing.capped("中" * 10_000) == "中" * 10_000  # 发出去 60002 字节，不截
+
+
+def test_a_tool_input_and_output_over_the_limit_are_each_cut_and_credentials_are_wiped_first(tmp_path):
+    fake = FakeLangfuse()
+    long = f"开头误贴的凭证 {WORLD_TOKEN} " + "长" * 30_000  # 先抹再截：截下来的开头里也没有凭证
+    arguments = {**EVENT_ARGS, "content": {"summary": long}}
+    answer = {**RECEIPT, "echo": long}
+    result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event", arguments,
+                           lambda request: httpx.Response(200, json={"expected_versions": []})
+                           if request.url.path == "/v1/actions/prepare" else httpx.Response(200, json=answer))
+    assert not result.is_error and json.loads(result.content[0].text) == answer  # 调用方拿到的不截
+    [updated] = fake.step("update")
+    for given in (updated["input"], updated["output"]):
+        assert given["truncated"] is True and given["bytes"] > tracing.LIMIT_BYTES >= _size(given)
+        assert given["head"].startswith("{") and tracing.REDACTED in given["head"]
+    assert WORLD_TOKEN not in json.dumps(fake.calls, ensure_ascii=False)
+    assert updated["metadata"]["idempotency_key"] == EVENT_ARGS["idempotency_key"]  # metadata 不截
 
 
 def test_a_request_that_got_no_answer_ends_its_hop_as_an_error_when_the_tool_call_ends(tmp_path):
@@ -578,15 +655,18 @@ def test_the_real_sdk_sends_the_trace_and_both_scores_to_langfuse(tmp_path):
     assert [hop.name for hop in hops] == ["转发 POST /v1/actions/prepare", "转发 POST /v1/actions"]
     assert {(hop.trace_id.hex(), hop.parent_span_id.hex()) for hop in hops} == {(line["trace_id"], span.span_id.hex())}
     assert [r.headers["traceparent"] for r in requests] == [f"00-{line['trace_id']}-{hop.span_id.hex()}-01" for hop in hops]
-    for hop in hops:
+    for hop, path in zip(hops, ("/v1/actions/prepare", "/v1/actions")):
         given = _attributes(hop)
         assert given["langfuse.observation.type"] == "span"
+        assert json.loads(given["langfuse.observation.input"]) == {"method": "POST", "path": path}
+        assert json.loads(given["langfuse.observation.output"]) == {"status": 200}
         assert given["langfuse.observation.metadata.status"] == "200" and "langfuse.observation.metadata.elapsed_ms" in given
         assert "langfuse.observation.level" not in given and hop.end_time_unix_nano <= span.end_time_unix_nano
     attributes = _attributes(span)
     assert attributes["langfuse.observation.type"] == "tool"
     assert attributes["user.id"] == PRINCIPAL and attributes["session.id"] == session
     assert json.loads(attributes["langfuse.observation.input"])["content"]["summary"] == EVENT_ARGS["content"]["summary"]
+    assert json.loads(attributes["langfuse.observation.output"]) == {"status": 200, "result": RECEIPT}
     assert WORLD_TOKEN not in json.dumps({key: str(value) for key, value in attributes.items()}, ensure_ascii=False)
     assert [tag.string_value for tag in attributes["langfuse.trace.tags"]][-1] == "agent:world-daily"
     assert {(score["name"], score["value"], score["traceId"]) for score in langfuse.scores} == {

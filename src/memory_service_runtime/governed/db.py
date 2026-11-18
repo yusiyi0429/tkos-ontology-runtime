@@ -40,6 +40,10 @@ from .errors import GovernedError
 FENCE: ContextVar[tuple[float, float | None] | None] = ContextVar("governed_fence", default=None)
 # 本事务提交的动作（动作类型、回执、效果任务）：只在事务提交后随运行记录写出。
 ACTION: ContextVar[dict[str, Any] | None] = ContextVar("governed_action", default=None)
+# 只给 runtime-api 追踪用、不进运行记录的两样（没开追踪时不记）：INTENT 是本事务要做的动作（record_intent，事务节点的
+# input），VERSIONS 是提交的回执里的对象版本（record_action，事务节点的 output）。
+INTENT: ContextVar[dict[str, Any] | None] = ContextVar("governed_intent", default=None)
+VERSIONS: ContextVar[list[dict[str, Any]] | None] = ContextVar("governed_versions", default=None)
 
 
 @dataclass(frozen=True)
@@ -375,10 +379,29 @@ def acquire_fence(conn: psycopg.Connection, query: str, params: tuple) -> dict[s
 
 
 def record_action(receipt: dict[str, Any], *, replayed: bool) -> dict[str, Any]:
-    """记下本事务提交的动作（类型、回执、效果任务），事务提交后随运行记录写出；不含请求内容。"""
+    """记下本事务提交的动作（类型、回执、效果任务），事务提交后随运行记录写出；不含请求内容。开了追踪的另记回执里的对象
+    版本（只有 id 与版本），给事务节点的 output。"""
     ACTION.set({"action_type": receipt["action_type"], "receipt_id": receipt["receipt_id"],
                 "effect_task_ids": receipt.get("effect_task_ids") or [], "replayed": replayed})
+    if tracing.NOTED.get() is not None:
+        VERSIONS.set([{"object_id": item.get("object_id"), "object_version": item.get("object_version")}
+                      for item in receipt.get("object_versions") or [] if isinstance(item, dict)])
     return receipt
+
+
+def record_intent(action_type: str, target: Any = None, expected_versions: Any = ()) -> None:
+    """记下本事务要做的动作：类型，主体对象与写入带的 expected_version（target 有 object_id、expected_version），依赖的
+    expected_versions。只给开了追踪的请求用（事务节点的 input），不进运行记录；没开时什么都不记。一个事务里记了几次的
+    取最后一次（prepare 之后又按改过的命令 prepare 一次的那种）。"""
+    if tracing.NOTED.get() is None:
+        return
+    intent: dict[str, Any] = {"action_type": action_type}
+    if target is not None:
+        intent.update(object_id=target.object_id, expected_version=target.expected_version)
+    if expected_versions:
+        intent["expected_versions"] = [{"object_id": item.object_id, "expected_version": item.expected_version}
+                                       for item in expected_versions]
+    INTENT.set(intent)
 
 
 def set_timeouts(conn: psycopg.Connection) -> None:
@@ -430,13 +453,18 @@ def _pool_saturated(pool: ConnectionPool, refused_before: int) -> bool:
 @contextmanager
 def _governed(conn: psycopg.Connection, token: str,
               pool_wait_ms: float) -> Iterator[tuple[psycopg.Connection, AuthContext]]:
-    """一个治理事务：设超时、认证并拿 scope 栅栏；超时是可重试的 503（SERVICE_BUSY）；结束后记一行运行记录。"""
+    """一个治理事务：设超时、认证并拿 scope 栅栏；超时是可重试的 503（SERVICE_BUSY）；结束后记一行运行记录。
+    开了 runtime-api 追踪的请求另取表汇总：事务开头、事务体（含认证）结束后各取一次本后端的表计数，相减（见
+    tracing.table_counts）；两次都还在这个事务里、各包一个 savepoint，不提交、不换连接。没开时一条都不多查。"""
     FENCE.set(None)
     ACTION.set(None)
-    started, scope_id, outcome, ctx = time.perf_counter(), None, "error", None
+    INTENT.set(None)
+    VERSIONS.set(None)
+    started, scope_id, outcome, ctx, tables = time.perf_counter(), None, "error", None, None
     try:
         with conn.transaction():
             set_timeouts(conn)
+            before = tracing.table_counts(conn)
             try:
                 ctx = authenticate(conn, token)
                 scope_id = ctx.scope_id
@@ -445,6 +473,8 @@ def _governed(conn: psycopg.Connection, token: str,
                 # Both are the limits set_timeouts installed. acquire_fence also caps the fence statement's
                 # statement_timeout at the lock limit, so a queued fence wait can surface as either one.
                 raise _busy(_timeouts()[0] / 1000) from exc
+            finally:
+                tables = tracing.tables_since(conn, before)
         outcome = "committed"
     except GovernedError as exc:
         outcome = exc.code
@@ -458,7 +488,8 @@ def _governed(conn: psycopg.Connection, token: str,
         observability.log("governed_transaction", **line)
         # 开了 runtime-api 追踪的请求：这一行连同时间点（等连接从入口时刻按 pool_wait_ms 推回）留到请求结束时，记下的请求
         # 发成一棵树（没开时什么都不做）。
-        tracing.note(line, ctx, pool=(started - pool_wait_ms / 1000, started), fence=fence, end=ended)
+        tracing.note(line, ctx, pool=(started - pool_wait_ms / 1000, started), fence=fence, end=ended,
+                     intent=INTENT.get(), versions=VERSIONS.get() if outcome == "committed" else None, tables=tables)
         if scope_id is not None:
             _record_credential_usage(conn, token)
 

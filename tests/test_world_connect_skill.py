@@ -42,6 +42,15 @@ def test_the_tools_and_parameters_it_names_are_on_the_plugin_connection():
         tools["world_find_events"][1]["properties"])
 
 
+def test_every_world_connect_section_world_ask_points_at_exists():
+    """A21：world-ask 把「核不到身份」「本人这几天的进展」交给 world-connect 的节；节改名时这里先失败。"""
+    ask = (ROOT / "plugins/world/skills/world-ask/SKILL.md").read_text(encoding="utf-8")
+    connect = (ROOT / "plugins/world/skills/world-connect/SKILL.md").read_text(encoding="utf-8")
+    headings = set(re.findall(r"^## (.+)$", connect, re.M))
+    pointed = set(re.findall(r"`world-connect` 的「([^」]+)」", ask))
+    assert {"没核到身份时", "本人这几天的进展"} <= pointed <= headings
+
+
 def test_the_identity_check_reports_the_company_name_the_connection_returns():
     """A27：核身份时报公司名（world_get_connection 的 scope.company_name），没有公司名才报 tenant_id。"""
     text = (ROOT / "plugins/world/skills/world-connect/SKILL.md").read_text(encoding="utf-8").split("## 接入与核对")[1]

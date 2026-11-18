@@ -19,6 +19,7 @@ from memory_service_runtime.repository import (
     get_task,
     record_worker_heartbeat,
     recover_expired_tasks,
+    request_sha256,
     succeed_task,
     worker_is_healthy,
 )
@@ -82,6 +83,7 @@ def _config(tenant: str, organization: str, worker_id: str = "worker-a") -> Runt
         worker_id=worker_id,
         retry_base_seconds=0,
         retry_max_seconds=0,
+        claim_scopes=frozenset({(tenant, organization)}),
     )
 
 
@@ -115,7 +117,7 @@ def test_enqueue_is_idempotent_within_scope_and_isolated_between_scopes(runtime_
 
 
 @pytest.mark.db
-def test_claim_uses_skip_locked_and_never_crosses_scope(runtime_scope) -> None:
+def test_claim_uses_skip_locked_and_honors_the_scope_filter(runtime_scope) -> None:
     tenant, organization = runtime_scope
     first = _enqueue(tenant, organization, key=f"claim-a-{uuid.uuid4()}").task
     second = _enqueue(tenant, organization, key=f"claim-b-{uuid.uuid4()}").task
@@ -127,15 +129,13 @@ def test_claim_uses_skip_locked_and_never_crosses_scope(runtime_scope) -> None:
         try:
             claimed_a = claim_task(
                 conn_a,
-                tenant_id=tenant,
-                organization_id=organization,
+                scopes={(tenant, organization)},
                 worker_id="worker-a",
                 lease_seconds=30,
             )
             claimed_b = claim_task(
                 conn_b,
-                tenant_id=tenant,
-                organization_id=organization,
+                scopes={(tenant, organization)},
                 worker_id="worker-b",
                 lease_seconds=30,
             )
@@ -178,6 +178,8 @@ def test_worker_completes_noop_and_publishes_scoped_health(runtime_scope) -> Non
             organization_id=organization,
             worker_id="worker-a",
             max_age_seconds=30,
+            unclaimed_after_seconds=3600,
+            scopes={(tenant, organization)},
         )
     assert completed is not None
     assert completed.state == "succeeded"
@@ -237,8 +239,7 @@ def test_retry_then_success_and_stale_lease_is_fenced(runtime_scope) -> None:
     with connect() as conn:
         old_claim = claim_task(
             conn,
-            tenant_id=tenant,
-            organization_id=organization,
+            scopes={(tenant, organization)},
             worker_id="old-worker",
             lease_seconds=30,
         )
@@ -250,17 +251,12 @@ def test_retry_then_success_and_stale_lease_is_fenced(runtime_scope) -> None:
                 WHERE task_id=%s""",
             (leased.task_id,),
         )
-        recovered = recover_expired_tasks(
-            conn,
-            tenant_id=tenant,
-            organization_id=organization,
-        )
+        recovered = recover_expired_tasks(conn, scopes={(tenant, organization)})
     assert recovered.retryable == 1
     with connect() as conn:
         new_claim = claim_task(
             conn,
-            tenant_id=tenant,
-            organization_id=organization,
+            scopes={(tenant, organization)},
             worker_id="new-worker",
             lease_seconds=30,
         )
@@ -288,6 +284,8 @@ def test_worker_health_is_scoped_and_detects_stale_heartbeat(runtime_scope) -> N
             organization_id=f"{organization}-foreign",
             worker_id="health-worker",
             max_age_seconds=30,
+            unclaimed_after_seconds=3600,
+            scopes={(tenant, organization)},
         )
         conn.execute(
             """UPDATE runtime_worker_heartbeats
@@ -302,6 +300,8 @@ def test_worker_health_is_scoped_and_detects_stale_heartbeat(runtime_scope) -> N
             organization_id=organization,
             worker_id="health-worker",
             max_age_seconds=30,
+            unclaimed_after_seconds=3600,
+            scopes={(tenant, organization)},
         )
     assert missing is False
     assert stale is False
@@ -372,3 +372,90 @@ def test_the_worker_writes_one_run_record_per_finalized_task(runtime_scope, capl
     assert [line for line in lines if line["event"] == "runtime_task"] == [{
         "event": "runtime_task", "request_id": None, "task_id": str(task.task_id), "task_type": "system.noop",
         "state": "succeeded", "attempt": 1, "receipt_id": None, "error_code": None}]
+
+
+def _drop(tenant: str, organization: str) -> None:
+    try:
+        with connect() as conn:
+            conn.execute(
+                "DELETE FROM runtime_tasks WHERE tenant_id=%s AND organization_id=%s",
+                (tenant, organization),
+            )
+    except psycopg.errors.InsufficientPrivilege:
+        pass
+
+
+def _enqueue_oldest_due(tenant: str, organization: str) -> str:
+    """共用库里还排着别的用例留下的任务；直接插一条比它们都早到期的，整库认领时先领到它。
+
+    状态触发器不许改排队中的行，所以不走 enqueue_task 再改 available_at。"""
+    key = f"oldest-{uuid.uuid4()}"
+    digest = request_sha256(tenant, organization, "system.noop", {}, 5)
+    with connect() as conn:
+        row = conn.execute(
+            """INSERT INTO runtime_tasks
+                 (tenant_id, organization_id, task_type, idempotency_key, request_sha256, available_at)
+               VALUES (%s, %s, 'system.noop', %s, %s,
+                       least((SELECT min(available_at) FROM runtime_tasks
+                               WHERE state IN ('queued', 'retryable')), now()) - interval '1 second')
+               RETURNING task_id""",
+            (tenant, organization, key, digest),
+        ).fetchone()
+    return str(row[0])
+
+
+@pytest.mark.db
+def test_one_worker_claims_the_tasks_of_every_scope(runtime_scope) -> None:
+    """#453：生产 Worker 的 MEMORY_* 那一对不等于任何 scope；world 按 scope 自己的 (tenant, company) 入队，照样要被领走。"""
+    home_tenant, home_org = runtime_scope
+    scope_tenant, scope_org = f"{home_tenant}-scope", f"{home_org}-company"
+    try:
+        task_id = _enqueue_oldest_due(scope_tenant, scope_org)
+        production = RuntimeConfig(
+            database_url=DATABASE_URL,
+            tenant_id=home_tenant,
+            organization_id=home_org,
+            worker_id="worker-all-scopes",
+        )
+
+        assert RuntimeWorker(production).run_once() is True
+        with connect() as conn:
+            done = get_task(conn, task_id, tenant_id=scope_tenant, organization_id=scope_org)
+        assert done is not None and done.state == "succeeded"
+    finally:
+        _drop(scope_tenant, scope_org)
+
+
+@pytest.mark.db
+def test_health_is_unhealthy_while_due_tasks_wait_unclaimed(runtime_scope) -> None:
+    """心跳新鲜但有到期任务一直没人领：Worker 领错了 scope 或卡住了，健康检查要报出来。"""
+    tenant, organization = runtime_scope
+    scope = (tenant, organization)
+    with connect() as conn:
+        record_worker_heartbeat(
+            conn, tenant_id=tenant, organization_id=organization, worker_id="backlog-worker", status="running"
+        )
+    task = _enqueue(tenant, organization, key=f"backlog-{uuid.uuid4()}").task
+
+    def health(unclaimed_after_seconds: int):
+        with connect() as conn:
+            return worker_is_healthy(
+                conn,
+                tenant_id=tenant,
+                organization_id=organization,
+                worker_id="backlog-worker",
+                max_age_seconds=30,
+                unclaimed_after_seconds=unclaimed_after_seconds,
+                scopes={scope},
+            )
+
+    assert health(3600)[0] is True  # 到期不久，还在宽限内
+    healthy, report = health(0)
+    assert healthy is False
+    assert report["code"] == "tasks_unclaimed"
+    assert report["unclaimedTasks"] == 1
+
+    with connect() as conn:
+        claimed = claim_task(conn, worker_id="backlog-worker", lease_seconds=30, scopes={scope})
+    assert claimed is not None and claimed.task_id == task.task_id
+    assert health(0)[0] is True

@@ -121,7 +121,8 @@ def _step_worker(world,api,selection_id):
 
     scope=api.get("/v1/whoami").json()["scope"]
     worker=RuntimeWorker(RuntimeConfig(database_url=os.environ["APP_DATABASE_URL"],tenant_id=scope["tenant_id"],
-        organization_id=scope["company_id"],worker_id="synthetic-notification-worker",retry_base_seconds=1,retry_max_seconds=1),handlers={TASK:dispatch})
+        organization_id=scope["company_id"],worker_id="synthetic-notification-worker",retry_base_seconds=1,retry_max_seconds=1,
+        claim_scopes=frozenset({(scope["tenant_id"],scope["company_id"])})),handlers={TASK:dispatch})
     before=api.get(f"{PREFIX}/selections/{selection_id}").json()["watch"]["version"]
     for _ in range(200):
         if not worker.run_once():
@@ -492,7 +493,7 @@ def test_in_progress_watch_check_is_not_recreated_by_an_evaluate_request(world,p
     for _ in range(200):
         with psycopg.connect(os.environ["APP_DATABASE_URL"]) as conn:
             db.set_write_capability(conn)
-            candidate=claim_task(conn,tenant_id=scope["tenant_id"],organization_id=scope["company_id"],worker_id="synthetic-held-source-check",lease_seconds=30)
+            candidate=claim_task(conn,scopes={(scope["tenant_id"],scope["company_id"])},worker_id="synthetic-held-source-check",lease_seconds=30)
         if candidate is None:
             break
         if candidate.task_type==TASK and candidate.payload["watch_id"]==initial["watch_id"]:

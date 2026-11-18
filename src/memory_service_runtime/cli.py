@@ -58,6 +58,9 @@ def health_main() -> None:
                 organization_id=config.organization_id,
                 worker_id=config.worker_id,
                 max_age_seconds=config.health_max_age_seconds,
+                # 一个活着的 Worker 最多先做完手上一条（不超过租约）再领最早到期的那条。
+                unclaimed_after_seconds=config.health_max_age_seconds + config.lease_seconds,
+                scopes=config.claim_scopes,
             )
     except (RuntimeConfigError, psycopg.Error, OSError) as exc:
         report = {"ok": False, "code": exc.__class__.__name__}

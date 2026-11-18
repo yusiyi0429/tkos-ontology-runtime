@@ -97,6 +97,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0064_world_event_citations.sql",
             "0065_feishu_login.sql",
             "0066_scope_company_name.sql",
+            "0067_worker_any_scope_task.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []

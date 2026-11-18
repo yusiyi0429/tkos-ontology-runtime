@@ -107,7 +107,7 @@ def _task(seeded, *, claim=False, finish=False):
                                 task_type="synthetic.rename-test", idempotency_key=uuid4().hex)
         conn.commit()
         if claim:
-            task = repository.claim_task(conn, tenant_id=seeded["tenant_id"], organization_id=seeded["company_id"],
+            task = repository.claim_task(conn, scopes={(seeded["tenant_id"], seeded["company_id"])},
                                          worker_id="synthetic-worker", lease_seconds=60)
             if finish:
                 assert repository.succeed_task(conn, task, result={})

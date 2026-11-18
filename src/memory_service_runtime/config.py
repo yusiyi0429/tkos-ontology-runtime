@@ -91,6 +91,9 @@ class RuntimeConfig:
     retry_max_seconds: int = 60
     default_max_attempts: int = 5
     health_max_age_seconds: int = 30
+    # 领哪些 (tenant_id, organization_id) 的任务。None 是整库所有 scope，生产就这样（#453）；
+    # tenant_id、organization_id 只是心跳和 CLI 入队记在哪一对下。只有测试、隔离验收会给一个集合。
+    claim_scopes: frozenset[tuple[str, str]] | None = None
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "RuntimeConfig":

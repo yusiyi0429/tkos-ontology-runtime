@@ -32,7 +32,7 @@ def _claim(api,watch,*,lease=60):
     for _ in range(200):
         with psycopg.connect(os.environ["APP_DATABASE_URL"]) as conn:
             db.set_write_capability(conn)
-            task=claim_task(conn,tenant_id=scope["tenant_id"],organization_id=scope["company_id"],worker_id="synthetic-purpose-reader",lease_seconds=lease)
+            task=claim_task(conn,scopes={(scope["tenant_id"],scope["company_id"])},worker_id="synthetic-purpose-reader",lease_seconds=lease)
         if task is None:
             break
         if task.task_type==TASK and task.payload["watch_id"]==watch["watch_id"]:

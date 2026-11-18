@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import hashlib
 import json
-from typing import Any
+from typing import Any, Collection
 import uuid
 
 import psycopg
@@ -14,6 +14,20 @@ from psycopg.types.json import Jsonb
 
 
 TERMINAL_STATES = frozenset(("succeeded", "failed"))
+
+ScopePair = tuple[str, str]
+"""任务按 (tenant_id, organization_id) 入队；world 的这一对是 scope 的 (tenant_id, company_id)。"""
+
+
+def _scope_filter(scopes: Collection[ScopePair] | None) -> tuple[str, tuple[Any, ...]]:
+    """None 是整库：一个 Worker 领所有 scope 的任务（#453）。给了就只看这几对，测试和隔离验收用它互不干扰。"""
+    if scopes is None:
+        return "", ()
+    pairs = sorted(scopes)
+    return (
+        " AND (tenant_id, organization_id) IN (SELECT * FROM unnest(%s::text[], %s::text[]))",
+        ([tenant for tenant, _ in pairs], [organization for _, organization in pairs]),
+    )
 
 
 class IdempotencyConflict(ValueError):
@@ -183,10 +197,10 @@ def get_task(
 def recover_expired_tasks(
     conn: psycopg.Connection,
     *,
-    tenant_id: str,
-    organization_id: str,
+    scopes: Collection[ScopePair] | None = None,
 ) -> RecoveryResult:
     """Fence expired owners; only non-terminal operational work may be retried."""
+    scope_sql, scope_params = _scope_filter(scopes)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """UPDATE runtime_tasks
@@ -203,11 +217,10 @@ def recover_expired_tasks(
                           WHEN attempt >= max_attempts THEN clock_timestamp() ELSE NULL
                       END,
                       updated_at = clock_timestamp()
-                WHERE tenant_id=%s AND organization_id=%s
-                  AND state='in_progress' AND lease_expires_at <= clock_timestamp()
-                RETURNING state"""
-            ,
-            (tenant_id, organization_id),
+                WHERE state='in_progress' AND lease_expires_at <= clock_timestamp()"""
+            + scope_sql
+            + " RETURNING state",
+            scope_params,
         )
         rows = cur.fetchall()
     return RecoveryResult(
@@ -219,21 +232,22 @@ def recover_expired_tasks(
 def claim_task(
     conn: psycopg.Connection,
     *,
-    tenant_id: str,
-    organization_id: str,
     worker_id: str,
     lease_seconds: int,
+    scopes: Collection[ScopePair] | None = None,
 ) -> RuntimeTask | None:
     """Claim the next available task with ``FOR UPDATE SKIP LOCKED``."""
     token = uuid.uuid4()
+    scope_sql, scope_params = _scope_filter(scopes)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """WITH candidate AS (
                    SELECT task_id
                      FROM runtime_tasks
-                    WHERE tenant_id=%s AND organization_id=%s
-                      AND state IN ('queued', 'retryable')
-                      AND available_at <= clock_timestamp()
+                    WHERE state IN ('queued', 'retryable')
+                      AND available_at <= clock_timestamp()"""
+            + scope_sql
+            + """
                     ORDER BY available_at, created_at, task_id
                     FOR UPDATE SKIP LOCKED
                     LIMIT 1
@@ -250,7 +264,7 @@ def claim_task(
                  FROM candidate
                 WHERE task.task_id=candidate.task_id
                RETURNING task.*""",
-            (tenant_id, organization_id, worker_id, token, lease_seconds),
+            (*scope_params, worker_id, token, lease_seconds),
         )
         row = cur.fetchone()
     return None if row is None else RuntimeTask.from_row(row)
@@ -371,8 +385,12 @@ def worker_is_healthy(
     organization_id: str,
     worker_id: str,
     max_age_seconds: int,
+    unclaimed_after_seconds: int,
+    scopes: Collection[ScopePair] | None = None,
 ) -> tuple[bool, dict[str, Any]]:
-    """Check the exact worker row without exposing database connection details."""
+    """Check the exact worker row, and that no task has waited past ``unclaimed_after_seconds`` unclaimed.
+
+    心跳只说明进程活着；到期任务排着没人领（领错了 scope、卡住了）要看队列本身。"""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """SELECT worker_id, status, current_task_id, heartbeat_at,
@@ -390,8 +408,16 @@ def worker_is_healthy(
             "workerId": worker_id,
             "code": "worker_not_registered",
         }
-    healthy = row["status"] == "running" and bool(row["fresh"])
-    return healthy, {
+    scope_sql, scope_params = _scope_filter(scopes)
+    unclaimed = conn.execute(
+        """SELECT count(*) FROM runtime_tasks
+            WHERE state IN ('queued', 'retryable')
+              AND available_at <= clock_timestamp() - make_interval(secs => %s)"""
+        + scope_sql,
+        (unclaimed_after_seconds, *scope_params),
+    ).fetchone()[0]
+    healthy = row["status"] == "running" and bool(row["fresh"]) and unclaimed == 0
+    report = {
         "ok": healthy,
         "tenantId": tenant_id,
         "organizationId": organization_id,
@@ -400,4 +426,8 @@ def worker_is_healthy(
         "fresh": bool(row["fresh"]),
         "currentTaskId": str(row["current_task_id"]) if row["current_task_id"] else None,
         "heartbeatAt": row["heartbeat_at"].isoformat(),
+        "unclaimedTasks": unclaimed,
     }
+    if unclaimed:
+        report["code"] = "tasks_unclaimed"
+    return healthy, report

@@ -1,0 +1,19 @@
+# World Capture 新判断的离线验证（重构方案阶段 0）
+
+后台轮现在把条目逐条交给模型判，看不到前后文。重构方案想改成按会话分组、带前后文、不带工具地判。这里在本机评测集上离线跑一遍新判断，量三件事：已知该记的条目抓到几条，新报出哪些条目，实际用量是多少。另外跑一遍同 Agent 小模型当粗筛的对照。线上的后台轮、world 和队列都不碰。
+
+评测集是本人一台机器上 Claude Code 11/05–11/18 的会话，放在 `artifacts/capture-screen-eval-20261118/`，不进 git。`items.jsonl` 含会话原文，权限 600。下面两个脚本读写的都是这个目录，所以这里只放脚本和提示词。
+
+```bash
+node experiments/world_capture_judge/rejudge.mjs --dry-run                  # 只分批，打印批数和提示词字数
+node experiments/world_capture_judge/rejudge.mjs                            # 判断，默认 sonnet，4 路并发
+node experiments/world_capture_judge/rejudge.mjs --mode screen              # 粗筛对照，默认 haiku
+node experiments/world_capture_judge/rejudge.mjs --tag r2                   # 同一判断再跑一轮，另存一份，量两轮的波动
+node experiments/world_capture_judge/rejudge.mjs --batch '<batch_id>' --tag diag1   # 只重跑一批，诊断某几条为什么判 null
+node experiments/world_capture_judge/report.mjs                             # 对照与用量；--judge sonnet-r2 看第二轮
+```
+
+- `rejudge.mjs` 每批调用一次 `claude -p`，带 `--tools ""`、`--setting-sources ""`，在临时目录里跑。每批结果追加一行到 `rejudge-<mode>-<model>.jsonl`。重跑时跳过已经成功的批，中断了接着跑同一条命令就行。
+- 分批规则：一个会话按顺序切段，每批最多 30 条候选、6 万字，前后各多带 3 条前后文。候选是 300 字及以上的答复。用户消息和短答复只当前后文。续接摘要（`This session is being continued…`）不进任何一批。
+- `judge-prompt.md` 的判断规则抄自 world 插件 `world-source-extract` 技能的两节，版本是 b1d9996。按方案改了三处：按会话读；时刻可以取前后三条里写明的钟点；不读工具。每批单独调用一次，所以「本轮前几批已交的不再交」和「被拒后重交」两条也去掉了。`recorded` 一律给 null，因为现在读到的已记事实里，已经有这批条目后来写进去的内容。
+- `report.mjs` 在终端只打数字。逐条明细写到评测集目录的 `rejudge-report-<轮>.json`（权限 600），给本人逐条判断。

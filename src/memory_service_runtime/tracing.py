@@ -28,19 +28,22 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
   另记答复的错误码：JSON 答复的 error.code，取不到记 HTTP_<状态码>，不记 message（进事务前被拒的、提交之后才出错的都落在这里）。
   input 是 {method, path, query, body}（实际路径、query、请求体），output 是 {status, body}（答复体），按路由分三档记
   （见下「正文」）。插件、直调两路都在这一层；转发跳（world-mcp）不再重复记正文。
-- 事务节点「事务 n · 回执|失败|读」，n 是请求里的先后，从 1 起：从开始借连接到事务结束。metadata 是那一行
-  governed_transaction 运行记录（scope、等连接、等锁、持锁耗时；出了回执的另有动作类型、回执 id、效果任务 id、是否重放）；
+- 事务节点「事务 n · 回执|失败|写|读」，n 是请求里的先后，从 1 起：从开始借连接到事务结束。
+  名字按先后判：失败的叫失败，出了回执的叫回执，都不是、表汇总里有 inserted/updated/deleted 的叫写（来源运行上报、来源
+  导入里不出回执的那几步、工作台的保存一类，11/18 本人定），其余叫读；表汇总取不到（None）的分不出写没写，叫读。只改名字，
+  记不记照旧（C5：写了库、没出回执的仍按读的规则判）。metadata 是那一行 governed_transaction 运行记录（scope、等连接、
+  等锁、持锁耗时；出了回执的另有动作类型、回执 id、效果任务 id、是否重放）；
   失败的另记错误码（运行记录的 outcome）：请求失败了（status ≥400）是 ERROR，被路由接住、请求照样成功的是 WARNING（11/16 定）。
   请求成没成仍看请求节点的 status（C10），不看 level。取到了表汇总的另记 tables_read、tables_written（表名，排好序，按表筛用）。
   input 是这个事务要做的动作：有动作的（service.execute_action、prepare_action、证据上传经 db.record_intent 记下）是
-  {action_type, object_id, expected_version, expected_versions}（有的才带），没有的（读）是 {entry: 路由模板, object_id: 路径
-  参数里的}。output 是 {outcome: committed 或错误码, receipt_id, object_versions（回执里的 id 与版本）, tables: 表汇总}。
+  {action_type, object_id, expected_version, expected_versions}（有的才带），没有动作的（读，以及不出回执的写）是
+  {entry: 路由模板, object_id: 路径参数里的}。output 是 {outcome: committed 或错误码, receipt_id, object_versions（回执里的 id 与版本）, tables: 表汇总}。
 - 阶段节点：等连接（借连接的起止）；等 scope 栅栏锁（栅栏那条 FOR UPDATE 语句的起止，没走到栅栏的不出，语句没返回的
   （等锁超时一类）到事务结束，也就没有执行）；执行（拿到锁起，没走到栅栏的从拿到连接起，到事务结束）。没拿到连接的只有
   等连接。按需画（11/17 定的 F、G）：等连接、等 scope 栅栏锁都不到 STAGE_WAIT_MS（1 ms）的事务不画，Tree 停在事务节点，
   这几个数照旧在事务节点的 metadata 里；任一段到了就三段都画。没拿到连接的、等锁超时的照旧画。
-- 一个请求多于 FOLD_OVER（20）个事务（来源导入）时只展开出回执的和失败的，其余的读并成一个「另有 k 个读事务」：起止取
-  它们最早、最晚，metadata 是 k 和它们等连接、等锁、持锁耗时之和。阶段节点与这个合并节点没有 input、output。
+- 一个请求多于 FOLD_OVER（20）个事务（来源导入）时只展开出回执的和失败的，其余的并成一个「另有 k 个读事务」，其中有写的
+  叫「另有 k 个事务（写 w 个）」：起止取它们最早、最晚，metadata 是 k 和它们等连接、等锁、持锁耗时之和。阶段节点与这个合并节点没有 input、output。
 
 正文（body_rule，11/18 定）：
 - none：NO_BODY 里的（凭证领取、来源提醒的 OAuth 回调、whoami、health）与不在 /v1/ 下的（远程 MCP 的 OAuth 路由，ADR-0017；
@@ -503,15 +506,18 @@ def request_tree(noted: list[dict[str, Any]], *, request_id: str | None, method:
 
 def transactions(noted: list[dict[str, Any]], status: int, clock: Callable[[float], int],
                  entry: Mapping[str, Any]) -> tuple[Node, ...]:
-    """请求节点下的事务节点，按请求里的先后编号（从 1 起）。多于 FOLD_OVER 个时只展开出回执的和失败的，其余的读并成一个
-    「另有 k 个读事务」：起止取它们最早、最晚，metadata 是 k 和等连接、等锁、持锁耗时之和，没有 input、output。"""
+    """请求节点下的事务节点，按请求里的先后编号（从 1 起）。多于 FOLD_OVER 个时只展开出回执的和失败的，其余的并成一个
+    「另有 k 个读事务」（其中有写的叫「另有 k 个事务（写 w 个）」）：起止取它们最早、最晚，metadata 是 k 和等连接、等锁、
+    持锁耗时之和，没有 input、output。"""
     fold = len(noted) > FOLD_OVER
     nodes = [transaction(number, item, status, clock, entry) for number, item in enumerate(noted, 1)
              if not fold or recorded(item["line"])]
     rest = [item for item in noted if not recorded(item["line"])] if fold else []
     if rest:
         lines, spans = [item["line"] for item in rest], [phases(item["marks"], clock) for item in rest]
-        nodes.append(Node(f"另有 {len(rest)} 个读事务", min(stages[0].start for stages in spans),
+        written = sum(1 for item in rest if wrote(item["tables"]))
+        name = f"另有 {len(rest)} 个事务（写 {written} 个）" if written else f"另有 {len(rest)} 个读事务"
+        nodes.append(Node(name, min(stages[0].start for stages in spans),
                           max(stages[-1].end for stages in spans),
                           {"transactions": len(rest), **{key: _total(lines, key)
                                                          for key in ("pool_wait_ms", "lock_wait_ms", "held_ms")}}))
@@ -521,10 +527,10 @@ def transactions(noted: list[dict[str, Any]], status: int, clock: Callable[[floa
 
 def transaction(number: int, item: Mapping[str, Any], status: int, clock: Callable[[float], int],
                 entry: Mapping[str, Any]) -> Node:
-    """「事务 n · 回执|失败|读」：从开始借连接到事务结束（没拿到连接的到放弃借）。metadata 是运行记录那一行（不带 outcome），
+    """「事务 n · 回执|失败|写|读」：从开始借连接到事务结束（没拿到连接的到放弃借）。metadata 是运行记录那一行（不带 outcome），
     失败的另记错误码：请求失败了（status ≥400）是 ERROR，被路由接住、请求照样成功的是 WARNING（11/16 定）；取到了表汇总的
     另记 tables_read、tables_written（表名，排好序，按表筛用）。input 是这个事务要做的动作（db.record_intent），没有动作
-    的是读的入口 entry；output 是结局（outcome 是 committed 或错误码，提交了的回执 id 与对象版本）和表汇总 tables。"""
+    的（读、不出回执的写）是入口 entry；output 是结局（outcome 是 committed 或错误码，提交了的回执 id 与对象版本）和表汇总 tables。"""
     line = item["line"]
     failed = line.get("outcome") != "committed"
     metadata = {key: value for key, value in line.items() if key != "outcome"}
@@ -541,10 +547,16 @@ def transaction(number: int, item: Mapping[str, Any], status: int, clock: Callab
         output["object_versions"] = item["versions"]
     output["tables"] = tables
     stages = phases(item["marks"], clock)
-    return Node(f"事务 {number} · {'失败' if failed else '回执' if line.get('receipt_id') else '读'}",
+    kind = "失败" if failed else "回执" if line.get("receipt_id") else "写" if wrote(tables) else "读"
+    return Node(f"事务 {number} · {kind}",
                 stages[0].start, stages[-1].end, metadata, ("ERROR" if status >= 400 else "WARNING") if failed else None,
                 metadata.get("error_code"), stages if waited(item["marks"]) else (),
                 capped(item["intent"] or dict(entry)), capped(output))
+
+
+def wrote(tables: Mapping[str, Any] | None) -> bool:
+    """表汇总里有写（inserted、updated、deleted 任一有表）；取不到表汇总（None）的算没写。"""
+    return tables is not None and any(tables.get(kind) for kind in TABLE_KINDS[1:])
 
 
 def waited(marks: Marks) -> bool:

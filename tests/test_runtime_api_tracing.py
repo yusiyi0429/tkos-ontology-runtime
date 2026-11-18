@@ -60,7 +60,8 @@ REQUEST_KEYS = {"request_id", "method", "route", "status", "duration_ms", "trans
 TRANSACTION_KEYS = {"scope_id", "pool_wait_ms", "lock_wait_ms", "held_ms", "tables_read", "tables_written"}
 # 假连接一开始就在 pg_stat_xact_user_tables 里的数：同一连接上前几个事务没刷出去的，表汇总要减掉。
 LEFTOVER = {1: ["gov_credentials", 5, 0, 0, 0], 2: ["gov_scopes", 2, 0, 0, 0], 3: ["gov_action_receipts", 1, 1, 0, 0],
-            4: ["gov_world_events", 0, 3, 0, 0], 5: ["gov_world_event_subjects", 0, 0, 0, 0]}
+            4: ["gov_world_events", 0, 3, 0, 0], 5: ["gov_world_event_subjects", 0, 0, 0, 0],
+            6: ["gov_world_app_source_imports", 0, 0, 0, 0]}
 CONNS: list = []  # 这个用例里用过的假连接
 
 
@@ -176,19 +177,21 @@ def _app(tracer=None, env=None) -> FastAPI:
 
     @app.post("/v1/imports")
     def imports(body: dict, authorization: str = Header()):  # 来源导入一类：一个请求里几个事务、几张回执
-        with db._governed(_Conn(), authorization, 0.0):
-            pass  # 认身份、核选择，不出回执
+        with db._governed(conn := _Conn(), authorization, 0.0):
+            conn.wrote(6, inserted=1)  # 认身份、核选择、记下收到了：写了库，不出回执
         for receipt in (RECEIPT, OTHER_RECEIPT):
             with db._governed(_Conn(), authorization, 0.0):
                 db.record_action({"action_type": "record_event", "receipt_id": receipt}, replayed=receipt == OTHER_RECEIPT)
         return {"imports": 2}
 
     @app.post("/v1/batch")
-    def batch(plan: str, authorization: str = Header()):  # 导入一类的大请求：plan 一个字一个事务（r 读、R 回执、f 接住的失败）
-        for kind in plan:
+    def batch(plan: str, authorization: str = Header()):  # 导入一类的大请求：plan 一个字一个事务（r 读、w 写了库不出回执、
+        for kind in plan:                                  # R 回执、f 接住的失败）
             try:
-                with db._governed(_Conn(), authorization, 0.5):
-                    if kind == "R":
+                with db._governed(conn := _Conn(), authorization, 0.5):
+                    if kind == "w":
+                        conn.wrote(6, inserted=1, updated=1)
+                    elif kind == "R":
                         db.record_action({"action_type": "record_event", "receipt_id": RECEIPT}, replayed=False)
                     elif kind == "f":
                         raise GovernedError("NOT_FOUND", f"读回失败：{PRIVATE}")
@@ -335,10 +338,13 @@ def _app(tracer=None, env=None) -> FastAPI:
         return {"echo": body}
 
     @app.post("/v1/stats/{how}")
-    def stats(how: str, authorization: str = Header()):  # 表汇总取不到：查视图出错（broken）、事务体里有语句失败（inerror）
-        conn = _Conn(stats="broken" if how == "broken" else "ok")
+    def stats(how: str, authorization: str = Header()):  # 表汇总取不到：查视图出错（broken）、事务体里有语句失败（inerror）；
+        conn = _Conn(stats="ok" if how == "inerror" else "broken")  # unknown：查视图出错，又写了库、不出回执
         try:
             with db._governed(conn, authorization, 0.0):
+                if how == "unknown":
+                    conn.wrote(6, inserted=1)
+                    return {"saved": True}
                 if how == "inerror":
                     conn.info.transaction_status = TransactionStatus.INERROR
                     raise psycopg.errors.DivisionByZero("division by zero")
@@ -512,7 +518,7 @@ def test_a_transaction_that_did_not_wait_has_no_phase_nodes(governed):
     assert client.post("/v1/batch?plan=R", headers=headers).status_code == 200  # 借连接 0.5 ms，不到 1 ms
     assert client.post("/v1/fenced?lent=0&wait=0", headers=headers).status_code == 200
     imports, batch, quick = fake.roots()
-    assert _shape(imports) == ("POST /v1/imports", ("事务 1 · 读",), ("事务 2 · 回执",), ("事务 3 · 回执",))
+    assert _shape(imports) == ("POST /v1/imports", ("事务 1 · 写",), ("事务 2 · 回执",), ("事务 3 · 回执",))
     assert _shape(batch) == ("POST /v1/batch", ("事务 1 · 回执",))
     assert _shape(quick) == ("POST /v1/fenced", ("事务 1 · 回执",))
     [receipt] = quick.children
@@ -616,10 +622,13 @@ def test_every_transaction_of_one_request_is_a_numbered_child_of_its_one_request
     assert response.status_code == 200
     [sent] = fake.sent
     assert sent.trace_id == TRACE_ID and sent.root.metadata["transactions"] == 3
-    assert _shape(sent.root) == ("POST /v1/imports", ("事务 1 · 读",), ("事务 2 · 回执",),
+    assert _shape(sent.root) == ("POST /v1/imports", ("事务 1 · 写",), ("事务 2 · 回执",),
                                  ("事务 3 · 回执",))  # 都没等过，不画阶段
     read, first, second = sent.root.children
     assert set(read.metadata) == TRANSACTION_KEYS and read.level is None
+    # 11/18 本人定：没出回执、表汇总里写了库的叫「写」，不叫「读」；记不记照旧（C5）。
+    assert read.metadata["tables_written"] == ["gov_world_app_source_imports"]
+    assert read.output["tables"]["inserted"] == {"gov_world_app_source_imports": 1}
     assert [(node.metadata["receipt_id"], node.metadata["replayed"]) for node in (first, second)] == [
         (RECEIPT, False), (OTHER_RECEIPT, True)]
     assert read.end <= first.start and first.end <= second.start  # 按请求里的先后
@@ -652,6 +661,8 @@ def test_more_than_twenty_transactions_fold_the_reads_into_one_node_with_their_t
 @pytest.mark.parametrize(("plan", "names"), [
     ("r" * 19 + "R", [f"事务 {n} · 读" for n in range(1, 20)] + ["事务 20 · 回执"]),  # 正好 20 个：都展开
     ("r" * 25, ["另有 25 个读事务"]),  # 全是读（抽中了）：只有并成的那一个
+    ("r" * 18 + "wR", [f"事务 {n} · 读" for n in range(1, 19)] + ["事务 19 · 写", "事务 20 · 回执"]),
+    ("w" * 3 + "r" * 20 + "R", ["另有 23 个事务（写 3 个）", "事务 24 · 回执"]),  # 写了库的照旧并进去，名字里点出几个写
 ])
 def test_twenty_transactions_are_all_shown_and_an_all_read_request_folds_whole(governed, plan, names):
     fake = FakeSender()
@@ -1141,6 +1152,28 @@ def test_a_summary_that_cannot_be_taken_is_none_and_the_request_is_unchanged(gov
     stats = [query for query in conns[0].statements if "pg_stat_xact_user_tables" in query]
     assert len(stats) == queried
     assert not [line for line in governed if line["event"] == "tracing_skipped"]
+
+
+def test_a_write_whose_summary_cannot_be_taken_is_still_named_a_read(governed):
+    """11/18：分不出写没写（表汇总是 None）的不出回执的事务叫读。"""
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    assert client.post("/v1/stats/unknown", headers={"Authorization": "agent"}).status_code == 200
+    [root] = fake.roots()
+    assert _shape(root) == ("POST /v1/stats/{how}", ("事务 1 · 读",))
+    assert root.children[0].output["tables"] is None
+
+
+@pytest.mark.parametrize(("rate", "kept"), [(0.0, False), (1.0, True)])
+def test_a_write_without_a_receipt_is_still_kept_by_the_read_rules(governed, rate, kept):
+    """11/18：叫「写」只是改名字；不出回执的写照旧按读的规则判记不记（C5）：不空、不慢、没抽中就不记，抽中了带读的那组字段。"""
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake, rate=rate)))
+    assert client.post("/v1/batch?plan=w", headers={"Authorization": "agent"}).status_code == 200
+    roots = fake.roots()
+    assert bool(roots) is kept
+    if kept:
+        assert _shape(roots[0]) == ("POST /v1/batch", ("事务 1 · 写",)) and roots[0].metadata["sampled"] is True
 
 
 def test_the_sdk_mask_wipes_credentials_but_leaves_the_table_summary_alone():

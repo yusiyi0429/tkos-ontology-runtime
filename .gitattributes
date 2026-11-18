@@ -1,0 +1,7 @@
+# ADR-0026：World Capture 启动程序的 Go 源码和 sh 脚本固定按 LF 检出（Windows 上的 Git 默认转成 CRLF，重编出的哈希就对不上）；
+# 编好的二进制不做换行转换。
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+*.sh text eol=lf
+plugins/world-capture/bin/capture-* binary

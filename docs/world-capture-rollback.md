@@ -14,7 +14,7 @@
 - 想沿用 `7fc5a7be…`、并且已送出的不再重送，就能退回，但要满足三条前提：
   1. 组件目录还在，尤其是 `settings.json`。组件靠它里面的 `device_id` 和 `selection_id` 认出原选择。
   2. 留着一份最后的组件构建。
-  3. 回退时把插件已经处理过的条目写进组件的检查点：world-capture 插件 0.1.4 起用 `capture.sh export claude` 做（第 3 节）。
+  3. 回退时把插件已经处理过的条目写进组件的检查点：world-capture 插件 0.1.4 起用 `export claude` 子命令做（第 3 节）。
 - 要沿用原选择，第 3 条就省不掉。组件碰到 `IDEMPOTENCY_CONFLICT`（409）或 422 不会处理（读源码）：
   - `connection.mjs:32` 把它们当成连接失败，`index.mjs:387` 把这一批记成 `unknown`。
   - 这份没送完的计划存进检查点，下次运行原样先重放；重放失败就直接返回（`checkpoint.mjs:78–82`）。
@@ -55,9 +55,9 @@
 
 Codex 那边不用停，但有个副作用。组件一采集，插件对所有格式的后台轮都会暂停，Codex 也在内（`capture.sh:246`；README「起轮决定」原话：「不管组件采的是哪种会话」）。回退期间，Codex 的条目照常排队，但送不出去；等 Codex 的钩子触发一次，就会写下 `paused.json`，日进展查漏报 `paused`。怎么处理已定，见第 8 节第 3 条。
 
-## 3. 把插件处理过的条目写进组件检查点：`capture.sh export claude`
+## 3. 把插件处理过的条目写进组件检查点：`export claude`
 
-这一步是迁移（`capture.sh import`）的反方向，由 world-capture 插件 0.1.4 起的 `export` 子命令做，参数、拒绝原因和返回见 `plugins/world-capture/README.md`「回退到组件」。组件目录只改检查点这一个文件，改之前的原样存进插件目录的 `export/`。
+这一步是迁移（`import`）的反方向，由 world-capture 插件 0.1.4 起的 `export` 子命令做，参数、拒绝原因和返回见 `plugins/world-capture/README.md`「回退到组件」。组件目录只改检查点这一个文件，改之前的原样存进插件目录的 `export/`。
 
 **脚本核不了、要先做到的：**
 
@@ -66,12 +66,12 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 
 **由 Agent 在对话里做，按顺序：**
 
-`capture.sh` 在已装的 world-capture 插件目录的 `hooks/` 里。插件停用后目录还在，找法同 world 插件 `world-capture-start` 技能开头那段：读 `~/.claude/plugins/installed_plugins.json`，取 `world-capture@tkos-world` 的 `installPath`。
+子命令经已装的 world-capture 插件目录 `bin/` 里的包装调：`sh "<插件目录>/bin/run.sh" export claude …`（0.1.6 及以前没有 `bin/`，调 `sh "<插件目录>/hooks/capture.sh" export claude …`，参数和返回一样）。插件停用后目录还在，找法同 world 插件 `world-capture-start` 技能开头那段：读 `~/.claude/plugins/installed_plugins.json`，取 `world-capture@tkos-world` 的 `installPath`。
 
-1. 不带文件跑一次 `capture.sh export claude`。它什么都不写，交回要读回的条目（`readback`）、至少新增几条（`added`，不含读回会找到的）、要不要置空组件没收尾的计划（`pending_cleared`）、至少有几条留给组件重判（`rejudge`，读回没找到的做的时候再加上），以及有没有在跑的轮（`round_running`）。
+1. 不带文件跑一次 `export claude`。它什么都不写，交回要读回的条目（`readback`）、至少新增几条（`added`，不含读回会找到的）、要不要置空组件没收尾的计划（`pending_cleared`）、至少有几条留给组件重判（`rejudge`，读回没找到的做的时候再加上），以及有没有在跑的轮（`round_running`）。
 2. 用 `world_app_sources_read` 读 `7fc5a7be…`，原样存成选择记录文件。
 3. 用 `world_app_sources_imports`（`selection_id` 填 `7fc5a7be…`）翻完所有页，把每页的 `items` 接起来，写成读回记录文件 `{"selection_id": "7fc5a7be…", "complete": true, "imports": [...]}`。翻完才写 `complete: true`。
-4. 跑 `capture.sh export claude <选择记录文件> <读回记录文件>`，把返回的几个数报给本人。
+4. 跑 `export claude <选择记录文件> <读回记录文件>`，把返回的几个数报给本人。
    - 拒绝 `round_running`：Claude 那一项已经摘掉，不会再起新的一轮；等手上那一轮结束（`round.lock/` 不在了，或者比硬时限老 10 分钟以上，大约 30 分钟），再跑一次同样的命令，它按 `export.json` 接着做。
    - `state_unwritable`、`component_unwritable`、`failed` 也是在摘掉那一项以后才可能出现的，处理后同样再跑一次接着做。
    - 其余拒绝什么都没写，按原因处理后再跑。`selection_not_active` 或 `selection_version_changed` 表示 world 里的选择已经变了，不要往下做，回来找本人。
@@ -159,7 +159,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 修好以后切回插件，照决定八再做一次迁移，不用另写做法：
 
 1. 在组件里点「停止采集」，退出组件，关掉开机运行。
-2. 由 Agent 调 `capture.sh import claude`。`import` 读的是组件当时的检查点，回退期间组件送出的也在里面；`delivered/` 里已有的不重记，`config.json` 里 Claude 那一项由它写回。
+2. 由 Agent 调 `import claude` 子命令（调法同第 3 节）。`import` 读的是组件当时的检查点，回退期间组件送出的也在里面；`delivered/` 里已有的不重记，`config.json` 里 Claude 那一项由它写回。
 3. 再用 `claude plugin enable world-capture@tkos-world` 启用插件。
 
 回退前插件 `results/`、`queue/` 里留下的条目，`export` 没交出去，切回以后插件会照旧处理：回退期间组件已经处理过的，`import` 记进 `delivered/` 后跳过；没处理过的，插件送它回退前的判断，world 拒了就重判、报冲突就读回（README「后台轮」），不会卡住。

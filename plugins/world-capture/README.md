@@ -5,9 +5,10 @@
 拆成单独的插件，是因为 Codex 在插件里任何一个文件变了以后都要本人重新信任一次钩子；`world` 经常发版，采集逻辑很少变。
 
 - `hooks/claude.json`、`hooks/codex.json`：会话开始（新开或恢复）、每轮结束、会话结束三个钩子。
-- `hooks/capture.sh`：macOS 15 及以上，只用系统的 `/bin/sh`、`/usr/bin/jq`、`/usr/bin/openssl`。读取规则在 `hooks/capture.jq`，后台轮的数据部分在 `hooks/round.jq`，「开始采集」、迁移与回退的四个子命令的规则在 `hooks/setup.jq`。
-- `hooks/capture.ps1`：Windows PowerShell 5.1（`powershell.exe`），JSON 用 .NET 的 `JavaScriptSerializer`，SHA-256 用 .NET。文件带 UTF-8 BOM，注释以外只有 ASCII。
-- `hooks/round-prompt.md`：后台轮的提示词。
+- `bin/run.sh`、`bin/run.ps1`：钩子与子命令的包装。挑出这台机器的二进制（`bin/capture-darwin-arm64`、`capture-darwin-amd64`、`capture-windows-amd64.exe`、`capture-windows-arm64.exe`），参数原样交给它，退出码原样交回；stdin 不经包装的手。`run.ps1` 带 UTF-8 BOM，代码只有 ASCII。
+- `launcher/`：启动程序的 Go 源码，只用标准库。`build.sh` 编出四个二进制，再打出各自的 SHA-256。二进制随插件一起提交，改了源码就重编、一起提交。Go 钉在 1.27.3（`go.mod` 的 toolchain 一行，`mise.toml`），编的时候用 `CGO_ENABLED=0`、`-trimpath`、`-buildvcs=false`、`-ldflags="-s -w"`：同样的源码、Go 版本和参数，谁编出来哈希都一样（源码要按 LF 检出）。macOS 15 及以上；不用 jq、openssl。
+- `hooks/round-prompt.md`：后台轮的提示词，启动程序当数据文件读。
+- `hooks/capture.sh`、`capture.jq`、`round.jq`、`setup.jq`、`capture.ps1`：0.1.6 的两份启动脚本。钩子不再调它们，留作对照：同样的输入下启动程序写下的东西与 `capture.sh` 逐字节相同。启动程序跑稳以后删掉。
 
 ## 安装
 
@@ -23,12 +24,12 @@ Codex 装好以后第一次开会话会弹「Hooks need review」，选信任；
 ## 命令行
 
 ```sh
-capture.sh  <claude|codex> <事件>   # 钩子：stdin 是钩子的 JSON：session_id、transcript_path、hook_event_name
-capture.ps1 <claude|codex> <事件>
-capture.sh  <check|enable|import> <claude|codex> [选择记录文件]   # 「开始采集」那次对话里的 Agent 调用
-capture.ps1 <check|enable|import> <claude|codex> [选择记录文件]
-capture.sh  export <claude|codex> [选择记录文件 读回记录文件]      # 回退到组件时调用
-capture.ps1 export <claude|codex> [选择记录文件 读回记录文件]
+bin/run.sh  <claude|codex> <事件>   # 钩子：stdin 是钩子的 JSON：session_id、transcript_path、hook_event_name
+bin/run.ps1 <claude|codex> <事件>   # Windows；Codex 的 commandWindows 本来就在 PowerShell 里跑，直接调这台机器架构的 exe
+bin/run.sh  <check|enable|import> <claude|codex> [选择记录文件]   # 「开始采集」那次对话里的 Agent 调用
+bin/run.ps1 <check|enable|import> <claude|codex> [选择记录文件]
+bin/run.sh  export <claude|codex> [选择记录文件 读回记录文件]      # 回退到组件时调用
+bin/run.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 ```
 
 钩子只读 stdin 里的 `transcript_path`，事件取命令行参数。任何情况下退出码都是 0，标准输出和标准错误都不写：Agent 会解析钩子的标准输出，Stop 钩子输出 `{"decision":"block"}` 会拦住会话。四个子命令见「开始采集与迁移」「回退到组件」。
@@ -36,13 +37,13 @@ capture.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 以下情况直接退出，什么都不写：
 
 - 环境变量 `WORLD_AUTO_EXTRACT_ROUND` 非空（后台轮里加载的钩子）。
-- sh 版：`uname -s` 是 `MINGW*`、`MSYS*` 或 `CYGWIN*`。装了 Git Bash 的 Windows 会把 Claude Code 那一行钩子整行交给 Git Bash，PowerShell 那段已经跑过。
+- `run.sh`：`uname -s` 不是 Darwin。装了 Git Bash 的 Windows 会把 Claude Code 那一行钩子整行交给 Git Bash，PowerShell 那段已经跑过。子命令这时交回拒绝：`MINGW*`、`MSYS*`、`CYGWIN*` 上是 `use_powershell`，别的系统上是 `not_macos`（`check` 交 `supported: false`）。
 - Agent 不是 `claude` 或 `codex`，事件名不全是字母。
 - `config.json` 不存在，或其中没有这种 Agent 的合用项。
 - `transcript_path` 不是绝对路径、不以 `.jsonl` 结尾、不是普通文件，或是符号链接（Windows 上是重解析点）。
-- `transcript_path` 不在这一项的 `folder`（「开始采集」时确认过的文件夹）下面。sh 版按实际所在的目录比（`cd -P`），用 `..` 或文件夹里的符号链接绕到外面的不算；ps1 版把路径规范化后比前缀（不区分大小写），并要求从文件夹往下到文件所在目录的每一层都不是重解析点。
+- `transcript_path` 不在这一项的 `folder`（「开始采集」时确认过的文件夹）下面。Mac 上按实际所在的目录比（同 `cd -P`），用 `..` 或文件夹里的符号链接绕到外面的不算；Windows 上把路径规范化后比前缀（不区分大小写），并要求从文件夹往下到文件所在目录的每一层都不是重解析点。
 
-钩子拉起脱离的进程后马上返回：sh 版用 `nohup /bin/sh capture.sh __worker …  &`，ps1 版用 `Start-Process -WindowStyle Hidden`，会话文件路径经环境变量 `TKOS_CAPTURE_TRANSCRIPT` 传给新进程。
+钩子拉起脱离的进程（同一个程序的 `__worker` 模式）后马上返回，会话文件路径经环境变量 `TKOS_CAPTURE_TRANSCRIPT` 传给新进程。Mac 上新进程另起一个会话、不理会 HUP（同 `nohup`）；Windows 上是没有控制台的 `DETACHED_PROCESS`，先试着脱离钩子所在的作业对象，作业不许时退回不脱离作业。
 
 ## 环境变量
 
@@ -51,14 +52,14 @@ capture.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 | `TKOS_CAPTURE_HOME` | 本机状态目录。不设时是 `$HOME/.tkos-world/capture`（Windows 是 `%USERPROFILE%\.tkos-world\capture`）。 |
 | `TKOS_CAPTURE_FOREGROUND` | 为 `1` 时在钩子进程里直接读，不脱离。测试用。 |
 | `TKOS_CAPTURE_DECISION_FILE` | 设了才把起轮决定写到这个路径。测试用。 |
-| `TKOS_CAPTURE_JQ` | 只有 sh 版：换掉 `/usr/bin/jq` 的路径。测试用它模拟没有 jq 的机器。 |
+| `TKOS_CAPTURE_OS_VERSION` | 只在 Mac 上：换掉系统版本（`sw_vers -productVersion` 的结果）。测试用它模拟低于 15 的机器。 |
 | `TKOS_CAPTURE_CLAUDE`、`TKOS_CAPTURE_CODEX` | 后台轮用的程序。不设时在钩子环境的 `PATH` 里找，再找常见的安装位置（Mac 上 `~/.local/bin/claude`、`$CLAUDE_CODE_EXECPATH`、`/Applications/Codex.app`、`/Applications/ChatGPT.app` 里的 codex；Windows 上 `%USERPROFILE%\\.local\\bin\\claude.exe`、`%APPDATA%\\npm\\codex.cmd`）。设了但文件不在，就记「找不到程序」。 |
 | `TKOS_CAPTURE_CLAUDE_MODEL` | Claude Code 后台轮的模型，默认 `sonnet`（与原来的自动整理相同）。 |
 | `TKOS_CAPTURE_ROUND_LIMIT` | 一轮的硬时限（秒），默认 1200。测试用它把时限调短。 |
 
 ## 本机状态目录
 
-目录 0700、文件 0600（sh 版 `umask 077` 加 `chmod`）。Windows 上用 `icacls` 把状态目录收到当前用户和 SYSTEM，子目录和文件继承。所有文件都先写临时文件再改名。
+目录 0700、文件 0600（Mac 上 `umask 077` 加 `chmod`，起的 CLI 也照这个建文件）。Windows 上用 `icacls` 把状态目录收到当前用户和 SYSTEM，子目录和文件继承。所有文件都先写临时文件再改名。JSON 按 `jq -c` 的写法写：键照插入的顺序，读进来的数字原样写回，`0x7F` 写成 `\u007f`，非 ASCII 原样。
 
 | 路径 | 内容 | 谁写 |
 | --- | --- | --- |
@@ -141,7 +142,7 @@ capture.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 
 ## 后台轮
 
-一轮在读增量的那个脱离进程里跑，先建 `round.lock/`（Mac 上 `mkdir`，Windows 上 `New-Item -ItemType Directory`，要么建成、要么失败）。锁比硬时限再老 10 分钟，就当持锁的进程已经不在了，挪开重来。
+一轮在读增量的那个脱离进程里跑，先建 `round.lock/`（建目录：要么建成、要么失败）。锁比硬时限再老 10 分钟，就当持锁的进程已经不在了，挪开重来。
 
 每次模型调用是一次单独的 `claude -p` 或 `codex exec`，提示词从标准输入交，工作目录是空的 `work/`，环境只带 `HOME`、用户名、系统 `PATH` 加程序所在目录（Windows 上再接上钩子环境的 `PATH`：npm 装的 `codex.cmd` 要找 node，node 不在同一个目录）、`LANG`、临时目录、`CLAUDE_CONFIG_DIR` 或 `CODEX_HOME`（设了才带），以及 `WORLD_AUTO_EXTRACT_ROUND=<round_id>`：后台轮加载的 world 插件的钩子靠它一进来就退出。claude 另带 `ENABLE_CLAUDEAI_MCP_SERVERS=false`：账号上的 claude.ai 连接器连上后，claude 会把它们的工具定义补发进下一次请求（本机实测约 12 万 token），`--setting-sources`、`--tools`、`--disallowedTools` 都拦不住，这个变量把它们关掉（0.1.7 起）。三种调用各自只放行这几个 world 工具：
 
@@ -214,7 +215,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 
 ## 开始采集与迁移
 
-三个子命令给「开始采集」那次对话里的 Agent 用（流程在 `world` 插件的 `world-capture-start` 技能里）。每次在标准输出上交一行 JSON（ps1 版按 UTF-8 写），标准错误不写；`enable`、`import` 拒绝时退出码 1，交回 `{"ok":false,"reason":"…"}`，什么都不写。选择记录文件是 world 交回的 `selection` 对象（`world_app_sources_select` 或 `world_app_sources_read`），原样存成 JSON。
+三个子命令给「开始采集」那次对话里的 Agent 用（流程在 `world` 插件的 `world-capture-start` 技能里）。每次在标准输出上交一行 JSON（UTF-8），标准错误不写；`enable`、`import` 拒绝时退出码 1，交回 `{"ok":false,"reason":"…"}`，什么都不写。选择记录文件是 world 交回的 `selection` 对象（`world_app_sources_select` 或 `world_app_sources_read`），原样存成 JSON。
 
 **`check <Agent>`**：什么都不写。不支持的机器交回 `supported: false` 和原因（同 `unsupported.json` 的 `reason`）。支持时交回：
 
@@ -290,7 +291,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 | 开头摘要的长度 | 4096 字节，且不超过已读字节数 | ADR 决定一写的 4 KiB；限于已读部分，小文件续写不误判 |
 | 起轮的等待 | 30 分钟 | 与现在的自动整理相同 |
 | 临时目录残留 | 超过一天删掉 | 正常运行结束时就删了，残留只来自中途被杀的运行 |
-| `first_seen_at` 的精度 | 秒 | `date -u` 只到秒，两份脚本写同一种格式 |
+| `first_seen_at` 的精度 | 秒 | 与 0.1.6 的两份脚本同一种格式（`date -u` 只到秒） |
 | 每批、每轮 | 100 条一批、5 批一轮 | 原来是 20 条一批（同组件）。每次判断调用都固定带着系统提示和工具 schema，按请求次数重复计；本人队列（11/17，2375 条）原文中位数 113 字、平均约 480 字，20 条一批原文只有几千字，固定部分占了大头。一批原文合计仍不超过 60000 字 |
 | 回执的积压清单 | 最早 20 条，条数照实报 | 要求 world 服务已允许清单只列一部分（有积压时至少列一条）；旧服务端要求列满 `min(积压, 200)` 条，会对回执报 422，所以先部署服务、再发这一版插件 |
 | 两轮的间隔 | 30 分钟，连续失败翻倍，最长 4 小时 | 与原来的自动整理相同 |

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { capture, extractionPending, prepareSourceLocation } from '../../packages/world-capture/index.mjs';
 import { CLAUDE, CODEX, rows } from './fixtures.mjs';
 import { FORMAT, SELECTION, calls, componentDir, delivered, hook, item, queue, repo, results, rounds, sandbox, setup, transcript,
-  windows, world, worldState } from './harness.mjs';
+  UNSUPPORTED, windows, world, worldState } from './harness.mjs';
 
 const DEVICE_ID = '5d7d2c8e-1f3a-4b6c-9d0e-2a4b6c8d0e1f';
 const OTHER_DEVICE = '0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9';
@@ -100,11 +100,11 @@ test('check：设备 id 先用 config.json 的，没有再用组件的；已在�
     open_at_login: true });
 });
 
-test('check：不支持的机器照实说原因，不写 unsupported.json 以外的东西', { skip: windows && '只有 sh 版能换掉 jq' }, t => {
+test('check：不支持的机器照实说原因，不写 unsupported.json 以外的东西', { skip: windows && 'Windows 上没有不支持的情形' }, t => {
   const s = sandbox(t, { config: false });
-  const { status, out } = setup(s, 'check', 'claude', undefined, { TKOS_CAPTURE_JQ: '/nonexistent/jq' });
+  const { status, out } = setup(s, 'check', 'claude', undefined, UNSUPPORTED.env);
   assert.equal(status, 0);
-  assert.deepEqual([out.supported, out.reason, out.system], [false, 'jq_missing', 'Darwin']);
+  assert.deepEqual([out.supported, out.reason, out.system], [false, UNSUPPORTED.reason, 'Darwin']);
   assert.deepEqual(readdirSync(s.home), []);
 });
 
@@ -191,8 +191,8 @@ test('enable：选择对不上这台设备、这种 Agent、对话确认或确�
   assert.deepEqual(setup(fresh, 'enable', 'claude', selectionFile(fresh, view('claude', { device: 'not-a-uuid' }))).out,
     { ok: false, reason: 'device_mismatch' }, '新设备的 id 要是 check 起的 UUID');
   if (!windows) {
-    const { status, out } = setup(fresh, 'enable', 'claude', selectionFile(fresh, view('claude')), { TKOS_CAPTURE_JQ: '/nonexistent/jq' });
-    assert.deepEqual([status, out], [1, { ok: false, reason: 'jq_missing' }]);
+    const { status, out } = setup(fresh, 'enable', 'claude', selectionFile(fresh, view('claude')), UNSUPPORTED.env);
+    assert.deepEqual([status, out], [1, { ok: false, reason: UNSUPPORTED.reason }]);
   }
   assert.deepEqual(readdirSync(fresh.home), []);
 });

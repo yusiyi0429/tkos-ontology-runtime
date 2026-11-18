@@ -31,7 +31,8 @@ for (const agent of ['claude', 'codex']) {
     const queued = new Map(queue(s, agent).map(e => [e.value.text, e.value]));
     hook(s, { agent });
     const made = calls(s);
-    assert.deepEqual(made.map(c => c.kind), ['judge', 'send', 'report']);
+    // 一次都没调到替身时，看这一轮记下的失败在哪一步。
+    assert.deepEqual(made.map(c => c.kind), ['judge', 'send', 'report'], JSON.stringify(rounds(s)));
     const [round] = rounds(s);
     for (const [n, c] of made.entries()) {
       assert.equal(c.env.WORLD_AUTO_EXTRACT_ROUND, round.round_id, '后台轮里的钩子靠它一进来就退出');
@@ -476,12 +477,15 @@ test('projects 下本人自己留了东西的目录不删', t => {
   assert.equal(existsSync(join(s.profile, '.claude', 'projects', slug, 'memory', 'note.md')), true);
 });
 
-test('插件里只有钩子、两份脚本和它们的规则文件、后台轮提示词；两份脚本里的 world 地址与 world 插件逐字一致', () => {
+test('插件里只有钩子、包装与启动程序、它的源码、后台轮提示词和 0.1.6 的旧脚本；里面的 world 地址与 world 插件逐字一致', () => {
   const root = join(hooks, '..');
-  assert.deepEqual(readdirSync(root).sort(), ['.claude-plugin', '.codex-plugin', 'README.md', 'hooks', 'plugin.json']);
+  assert.deepEqual(readdirSync(root).sort(), ['.claude-plugin', '.codex-plugin', 'README.md', 'bin', 'hooks', 'launcher', 'plugin.json']);
   assert.deepEqual(readdirSync(hooks).sort(), ['capture.jq', 'capture.ps1', 'capture.sh', 'claude.json', 'codex.json',
     'round-prompt.md', 'round.jq', 'setup.jq']);
+  const bin = readdirSync(join(root, 'bin')).sort();
+  assert.deepEqual(bin.filter(name => !/^capture-(darwin|windows)-(amd64|arm64)(\.exe)?$/.test(name)), ['run.ps1', 'run.sh']);
   const url = WORLD_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(readFileSync(join(root, 'launcher', 'round.go'), 'utf8'), new RegExp(`^const worldURL = "${url}"$`, 'm'));
   assert.match(readFileSync(join(hooks, 'capture.sh'), 'utf8'), new RegExp(`^WORLD_URL=${url}$`, 'm'));
   assert.match(readFileSync(join(hooks, 'capture.ps1'), 'utf8'), new RegExp(`^  \\$script:WorldUrl = '${url}'$`, 'm'));
 });

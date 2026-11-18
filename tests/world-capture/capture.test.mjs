@@ -1,5 +1,5 @@
-// 对照测试：同一组样例分别交给 Node 库（packages/world-capture）和本机的启动脚本（Mac 上 capture.sh，Windows 上
-// capture.ps1），要求队列里每一条的 item_id、item_version、locator、role、text、reported_at 与库逐字相同。
+// 对照测试：同一组样例分别交给 Node 库（packages/world-capture）和本机的启动程序（harness.mjs 的 IMPL：默认是 Go 程序，
+// 经 bin/ 的包装调），要求队列里每一条的 item_id、item_version、locator、role、text、reported_at 与库逐字相同。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync,
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { capture, prepareSourceLocation } from '../../packages/world-capture/index.mjs';
 import { CLAUDE, CODEX, fixtures, rows } from './fixtures.mjs';
-import { environment as harnessEnvironment } from './harness.mjs';
+import { IMPL, UNSUPPORTED, environment as harnessEnvironment, invocationOf, parityCall, sandboxRoot } from './harness.mjs';
 
 const windows = process.platform === 'win32';
 const hooks = fileURLToPath(new URL('../../plugins/world-capture/hooks/', import.meta.url));
@@ -22,10 +22,11 @@ const FROM = '2026-10-01T00:00:00Z';
 const fixture = name => fixtures.find(f => f.name === name);
 const whole = f => Buffer.concat(f.turns);
 
-function sandbox(t, { agents = ['claude', 'codex'], from = FROM } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'world-capture-plugin-'));
+// parity：对照时这个沙箱里 sh 版和 Go 程序本来就不同的原因（parity.mjs 照样列出，不算失败）。
+function sandbox(t, { agents = ['claude', 'codex'], from = FROM, parity } = {}) {
+  const root = sandboxRoot(t, 'world-capture-plugin-', { real: false });
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
-  const s = { root, home: join(root, 'home', '.tkos-world', 'capture'), profile: join(root, 'profile'), sessions: join(root, 'sessions') };
+  const s = { root, test: t.fullName, parityExpected: parity, home: join(root, 'home', '.tkos-world', 'capture'), profile: join(root, 'profile'), sessions: join(root, 'sessions') };
   mkdirSync(s.profile, { recursive: true });
   mkdirSync(s.sessions, { recursive: true });
   if (agents.length) writeConfig(s, agents, from);
@@ -50,9 +51,6 @@ function environment(s, extra = {}) {
   return env;
 }
 
-const command = (agent, event) => windows
-  ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(hooks, 'capture.ps1'), agent, event]]
-  : ['/bin/sh', [join(hooks, 'capture.sh'), agent, event]];
 
 function payload(s, transcript, event) {
   return JSON.stringify({ session_id: 'syn-session', transcript_path: transcript, cwd: s.root, hook_event_name: event });
@@ -60,9 +58,10 @@ function payload(s, transcript, event) {
 
 // 钩子的标准输出会被 Agent 当作指令解析，所以每一次运行都核：退出码 0，标准输出和标准错误都是空的。
 function hook(s, { agent = 'claude', event = 'Stop', transcript, env = {}, input } = {}) {
-  const [program, args] = command(agent, event);
   const started = Date.now();
-  const result = spawnSync(program, args, { input: input ?? payload(s, transcript, event), env: environment(s, env), timeout: 120000 });
+  const environ = environment(s, env);
+  const run = impl => spawnSync(...invocationOf(impl, agent, event), { input: input ?? payload(s, transcript, event), env: environ, timeout: 120000 });
+  const result = environ.TKOS_CAPTURE_FOREGROUND === '1' ? parityCall(s, 'hook', [agent, event], run) : run(IMPL);
   const elapsed = Date.now() - started;
   assert.equal(result.error, undefined, String(result.error));
   assert.equal(result.status, 0, `exit ${result.status}`);
@@ -255,23 +254,44 @@ test('读不出的行跳过并记缺口，其余条目照常入队（库会因�
   assert.equal(positions(s)[0].issues.parse_failed, bad.length);
 });
 
+// sh 版用 jq 读：孤立的低代理项被换成 U+FFFD 照收（原文就不再有孤立代理项），高代理项读不出、换成 U+10FFFF 再读。
+// Go 程序按 JSON.parse 读，原文里的孤立代理项（高低都算）同库的 isWellFormed。
+const LOW_SURROGATE_SH = 'sh 版把孤立的低代理项读成 U+FFFD，原文照收（tests/world-capture/README.md「与库不同的地方」）';
 test('条目原文含孤立代理项时只丢这一条并记缺口（库会因此整份文件都不交）', async t => {
   const { cu, ca, meta, um, tc, lines } = rows;
-  for (const [agent, format, build] of [
+  for (const lone of IMPL === 'sh' ? ['\ud800'] : ['\ud800', '\udc00']) for (const [agent, format, build] of [
     ['claude', CLAUDE, mark => [cu('s1', '2026-10-28T13:00:00Z', `含孤立代理的请求${mark}`), ca('s1a', 'sm1', '2026-10-28T13:00:05Z', '正常答复'),
       cu('s2', '2026-10-28T13:01:00Z', '正常请求'), ca('s2a', 'sm2', '2026-10-28T13:01:05Z', `含孤立代理的答复${mark}`),
       cu('s3', '2026-10-28T13:02:00Z', '最后的请求')]],
     ['codex', CODEX, mark => [meta('syn-codex-lone'), um('2026-10-28T13:00:00Z', `含孤立代理的请求${mark}`), tc('2026-10-28T13:00:05Z', 'x1', '正常答复'),
       um('2026-10-28T13:01:00Z', '正常请求'), tc('2026-10-28T13:01:05Z', 'x2', `含孤立代理的答复${mark}`)]],
   ]) {
-    const s = sandbox(t);
+    const s = sandbox(t, { parity: lone === '\udc00' ? LOW_SURROGATE_SH : undefined });
     const path = transcript(s);
-    writeFileSync(path, lines(build('\ud800')));
+    writeFileSync(path, lines(build(lone)));
     hook(s, { agent, transcript: path });
     const clean = (await reference(format, lines(build('X')))).entries;
     assert.deepEqual(queue(s, format), clean.filter(e => !e.text.endsWith('X')));
     assert.equal(positions(s)[0].issues.text_not_well_formed, 2);
-    assert.equal((await reference(format, lines(build('\ud800')))).entries.length, 0, '库遇到不合法的原文时整份文件不交');
+    assert.equal((await reference(format, lines(build(lone)))).entries.length, 0, '库遇到不合法的原文时整份文件不交');
+  }
+});
+
+// 条目 id 里的孤立代理项：库把字符串按 UTF-8 编码时换成 U+FFFD 再算摘要（Node 的 Buffer），Go 程序照做。
+// sh 版把读不进的高代理项换成 U+10FFFF 再算，和库对不上（README「两份脚本各自的近似」）。
+test('条目 id 里有孤立代理项时，条目身份仍与库逐字节相同', { skip: IMPL === 'sh' && '旧 sh 版的近似，见上' }, async t => {
+  const { cu, ca, meta, um, tc, lines } = rows;
+  for (const [agent, format, build] of [
+    ['claude', CLAUDE, () => [cu('u\ud800', '2026-10-28T13:00:00Z', '请求'), ca('a\udc00', 'm\udbff', '2026-10-28T13:00:05Z', '答复'),
+      cu('v\udfff', '2026-10-28T13:01:00Z', '第二个请求')]],
+    ['codex', CODEX, () => [meta('syn-\udc00-codex'), um('2026-10-28T13:00:00Z', '请求'), tc('2026-10-28T13:00:05Z', 'x\ud800', '答复')]],
+  ]) {
+    const s = sandbox(t, { parity: 'sh 版把孤立的高代理项换成 U+10FFFF 再算条目 id' });
+    writeFileSync(transcript(s), lines(build()));
+    hook(s, { agent, transcript: transcript(s) });
+    const expected = (await reference(format, lines(build()))).entries;
+    assert.ok(expected.length >= 2);
+    assert.deepEqual(queue(s, format), expected);
   }
 });
 
@@ -509,7 +529,7 @@ test('本机状态目录 0700、文件 0600', { skip: windows && 'Windows 用 ic
   assert.equal(statSync(s.home).mode & 0o777, 0o700);
 });
 
-test('Git Bash 里跑到 sh 那段时直接退出', { skip: windows && '只有 sh 版有这一条' }, t => {
+test('Git Bash 里跑到 sh 那段时直接退出', { skip: windows && '只有 Mac 上的 sh 那段有这一条' }, t => {
   const s = sandbox(t);
   const bin = join(s.root, 'bin');
   mkdirSync(bin);
@@ -520,25 +540,25 @@ test('Git Bash 里跑到 sh 那段时直接退出', { skip: windows && '只有 s
   assert.deepEqual(readdirSync(s.home), ['config.json']);
 });
 
-test('不支持的机器只写 unsupported.json；之后支持了就删掉它', { skip: windows && '只有 sh 版有这一条' }, async t => {
+test('不支持的机器只写 unsupported.json；之后支持了就删掉它', { skip: windows && 'Windows 上没有不支持的情形' }, async t => {
   const s = sandbox(t);
   const path = transcript(s);
   writeFileSync(path, whole(fixture('claude-pending')));
-  hook(s, { agent: 'claude', transcript: path, env: { TKOS_CAPTURE_JQ: '/nonexistent/jq' } });
+  hook(s, { agent: 'claude', transcript: path, env: UNSUPPORTED.env });
   assert.deepEqual(readdirSync(s.home).sort(), ['config.json', 'unsupported.json']);
   const first = JSON.parse(readFileSync(join(s.home, 'unsupported.json'), 'utf8'));
-  assert.equal(first.reason, 'jq_missing');
+  assert.equal(first.reason, UNSUPPORTED.reason);
   assert.equal(first.system, 'Darwin');
   assert.match(first.os_version, /^\d+(\.\d+)*$/);
   assert.equal(first.first_seen_at, first.last_seen_at);
   await new Promise(resolve => setTimeout(resolve, 1100));
-  hook(s, { agent: 'codex', transcript: path, env: { TKOS_CAPTURE_JQ: '/nonexistent/jq' } });
+  hook(s, { agent: 'codex', transcript: path, env: UNSUPPORTED.env });
   const second = JSON.parse(readFileSync(join(s.home, 'unsupported.json'), 'utf8'));
   assert.equal(second.first_seen_at, first.first_seen_at);
   assert.ok(second.last_seen_at > first.last_seen_at);
   assert.deepEqual(readdirSync(s.home).sort(), ['config.json', 'unsupported.json']);
   const fresh = sandbox(t, { agents: [] });
-  hook(fresh, { agent: 'claude', transcript: path, env: { TKOS_CAPTURE_JQ: '/nonexistent/jq' } });
+  hook(fresh, { agent: 'claude', transcript: path, env: UNSUPPORTED.env });
   assert.deepEqual(readdirSync(fresh.home), ['unsupported.json'], '没有配置也报这台机器为什么不采集');
   writeConfig(s, ['claude']);
   hook(s, { agent: 'claude', transcript: path });

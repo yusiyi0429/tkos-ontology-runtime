@@ -119,7 +119,7 @@ def test_world_capture_manifests_load_only_their_own_hook_files_and_bring_no_ski
         assert not (CAPTURE / name).exists(), name
 
 
-def test_world_capture_claude_hooks_run_the_powershell_script_then_the_sh_script_as_claude():
+def test_world_capture_claude_hooks_run_the_powershell_wrapper_then_the_sh_wrapper_as_claude():
     hooks = json.loads((CAPTURE / "hooks/claude.json").read_text(encoding="utf-8"))["hooks"]
     assert list(hooks) == CAPTURE_EVENTS
     assert hooks["SessionStart"][0]["matcher"] == "startup|resume"
@@ -127,22 +127,23 @@ def test_world_capture_claude_hooks_run_the_powershell_script_then_the_sh_script
         [group] = groups
         [hook] = group["hooks"]
         assert hook["command"] == (
-            f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${{CLAUDE_PLUGIN_ROOT}}/hooks/capture.ps1" claude {event}; '
-            f'sh "${{CLAUDE_PLUGIN_ROOT}}/hooks/capture.sh" claude {event}; exit 0')
+            f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${{CLAUDE_PLUGIN_ROOT}}/bin/run.ps1" claude {event}; '
+            f'sh "${{CLAUDE_PLUGIN_ROOT}}/bin/run.sh" claude {event}; exit 0')
         assert hook["timeout"] == 10
 
 
-def test_world_capture_codex_hooks_run_the_sh_script_and_on_windows_the_powershell_script_as_codex():
+def test_world_capture_codex_hooks_run_the_sh_wrapper_and_on_windows_the_program_directly_as_codex():
+    """Codex 的 commandWindows 本来就在 PowerShell 里跑（ADR-0024 核查 4），直接调这台机器架构的程序，不再起第二个 PowerShell（ADR-0026 决定二）。"""
     hooks = json.loads((CAPTURE / "hooks/codex.json").read_text(encoding="utf-8"))["hooks"]
     assert list(hooks) == CAPTURE_EVENTS
     for event, groups in hooks.items():
         [group] = groups
         assert group["matcher"] == ("startup|resume" if event == "SessionStart" else "*")
         [hook] = group["hooks"]
-        assert hook["command"] == f'sh "${{PLUGIN_ROOT}}/hooks/capture.sh" codex {event}'
+        assert hook["command"] == f'sh "${{PLUGIN_ROOT}}/bin/run.sh" codex {event}'
         assert hook["commandWindows"] == (
-            f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${{PLUGIN_ROOT}}/hooks/capture.ps1" codex {event}')
-    assert (CAPTURE / "hooks/capture.sh").is_file() and (CAPTURE / "hooks/capture.ps1").is_file()
+            f'& "${{PLUGIN_ROOT}}/bin/capture-windows-$(if ($env:PROCESSOR_ARCHITECTURE -eq \'ARM64\') {{ \'arm64\' }} else {{ \'amd64\' }}).exe" codex {event}')
+    assert (CAPTURE / "bin/run.sh").is_file() and (CAPTURE / "bin/run.ps1").is_file()
 
 
 def test_world_capture_hooks_directory_holds_only_the_two_named_hook_files_never_a_default_hooks_json():

@@ -1,7 +1,7 @@
-# 本机采集的两份启动脚本：读取对照 Node 库（packages/world-capture），后台轮用替身 claude / codex 核对调用与落盘，
-# 「开始采集」与迁移的子命令用合成的选择记录和组件目录核对写出的本机状态。
-# macOS 上跑 capture.sh（系统 sh、/usr/bin/jq），Windows 上跑 capture.ps1（Windows PowerShell 5.1 的 powershell.exe，不是 pwsh）。
-# 同一组测试，按系统挑脚本。
+# 本机采集的启动程序（plugins/world-capture/launcher，Go）：读取对照 Node 库（packages/world-capture），后台轮用替身 claude / codex
+# 核对调用与落盘，「开始采集」与迁移的子命令用合成的选择记录和组件目录核对写出的本机状态。两种 runner 各自编出四个二进制（要和提交的逐字节相同），
+# 经 bin/ 的包装跑同一组测试（macOS 上 sh bin/run.sh，Windows 上 Windows PowerShell 5.1 的 powershell.exe -File bin/run.ps1）。
+# macOS 上另跑对照：每一次钩子和子命令都从同一个状态先跑 0.1.6 的 capture.sh、再跑 Go 程序，要求两边写下的东西逐字节相同。
 name: world-capture-plugin
 
 on:
@@ -15,6 +15,7 @@ on:
       - 'tests/world-capture/**'
       - 'packages/world-capture/**'
       - '.github/workflows/world-capture-plugin.yml'
+      - '.gitattributes'
   push:
     branches: [main]
     paths:
@@ -25,13 +26,14 @@ on:
       - 'tests/world-capture/**'
       - 'packages/world-capture/**'
       - '.github/workflows/world-capture-plugin.yml'
+      - '.gitattributes'
 
 permissions:
   contents: read
 
 jobs:
   conformance:
-    name: Capture scripts vs library (${{ matrix.os }})
+    name: Capture launcher vs library (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -44,14 +46,40 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      # Go 钉在 1.27.3（go.mod 的 toolchain、launcher/mise.toml 同一个版本）。
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+      - name: Vet the launcher for both systems
+        working-directory: plugins/world-capture/launcher
+        shell: bash
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "gofmt: $unformatted"; exit 1; fi
+          for os in darwin windows; do GOOS=$os go vet .; done
+      # 四个二进制都编，打出 SHA-256：两种 runner 编出的哈希应当一样（同样的源码、Go 版本和参数）。
+      - name: Build the four binaries
+        shell: bash
+        run: sh plugins/world-capture/launcher/build.sh
+      # 二进制随仓库提交，发版原样进公开仓库：重编出来的要和提交的逐字节相同。
+      - name: Committed binaries match the rebuild
+        shell: bash
+        run: |
+          changed=$(git status --porcelain -- plugins/world-capture/bin)
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            echo "rebuilt binaries differ from the committed ones: run sh plugins/world-capture/launcher/build.sh and commit plugins/world-capture/bin"
+            exit 1
+          fi
       - if: runner.os == 'macOS'
-        name: System tools the sh script relies on
+        name: System tools the 0.1.6 sh script relies on (parity)
         run: /usr/bin/jq --version && /usr/bin/sw_vers -productVersion && /usr/bin/openssl version
       - if: runner.os == 'Windows'
-        name: Windows PowerShell version the ps1 script runs on
+        name: Windows PowerShell version the wrapper runs on
         shell: powershell
         run: $PSVersionTable.PSVersion.ToString(); [Environment]::OSVersion.Version.ToString()
-      # Node 只是测试的驱动、对照基准和替身 CLI；两份脚本本身不用 Node。读取与后台轮分两步跑，各自限时。
+      # Node 只是测试的驱动、对照基准和替身 CLI；启动程序本身不用 Node。读取与后台轮分两步跑，各自限时。
       - name: Capture tests
         timeout-minutes: 15
         run: node --test --test-reporter=spec tests/world-capture/capture.test.mjs
@@ -61,3 +89,7 @@ jobs:
       - name: Start-capture and migration tests
         timeout-minutes: 10
         run: node --test --test-reporter=spec tests/world-capture/start.test.mjs
+      - if: runner.os == 'macOS'
+        name: Parity with the 0.1.6 sh script
+        timeout-minutes: 20
+        run: node tests/world-capture/parity.mjs

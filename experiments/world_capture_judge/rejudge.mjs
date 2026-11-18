@@ -4,7 +4,8 @@
 //
 //   node experiments/world_capture_judge/rejudge.mjs [--mode judge|screen] [--model sonnet] [--data <评测集目录>]
 //        [--batches N] [--concurrency 4] [--tag r2] [--batch <batch_id>] [--dry-run]
-//   --tag 另起一份结果文件，用来量同一判断两次跑的波动；--batch 只跑这一批，用来单独诊断
+//        [--with-items <条目 id 前缀,…>]
+//   --tag 另起一份结果文件，用来量同一判断两次跑的波动；--batch 只跑这一批，--with-items 只跑含这些候选的批，用来诊断和量召回的波动
 import { spawn } from 'node:child_process';
 import { appendFile, chmod, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -127,6 +128,7 @@ async function main() {
     concurrency: { type: 'string', default: '4' },
     tag: { type: 'string' },
     batch: { type: 'string' },
+    'with-items': { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
   } });
   if (!['judge', 'screen'].includes(opt.mode)) throw new Error(`--mode 只能是 judge 或 screen：${opt.mode}`);
@@ -144,7 +146,10 @@ async function main() {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
 
   const all = batches(items);
-  const todo = all.filter(b => !finished.has(b.batch_id) && (!opt.batch || b.batch_id === opt.batch)).slice(0, opt.batches ? Number(opt.batches) : undefined);
+  const wanted = opt['with-items']?.split(',').filter(Boolean);
+  if (wanted && !wanted.length) throw new Error('--with-items 至少要一个条目 id 前缀');
+  const todo = all.filter(b => !finished.has(b.batch_id) && (!opt.batch || b.batch_id === opt.batch)
+    && (!wanted || b.entries.some(e => e.judge && wanted.some(w => e.item.item_id.slice(6).startsWith(w))))).slice(0, opt.batches ? Number(opt.batches) : undefined);
   const candidates = all.reduce((s, b) => s + b.entries.filter(e => e.judge).length, 0);
   console.error(`${all.length} 批、${candidates} 条候选；已完成 ${finished.size} 批，这次跑 ${todo.length} 批（${opt.mode}，${model}）`);
   if (opt['dry-run']) {

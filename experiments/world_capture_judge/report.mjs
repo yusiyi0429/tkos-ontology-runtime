@@ -6,6 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { loadExpected, worldChecks } from './expected.mjs';
 import { batches, isCandidate } from './rejudge.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,22 +27,7 @@ const items = await lines('items.jsonl');
 const byKey = new Map(items.map(i => [i.key, i]));
 const targets = (await json('targets.json')).targets;
 
-// 已知该记的 12 条：现有判断写入的 7 条、11/17 抽检补记的 2 条、这次独立重判（verdict-a）认为该记的 3 条。
-const expected = new Map();
-for (const p of await json('positives.json')) expected.set(`${p.item_id}@${p.item_version}`, { from: 'written', criterion: p.criterion, target: p.target });
-for (const m of await json('known-misses.json')) expected.set(`${m.item_id}@${m.item_version}`, { from: 'miss-1117', criterion: m.criterion, target: m.target });
-const unsure = new Map();
-for (const name of ['verdict-a.json', 'verdict-b.json', 'verdict-c.json']) {
-  for (const v of await json(name)) {
-    // 重判记的是「目标名 criteria id」，拆成目标和 id。
-    if (v.verdict === 'record') {
-      const title = v.criterion.split(/\s+/).slice(0, -1).join(' ');
-      expected.set(v.key, { from: name.slice(0, 9), criterion: v.criterion.split(/\s+/).at(-1),
-        target: targets.find(t => t.title === title)?.ref.split('@')[0] ?? null });
-    }
-    if (v.verdict === 'unsure') unsure.set(v.key, { from: name.slice(0, 9) });
-  }
-}
+const { expected, unsure } = await loadExpected(opt.data, targets);
 
 const judgeRows = latest(await lines(`rejudge-judge-${opt.judge}.jsonl`));
 const allBatches = batches(items);
@@ -60,15 +46,7 @@ console.log(`用量：输入 ${input} token，输出 ${sum(judgeRows, r => r.usa
   + `${sum(judgeRows, r => r.usage?.cost_usd).toFixed(2)} 美元；已判条目跨 ${days} 天，摊到每天输入约 ${Math.round(input / days)} token，`
   + `每 100 条已判条目约 ${Math.round(100 * input / judged.length)} token`);
 
-// world 接收时校验里的三项：目标在所选范围、value 以该目标的 【criteria id】 开头、occurred_at 带时区。
-// 整段对话、本机路径、字段越界那三项不在这里查。
-const criteriaOf = new Map(targets.map(t => [t.ref, new Set(t.criteria.map(c => c.id))]));
-const criterionOf = r => (/^【([^】]+)】/.exec(typeof r?.value === 'string' ? r.value : '') ?? [])[1] ?? null;
-const problems = r => [
-  ...(criteriaOf.has(r.target_ref) ? [] : ['target_not_selected']),
-  ...(criteriaOf.get(r.target_ref)?.has(criterionOf(r)) ? [] : ['criterion_unlinked']),
-  ...(typeof r.occurred_at === 'string' && /(Z|[+-]\d{2}:\d{2})$/.test(r.occurred_at) && !Number.isNaN(Date.parse(r.occurred_at)) ? [] : ['occurred_at_missing']),
-];
+const { criterionOf, problems } = worldChecks(targets);
 const timeFrom = (key, x) => x.time_from == null ? 'none' : x.time_from === key ? 'self' : 'neighbor';
 const short = key => byKey.get(key)?.item_id.slice(6, 18);
 

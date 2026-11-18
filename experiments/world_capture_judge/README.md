@@ -11,9 +11,12 @@ node experiments/world_capture_judge/rejudge.mjs --mode screen              # �
 node experiments/world_capture_judge/rejudge.mjs --tag r2                   # 同一判断再跑一轮，另存一份，量两轮的波动
 node experiments/world_capture_judge/rejudge.mjs --batch '<batch_id>' --tag diag1   # 只重跑一批，诊断某几条为什么判 null
 node experiments/world_capture_judge/report.mjs                             # 对照与用量；--judge sonnet-r2 看第二轮
+node experiments/world_capture_judge/rejudge.mjs --tag v1 --with-items '<id 前缀,…>'   # 只跑含这些候选的批，多跑几轮
+node experiments/world_capture_judge/recall.mjs                             # 每轮召回和逐条命中率
 ```
 
 - `rejudge.mjs` 每批调用一次 `claude -p`，带 `--tools ""`、`--setting-sources ""`，在临时目录里跑。每批结果追加一行到 `rejudge-<mode>-<model>.jsonl`。重跑时跳过已经成功的批，中断了接着跑同一条命令就行。
 - 分批规则：一个会话按顺序切段，每批最多 30 条候选、6 万字，前后各多带 3 条前后文。候选是 300 字及以上的答复。用户消息和短答复只当前后文。续接摘要（`This session is being continued…`）不进任何一批。
 - `judge-prompt.md` 的判断规则抄自 world 插件 `world-source-extract` 技能的两节，版本是 b1d9996。按方案改了三处：按会话读；时刻可以取前后三条里写明的钟点；不读工具。每批单独调用一次，所以「本轮前几批已交的不再交」和「被拒后重交」两条也去掉了。`recorded` 一律给 null，因为现在读到的已记事实里，已经有这批条目后来写进去的内容。
 - `report.mjs` 在终端只打数字。逐条明细写到评测集目录的 `rejudge-report-<轮>.json`（权限 600），给本人逐条判断。
+- `recall.mjs` 只算覆盖了全部相关批的轮。一条已知该记的算抓到，要么它自己交了非 null，要么评测集目录 `equivalents.json` 里人工认定说同一件事的条目交了。本人判定不算该记的条目列在同一目录的 `excluded.json`，读的时候从对照答案里剔掉。对照答案的读法在 `expected.mjs`，两个脚本共用。

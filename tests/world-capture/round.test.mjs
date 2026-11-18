@@ -39,6 +39,9 @@ for (const agent of ['claude', 'codex']) {
       assert.equal(c.env.HOME, s.profile);
       assert.deepEqual(Object.keys(c.env).filter(name => /^(CLAUDE_CODE|TKOS_CAPTURE|ANTHROPIC)/.test(name)), [], '不把钩子环境里的变量带进后台轮');
       if (agent === 'claude') {
+        // 账号上的 claude.ai 连接器连上后，Claude Code 会在下一次请求里补发它们的工具定义（本机实测约 12 万 token，ADR-0025 决定六第 4 条）；
+        // --setting-sources、--tools、--disallowedTools 都拦不住，只有这个环境变量能关掉。
+        assert.equal(c.env.ENABLE_CLAUDEAI_MCP_SERVERS, 'false', '后台轮不连 claude.ai 连接器');
         // 第一次调用还不知道 world 有哪些工具，看得到全部；之后按 init 里列过的，把这次用不到的 world 工具都关掉，模型就看不到它们的 schema。
         const hidden = n === 0 ? [] : ['--disallowedTools', WORLD_TOOLS.filter(name => !TOOLS[c.kind].includes(name)).sort().map(name => PREFIX + name).join(',')];
         assert.deepEqual(c.argv, ['-p', '--no-session-persistence', '--setting-sources', '', '--plugin-dir', s.claudeWorld, '--tools', '',
@@ -46,6 +49,7 @@ for (const agent of ['claude', 'codex']) {
           '--output-format', 'stream-json', '--verbose', '--model', 'sonnet']);
         assert.equal(round.calls[n].visible_tools, n === 0 ? WORLD_TOOLS.length : TOOLS[c.kind].length);
       } else {
+        assert.equal(c.env.ENABLE_CLAUDEAI_MCP_SERVERS, undefined, '这个开关只管 claude');
         assert.deepEqual(c.argv.slice(0, 8), ['exec', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '--sandbox', 'read-only',
           '-C', join(s.home, 'work')]);
         const settings = c.argv.filter((_, n) => c.argv[n - 1] === '-c');

@@ -427,8 +427,8 @@ def _consent_form(pending: dict[str, str], scope_id: str, prepared: dict, csrf: 
 <p class="lead"><span class="client">{name}</span> 请求以你的身份访问 world（权限：{level}）。不认识上面的地址就拒绝。</p>
 <form method="post" action="/oauth/login/consent">{_hidden({**pending, "csrf": csrf, "consent": prepared["consent"],
                                                             "scope_id": scope_id})}
-<div class="actions"><button class="primary" type="submit" name="decision" value="deny" autofocus>拒绝</button>
-<button class="secondary" type="submit" name="decision" value="allow">允许</button></div></form>"""
+<div class="actions"><button class="secondary" type="submit" name="decision" value="deny" autofocus>拒绝</button>
+<button class="primary" type="submit" name="decision" value="allow">允许</button></div></form>"""
     return _page("确认授权", body, csrf)
 
 

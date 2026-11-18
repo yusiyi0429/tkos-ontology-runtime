@@ -313,13 +313,14 @@ def test_the_restyled_pages_keep_the_form_the_invite_entry_and_the_deny_button(f
     assert ('<p class="destination"><span class="label">授权码将送到</span>'
             '<strong class="address">https://attacker.example</strong></p>') in consent.text
     assert '<form method="post" action="/oauth/login/consent">' in consent.text
+    # 「允许」是主按钮（本人 2026-11-18 定：拒绝高亮不对）；默认焦点仍在「拒绝」，误按回车不落码（#311）。
     # 确认页只有地址、提醒、谁要什么权限、一句怎么办与两个按钮（本人 2026-11-11 定：去掉解释性的话）。
     sheet = re.search(r'<main class="sheet">(.*)</main>', consent.text, re.DOTALL).group(1)
     assert " ".join(_plain(sheet).split()) == ("确认授权授权码将送到https://attacker.example 不是本机地址 "
                                                "<script>alert(1)</script> 请求以你的身份访问 world（权限：read，只读）。"
                                                "不认识上面的地址就拒绝。 拒绝 允许")
     assert re.findall(r'<button class="(\w+)" type="submit" name="decision" value="(\w+)"( autofocus)?>(.*?)</button>',
-                      consent.text) == [("primary", "deny", " autofocus", "拒绝"), ("secondary", "allow", "", "允许")]
+                      consent.text) == [("secondary", "deny", " autofocus", "拒绝"), ("primary", "allow", "", "允许")]
 
     monkeypatch.setattr(login_accounts, "check", lambda email, password, host: {"error": "LOGIN_FAILED"})
     wrong = client.post("/oauth/login", data={**_hidden(client.get("/oauth/login", params=pending).text),

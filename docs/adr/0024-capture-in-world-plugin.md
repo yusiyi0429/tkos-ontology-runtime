@@ -66,6 +66,8 @@ date: 2026-11-17
 
 ### 决定二：读取规则移植成 sh 和 PowerShell 两份，库当对照基准
 
+11/18 由 ADR-0026 改了：两份移植改成一个 Go 程序，按平台编好随插件发，库照旧当对照基准（本人 11/18 定，原话「定用 Go」）。下面的「只支持 macOS 15 以上」在放宽之前照旧，见 ADR-0026。
+
 启动脚本的读取在 Mac 上用 `sh` 加系统自带的 `jq`，在 Windows 上用 PowerShell 5.1。首版只支持 macOS 15 以上（「要本人定的」第 11 条）。更老的系统没有 `/usr/bin/jq`，钩子不采集：不读、不排队、不起后台轮，只把原因写进本机 `unsupported.json`，由日进展的查漏报给本人（决定十）。这种情况下没有后台轮，所以 world 里不会有这台机器的运行回执，缺口只在本机和日进展的汇报里看得到。两份都只实现库里 `claude-session-jsonl/1` 和 `codex-rollout-jsonl/1` 两种格式的解析与排除规则：Claude Code 跳过 sidechain 和 meta，取每轮最后的文字答复；Codex 取三种用户消息表示与最终答复，排除子 Agent；两边都排除 `world-daily` 和 `world-source-extract` 那几轮。还要实现决定一的身份计算和历史过滤。
 
 库不删。它是两份移植的对照基准：CI 在 macOS 和 Windows runner 上，用库自己的 `tests/fixtures` 加新构造的边界样例，分别跑 Node 库、sh 版、PowerShell 版，要求三者产出的条目、`item_id`、`item_version` 逐字节相同。`JSON.stringify` 的转义要特别对齐：jq 把 0x7F 写成 `\u007f`，Node 原样输出（本机实测）；PowerShell 5.1 的 `ConvertTo-Json` 据记会把 `<`、`>`、`&` 转义（推断，没在 Windows 上核）。所以版本串不用这两个工具生成，按 JS 的规则手写。
@@ -136,6 +138,8 @@ date: 2026-11-17
 
 ### 决定五：一份钩子配置，Mac 与 Windows 同一套逻辑
 
+11/18 定由 ADR-0026 改：它的 PR 0 发版以后，钩子拉起的是 Go 程序，在那之前仍是本节的两份脚本。一份配置和 Claude Code 那一行的写法照旧，路径从 `hooks/capture.*` 改成 `bin/run.*`；Codex 的 `commandWindows` 改成直接调 exe；脱离进程改由程序自己起；两份脚本的测试改成一份 Go 测试在两种 runner 上跑。
+
 只有三处按系统取值：数据目录、`claude`/`codex` 程序的位置、启动脚本的脱离方式（Mac `nohup … &`，Windows `Start-Process -WindowStyle Hidden`）。后台轮已经不带 shell（决定三），Codex 的沙箱参数不再需要按系统区分。
 
 - Codex：`command` 跑 `sh "${PLUGIN_ROOT}/hooks/capture.sh" codex <事件>`，`commandWindows` 跑 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${PLUGIN_ROOT}/hooks/capture.ps1" codex <事件>`。
@@ -147,6 +151,8 @@ date: 2026-11-17
 Windows 上有四件事只能在真机上核，第二阶段核完才能说两边一致：上面这一行在只有 PowerShell 的机器上能否运行（尤其是 Claude Code 退回 PowerShell 时有没有替换 `${CLAUDE_PLUGIN_ROOT}`）、执行策略、`Start-Process` 起的进程在钩子结束后是否还活着、Codex 的 `commandWindows` 实际效果。
 
 ### 决定六：Codex 的钩子信任，拆出一个很少更新的小插件
+
+11/18 定由 ADR-0026 改：它的 PR 0 发版后，插件里的两份脚本换成四个二进制和包装。拆法不变，Codex 照样是任何文件变了就要重新信任，每发一版信任一次。
 
 Codex 只要插件里任何一个文件变了，就要本人重新信任一次（核查 2）。`world` 插件经常发版（技能措辞、版本号），所以「首次安装后一次信任即可」做不到。办法是把采集拆成单独的插件 `world-capture`，只含钩子、两份脚本和后台轮提示词，和 `world` 放在同一个市场里。`world` 照常发版，不惊动信任；只有采集逻辑变了，Codex 才要再信任一次。Claude Code 不按内容哈希，但两边用同一个拆法，说明书和测试都只有一套。
 
@@ -216,7 +222,7 @@ Claude Code、Codex 走插件。pi 保留扩展方式，单独一个 PR 接同�
 
 本人 11/17 定了有建议的各条，都按建议定（经开发主体转达，原话「有建议的 8 条都按建议定」）。第 3 条由令牌核查定掉。第 8 条本人 11/17 另定（经开发主体转达，原话「停掉 Grok 采集」）。第 11 条本人 11/17 另定（经开发主体转达，原话「只支持 15 以上」）。第 14 条本人 11/17 另定（经开发主体转达，原话「尽快下线」）。第 13 条是 11/17 查到 Codex 现有选择后加的，本人当天定了（经开发主体转达，原话「跑稳后撤」）。第 15 条是定了第 14 条以后加的，本人当天选了 (a)（经开发主体转达，原话「(a) pi 先不采」）。第 12 条本人 11/17 另定（经开发主体转达，原话「首版不加」）。清单里的条目都已定。编号不改，正文按编号引用。
 
-1. **读取怎么做。** 已定（本人 11/17）：移植成 sh 和 PowerShell、库当对照基准，不要求本机有 Node（决定二）。代价是不补 Codex 压缩历史、代码多两份。
+1. **读取怎么做。** 已定（本人 11/17）：移植成 sh 和 PowerShell、库当对照基准，不要求本机有 Node（决定二）。代价是不补 Codex 压缩历史、代码多两份。11/18 由 ADR-0026 改成一个 Go 程序（本人 11/18 定）。
 2. **待提炼队列存不存最小原文。** 已定（本人 11/17）：存，送出后删（决定一）。否则 Codex 文件被压缩后，没整理完的条目读不回来。11/18 由 ADR-0025 改了「送出后删」：同一会话里判完的条目，原文多留到它后面 3 条都判完为止，给下一轮当前文（本人 11/18 确认）。
 3. **令牌这一关核不过时，接不接受改由定时任务整理。** 11/17 已核过，两种后台轮都能用上本人的令牌，这条退路不启用（决定三最后一段）。
 4. **Codex 钩子信任。** 已定（本人 11/17）：拆出 `world-capture` 小插件，同事装两个插件（决定六）。
@@ -265,7 +271,7 @@ Codex 不在下线条件里：本人没有组件建的 Codex 选择，组件下�
 
 这些在第一阶段没核，第二阶段在对应的 PR 里补上，核完才能据此下结论：
 
-- Windows 真机上的四件事（决定五）：Claude Code 那一行钩子在只有 PowerShell 的机器上能否运行，含退回 PowerShell 时有没有替换 `${CLAUDE_PLUGIN_ROOT}`；执行策略；`Start-Process` 起的进程在钩子结束后是否还活着；Codex `commandWindows` 的实际效果。
+- Windows 真机上的四件事（决定五）：Claude Code 那一行钩子在只有 PowerShell 的机器上能否运行，含退回 PowerShell 时有没有替换 `${CLAUDE_PLUGIN_ROOT}`；执行策略；`Start-Process` 起的进程在钩子结束后是否还活着；Codex `commandWindows` 的实际效果。11/18 飞书管理员用 Go 探针在一台装了 Git Bash 的 AMD64 机器上核了：执行策略（`-ExecutionPolicy Bypass` 没被拦）、Codex `commandWindows`（只测了 SessionStart）；第一件只核了装了 Git Bash 的情形。剩下的见 ADR-0026「这改了什么」。
 - 两种 Agent 每轮结束的 Stop 钩子（核查 1 到 3）：隔离配置没登录，只测到了开始和结束。
 - 交互会话里，接受文件夹信任框之后，这次会话的 SessionStart 会不会补跑（核查 1）。
 - Codex 闲置多久把会话压成 `.jsonl.zst`（决定一）。

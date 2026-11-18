@@ -1,19 +1,12 @@
 # tkos-world-mcp：在 Codex CLI 里读写业务世界
 
-> 本机 MCP 和远程 `/mcp` 在 2026-11-20 18:00（UTC+8）下线，成员改用 world 插件（`/app/mcp`），迁法见[接入说明](world-onboarding.md)。本页留作维护参考。
+> 远程 `/mcp` 已于 2026-11-18 19:22（UTC+8）下线，本机 MCP 的旧凭证 2026-11-20 18:00 吊销，成员改用 world 插件（`/app/mcp`），接法见[接入说明](world-onboarding.md)。本页留作维护参考。
 
-`tkos-world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope（同远程 MCP），`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
+`tkos-world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope，`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
 
-## 远程 MCP（0.9.0 起）
+## 远程 MCP（0.9.0 起，`/mcp` 2026-11-18 下线）
 
-world 在 `https://world.example.com/mcp` 用 Streamable HTTP 提供同一套工具（`tkos-world-mcp-remote`，ADR-0017）。本机不装、不设环境变量；客户端按 MCP 授权规范自己找到登录页（`/.well-known/oauth-protected-resource/mcp` → `/.well-known/oauth-authorization-server`），在浏览器里用邮箱和密码登录（跳转地址不是本机的 `127.0.0.1`、`[::1]`、`localhost` 的，登录后还要在确认页点「允许」，#311），拿到的令牌就是你本人的一枚 world 凭证（90 天，不替换别的客户端的凭证，同一 client 再登录则上一枚作废；无刷新令牌；可经 `/revoke` 吊销自己这枚）。接法见[接入说明第零节](world-onboarding.md)。
-
-和本机入口的差别：
-
-- 每个会话用你自己的凭证；凭证无效、过期、被吊销是 401，客户端会提示重新登录；world 忙是 503 `SERVICE_BUSY`，带 `Retry-After` 和要等的秒数；world 连不上是 503 `HTTP_UNAVAILABLE`。
-- 每个会话按 scope 自动选 0.2 或 0.3 的工具（相当于 `auto`），只读凭证只有读工具；认不出 scope 的版本时没有工具，调用报 `CONTRACT_UNKNOWN`；认的时候 world 正忙，调用报 `SERVICE_BUSY`。认不出不记住，下次调用再认。
-- 不做客户端版本比对（服务端和工具同一个版本）。
-- 运行日志写在 world 主机上，字段同下文「运行日志」，另记主体，保留 30 天。
+0.9.0 起 world 在 `https://world.example.com/mcp` 用 Streamable HTTP 提供同一套 Agent 工具（`tkos-world-mcp-remote`，ADR-0017）。2026-11-18 19:22（UTC+8）起它经 nginx 答 410；之后的版本里 `tkos-world-mcp-remote` 只挂本人应用 `/app/mcp`（ADR-0018，工具面见 [world 插件](../plugins/world/README.md)），`/mcp` 与 `/.well-known/oauth-protected-resource/mcp` 都不再挂。登录页、OAuth 授权服务与令牌（90 天，可经 `/revoke` 吊销）照旧，供 `/app/mcp` 用，接法见[接入说明](world-onboarding.md)。
 
 ## 安装
 

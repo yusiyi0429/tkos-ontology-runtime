@@ -1,5 +1,6 @@
 """远程 MCP（ADR-0017 决定一，#262）：进程内起 tkos-world-mcp-remote 的 ASGI 应用，让它打一个假的 HTTP 面。
 
+只挂本人应用 /app/mcp（ADR-0018）：老入口 /mcp 与它的受保护资源元数据 2026-11-18 下线（A13），进程答 404。
 断言：不带凭证或凭证不对是 401，WWW-Authenticate 指向受保护资源元数据；元数据给出受保护资源与授权服务；每个会话用
 自己带来的凭证转发、按 scope 选面、只读凭证只有读工具；会话绑定开它的凭证；HTTP 面连不上是 503；运行日志记主体；
 User-Agent 带客户端报的名字。不连数据库，也不启动真 API。
@@ -195,7 +196,7 @@ def world(tmp_path: Path):
 
 async def _session(public: str, token: str, call: str | None = None) -> tuple[set[str], dict | None]:
     async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
-        async with streamable_http_client(f"{public}/mcp", http_client=http) as (read, write):
+        async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 names = {tool.name for tool in (await session.list_tools()).tools}
@@ -209,14 +210,27 @@ async def _session(public: str, token: str, call: str | None = None) -> tuple[se
 def test_without_a_credential_the_answer_points_to_the_protected_resource_metadata(world) -> None:
     _, public, _ = world
     for headers in ({}, {"Authorization": "Bearer not-a-world-credential"}):
-        response = httpx.post(f"{public}/mcp", headers={**headers, "Accept": "application/json, text/event-stream"},
+        response = httpx.post(f"{public}/app/mcp", headers={**headers, "Accept": "application/json, text/event-stream"},
                               json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
         assert response.status_code == 401
-        assert f'resource_metadata="{public}/.well-known/oauth-protected-resource/mcp"' in \
+        assert f'resource_metadata="{public}/.well-known/oauth-protected-resource/app/mcp"' in \
             response.headers["WWW-Authenticate"]
-    metadata = httpx.get(f"{public}/.well-known/oauth-protected-resource/mcp").json()
-    assert metadata["resource"] == f"{public}/mcp"
+    metadata = httpx.get(f"{public}/.well-known/oauth-protected-resource/app/mcp").json()
+    assert metadata["resource"] == f"{public}/app/mcp"
     assert metadata["authorization_servers"] == [public]
+
+
+def test_the_retired_mcp_route_and_its_metadata_are_not_served(world) -> None:
+    """/mcp 下线（A13）：进程里没有这条路由，带不带有效凭证都是 404，也不替它去 HTTP 面认凭证。经 nginx 是 410。"""
+    api, public, _ = world
+    initialize = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+    accept = {"Accept": "application/json, text/event-stream"}
+    answers = [httpx.post(f"{public}/mcp", headers=accept, json=initialize).status_code,
+               httpx.post(f"{public}/mcp", headers={**accept, "Authorization": f"Bearer {FULL}"}, json=initialize).status_code,
+               httpx.get(f"{public}/mcp", headers={**accept, "Authorization": f"Bearer {FULL}"}).status_code,
+               httpx.get(f"{public}/.well-known/oauth-protected-resource/mcp").status_code]
+    assert answers == [404] * 4
+    assert api.seen == []
 
 
 @pytest.mark.parametrize("token, level, records", [(FULL, "full", "requires_authorization"), (READ, "read", "read_only")])
@@ -225,7 +239,7 @@ def test_connection_reports_identity_and_distinguishes_unconnected_capabilities(
 
     async def connected() -> tuple[dict, dict]:
         async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
-            async with streamable_http_client(f"{public}/mcp", http_client=http) as (read, write):
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
                 async with ClientSession(read, write, client_info=types.Implementation(
                         name="another-compatible-agent", version="1")) as session:
                     await session.initialize()
@@ -247,28 +261,27 @@ def test_connection_reports_identity_and_distinguishes_unconnected_capabilities(
     assert datetime.fromisoformat(status["checked_at"].replace("Z", "+00:00")).tzinfo == timezone.utc
     assert status["capabilities"]["query_work"]["status"] == "available"
     assert status["capabilities"]["record_facts"]["status"] == records
-    assert status["capabilities"]["personal_actions"]["status"] == "not_connected"
-    assert status["capabilities"]["source_supply"]["status"] == "unknown"
+    assert status["capabilities"]["personal_actions"]["status"] == records  # 本人应用接通了本人动作与来源
+    assert status["capabilities"]["source_supply"]["status"] == records
     assert status["capabilities"]["automatic_capture"]["status"] == "unknown"
     assert token not in json.dumps(status)
 
 
-@pytest.mark.parametrize(("path", "reported", "shown"), [
-    ("/mcp", SERVICE, SERVICE),
-    ("/app/mcp", SERVICE, SERVICE),
-    ("/mcp", {"version": "0.11.1", "build": None}, {"version": "0.11.1", "build": None}),  # 离线包：没有内部构建号
-    ("/mcp", None, {"version": None, "build": None}),                                       # 早于 v0.11.1 的服务端
-    ("/mcp", {"version": 11, "build": ["20261113.1"], "commit": "x"}, {"version": None, "build": None}),
-    ("/mcp", "0.11.1", {"version": None, "build": None}),
-], ids=["agent-face", "app-face", "no-build", "older-server", "not-strings", "not-an-object"])
-def test_connection_passes_the_service_version_and_build_through(world, path, reported, shown) -> None:
+@pytest.mark.parametrize(("reported", "shown"), [
+    (SERVICE, SERVICE),
+    ({"version": "0.11.1", "build": None}, {"version": "0.11.1", "build": None}),  # 离线包：没有内部构建号
+    (None, {"version": None, "build": None}),                                       # 早于 v0.11.1 的服务端
+    ({"version": 11, "build": ["20261113.1"], "commit": "x"}, {"version": None, "build": None}),
+    ("0.11.1", {"version": None, "build": None}),
+], ids=["app-face", "no-build", "older-server", "not-strings", "not-an-object"])
+def test_connection_passes_the_service_version_and_build_through(world, reported, shown) -> None:
     """A18：whoami 报的服务版本与内部构建号原样交给 Agent；没有或不是字符串的就是 null，不报错、不带别的键。"""
     api, public, _ = world
     api.service = reported
 
     async def connection() -> dict:
         async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
-            async with streamable_http_client(f"{public}{path}", http_client=http) as (read, write):
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     answer = await session.call_tool("world_get_connection", {})
@@ -307,7 +320,7 @@ def test_record_preparation_returns_a_stable_command_without_committing(world) -
 
     async def prepare() -> dict:
         async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
-            async with streamable_http_client(f"{public}/mcp", http_client=http) as (read, write):
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     answer = await session.call_tool("world_prepare_record", fact)
@@ -332,7 +345,7 @@ def test_lost_fact_response_replays_the_same_request_then_reads_receipt_and_even
 
     async def record_and_verify() -> tuple[dict, dict, dict]:
         async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
-            async with streamable_http_client(f"{public}/mcp", http_client=http) as (read, write):
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     prepared = await session.call_tool("world_prepare_record", fact)
@@ -363,7 +376,7 @@ def test_lost_fact_response_replays_the_same_request_then_reads_receipt_and_even
 
     async def read_only_verification() -> dict:
         async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {READ}"}) as http:
-            async with streamable_http_client(f"{public}/mcp", http_client=http) as (read, write):
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     refused = await session.call_tool("world_prepare_record", fact)
@@ -415,8 +428,6 @@ def test_the_personal_application_is_a_separate_channel_and_forwards_exact_reque
     assert api.application_requests == [("/v1/world-app/task-changes/prepare", prepare),
                                         ("/v1/world-app/task-changes/actions", submission),
                                         ("/v1/world-app/task-changes/verify", {"submission": submission})]
-    legacy, _ = anyio.run(_session, public, FULL)
-    assert not any(name.startswith("world_app_") for name in legacy)
     readonly, _ = anyio.run(application, READ)
     assert "world_app_submit_task_change" not in readonly and "world_app_verify_task_change" in readonly
     assert "world_app_submit_personal_action" not in readonly and "world_app_verify_personal_action" in readonly
@@ -563,8 +574,6 @@ def test_authorized_source_tools_forward_exact_requests_only_on_the_application_
     assert {"world_app_sources_list", "world_app_sources_read", "world_app_sources_targets", "world_app_sources_imports", "world_app_sources_result", "world_app_sources_runs"} <= readonly
     assert not {"world_app_sources_prepare", "world_app_sources_select", "world_app_sources_revoke", "world_app_sources_ingest", "world_app_sources_report_run", "world_app_sources_retry", "world_app_sources_clarify"} & readonly
     assert len(api.source_requests) == 13
-    legacy, _ = anyio.run(_session, public, FULL)
-    assert not any(name.startswith("world_app_sources_") for name in legacy)
 
 
 def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -> None:
@@ -575,7 +584,7 @@ def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -
 
     (full_tools, full_read), (read_tools, read_read) = anyio.run(both)
     assert "world_record_event" in full_tools and READ_TOOLS & full_tools == READ_TOOLS & read_tools
-    assert read_tools <= READ_TOOLS and "world_record_event" not in read_tools
+    assert read_tools < full_tools and "world_record_event" not in read_tools
     assert full_read["seen_by"] == PEOPLE[FULL][2] and read_read["seen_by"] == PEOPLE[READ][2]
     forwarded = [(auth, agent) for path, auth, agent in api.seen if path == f"/v1/world/objects/{OBJ}"]
     assert [auth for auth, _ in forwarded] == [f"Bearer {FULL}", f"Bearer {READ}"]
@@ -584,7 +593,8 @@ def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -
     checks = [(auth, agent) for path, auth, agent in api.seen if path == "/v1/whoami"]
     assert all(agent.startswith("tkos-world-mcp-remote/") for _, agent in checks)
     assert {auth for auth, agent in checks if "(mcp " in agent} == {f"Bearer {FULL}", f"Bearer {READ}"}
-    lines = [json.loads(line) for path in sorted(logs.glob("*.jsonl")) for line in path.read_text().splitlines()]
+    lines = [json.loads(line) for path in sorted((logs / "application").glob("*.jsonl"))
+             for line in path.read_text().splitlines()]
     assert sorted(line["principal"] for line in lines) == sorted(f"{SCOPE}/{PEOPLE[key][2]}" for key in (FULL, READ))
     assert all(FULL not in json.dumps(line) and READ not in json.dumps(line) for line in lines)
 
@@ -592,14 +602,14 @@ def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -
 def test_a_session_belongs_to_the_credential_that_opened_it(world) -> None:
     _, public, _ = world
     accept = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
-    opened = httpx.post(f"{public}/mcp", headers={**accept, "Authorization": f"Bearer {FULL}"},
+    opened = httpx.post(f"{public}/app/mcp", headers={**accept, "Authorization": f"Bearer {FULL}"},
                         json={"jsonrpc": "2.0", "id": 1, "method": "initialize",
                               "params": {"protocolVersion": "2025-06-18", "capabilities": {},
                                          "clientInfo": {"name": "probe", "version": "1"}}})
     session = opened.headers.get("mcp-session-id")
     assert opened.status_code == 200 and session
     body = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
-    other = httpx.post(f"{public}/mcp", headers={**accept, "Authorization": f"Bearer {OTHER}",
+    other = httpx.post(f"{public}/app/mcp", headers={**accept, "Authorization": f"Bearer {OTHER}",
                                                  "mcp-session-id": session}, json=body)
     assert other.status_code == 404
 
@@ -608,7 +618,7 @@ def test_when_world_is_unreachable_the_answer_is_503_not_a_login_prompt(world) -
     api, public, _ = world
     api.shutdown()
     api.server_close()
-    response = httpx.post(f"{public}/mcp", headers={"Authorization": f"Bearer {FULL}",
+    response = httpx.post(f"{public}/app/mcp", headers={"Authorization": f"Bearer {FULL}",
                                                     "Accept": "application/json, text/event-stream"},
                           json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert response.status_code == 503
@@ -618,7 +628,7 @@ def test_when_world_is_unreachable_the_answer_is_503_not_a_login_prompt(world) -
 def test_when_world_is_busy_the_answer_says_so_and_passes_the_wait_on(world) -> None:
     api, public, _ = world
     api.busy = True
-    response = httpx.post(f"{public}/mcp", headers={"Authorization": f"Bearer {FULL}",
+    response = httpx.post(f"{public}/app/mcp", headers={"Authorization": f"Bearer {FULL}",
                                                     "Accept": "application/json, text/event-stream"},
                           json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert response.status_code == 503 and response.headers["Retry-After"] == "2"
@@ -670,7 +680,7 @@ def test_the_authorization_server_issuer_matches_what_the_resource_metadata_name
 
     public = "https://world.example"
     remote = TestClient(create_app("http://127.0.0.1:9", public, Path("/tmp")))
-    servers = remote.get("/.well-known/oauth-protected-resource/mcp").json()["authorization_servers"]
+    servers = remote.get("/.well-known/oauth-protected-resource/app/mcp").json()["authorization_servers"]
     metadata = TestClient(Starlette(routes=routes(public))).get("/.well-known/oauth-authorization-server").json()
     assert servers == [public] and metadata["issuer"] == public
     validate_metadata_issuer(OAuthMetadata.model_validate(metadata), servers[0])

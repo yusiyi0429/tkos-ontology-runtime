@@ -1,13 +1,12 @@
-"""tkos-world update 与 GET /v1/world/client：服务端镜像留着自己装的 wheel（命令行、MCP，wheel 里还带两个老 skill）
-发给客户端，客户端一条命令装到本机。不连数据库，也不启动真 API。
+"""tkos-world update 与 GET /v1/world/client：服务端镜像留着自己装的 wheel（命令行、MCP）发给客户端，
+客户端一条命令装到本机。不连数据库，也不启动真 API。
 
 - 服务端：只认与本进程同版本的那个 wheel，没放就 404；路由挂在假事务上，核对鉴权（无凭证 401、无生效指派 403）、
-  多余查询参数 422、清单与下载的内容；镜像的 runtime 段留着 wheel，打包把 skills/ 放进 wheel。
+  多余查询参数 422、清单与下载的内容；镜像的 runtime 段留着 wheel，wheel 不再带两个老 skill（A13，11/20 下线）。
 - 客户端：打一个假的 HTTP 面。版本不同才下载并调 pip（没有 pip 就什么都不换），带上已装的 [mcp]；wheel 与清单
   对不上、pip 没装成、服务端没提供客户端时什么都不换；凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、
   ~/.tkos-world/agent.token，碰到 401 换下一枚并说出哪一处被拒（同一枚只试一次），都被拒就什么都不换；凭证本身不打印。
-- 两个 skill 已并入 world 插件（A13）：不再装进 ~/.claude/skills 与 ~/.agents/skills，本机已装的不动不删，
-  运行成功后提示改装插件、老入口 2026-11-20 18:00 下线。
+- 不碰 ~/.claude/skills 与 ~/.agents/skills：不装、本机已装的老 skill 不动不删；输出里也不再提它们。
 - Windows（假装的）：要换版本而这个包的 exe 正在运行时什么都不装、退出码 2，是 tkos-world.exe 自己就给出
   `python -m tkos_world_cli.cli update`，是 tkos-world-mcp 就请人关掉 Codex 与 Claude Code；版本相同用不到 pip，照常成功。
 - 不降级（#233）：服务端的版本比本机低时只取清单、什么都不换，退出码 2，给出带 --allow-downgrade 的命令（Windows 是
@@ -118,26 +117,20 @@ def test_the_routes_refuse_before_touching_the_wheel(api, monkeypatch):
     assert answer.status_code == 404 and answer.json()["error"]["code"] == "NOT_FOUND"
 
 
-def test_the_api_image_keeps_its_own_wheel_and_the_wheel_carries_the_skills():
+def test_the_api_image_keeps_its_own_wheel_and_the_wheel_no_longer_carries_the_old_skills():
     runtime = (ROOT / "Dockerfile").read_text(encoding="utf-8").split("AS runtime\n", 1)[1]
     assert "ARG VERSION" in runtime  # ARG 不随 FROM 带进 runtime 段
     assert "COPY --from=wheelhouse /tkos_memory_service-${VERSION}-py3-none-any.whl /opt/tkos-world-client/" in runtime
     assert "ENV TKOS_WORLD_CLIENT_DIR=/opt/tkos-world-client" in runtime
     targets = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]["targets"]
-    assert targets["wheel"]["force-include"] == {"skills": "tkos_world_cli/skills"}
-    assert "skills" in targets["sdist"]["include"]
-    assert {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")} == {"tkos-world", "tkos-world-daily"}
+    assert "skills" not in targets["wheel"].get("force-include", {}) and "skills" not in targets["sdist"]["include"]
+    assert not (ROOT / "skills").exists()
 
 
 # ---------------------------------------------------------------------------------------- 客户端
 NEW = "9.9.9"
 WHEEL = f"tkos_memory_service-{NEW}-py3-none-any.whl"
-FILES = {
-    "tkos_world_cli/skills/tkos-world/SKILL.md": "---\nname: tkos-world\n---\n新版\n",
-    "tkos_world_cli/skills/tkos-world-daily/SKILL.md": "---\nname: tkos-world-daily\n---\n新版\n",
-    "tkos_world_cli/skills/tkos-world-daily/references/payloads.md": "新模板\n",
-    "tkos_world_cli/update.py": "# 包里的代码，不是 skill\n",
-}
+FILES = {"tkos_world_cli/update.py": "# 包里的代码\n"}
 
 
 def wheel_bytes(tmp_path: Path, files: dict[str, str]) -> bytes:
@@ -225,15 +218,15 @@ def test_update_installs_the_running_version_and_leaves_the_installed_skills_alo
     assert (claude / "tkos-world-daily" / "SKILL.md").read_text(encoding="utf-8") == "本机装过的旧版"  # 已装的不换不删
     assert world.api.authorizations == ["Bearer agent-token-for-tests-only"] * 2  # 凭证去掉了文件末尾的换行
     out = capsys.readouterr().out
-    assert f"0.6.2 → {NEW}" in out and "重启 Codex / Claude Code 后生效" in out
-    assert out.rstrip().endswith("2026-11-20 18:00（UTC+8）下线。") and "已并入 world 插件" in out and "请改装插件" in out
+    assert f"0.6.2 → {NEW}" in out and out.rstrip().endswith("重启 Codex / Claude Code 后生效。")
+    assert "skill" not in out and "插件" not in out
 
 
-def test_update_at_the_same_version_skips_the_wheel_and_pip_and_still_points_to_the_plugin(world, capsys):
+def test_update_at_the_same_version_skips_the_wheel_and_pip(world, capsys):
     world.installed = NEW
     assert main(["update"]) == 0
     out = capsys.readouterr().out
-    assert world.pip == [] and f"已是 {NEW}" in out and "已并入 world 插件" in out
+    assert world.pip == [] and f"已是 {NEW}" in out and "skill" not in out
     assert world.api.authorizations == ["Bearer agent-token-for-tests-only"]  # 只取了清单，没下载 wheel
     assert not any(folder.exists() for folder in skill_folders(world.home))
 
@@ -281,9 +274,8 @@ def test_update_changes_nothing_when_something_is_wrong(world, trouble, capsys):
         world.api.manifest_status = 404
     assert main(["update"]) == 1
     assert len(world.pip) == (1 if trouble == "pip" else 0)  # wheel 先核对 sha256，再装包
-    out, err = capsys.readouterr()
+    _, err = capsys.readouterr()
     assert {"hash": "对不上", "pip": "pip 没装成", "no client": "还没提供客户端更新"}[trouble] in err
-    assert "world 插件" not in out  # 没成功就不提示改装插件
 
 
 def test_without_pip_update_changes_nothing_unless_the_version_is_the_same(world):

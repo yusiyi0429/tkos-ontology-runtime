@@ -1,5 +1,8 @@
 """tkos-world-mcp-remote：world 自己提供的 MCP，传输是 Streamable HTTP（ADR-0017 决定一，#262）。
 
+只挂本人应用 /app/mcp（ADR-0018）与它的受保护资源元数据。远程老入口 /mcp 2026-11-18 19:22（UTC+8）下线（A13），
+它和它的元数据不再挂，进程答 404（经 nginx 是 410）；本机 stdio 入口 tkos-world-mcp 不受影响。
+
 仍是 HTTP 面的薄壳（ADR-0004）：本进程不持任何凭证，每个会话用调用者自己带来的 Bearer 转到 HTTP 面；工具、参数校验、
 写入的 prepare 再 commit 与运行日志，和本机 stdio 入口是同一份（server.WorldTools）。
 - 认凭证：每个 HTTP 请求都带调用者的 Bearer 问一次 GET /v1/whoami。人与 Agent、完整与只读都收；无效、过期、吊销、
@@ -7,8 +10,8 @@
   HTTP 面连不上或答非所问是 503，不让客户端以为要重新登录。
 - 会话绑定凭证：mcp 库按 (client_id, subject) 把会话绑到开它的那枚凭证上，换一枚凭证拿同一个会话 id 是 404。
   client_id 取凭证的 SHA-256，subject 是 <scope>/<主体>。
-- 选面：每个会话第一次列工具或调用工具时选一次，选出来就沿用。TKOS_WORLD_CONTRACT_VERSION 默认 auto，按 scope 选 0.2 或 0.3；
-  只读凭证只留读工具。认不出 scope 的版本时这次没有工具，调用报 CONTRACT_UNKNOWN；列对象时 HTTP 面答忙，调用报
+- 选面：每个会话第一次列工具或调用工具时选一次，选出来就沿用。TKOS_WORLD_CONTRACT_VERSION 默认 auto，按 scope 认契约版本；
+  本人应用只有 0.3 的面，0.2 的 scope 没有工具；只读凭证只留读工具。认不出 scope 的版本时这次没有工具，调用报 CONTRACT_UNKNOWN；列对象时 HTTP 面答忙，调用报
   SERVICE_BUSY 并带要等的秒数。认不出不记住，下次列工具或调用时再认。服务端和 MCP 是同一个版本，
   不比客户端版本（#233 的提示只给本机入口）。
 - 运行日志同本机入口，每个会话一个文件，另记调用的主体。只留 30 天（ADR-0017 决定六）：开新会话时顺手删掉 30 天前的
@@ -17,12 +20,12 @@
 
 环境变量：
 - TKOS_WORLD_API_URL：HTTP 面的内部地址；
-- TKOS_WORLD_PUBLIC_URL：对外地址，例如 https://world.example.com。受保护资源是 <对外地址>/mcp，授权服务是对外地址本身；
+- TKOS_WORLD_PUBLIC_URL：对外地址，例如 https://world.example.com。受保护资源是 <对外地址>/app/mcp，授权服务是对外地址本身；
 - TKOS_WORLD_CONTRACT_VERSION：tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto；
 - TKOS_WORLD_MCP_LOG_DIR：运行日志目录，默认 artifacts/world-mcp-runs；
 - TKOS_WORLD_MCP_HOST、TKOS_WORLD_MCP_PORT：监听地址，默认 127.0.0.1:8020；
 - 追踪（发到 Langfuse，默认关）：TKOS_WORLD_MCP_TRACING 与 TKOS_LANGFUSE_*，见 tracing 模块。trace 的入口
-  /mcp 记作 agent，/app/mcp 记作 app；开了的，工具调用转给 HTTP 面的请求带 X-Request-ID（就是这次的 trace id）。
+  记作 app；开了的，工具调用转给 HTTP 面的请求带 X-Request-ID（就是这次的 trace id）。
 """
 from __future__ import annotations
 
@@ -48,19 +51,18 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
-from starlette.routing import Mount, Route
+from starlette.routing import Route
 
 from tkos_world_cli import user_agent
 from tkos_world_cli.cli import AUTO, listed_contract
 
 from . import tracing
-from .server import BUSY, CONTRACT_VERSIONS, Face, RunLog, WorldTools, _error, face_for, narrowed
+from .server import CONTRACT_VERSIONS, Face, WorldTools, _error, face_for, narrowed
 from .application import ApplicationRunLog, ApplicationTools, face as application_face
 from .tracing import Tracer
 
 TOOL = "tkos-world-mcp-remote"
 KEEP_SECONDS, RECHECK_SECONDS = 30 * 86400, 3600
-INSTRUCTIONS = "tkos.world 业务世界：工具随你的凭证与 scope 的契约版本给出；写入须带三项声明，门不在这里。"
 
 
 class WorldUnavailable(Exception):
@@ -138,12 +140,11 @@ class _Bearer:
 
 
 class RemoteTools:
-    """按会话分派：每个会话第一次用到时选面、建 WorldTools，之后沿用；会话结束随之回收。"""
+    """按会话分派：每个会话第一次用到时选面、建 ApplicationTools，之后沿用；会话结束随之回收。"""
 
     def __init__(self, http: httpx.AsyncClient, log_dir: Path, version: str, tokens: WorldTokens | None = None,
-                 application: bool = False, tracer: Tracer | None = None) -> None:
+                 tracer: Tracer | None = None) -> None:
         self.http, self.log_dir, self.version, self.tokens = http, log_dir, version, tokens
-        self.application = application
         self.tracer = tracer or Tracer()
         self.sessions: weakref.WeakKeyDictionary[ServerSession, WorldTools | None] = weakref.WeakKeyDictionary()
         self.pruned_at = 0.0
@@ -176,10 +177,8 @@ class RemoteTools:
         http = _Bearer(self.http, token.token, agent)
         face = await self.face(http, (token.claims or {}).get("access_level"))
         self.prune()
-        handler = ApplicationTools if self.application else WorldTools
-        logger = ApplicationRunLog if self.application else RunLog
-        tools = face and handler(http, logger(self.log_dir, face, principal=token.subject), face,  # type: ignore[arg-type]
-                                 tracer=self.tracer, channel="app" if self.application else "agent")
+        tools = face and ApplicationTools(http, ApplicationRunLog(self.log_dir, face, principal=token.subject),  # type: ignore[arg-type]
+                                          face, tracer=self.tracer, channel="app")
         if tools is not None:  # 认不出就下次再认：scope 后来有了对象、HTTP 面恢复，同一会话照样能用
             self.sessions[ctx.session] = tools
         return tools
@@ -195,8 +194,7 @@ class RemoteTools:
             if busy:
                 raise WorldUnavailable("listing objects answered busy", busy)
             selected = face_for((listed is not None and listed_contract(listed)) or "")
-        if selected and self.application:
-            selected = application_face(selected) if selected.contract_version == "tkos.world/0.3" else None
+        selected = application_face(selected) if selected and selected.contract_version == "tkos.world/0.3" else None
         return selected and narrowed(selected, level)
 
     async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
@@ -231,22 +229,20 @@ async def _unavailable(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"error": {"code": "INTERNAL", "message": "internal error"}}, status_code=500)
 
 
-def _channel(api_url: str, public_url: str, log_dir: Path, version: str, application: bool = False,
-             tracer: Tracer | None = None) -> Starlette:
+def _channel(api_url: str, public_url: str, log_dir: Path, version: str, tracer: Tracer | None = None) -> Starlette:
     public = public_url.rstrip("/")
     http = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=60, event_hooks=tracing.REQUEST_HOOKS)
     tokens = WorldTokens(http)
-    tools = RemoteTools(http, log_dir, version, tokens, application, tracer)
+    tools = RemoteTools(http, log_dir, version, tokens, tracer)
     # /app/mcp 不带 instructions：Codex 把它摊进插件每个工具的字节预算，545 字节就让 62 个工具只剩 43 个（openai/codex#44308）。
     # 准备、确认、提交与读回的做法和服务忙怎么办，world 插件的技能里都有。
-    instructions = None if application else f"{INSTRUCTIONS} {BUSY}"
-    server = Server("tkos-world-app" if application else "tkos-world", instructions=instructions, on_list_tools=tools.list_tools,
+    server = Server("tkos-world-app", instructions=None, on_list_tools=tools.list_tools,
                     on_call_tool=tools.call_tool)
     host = urlsplit(public).netloc
-    path = "/app/mcp" if application else "/mcp"
+    path = "/app/mcp"
     app = server.streamable_http_app(
         streamable_http_path=path,
-        # 令牌就是 world 的凭证，受众是整个 world（ADR-0017 决定五），不按 /mcp 这个资源再核一次。
+        # 令牌就是 world 的凭证，受众是整个 world（ADR-0017 决定五），不按 /app/mcp 这个资源再核一次。
         auth=AuthSettings(issuer_url=public, resource_server_url=f"{public}{path}", required_scopes=[],
                           validate_token_resource=False),
         token_verifier=tokens,
@@ -272,23 +268,21 @@ def _channel(api_url: str, public_url: str, log_dir: Path, version: str, applica
 
 def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO,
                tracer: Tracer | None = None) -> Starlette:
-    """Same service, separate authenticated MCP channels and resource metadata. 两条通道共用一个追踪，进程退出时收尾。"""
+    """/app/mcp 与它的受保护资源元数据，别的路径一律 404（/mcp 已下线）。追踪在进程退出时收尾。
+    运行日志照旧写在 log_dir/application（/mcp 在时 log_dir 本身归它），换版前后同一处。"""
     tracer = tracer or Tracer()
-    legacy = _channel(api_url, public_url, log_dir, version, tracer=tracer)
-    application = _channel(api_url, public_url, log_dir / "application", version, application=True, tracer=tracer)
+    application = _channel(api_url, public_url, log_dir / "application", version, tracer=tracer)
 
     @asynccontextmanager
     async def lifespan(_app):
         async with AsyncExitStack() as stack:
-            stack.callback(tracer.shutdown)  # 最先登记、最后执行：两条通道都关了再把缓冲里的 trace 发完
-            await stack.enter_async_context(legacy.router.lifespan_context(legacy))
+            stack.callback(tracer.shutdown)  # 最先登记、最后执行：通道关了再把缓冲里的 trace 发完
             await stack.enter_async_context(application.router.lifespan_context(application))
             yield
 
     return Starlette(routes=[
         Route("/app/mcp", application, methods=["GET", "POST", "DELETE"]),
         Route("/.well-known/oauth-protected-resource/app/mcp", application, methods=["GET"]),
-        Mount("/", legacy),
     ], lifespan=lifespan)
 
 

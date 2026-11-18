@@ -35,7 +35,7 @@ class Session:
     client_params = SimpleNamespace(client_info=types.Implementation(**CLIENT))
 
 
-def call(tmp_path, name, arguments, response, *, application=True):
+def call(tmp_path, name, arguments, response):
     requests = []
 
     def reply(request):
@@ -47,7 +47,7 @@ def call(tmp_path, name, arguments, response, *, application=True):
                             claims={"access_level": "full"})
         ctx = SimpleNamespace(session=Session(), request=Request({"type": "http", "user": AuthenticatedUser(token)}))
         async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply)) as http:
-            remote = RemoteTools(http, tmp_path, "tkos.world/0.3", application=application)
+            remote = RemoteTools(http, tmp_path, "tkos.world/0.3")
             result = await remote.call_tool(ctx, types.CallToolRequestParams(name=name, arguments=arguments))
             tools = await remote.tools_for(ctx)
             return result, requests, json.loads(tools.log.path.read_text())
@@ -122,20 +122,9 @@ def test_unknown_source_tools_still_project_rejected_arguments(tmp_path):
     assert line["error_code"] == "INVALID_ARGUMENTS"
 
 
-def test_source_tools_called_on_the_agent_channel_log_only_projected_arguments(tmp_path):
-    # /mcp 没有来源工具，答 INVALID_ARGUMENTS；参数照样只记投影，不分入口。
-    result, requests, line = call(tmp_path, "world_app_sources_ingest", ARGUMENTS, httpx.Response(500),
-                                  application=False)
-    assert result.is_error and requests == []
-    assert json.loads(result.content[0].text)["error"]["code"] == "INVALID_ARGUMENTS"
-    assert_source_log(line, result, METADATA)
-    assert line["status"] is None and line["error_code"] == "INVALID_ARGUMENTS"
-
-
-@pytest.mark.parametrize("application", [False, True])
-def test_non_source_tools_keep_normal_logging_in_both_channels(tmp_path, application):
+def test_non_source_tools_keep_normal_logging(tmp_path):
     response = httpx.Response(200, json=REPLY)
-    result, requests, line = call(tmp_path, "world_find_events", {"q": PRIVATE}, response, application=application)
+    result, requests, line = call(tmp_path, "world_find_events", {"q": PRIVATE}, response)
     assert not result.is_error
     assert result.content[0].text == response.text and result.structured_content == REPLY
     assert len(requests) == 1 and requests[0].url.path == "/v1/world/events"

@@ -38,7 +38,7 @@ current_objects 包含事件的业务主体和被写对象。复盘确认同时�
 本适配层随应用入口组合交付，集成须满足：
 
 1. 在主应用 include `world_app_personal_routes.router`。
-2. 将 `tkos_world_mcp.personal` 的 TOOLS、READS、POSTS 合入独立 `/app/mcp` 应用面；四个工具名为 world_app_list_personal_actions、world_app_prepare_personal_action、world_app_submit_personal_action、world_app_verify_personal_action。原 `/mcp` 不加这些工具。
+2. 将 `tkos_world_mcp.personal` 的 TOOLS、READS、POSTS 合入独立 `/app/mcp` 应用面；四个工具名为 world_app_list_personal_actions、world_app_prepare_personal_action、world_app_submit_personal_action、world_app_verify_personal_action。原 Agent 面不加这些工具（远程 `/mcp` 2026-11-18 19:22（UTC+8）起已下线）。
 3. 连接能力按已接通有限动作更新，并同步只读入口分类：prepare/actions 为 REFUSED，verify 为 ALLOWED。
 4. 按最终包版本构建/解压校验，并执行独立两轴审查及 CI。新技能目录为 `plugins/world/skills/world-personal`。
 

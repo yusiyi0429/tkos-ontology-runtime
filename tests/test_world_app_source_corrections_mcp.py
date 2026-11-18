@@ -1,4 +1,4 @@
-"""The real remote application face exposes correction tools and keeps the legacy face frozen."""
+"""The real remote application face exposes correction tools."""
 import json
 
 import anyio
@@ -9,7 +9,7 @@ import httpx2  # noqa: E402
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 
-from tests.test_world_mcp_remote import world, FULL, READ, RECEIPT, _session  # noqa: E402,F401
+from tests.test_world_mcp_remote import world, FULL, READ, RECEIPT  # noqa: E402,F401
 from tests.test_world_source_logging_mcp import call  # noqa: E402
 
 
@@ -43,8 +43,6 @@ def test_native_application_calls_reach_both_correction_routes_and_read_only_has
         ("POST", f"/v1/world-app/sources/imports/{RECEIPT}/reconcile", {}, {"expected_version": 7, "change_digest": "a" * 64}),
         ("GET", f"/v1/world-app/sources/imports/{RECEIPT}/impact", {}, None),
     ]
-    legacy, _ = anyio.run(_session, public, FULL)
-    assert not any(name.startswith("world_app_sources_") for name in legacy)
 
 
 def test_correction_tool_errors_keep_caller_output_but_never_log_rejected_material(tmp_path):

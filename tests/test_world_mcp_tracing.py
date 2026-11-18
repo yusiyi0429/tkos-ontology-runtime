@@ -118,7 +118,7 @@ class FakeLangfuse:
         return [fields for name, fields in self.calls if name == kind]
 
 
-def call(tmp_path, tracer, name, arguments, response, *, application=False, version="tkos.world/0.3"):
+def call(tmp_path, tracer, name, arguments, response, *, version="tkos.world/0.3"):
     """经远程入口的 RemoteTools 办一次工具调用，交回结果、HTTP 面收到的请求与运行日志那一行。"""
     requests = []
 
@@ -133,7 +133,7 @@ def call(tmp_path, tracer, name, arguments, response, *, application=False, vers
         # 和两个入口一样装上 REQUEST_HOOKS：开了 trace 的调用，转发的请求带 X-Request-ID。
         async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply),
                                      event_hooks=tracing.REQUEST_HOOKS) as http:
-            remote = RemoteTools(http, tmp_path, version, application=application, tracer=tracer)
+            remote = RemoteTools(http, tmp_path, version, tracer=tracer)
             result = await remote.call_tool(ctx, types.CallToolRequestParams(name=name, arguments=arguments))
             tools = await remote.tools_for(ctx)
             return result, requests, json.loads(tools.log.path.read_text()), tools.log.session
@@ -184,7 +184,7 @@ def test_a_write_is_traced_in_full_with_its_trace_attributes_and_two_rule_scores
     [attributes] = fake.propagated
     assert attributes["user_id"] == PRINCIPAL and attributes["session_id"] == session
     assert attributes["trace_name"] == "world_record_event"
-    assert attributes["tags"] == ["path:plugin", "tkos.world/0.3", "channel:agent", "client:tracing-test-client",
+    assert attributes["tags"] == ["path:plugin", "tkos.world/0.3", "channel:app", "client:tracing-test-client",
                                   "agent:world-daily"]
     [started] = fake.step("start")
     assert started["name"] == "world_record_event" and started["as_type"] == "tool"
@@ -246,7 +246,7 @@ def test_a_source_tool_hands_the_trace_only_the_logged_projection(tmp_path, stat
     body = {"items": [{"text": PRIVATE}]} if status == 200 else {"error": {"code": "SOURCE_REVOKED", "message": PRIVATE}}
     result, _, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_app_sources_ingest",
                               {"selection_id": SELECTION, "selection_version": 1, "increment": increment},
-                              httpx.Response(status, json=body), application=True)
+                              httpx.Response(status, json=body))
     assert result.is_error == (status == 403)
     assert PRIVATE not in json.dumps(fake.calls, ensure_ascii=False)
     [updated] = fake.step("update")
@@ -263,19 +263,19 @@ def test_a_write_answer_reaches_the_trace_as_the_agent_got_it(tmp_path):
                                      "recorded_at": "2026-11-11T10:00:00Z"},
             "source_events": [{"event_id": EVENT, "content": {"text": PRIVATE}}]}
     result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_app_reject_work_item",
-                           {"item_id": item, "expected_version": 1, "reason": None}, httpx.Response(200, json=body),
-                           application=True)
+                           {"item_id": item, "expected_version": 1, "reason": None}, httpx.Response(200, json=body))
     assert not result.is_error and PRIVATE in result.content[0].text
     [updated] = fake.step("update")
     assert updated["output"] == {"status": 200, "result": body}
 
 
-def test_a_source_tool_called_on_the_agent_channel_still_reaches_the_trace_only_projected(tmp_path):
-    """/mcp 上没有来源工具，调了答 INVALID_ARGUMENTS；trace 不分通道，来源工具的参数一律先投影（独立核验第 2 条）。"""
+def test_a_source_tool_not_on_the_face_still_reaches_the_trace_only_projected(tmp_path):
+    """面上没有的来源工具（这里是不存在的名字；本机入口上全部来源工具都是这样）调了答 INVALID_ARGUMENTS；
+    trace 的参数照样先投影，不看工具在不在面上（独立核验第 2 条）。"""
     fake = FakeLangfuse()
     increment = {"source_id": "source:1", "snapshot_version": "snapshot:2", "batch_id": "batch:3",
                  "items": [{"item_id": "item:1", "item_version": "v1", "classification": "fact", "quote": PRIVATE}]}
-    result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_app_sources_ingest",
+    result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_app_sources_unknown",
                            {"selection_id": SELECTION, "selection_version": 1, "increment": increment},
                            httpx.Response(200, json={}))
     assert result.is_error and json.loads(result.content[0].text)["error"]["code"] == "INVALID_ARGUMENTS"
@@ -328,14 +328,13 @@ def test_an_untraced_call_logs_no_trace_id(tmp_path):
     assert all("x-request-id" not in r.headers and "traceparent" not in r.headers for r in requests)
 
 
-@pytest.mark.parametrize("application", [False, True])
-def test_every_request_of_a_traced_call_is_a_hop_under_the_tool_and_the_parent_of_its_traceparent(tmp_path, application):
+def test_every_request_of_a_traced_call_is_a_hop_under_the_tool_and_the_parent_of_its_traceparent(tmp_path):
     """A23：prepare 与提交都带同一个 X-Request-ID，就是这次的 trace id；runtime-api 的 span 据此落进同一条 trace。
     11/17 第 4 项：两个请求各是 tool 下的一跳「转发 方法 路由模板」，各自的 traceparent 指向自己那一跳：runtime-api 的请求节点
     挂在跳下面；跳的 metadata 只有 status 与耗时。"""
     fake = FakeLangfuse()
     result, requests, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_record_event",
-                                     EVENT_ARGS, prepared, application=application)
+                                     EVENT_ARGS, prepared)
     assert not result.is_error and [r.url.path for r in requests] == ["/v1/actions/prepare", "/v1/actions"]
     assert {r.headers["x-request-id"] for r in requests} == {line["trace_id"]}
     assert [r.headers["traceparent"] for r in requests] == [f"00-{line['trace_id']}-{hop_id(n)}-01" for n in (1, 2)]
@@ -357,20 +356,19 @@ def _work_item_rejected(request):
     return httpx.Response(200, json={"item": {"item_id": SELECTION, "version": 2}})
 
 
-@pytest.mark.parametrize("tool, arguments, reply, application, hop", [
-    ("world_get_object", {"object_id": OBJECT}, httpx.Response(200, json={}), False, "转发 GET /v1/world/objects/{object_id}"),
-    ("world_get_context", {"object_id": OBJECT, "question": "为什么？"}, httpx.Response(200, json=PACK), False,
+@pytest.mark.parametrize("tool, arguments, reply, hop", [
+    ("world_get_object", {"object_id": OBJECT}, httpx.Response(200, json={}), "转发 GET /v1/world/objects/{object_id}"),
+    ("world_get_context", {"object_id": OBJECT, "question": "为什么？"}, httpx.Response(200, json=PACK),
      "转发 POST /v1/world/objects/{object_id}/context"),
-    ("world_prepare_record", EVENT_ARGS, httpx.Response(200, json={"expected_versions": []}), False,
+    ("world_prepare_record", EVENT_ARGS, httpx.Response(200, json={"expected_versions": []}),
      "转发 POST /v1/actions/prepare"),
     ("world_app_reject_work_item", {"item_id": SELECTION, "expected_version": 1, "reason": None}, _work_item_rejected,
-     True, "转发 POST /v1/world-app/work-items/{item_id}/reject"),
+     "转发 POST /v1/world-app/work-items/{item_id}/reject"),
 ])
-def test_a_hop_is_named_by_the_route_template_without_the_actual_id(tmp_path, tool, arguments, reply, application, hop):
+def test_a_hop_is_named_by_the_route_template_without_the_actual_id(tmp_path, tool, arguments, reply, hop):
     """跳的名字取 Agent 面里 format 之前的模板（读、本人应用的写都一样），前缀「转发」后面和 runtime-api 请求节点的名字对得上，不带实际 id。"""
     fake = FakeLangfuse()
-    result, requests, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), tool, arguments, reply,
-                                  application=application)
+    result, requests, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), tool, arguments, reply)
     assert not result.is_error, result.content[0].text
     [request] = requests
     assert [opened["name"] for opened in fake.step("hop")] == [hop]
@@ -523,7 +521,7 @@ def test_a_trace_that_failed_to_open_sends_no_request_id(tmp_path):
     assert all("x-request-id" not in r.headers and "traceparent" not in r.headers for r in requests)
 
 
-def test_the_remote_channels_forward_through_a_client_with_the_request_id_hook(tmp_path, monkeypatch):
+def test_the_remote_channel_forwards_through_a_client_with_the_request_id_hook(tmp_path, monkeypatch):
     from tkos_world_mcp import remote
 
     made = []
@@ -535,7 +533,7 @@ def test_the_remote_channels_forward_through_a_client_with_the_request_id_hook(t
 
     monkeypatch.setattr(remote.httpx, "AsyncClient", recording)
     remote.create_app("http://127.0.0.1:9", "https://world.invalid", tmp_path)
-    assert len(made) == 2 and all(kwargs["event_hooks"] is tracing.REQUEST_HOOKS for kwargs in made)
+    assert len(made) == 1 and made[0]["event_hooks"] is tracing.REQUEST_HOOKS
 
 
 def test_the_local_entry_forwards_through_a_client_that_sends_the_request_id(tmp_path, monkeypatch):

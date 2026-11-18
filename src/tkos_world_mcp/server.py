@@ -317,7 +317,7 @@ class RunLog:
         """记一行，并把这一行交回（追踪用它作 trace 的参数与元数据）。trace_id 只在开了追踪时有。"""
         self.seq += 1
         if tool.startswith(SOURCE_TOOL_PREFIX):
-            # 来源工具不分入口（含没有来源工具、答 INVALID_ARGUMENTS 的 /mcp 与本机入口）：参数只记投影；
+            # 来源工具不分入口（含答 INVALID_ARGUMENTS 的：工具不在这一面上，例如本机入口）：参数只记投影；
             # 来源正文与报错都不能经引用、事件提取旁路进入日志（追踪拿到的也是这一行，同样进不去）。
             arguments, chars_override = source_log_arguments(tool, arguments), len(text)
             text, body = "", None
@@ -421,7 +421,7 @@ class WorldTools:
         self.http, self.log, self.face = http, log, face
         self.announced = False  # 第一次调用时在 stderr 打过客户端没有
         self.note = note  # 启动时比出的版本提示（#233）：附在第一次调用的结果后面，只附一次
-        # 追踪（tracing 模块，默认不追踪）；channel 是入口：本机 stdio 为 local，远程为 agent（/mcp）或 app（/app/mcp）。
+        # 追踪（tracing 模块，默认不追踪）；channel 是入口：本机 stdio 为 local，远程 /app/mcp 为 app。
         self.tracer, self.channel = tracer or Tracer(), channel
 
     async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:

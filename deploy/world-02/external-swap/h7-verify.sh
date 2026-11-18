@@ -9,7 +9,8 @@
 #     改核备份身份取的指纹在换前快照时等于 BASELINE_FINGERPRINT（h6 已核）、读取全部 200；
 #   4 各 scope 探活（smoke.py --probe-only）；换版前就认证不了的凭证单列，不算失败；
 #   5 whoami、openapi 版本与关键接口；5b 公司全局取材一次，打印耗时（外接后每条语句多一次跨机往返，看它）；
-#   6 使用采样；7 对外（经 Nginx）：授权服务元数据、/mcp 与 /app/mcp 的受保护资源元数据与 401、登录页 200。
+#   6 使用采样；7 对外（经 Nginx）：授权服务元数据、/app/mcp 的受保护资源元数据与无令牌 401、登录页 200；
+#     老入口 /mcp 2026-11-18 下线（A13）：它答 410，它的受保护资源元数据不再给（404 或 410）。
 #   会改什么：不写库（读取会更新所用凭证的使用采样 last_used_*，这是正常认证的副作用）；只在本目录写 after-*.json、writes-*.tsv。
 #   成功标记：最后一行 VERIFY_OK（有已解释的差异时，上面会逐条列出「解释得了：…」，请人工过一眼）。失败：逐项打印 FAIL，
 #     最后 VERIFY_FAILED（退出码 1），不中途停。凭证只从文件读、不打印；业务内容不打印。
@@ -189,7 +190,7 @@ s=$(ro -tA -F ' ' -c "SELECT count(*) FILTER (WHERE last_used_at IS NOT NULL), c
 echo "记了使用时刻 / 记了客户端的凭证: $s"
 if [ -n "${READ_DIRS:-}" ]; then set -- $s; [ "${1:-0}" -ge 1 ] || bad "读过之后没有任何使用采样"; fi
 
-echo "== 7 对外：远程 MCP（/mcp 与 /app/mcp）与授权服务（经 Nginx）"
+echo "== 7 对外：远程 MCP（/app/mcp；/mcp 已下线）与授权服务（经 Nginx）"
 if [ -z "${PUBLIC_URL:-}" ]; then
   echo "PUBLIC_URL 留空：不做"
 else
@@ -211,15 +212,18 @@ meta = json.loads(b1 or b"{}") if s1 == 200 else {}
 issuer = meta.get("issuer", "")
 result = {"as_metadata": s1, "issuer_exact": issuer == PUBLIC}
 ok = s1 == 200 and issuer == PUBLIC
-for path in ("/mcp", "/app/mcp"):
-    s2, _, b2 = call("GET", f"/.well-known/oauth-protected-resource{path}")
-    resource = json.loads(b2 or b"{}") if s2 == 200 else {}
-    s3, h3, _ = call("POST", path, INIT, MCP_HEADERS)
-    pointer = (f'resource_metadata="{PUBLIC}/.well-known/oauth-protected-resource{path}"'
-               in ((h3.get("WWW-Authenticate") if h3 else None) or ""))
-    result[path] = {"resource_metadata": s2, "authorization_servers": resource.get("authorization_servers"),
-                    "without_token": s3, "points_to_metadata": pointer}
-    ok = ok and s2 == 200 and resource.get("authorization_servers") == [PUBLIC] and s3 == 401 and pointer
+s2, _, b2 = call("GET", "/.well-known/oauth-protected-resource/app/mcp")
+resource = json.loads(b2 or b"{}") if s2 == 200 else {}
+s3, h3, _ = call("POST", "/app/mcp", INIT, MCP_HEADERS)
+pointer = (f'resource_metadata="{PUBLIC}/.well-known/oauth-protected-resource/app/mcp"'
+           in ((h3.get("WWW-Authenticate") if h3 else None) or ""))
+result["/app/mcp"] = {"resource_metadata": s2, "authorization_servers": resource.get("authorization_servers"),
+                      "without_token": s3, "points_to_metadata": pointer}
+ok = ok and s2 == 200 and resource.get("authorization_servers") == [PUBLIC] and s3 == 401 and pointer
+s5, _, _ = call("POST", "/mcp", INIT, MCP_HEADERS)
+s6, _, _ = call("GET", "/.well-known/oauth-protected-resource/mcp")
+result["/mcp"] = {"retired": s5, "resource_metadata": s6}
+ok = ok and s5 == 410 and s6 in (404, 410)
 s4, _, _ = call("GET", "/oauth/login")
 result["login_page"] = s4
 ok = ok and s4 == 200

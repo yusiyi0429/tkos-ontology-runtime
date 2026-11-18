@@ -1,9 +1,8 @@
 """tkos-world update：从所连的 HTTP 面取它正在跑的 tkos-world 客户端（一个 wheel：命令行与本机 MCP），
 本机版本不同就装进当前的 Python 环境。
 
-- 两个 skill（tkos-world、tkos-world-daily）已并入 world 插件（A13）：wheel 里还带着它们，但不再装进 ~/.claude/skills
-  与 ~/.agents/skills，已装的也不动、不删（不代改成员的配置）。运行成功后打一句提示，请改装插件；老入口（远程 /mcp、
-  本机 MCP、这两个 skill）2026-11-20 18:00（UTC+8）下线，wheel 本身在那之前照常更新。
+- 不碰 ~/.claude/skills 与 ~/.agents/skills：两个老 skill 2026-11-20 下线（A13）后 wheel 不再带它们，本机已装的
+  也不动、不删（不代改成员的配置）。
 - 不降级（#233）：服务端发的版本比本机低（服务端还没换到本机这一版，或回滚了），只取清单，什么都不换，退出码 2；
   带 --allow-downgrade 才装。版本按整数段比（发版统一用 X.Y.Z）。
   MCP 启动时也用这里的 server_version 与 version_note 比一次版本，不同就提示（见 tkos_world_mcp.server）。
@@ -190,6 +189,4 @@ def run(url: str, candidates: list[tuple[str, str]], allow_downgrade: bool = Fal
         return 1
     print(f"tkos-world：{before} → {after}" if after != before else f"tkos-world：已是 {after}")
     print("重启 Codex / Claude Code 后生效。")
-    print("两个 skill 已并入 world 插件，update 不再装它们，已装的没动；请改装插件，"
-          "老入口（远程 /mcp、本机 MCP、两个 skill）2026-11-20 18:00（UTC+8）下线。")
     return 0

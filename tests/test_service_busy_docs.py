@@ -15,8 +15,7 @@ from memory_service_runtime.governed.errors import RETRY
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "docs" / "runtime-independent-contract.md"
 # 随插件发版才到成员手里的，另见 plugins/world 下的技能。
-AGENT_TEXTS = ["skills/tkos-world/SKILL.md", "skills/tkos-world-daily/SKILL.md",
-               "plugins/world/skills/world-connect/SKILL.md", "plugins/world/skills/world-record/SKILL.md",
+AGENT_TEXTS = ["plugins/world/skills/world-connect/SKILL.md", "plugins/world/skills/world-record/SKILL.md",
                "plugins/world/skills/world-personal/SKILL.md", "plugins/world/skills/world-task-change/SKILL.md",
                "plugins/world/skills/world-requests/SKILL.md", "plugins/world/skills/world-sources/SKILL.md",
                "plugins/world/skills/world-daily/SKILL.md", "plugins/world/skills/world-ask/SKILL.md",

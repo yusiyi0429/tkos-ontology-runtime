@@ -19,7 +19,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 | --- | --- | --- |
 | HTTP（`/v1/world/*`、`/v1/actions`、`/v1/objects*`、`/v1/context-packs`） | 天枢、Nexus、脚本 | Bearer 凭证；一人一枚本人凭证，另有只读凭证（只能读、能取上下文）。示例见[给天枢的请求与返回](docs/world-v03-tianshu-examples.md) |
 | world 插件（远程 MCP `/app/mcp`） | 成员的 Agent（Codex、Claude Code 等） | 邮箱加密码经 OAuth 登录；对话里准备并核对普通事实、审阅并应用一处 Task 改动、办 26 项有限的个人动作（门、创建、指派、开始、交付、委托的登记与撤销等）；工作项跨 Agent 保存与恢复；获准来源（会议结论、工作交接、本机会话）按增量归位到准确 Task，来源更正与覆盖可查。见[接入包](plugins/world/README.md)、[接入说明](docs/world-onboarding.md) |
-| 老入口：远程 MCP `/mcp`、本机 `tkos-world-mcp`、技能 `tkos-world` 与 `tkos-world-daily` | 尚未迁到插件的人 | 2026-11-20 18:00（UTC+8）下线，见[迁移步骤](docs/world-onboarding.md) |
+| 老入口：远程 MCP `/mcp`、本机 `tkos-world-mcp`、技能 `tkos-world` 与 `tkos-world-daily` | 无（远程 `/mcp` 已下线，其余 11/20 下线） | 远程 `/mcp` 2026-11-18 19:22（UTC+8）提前下线，答 410、进程里也不再挂；本机 `tkos-world-mcp` 的旧凭证与两个老技能 2026-11-20 18:00 下线，老技能已从仓库删掉；本机 `tkos-world-mcp` 的代码还在，另定。本机还留着老连接的删法见[接入说明](docs/world-onboarding.md) |
 | 命令行 `tkos-world`、`tkos-gate`、`tkos-task-writeback` | 维护方 | [命令行](docs/world-cli.md)；`tkos-world update` 从服务取它在跑的版本 |
 | world-capture 插件（本机采集） | 愿意让本机会话持续进入 world 的人 | 钩子每轮读本会话新增的记录，在后台起一轮只带 world 工具的判断，经 world 插件的连接送出；见 [`plugins/world-capture`](plugins/world-capture/README.md) 与 [ADR-0024](docs/adr/0024-capture-in-world-plugin.md)。原 World Capture 桌面组件 2026-11-18 下线，代码已删 |
 
@@ -65,7 +65,6 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 | `plugins/world/`、`packages/` | world 插件包；World Capture 与本机宿主 |
 | `acceptance/` | 各协议的独立验收矩阵，每个目录有自己的 README；退役家族的在 `_retired/`，不再复跑 |
 | `experiments/` | world 0.1、0.2 的播种与实验 |
-| `skills/` | 老技能 `tkos-world`、`tkos-world-daily`：已并入插件，`tkos-world update` 不再装；2026-11-20 下线后删 |
 | `deploy/` | 离线发布与 world 等实例 |
 | `docs/` | 契约、ADR、发布说明与验收报告 |
 

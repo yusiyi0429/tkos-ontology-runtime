@@ -21,10 +21,9 @@ def test_the_progress_reading_matches_what_capture_and_the_daily_skill_write():
     content = _source_content({"adapter": "a", "source_id": "s", "locator": "local-capture:s"}, item)
     assert f"`{content['format']}`" in SECTION
 
-    for daily in ("skills/tkos-world-daily", "plugins/world/skills/world-daily"):
-        payloads = (ROOT / daily / "references/payloads.md").read_text(encoding="utf-8")
-        template = json.loads(re.search(r"<!-- validate: record_event -->\s*```json\n(.*?)\n```", payloads, re.S).group(1))
-        assert f"`{re.match(r'【[^】]+】', template['content']['text']).group(0)}`" in SECTION, daily
+    payloads = (ROOT / "plugins/world/skills/world-daily/references/payloads.md").read_text(encoding="utf-8")
+    template = json.loads(re.search(r"<!-- validate: record_event -->\s*```json\n(.*?)\n```", payloads, re.S).group(1))
+    assert f"`{re.match(r'【[^】]+】', template['content']['text']).group(0)}`" in SECTION
 
     registry = json.loads((ROOT / "docs/contracts/world-registry-0.3.json").read_text(encoding="utf-8"))
     assert "`state.refreshed`" in SECTION and "state.refreshed" in {kind["kind"] for kind in registry["event_kinds"]}

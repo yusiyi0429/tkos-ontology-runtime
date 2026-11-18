@@ -88,7 +88,7 @@ Record 的 subject_refs 钉不可变历史修订，不因对象后来有新 head
 
 ## 主代理接线
 
-独立 router 为 `world_app_requests_routes.router`；须在应用主入口和独立 MCP 应用通道接线，再分发技能。冻结的 `/mcp` 与 world/0.3 原 Agent 工具面保持原样。
+独立 router 为 `world_app_requests_routes.router`；须在应用主入口和独立 MCP 应用通道接线，再分发技能。world/0.3 原 Agent 工具面保持原样；远程 `/mcp` 2026-11-18 19:22（UTC+8）起已下线。
 
 MCP 接线只合并 work_items 的 TOOLS/READS/POSTS。三个 GET（列表、当前/历史项、只读结果）属于 READS；其余七个写工作流的操作属于 POSTS，不放到只读工具面。模板 POST 的 item_id 写入路径并从 JSON 体剔除，其他字段原样转发；原静态 POST 行为保持不变。
 

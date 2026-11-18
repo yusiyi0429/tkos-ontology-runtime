@@ -1,4 +1,4 @@
-"""skills/tkos-world-daily：每日进展写进本体的 skill。
+"""插件里的 world-daily（plugins/world/skills/world-daily）：每日进展写进本体的技能。
 
 两件事不连数据库也能钉住：一是 references/payloads.md 里给 Agent 照抄的写入模板，逐段过 MCP 工具的参数 schema
 与 0.2、0.3 两版的写入模型（外部事件、状态快照、写入声明；skill 在 scope 升级之前就装上，契约 0.3 第 1.6 节），连同
@@ -6,8 +6,8 @@
 从本机 Codex 与 Claude Code 会话里取当天请求与答复：按时区切日、跨日延续的会话、子 Agent 与旁支不算、
 日进展任务自己的运行（三种调起法）只略去那几轮而同一会话里前后的工作照列、疑似密钥隐去而链接与 UUID 保留、长句截断。真实写入在 world-02 上由本人的 Agent 做。
 
-插件里的 world-daily（plugins/world/skills/world-daily）是这个 skill 搬过去的一份，11/20 老技能下线前两份并存：
-共有的检查用 skill 夹具两份都过；只属于一份的（连接、凭证、调起名、Python）各自另写。
+它从老技能 skills/tkos-world-daily 搬来；老技能随 A13 从仓库删掉，只测老技能的用例一起删。
+收集脚本仍认老技能名的调起（本机会话里留着的老运行照样略去），所以那些输入照留。
 """
 from __future__ import annotations
 
@@ -27,7 +27,6 @@ from memory_service_runtime.governed import world_v02_models, world_v03_models
 from memory_service_runtime.governed.world_v02_readers import object_view
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "skills" / "tkos-world-daily"
 PLUGIN_SKILL = ROOT / "plugins" / "world" / "skills" / "world-daily"
 _TEMPLATE = re.compile(r"<!-- validate: (\w+) -->\s*```json\n(.*?)\n```", re.S)
 TZ = timezone(timedelta(hours=8))
@@ -37,9 +36,9 @@ MODELS = {"0.2": (world_v02_models, world_v02_models.WorldV02RecordEventParams),
           "0.3": (world_v03_models, world_v03_models.WorldV03RecordEventParams)}
 
 
-@pytest.fixture(params=[SKILL, PLUGIN_SKILL], ids=["tkos-world-daily", "world-daily"])
-def skill(request) -> Path:
-    return request.param
+@pytest.fixture
+def skill() -> Path:
+    return PLUGIN_SKILL
 
 
 def _templates(skill: Path) -> list[tuple[str, dict]]:
@@ -51,13 +50,6 @@ def _tools(version: str) -> dict:
     pytest.importorskip("mcp")
     from tkos_world_mcp import tools_v02, tools_v03
     return {"0.2": tools_v02, "0.3": tools_v03}[version].TOOLS
-
-
-def test_skill_frontmatter_names_the_skill():
-    head = (SKILL / "SKILL.md").read_text(encoding="utf-8").split("---")[1]
-    assert re.search(r"^name: tkos-world-daily$", head, re.M)
-    assert re.search(r"^description: \S.{40,}$", head, re.M)
-    assert "tkos.world/0.2 或 0.3" in head
 
 
 @pytest.mark.parametrize("version", list(MODELS))
@@ -105,19 +97,6 @@ def test_the_skill_does_not_suggest_recording_completion_or_acceptance(skill):
     assert "也不记验收" in refusal and "不建议" in refusal
     suggested, = [line for line in docs["payloads.md"].splitlines() if "想单独记" in line]
     assert "`delivery`" in suggested and "验收" not in suggested
-
-
-def test_the_skill_says_what_to_do_when_the_scope_moves_to_0_3():
-    """升级之后还按 0.2 声明的写入被拒（契约 0.3 第 1.2、1.6 节）：停下汇报、不重试、不改配置；定时任务的配置写 auto，
-    切换当天要做的写在 scheduling.md。"""
-    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    line, = [line for line in skill.splitlines() if "PROTOCOL_WRITE_DISABLED" in line]
-    assert all(code in line for code in ("PROTOCOL_BINDING_CONFLICT", "PROTOCOL_NOT_SUPPORTED"))
-    assert "不要重试" in line and "`auto`" in line and "scheduling.md" in line
-    scheduling = (SKILL / "references" / "scheduling.md").read_text(encoding="utf-8")
-    assert 'TKOS_WORLD_CONTRACT_VERSION = "auto"' in scheduling and "TKOS_WORLD_CONTRACT_VERSION=auto" in scheduling
-    assert "tkos.world/0.2\"" not in scheduling and "VERSION=tkos.world/0.2" not in scheduling
-    assert "## 契约版本：`auto` 与升级到 0.3" in scheduling and "tkos-world update" in scheduling
 
 
 CELLS = ("00｜今日摘要", "01｜关键进展与结果", "02｜关键问题与不确定性", "03｜关键协同与待决事项")
@@ -184,7 +163,7 @@ def _load(path: Path):
     return module
 
 
-def _collector(skill: Path = SKILL):
+def _collector(skill: Path):
     return _load(skill / "scripts" / "collect_sessions.py")
 
 
@@ -445,17 +424,6 @@ def test_progress_is_scoped_by_the_work_itself_and_session_dirs_only_narrow_what
     assert "按「收集范围」判" in collect and "没有 `session_dirs`" in collect and "提醒" in collect
 
 
-def test_the_skill_says_the_writes_go_under_whoever_holds_the_credential():
-    """2026-10-21 起一人一枚人凭证（ADR-0016）：日进展的事件与快照记在 MCP 所用凭证的主体名下，换成人凭证后就是本人；
-    快照照旧标未经确认。403 按凭证分两种：Agent 要在对象所在的域持 AGENT，人要是对象主干上的责任人（契约 0.3）。"""
-    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    assert "记在你的 Agent 名下" not in skill and "凭证只代表你的 Agent" not in skill
-    assert "MCP 所用凭证的主体名下" in skill
-    assert "ADR-0016" in skill.split("## 不做的事")[0]
-    forbidden, = [line for line in skill.splitlines() if line.startswith("- 403")]
-    assert "Agent 凭证" in forbidden and "人凭证" in forbidden and "责任人" in forbidden
-
-
 # ------------------------------------------------------------------------------- 两条路：capture_switch 与 mode
 
 
@@ -472,20 +440,6 @@ def test_step_zero_takes_the_route_from_the_scripts_mode_and_not_from_the_agents
     assert "capture_switch" in rule and "check_only" in rule
     assert "### 持续来源先核完整获准范围" not in skill  # 并进第 0 步与只查漏，不留第二套说法
     assert "尚未启用持续来源" not in skill and "已启用持续来源的人日终只核覆盖" not in skill
-
-
-def test_the_old_skills_check_only_route_reads_the_source_tools_and_never_writes_the_daily():
-    """老技能 11/20 下线前照旧只查漏；插件 world-daily 已切换的人那一路见下面「只属于插件 world-daily 的」。"""
-    route = _skill(SKILL).split("### 只查漏")[1].split("### 1. 收集今天的进展")[0]
-    assert "不调用 `world_record_event`、`world_refresh_state`" in route
-    for line in route.splitlines():
-        for write_tool in ("world_record_event", "world_refresh_state"):
-            assert write_tool not in line or "不调用" in line, line
-    for tool in ("world_app_sources_list", "world_app_sources_runs", "world_app_sources_imports"):
-        assert f"`{tool}`" in route, tool
-    assert "capture_switch.selection_id" in route
-    assert "world-record" in route and "本次只查漏" in route
-    assert "不转去" in route  # 核不了、出错、选择失效时也不退回写日报
 
 
 def test_the_write_route_skips_what_the_local_capture_already_recorded(skill):
@@ -701,11 +655,10 @@ def test_the_plugin_collector_skips_a_run_called_by_the_plugin_names(tmp_path, t
         _claude("2026-10-09T02:01:00.000Z", "user", [{"type": "text", "text": text}], isMeta=text.startswith("Base")),
         _claude("2026-10-09T02:02:00.000Z", "assistant", [{"type": "text", "text": "已写入事件 e1"}]),
     ], datetime(2026, 10, 9, 12, tzinfo=TZ))
-    plugin, old = _collector(PLUGIN_SKILL), _collector(SKILL)
+    plugin = _collector(PLUGIN_SKILL)
     start, end = plugin.day_window(DAY, TZ)
     session = plugin.claude_session(path, start, end)
     assert [answer for _, answer in session.answers] == ["负责人是张三"] and session.daily_runs == 1
-    assert old.claude_session(path, start, end).daily_runs == 0  # 老技能的脚本不认插件的名字，所以插件要带自己的一份
 
 
 def test_the_tools_the_plugin_skill_names_are_on_the_plugin_connection():

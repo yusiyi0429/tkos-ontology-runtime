@@ -222,10 +222,6 @@ packages = [
     "src/tkos_world_gate",
 ]
 
-# 两个 world skill 随 wheel 走：服务端镜像留着这个 wheel 发给客户端，tkos-world update 从里面装 skill。
-[tool.hatch.build.targets.wheel.force-include]
-"skills" = "tkos_world_cli/skills"
-
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "docs", "contracts", "scripts", "acceptance", "experiments", "skills",
+include = ["src", "tests", "docs", "contracts", "scripts", "acceptance", "experiments",
            "pyproject.toml", "README.md", "requirements.lock"]

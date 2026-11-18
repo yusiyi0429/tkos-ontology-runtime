@@ -1,4 +1,4 @@
-"""日进展日期选择：法定休息日、调休、长假、跨年与本人日历例外。老技能与插件 world-daily 各带一份脚本，两份都过。"""
+"""日进展日期选择：法定休息日、调休、长假、跨年与本人日历例外。脚本随插件 world-daily 带着（老技能那份 11/20 后删了）。"""
 from datetime import date
 import importlib.util
 import json
@@ -11,7 +11,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILLS = {"tkos-world-daily": ROOT / "skills/tkos-world-daily", "world-daily": ROOT / "plugins/world/skills/world-daily"}
+SKILLS = {"world-daily": ROOT / "plugins/world/skills/world-daily"}
 CALENDAR = json.loads((ROOT / "tests/fixtures/holiday-cn-2026.json").read_text(encoding="utf-8"))
 
 

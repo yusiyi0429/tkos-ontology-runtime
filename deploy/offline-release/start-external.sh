@@ -56,7 +56,7 @@ curl --fail --silent --show-error "http://127.0.0.1:${port:-8030}/v1/health"
 if [[ -n "${public_url}" ]]; then
   mcp_port=$(awk -F= '$1 == "WORLD_MCP_HTTP_PORT" {print $2}' .env | tail -1)
   curl --fail --silent --show-error --output /dev/null \
-    "http://127.0.0.1:${mcp_port:-8031}/.well-known/oauth-protected-resource/mcp"
+    "http://127.0.0.1:${mcp_port:-8031}/.well-known/oauth-protected-resource/app/mcp"
   printf '\nRemote MCP is up for %s.' "${public_url}"
 fi
 printf '\nRuntime external stack is healthy.\n'

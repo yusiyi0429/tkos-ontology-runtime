@@ -289,7 +289,7 @@ want, version = sys.argv[1].split(), sys.argv[2]
 missing = [p for p in want if p not in api.get("paths", {})]
 print("openapi info.version:", api["info"]["version"], "关键接口缺：", missing or "无")
 sys.exit(0 if api["info"]["version"] == version and not missing else 1)' "${KEEP_PATHS:-}" "$OPENAPI_VERSION" || die "openapi 版本不对或缺关键接口"
-for p in /.well-known/oauth-protected-resource/mcp /.well-known/oauth-protected-resource/app/mcp; do
+for p in /.well-known/oauth-protected-resource/app/mcp; do
   curl -fsS -o /dev/null "http://127.0.0.1:$MCP_PORT$p" || die "world-mcp 的 $p 不通"
 done
 date '+停机结束 %H:%M:%S'

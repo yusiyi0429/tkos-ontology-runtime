@@ -10,7 +10,7 @@ import httpx2  # noqa: E402
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 
-from tests.test_world_mcp_remote import world, FULL, READ, RECEIPT, _session  # noqa: E402,F401
+from tests.test_world_mcp_remote import world, FULL, READ, RECEIPT  # noqa: E402,F401
 from tests.test_world_source_logging_mcp import call, PRIVATE, REPLY  # noqa: E402
 
 
@@ -36,8 +36,6 @@ def test_observation_tools_are_current_person_reads_on_only_the_application_face
         ("GET", "/v1/world-app/source-observations", {"limit": "2"}, None),
         ("GET", "/v1/world-app/source-observations/imports", {"import_id": RECEIPT, "limit": "1"}, None),
     ] * 2
-    legacy, _ = anyio.run(_session, public, FULL)
-    assert not names & legacy
 
 
 @pytest.mark.parametrize("tool", ["world_app_sources_observability", "world_app_sources_timing"])

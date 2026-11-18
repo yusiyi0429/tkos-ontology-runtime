@@ -208,7 +208,7 @@ def payload(tool: str, *, arguments: Any, line: Mapping[str, Any], status: int |
             shown: Any, text: str | None) -> tuple[Any, dict[str, Any], dict[str, Any]]:
     """trace 的 input、output、metadata（抹过凭证，input、output 另按 LIMIT_BYTES 截断）。arguments 是解析回来的参数，
     line 是运行日志的那一行，body 是解析回来的答复（不是 JSON 为 None），shown 是取上下文交出的那部分，text 是交给 Agent
-    的原文。来源工具的参数不分入口一律先投影：/mcp 上没有来源工具，调了也会带着原文来（运行日志在那条入口不投影）。"""
+    的原文。来源工具的参数不分入口一律先投影：本机入口上没有来源工具，调了也会带着原文来。"""
     source = tool.startswith(SOURCE_TOOL_PREFIX)
     output: dict[str, Any] = {"status": status}
     error = body.get("error") if isinstance(body, dict) else None

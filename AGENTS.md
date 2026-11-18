@@ -11,7 +11,6 @@ This repository owns the TKOS governance Runtime; Clark is maintained separately
 - `src/tkos_world_mcp/` and `src/tkos_world_cli/`: the `tkos-world-mcp` server and the `tkos-world` CLI for tkos.world clients.
 - `tests/`: Python regressions; `acceptance/`: independent HTTP/database/storage scenarios.
 - `experiments/`: world 0.1 and 0.2 seeding and experiment runners.
-- `skills/`: legacy agent skills (`tkos-world`, `tkos-world-daily`), replaced by the world plugin (`world-ask`, `world-daily`); no longer installed by `tkos-world update`, removed after the 2026-11-20 cut-off.
 - `docs/`, `contracts/`, and `deploy/`: specifications, API snapshots, and environment-specific deployment tools.
 - `scripts/`: world 0.2/0.3 contract-table renderers and the world plugin marketplace publisher.
 

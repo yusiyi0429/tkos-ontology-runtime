@@ -1352,7 +1352,7 @@ wheels = [
 
 [[package]]
 name = "tkos-memory-service"
-version = "0.12.4"
+version = "0.12.5"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

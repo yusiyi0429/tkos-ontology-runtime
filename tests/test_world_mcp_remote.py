@@ -595,8 +595,41 @@ def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -
     assert {auth for auth, agent in checks if "(mcp " in agent} == {f"Bearer {FULL}", f"Bearer {READ}"}
     lines = [json.loads(line) for path in sorted((logs / "application").glob("*.jsonl"))
              for line in path.read_text().splitlines()]
-    assert sorted(line["principal"] for line in lines) == sorted(f"{SCOPE}/{PEOPLE[key][2]}" for key in (FULL, READ))
+    assert sorted(line["principal"] for line in lines if "tool" in line) == \
+        sorted(f"{SCOPE}/{PEOPLE[key][2]}" for key in (FULL, READ))
     assert all(FULL not in json.dumps(line) and READ not in json.dumps(line) for line in lines)
+
+
+def test_the_first_tools_list_of_each_session_is_logged_once_as_the_client_received_it(world) -> None:
+    """A20：同事的客户端看不到某些工具时，按运行日志查服务端交出去的是什么。每个会话第一次列工具记一行：主体、客户端、
+    凭证的访问级别、契约版本和它实际拿到的工具名单；再列不记，不占调用序号，凭证不进日志。"""
+    _, public, logs = world
+
+    async def listing(token: str) -> list[str]:
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http:
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
+                async with ClientSession(read, write, client_info=types.Implementation(
+                        name="colleague-client", version="2.1.0")) as session:
+                    await session.initialize()
+                    received = [tool.name for tool in (await session.list_tools()).tools]
+                    assert [tool.name for tool in (await session.list_tools()).tools] == received
+                    assert not (await session.call_tool("world_get_object", {"object_id": OBJ})).is_error
+                    return received
+
+    received = {FULL: anyio.run(listing, FULL), READ: anyio.run(listing, READ)}
+    texts = [path.read_text() for path in (logs / "application").glob("*.jsonl")]
+    sessions = [[json.loads(line) for line in text.splitlines()] for text in texts]
+    assert len(sessions) == 2  # 每个会话一个文件：列工具那一行和调用记在一起
+    for token, level in ((FULL, "full"), (READ, "read")):
+        listed, called = next(lines for lines in sessions if lines[0]["principal"] == f"{SCOPE}/{PEOPLE[token][2]}")
+        assert listed["event"] == "tools/list" and "tool" not in listed
+        assert listed["tools"] == sorted(received[token]) and listed["tool_count"] == len(received[token])
+        assert listed["access_level"] == level and listed["contract_version"] == "tkos.world/0.3"
+        assert listed["client"] == {"name": "colleague-client", "version": "2.1.0"}
+        assert called["tool"] == "world_get_object" and called["seq"] == 1 and called["session"] == listed["session"]
+    writes = {"world_record_event", "world_refresh_state", "world_app_submit_task_change"}
+    assert writes <= set(received[FULL]) and not writes & set(received[READ])
+    assert all(FULL not in text and READ not in text for text in texts)
 
 
 def test_a_session_belongs_to_the_credential_that_opened_it(world) -> None:

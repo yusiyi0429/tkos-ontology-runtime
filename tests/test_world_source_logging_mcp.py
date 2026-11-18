@@ -32,7 +32,9 @@ REPLY = {"object_id": OBJECT, "version": 3, "ref": REF, "blocks": [{"text": PRIV
 
 
 class Session:
+    """mcp 2.2 的 ServerSession 每个请求新建，同一会话的请求共用背后的 Connection；这里一个对象兼作两者。"""
     client_params = SimpleNamespace(client_info=types.Implementation(**CLIENT))
+    _connection = property(lambda self: self)
 
 
 def call(tmp_path, name, arguments, response):

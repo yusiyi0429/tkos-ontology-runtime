@@ -49,7 +49,9 @@ TRACE = uuid4().hex
 
 
 class Session:
+    """mcp 2.2 的 ServerSession 每个请求新建，同一会话的请求共用背后的 Connection；这里一个对象兼作两者。"""
     client_params = SimpleNamespace(client_info=types.Implementation(**CLIENT))
+    _connection = property(lambda self: self)
 
 
 TOOL_ID = "0123456789abcdef"

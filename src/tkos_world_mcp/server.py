@@ -310,6 +310,16 @@ class RunLog:
         self.session = str(uuid4())
         self.path = directory / f"{_utc_now()[:19].replace(':', '')}-{self.session[:8]}.jsonl"
         self.seq = 0
+        self.tools_listed = False
+
+    def listed(self, tools: list[str], client: dict[str, str] | None, access_level: Any) -> None:
+        """记第一次列工具时交出去的工具（A20），再列不记，不占调用序号。远程入口每个会话一个 RunLog，所以是每个会话一行。"""
+        if self.tools_listed:
+            return
+        self.tools_listed = True
+        self._append({"at": _utc_now(), "session": self.session, "event": "tools/list", "principal": self.principal,
+                      "client": client, "access_level": access_level, "contract_version": self.face.contract_version,
+                      "tool_count": len(tools), "tools": sorted(tools)})
 
     def write(self, tool: str, arguments: dict[str, Any], status: int | None, error_code: str | None, text: str,
               body: Any, idempotency_key: str | None, *, client: dict[str, str] | None, coerced: list[str],
@@ -341,13 +351,16 @@ class RunLog:
             line["used_chars"] = (body.get("budget") or {}).get("used_chars")
         if trace_id is not None:
             line["trace_id"] = trace_id
+        self._append(line)
+        return line
+
+    def _append(self, line: dict[str, Any]) -> None:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(line, ensure_ascii=False) + "\n")
         except OSError as exc:  # 日志写不进去不能把已完成的调用（尤其已提交的写入）变成失败
             print(f"tkos-world-mcp: run log not written ({exc.__class__.__name__})", file=sys.stderr)
-        return line
 
 
 # 与 jsonschema.validate 同一套类型判断（工具 schema 不带 $schema，取最新草案）：布尔不算整数，4.0 算。

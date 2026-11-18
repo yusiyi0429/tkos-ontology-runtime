@@ -14,8 +14,9 @@
   本人应用只有 0.3 的面，0.2 的 scope 没有工具；只读凭证只留读工具。认不出 scope 的版本时这次没有工具，调用报 CONTRACT_UNKNOWN；列对象时 HTTP 面答忙，调用报
   SERVICE_BUSY 并带要等的秒数。认不出不记住，下次列工具或调用时再认。服务端和 MCP 是同一个版本，
   不比客户端版本（#233 的提示只给本机入口）。
-- 运行日志同本机入口，每个会话一个文件，另记调用的主体。只留 30 天（ADR-0017 决定六）：开新会话时顺手删掉 30 天前的
-  文件，至多一小时查一次。
+- 运行日志同本机入口，每个会话一个文件，另记调用的主体。每个会话第一次列工具时另记一行 tools/list：主体、客户端、
+  凭证的访问级别、契约版本和交给客户端的工具个数与名单（排序），不占调用序号，再列不记。
+  只留 30 天（ADR-0017 决定六）：开新会话时顺手删掉 30 天前的文件，至多一小时查一次。
 - 转发时 User-Agent 是 tkos-world-mcp-remote/<包版本>，后面带握手时客户端报的名字与版本，凭证使用采样分得出客户端。
 
 环境变量：
@@ -46,7 +47,7 @@ from mcp.server import Server, ServerRequestContext
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
-from mcp.server.session import ServerSession
+from mcp.server.connection import Connection
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -139,6 +140,13 @@ class _Bearer:
         return await self.http.post(url, headers=self.headers, **kwargs)
 
 
+def _token(ctx: ServerRequestContext) -> AccessToken:
+    user = ctx.request.scope.get("user") if isinstance(ctx.request, Request) else None
+    if not isinstance(user, AuthenticatedUser):  # 认证中间件挡在前面，走不到这里；防的是装配错
+        raise RuntimeError("remote MCP request without an authenticated user")
+    return user.access_token
+
+
 class RemoteTools:
     """按会话分派：每个会话第一次用到时选面、建 ApplicationTools，之后沿用；会话结束随之回收。"""
 
@@ -146,7 +154,7 @@ class RemoteTools:
                  tracer: Tracer | None = None) -> None:
         self.http, self.log_dir, self.version, self.tokens = http, log_dir, version, tokens
         self.tracer = tracer or Tracer()
-        self.sessions: weakref.WeakKeyDictionary[ServerSession, WorldTools | None] = weakref.WeakKeyDictionary()
+        self.sessions: weakref.WeakKeyDictionary[Connection, WorldTools | None] = weakref.WeakKeyDictionary()
         self.pruned_at = 0.0
 
     def prune(self, now: float | None = None) -> None:
@@ -163,12 +171,11 @@ class RemoteTools:
             print(f"{TOOL}: old run logs not removed ({exc.__class__.__name__})", file=sys.stderr)
 
     async def tools_for(self, ctx: ServerRequestContext) -> WorldTools | None:
-        if ctx.session in self.sessions:
-            return self.sessions[ctx.session]
-        user = ctx.request.scope.get("user") if isinstance(ctx.request, Request) else None
-        if not isinstance(user, AuthenticatedUser):  # 认证中间件挡在前面，走不到这里；防的是装配错
-            raise RuntimeError("remote MCP request without an authenticated user")
-        token = user.access_token
+        # mcp 2.2 的 ServerSession 每个请求新建一个，按它记永远认不出同一会话；跨请求不变的是它背后的 Connection。
+        connection = ctx.session._connection
+        if connection in self.sessions:
+            return self.sessions[connection]
+        token = _token(ctx)
         params = ctx.session.client_params
         reported = f" ({params.client_info.name[:80]} {params.client_info.version[:80]})" if params else ""
         agent = user_agent(TOOL) + reported
@@ -180,7 +187,7 @@ class RemoteTools:
         tools = face and ApplicationTools(http, ApplicationRunLog(self.log_dir, face, principal=token.subject),  # type: ignore[arg-type]
                                           face, tracer=self.tracer, channel="app")
         if tools is not None:  # 认不出就下次再认：scope 后来有了对象、HTTP 面恢复，同一会话照样能用
-            self.sessions[ctx.session] = tools
+            self.sessions[connection] = tools
         return tools
 
     async def face(self, http: _Bearer, level: Any) -> Face | None:
@@ -202,7 +209,14 @@ class RemoteTools:
             tools = await self.tools_for(ctx)
         except WorldUnavailable:
             tools = None
-        return await tools.list_tools(ctx, params) if tools else types.ListToolsResult(tools=[])
+        if tools is None:
+            return types.ListToolsResult(tools=[])
+        result = await tools.list_tools(ctx, params)
+        client = ctx.session.client_params
+        tools.log.listed([tool.name for tool in result.tools],
+                         client and {"name": client.client_info.name, "version": client.client_info.version},
+                         (_token(ctx).claims or {}).get("access_level"))
+        return result
 
     async def call_tool(self, ctx: ServerRequestContext, params: types.CallToolRequestParams) -> types.CallToolResult:
         try:

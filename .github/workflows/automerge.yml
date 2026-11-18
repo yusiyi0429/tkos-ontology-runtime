@@ -7,7 +7,7 @@ name: automerge
 
 on:
   workflow_run:
-    workflows: [ci, authority-fence, world-capture-host, world-capture-plugin]
+    workflows: [ci, authority-fence, world-capture-plugin]
     types: [completed]
   pull_request_target:
     types: [labeled]

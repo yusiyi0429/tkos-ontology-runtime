@@ -4,6 +4,8 @@
 
 本文只写本人这台 Mac 上的 Claude Code 选择 `7fc5a7be-1e6a-4623-8242-5a33ee1f7561`。Codex 不退回：组件从没为本人建过 Codex 选择（决定八「Codex 这边」）。标注沿用 ADR：读源码（本仓库 main `9c0986b`）、推断、没核。没读本人的组件目录和会话内容，格式都是从代码和文档推出来的。初稿另由一个不带上下文的子代理对照代码核过一遍，它指出的错处已经改进本稿。
 
+组件代码 `packages/world-capture-host/` 已在组件下线后删掉。本文里组件文件的路径和行号（`host.mjs`、`renderer.mjs`、`main.mjs`、`extraction.mjs` 等）都按提交 `646aec6` 读，那是删除前最后一个带组件代码的提交；要重新构建也在这个提交上做。
+
 两个目录：
 
 - **组件目录**：`~/Library/Application Support/World Capture/capture/`。里面有 `settings.json`（`device_id`、`selection_id`、`source_format`、`location`、`capture_enabled`、`open_at_login`），检查点 `source-<选择>.json`，待提炼 `extraction-<选择>.json`，登录用的 `account.json`，组件采集时才有的 `agent-channel.json` 和 `agent-channel.header`。
@@ -94,7 +96,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 
 ## 4. 本人在组件里的操作
 
-1. **装回组件。** 用下线前另存的 `World Capture Internal Trial.app`，放回 `~/Applications/`，按完整路径打开。按名字打开，可能会开到工作树里的测试构建。手上没有、`packages/world-capture-host/` 也已经删了的话，照组件 README 的构建办法，在删除那次提交之前的版本上重新构建。构建要 `WORLD_CAPTURE_ORIGIN`（`trial.config.cjs`），产物落在构建所在检出的 `artifacts/world-capture-internal/` 下。
+1. **装回组件。** 用下线前另存的 `World Capture Internal Trial.app`，放回 `~/Applications/`，按完整路径打开。按名字打开，可能会开到工作树里的测试构建。手上没有、`packages/world-capture-host/` 也已经删了的话，照组件 README 的构建办法，在提交 `646aec6` 上重新构建。构建要 `WORLD_CAPTURE_ORIGIN`（`trial.config.cjs`），产物落在构建所在检出的 `artifacts/world-capture-internal/` 下。
 2. **重新登录。** 在组件里点「连接 world」，在浏览器里登录。组件领的是它自己的新凭证，存进钥匙串，和插件那边的 world 登录无关。`account.json` 还在的话，复用原来注册的 client（组件 README「登录与凭据」）。
 3. **沿用 `7fc5a7be…`。** 登录后，窗口应当直接显示原来的来源：Claude Code、原开始日期、所选任务，状态是「采集已停止」。
    - **只点这一栏的「开始采集」**（`renderer.mjs:78` → `main.mjs:193` → `host.enable`）。

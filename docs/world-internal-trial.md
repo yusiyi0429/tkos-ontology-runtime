@@ -22,6 +22,8 @@
 
 ## 本机组件内部构建
 
+> 2026-11-18 起组件已下线，`packages/world-capture-host/` 和它的 CI（`world-capture-host.yml`）已删，下文的 CI 产物和检查都已停止。要重新构建，在提交 `646aec6` 上照下文做；退回做法见 `docs/world-capture-rollback.md`。
+
 维护方在 `packages/world-capture-host` 设置 `WORLD_CAPTURE_BUILD=internal`、非秘密的 `WORLD_CAPTURE_ORIGIN` 为已批准的 HTTPS world origin，再运行 `npm run make`。构建不要求商业证书、不接原生自动更新 feed，产物在 `artifacts/world-capture-internal/`。`npm run test:trial-package` 核对实际产物内的地址、试用标记及包类型；Forge CLI 不支持用 `--config` 切换配置。
 
 私有仓库原生 CI 在检查通过后保留对应系统/架构的内部试用包 7 天，包内仅含程序与公开服务地址。它们是供审阅和获准试用的工程产物，不是正式发布；向同事发送仍需核对实际设备架构和该次安排的批准。

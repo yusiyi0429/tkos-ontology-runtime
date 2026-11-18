@@ -21,7 +21,7 @@ TKOS 的企业经营上下文服务：让公司真实的经营信息持续进入
 | world 插件（远程 MCP `/app/mcp`） | 成员的 Agent（Codex、Claude Code 等） | 邮箱加密码经 OAuth 登录；对话里准备并核对普通事实、审阅并应用一处 Task 改动、办 26 项有限的个人动作（门、创建、指派、开始、交付、委托的登记与撤销等）；工作项跨 Agent 保存与恢复；获准来源（会议结论、工作交接、本机会话）按增量归位到准确 Task，来源更正与覆盖可查。见[接入包](plugins/world/README.md)、[接入说明](docs/world-onboarding.md) |
 | 老入口：远程 MCP `/mcp`、本机 `tkos-world-mcp`、技能 `tkos-world` 与 `tkos-world-daily` | 尚未迁到插件的人 | 2026-11-20 18:00（UTC+8）下线，见[迁移步骤](docs/world-onboarding.md) |
 | 命令行 `tkos-world`、`tkos-gate`、`tkos-task-writeback` | 维护方 | [命令行](docs/world-cli.md)；`tkos-world update` 从服务取它在跑的版本 |
-| World Capture（可选的本机组件） | 愿意让本机会话增量进入 world 的人 | 自己的 OAuth 客户端、系统安全存储里的令牌，原来源 Agent 在线提炼，不随 world 发布；见 [`packages/world-capture-host`](packages/world-capture-host/README.md) |
+| world-capture 插件（本机采集） | 愿意让本机会话持续进入 world 的人 | 钩子每轮读本会话新增的记录，在后台起一轮只带 world 工具的判断，经 world 插件的连接送出；见 [`plugins/world-capture`](plugins/world-capture/README.md) 与 [ADR-0024](docs/adr/0024-capture-in-world-plugin.md)。原 World Capture 桌面组件 2026-11-18 下线，代码已删 |
 
 面向天枢与 Nexus 的两组应用接口：`/v1/task-writeback/*`（会议结论到 Task 的审阅式写回，[接口](docs/task-writeback-v01.md)）；`/v1/world-service/sources/*` 与 `/v1/world-app/service-candidates`（控制面登记的服务来源，只能写到被限定的目标）。公司全局取材见[说明](docs/world-company-context.md)，来源异常提醒（飞书，需配置，默认关）见[说明](docs/world-source-notifications.md)。
 

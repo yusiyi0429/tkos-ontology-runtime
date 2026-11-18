@@ -23,7 +23,6 @@ uv run pytest tests/test_world_v03_dispatch.py -q -k profile                   #
 uv run lint-imports                                                            # governed/ 分层，CI 必跑
 uvx ruff@0.16.7 check --select E9,F63,F7,F82 src tests acceptance scripts deploy experiments   # CI 的最小 ruff 规则
 npm --prefix packages/world-capture test                                       # Node：本机来源增量库
-npm --prefix packages/world-capture-host test                                  # Node：World Capture 本机宿主
 python3 acceptance/runtime/infra.py up                                         # 隔离 PG+MinIO
 python3 acceptance/runtime/infra.py run -- .venv/bin/python -m pytest tests -q -m "db and not owner"   # 应用角色那一轮
 python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytest tests -q -m owner    # 迁移所有者那一轮
@@ -97,7 +96,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 ## 治理内核以外
 
 - `src/tkos_world_mcp/`、`src/tkos_world_cli/`、`src/tkos_world_gate/`：world 的 MCP 服务（`tkos-world-mcp`、`tkos-world-mcp-remote`）、`tkos-world` CLI 与 `tkos-task-writeback`、`tkos-gate`。
-- `packages/world-capture/`（本机来源增量库）与 `packages/world-capture-host/`（World Capture 本机宿主，Electron；提炼规则见其 `EXTRACTION.md`）是 Node ES 模块，用 Node 自带的测试运行器，不进 Python 测试。
+- `packages/world-capture/`（本机来源增量库）是 Node ES 模块，用 Node 自带的测试运行器，不进 Python 测试；作 world-capture 插件读取的对照基准留着（ADR-0024 决定二）。原 World Capture 桌面组件 `packages/world-capture-host/` 2026-11-18 下线后已删，退回做法见 `docs/world-capture-rollback.md`。
 - `plugins/world/`、`plugins/world-capture/`：Claude Code / Codex 插件（ADR-0024）。根目录的旧 `skills/` 已被 world 插件替代，2026-11-20 后删除。
 
 ## 验收与测试的分工

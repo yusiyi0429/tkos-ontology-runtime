@@ -83,7 +83,7 @@
 
 - `null`：已检查，未发现业务增量；只记录运行/覆盖信息。
 - 有限 SourceItem 内容：`classification,target_ref?,field_key?,value?,quote?,occurred_at?,links?,source_event_ref?,constraint?`。
-- 导出的 `extractionPending`：等待原来源 Agent 在线提炼。不产生条目，也不记该条目版本的进度（下次扫描再交给 resolve）。coverage 记 `extraction_pending` 缺口，处理人是本人，pending 记同名原因并带 `item_version` 与 `file_id`（运行回执只投影 `item_version`）。宿主接线见 `packages/world-capture-host/EXTRACTION.md`。
+- 导出的 `extractionPending`：等待原来源 Agent 在线提炼。不产生条目，也不记该条目版本的进度（下次扫描再交给 resolve）。coverage 记 `extraction_pending` 缺口，处理人是本人，pending 记同名原因并带 `item_version` 与 `file_id`（运行回执只投影 `item_version`）。宿主接线见 `packages/world-capture-host/EXTRACTION.md`（组件已下线，代码已删，看提交 `646aec6` 里的版本）。
 - 未提供 resolve：输出 `classification: unknown` 的待处理项，不猜目标、内容位置或事实时点。注意这会把该版本记为已接收，之后同一版本不能再送出不同的提炼内容；等待后续提炼时应改用 `extractionPending`。
 
 `quote` 最长 2000 字符，`value` 为最长 4000 字符文本或不超过 50 个有界字符串，links 不超过 20。需要的是提炼结论及必要依据，不是截短整份聊天。整包 transcript、动作请求、confirmation、批准字段及其他未知字段拒绝；带凭据的链接或常见凭据形状拒绝。提炼异常只返回固定原因，不返回错误原文。同一校验以 `itemBody` 导出，宿主在接收外部提炼结果时复用。

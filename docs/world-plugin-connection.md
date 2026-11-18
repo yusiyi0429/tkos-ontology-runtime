@@ -60,4 +60,4 @@ uv run python scripts/publish_world_marketplace.py --public <公开仓库的本�
 
 #290 的只读覆盖与阶段查询随 0.10.0 包接入：`world_app_sources_observability` 查覆盖与恢复，`world_app_sources_timing` 核原请求首次时点、试点目标及当前字段/来源。未知时点不补造，原回执不冒充实时覆盖；见 [阶段说明](world-plugin-source-observability.md) 和包内 `world-source-status` 技能。
 
-#284/#285 的来源提炼随 0.11.0 包接入：`world-source-extract` 技能指导原来源 Agent 经本机组件的回环通道取自己格式的待提炼原文，交回 null 或有限 SourceItem，由组件用自己的连接沿原条目版本送出。原文、Agent 凭据与组件令牌互不交换；见 `packages/world-capture-host/EXTRACTION.md`。
+#284/#285 的来源提炼随 0.11.0 包接入：`world-source-extract` 技能指导原来源 Agent 经本机组件的回环通道取自己格式的待提炼原文，交回 null 或有限 SourceItem，由组件用自己的连接沿原条目版本送出。原文、Agent 凭据与组件令牌互不交换；见 `packages/world-capture-host/EXTRACTION.md`（组件已下线，代码已删，看提交 `646aec6` 里的版本）。

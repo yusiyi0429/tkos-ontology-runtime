@@ -66,7 +66,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 
 **由 Agent 在对话里做，按顺序：**
 
-子命令经已装的 world-capture 插件目录 `bin/` 里的包装调：`sh "<插件目录>/bin/run.sh" export claude …`（0.1.6 及以前没有 `bin/`，调 `sh "<插件目录>/hooks/capture.sh" export claude …`，参数和返回一样）。插件停用后目录还在，找法同 world 插件 `world-capture-start` 技能开头那段：读 `~/.claude/plugins/installed_plugins.json`，取 `world-capture@tkos-world` 的 `installPath`。
+子命令经已装的 world-capture 插件目录 `bin/` 里的包装调：`sh "<插件目录>/bin/run.sh" export claude …`（0.1.7 及以前没有 `bin/`，调 `sh "<插件目录>/hooks/capture.sh" export claude …`，参数和返回一样）。插件停用后目录还在，找法同 world 插件 `world-capture-start` 技能开头那段：读 `~/.claude/plugins/installed_plugins.json`，取 `world-capture@tkos-world` 的 `installPath`。
 
 1. 不带文件跑一次 `export claude`。它什么都不写，交回要读回的条目（`readback`）、至少新增几条（`added`，不含读回会找到的）、要不要置空组件没收尾的计划（`pending_cleared`）、至少有几条留给组件重判（`rejudge`，读回没找到的做的时候再加上），以及有没有在跑的轮（`round_running`）。
 2. 用 `world_app_sources_read` 读 `7fc5a7be…`，原样存成选择记录文件。

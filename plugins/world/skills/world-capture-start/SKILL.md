@@ -19,7 +19,7 @@ sh "<插件目录>/bin/run.sh" <命令> <Agent> [文件]                        
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<插件目录>\bin\run.ps1" <命令> <Agent> [文件]   # Windows
 ```
 
-插件目录里没有 `bin/`（world-capture 0.1.6 及以前），就调 `hooks/` 里的 `capture.sh`（Windows 是 `capture.ps1`），参数和返回都一样。
+插件目录里没有 `bin/`（world-capture 0.1.7 及以前），就调 `hooks/` 里的 `capture.sh`（Windows 是 `capture.ps1`），参数和返回都一样。
 
 每次在标准输出上交回一行 JSON。`enable`、`import` 拒绝时退出码是 1，交回 `{"ok":false,"reason":"…"}`。Codex 的沙箱可能不让写主目录，按 Codex 的提示批准这一条命令。
 
@@ -29,7 +29,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<插件目录>\bin\run.
 
 运行 `check <Agent>`：
 
-- `supported` 为 false：照实告诉本人这台机器不支持采集和原因（例如 `macos_too_old` 是 macOS 低于 15；0.1.6 及以前还会报 `jq_missing`，是没有 `/usr/bin/jq`），不准备、不建选择，停下。
+- `supported` 为 false：照实告诉本人这台机器不支持采集和原因（例如 `macos_too_old` 是 macOS 低于 15；0.1.7 及以前还会报 `jq_missing`，是没有 `/usr/bin/jq`），不准备、不建选择，停下。
 - `capturing` 不为 null：这种 Agent 已经在采集，说明从 `history_from` 起在采，停下。本人要改记到的目标，就按下面重新走一遍；新选择会替换本机的旧一项，`enable` 交回 `replaced` 是被换掉的那项，问本人后再用 `world_app_sources_revoke` 撤掉它。
 - `component` 不为 null、它的 `source_format` 等于 `format` 并且有 `selection_id`：这台机器上的 World Capture 组件建过这种会话的选择，走下面的「迁移」，不新建选择。
 - `component` 的 `running` 为 true（组件正在采集）：告诉本人，组件在采集期间插件只排队、不在后台送，避免两边送同一条；组件停下、退出以后插件才开始送。本人说组件早就退出了、`running` 却一直是 true，多半是组件上次没正常退出，留下了采集标记：请本人打开组件一次（它启动时会清掉残留的标记），停止采集后从菜单退出，再重新 `check`。不要自己去删组件目录里的文件。

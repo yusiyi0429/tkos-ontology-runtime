@@ -43,7 +43,7 @@ export function environment(s, extra = {}) {
 }
 
 // 跑哪一份：go（默认）经 bin/ 的包装调 Go 程序（Mac 上 sh bin/run.sh，Windows 上 powershell.exe -File bin/run.ps1）；
-// sh、ps1 是 0.1.6 的旧脚本，只为对照（parity.mjs 用同一组测试各跑一遍，逐字节比两边写下的东西）。
+// sh、ps1 是 0.1.7 的旧脚本，只为对照（parity.mjs 用同一组测试各跑一遍，逐字节比两边写下的东西）。
 export const IMPL = process.env.TKOS_CAPTURE_PARITY ? 'go' : process.env.TKOS_CAPTURE_IMPL || 'go';
 export const plugin = join(repo, 'plugins', 'world-capture');
 const POWERSHELL = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'];
@@ -59,7 +59,7 @@ export const UNSUPPORTED = { env: { TKOS_CAPTURE_JQ: '/nonexistent/jq', TKOS_CAP
   reason: IMPL === 'sh' ? 'jq_missing' : 'macos_too_old' };
 
 // ---------- 对照（parity.mjs） ----------
-// 设了 TKOS_CAPTURE_PARITY（一个目录）时，每一次钩子和子命令都两份各跑一遍：先存下整个沙箱，跑 0.1.6 的 capture.sh，记下结果；
+// 设了 TKOS_CAPTURE_PARITY（一个目录）时，每一次钩子和子命令都两份各跑一遍：先存下整个沙箱，跑 0.1.7 的 capture.sh，记下结果；
 // 再把沙箱换回跑之前的那一份，跑 Go 程序，测试接着用 Go 的结果。两边比：退出码、标准输出、标准错误，沙箱里每个文件的权限位和内容
 // （替身 claude / codex 记下的命令行、环境、工作目录和提示词也在沙箱里）。两边都是从同一个状态、在同一刻起跑，
 // 只有跑的那几秒里新取的时刻、round_id、随机 UUID、临时目录名、耗时和进程号不同：跑之前沙箱里没有的 round_id、UUID 按出现的先后换成占位符，

@@ -6,7 +6,7 @@
 - `round.test.mjs`：后台轮。`harness.mjs` 搭一个隔离的本机（状态目录、装好的 world 插件、PATH 上的替身 claude / codex），`stub-cli.mjs` 是替身：记下每次被调用时的命令行、环境、工作目录和标准输入，按场景扮演模型和 world，输出与真 CLI 同形的事件流（形状照 claude 2.1.317 的 `stream-json`、codex-cli 0.167.0 的 `exec --json` 对着本机替身服务实测的输出）。不连网络，不用真的 claude、codex。
 - `start.test.mjs`：「开始采集」与迁移的三个子命令（`check`、`enable`、`import`）、回退到组件的 `export`（写过的检查点再交给库读，核只剩没进过 world 的待提炼），以及组件还在采集时钩子只排队、不起后台轮。选择记录是照服务端 `selection_view` 的形状合成的；迁移用的组件状态（检查点、待提炼）由库本身对合成的会话文件算出来，再写成组件 `settings.json`、`source-<选择>.json`、`extraction-<选择>.json` 的格式。
 - `fixtures.mjs`：按字节拼出来的会话样例，内容全部是编造的。
-- `parity.mjs`：对照 0.1.6 的 `capture.sh`。跑一遍上面三组测试，每一次钩子和子命令都由 `harness.mjs` 的 `parityCall` 从同一个沙箱状态起，先跑 `capture.sh`、再把沙箱换回跑之前的那一份跑 Go 程序，逐字节比两边的退出码、输出和沙箱里的每个文件（替身 CLI 记下的命令行、环境和提示词也在里面）；测试按 Go 的结果往下走。只在 Mac 上跑。
+- `parity.mjs`：对照 0.1.7 的 `capture.sh`。跑一遍上面三组测试，每一次钩子和子命令都由 `harness.mjs` 的 `parityCall` 从同一个沙箱状态起，先跑 `capture.sh`、再把沙箱换回跑之前的那一份跑 Go 程序，逐字节比两边的退出码、输出和沙箱里的每个文件（替身 CLI 记下的命令行、环境和提示词也在里面）；测试按 Go 的结果往下走。只在 Mac 上跑。
 
 ```sh
 sh plugins/world-capture/launcher/build.sh   # 改了 Go 源码先重编；bin/ 下的二进制随仓库提交，CI 核对重编的和提交的相同
@@ -14,7 +14,7 @@ node --test --test-reporter=spec tests/world-capture/capture.test.mjs tests/worl
 node tests/world-capture/parity.mjs           # Mac：与 capture.sh 逐字节对照
 ```
 
-测试经 `bin/` 的包装调启动程序：macOS 上 `sh bin/run.sh`，Windows 上 `powershell.exe -File bin/run.ps1`。设 `TKOS_CAPTURE_IMPL=sh`（或 Windows 上 `ps1`）改跑 0.1.6 的旧脚本。CI 是 `.github/workflows/world-capture-plugin.yml`，在 `macos-15` 和 `windows-2025` 上编出四个二进制、跑同一组测试，Mac 上另跑对照。
+测试经 `bin/` 的包装调启动程序：macOS 上 `sh bin/run.sh`，Windows 上 `powershell.exe -File bin/run.ps1`。设 `TKOS_CAPTURE_IMPL=sh`（或 Windows 上 `ps1`）改跑 0.1.7 的旧脚本。CI 是 `.github/workflows/world-capture-plugin.yml`，在 `macos-15` 和 `windows-2025` 上编出四个二进制、跑同一组测试，Mac 上另跑对照。
 
 启动程序的读取规则逐条照 `packages/world-capture` 的 `adapters.mjs`（`claude`、`codex` 两种解析）、`index.mjs`（逐行读取、条目身份、历史过滤）和 `contract.mjs`（`utc`、`before`）。库是对照基准，规则改动先改库。
 
@@ -37,7 +37,7 @@ node tests/world-capture/parity.mjs           # Mac：与 capture.sh 逐字节�
 
 启动程序读会话文件的一行照 JSON.parse：孤立代理项（高低都算）留在原文里，含它的条目丢掉、记 `text_not_well_formed`，同库的 `isWellFormed`；条目 id 里的孤立代理项按 Node 的 UTF-8 编码换成 U+FFFD 再算摘要；条目 id 里的数字按 JS 的写法拼。会话文件以外的 JSON（本机状态、组件的文件、选择记录、CLI 的事件流）照 jq 1.7.1 读和写，与 `capture.sh` 逐字节相同。
 
-0.1.6 的两份脚本各自的近似（`parity.mjs` 碰到这几种时按「本来就不同」列出，不算失败）：
+0.1.7 的两份脚本各自的近似（`parity.mjs` 碰到这几种时按「本来就不同」列出，不算失败）：
 
 - sh 版：jq 不收孤立高代理项的 `\u` 转义。这样的行先把转义换成 U+10FFFF 再读，由这一行出的条目原文里有 U+10FFFF 才判为不合法，条目 id 里的则按 U+10FFFF 算摘要、和库对不上。孤立的低代理项 jq 换成 U+FFFD 照收，含它的原文不丢。
 - sh 版：jq 读 JSON 有深度上限（开一个数组或对象时栈里已有 256 格就读不出，数组占 1 格，对象读值时占 2 格），超过的会话行记 `parse_failed`；JSON.parse 没有这个上限。启动程序读会话行照 JSON.parse，读别的 JSON 照 jq 的上限。

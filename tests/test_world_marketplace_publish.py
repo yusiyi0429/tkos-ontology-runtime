@@ -435,23 +435,26 @@ def test_rerunning_reports_pending_until_the_human_pushes_then_published_without
 
 
 def test_second_release_chains_onto_the_first_and_versions_compare_by_number(world):
-    world.bump("0.12.9")
-    world.commit("chore: 0.12.9")
+    # 先发 .9 再发 .10：版本按数比，不按字符串。次版本号加一，不管仓库里现在是哪一版都比它大。
+    major, minor, _ = PLUGIN_VERSION.split(".")
+    first_version, second_version = f"{major}.{int(minor) + 1}.9", f"{major}.{int(minor) + 1}.10"
+    world.bump(first_version)
+    world.commit(f"chore: {first_version}")
     first = world.ship()
     world.push(first)
-    world.bump("0.12.10")
-    private_head = world.commit("chore: 0.12.10，内部票 #350")
+    world.bump(second_version)
+    private_head = world.commit(f"chore: {second_version}，内部票 #350")
     second = world.ship()
-    assert (second.state, second.previous) == ("prepared", {"world": V("0.12.9")})
-    assert second.release.versions["world"] == V("0.12.10")
+    assert (second.state, second.previous) == ("prepared", {"world": V(first_version)})
+    assert second.release.versions["world"] == V(second_version)
     assert git(world.public, "rev-list", "--count", "HEAD") == "2"
     assert git(world.public, "rev-parse", "HEAD^") == first.public_head
     assert git(world.public, "rev-parse", "HEAD^{tree}") == git(world.private, "rev-parse", "HEAD:plugins")
-    assert git(world.public, "rev-parse", "refs/tags/world-v0.12.9") == first.public_head
-    assert git(world.public, "rev-parse", "refs/tags/world-v0.12.10") == git(world.public, "rev-parse", "HEAD")
-    assert git(world.public, "rev-parse", "world-v0.12.10^{tree}") == git(world.private, "rev-parse", "HEAD:plugins")
+    assert git(world.public, "rev-parse", f"refs/tags/world-v{first_version}") == first.public_head
+    assert git(world.public, "rev-parse", f"refs/tags/world-v{second_version}") == git(world.public, "rev-parse", "HEAD")
+    assert git(world.public, "rev-parse", f"world-v{second_version}^{{tree}}") == git(world.private, "rev-parse", "HEAD:plugins")
     history = git(world.public, "log", "--format=%B")
-    assert history == f"world 插件 0.12.10\n\nworld 插件 0.12.9、world-capture 插件 {CAPTURE_VERSION}"
+    assert history == f"world 插件 {second_version}\n\nworld 插件 {first_version}、world-capture 插件 {CAPTURE_VERSION}"
     assert private_head[:7] not in history
 
 

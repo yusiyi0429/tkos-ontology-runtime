@@ -477,7 +477,7 @@ test('projects 下本人自己留了东西的目录不删', t => {
   assert.equal(existsSync(join(s.profile, '.claude', 'projects', slug, 'memory', 'note.md')), true);
 });
 
-test('插件里只有钩子、包装与启动程序、它的源码、后台轮提示词和 0.1.6 的旧脚本；里面的 world 地址与 world 插件逐字一致', () => {
+test('插件里只有钩子、包装与启动程序、它的源码、后台轮提示词和 0.1.7 的旧脚本；里面的 world 地址与 world 插件逐字一致', () => {
   const root = join(hooks, '..');
   assert.deepEqual(readdirSync(root).sort(), ['.claude-plugin', '.codex-plugin', 'README.md', 'bin', 'hooks', 'launcher', 'plugin.json']);
   assert.deepEqual(readdirSync(hooks).sort(), ['capture.jq', 'capture.ps1', 'capture.sh', 'claude.json', 'codex.json',

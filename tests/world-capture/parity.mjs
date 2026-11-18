@@ -1,5 +1,5 @@
 // 对照：跑一遍 capture、round、start 三组测试，每一次钩子和子命令都由 harness.mjs 的 parityCall 从同一个沙箱状态起，
-// 先跑 0.1.6 的 capture.sh、再跑 Go 程序，逐字节比两边的退出码、输出和沙箱里留下的每个文件（规则见 parityCall 上面的说明）。
+// 先跑 0.1.7 的 capture.sh、再跑 Go 程序，逐字节比两边的退出码、输出和沙箱里留下的每个文件（规则见 parityCall 上面的说明）。
 // 测试本身按 Go 的结果往下走，照常核对库的条目。用法：node tests/world-capture/parity.mjs。只在 Mac 上跑：旧 sh 版只在 Mac 上能跑。
 // 设 PARITY_KEEP=1 保留每次比的记录。
 import { spawnSync } from 'node:child_process';

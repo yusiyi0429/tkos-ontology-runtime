@@ -25,9 +25,7 @@
 set -euo pipefail
 # shellcheck source=lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
-BAK=$APP/.env.bak-$DAY-${PREV_RELEASE:-cutover}
-# 部署文件的留底放在换前那一版的发布目录里（20261111.2 及以前是 releases/world-02-<发布号>/）；cutover 照切换时的位置
-if [ "$MODE" = swap ]; then SNAP=$(dirname "$PREV_BUILD")/deployed; else SNAP=$APP/releases/world-02-before-cutover/deployed; fi
+# $BAK（.env 备份）、$SNAP（部署文件留底）在 lib.sh 里定，h6-clear-leftovers.sh 按同样的名字找
 STAGE=guards
 # 第 3 步这一趟留了底、要换部署文件时才置 1。回退提示按它决定拷不拷回部署文件，不看 $SNAP 在不在（可能是上一趟留下的）
 SNAPPED=
@@ -118,7 +116,7 @@ else
     if [ "$(env_ref "$svc")" != "$(service_ref "$svc" OLD)" ]; then die ".env 给 $svc 的镜像不是 $PREV_RELEASE 的：先人工看"; fi
   done
   if [ -e "$SRC" ] || [ -e "$BAK" ]; then
-    die "目标已存在：$SRC 或 ${BAK}。上一次 h6 停下留下的？确认服务和库没动、.env 已拷回之后挪开（不删），再重跑 h2、h6"
+    die "目标已存在：$SRC 或 ${BAK}。上一次 h6 停下留下的？先跑 h6-clear-leftovers.sh（核过服务、.env、部署文件和库都在换前才改名挪开，不删），再重跑 h2、h6"
   fi
   if ! (cd "$BUILD" && sha256sum -c --quiet SHA256SUMS); then die "构建的哈希不对：$BUILD"; fi
   if ! python3 - "$BUILD/build-manifest.json" "$COMMIT" "$RELEASE-amd64" <<'PY'
@@ -204,6 +202,7 @@ for f in $DEPLOY_FILES; do
   if ! cmp -s "$APP/$f" "$HERE/deploy/$f"; then changed="$changed $f"; fi
 done
 if [ -n "$changed" ]; then
+  if [ -e "$SNAP" ] && [ "$MODE" = swap ]; then die "留底目录已存在：${SNAP}（上次 h6 停下留下的？先照下面的回退拷回，再跑 h6-clear-leftovers.sh，再重跑 h2、h6）"; fi
   if [ -e "$SNAP" ]; then die "留底目录已存在：${SNAP}（上次 h6 停下留下的？先人工看）"; fi
   mkdir -p "$SNAP"
   for f in $DEPLOY_FILES; do cp -p "$APP/$f" "$SNAP/$f"; done

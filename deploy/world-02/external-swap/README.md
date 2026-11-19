@@ -60,6 +60,7 @@
 | 只读核对 | `h1-readonly.sh` | `READONLY_OK` | 不写库；只在套件目录写预检结果 |
 | 整库备份 | `h2-backup.sh` | `BACKUP_DONE <目录>` | 只在 `backups/` 新建目录 |
 | 换版 / 切换 | `h6-swap.sh` | `SWAP_DONE` | `.env`（swap）、部署文件、三个应用容器；迁移只追加 |
+| （只在 h6 停下以后）清掉上一趟留下的 | `h6-clear-leftovers.sh` | `LEFTOVERS_CLEARED` | 只把 `$SRC`、`$BAK`、`$SNAP` 改名为 `.stopped-<时间>`，不删；不写库、不动服务 |
 | 换后核对 | `h7-verify.sh` | `VERIFY_OK` | 不写库 |
 
 ### cutover：外接切换当天
@@ -79,10 +80,27 @@ h1 开头先核服务版本（A18，11/12 本人定：服务每次换版都要�
 
 和自带库时期同序：h1 → h2 → h6（核构建 → 加载镜像、打 `v<版本>-amd64` 标签（含 world-mcp 的 `tkos/world-ontology-mcp`）→ `.env` 只改三行（API、Worker、`WORLD_MCP_IMAGE`，都是 `<仓库>:v<版本>-amd64@<镜像 id>`；最后一行换前没有就补上）→ 装部署文件 → 预检 → 换前读取 → 停三个容器 → 快照 → migrate → grants、verify → 起服务 → 探活 → 快照）→ h7。h6 核套件的部署文件和这一版源码里的逐字节相同，所以套件要用这一版的提交生成。回退：拷回 `.env` 和留底的部署文件，在固定目录里重新起三个容器；库不回退。
 
+### h6 停下以后（swap）
+
+h6 停下会打印「停下：…」和当前阶段的回退命令，不自动重试、不自动回滚。这一趟已经新建的东西会留在原地：这一版解出的源码 `$SRC`（`kit.env`）、`.env` 的备份 `$BAK`（`$APP/.env.bak-<当天>-<换前发布号>`）、部署文件的留底 `$SNAP`（换前那一版发布目录下的 `deployed/`）。重跑时 h1 把前两样报成「已存在」，h6 第 0 步遇到前两样、第 3 步遇到 `$SNAP` 都会停。
+
+1. 照 h6 打印的回退命令拷回（停了服务的那几个阶段还要按它重新起三个容器）。
+2. `S "bash $H/h6-clear-leftovers.sh"`，看最后一行是 `LEFTOVERS_CLEARED`。它先核，任何一条不对就「停下：…」，什么都不挪：
+   - `.env` 和 `$BAK` 逐字节相同（没有 `$BAK` 跳过）；
+   - 固定目录里的 `compose.yaml`、`db_admin.py`、`db_backup.sh` 和 `$SNAP` 里的逐字节相同（没有 `$SNAP` 跳过）；
+   - `.env` 给三个应用容器的镜像是换前那一版的；三个容器都 healthy、跑的就是它、compose working_dir 是固定目录（h6 第 0 步、h1 第 0 节的核法）；
+   - 库没多出迁移：备份身份只读取 `SELECT count(*), max(name) FROM schema_migrations`，要等于 `kit.env` 的 `ROWS_BEFORE`、`HEAD_BEFORE`（h1 第 6 节、h6 第 0 步用的同一句，一次查询、不用快照文件）。不等就是库已经动了，先报本人。
+
+   都对了，把存在的几个各改名为 `<原名>.stopped-<YYYYmmddHHMMSS>`，逐个打印挪了什么、挪到哪；一个都没有就打印「没有上一趟留下的」。`.stopped-*` 不删，人看完再处理。`$BAK` 按当天日期命名，和 h1、h6 找的是同一个名字：前一天留下的 `.env.bak` 不核也不挪（h1、h6 也不会因它停）。
+3. 重跑 h1（不再报「已存在」）、h2、h6。
+
+h6 遇到留下的东西照旧停，不会自己调这个脚本。这个脚本只用于 swap；cutover 没有回到旧栈这条路，停下照上一节报本人。
+
 ## 没做到的
 
 - 主机上没跑过：本机用隔离 PG、MinIO 和 `world-02-20261109.1-amd64` 镜像按 cutover 跑通过一遍（见 PR），app-host-4、app-host-3 没连过。
 - swap 模式只做了语法检查和 cutover 共用部分的实跑，没有在本机做一次真的换镜像。
+- `h6-clear-leftovers.sh`（11/19）只在本机用假 docker 跑过（`tests/test_world_swap_clear_leftovers.py`：.env 没拷回、部署文件没拷回、容器不是换前那一版或不 healthy、库多了迁移都停下不挪；都拷回后挪开，h6、h1 不再报「已存在」），没在 app-host-1 上跑过，下次换版真停下时第一次用。
 - cutover 模式要求 `.env` 里那一版的 API 镜像带 PG 客户端（新部署文件的 db-backup 用它）；11/11 那次 cutover 的版本没有，不能再用这一版套件重跑。
 - 按 digest 引用只在本机 Docker（containerd 镜像库）上实测过；主机 app-host-1 是 containerd 镜像库是推断（11/11 h6 在主机上核加载后的镜像 id 与本机构建的一致），h1 第 2 节会实测一次。
 - 自带库时期的 `credentials-rows.sql` 等 SQL 和 `reads.py`、`diffs.py`、`auth_probe.py` 原样搬来（`diffs.py` 的预期改从 `kit.env` 读）。每趟特有的核对（例如某次登录页改版）不在模板里，按需加到 h7。

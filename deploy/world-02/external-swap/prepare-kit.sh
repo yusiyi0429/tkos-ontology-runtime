@@ -12,7 +12,7 @@ COMMIT=$(git -C "$ROOT" rev-parse --verify "$REF^{commit}")
 [ -e "$OUT" ] && { echo "已存在：$OUT" >&2; exit 1; }
 KIT=deploy/world-02/external-swap
 mkdir -p "$OUT/host/deploy"
-for f in lib.sh h1-readonly.sh h2-backup.sh h6-swap.sh h7-verify.sh auth_probe.py reads.py diffs.py image_refs.py \
+for f in lib.sh h1-readonly.sh h2-backup.sh h6-swap.sh h6-clear-leftovers.sh h7-verify.sh auth_probe.py reads.py diffs.py image_refs.py \
          fingerprint-tables.sql snapshot-rows.sql credentials-rows.sql scope-fingerprint.sql writes-since.sql kit.env.example; do
   git -C "$ROOT" show "$COMMIT:$KIT/$f" > "$OUT/host/$f"
 done

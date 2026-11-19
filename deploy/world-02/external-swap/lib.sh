@@ -68,6 +68,10 @@ API_PORT=${API_PORT:-8050}
 MCP_PORT=${MCP_PORT:-8051}
 # 套件随带的部署文件（来自这一趟要用的提交）：h6 装进固定目录前先把现行的那份留底
 DEPLOY_FILES="compose.yaml db_admin.py db_backup.sh"
+# h6 这一趟会新建的：swap 的 .env 备份，部署文件的留底（放在换前那一版的发布目录里，20261111.2 及以前是
+# releases/world-02-<发布号>/；cutover 照切换时的位置）。h1、h6 遇到已存在的就报，h6-clear-leftovers.sh 按同样的名字挪开。
+BAK=$APP/.env.bak-$DAY-${PREV_RELEASE:-cutover}
+if [ "$MODE" = swap ]; then SNAP=$(dirname "$PREV_BUILD")/deployed; else SNAP=$APP/releases/world-02-before-cutover/deployed; fi
 
 # compose：固定目录、固定项目名、写全参数。dc 不接标准输入，dci 接（喂 SQL 用）。
 dc() { (cd "$APP" && docker compose --project-directory "$APP" -p "$PROJECT" -f compose.yaml --env-file .env "$@" </dev/null); }

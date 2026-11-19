@@ -161,11 +161,11 @@ got = tuple(m.get(k) for k in ("commit", "tag", "architecture", "release"))
 print("build-manifest:", json.dumps(dict(zip(("commit", "tag", "architecture", "release"), got))))
 sys.exit(0 if got == (sys.argv[2], sys.argv[3], "amd64", sys.argv[4]) else 1)
 PY
-  [ ! -e "$SRC" ] && echo "空：$SRC" || no "已存在：${SRC}（上次 h6 停下留下的？）"
+  [ ! -e "$SRC" ] && echo "空：$SRC" || no "已存在：${SRC}（上次 h6 停下留下的？先跑 h6-clear-leftovers.sh，再重跑 h2、h6）"
 else
   no "构建还没上传到 $BUILD"
 fi
-[ ! -e "$APP/.env.bak-$DAY-${PREV_RELEASE:-cutover}" ] || no "已存在：$APP/.env.bak-$DAY-${PREV_RELEASE:-cutover}"
+[ ! -e "$BAK" ] || no "已存在：${BAK}（上次 h6 停下留下的？先跑 h6-clear-leftovers.sh，再重跑 h2、h6）"
 
 echo "## 5 预检：三个身份与证据桶（db-preflight，只读）"
 if dc run --rm --no-deps -T db-preflight > "$HERE/h1-preflight.json" 2> "$HERE/h1-preflight.err"; then :; else no "db-preflight 不通过（见下一行的 problems）"; fi

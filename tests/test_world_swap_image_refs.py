@@ -383,7 +383,8 @@ def test_the_kit_ships_image_refs_and_h6_requires_it():
     assert "image_refs.py fingerprint-tables.sql" in (KIT / "h6-swap.sh").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("script", ["lib.sh", "h1-readonly.sh", "h2-backup.sh", "h6-swap.sh", "h7-verify.sh", "prepare-kit.sh"])
+@pytest.mark.parametrize("script", ["lib.sh", "h1-readonly.sh", "h2-backup.sh", "h6-swap.sh", "h6-clear-leftovers.sh",
+                                    "h7-verify.sh", "prepare-kit.sh"])
 def test_kit_scripts_parse(script):
     done = subprocess.run(["bash", "-n", str(KIT / script)], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
@@ -419,7 +420,8 @@ elif args[:1] == ["tag"]:
 elif args[:1] == ["ps"]:
     print(f"c-{service[0]}" if service else "runtime-api-1 x Up")
 elif args[:1] == ["inspect"]:
-    print(state["app"] if "working_dir" in args[3] else state["containers"][args[1][2:]])
+    print(state["app"] if "working_dir" in args[3] else state.get("health", "healthy") if "Health" in args[3]
+          else state["containers"][args[1][2:]])
 elif args[:1] == ["compose"] and "config" in args:
     pass
 elif args[:1] == ["compose"] and "db-backup" in args:

@@ -231,6 +231,8 @@ class World:
         self.base = base
         self.private = base / "private"
         shutil.copytree(ROOT / "plugins", self.private / "plugins", ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
+        for relative, text in publish._texts(self.private / "plugins"):  # 照发版时那样填上 main 上留的占位
+            (self.private / "plugins" / relative).write_text(text.replace(publish.PLACEHOLDER, "0.0.0"), encoding="utf-8")
         git(self.private, "init", "-q", "-b", "main")
         git(self.private, "config", "user.name", "Private Dev")
         git(self.private, "config", "user.email", "dev@private.example")
@@ -525,6 +527,20 @@ def test_a_readme_that_names_another_world_service_version_than_the_deployed_one
     world.commit("docs: 服务版本写错")
     reasons = world.refused()
     assert f"v{stated}" in reasons and SERVICE in reasons and "pyproject.toml" in reasons
+
+
+@pytest.mark.parametrize("where", ["world/README.md", "world-capture/README.md"])
+def test_a_placeholder_left_for_the_release_is_refused_naming_the_file(world, where):
+    world.append(f"plugins/{where}", f"\n从 world 服务 v{publish.PLACEHOLDER} 起\n")
+    world.commit("docs: 留了发版时要填的占位")
+    reasons = world.refused()
+    assert any(where in reason and publish.PLACEHOLDER in reason for reason in reasons.splitlines()), reasons
+
+
+def test_a_placeholder_does_not_fail_the_tree_check_that_ci_runs_on_main(tree):
+    path = tree / SKILL
+    path.write_text(path.read_text(encoding="utf-8") + f"\nv{publish.PLACEHOLDER}\n", encoding="utf-8")
+    publish.check_public_tree(tree)
 
 
 @pytest.mark.parametrize("pyproject", ["[project]\n", "[project\nversion = \n"], ids=["no version", "not toml"])

@@ -28,7 +28,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from typing import Callable, Iterable, Literal, Sequence
+from typing import Callable, Iterable, Iterator, Literal, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BRANCH = "main"
@@ -48,6 +48,9 @@ PRIVATE_MARKERS = (
     re.compile(r"ADR-\d{4}"),
     re.compile(r"(?<![\w&])#\d{2,}\b"),
 )
+# 合并时还填不上、发版时才填的占位（例如还不知道是哪个 world 服务版本）。main 上可以带着，CI 跑的 check_public_tree 不查；
+# 发布时公开树里一处都不能留。
+PLACEHOLDER = "待填"
 
 
 class PublishRefused(Exception):
@@ -226,7 +229,8 @@ def _check_root_entries(root: Path, reasons: list[str]) -> None:
         reasons.append(f"根目录缺少：{', '.join(sorted(expected - actual))}")
 
 
-def _check_private_markers(root: Path, reasons: list[str]) -> None:
+def _texts(root: Path) -> Iterator[tuple[str, str]]:
+    """`root` 下每个按 UTF-8 读得出的文件：(相对路径, 内容)。读不出的（二进制）跳过。"""
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue
@@ -234,10 +238,19 @@ def _check_private_markers(root: Path, reasons: list[str]) -> None:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        yield path.relative_to(root).as_posix(), text
+
+
+def _check_private_markers(root: Path, reasons: list[str]) -> None:
+    for relative, text in _texts(root):
         for marker in PRIVATE_MARKERS:
             found = marker.search(text)
             if found:
-                reasons.append(f"{path.relative_to(root).as_posix()} 含私有标记 {found.group(0)!r}")
+                reasons.append(f"{relative} 含私有标记 {found.group(0)!r}")
+
+
+def _placeholders(root: Path) -> list[str]:
+    return [f"{relative} 还有占位「{PLACEHOLDER}」：发版时填好再发" for relative, text in _texts(root) if PLACEHOLDER in text]
 
 
 def claude_validate(root: Path) -> str | None:
@@ -360,6 +373,7 @@ def _vet_source(private: Path, public: Path, source: str, deployed: str, validat
             problem = validate(Path(exported))
             if problem:
                 reasons.append(f"校验器没有通过导出的树：{problem}")
+        reasons.extend(_placeholders(Path(exported)))
     if reasons:
         raise PublishRefused(reasons)
     return release, tree

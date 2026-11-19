@@ -36,7 +36,7 @@ uv run python scripts/publish_world_marketplace.py --public <公开仓库的本�
 
 `--deployed` 必填：线上跑的是哪个提交只有发布记录知道，`/v1/health` 不报版本。`--commit` 默认 `HEAD`，要发已部署的那个提交时指向它。
 
-脚本先把该提交的 `plugins/` 原样导出，全部通过才动公开克隆，不通过则列出全部原因：`plugins/` 没有未提交的改动；源提交已在 `origin/main`；`src`、`pyproject.toml`、`uv.lock` 与已部署的提交一致（插件不能跑在服务前面）；两份市场清单一致且恰好列出脚本里登记的插件（`world`、`world-capture`）、根目录没有多余条目、每个插件的三份 `plugin.json` 与 README 版本一致、有改动的插件版本比公开仓库的大、全树没有私有仓库名、人名、ADR 编号和票号（同一份 `check_public_tree` 规则 CI 也跑）；`world` 的 README 写的最低服务版本与已部署提交的 `pyproject.toml` 相同；`claude plugin validate` 通过（找不到 `claude` 也拒绝，没有跳过开关）；公开克隆干净、在 `main`、与 `origin/main` 一致；公开克隆和公开 origin 都没有指向别处的同名 tag。
+脚本先把该提交的 `plugins/` 原样导出，全部通过才动公开克隆，不通过则列出全部原因：`plugins/` 没有未提交的改动；源提交已在 `origin/main`；`src`、`pyproject.toml`、`uv.lock` 与已部署的提交一致（插件不能跑在服务前面）；两份市场清单一致且恰好列出脚本里登记的插件（`world`、`world-capture`）、根目录没有多余条目、每个插件的三份 `plugin.json` 与 README 版本一致、有改动的插件版本比公开仓库的大、全树没有私有仓库名、人名、ADR 编号和票号（同一份 `check_public_tree` 规则 CI 也跑）；`world` 的 README 写的最低服务版本与已部署提交的 `pyproject.toml` 相同；没有发版时才填的占位「待填」（main 上可以留，CI 不查）；`claude plugin validate` 通过（找不到 `claude` 也拒绝，没有跳过开关）；公开克隆干净、在 `main`、与 `origin/main` 一致；公开克隆和公开 origin 都没有指向别处的同名 tag。
 
 通过后，脚本在克隆里做一个提交，标题是这次下发的插件和版本（`world 插件 X.Y.Z`，两个都下发时是 `world 插件 X.Y.Z、world-capture 插件 A.B.C`），并给每个下发的插件打轻量 tag `<插件>-vX.Y.Z`。它的 tree 与本仓库 `<提交>:plugins` 的 tree 是同一个对象，可以用 `git rev-parse world-vX.Y.Z^{tree}` 对照。脚本不 push，最后一行是要你审过 diff 后自己执行的 `git push --atomic`，main 和这次的 tag 一起推，要么都到要么都不到。同名 tag 已存在且指向别处就拒发，同一版本只打一次 tag；0.12.3 及以前发的版本没有 tag，也不补。再运行一次会报 `pending`（已准备、未 push），只在本地缺 tag 时把它补打在已准备的提交上（上次在提交和打 tag 之间中断时）；push 之后再运行报 `published`，什么都不写。
 

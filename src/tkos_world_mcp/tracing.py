@@ -31,7 +31,7 @@
   JSON 的是原文）。失败的是 {status, error}：HTTP 面或本层的错误码与 message，不记 detail。来源工具只记 HTTP 状态
   （错误码在 metadata 里）。
 - 交给 SDK 之前抹掉凭证一类的值（redacted），再按 LIMIT_BYTES 截断（capped，input、output 各算一次；上限按 SDK
-  发出的 JSON（汉字转义）算）；SDK 的 mask 再抹一遍。runtime-api 的追踪用的是同一份 redacted、capped。
+  发出的 JSON（汉字转义）算；取上下文的 output 按 CONTEXT_LIMIT_BYTES）；SDK 的 mask 再抹一遍。runtime-api 的追踪用的是同一份 redacted、capped。
 - 两项规则分：tool_ok（失败为 0，comment 是错误码）、latency_ok（耗时在预算内，comment 是耗时与预算）。
 
 不影响工具调用：结果先算好、运行日志先写，再交给这里；这里出什么错都只在 stderr 提示一次，不往外抛（SDK 与 OTel
@@ -67,6 +67,10 @@ REDACTED = "[redacted]"
 # 一个节点的 input、output 各自的上限（字节），超了截断（capped）。上限按 SDK 发出的 JSON（汉字转义）算：Langfuse 服务端
 # 原样入库、不截，一批 512 条最坏也在客户端 64 MiB 整批丢弃线以下（11/18 核过）。world-mcp 与 runtime-api 都用这一个数。
 LIMIT_BYTES = 64 * 1024
+# 取上下文（CONTEXT_TOOLS 的 tool 节点、runtime-api 里 CONTEXT_ROUTES 的请求节点）的 output 另用这个上限，好看全交出的
+# 上下文（11/19 本人定）：生产上对象上下文的答复有 110 KB 的，Markdown 上限 10 万字转义后约 600 KB。input 仍按 LIMIT_BYTES。
+# 一批 512 条要有 30 条以上顶到这个数才碰 64 MiB 整批丢弃线；11/12–18 生产取上下文一天 4–14 次。
+CONTEXT_LIMIT_BYTES = 2 * 1024 * 1024
 # 本次工具调用的 Span：WorldTools.call_tool 开了 trace 才设，调用结束复位；转发请求时由 REQUEST_HOOKS 开一跳，
 # 带成 X-Request-ID 与 traceparent。
 SPAN: ContextVar["Span | None"] = ContextVar("tkos_world_mcp_span", default=None)
@@ -105,19 +109,19 @@ def _sent(value: Any) -> int:
     return len(json.dumps(value, default=str))
 
 
-def capped(value: Any) -> Any:
-    """一个节点的 input 或 output 不超过 LIMIT_BYTES（按 SDK 发出的 JSON 量，汉字转义）：不超就原样交回；超了交回
+def capped(value: Any, limit: int = LIMIT_BYTES) -> Any:
+    """一个节点的 input 或 output 不超过 limit（默认 LIMIT_BYTES；按 SDK 发出的 JSON 量，汉字转义）：不超就原样交回；超了交回
     {truncated, bytes, head}，bytes 是截断前的字节数，head 是紧凑 JSON 开头那一段（按字符切，不切坏字符），整个结果
     照同样的量法也不超过上限。先 redacted 再 capped：截下来的那一段已经抹过凭证。"""
     size = _sent(value)
-    if size <= LIMIT_BYTES:
+    if size <= limit:
         return value
     text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
-    # 放得下的最长开头：每个字符转义后至少 1 字节，所以至多 LIMIT_BYTES 个；开头越长越大，二分找。
-    low, high = 0, min(len(text), LIMIT_BYTES)
+    # 放得下的最长开头：每个字符转义后至少 1 字节，所以至多 limit 个；开头越长越大，二分找。
+    low, high = 0, min(len(text), limit)
     while low < high:
         middle = (low + high + 1) // 2
-        if _sent({"truncated": True, "bytes": size, "head": text[:middle]}) <= LIMIT_BYTES:
+        if _sent({"truncated": True, "bytes": size, "head": text[:middle]}) <= limit:
             low = middle
         else:
             high = middle - 1
@@ -206,7 +210,8 @@ def receipt(value: Any, keep: bool = False) -> Any:
 
 def payload(tool: str, *, arguments: Any, line: Mapping[str, Any], status: int | None, failed: bool, body: Any,
             shown: Any, text: str | None) -> tuple[Any, dict[str, Any], dict[str, Any]]:
-    """trace 的 input、output、metadata（抹过凭证，input、output 另按 LIMIT_BYTES 截断）。arguments 是解析回来的参数，
+    """trace 的 input、output、metadata（抹过凭证，input、output 另按 LIMIT_BYTES 截断，取上下文的 output 按
+    CONTEXT_LIMIT_BYTES）。arguments 是解析回来的参数，
     line 是运行日志的那一行，body 是解析回来的答复（不是 JSON 为 None），shown 是取上下文交出的那部分，text 是交给 Agent
     的原文。来源工具的参数不分入口一律先投影：本机入口上没有来源工具，调了也会带着原文来。"""
     source = tool.startswith(SOURCE_TOOL_PREFIX)
@@ -221,7 +226,8 @@ def payload(tool: str, *, arguments: Any, line: Mapping[str, Any], status: int |
         output["result"] = shown if shown is not None else body if body is not None else text
     given = source_log_arguments(tool, arguments) if source else arguments
     meta = {key: value for key, value in line.items() if key != "arguments"}
-    return capped(redacted(given)), capped(redacted(output)), redacted(meta)
+    limit = CONTEXT_LIMIT_BYTES if tool in CONTEXT_TOOLS else LIMIT_BYTES
+    return capped(redacted(given)), capped(redacted(output), limit), redacted(meta)
 
 
 @dataclass

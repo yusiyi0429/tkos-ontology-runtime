@@ -52,7 +52,8 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
   投影（receipt：编号、状态、版本、时刻）；来源原文留在本机（World Capture 的原则）。路径里的编号照记。
 - full：其余 /v1/ 下的记全文。正文是 JSON 的解析后记；不是 JSON 的、超过 MAX_COUNTED_BODY 没留的只记 {content_type, bytes}。
 - 都先抹凭证（tkos_world_mcp.tracing.redacted，同 world-mcp 一份规则），再按 LIMIT_BYTES 截断（capped，input、output 各算
-  一次，上限按 SDK 发出的 JSON（汉字转义）算），SDK 的 mask 再抹一遍（表汇总除外，见 _mask）。metadata 不记 message、detail。
+  一次，上限按 SDK 发出的 JSON（汉字转义）算；取上下文两条路由的 output 按 CONTEXT_LIMIT_BYTES，11/19 定），
+  SDK 的 mask 再抹一遍（表汇总除外，见 _mask）。metadata 不记 message、detail。
 
 表汇总（tables_since）：事务开头（设完超时）与事务体结束后（还在事务里，提交或回滚之前）各查一次 pg_stat_xact_user_tables，
 相减，得 {read: {表: 扫描次数}, inserted、updated、deleted: {表: 行数}}，只有表名和数，不记参数。
@@ -138,7 +139,7 @@ from psycopg.pq import TransactionStatus
 
 from memory_service_runtime import observability
 from tkos_world_mcp.source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
-from tkos_world_mcp.tracing import capped, query_of, receipt, redacted
+from tkos_world_mcp.tracing import CONTEXT_LIMIT_BYTES, LIMIT_BYTES, capped, query_of, receipt, redacted
 
 MODE, CALLERS = "TKOS_RUNTIME_API_TRACING", "TKOS_RUNTIME_API_TRACING_CALLERS"
 READ_SAMPLE_RATE, DEFAULT_READ_SAMPLE_RATE = "TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE", 0.02
@@ -455,7 +456,7 @@ def exchange_input(method: str, route: str, http: Exchange) -> dict[str, Any]:
 
 def exchange_output(status: int, route: str, http: Exchange) -> dict[str, Any]:
     """请求节点的 output，按 body_rule：none 是 {status}；其余是 {status, body}（没有答复体的不带 body），projection 的
-    答复体只记回执级投影（receipt）。抹过凭证，按 LIMIT_BYTES 截断。"""
+    答复体只记回执级投影（receipt）。抹过凭证，按 LIMIT_BYTES 截断；取上下文两条路由按 CONTEXT_LIMIT_BYTES。"""
     rule = body_rule(route)
     output: dict[str, Any] = {"status": status}
     if rule == "none":
@@ -463,7 +464,7 @@ def exchange_output(status: int, route: str, http: Exchange) -> dict[str, Any]:
     if http.answer_bytes:
         output["body"] = _body(http.answer, http.answer_bytes, http.answer_type,
                                receipt if rule == "projection" else _same)
-    return capped(redacted(output))
+    return capped(redacted(output), CONTEXT_LIMIT_BYTES if route in CONTEXT_ROUTES else LIMIT_BYTES)
 
 
 def _total(lines: list[Mapping[str, Any]], key: str) -> float | None:

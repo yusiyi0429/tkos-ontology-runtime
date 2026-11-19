@@ -1,5 +1,5 @@
 """world-mcp 的追踪（tracing 模块）：默认关；开了每次工具调用一个 trace；参数与交给 Agent 的返回都记全文（11/18 定），
-来源工具只记投影；每个节点的 input、output 各按 LIMIT_BYTES 截断；转发的每个请求是 tool 下的一跳，input 是实际的方法、
+来源工具只记投影；每个节点的 input、output 各按 LIMIT_BYTES 截断（取上下文的 output 按 CONTEXT_LIMIT_BYTES）；转发的每个请求是 tool 下的一跳，input 是实际的方法、
 路径与 query，output 是状态码，traceparent 指向它；凭证一类的值抹掉；追踪出任何错都不影响工具调用；真 SDK 把 trace
 与两项规则分发到 Langfuse 的两个端点。
 
@@ -239,6 +239,29 @@ def test_a_context_read_hands_the_trace_exactly_what_the_agent_got(tmp_path):
     assert latency["comment"].endswith("budget 8000 ms")
 
 
+@pytest.mark.parametrize("tool", sorted(tracing.CONTEXT_TOOLS))
+def test_a_context_read_keeps_its_output_whole_up_to_the_context_limit(tmp_path, tool):
+    """11/19：取上下文的 output 按 CONTEXT_LIMIT_BYTES（2 MiB）截，好看全交给 Agent 的上下文；input 仍按 LIMIT_BYTES
+    （参数有长度上限，到不了 64 KiB，这里只核 output）。"""
+    assert tracing.CONTEXT_LIMIT_BYTES == 2 * 1024 * 1024 and tracing.CONTEXT_TOOLS == {"world_get_context",
+                                                                                         "world_get_company_context"}
+    arguments = {"object_id": OBJECT, "question": "为什么？"} if tool == "world_get_context" else {"question": "为什么？"}
+    outputs = []
+    for markdown in ("长" * 100_000, "长" * 400_000):  # 发出去约 600 KB：64 KiB 以上、2 MiB 以内；约 2.4 MB：超了
+        fake = FakeLangfuse()
+        pack = {**PACK, "context_pack": {"markdown": markdown, "chars": len(markdown)}}
+        result, _, _, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), tool, arguments,
+                               httpx.Response(200, json=pack))
+        assert not result.is_error
+        [updated] = fake.step("update")
+        assert updated["input"] == arguments
+        outputs.append((json.loads(result.content[0].text), updated["output"]))
+    (whole, kept), (_, cut) = outputs
+    assert kept == {"status": 200, "result": whole} and tracing.LIMIT_BYTES < _size(kept) <= tracing.CONTEXT_LIMIT_BYTES
+    assert cut["truncated"] is True and cut["bytes"] > tracing.CONTEXT_LIMIT_BYTES >= _size(cut)
+    assert _size(cut) > tracing.CONTEXT_LIMIT_BYTES - 1024
+
+
 @pytest.mark.parametrize("status", [200, 403])
 def test_a_source_tool_hands_the_trace_only_the_logged_projection(tmp_path, status):
     fake = FakeLangfuse()
@@ -420,6 +443,9 @@ def test_a_value_over_the_limit_is_cut_to_a_marked_head_that_fits_as_the_sdk_sen
         cut["head"].encode("utf-8")  # 没有切坏的字符（半个代理对编不成 UTF-8）
     assert tracing.capped("x" * tracing.LIMIT_BYTES)["bytes"] == tracing.LIMIT_BYTES + 2  # 量的是 JSON：带引号
     assert tracing.capped("中" * 10_000) == "中" * 10_000  # 发出去 60002 字节，不截
+    wide = tracing.capped("中" * 12_000, limit=80_000)  # 上限可以另给：取上下文的 output 用 CONTEXT_LIMIT_BYTES
+    assert wide == "中" * 12_000 and tracing.capped("中" * 12_000, limit=1024)["bytes"] == 72_002
+    assert 0 < _size(tracing.capped("中" * 12_000, limit=1024)) <= 1024
 
 
 def test_a_tool_input_and_output_over_the_limit_are_each_cut_and_credentials_are_wiped_first(tmp_path):

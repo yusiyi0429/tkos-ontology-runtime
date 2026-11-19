@@ -226,11 +226,12 @@ def _app(tracer=None, env=None) -> FastAPI:
             return {"snapshot": rows[0] if rows else None} if kind == "snapshot" else {kind: rows, "next_cursor": None}
 
     @app.post("/v1/world/objects/{object_id}/context")
-    def context(object_id: str, body: dict, pause: float = 0.0, authorization: str = Header()):  # 取上下文：落一行包，不出回执
+    def context(object_id: str, body: dict, pause: float = 0.0, pad: int = 0,
+                authorization: str = Header()):  # 取上下文：落一行包，不出回执；pad 是正文后面补的字数
         with db._governed(_Conn(), authorization, 0.0):
             time.sleep(pause)
             return {"context_pack_id": RECEIPT, "question": PRIVATE,
-                    "context_pack": {"markdown": PRIVATE, "layers": []}, "plan": {"taken": [{"key": PRIVATE}]},
+                    "context_pack": {"markdown": PRIVATE + "长" * pad, "layers": []}, "plan": {"taken": [{"key": PRIVATE}]},
                     "coverage": {"why": {"question": PRIVATE, "answered": True, "evidence": [{"ref": PRIVATE}],
                                          "gap": None},
                                  "what": {"question": PRIVATE, "answered": False, "evidence": [], "gap": PRIVATE}},
@@ -238,9 +239,10 @@ def _app(tracer=None, env=None) -> FastAPI:
                                "window_start": "2026-11-01T00:00:00Z", "estimated_tokens": 191, "over_budget": False}}
 
     @app.post("/v1/world/company-context")
-    def company_context(body: dict, authorization: str = Header()):  # 公司全局取材：不落包，只有字数和上限
+    def company_context(body: dict, pad: int = 0, authorization: str = Header()):  # 公司全局取材：不落包，只有字数和上限
         with db._governed(_Conn(), authorization, 0.0):
-            return {"question": PRIVATE, "context_pack": {"markdown": PRIVATE, "chars": 412, "max_chars": 60000,
+            return {"question": PRIVATE, "context_pack": {"markdown": PRIVATE + "长" * pad, "chars": 412,
+                                                          "max_chars": 60000,
                                                           "materials": [{"ref": PRIVATE}]},
                     "retrieval": {"included_refs": [PRIVATE]}}
 
@@ -1002,7 +1004,7 @@ def test_the_slow_read_budgets_are_world_mcps_latency_budgets_on_the_routes_it_c
     assert tracing.CONTEXT_ROUTES <= set(main.app.openapi()["paths"])
 
 
-# 正文（11/18 定）：按路由三档记，都先抹凭证、再按 LIMIT_BYTES 截断。
+# 正文（11/18 定）：按路由三档记，都先抹凭证、再按 LIMIT_BYTES 截断（取上下文的答复按 CONTEXT_LIMIT_BYTES，11/19 定）。
 
 @pytest.mark.parametrize(("route", "rule"), [
     ("/v1/credentials/claim", "none"), ("/v1/world-app/source-notifications/oauth/callback", "none"),
@@ -1102,6 +1104,32 @@ def test_a_request_and_an_answer_over_the_limit_are_each_cut_to_a_marked_head(go
     assert CREDENTIAL not in fake.dump()
     [receipt] = root.children
     assert receipt.output["receipt_id"] == RECEIPT  # 事务节点不受影响
+
+
+@pytest.mark.parametrize("path", ["/v1/world/objects/a/context", "/v1/world/company-context"])
+def test_a_context_answer_is_kept_whole_up_to_the_context_limit_and_its_request_at_the_usual_one(governed, path):
+    """11/19：取上下文两条路由的 output 按 CONTEXT_LIMIT_BYTES（2 MiB）截，input 与别的路由仍按 LIMIT_BYTES。"""
+    from tkos_world_mcp.tracing import CONTEXT_LIMIT_BYTES, LIMIT_BYTES
+
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake)))
+    question = {"question": "问" * 12_000}
+    answers = []
+    for pad in (100_000, 400_000):  # 发出去约 600 KB：64 KiB 以上、2 MiB 以内；约 2.4 MB：超了
+        response = client.post(f"{path}?pad={pad}", json=question,
+                               headers={"Authorization": "agent"})
+        assert response.status_code == 200
+        answers.append(response.json())
+    kept, cut = fake.roots()
+    assert kept.output["status"] == 200 and "truncated" not in kept.output  # 预算里的 estimated_tokens 按键名抹，别的原样
+    assert kept.output["body"]["context_pack"] == answers[0]["context_pack"]
+    assert LIMIT_BYTES < _sent_size(kept.output) <= CONTEXT_LIMIT_BYTES
+    assert cut.output["truncated"] is True and CONTEXT_LIMIT_BYTES - 1024 < _sent_size(cut.output) <= CONTEXT_LIMIT_BYTES
+    for root in (kept, cut):
+        assert root.input["truncated"] is True and LIMIT_BYTES >= _sent_size(root.input)
+    assert client.post("/v1/echo", json={"text": "中" * 12_000}, headers={"Authorization": "agent"}).status_code == 200
+    other = fake.roots()[-1].output  # 别的路由照旧 64 KiB
+    assert other["truncated"] is True and LIMIT_BYTES - 1024 < _sent_size(other) <= LIMIT_BYTES
 
 
 def test_a_body_that_is_not_json_or_too_big_to_keep_is_only_its_type_and_size(governed, monkeypatch):

@@ -9,6 +9,11 @@
 | `later_read` | 写入后 7 天内出现在某次取上下文里（`gov_world_context_packs.plan.taken`，含形成时带入的） |
 | `later_cited` | 写入后 7 天内被之后的事件或快照引用 |
 
+`later_read` 可以排除给定的读取主体：冷问题回归（`scripts/cold_questions/`）在生产上用运维主体 `ops-verify` 取上下文，
+每跑一次 `gov_world_context_packs` 都多几行，不排除就会抬高「被读到」。名单只放主体 id，不进仓库：`--exclude-readers <文件>`
+（一行一个，`#` 起是注释）或环境变量 `RULE_SCORES_EXCLUDE_READERS`（逗号或空白分隔），两处取并集；都没给就和以前一样。
+排除了几个主体、去掉几次读，写在基线的 `excluded_readers`。app-host-1 上把名单放 `ops/rule-scores/exclude-readers`（容器里 10001 要读得到：`0444`，或属主 10001、`0440`），`run.sh` 见到就挂进去。
+
 判法细节见 `rule_scores.py` 的模块说明。`later_*` 写入满 7 天才打，不满的下次重跑补上；满不满按取数时刻算。
 
 只给最近 30 天的写入打分（11/19 起）：Langfuse 生产 trace 满 30 天整条删（`scripts/langfuse_daily/`），更老的写入再打分，

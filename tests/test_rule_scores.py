@@ -291,3 +291,61 @@ def test_the_since_floor_matches_extract_sql():
     sql = (ROOT / "scripts" / "rule_scores" / "extract.sql").read_text(encoding="utf-8")
     assert re.findall(r"GREATEST\(.*?timestamptz '([^']+)'\)", sql) == ["2026-10-31 16:00:00+00"]
     assert rs._time("2026-10-31 16:00:00+00:00") == rs.SINCE_FLOOR
+
+
+OPS = "p-ops-verify"
+
+
+def _read_by_ops_and_member(tmp_path):
+    rows = base() + [
+        event("e-ops", DRI, t(2)), event("e-both", DRI, t(2)),
+        {"t": "principal", "principal_id": OPS, "principal_type": "agent", "test": False},
+        {"t": "read", "context_pack_id": "c-ops", "principal_id": OPS, "at": t(3), "key": "event:e-ops"},
+        {"t": "read", "context_pack_id": "c-ops2", "principal_id": OPS, "at": t(3), "key": "event:e-both"},
+        {"t": "read", "context_pack_id": "c-member", "principal_id": MEMBER, "at": t(4), "key": "event:e-both"},
+    ]
+    facts_file = tmp_path / "facts.jsonl"
+    facts_file.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    return facts_file
+
+
+def _run(tmp_path, facts_file, name, *extra):
+    assert rs.main(["--facts", str(facts_file), "--as-of", AS_OF, "--out", str(tmp_path / name), *extra]) == 0
+    rows = [json.loads(line) for line in (tmp_path / name / "scores.jsonl").read_text(encoding="utf-8").splitlines()]
+    baseline = json.loads((tmp_path / name / "baseline.json").read_text(encoding="utf-8"))
+    return {row["write_id"]: row for row in rows if row["name"] == "later_read"}, baseline
+
+
+def test_without_an_exclusion_list_later_read_counts_every_reader(tmp_path, monkeypatch):
+    monkeypatch.delenv(rs.EXCLUDE_READERS_ENV, raising=False)
+    got, baseline = _run(tmp_path, _read_by_ops_and_member(tmp_path), "plain")
+    assert got["e-ops"]["value"] and got["e-both"]["value"]
+    assert baseline["excluded_readers"] == {"principals": 0, "reads": 0}
+    assert baseline["parallel"]["later_read_by_others"]["pass"] == 2
+
+
+def test_readers_on_the_exclusion_file_do_not_count_as_later_read(tmp_path, monkeypatch):
+    monkeypatch.delenv(rs.EXCLUDE_READERS_ENV, raising=False)
+    names = tmp_path / "exclude-readers"
+    names.write_text(f"# ops-verify\n{OPS}  # 运维核对\n\n", encoding="utf-8")
+    got, baseline = _run(tmp_path, _read_by_ops_and_member(tmp_path), "file", "--exclude-readers", str(names))
+    assert not got["e-ops"]["value"] and got["e-ops"]["comment"] == "7 天内没有出现在取上下文里"
+    assert got["e-both"]["value"] and "1 次" in got["e-both"]["comment"]  # 只剩成员那一次
+    assert baseline["excluded_readers"] == {"principals": 1, "reads": 2}
+    assert baseline["parallel"]["later_read_by_others"]["pass"] == 1
+
+
+def test_the_exclusion_list_can_come_from_the_environment_and_unions_with_the_file(tmp_path, monkeypatch):
+    monkeypatch.setenv(rs.EXCLUDE_READERS_ENV, f" {OPS}, ")
+    got, baseline = _run(tmp_path, _read_by_ops_and_member(tmp_path), "env")
+    assert not got["e-ops"]["value"] and got["e-both"]["value"]
+    names = tmp_path / "more"
+    names.write_text(f"{MEMBER}\n", encoding="utf-8")
+    assert rs.readers_to_exclude(names, {rs.EXCLUDE_READERS_ENV: f"{OPS} {DRI}"}) == {OPS, DRI, MEMBER}
+    assert rs.readers_to_exclude(None, {}) == frozenset()
+    names.write_text(f"{MEMBER}, {DRI}  # 一行两个\n", encoding="utf-8")
+    assert rs.readers_to_exclude(names, {}) == {MEMBER, DRI}
+    names.write_text(f"{MEMBER}\n", encoding="utf-8")
+    got, baseline = _run(tmp_path, _read_by_ops_and_member(tmp_path), "both", "--exclude-readers", str(names))
+    assert not got["e-ops"]["value"] and not got["e-both"]["value"]
+    assert baseline["excluded_readers"] == {"principals": 2, "reads": 3}

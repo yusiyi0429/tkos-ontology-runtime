@@ -78,6 +78,8 @@
 
 h1 开头先核服务版本（A18，11/12 本人定：服务每次换版都要换版本号）：新包构建清单的 `version` 和线上 API 本机端口上 `/openapi.json` 的 `info.version` 相同、或有一个读不到，h1 打印「停下：…」、退出码 2，后面几节都不核；`kit.env` 的 `OPENAPI_VERSION` 要写新包的版本，不一致 h1 报「不对」。
 
+冷问题回归（`scripts/cold_questions/`，读侧取材层）不并进 h1、h7 的脚本：h1 之前，数据集 `world-cold-questions` 里有题就在本机跑一次 `run.py --label <构建号>-before`；h7 之后再跑一次 `run.py --label <构建号>-after`，两次用 `compare.py` 对比。结果只给人看，不挡换版。
+
 和自带库时期同序：h1 → h2 → h6（核构建 → 加载镜像、打 `v<版本>-amd64` 标签（含 world-mcp 的 `tkos/world-ontology-mcp`）→ `.env` 只改三行（API、Worker、`WORLD_MCP_IMAGE`，都是 `<仓库>:v<版本>-amd64@<镜像 id>`；最后一行换前没有就补上）→ 装部署文件 → 预检 → 换前读取 → 停三个容器 → 快照 → migrate → grants、verify → 起服务 → 探活 → 快照）→ h7。h6 核套件的部署文件和这一版源码里的逐字节相同，所以套件要用这一版的提交生成。回退：拷回 `.env` 和留底的部署文件，在固定目录里重新起三个容器；库不回退。
 
 ### h6 停下以后（swap）

@@ -11,7 +11,9 @@
   按属性认的责任人同读侧（world_v03_readers.responsible_principals）还须在主体所在域持登记要求的角色。
   事件的主体是 subject_refs 第一项；第一项是快照里的问题组件时取快照的主体。
 - later_read：写入后 7 天内出现在某次取上下文里（gov_world_context_packs 的 plan.taken，没被裁掉的条目，含形成时带入的
-  问题处置事件与公司复盘快照）。
+  问题处置事件与公司复盘快照）。给了排除名单（--exclude-readers 指的文件、环境变量 RULE_SCORES_EXCLUDE_READERS，两处取并集）
+  的，名单上的主体取的上下文不算读到：冷问题回归用运维主体在生产上取上下文，每跑一次都在 gov_world_context_packs
+  落行（scripts/cold_questions/）。名单只有主体 id，不进仓库；没给就和以前一样。
 - later_cited：写入后 7 天内被之后的事件（content.refs、subject_refs）或快照（来源事件、块内与组件里的引用）引用。
 
 later_* 两项要写入满 7 天才打；不满的这次不出分，下次重跑再补。满不满按取数时刻（extract.sql 输出的 extracted 行）算，
@@ -21,7 +23,8 @@ later_* 两项要写入满 7 天才打；不满的这次不出分，下次重跑
 
 用法（仓库根目录）：
 
-    uv run python scripts/rule_scores/rule_scores.py --facts facts.jsonl --out DIR [--as-of 2026-11-17T12:00:00+08:00]
+    uv run python scripts/rule_scores/rule_scores.py --facts facts.jsonl --out DIR [--as-of 2026-11-17T12:00:00+08:00] \
+        [--exclude-readers FILE]
 
 DIR 里写 scores.jsonl（每条写入每项一行）、baseline.json 与 baseline.md。
 """
@@ -29,6 +32,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -54,6 +59,8 @@ SINCE_FLOOR = datetime(2026, 10, 31, 16, tzinfo=timezone.utc)
 # 责任对象：有责任人、有生命周期的执行与目标类对象。Company、Strategy、ResponsibilityUnit 是顶层与结构，不算。
 RESPONSIBLE_TYPES = frozenset({"LongTermGoal", "PeriodGoal", "Mission", "Task", "Activity"})
 SCORE_NAMES = ("has_basis", "attached_right", "later_read", "later_cited")
+# 取上下文不算 later_read 的读取主体：环境变量里写主体 id，逗号或空白分隔；文件一行一个，# 起的是注释。
+EXCLUDE_READERS_ENV = "RULE_SCORES_EXCLUDE_READERS"
 
 
 def _time(text: str | None) -> datetime | None:
@@ -115,12 +122,32 @@ class Facts:
     cites: dict[str, list[Use]] = field(default_factory=lambda: defaultdict(list))
     extracted_at: datetime | None = None
     since: datetime | None = None  # 事实的起算日：比它早的写入、读与引用都不在事实里
+    excluded_readers: frozenset[str] = frozenset()
+    excluded_reads: int = 0  # 因读取主体在排除名单上而去掉的读（一次取上下文里的一个条目算一次）
 
     def is_test(self, principal_id: str) -> bool:
         return bool(self.principals.get(principal_id, {}).get("test"))
 
     def principal_type(self, principal_id: str) -> str:
         return self.principals.get(principal_id, {}).get("principal_type", "unknown")
+
+    def exclude_readers(self, principals: frozenset[str]) -> None:
+        """名单上的主体取的上下文不算读到：从读里去掉，later_read 与基线的并列口径都按去掉之后的算。"""
+        self.excluded_readers = principals
+        for key, uses in self.reads.items():
+            kept = [use for use in uses if use.principal_id not in principals]
+            self.excluded_reads += len(uses) - len(kept)
+            self.reads[key] = kept
+
+
+def readers_to_exclude(path: Path | None, environ: dict[str, str]) -> frozenset[str]:
+    """排除名单：文件（一行一个主体 id，# 起是注释；一行写了几个的按逗号或空白分开）与环境变量 RULE_SCORES_EXCLUDE_READERS（逗号或空白分隔）的并集。
+    都没给是空集，行为同以前。"""
+    ids = set(re.split(r"[\s,]+", environ.get(EXCLUDE_READERS_ENV, "")))
+    if path is not None:
+        ids.update(part for line in path.read_text(encoding="utf-8").splitlines()
+                   for part in re.split(r"[\s,]+", line.split("#", 1)[0]))
+    return frozenset(ids - {""})
 
 
 def load(rows: Iterable[dict[str, Any]]) -> Facts:
@@ -322,6 +349,7 @@ def baseline(facts: Facts, rows: list[dict[str, Any]], as_of: datetime) -> dict[
     return {"as_of": as_of.isoformat(), "window_days": WINDOW.days, "retention_days": RETENTION.days,
             "writes": {"total": len(writes), "events": len(writes) - len(snapshots), "snapshots": len(snapshots),
                        "mature": len(mature)},
+            "excluded_readers": {"principals": len(facts.excluded_readers), "reads": facts.excluded_reads},
             "rates": {name: {key: _rate(values) for (score, key), values in sorted(by.items()) if score == name}
                       for name in SCORE_NAMES},
             "attached_right_fail_reasons": dict(reasons.most_common()),
@@ -331,7 +359,9 @@ def baseline(facts: Facts, rows: list[dict[str, Any]], as_of: datetime) -> dict[
 def render(report: dict[str, Any]) -> str:
     lines = [f"# world 写入规则分基线（截至 {report['as_of']}，窗口 {report['window_days']} 天）", "",
              (f"母体：最近 {report['retention_days']} 天的写入 {report['writes']['total']} 条（事件 {report['writes']['events']}、快照 "
-              f"{report['writes']['snapshots']}），满 7 天的 {report['writes']['mature']} 条。"), ""]
+              f"{report['writes']['snapshots']}），满 7 天的 {report['writes']['mature']} 条。"),
+             (f"later_read 排除的读取主体 {report['excluded_readers']['principals']} 个，去掉的读 "
+              f"{report['excluded_readers']['reads']} 次。"), ""]
     for name, groups in report["rates"].items():
         lines += [f"## {name}", "", "| 分组 | 通过 | 总数 | 通过率 |", "| --- | --- | --- | --- |"]
         lines += [f"| {key} | {item['pass']} | {item['total']} | "
@@ -352,9 +382,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--facts", type=Path, required=True)
     parser.add_argument("--as-of", help="满 7 天的判定时刻，带时区；默认取数时刻，不能晚于它")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--exclude-readers", type=Path,
+                        help=f"取上下文不算 later_read 的读取主体名单，一行一个 id；另可用环境变量 {EXCLUDE_READERS_ENV}")
     args = parser.parse_args(argv)
     with args.facts.open(encoding="utf-8") as handle:
         facts = load(json.loads(line) for line in handle if line.strip())
+    facts.exclude_readers(readers_to_exclude(args.exclude_readers, dict(os.environ)))
     as_of = datetime.fromisoformat(args.as_of) if args.as_of else facts.extracted_at
     if as_of is None:
         parser.error("事实里没有取数时刻（extracted 行），要给 --as-of")

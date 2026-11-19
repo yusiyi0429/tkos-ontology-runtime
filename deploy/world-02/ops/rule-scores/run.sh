@@ -9,6 +9,9 @@
 # 钥匙是给定时任务的那一对，不是服务容器那对（$APP/secrets/langfuse-secret-key 不挂）：公钥 $JOB/langfuse-public-key、
 #   私钥 $JOB/langfuse-secret-key（属主 10001、0440）。和 ops/langfuse-daily/ 用同一对还是各一对，在主机上定，这里只认
 #   本目录下的文件。私钥只挂进容器，不落到别处、不打印。
+# later_read 不算的读取主体（冷问题回归用的运维主体 ops-verify，scripts/cold_questions/）：名单放 $JOB/exclude-readers，
+#   一行一个主体 id、# 起是注释，只读挂进容器、交给 rule_scores.py --exclude-readers。容器里是 10001 在读：文件给 0444
+#   （或属主 10001、0440），不然当天算分报 PermissionError、不出分。不放这个文件就和以前一样，什么都不排除。
 # 参数只认两种：不带（写 Langfuse）和 --dry-run（只出计划、不写 Langfuse）。别的一律打印用法、退出码 2，什么都不做。
 set -euo pipefail
 APP=/srv/app/apps/tkos-prod-world-ontology
@@ -41,15 +44,21 @@ chmod 644 "$RUN/facts.jsonl"
 chmod 755 "$RUN"
 echo "facts: $(wc -l < "$RUN/facts.jsonl") lines"
 
+# 名单文件不在时不挂：docker run -v 会在那个路径建一个 root 的空目录
+EXCLUDE_MOUNT= EXCLUDE_ARG=
+if [ -f "$JOB/exclude-readers" ]; then
+  EXCLUDE_MOUNT="-v $JOB/exclude-readers:/job/exclude-readers:ro" EXCLUDE_ARG="--exclude-readers /job/exclude-readers"
+  echo "exclude-readers: $(grep -cv '^[[:space:]]*\(#\|$\)' "$JOB/exclude-readers" || true) principals"
+fi
 IMAGE=$(docker inspect -f '{{.Config.Image}}' tkos-prod-world-ontology-runtime-api-1)
 KEYS=/home/memory-service/.tkos/langfuse
 echo "image: $IMAGE"
 docker run --rm --entrypoint sh --read-only --tmpfs /tmp --network bridge \
   -v "$JOB/code:/job/code:ro" -v "$RUN/facts.jsonl:/job/facts.jsonl:ro" -v "$JOB/traces.json:/job/traces.json:ro" \
   -v "$JOB/langfuse-public-key:$KEYS/tkos-prod-world-ontology.public-key:ro" \
-  -v "$JOB/langfuse-secret-key:$KEYS/tkos-prod-world-ontology.secret-key:ro" \
+  -v "$JOB/langfuse-secret-key:$KEYS/tkos-prod-world-ontology.secret-key:ro" $EXCLUDE_MOUNT \
   "$IMAGE" -c "set -e
-    python /job/code/rule_scores.py --facts /job/facts.jsonl --out /tmp/out
+    python /job/code/rule_scores.py --facts /job/facts.jsonl --out /tmp/out $EXCLUDE_ARG
     cat /tmp/out/baseline.md
     python /job/code/publish.py --scores /tmp/out/scores.jsonl --eval-samples /job/traces.json --out /tmp/out $APPLY"
 

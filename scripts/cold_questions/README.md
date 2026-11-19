@@ -1,0 +1,129 @@
+# world 冷问题回归集（第一期：取材层）
+
+读侧的回归：从上一段真实写入里按模板起草问题，本人挑定，推进 Langfuse 生产项目 `tkos-prod-world-ontology` 的数据集
+`world-cold-questions`；换版前后、每周各跑一次，脚本判 **world 有没有把答案的出处交给 Agent**。Agent 拿到以后答得对不对
+（回答层，人打分）是第二期，这里不做，也不接大模型。设计见飞书「world 的 Langfuse 评估方案」与本机
+`artifacts/cold-questions-20261119/DESIGN.md`。
+
+## 为什么放在这里
+
+和 `scripts/rule_scores/` 一样是离线作业，不进服务镜像（`scripts/` 只进 sdist）。分段写，每段可单独重跑：取数只读、
+纯计算可单测、写 Langfuse 默认只出计划，`--apply` 才写；钥匙与凭证只从文件读，不打印。
+
+| 文件 | 做什么 | 写什么 |
+| --- | --- | --- |
+| `draft.sql` | 只读取事实：一段时间的写入，带**正文与对象标题**（本人要对着挑题） | 只经 stdout，落在本机 700 的目录 |
+| `draft.py` | 纯计算：按模板起草候选 | `DIR/candidates.jsonl`（目录 700、文件 600），stdout 只出条数 |
+| `sync.py` | 挑定的题推进数据集；按题目 id 幂等 upsert，划掉的设 ARCHIVED、不删 | 默认只写 `DIR/sync-plan.json`；`--apply` 写 Langfuse |
+| `run.py` | 按题调远程 MCP，判命中，挂进实验运行 | 默认只出计划；`--apply` 调 MCP、写 `DIR/<label>.jsonl` 与 Langfuse |
+| `compare.py` | 两次结果按题对比 | 只出到 stdout |
+| `cold.py` | 上面几个共用的题目形状、题型表与校验 | — |
+
+测试在 `tests/test_cold_questions.py`。
+
+## 题目
+
+一道题就是数据集的一项：`input` 是题目、题型、主体对象 id、工具与参数；`expectedOutput` 是标准出处的键与一句说明；
+`metadata` 是稳不稳、从哪条写入起草、出题日期。题目 id 由题型与起草来源算出（`cold.question_id`），同一条写入重起草还是
+同一道题。
+
+| 题型 | 例 | 标准出处 | 工具 | 稳 |
+| --- | --- | --- | --- | --- |
+| `meeting` 会议 | 「11/18 在「X」上开的会定了什么」 | 那条会议事件 | `world_find_events`（类别、那一天） | 稳 |
+| `corrected` 改过没有 | 「11/5「X」上那条会议记录后来补充或更正过吗」 | 引用或更正它的外部事件 | `world_find_events`（`cites`） | 稳 |
+| `why` 为什么 | 「为什么要做「X」」 | 主干上各层最新修订的定义类块 | `world_get_context` | 稳（计划改了要更新） |
+| `who` 谁负责 | 「「X」谁负责」 | 对象的最新修订 | `world_get_object` | 稳 |
+| `confirmed` 确认没有 | 「「X」确认了没有」 | 那条门事件 | `world_get_context`（看「凭什么」） | 稳 |
+| `progress` 进展 | 「「X」现在到哪了」 | 出题时最新的快照 | `world_get_context`（看「现在怎样」） | 不稳 |
+
+不出关于某个人做了什么的题：模板只用对象标题与日期。测试身份（显示名含「测试」）的写入不起草。
+
+键的写法和读侧判「读到」的同一套（`tkos_world_mcp.read_content`）：事件 `event:<id>`，对象或快照 `<id>@<版本>`，块
+`<id>@<版本>#<块>`。从 `plan.taken` 抄来的 `block:`、`snapshot:` 前缀照收。键钉版本：对象改过以后旧版本的键会判成没命中，
+原因记 `other_version`，那道题要重起草。
+
+## 取材层怎么判
+
+`run.py --apply` 经 `<world>/app/mcp` 用 `--token-file` 里的 Bearer（只读运维主体 `ops-verify`）逐题调一次工具，
+参数原样，取上下文另把题目带作 `question`。串行、不重试、不翻页。每题两项分数：
+
+- `cold_hit`：标准出处的键**都**在 Agent 收到的返回里。口径同工具节点的 `read_refs`、`read_event_ids`：带着内容回来的
+  才算，只以引用形式出现的（块内引用、快照的来源事件、原事件、生命周期钉的事件）不算。查事件、取对象直接用
+  `read_content._content`。**取上下文用不上它**：MCP 只把 Markdown、六问覆盖与按原因、按类计的裁剪条数交给 Agent
+  （`server._shown`），上下文包本身不交；`run.markdown_content` 按渲染器给每条内容写的标记认（块、快照、多取一跳的小标题，
+  事件行与带入问题的处置行，组件行，「谁负责」逐层的对象；都锚在行首，正文中间抄来的同样字样不算），测试拿 `world_v03_context` 的渲染函数核。
+  带入问题的主受影响对象（`主受影响对象：…`）`_content` 算读到、这里没认：模板不出这种键。
+- `cold_covered`：只对取上下文的题，问的那一问 `coverage.<问>.answered`。
+
+没命中的键各记原因：`trimmed`（取上下文的返回里同类条目有被裁的，附按原因的条数；MCP 只给条数，所以是「可能被裁」）、
+`other_version`、`more_pages`（查事件还有下一页）、`absent`、`error`。拿不到的不另调 HTTP：每取一次上下文，生产库的
+`gov_world_context_packs` 就多一行。
+
+本机结果 `DIR/<label>.jsonl`（600）每题一行：命中的键、没命中的键与原因、覆盖、裁剪条数、字数、耗时，不放返回的正文。
+同一个 label 只跑一次，再跑要换 label；结果写好了、Langfuse 没写进去的，用同一个 label 加 `--publish-existing` 补写，不再调 MCP。
+
+## 放在 Langfuse 哪里
+
+这台 Langfuse 是 4.77.0、v4 events_only 模式（11/19 只读实测）：老的 dataset run 接口（`/api/public/datasets/<名>/runs`）
+答 404 并写明这个模式下不可用，`/api/public/experiments` 答 200。所以 `run.py` 走 SDK 5 的 `run_experiment`：数据集的
+实验运行，run 名就是 `--label`（同名归进同一个实验），每题一条 trace，分数由 evaluator 写。SDK 把实验的 trace 环境定成
+`sdk-experiment`（不是设计稿写的 `eval-cold`；它不在 `scripts/langfuse_daily/expire.py` 的删除名单里，和 eval-round1、2
+一样长期留），另打 tag `eval-cold`、`run:<label>`、`type:<题型>`。trace 只放题目与上面那一行结果。
+
+`sync.py --apply` 第一次跑时建数据集与两个分数配置 `cold_hit`、`cold_covered`（BOOLEAN）。
+
+## 跑一遍
+
+候选与事实里有正文，放在本机 `artifacts/cold-questions-<日期>/private/`（700/600），会话里不打印。取数照规则分的连法：
+app-host-1 上用只读备份身份连 app-host-4，SQL 经 stdin 送过去，密码只在主机上从文件读：
+
+```bash
+mkdir -p -m 700 artifacts/cold-questions-20261126/private
+```
+
+```bash
+(umask 077; ssh prod-host 'cd /srv/app/apps/tkos-prod-world-ontology && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U tkos_prod_world_ontology_backup -d tkos_prod_world_ontology -v scope=a92430fd-e1fc-4a42-8a04-bc2faa0a34cc -v since=2026-11-12T16:00:00Z -v until=2026-11-25T16:00:00Z -f -' < scripts/cold_questions/draft.sql | grep -v '^$' > artifacts/cold-questions-20261126/private/facts.jsonl)
+```
+
+```bash
+uv run python scripts/cold_questions/draft.py --facts artifacts/cold-questions-20261126/private/facts.jsonl --out artifacts/cold-questions-20261126/private
+```
+
+本人在 `candidates.jsonl` 里挑：要的把 `pick` 改成 `true`，可以改 `input.question` 的措辞、`expected_output.keys`；存成
+`picked.jsonl`（以后每周往这一份里加，划掉的把 `status` 改成 `ARCHIVED`、`pick` 留 `true`）。然后：
+
+```bash
+uv run python scripts/cold_questions/sync.py --picked artifacts/cold-questions-20261126/private/picked.jsonl --out artifacts/cold-questions-20261126/private
+```
+
+看过计划、经本人同意，加 `--apply`。跑取材层（换版时 label 用 `<构建号>-before`、`<构建号>-after`，每周用 `weekly-<日期>`）：
+
+```bash
+uv run python scripts/cold_questions/run.py --world https://world.example.com --token-file <ops-verify 的凭证文件> --label weekly-20261127 --out artifacts/cold-questions-runs
+```
+
+看过计划（几道题、各走什么工具）再加 `--apply`；`--all` 连不稳的题也跑。想先不写 Langfuse，用 `--items picked.jsonl`：
+读本机的题、只写本机结果。两次对比：
+
+```bash
+uv run python scripts/cold_questions/compare.py artifacts/cold-questions-runs/20261126.1-before.jsonl artifacts/cold-questions-runs/20261126.1-after.jsonl
+```
+
+列前有后无的出处、字数变化超过两成、耗时变差（慢一半以上且多半秒以上）、只在一次里有的题。不设门槛，结论人定。
+换版套件的 README 写了 h1 前、h7 后各跑一次，不并进 h1、h7 的脚本，不挡换版。
+
+## 要的文件
+
+- Langfuse 钥匙：`~/.tkos/langfuse/<项目>.public-key`、`<项目>.secret-key`（默认项目 `tkos-prod-world-ontology`，
+  `--project tkos-test-world-ontology` 换测试项目）。
+- world 凭证：只读运维主体 `ops-verify` 的凭证文件（换版套件各读取目录里的 `ops-verify.token`，见
+  `deploy/world-02/external-swap/README.md`「读取用的凭证」），经 `--token-file` 给，不拷进仓库。
+- 规则分排除名单：在生产上跑之前，把 `ops-verify` 的主体 id（各读取目录 `ids.json` 里的）写进 app-host-1 的
+  `ops/rule-scores/exclude-readers`，规则分的 `later_read` 就不把它取的上下文算成「被别人读到」（`scripts/rule_scores/README.md`）。
+
+## 没核的
+
+- 实验运行没在这台 Langfuse 上写过：用的是 SDK 5.2 的 `run_experiment`，接口与服务端模式对得上（上面的实测），trace 真挂进
+  实验、对比页能不能看，第一次写测试项目时核。`propagate_attributes` 在 task 那一层打的 tag 会不会落到 trace 上也一样。
+- 经 `/app/mcp` 用 `ops-verify` 的 Bearer 调工具：本机在进程里起远程入口、打假 HTTP 面核过（测试）；生产上没跑过。
+- `draft.sql` 在隔离验收库（迁移到 0066）上跑通过；生产上没跑过。

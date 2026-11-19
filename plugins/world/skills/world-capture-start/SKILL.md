@@ -95,3 +95,14 @@ Codex：
 6. 组件里断开账号、卸载组件由本人另定，不在这一步做。
 
 `import` 拒绝时：`component_capture_enabled`、`component_running` 是组件还开着采集或还在运行，回到第 2 步；`selection_mismatch`、`confirmation_mismatch` 是读回的不是组件那项窗口确认的选择；`device_mismatch` 是本机已用另一个设备 id 建过选择，停下交维护方。
+
+## 服务忙
+
+world 工具返回 `SERVICE_BUSY`（503，服务忙，什么都没提交，带 `retry_after_seconds`）时，先等够这些秒，再按下面原样重试；仍忙就按新给的秒数再等，最多三轮，之后停在这一步，留着已拿到的 `request` 和本人的确认原话（有的话），如实告诉本人服务忙。
+
+- 读（`world_get_connection`、`world_list_objects`、`world_get_object`、`world_app_sources_list`、`world_app_sources_targets`、`world_app_get_task`、`world_app_sources_read`）原样重读。
+- `world_app_sources_prepare` 本身不写任何东西。本人还没确认时原样重新准备；已经确认了就不要重新准备，新 `request` 的 digest 不同，原确认对不上。
+- `world_app_sources_select` 用原样的 `request` 和 `confirmation`（`confirmed_at` 也不改）再调：同一请求已建好的只交回那一项，不会另建。
+- `world_app_sources_revoke` 先用 `world_app_sources_read` 读回那一项，已撤销就照实说；还生效就用读到的版本再调。
+
+`EVIDENCE_UNAVAILABLE`（证据存储或数据库不可用）不是忙，没有等多久的说法，如实告诉本人，不连续重试。

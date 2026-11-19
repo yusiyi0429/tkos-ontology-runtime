@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -14,12 +15,13 @@ from memory_service_runtime.governed.errors import RETRY
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "docs" / "runtime-independent-contract.md"
-# 随插件发版才到成员手里的，另见 plugins/world 下的技能。
-AGENT_TEXTS = ["plugins/world/skills/world-connect/SKILL.md", "plugins/world/skills/world-record/SKILL.md",
-               "plugins/world/skills/world-personal/SKILL.md", "plugins/world/skills/world-task-change/SKILL.md",
-               "plugins/world/skills/world-requests/SKILL.md", "plugins/world/skills/world-sources/SKILL.md",
-               "plugins/world/skills/world-daily/SKILL.md", "plugins/world/skills/world-ask/SKILL.md",
-               "docs/nexus-collaboration.md", "docs/clark-workspace-integration.md"]
+AGENT_DOCS = ["docs/nexus-collaboration.md", "docs/clark-workspace-integration.md"]
+# 技能随插件发版才到成员手里。#417 去掉了 /app/mcp 的 instructions，服务忙怎么办只剩技能里写。
+SKILLS = ROOT / "plugins" / "world" / "skills"
+# 例外只减不加，写明原因与票号。
+NOT_YET = {"world-source-extract": "A26 约定这次不碰：#461（ADR-0025 PR 3）刚改过它，另开 PR 补上后删掉这项例外"}
+WORLD_TOOL = re.compile(r"\bworld_[a-z_]+")
+SKILLS_CALLING_WORLD = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md") if WORLD_TOOL.search(p.read_text()))
 
 
 def test_the_contract_quotes_the_registered_retry_sentences_verbatim():
@@ -38,7 +40,20 @@ def test_the_contract_states_the_defaults_the_code_really_has(monkeypatch):
     assert f"default {lock_ms}, so {lock_ms // 1000}" in doc and f"(default {int(pool_seconds)})" in doc
 
 
-@pytest.mark.parametrize("path", AGENT_TEXTS)
+@pytest.mark.parametrize("path", AGENT_DOCS)
 def test_agent_facing_text_names_the_busy_code_and_the_wait(path):
     text = (ROOT / path).read_text()
     assert "SERVICE_BUSY" in text and ("retry_after_seconds" in text or "Retry-After" in text), path
+
+
+def test_the_exemptions_name_real_skills_that_call_world_and_still_need_them():
+    assert set(NOT_YET) <= set(SKILLS_CALLING_WORLD)
+    for skill in NOT_YET:
+        assert "SERVICE_BUSY" not in (SKILLS / skill / "SKILL.md").read_text(), f"{skill} 已补上，删掉例外"
+
+
+@pytest.mark.parametrize("skill", [s for s in SKILLS_CALLING_WORLD if s not in NOT_YET])
+def test_every_skill_that_calls_world_says_what_busy_and_evidence_unavailable_mean(skill):
+    text = (SKILLS / skill / "SKILL.md").read_text()
+    assert "SERVICE_BUSY" in text and "retry_after_seconds" in text, skill
+    assert "EVIDENCE_UNAVAILABLE" in text, skill

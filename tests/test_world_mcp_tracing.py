@@ -163,6 +163,16 @@ def test_redaction_removes_credentials_and_keeps_ids_refs_digests_and_generated_
     assert clean["text"].startswith("头 [redacted] 尾") and clean["list"] == [tracing.REDACTED, OBJECT]
 
 
+def test_a_token_count_is_kept_and_anything_else_under_a_tokens_key_is_still_wiped():
+    """11/19：取上下文预算里的 estimated_tokens 是个数，不是凭证，照记；键名以 tokens 结尾、值不是数的照旧整项抹。"""
+    budget = {"max_chars": 24000, "used_chars": 763, "estimated_tokens": 191, "max_tokens": 4096.0}
+    assert tracing.redacted({"budget": budget}) == {"budget": budget}
+    for value in (WORLD_TOKEN, [WORLD_TOKEN], {"a": 1}, True, None):
+        assert tracing.redacted({"refresh_tokens": value}) == {"refresh_tokens": tracing.REDACTED}
+    assert tracing.redacted({"access_token": 191, "token_count": 3}) == {"access_token": tracing.REDACTED,
+                                                                         "token_count": tracing.REDACTED}
+
+
 def test_tracing_is_off_unless_asked_and_a_bad_setup_only_warns(tmp_path, capsys):
     assert type(tracing.from_env({})) is tracing.Tracer and capsys.readouterr().err == ""
     assert type(tracing.from_env({tracing.MODE: "otel"})) is tracing.Tracer

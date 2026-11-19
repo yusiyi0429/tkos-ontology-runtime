@@ -79,6 +79,8 @@ ROUTE, _HOP = "tkos_world_mcp.route", "tkos_world_mcp.hop"
 # 转发跳名字的前缀：后面是「方法 路由模板」，和 runtime-api 的请求节点区开。
 HOP = "转发"
 _SECRET_KEY = re.compile(r"(?i)token|secret|password|passwd|authorization|cookie|credential|api[_-]?key|private[_-]?key")
+# 键名以 tokens 结尾、值是数的是 token 计数（取上下文预算里的 estimated_tokens），不是凭证，不抹（11/19）。
+_TOKEN_COUNT = re.compile(r"(?i)tokens\Z")
 _BEARER = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+")
 _LANGFUSE_SECRET = re.compile(r"\bsk-lf-[A-Za-z0-9-]+")
 # world 的凭证是 token_urlsafe(48)：64 位，大小写字母和数字都有。UUID、十六进制摘要、引用与工具生成的幂等键都没有大写，不受影响。
@@ -91,11 +93,16 @@ def _random(match: re.Match[str]) -> str:
     return REDACTED if mixed else text
 
 
+def _counted(key: str, item: Any) -> bool:
+    return bool(_TOKEN_COUNT.search(key)) and isinstance(item, (int, float)) and not isinstance(item, bool)
+
+
 def redacted(value: Any) -> Any:
-    """抹掉凭证一类的值：键名像凭证的整项换掉；字符串里的 Bearer 头、Langfuse 私钥、像随机凭证的长串换掉。"""
+    """抹掉凭证一类的值：键名像凭证的整项换掉（token 计数除外，见 _counted）；字符串里的 Bearer 头、Langfuse 私钥、
+    像随机凭证的长串换掉。"""
     if isinstance(value, dict):
-        return {key: REDACTED if isinstance(key, str) and _SECRET_KEY.search(key) else redacted(item)
-                for key, item in value.items()}
+        return {key: REDACTED if isinstance(key, str) and _SECRET_KEY.search(key) and not _counted(key, item)
+                else redacted(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [redacted(item) for item in value]
     if isinstance(value, str):

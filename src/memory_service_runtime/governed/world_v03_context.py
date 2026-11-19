@@ -9,6 +9,8 @@ tests/test_world_v03_copies.py 核对，其余与 0.2 相同）：
 - 结构化字段（#172）的取值写成可读的文字：组件 id 逐个写，真假值写是否。
 - 事件被裁掉时（每对象条数上限、预算）六问覆盖与指引写明裁了几条、各按什么原因，并指向 world_get_events 取全，不再写
   「窗口内没有取到事件」（A12 缺口 2）：trim 把已裁掉的事件条数（cut_events）交给 lead，cover() 与 guide() 多收这一项。
+- 每对象事件条数上限另不计当前对象的门事件与每个对象最新的一条状态刷新事件，更早的状态刷新事件都记 over_level_cap
+  （ADR-0027，锁版契约之外；见 uncapped_events、stale_refreshes）：被确认盖过的承诺不再被日进展挤掉。
 
 以下是 0.2 的说明。
 
@@ -134,15 +136,32 @@ def why_keys(layers: list[dict[str, Any]], walked: list[tuple[str, dict[str, Any
     return keys
 
 
+def _refreshes(layers: list[dict[str, Any]]) -> list[list[str]]:
+    """各层（每层一个对象）的状态刷新事件，按条目的 key 给出，新的在前。"""
+    return [[event["ref"] for event in layer["events"] if event["kind"] == "state.refreshed"] for layer in layers]
+
+
 def uncapped_events(layers: list[dict[str, Any]]) -> set[str]:
-    """每个对象的事件条数上限不计的事件（契约第 15.3 节），按条目的 key（事件引用）给出：当前对象（第 0 层）最近一次
-    指派事件，与推出它当前生命周期的那条事件（读投影 records.lifecycle.event_id）。两条都只在近期窗口里取到时才在包里；
-    它们不占上限，也就不会被上限挤掉，其余事件照旧按上限留最新的。预算裁剪不另保护它们。"""
+    """每个对象的事件条数上限不计的事件（契约第 15.3 节，ADR-0027 改），按条目的 key（事件引用）给出：
+    - 当前对象（第 0 层）最近一次指派事件、推出它当前生命周期的那条事件（读投影 records.lifecycle.event_id），以及它的
+      门事件（登记里 class 为 gate 的种类）：被后来的确认盖过的承诺也还在包里；
+    - 每个对象最新的一条状态刷新事件；更早的见 stale_refreshes。
+    都只在近期窗口里取到时才在包里；它们不占上限，也就不会被上限挤掉，其余事件照旧按上限留最新的。预算裁剪不另保护
+    它们。"""
+    gates = {item["kind"] for item in world_registry.registry()["event_kinds"] if item["class"] == "gate"}
     current = layers[0]
     stage = current["object"]["lifecycle"]
     assigned = next((event for event in current["events"] if event["kind"] == "assign"), None)  # 事件新的在前
     return {event["ref"] for event in current["events"]
-            if event is assigned or (stage is not None and event["event_id"] == stage["event_id"])}
+            if event is assigned or event["kind"] in gates
+            or (stage is not None and event["event_id"] == stage["event_id"])} \
+        | {refs[0] for refs in _refreshes(layers) if refs}
+
+
+def stale_refreshes(layers: list[dict[str, Any]]) -> set[str]:
+    """每个对象最新那条以外的状态刷新事件，按条目的 key 给出：trim 不论条数都记 over_level_cap。最新快照另在「现在
+    怎样」里，旧的刷新事件只占名额。"""
+    return {ref for refs in _refreshes(layers) for ref in refs[1:]}
 
 
 def cut_events(trimmed: list[dict[str, Any]]) -> dict[str, int]:
@@ -153,14 +172,15 @@ def cut_events(trimmed: list[dict[str, Any]]) -> dict[str, int]:
 
 def trim(items: list[dict[str, Any]], *, max_chars: int, max_events_per_object: int,
          why: Collection[str] = frozenset(), uncapped: Collection[str] = frozenset(),
+         stale: Collection[str] = frozenset(),
          lead: Callable[[set[str], dict[str, int]], str] | None = None) -> dict[str, Any]:
     """按文档顺序给出的条目（形状同 0.1）裁到预算内；返回留下的条目、裁掉的条目（带原因）、渲染结果与字符数。0.1 的
     trim 冻结不改，这里是 0.2 自己的顺序（契约第 15.3 节与补 48）。why 是 Why 链上的项（why_keys），uncapped 是
-    不计入每对象事件上限的事件（uncapped_events）。lead 按留下条目的 key 与已裁掉的事件条数（cut_events）渲染六问
-    指引，计入字符预算，每裁一条重新渲染（同 0.1）。
+    不计入每对象事件上限的事件（uncapped_events），stale 是不论条数都裁掉的事件（stale_refreshes）。lead 按留下条目的
+    key 与已裁掉的事件条数（cut_events）渲染六问指引，计入字符预算，每裁一条重新渲染（同 0.1）。
 
-    每个对象的事件条数上限先生效：除 uncapped 外，每个对象按发生时刻留最新的 max_events_per_object 条，其余记
-    over_level_cap。仍超预算的，依次裁下面四步，裁到不超为止，都记 over_budget：
+    每个对象的事件条数上限先生效：stale 都记 over_level_cap；其余除 uncapped 外，每个对象按发生时刻留最新的
+    max_events_per_object 条，再往前的也记 over_level_cap。仍超预算的，依次裁下面四步，裁到不超为止，都记 over_budget：
     1. 上溯各层里不在 Why 链上的块，由远及近，同一层从后往前；
     2. 最旧的事件，不分层；
     3. 其余内容由远及近：上溯各层的跨链关系、不在 Why 链上的多取一跳、快照，最后是当前对象的跨链关系与它不在 Why
@@ -178,6 +198,9 @@ def trim(items: list[dict[str, Any]], *, max_chars: int, max_events_per_object: 
     counted: dict[str, int] = {}
     for item in sorted((item for item in items if item["kind"] == "event" and item["key"] not in uncapped),
                        key=moment, reverse=True):
+        if item["key"] in stale:
+            drop(item, "over_level_cap")
+            continue
         counted[item["object_id"]] = counted.get(item["object_id"], 0) + 1
         if counted[item["object_id"]] > max_events_per_object:
             drop(item, "over_level_cap")
@@ -874,7 +897,8 @@ def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest) -> 
     carried = _carried_in(conn, ctx, current, layers[1]["object"]["object_id"] if len(layers) > 1 else None)
     result = trim(_items(request.question, start, layers, carried), max_chars=budget["max_chars"],
                   max_events_per_object=budget["max_events_per_object"], why=why_keys(layers, walked),
-                  uncapped=uncapped_events(layers), lead=lambda kept, cut: guide(_keep(layers, kept), carried, cut))
+                  uncapped=uncapped_events(layers), stale=stale_refreshes(layers),
+                  lead=lambda kept, cut: guide(_keep(layers, kept), carried, cut))
     packed = _keep(layers, {item["key"] for item in result["kept"]})
     plan = {
         # 沿主干读的是上一级的最新修订，引用字段钉定的版本（责任单元的是责任单元条目）只作出处。

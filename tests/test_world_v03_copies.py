@@ -72,7 +72,10 @@ COPIES = {
     "world_v03_context": ("world_v02_context", {
         # 不是契约改动：缺陷修复，事件被裁掉时覆盖与指引原来写「窗口内没有取到事件」（A12 缺口 2）
         "_CUT_REASONS", "cut_events", "_cut_text",  # 取上下文裁掉事件时写明条数与原因（A12 缺口 2）
+        # 锁版后改第 15.3 节已定义的每对象事件上限，契约正文不动、不重钉（ADR-0027）
+        "_refreshes", "stale_refreshes",  # 状态刷新事件每个对象只留最新一条
     }, set(), {
+        "uncapped_events",  # 上限另不计当前对象的门事件与最新的状态刷新事件（ADR-0027）
         IMPORTS, "_object", "_now_text",  # 表头的生命周期带 upgraded_from，「现在怎样」写出升级前的状态
         "_pending_issues", "_carried_issue",  # 问题按两段推导；处置与之后的门事件可能分在升级前后
         "_items",  # 事件种类的中文名两版登记合起来查

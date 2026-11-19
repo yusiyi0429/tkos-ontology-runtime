@@ -3,7 +3,7 @@
 插件本身在 `plugins/world-capture/`；测试放在这里，不随插件发布（Codex 按插件里每个文件的内容决定要不要本人重新信任钩子，测试改了不该惊动它）。
 
 - `capture.test.mjs`：读取的对照测试。同一组样例分别交给 Node 库（`packages/world-capture`）和启动程序，要求条目逐字相同。
-- `round.test.mjs`：后台轮。`harness.mjs` 搭一个隔离的本机（状态目录、装好的 world 插件、PATH 上的替身 claude / codex），`stub-cli.mjs` 是替身：记下每次被调用时的命令行、环境、工作目录和标准输入，按场景扮演模型和 world（准备、不带工具的判断、送出、回执四种调用；判断那次从提示词里解出时区、目标、本轮已交出的结论和按会话分组的这一批），输出与真 CLI 同形的事件流（形状照 claude 2.1.317 的 `stream-json`、codex-cli 0.167.0 的 `exec --json` 对着本机替身服务实测的输出）。不连网络，不用真的 claude、codex。
+- `round.test.mjs`：后台轮。`harness.mjs` 搭一个隔离的本机（状态目录、装好的 world 插件、PATH 上的替身 claude / codex），`stub-cli.mjs` 是替身：记下每次被调用时的命令行、环境、工作目录和标准输入，按场景扮演模型和 world（准备、不带工具的判断、送出、回执四种调用，回执之后不带工具的那次是每周复核，按场景的 `audit` 那一份判，开始时记下 `delivered/`、队列、`results/` 和替身 world，测试拿它核复核什么都没写；判断那次从提示词里解出时区、目标、本轮已交出的结论和按会话分组的这一批），输出与真 CLI 同形的事件流（形状照 claude 2.1.317 的 `stream-json`、codex-cli 0.167.0 的 `exec --json` 对着本机替身服务实测的输出）。不连网络，不用真的 claude、codex。
 - `start.test.mjs`：「开始采集」与迁移的三个子命令（`check`、`enable`、`import`）、回退到组件的 `export`（写过的检查点再交给库读，核只剩没进过 world 的待提炼），以及组件还在采集时钩子只排队、不起后台轮。选择记录是照服务端 `selection_view` 的形状合成的；迁移用的组件状态（检查点、待提炼）由库本身对合成的会话文件算出来，再写成组件 `settings.json`、`source-<选择>.json`、`extraction-<选择>.json` 的格式。
 - `fixtures.mjs`：按字节拼出来的会话样例，内容全部是编造的。
 
@@ -40,6 +40,7 @@ node --test --test-reporter=spec tests/world-capture/capture.test.mjs tests/worl
 - 不采 Claude 的续接摘要，即以 `This session is being continued from a previous conversation` 开头的用户消息（ADR-0025 决定二）。库同样不采。
 - 队列条目多了 `session`（位置文件的 key）和 `line`（在会话文件里的行号）；位置文件在 `SessionEnd` 读过时记 `ended_at`，`SessionStart`（会话恢复）读过时去掉它（ADR-0025「前后文从哪来」）。库没有这几项，`capture.test.mjs` 比对条目时先去掉它们。
 - 后台轮先准备、再过规则、再按会话分组做不带工具的判断：每批最多 30 条候选，候选原文合计最多 6 万字，这 6 万字只算候选；前后文另算，每条最多 1500 字。`screen_short` 打开时挡下用户消息和短答复（`screened`），挡下的要等同一会话里它前面的候选和它后面那条候选都判完才落地。判完或落地的条目进前文存放，留按行号的最后 3 条，加上队列里还没判完的条目前面紧挨着的 3 条；队列里没有这个会话的条目了、会话结束或 24 小时没动过就删掉。候选等有了后文才可判，起轮也看有没有可判的候选或可以落地的挡下条目；有一批答坏的轮，两轮的间隔按失败算。没判成的候选（整批答坏、漏判）在 `results/` 记进 `judge_failures`，下一轮单独成一批（只和别的候选一起整批答坏过一次的先整批再判一次），单独判满 3 次按 null 落盘（`dropped` 为 `judge_failed`）。`delivered/` 的行照抄队列条目的 `session`、`line`（ADR-0025 决定一、五、六）。
+- 每周复核（ADR-0025 决定四）：一轮末尾，准备成功、没失败、剩下一半时间、离上一次复核完成满 7 天，就从 `delivered/` 最近 7 天的 `screened` 和 `null` 两类里各随机抽最多 30 条，按 `session` 找到会话文件、照读增量的规则重读、按 `item_id` 和 `item_version` 找回原文和前后各 3 条，照判断的调法重判（目标用准备时放宽 `since` 读到的全量 `recorded`，判断那一步只用原 `since` 以来的；带上这一轮已交出的结论），交回的照判断的规则核：合规、带时刻的非 null 是分歧，记进 `audits/<格式>/<UTC 日期>.json`，不合规的只计 `invalid`、不留内容，`rounds/` 那一轮记 `audit`。`audits/` 建不了就不调用；判了几批才没时间的照样写，记 `partial`（替身的 `audit.hang` 让含某段字的那批一直不答）。不写 world，不改 `delivered/`、队列、`results/`。做法与文件格式见插件 README 的「每周复核」。`harness.mjs` 的 `sandbox` 缺省给两种格式各放一份刚做完的复核，别的后台轮测试不会顺带起复核；复核的测试用 `audited: false` 或自己放。
 
 ## 性能
 

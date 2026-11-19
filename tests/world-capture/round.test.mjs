@@ -2,11 +2,12 @@
 // 以及跑完后的 queue/、results/、delivered/、rounds/ 和替身 world 收到的导入与运行回执。
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FORMAT, SELECTION, SKILL, SOURCE, WORLD_TOOLS, WORLD_URL, ageRounds, candidatesOf, hooks, calls, clearCalls, delivered, hook,
-  item, queue, results, rounds, sandbox, transcript, windows, world, worldState } from './harness.mjs';
+import { rows } from './fixtures.mjs';
+import { FORMAT, SELECTION, SKILL, SOURCE, WORLD_TOOLS, WORLD_URL, ageRounds, auditDir, audited, audits, candidatesOf, hooks, calls, clearCalls,
+  delivered, hook, item, queue, results, rounds, sandbox, transcript, untouched, windows, world, worldState } from './harness.mjs';
 
 const PREFIX = 'mcp__plugin_world_world__';
 const TOOLS = { prepare: ['world_app_sources_read', 'world_app_sources_targets'], judge: [],
@@ -1012,3 +1013,349 @@ test('插件里只有钩子、包装与启动程序、它的源码、后台轮�
   assert.match(readFileSync(join(hooks, 'capture.ps1'), 'utf8'), new RegExp(`^  \\$script:WorldUrl = '${url}'$`, 'm'));
 });
 
+// ---------- 每周复核（ADR-0025 决定四） ----------
+
+// 每周从被规则挡下的和判成 null 的条目里各抽最多 30 条，按会话文件重读原文、带上前后文重判一次，看判断漏没漏。
+// 挂在一轮的末尾、同一把锁里：准备成功、没失败、时间够，并且离上一次复核完成满 7 天才跑。分歧只记进本机 audits/，不写 world。
+const AUDITED = item('【ac-1】复核认为该记的一条（合成）');
+const DAY = 86400000;
+const utcDate = (at = new Date()) => at.toISOString().slice(0, 10);
+const usageSum = list => list.reduce((sum, u) => ({ input_tokens: sum.input_tokens + u.input_tokens,
+  cached_input_tokens: sum.cached_input_tokens + u.cached_input_tokens, output_tokens: sum.output_tokens + u.output_tokens }),
+{ input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 });
+const counts = (pool, sampled, extra = {}) => ({ pool, sampled, unreadable: 0, unanswered: 0, invalid: 0, failed: 0, ...extra });
+// 准备那次读目标的 since；不复核的轮是这一轮要判的候选里最早的上报时刻往前 24 小时。
+const sinceOf = prepare => prepare.tool_calls.find(call => call.name === 'world_app_sources_targets').args.since;
+const isoSeconds = ms => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const dayBefore = candidates => isoSeconds(Math.min(...candidates.map(e => Date.parse(e.reported_at))) - DAY);
+// 要复核的轮，since 放宽到复核窗口起点往前 24 小时（准备在复核之前，所以只会比文件里记的窗口起点早几秒）。
+function widened(prepare, audit) {
+  const gap = Date.parse(audit.window.from) - DAY - Date.parse(sinceOf(prepare));
+  assert.ok(gap >= 0 && gap < 60000, `since ${sinceOf(prepare)}，窗口起点 ${audit.window.from}`);
+}
+// 状态目录下（不算会话文件，它们在 sessions/）有没有哪个文件里有这段原文。
+function stored(s, text) {
+  return readdirSync(s.home, { withFileTypes: true, recursive: true }).filter(entry => entry.isFile())
+    .some(entry => readFileSync(join(entry.parentPath ?? entry.path, entry.name), 'utf8').includes(text));
+}
+// sessions/ 下另一个 Claude Code 会话文件：每条 [角色, 原文]，uuid 带上文件名，几个文件之间不撞；时刻同 transcript。
+function sessionFile(s, name, messages) {
+  const path = join(s.sessions, `${name}.jsonl`);
+  const at = n => new Date(Date.parse('2026-11-17T01:00:00Z') + n * 60000).toISOString();
+  writeFileSync(path, rows.lines(messages.map(([role, text], n) => role === 'user' ? rows.cu(`${name}-u${n}`, at(n), text)
+    : rows.ca(`${name}-a${n}`, `${name}-m${n}`, at(n), text))));
+  return path;
+}
+
+for (const agent of ['claude', 'codex']) {
+  test(`${agent}: 没有过复核：一轮末尾各抽挡下的和判成 null 的重判一次；复核那次不带任何工具，分歧只记进 audits/，用量记 kind audit`, t => {
+    const s = sandbox(t, { audited: false });
+    screenOn(s);
+    world(s, { decide: { 里程碑A: MILESTONE }, audit: { decide: { 该记: AUDITED } } }, { selection: { selection_id: SELECTION[agent] } });
+    const other = `该记的另一件事：${'细节'.repeat(150)}`;
+    transcript(s, agent, [['user', '里程碑A 已完成，请记一下'], ['assistant', LONG], ['user', '里程碑B 也做完了，该记'], ['assistant', SHORT],
+      ['user', '再看看别的'], ['assistant', other], ['user', '好的']]);
+    hook(s, { agent, event: 'Stop' });
+    const queued = new Map(queue(s, agent).map(e => [e.value.text, e.value]));
+    hook(s, { agent });
+    const made = calls(s);
+    assert.deepEqual(made.map(c => c.kind), ['prepare', 'judge', 'send', 'report', 'audit', 'audit'], JSON.stringify(rounds(s)));
+    const [round] = rounds(s);
+    const [screenedCall, nullCall] = made.slice(4);
+    for (const c of [screenedCall, nullCall]) {
+      assert.deepEqual(c.argv, made[1].argv, '复核的命令行和判断一样：不带 world，不放行任何工具');
+      assert.deepEqual(c.tool_calls, []);
+      assert.equal(c.env.WORLD_AUTO_EXTRACT_ROUND, round.round_id, '在同一轮里、同一把锁里');
+      assert.equal(c.rules_present, true);
+      assert.equal(c.time_zone, 'Asia/Singapore');
+      assert.deepEqual(c.targets, worldState(s).targets, '目标（含 recorded）直接用这一轮准备读到的');
+      assert.deepEqual(c.submitted, [{ target_ref: MILESTONE.target_ref, value: MILESTONE.value, occurred_at: MILESTONE.occurred_at }],
+        '带上这一轮判断已交出的结论');
+    }
+    // 两类各自装批：挡下的一批，判成 null 的一批。前后文从会话文件重读，挡下的这一批里判过的两条也是前后文。
+    const screenedTexts = ['里程碑A 已完成，请记一下', '里程碑B 也做完了，该记', SHORT, '再看看别的', '好的'];
+    assert.deepEqual(entriesOf(screenedCall), [['1', screenedTexts[0]], [null, LONG], ['2', screenedTexts[1]], ['3', SHORT],
+      ['4', screenedTexts[3]], [null, other], ['5', screenedTexts[4]]]);
+    assert.deepEqual(entriesOf(nullCall), [[null, screenedTexts[1]], [null, SHORT], [null, screenedTexts[3]], ['1', other], [null, '好的']],
+      '前后各 3 条');
+    const files = audits(s, agent);
+    assert.deepEqual(files.map(f => f.name), [utcDate()]);
+    const audit = files[0].value;
+    assert.match(audit.audit_id, /^\d{8}T\d{6}Z-[0-9a-f]{8}$/);
+    assert.deepEqual([audit.round_id, audit.agent, audit.format], [round.round_id, agent, FORMAT[agent]]);
+    assert.ok(round.started_at <= audit.started_at && audit.started_at <= audit.finished_at && audit.finished_at <= round.finished_at);
+    assert.equal(Date.parse(audit.window.to) - Date.parse(audit.window.from), 7 * DAY);
+    assert.deepEqual([audit.screened, audit.null], [counts(5, 5), counts(1, 1)]);
+    const [x, y] = [queued.get(screenedTexts[1]), queued.get(other)];
+    assert.deepEqual(audit.disagreements, [
+      { kind: 'screened', item_id: x.item_id, item_version: x.item_version, session: x.session, line: x.line, by: 'rule:user', result: AUDITED },
+      { kind: 'null', item_id: y.item_id, item_version: y.item_version, session: y.session, line: y.line, result: AUDITED }]);
+    const auditCalls = round.calls.filter(c => c.kind === 'audit');
+    assert.equal(auditCalls.length, 2);
+    assert.ok(auditCalls.every(c => c.usage.input_tokens > 0 && c.visible_tools === (agent === 'claude' ? 0 : null)));
+    assert.deepEqual(audit.usage, usageSum(auditCalls.map(c => c.usage)));
+    assert.equal(round.usage.input_tokens, round.calls.reduce((sum, c) => sum + c.usage.input_tokens, 0), '这一轮的合计也算上复核');
+    assert.equal(audit.partial, false);
+    assert.deepEqual(audit.invalid, []);
+    assert.deepEqual(round.audit, { file: `audits/${FORMAT[agent]}/${utcDate()}.json`, screened: audit.screened, null: audit.null,
+      disagreements: 2, partial: false });
+    // 复核只读：delivered/、队列、results/ 和替身 world 在复核开始时什么样，跑完还是什么样；分歧的条目没送、也没改记。
+    assert.deepEqual(untouched(s.home, worldState(s)), screenedCall.untouched);
+    assert.deepEqual(delivered(s, agent).filter(l => [x.item_id, y.item_id].includes(l.item_id)).map(l => l.status), ['screened', 'null']);
+    assert.equal(worldState(s).imports.length, 1, 'world 里只有这一轮自己送的那条');
+    assert.ok(!stored(s, screenedTexts[1]) && !stored(s, other), '原文只在内存里用，本机不另存');
+    if (!windows) {
+      assert.equal(statSync(auditDir(s, agent)).mode & 0o777, 0o700);
+      assert.equal(statSync(join(auditDir(s, agent), `${utcDate()}.json`)).mode & 0o777, 0o600);
+    }
+  });
+}
+
+test('复核离上一次完成满 7 天才跑：看 audits/ 里最新的那份，不满不跑；满了在下一轮末尾跑，跑完又要再等 7 天', t => {
+  const s = sandbox(t, { audited: false });
+  audited(s, 'claude', new Date(Date.now() - 20 * DAY));
+  const recent = new Date(Date.now() - 7 * DAY + 3600000);
+  audited(s, 'claude', recent);
+  const messages = [['user', '第 0 条'], ['assistant', '第 1 条']];
+  transcript(s, 'claude', messages);
+  hook(s);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'report'], '最新的那份 6 天 23 小时前做完：不跑（更早那份满了也不算）');
+  assert.equal(rounds(s)[0].audit, null);
+  rmSync(join(auditDir(s, 'claude'), `${utcDate(recent)}.json`));
+  audited(s, 'claude', new Date(Date.now() - 7 * DAY - 60000));
+  assert.equal(sinceOf(calls(s)[0]), dayBefore(judged(calls(s)[1])), '不复核的轮，since 照旧');
+  for (const n of [2, 3]) {
+    clearCalls(s);
+    messages.push(['user', `第 ${n} 轮的问`], ['assistant', `第 ${n} 轮的答`]);
+    transcript(s, 'claude', messages);
+    ageRounds(s, 31);
+    hook(s);
+    const ran = n === 2;
+    assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'report', ...(ran ? ['audit'] : [])], `第 ${n} 轮`);
+    assert.equal(rounds(s).at(-1).audit === null, !ran, `第 ${n} 轮`);
+    if (ran) widened(calls(s)[0], audits(s, 'claude').at(-1).value);
+    else assert.equal(sinceOf(calls(s)[0]), dayBefore(judged(calls(s)[1])), `第 ${n} 轮不复核，since 照旧`);
+  }
+  assert.equal(audits(s, 'claude').length, 3);
+  assert.deepEqual(audits(s, 'claude').at(-1).value.null, counts(4, 4));
+});
+
+test('要复核的轮，准备读 recorded 从复核窗口起点往前 24 小时起：3 天前已记进 world 的事实只带进复核的提示词，复核照它判 null，不算分歧；判断照旧只用原 since 以来的', t => {
+  const s = sandbox(t);
+  transcript(s, 'claude', [['user', '里程碑C 完成了'], ['assistant', '好的']]);
+  hook(s, { event: 'Stop' });
+  const x = queue(s, 'claude').map(e => e.value).find(e => e.text === '里程碑C 完成了');
+  hook(s);
+  // 这一条 3 天前判成 null；同一件事那时已经记进了 world。
+  const file = join(s.home, 'delivered', ...FORMAT.claude.split('/')) + '.jsonl';
+  const threeDaysAgo = isoSeconds(Date.now() - 3 * DAY);
+  writeFileSync(file, delivered(s, 'claude').map(l => JSON.stringify(l.item_id === x.item_id ? { ...l, at: threeDaysAgo } : l) + '\n').join(''));
+  const fact = { occurred_at: threeDaysAgo, source: 'event', text: '【ac-1】里程碑C 完成（实测）' };
+  // 服务端交的 occurred_at 带毫秒。
+  const recent = { occurred_at: new Date(Date.now() - 3600000).toISOString(), source: 'capture', text: '【ac-1】别的进展（实测）' };
+  world(s, { audit: { decide: { 里程碑C: AUDITED } } }, { targets: [{ ...worldState(s).targets[0], recorded: [fact, recent] }] });
+  rmSync(auditDir(s, 'claude'), { recursive: true });
+  clearCalls(s);
+  // 触发这一轮的是一条现在说的话：不放宽的话 since 只到一天前，3 天前的事实读不到。
+  const today = join(s.sessions, 'today.jsonl');
+  writeFileSync(today, rows.lines([rows.cu('today-u0', new Date().toISOString(), '今天的新消息')]));
+  ageRounds(s, 31);
+  hook(s, { transcript: today });
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'report', 'audit']);
+  const [audit] = audits(s, 'claude').map(f => f.value);
+  widened(calls(s)[0], audit);
+  const call = calls(s).find(c => c.kind === 'audit');
+  assert.deepEqual(call.targets[0].recorded, [fact, recent], '放宽后读到的 recorded 带进复核的提示词');
+  assert.deepEqual(calls(s)[1].targets[0], { ...call.targets[0], recorded: [recent] },
+    '这一轮的判断只用原 since（候选里最早的上报时刻往前 24 小时）以来的 recorded，别的照旧');
+  assert.ok(judged(call).some(e => e.text === x.text));
+  assert.deepEqual([audit.null.sampled, audit.disagreements], [3, []], '已记过的照 recorded 判 null，不算分歧');
+});
+
+test('准备失败的轮不复核，留给下一轮；下一轮准备成功了才跑', t => {
+  const s = sandbox(t);
+  const messages = [['user', '第 0 条'], ['assistant', '第 1 条']];
+  transcript(s, 'claude', messages);
+  hook(s);
+  rmSync(auditDir(s, 'claude'), { recursive: true });
+  const { targets } = worldState(s);
+  world(s, {}, { targets: [] });
+  clearCalls(s);
+  transcript(s, 'claude', [...messages, ['user', '第 2 条']]);
+  ageRounds(s, 31);
+  hook(s);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare']);
+  assert.deepEqual([rounds(s).at(-1).failure, rounds(s).at(-1).audit], [{ class: 'other', detail: 'targets_empty' }, null]);
+  assert.deepEqual(audits(s, 'claude'), []);
+  world(s, {}, { targets });
+  clearCalls(s);
+  ageRounds(s, 61);
+  hook(s);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'report', 'audit']);
+  assert.equal(audits(s, 'claude').length, 1);
+});
+
+test('复核只抽最近 7 天里挡下的和判成 null 的，每类随机抽最多 30 条；7 天前的、dropped 的、送进 world 的不抽', t => {
+  const s = sandbox(t);
+  screenOn(s);
+  world(s, { decide: { 里程碑A: MILESTONE } });
+  const messages = Array.from({ length: 45 }, (_, n) => [['user', `第 ${n} 问`],
+    ['assistant', `第 ${n} 答：${n === 0 ? '里程碑A 完成了' : ''}${'细节'.repeat(150)}`]]).flat();
+  transcript(s, 'claude', messages);
+  hook(s, { event: 'Stop' });
+  const textOf = new Map(queue(s, 'claude').map(e => [e.name, e.value.text]));
+  hook(s);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'judge', 'send', 'report']);
+  // 挡下的、判成 null 的各有 5 条改成 8 天前落进 delivered/；判成 null 的另有 3 条改成 dropped（judge_failed）。
+  const file = join(s.home, 'delivered', ...FORMAT.claude.split('/')) + '.jsonl';
+  const lines = delivered(s, 'claude');
+  const old = new Date(Date.now() - 8 * DAY).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const pick = (status, from, to) => lines.filter(l => l.status === status).slice(from, to).map(key);
+  const [aged, dropped] = [[...pick('screened', 0, 5), ...pick('null', 0, 5)], pick('null', 5, 8)];
+  writeFileSync(file, lines.map(l => JSON.stringify(aged.includes(key(l)) ? { ...l, at: old }
+    : dropped.includes(key(l)) ? { ...l, status: 'dropped', code: 'judge_failed' } : l) + '\n').join(''));
+  rmSync(auditDir(s, 'claude'), { recursive: true });
+  clearCalls(s);
+  transcript(s, 'claude', [...messages, ['user', '第 45 问'], ['assistant', `第 45 答：${'细节'.repeat(150)}`]]);
+  hook(s, { event: 'Stop' });
+  for (const e of queue(s, 'claude')) textOf.set(e.name, e.value.text);
+  ageRounds(s, 31);
+  hook(s);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'report', 'audit', 'audit']);
+  const eligible = status => new Set(delivered(s, 'claude').filter(l => l.status === status && !aged.includes(key(l))).map(l => textOf.get(key(l))));
+  const [screened, nulls] = [eligible('screened'), eligible('null')];
+  assert.deepEqual([screened.size, nulls.size], [41, 37]);
+  const [audit] = audits(s, 'claude').map(f => f.value);
+  assert.deepEqual([audit.screened, audit.null], [counts(41, 30), counts(37, 30)]);
+  const [first, second] = calls(s).filter(c => c.kind === 'audit').map(c => judged(c).map(e => e.text));
+  for (const [label, picked, pool] of [['挡下的', first, screened], ['判成 null 的', second, nulls]]) {
+    assert.equal(new Set(picked).size, 30, label);
+    assert.ok(picked.every(text => pool.has(text)), `${label}只从最近 7 天的这一类里抽`);
+  }
+});
+
+test('复核按会话文件重读原文、带上前后各 3 条：会话文件或位置文件没了、原文变了、旧行没有 session 的计 unreadable；规则关着时挡下的那类是 0 条', t => {
+  const s = sandbox(t);
+  world(s, { decide: { 里程碑A: MILESTONE } });
+  const long = `里程碑A 的长前后文开头${'文'.repeat(1990)}结尾`;
+  const round = (path, event = 'SessionEnd') => { ageRounds(s, 31); hook(s, { transcript: path, event }); };
+  round(sessionFile(s, 'a', [['user', '里程碑A 第 0 条'], ['assistant', '里程碑A 第 1 条'], ['user', '里程碑A 第 2 条'],
+    ['assistant', '要复核的这一条'], ['user', long], ['assistant', '里程碑A 第 5 条'], ['user', '里程碑A 第 6 条'], ['assistant', '里程碑A 第 7 条']]));
+  const b = sessionFile(s, 'b', [['user', '会话 b 第 0 条'], ['assistant', '会话 b 第 1 条']]);
+  round(b);
+  const c = [['user', '会话 c 第 0 条'], ['assistant', '会话 c 第 1 条']];
+  round(sessionFile(s, 'c', c));
+  const f = sessionFile(s, 'f', [['user', '会话 f 第 0 条']]);
+  round(f);
+  // 一轮中间（Stop）读进来的答复，后来被同一轮更晚的答复顶掉：整份读不出它，只读到它那一行为止才找得回。同一个文件里有两条这样的。
+  const e = [['user', '会话 e 的请求'], ['assistant', '会话 e 的中间答复']];
+  round(sessionFile(s, 'e', e), 'Stop');
+  e.push(['assistant', '会话 e 的第二个中间答复']);
+  round(sessionFile(s, 'e', e), 'Stop');
+  round(sessionFile(s, 'e', [...e, ['assistant', '会话 e 的最后答复']]));
+  assert.equal(delivered(s, 'claude').filter(l => l.status === 'null').length, 10);
+  rmSync(b);
+  rmSync(join(s.home, 'transcripts', `${createHash('sha256').update(f).digest('hex')}.json`));
+  sessionFile(s, 'c', [c[0], ['assistant', '会话 c 第 1 条（改过）']]);
+  writeFileSync(join(s.home, 'delivered', ...FORMAT.claude.split('/')) + '.jsonl', JSON.stringify({ item_id: `entry-${'1'.repeat(64)}`,
+    item_version: '2'.repeat(64), import_id: null, status: 'null', round_id: 'old', at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') }) + '\n',
+  { flag: 'a' });
+  assert.deepEqual(contextFiles(s, 'claude'), [], '会话都结束了，前文存放已清掉');
+  rmSync(auditDir(s, 'claude'), { recursive: true });
+  clearCalls(s);
+  round(sessionFile(s, 'd', [['user', '会话 d 第 0 条']]));
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'report', 'audit'], '规则关着：没有挡下的那一类');
+  const [audit] = audits(s, 'claude').map(x => x.value);
+  assert.deepEqual([audit.screened, audit.null], [counts(0, 0), counts(12, 7, { unreadable: 5 })],
+    'b 的 2 条、f 的 1 条、c 改过的 1 条和旧行 1 条读不到');
+  const [call] = calls(s).filter(x => x.kind === 'audit');
+  assert.deepEqual(judged(call).map(x => x.text).sort(), ['要复核的这一条', '会话 c 第 0 条', '会话 e 的请求', '会话 e 的中间答复',
+    '会话 e 的第二个中间答复', '会话 e 的最后答复', '会话 d 第 0 条'].sort());
+  const group = text => call.batch.sessions.find(g => g.entries.some(x => x.text === text)).entries;
+  assert.deepEqual(group('要复核的这一条').map(x => [x.key ?? null, x.text, x.truncated ?? null]), [[null, '里程碑A 第 0 条', null],
+    [null, '里程碑A 第 1 条', null], [null, '里程碑A 第 2 条', null], [group('要复核的这一条')[3].key, '要复核的这一条', null],
+    [null, `${long.slice(0, 1000)}\n[中间省略 ${long.length - 1500} 字]\n${long.slice(-500)}`, long.length], [null, '里程碑A 第 5 条', null],
+    [null, '里程碑A 第 6 条', null]], '前后文从会话文件重读，前后各 3 条，长的只交头尾');
+  assert.ok(group('要复核的这一条')[3].key);
+  assert.deepEqual(group('会话 e 的中间答复').map(x => x.text), ['会话 e 的请求', '会话 e 的中间答复', '会话 e 的第二个中间答复',
+    '会话 e 的最后答复']);
+  assert.deepEqual(group('会话 c 第 0 条').map(x => [Boolean(x.key), x.text]), [[true, '会话 c 第 0 条'], [false, '会话 c 第 1 条（改过）']]);
+});
+
+for (const [label, scenario, extra] of [['回复解析不了', { audit: { unreadable: ['天气'] } }, { failed: 1 }],
+  ['那次调用失败', { fail: { audit: 'network' } }, { failed: 1 }], ['漏了两条', { audit: { omit: ['天气'] } }, { unanswered: 2 }]]) {
+  test(`复核那一批${label}：不重试，记进计数，复核照样写完，这一轮不算失败`, t => {
+    const s = sandbox(t, { audited: false });
+    world(s, scenario);
+    conversation(s, 'claude');
+    hook(s);
+    assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'report', 'audit']);
+    const [audit] = audits(s, 'claude').map(x => x.value);
+    assert.deepEqual([audit.null, audit.disagreements], [counts(6, 6, extra), []]);
+    assert.equal(rounds(s)[0].failure, null);
+  });
+}
+
+test('复核交回的结果照判断那一步的规则核：合规、带时刻的非 null 才是分歧；不合规的只计 invalid、只记是哪条，不留交回的内容；没带时刻的按 null 算', t => {
+  const s = sandbox(t, { audited: false });
+  const huge = '抄'.repeat(5000);
+  const { occurred_at: _, ...untimed } = AUDITED;
+  world(s, { audit: { decide: { 请记一下: AUDITED, 聊聊天气: { ...AUDITED, value: huge }, 天气不错: {}, 版本号: untimed } } });
+  conversation(s, 'claude');
+  hook(s, { event: 'Stop' });
+  const queued = new Map(queue(s, 'claude').map(e => [e.value.text, e.value]));
+  hook(s);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'report', 'audit']);
+  const [audit] = audits(s, 'claude').map(f => f.value);
+  assert.deepEqual(audit.null, counts(6, 6, { invalid: 2 }));
+  const ref = text => { const e = queued.get(text); return { kind: 'null', item_id: e.item_id, item_version: e.item_version, session: e.session, line: e.line }; };
+  assert.deepEqual(audit.disagreements, [{ ...ref('里程碑A 已完成，请记一下'), result: AUDITED }], '没带时刻的不算分歧');
+  assert.deepEqual(audit.invalid, [ref('随便聊聊天气'), ref('今天天气不错')]);
+  assert.equal(rounds(s)[0].audit.disagreements, 1);
+  assert.ok(!stored(s, huge), '不合规的交回内容不落盘');
+});
+
+test('audits/ 写不了：复核一次都不调用，直接作罢，这一轮记 audits_unwritable', t => {
+  const s = sandbox(t, { audited: false });
+  writeFileSync(join(s.home, 'audits'), '');
+  conversation(s, 'claude');
+  hook(s);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'report']);
+  const [round] = rounds(s);
+  assert.deepEqual([round.failure, round.audit], [null, { failure: { class: 'other', detail: 'audits_unwritable' } }]);
+});
+
+test('复核到一半时间不够：已经判出的照样落进 audits/，记 partial；没起的批不算抽中', t => {
+  const s = sandbox(t, { audited: false });
+  screenOn(s);
+  // 复核那几批照判断装批：每条候选截成 8000 字，一批最多 7 条，挡下的 30 条装 5 批。第一批照常答，后面的一直不答，各等满一次调用的时限。
+  world(s, { audit: { decide: { 要记的: AUDITED }, hang: ['（慢）'] } });
+  transcript(s, 'claude', Array.from({ length: 30 }, (_, n) => [['user', `第 ${n} 问${n === 0 ? '，要记的' : n >= 7 ? '（慢）' : ''}：${'问'.repeat(9000)}`],
+    ['assistant', `第 ${n} 答（慢）：${'答'.repeat(9000)}`]]).flat());
+  hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '20' } });
+  const kinds = calls(s).map(c => c.kind);
+  assert.deepEqual(kinds.slice(0, 7), ['prepare', 'judge', 'judge', 'judge', 'judge', 'judge', 'report']);
+  const made = calls(s).filter(c => c.kind === 'audit');
+  assert.ok(made.length >= 2 && made.length <= 5 && made.every(c => judged(c).length <= 7), JSON.stringify(rounds(s)[0].calls));
+  const [audit] = audits(s, 'claude').map(f => f.value);
+  assert.equal(audit.partial, true);
+  assert.deepEqual(audit.screened, counts(30, made.reduce((n, c) => n + judged(c).length, 0), { failed: made.length - 1 }));
+  assert.deepEqual(audit.null, counts(30, 0), '判成 null 的那类一批都没起');
+  assert.deepEqual(audit.disagreements.map(d => [d.kind, d.result]), [['screened', AUDITED]]);
+  const [round] = rounds(s);
+  assert.equal(round.failure, null);
+  assert.deepEqual(round.audit, { file: `audits/${FORMAT.claude}/${utcDate()}.json`, screened: audit.screened, null: audit.null,
+    disagreements: 1, partial: true });
+});
+
+test('audits/ 每种格式最多留 26 份，最早的删掉', t => {
+  const s = sandbox(t, { audited: false });
+  for (let n = 30; n >= 1; n -= 1) audited(s, 'claude', new Date(Date.now() - n * 7 * DAY - 60000));
+  conversation(s, 'claude');
+  hook(s);
+  const names = audits(s, 'claude').map(f => f.name);
+  assert.equal(names.length, 26);
+  assert.equal(names.at(-1), utcDate());
+  assert.equal(names[0], utcDate(new Date(Date.now() - 25 * 7 * DAY - 60000)));
+  assert.equal(audits(s, 'codex').length, 0, '两种格式各算各的');
+});

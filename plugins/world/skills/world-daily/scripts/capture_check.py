@@ -9,6 +9,7 @@ check() 交回：
 - selections：要在 world 里核的来源选择。本机 config.json 里每种 Agent 合用的一项；一项都没有时（还在用 World Capture
   组件，或这台机器不采集），退回 daily.json 的 capture_switch.selection_id。
 - rounds：每种 Agent 这一天起了几轮后台轮、成功几轮、失败几轮，现在队列里积压几条。
+- 每周复核（audits/）最近 8 天里最新的那一份和没在跑，也作为 findings 报。
 - findings：要报给本人的问题，每项有 code 和照着报的 text。
 """
 from __future__ import annotations
@@ -22,6 +23,9 @@ from typing import Any, Callable, Optional
 FORMATS = {"claude": "claude-session-jsonl/1", "codex": "codex-rollout-jsonl/1"}
 NAMES = {"claude": "Claude Code", "codex": "Codex"}
 STALE = timedelta(hours=24)  # 队列里等了这么久还没送走，算没补上
+AUDIT_EVERY = timedelta(days=7)  # 每周复核：离上一份做完满 7 天才跑
+AUDIT_GAP = timedelta(days=8)  # 多留一天：这么久里一份做完的都没有，算没在跑
+AUDIT_KINDS = {"screened": "被规则挡下的", "null": "判成 null 的"}
 SEND_MISMATCHES = ("copy_mismatch", "unknown_import")  # rounds/ 里送出那一步记的、本机对不上 world 的导入
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 _SOURCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+~-]{0,199}")
@@ -243,6 +247,69 @@ def _rounds(home: Path, agent: str, clock: _Clock, now: datetime) -> tuple[Optio
     return summary, findings
 
 
+def _count(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _started(entry: dict) -> Optional[datetime]:
+    """这种 Agent 开始采集的时刻：config 那一项的 confirmed_at（本人在对话里确认的那一刻）；读不出时退回 history_from。
+    history_from 可以往前补历史，比开始采集早，所以不先用它。"""
+    return _time(entry.get("confirmed_at")) or _time(entry.get("history_from"))
+
+
+def _prepared(home: Path, agent: str, now: datetime, due: Optional[datetime]) -> bool:
+    """最近 8 天里、又在复核该做（due：上一份复核做完满 7 天的时刻，没做过是 None）以后，这种 Agent 有没有带准备调用的
+    后台轮（rounds/ 里 calls 有 kind 为 prepare 的）。没有的，它没有要判的候选，或者那几轮离上一份复核不满 7 天本来就不该复核；
+    复核挂在准备成功的轮末尾，也就起不了。"""
+    for record in _records(home / "rounds", "*.json"):
+        started, calls = _time(record.get("started_at")), record.get("calls")
+        if (record.get("agent") == agent and record.get("format") == FORMATS[agent] and started and now - started <= AUDIT_GAP
+                and (due is None or started >= due)
+                and isinstance(calls, list) and any(isinstance(call, dict) and call.get("kind") == "prepare" for call in calls)):
+            return True
+    return False
+
+
+def _audits(home: Path, agent: str, started: Optional[datetime], clock: _Clock, now: datetime) -> list[dict]:
+    """每周复核（audits/<格式>/）：最近 8 天里最新的那一份，报复核了几条、分歧几条，查漏那天之前做完的注明此前已报
+    （日进展在固定时刻跑，晚于那个时刻或电脑睡过点那天做完的，要在之后报）。一份都没有、开始采集（started）满 8 天、
+    最近 8 天里又有带准备调用的轮，报 audit_missing。没在采集的 started 是 None。"""
+    folder = home / "audits" / FORMATS[agent]
+    done = []
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        value = _optional(path)
+        if isinstance(value, dict) and value.get("format") == FORMATS[agent] and (finished := _time(value.get("finished_at"))):
+            done.append((finished, path, value))
+    name, findings = NAMES[agent], []
+    latest = max(done, key=lambda entry: entry[0], default=None)
+    if latest and now - latest[0] <= AUDIT_GAP:
+        finished, path, value = latest
+        earlier, partial = finished < clock.start, value.get("partial") is True
+        counts = {kind: value[kind] if isinstance(value.get(kind), dict) else {} for kind in AUDIT_KINDS}
+        total = {key: sum(_count(counts[kind].get(key)) for kind in AUDIT_KINDS)
+                 for key in ("unreadable", "unanswered", "invalid", "failed")}
+        sampled = {kind: _count(counts[kind].get("sampled")) for kind in AUDIT_KINDS}
+        listed = value.get("disagreements") if isinstance(value.get("disagreements"), list) else []
+        disagreements = {kind: sum(1 for item in listed if isinstance(item, dict) and item.get("kind") == kind) for kind in AUDIT_KINDS}
+        unanswered = f"、漏判的 {total['unanswered']} 条" if total["unanswered"] else ""
+        invalid = f"、交回的结果不合格的 {total['invalid']} 条" if total["invalid"] else ""
+        when = f"{clock.show(finished)} {'结束，时间不够没判完' if partial else '做完'}{'，此前已报' if earlier else ''}"
+        findings.append({"code": "audit", "agent": agent, "finished_at": _utc(finished), "earlier": earlier, "partial": partial,
+                         "sampled": sampled, "disagreements": disagreements, **total, "file": str(path),
+                         "text": f"{name} 的每周复核（{when}）复核了 {sum(sampled.values())} 条："
+                                 + "、".join(f"{label} {sampled[kind]} 条" for kind, label in AUDIT_KINDS.items())
+                                 + f"。其中复核认为该记的分歧 {sum(disagreements.values())} 条（"
+                                 + "、".join(f"{label} {disagreements[kind]} 条" for kind, label in AUDIT_KINDS.items())
+                                 + "），不会自动写进 world，要本人逐条看；"
+                                 f"原文读不到、没抽的 {total['unreadable']} 条，没判成的 {total['failed']} 批{unanswered}{invalid}。"
+                                 f"分歧列在 {path}。"})
+    elif started and now - started >= AUDIT_GAP and _prepared(home, agent, now, latest[0] + AUDIT_EVERY if latest else None):
+        findings.append({"code": "audit_missing", "agent": agent,
+                         "text": f"{name} 最近 8 天里没有做完的每周复核（抽查判断漏没漏）：复核挂在后台轮末尾，这一轮准备成功、"
+                                 "离上一次复核满 7 天、剩下的时间够才跑。要维护方对着本机 rounds/ 里各轮的 audit 和 calls 核。"})
+    return findings
+
+
 def _session_files(agent: str, folder: Path, day: date) -> list[Path]:
     """钩子读的那个文件夹里，这一天可能写过的会话文件。"""
     if agent == "codex":  # sessions/<年>/<月>/<日>/；前一天开的会话可能延续到今天
@@ -320,6 +387,8 @@ def check(home: Path, day: date, tz: tzinfo, now: datetime, switch_selection_id:
     for agent, (status, entry) in entries.items():
         if status == "capturing":
             findings += _hook(home, agent, entry, clock, has_work)
+    for agent, (status, entry) in entries.items():
+        findings += _audits(home, agent, _started(entry) if status == "capturing" else None, clock, now)
     paused = _optional(home / "paused.json")
     if isinstance(paused, dict):
         reason = str(paused.get("reason") or "")

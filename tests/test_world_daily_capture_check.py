@@ -83,13 +83,14 @@ class Machine:
             entries[agent] = changes if changes is None or not isinstance(changes, dict) else {**entries[agent], **changes}
         _put(self.home / "config.json", {"device_id": "syn-device", "agents": entries})
 
-    def round(self, agent: str, at: datetime, failure=None, mismatches=(), failed_batches=()) -> None:
+    def round(self, agent: str, at: datetime, failure=None, mismatches=(), failed_batches=(), calls=()) -> None:
+        """一份后台轮记录；calls 给这一轮各次调用的 kind。"""
         stamp = at.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         round_id = f"{stamp}-{hashlib.sha256((agent + stamp).encode()).hexdigest()[:8]}"
         _put(self.home / "rounds" / f"{round_id}.json", {
             "round_id": round_id, "agent": agent, "format": {"claude": CLAUDE, "codex": CODEX}[agent], "trigger": "waited",
             "started_at": _utc(at), "finished_at": _utc(at + timedelta(minutes=3)), "taken": 0, "accepted": 0, "nulls": 0,
-            "rejected": 0, "calls": [], "mismatches": list(mismatches), "failed_batches": list(failed_batches), "imports": [], "usage": None,
+            "rejected": 0, "calls": [{"kind": kind} for kind in calls], "mismatches": list(mismatches), "failed_batches": list(failed_batches), "imports": [], "usage": None,
             "exit_code": 1 if failure else 0,
             "failure": failure, "report": None, "backlog": None})
 
@@ -100,6 +101,22 @@ class Machine:
         with path.open("a", encoding="utf-8") as out:
             for row in rows:
                 out.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    def audit(self, agent: str, finished: datetime, screened=(0, 0, 0, 0, 0), null=(0, 0, 0, 0, 0), disagreements=(),
+              partial=False) -> Path:
+        """一份每周复核：audits/<格式>/<UTC 日期>.json。两类各给 (pool, sampled, unreadable, unanswered, failed[, invalid])，
+        分歧给每条的 kind。"""
+        fmt = {"claude": CLAUDE, "codex": CODEX}[agent]
+        names = ("pool", "sampled", "unreadable", "unanswered", "failed", "invalid")
+        stamp = finished.astimezone(timezone.utc)
+        return _put(self.home / "audits" / fmt / f"{stamp:%Y-%m-%d}.json", {
+            "audit_id": f"{stamp:%Y%m%dT%H%M%SZ}-0000abcd", "round_id": "r", "agent": agent, "format": fmt,
+            "started_at": _utc(finished - timedelta(minutes=2)), "finished_at": _utc(finished), "partial": partial,
+            "window": {"from": _utc(finished - timedelta(days=7)), "to": _utc(finished)},
+            "screened": dict(zip(names, screened)), "null": dict(zip(names, null)),
+            "disagreements": [{"kind": kind, "item_id": f"entry-{n}", "item_version": "v", "session": "0" * 64, "line": n + 1,
+                               "result": {"classification": "fact"}} for n, kind in enumerate(disagreements)],
+            "usage": {"input_tokens": 1000, "cached_input_tokens": 0, "output_tokens": 50}})
 
     def queue(self, agent: str, count: int, first_seen: datetime) -> None:
         fmt = {"claude": CLAUDE, "codex": CODEX}[agent]
@@ -390,6 +407,102 @@ def test_rounds_with_no_failed_batches_report_nothing_about_batches(checker, col
     machine.config()
     machine.round("codex", _at("09:00"))
     assert ("batch_failed", "codex") not in _codes(_check(checker, collector, machine))
+
+
+# ------------------------------------------------------------------------------------------ 每周复核
+
+
+def test_a_weekly_audit_finished_that_day_reports_its_counts_and_file(checker, collector, machine):
+    """这一天做完的每周复核：复核了几条（分挡下的、判成 null 的两类）、分歧几条、读不到几条、没判成几批、交回不合格几条、文件在哪。"""
+    machine.config()
+    path = machine.audit("claude", _at("10:00"), screened=(41, 30, 0, 0, 0), null=(37, 28, 2, 1, 1, 3),
+                         disagreements=("screened", "null", "null"))
+    machine.audit("claude", _at("10:00", DAY - timedelta(days=7)), null=(5, 5, 0, 0, 0))
+    finding = _finding(_check(checker, collector, machine), "audit", "claude")
+    assert finding["sampled"] == {"screened": 30, "null": 28}
+    assert finding["disagreements"] == {"screened": 1, "null": 2}
+    assert (finding["unreadable"], finding["unanswered"], finding["failed"], finding["invalid"]) == (2, 1, 1, 3)
+    assert (finding["file"], finding["earlier"], finding["partial"]) == (str(path), False, False)
+    for words in ("Claude Code", "复核了 58 条", "挡下的 30 条", "判成 null 的 28 条", "分歧 3 条", "读不到", "2 条", "1 批",
+                  "不合格的 3 条", str(path), "不会自动写进 world"):
+        assert words in finding["text"], words
+    assert "此前已报" not in finding["text"] and "没判完" not in finding["text"]
+
+
+def test_the_latest_audit_in_the_last_eight_days_is_reported_and_one_from_before_that_day_says_so(checker, collector, machine):
+    """日进展在固定时刻跑：晚于那个时刻做完的复核、电脑睡过点那天做完的，要在之后几天报出来。报最近 8 天里最新的那一份，
+    查漏那天之前做完的注明此前已报；8 天以前的不报。"""
+    machine.config()
+    machine.audit("claude", _at("10:00", DAY - timedelta(days=6)), null=(9, 9, 0, 0, 0))
+    machine.audit("claude", _at("22:00", DAY - timedelta(days=1)), null=(3, 3, 0, 0, 0))
+    machine.audit("codex", NOW - timedelta(days=8, minutes=5), null=(3, 3, 0, 0, 0))
+    result = _check(checker, collector, machine)
+    finding = _finding(result, "audit", "claude")
+    assert (finding["finished_at"], finding["sampled"], finding["earlier"]) == (_utc(_at("22:00", DAY - timedelta(days=1))),
+                                                                             {"screened": 0, "null": 3}, True)
+    assert "此前已报" in finding["text"] and "11-16 22:00" in finding["text"]
+    assert [code for code in _codes(result) if code[0] == "audit"] == [("audit", "claude")]
+
+
+def test_an_audit_cut_short_for_time_is_reported_as_incomplete(checker, collector, machine):
+    machine.config()
+    machine.audit("claude", _at("10:00"), screened=(30, 23, 0, 0, 3), partial=True)
+    finding = _finding(_check(checker, collector, machine), "audit", "claude")
+    assert finding["partial"] is True
+    assert "时间不够" in finding["text"] and "没判完" in finding["text"]
+
+
+def test_no_audit_in_the_last_eight_days_for_a_capturing_agent_is_reported(checker, collector, machine):
+    """开始采集满 8 天、最近 8 天里有带准备调用的轮的 Agent，一份做完的复核都没有：报 audit_missing。没在采集的 Agent 不报。"""
+    machine.config(agents=("claude",), claude={"history_from": "2026-11-01T00:00:00+08:00", "confirmed_at": "2026-11-01T00:00:30+08:00"})
+    machine.audit("claude", NOW - timedelta(days=8, minutes=5), null=(3, 3, 0, 0, 0))
+    machine.round("claude", NOW - timedelta(days=1), calls=("prepare", "judge", "report"))
+    result = _check(checker, collector, machine)
+    missing = _finding(result, "audit_missing", "claude")
+    assert "8 天" in missing["text"] and "Claude Code" in missing["text"] and "rounds/" in missing["text"]
+    assert ("audit_missing", "codex") not in _codes(result)
+    machine.audit("claude", NOW - timedelta(days=7, hours=23), null=(3, 3, 0, 0, 0))
+    assert ("audit_missing", "claude") not in _codes(_check(checker, collector, machine))
+
+
+def test_prepared_rounds_before_the_last_audit_was_due_again_do_not_count(checker, collector, machine):
+    """上一份复核在 9 天前做完，之后只在离它不满 7 天时有过带准备调用的轮：那几轮本来就不该复核，不报 audit_missing；
+    满 7 天以后又有带准备调用的轮还没复核，才报。"""
+    machine.config(agents=("claude",), claude={"history_from": "2026-11-01T00:00:00+08:00", "confirmed_at": "2026-11-01T00:00:30+08:00"})
+    machine.audit("claude", NOW - timedelta(days=9), null=(3, 3, 0, 0, 0))
+    machine.round("claude", NOW - timedelta(days=7, hours=22), calls=("prepare", "judge", "report"))
+    assert ("audit_missing", "claude") not in _codes(_check(checker, collector, machine))
+    machine.round("claude", NOW - timedelta(hours=3), calls=("prepare", "judge", "report"))
+    assert ("audit_missing", "claude") in _codes(_check(checker, collector, machine))
+
+
+def test_an_agent_with_no_prepared_round_in_the_last_eight_days_is_not_reported_as_missing_an_audit(checker, collector, machine):
+    """最近 8 天里一次带准备调用的轮都没有：这种 Agent 没有要判的候选，复核挂在准备成功的轮末尾，起不了，不算漏。"""
+    machine.config(claude={"history_from": "2026-11-01T00:00:00+08:00", "confirmed_at": "2026-11-01T00:00:30+08:00"},
+                   codex={"history_from": "2026-11-01T00:00:00+08:00", "confirmed_at": "2026-11-01T00:00:30+08:00"})
+    machine.round("claude", NOW - timedelta(hours=2), calls=("report",))
+    machine.round("codex", NOW - timedelta(days=8, minutes=5), calls=("prepare", "judge", "report"))
+    codes = _codes(_check(checker, collector, machine))
+    assert ("audit_missing", "claude") not in codes and ("audit_missing", "codex") not in codes
+    machine.round("codex", NOW - timedelta(days=7, hours=23), failure={"class": "network", "detail": "x"}, calls=("prepare",))
+    assert ("audit_missing", "codex") in _codes(_check(checker, collector, machine)), "准备失败的轮也算：复核确实没跑"
+
+
+def test_an_agent_capturing_for_less_than_eight_days_is_not_reported_as_missing_an_audit(checker, collector, machine):
+    """开始采集不满 8 天的不报 audit_missing：开始的时刻看 config 那一项的 confirmed_at（本人在对话里确认、开始采集的那一刻），
+    history_from 可以往前补历史，早于开始采集。confirmed_at 读不出时退回 history_from。"""
+    started = (NOW - timedelta(days=7, hours=23)).isoformat()
+    machine.config(claude={"history_from": "2026-10-01T00:00:00+08:00", "confirmed_at": started},
+                   codex={"history_from": started, "confirmed_at": "不是时刻"})
+    for agent in ("claude", "codex"):
+        machine.round(agent, NOW - timedelta(hours=3), calls=("prepare", "judge", "report"))
+    codes = _codes(_check(checker, collector, machine))
+    assert ("audit_missing", "claude") not in codes and ("audit_missing", "codex") not in codes
+    earlier = (NOW - timedelta(days=8, minutes=5)).isoformat()
+    machine.config(claude={"history_from": "2026-10-01T00:00:00+08:00", "confirmed_at": earlier},
+                   codex={"history_from": earlier, "confirmed_at": "不是时刻"})
+    codes = _codes(_check(checker, collector, machine))
+    assert ("audit_missing", "claude") in codes and ("audit_missing", "codex") in codes
 
 
 # ------------------------------------------------------------------- 之前的日子报过的，注明此前已报

@@ -12,10 +12,11 @@ import (
 
 const claudePrefix = "mcp__plugin_world_world__"
 
-// 每种调用放行的 world 工具。判断那次一个都没有，也不连 world。
+// 每种调用放行的 world 工具。判断和每周复核一个都没有，也不连 world。
 var roundTools = map[string][]string{
 	"prepare": {"world_app_sources_read", "world_app_sources_targets"},
 	"judge":   {},
+	"audit":   {},
 	"send":    {"world_app_sources_ingest", "world_app_sources_imports"},
 	"report":  {"world_app_sources_report_run"},
 }
@@ -743,10 +744,10 @@ func since(batch []Value) string {
 	return toDate(minOf(times).f - 86400)
 }
 
-// preparePrompt：准备那次两个读工具的参数，since 是这一轮要判的候选里最早的上报时刻往前 24 小时。
-func preparePrompt(template string, cfg Value, candidates []Value) string {
+// preparePrompt：准备那次两个读工具的参数，since 是 from（见 prepare）。
+func preparePrompt(template string, cfg Value, from string) string {
 	return fill(template, "read", codeBlock(Obj("selection_id", get(cfg, "selection_id"))),
-		"targets", codeBlock(Obj("selection_id", get(cfg, "selection_id"), "since", Str(since(candidates))))) + "\n"
+		"targets", codeBlock(Obj("selection_id", get(cfg, "selection_id"), "since", Str(from)))) + "\n"
 }
 
 // judgePrompt：判断规则、时区、目标（含验收条目和已记事实）、本轮前几批已交出的结论，以及这一批。

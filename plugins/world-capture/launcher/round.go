@@ -3,7 +3,7 @@ package main
 // 起轮决定与后台轮：0.1.6 的 capture.sh 的 decide、round、run_round 及其各步（ADR 决定三、九），加上准备一步和按会话分组的判断。
 // 一轮里每次模型调用是一次单独的 claude -p 或 codex exec：准备那次只有两个只读工具，读本轮各批共用的选择和目标；
 // 判断那次不带任何工具、不连 world，一次答完，交回的判断由这里核对、落盘；送出那次只有送出和读回两个工具，
-// 参数是这里算好的骨架加上已落盘的判断；最后一次只报运行回执。
+// 参数是这里算好的骨架加上已落盘的判断；然后只报运行回执。到了每周复核的时候，末尾再按判断的调法重判一批抽样（audit.go）。
 
 import (
 	"bytes"
@@ -247,7 +247,9 @@ type roundRun struct {
 	plan       plan
 	planBroken bool
 	prepared   prepared
-	submitted  []Value // 本轮前几批已经交出的非 null 结论：target_ref、value、occurred_at
+	auditing   bool     // 准备时定下的：这一轮末尾要做每周复核
+	audited    prepared // 要复核的轮：准备读到的、since 放宽过的那一份，复核用；prepared 里的 recorded 只留原 since 以来的
+	submitted  []Value  // 本轮前几批已经交出的非 null 结论：target_ref、value、occurred_at
 	send       *sendOutcome
 	sendRan    bool
 }
@@ -278,7 +280,7 @@ func (c *capturer) round(trigger string) {
 	privateDir(filepath.Join(c.home, "delivered", prefix), false)
 	r.delivered = filepath.Join(c.home, "delivered", c.format+".jsonl")
 	r.state = Obj("taken", Int(0), "accepted", Int(0), "nulls", Int(0), "rejected", Int(0), "screened", Int(0), "calls", Arr(), "mismatches", Arr(), "failed_batches", Arr(), "imports", Arr(),
-		"usage", Null, "exit_code", Null, "failure", Null, "report", Null, "backlog", Null)
+		"usage", Null, "exit_code", Null, "failure", Null, "report", Null, "backlog", Null, "audit", Null)
 	r.run()
 	c.sweepContexts(c.planInput(""))
 	record := Obj("round_id", Str(r.id), "agent", Str(c.agent), "format", Str(c.format), "trigger", Str(trigger), "started_at", Str(r.started),
@@ -391,6 +393,7 @@ func (r *roundRun) run() {
 	}
 	r.makePlan()
 	r.reportRun()
+	r.audit()
 }
 
 // readText 读一个文本文件（jq 的 --rawfile）：不合法的 UTF-8 换成 U+FFFD。Windows 上的检出可能是 CRLF，一律按 LF 读。
@@ -541,7 +544,9 @@ func (r *roundRun) judgeBudget() int64 {
 	return min(budget, limit/4)
 }
 
-// prepare：一次只带两个只读工具的调用，读选择和目标，本轮各批都用这一份。
+// prepare：一次只带两个只读工具的调用，读选择和目标，本轮各批都用这一份。since 是这一轮要判的候选里最早的上报时刻往前 24 小时。
+// 这一轮末尾要做每周复核时，since 取它和复核窗口起点往前 24 小时里更早的那个：复核抽的条目跨 7 天，当初判成 null 的可能是因为
+// 同一件事那时已经记过。放宽读到的全量只给复核用，判断用的 recorded 在这里按原 since 筛回去，和不复核的轮一样。
 func (r *roundRun) prepare() bool {
 	budget := r.judgeBudget()
 	if budget == 0 {
@@ -552,8 +557,16 @@ func (r *roundRun) prepare() bool {
 	for _, b := range r.plan.judge {
 		candidates = append(candidates, b.items...)
 	}
-	prompt, ok := try(func() string { return preparePrompt(promptSection(r.prompts, "prepare"), r.cfg, candidates) + "\n" })
-	if !ok {
+	now := time.Now().Unix()
+	judgeSince, sinceOK := try(func() string { return since(candidates) })
+	from := judgeSince
+	if r.auditing = auditDue(r.c.auditDir(), now); r.auditing {
+		if floor := toDate(float64(now - auditEvery - 86400)); floor < from {
+			from = floor
+		}
+	}
+	prompt, ok := try(func() string { return preparePrompt(promptSection(r.prompts, "prepare"), r.cfg, from) + "\n" })
+	if !ok || !sinceOK {
 		prompt = ""
 	}
 	result := r.call("prepare", budget, prompt)
@@ -575,6 +588,10 @@ func (r *roundRun) prepare() bool {
 		return false
 	}
 	r.prepared = o.p
+	if r.auditing {
+		r.audited = o.p
+		r.prepared.targets = recordedSince(o.p.targets, judgeSince)
+	}
 	return true
 }
 
@@ -823,9 +840,9 @@ func (r *roundRun) cliArgs(kind string) []string {
 		model = "sonnet"
 	}
 	tail := []string{"--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose", "--model", model}
-	// 判断不带 world 插件，也不放行任何工具：--tools "" 关内置工具，--strict-mcp-config 不读别处的 MCP 配置，
+	// 判断和复核不带 world 插件，也不放行任何工具：--tools "" 关内置工具，--strict-mcp-config 不读别处的 MCP 配置，
 	// --disable-slash-commands 不带技能和命令清单（claude 2.1.327 实测 init 里 tools、mcp_servers、skills 都是空的）。
-	if r.c.agent == "claude" && kind == "judge" {
+	if r.c.agent == "claude" && offline(kind) {
 		return append([]string{"-p", "--no-session-persistence", "--setting-sources", "", "--tools", "", "--strict-mcp-config",
 			"--disable-slash-commands"}, tail...)
 	}
@@ -846,8 +863,8 @@ func (r *roundRun) cliArgs(kind string) []string {
 		"-c", "tools.experimental_request_user_input.enabled=false", "-c", "agents.enabled=false", "-c", "features.goals=false",
 		"-c", "features.sleep_tool=false", "-c", "features.image_generation=false", "-c", "features.tool_suggest=false", "-c", "features.apps=false",
 		"-c", "cloud.skills.enabled=false", "-c", "features.code_mode=false"}
-	// 判断不配 world。codex 0.167 不读本人配置也会连上远程的官方插件（各带 MCP 工具，本机调试日志实测），连插件一起关掉就一个 MCP 都没有。
-	if kind == "judge" {
+	// 判断和复核不配 world。codex 0.167 不读本人配置也会连上远程的官方插件（各带 MCP 工具，本机调试日志实测），连插件一起关掉就一个 MCP 都没有。
+	if offline(kind) {
 		return append(args, "-c", "features.plugins=false", "--json", "-")
 	}
 	return append(args, "-c", `mcp_servers.world.url="`+worldURL+`"`, "-c", "mcp_servers.world.enabled_tools="+strs(roundTools[kind]).JSON(),
@@ -901,7 +918,7 @@ func (r *roundRun) call(kind string, limit int64, prompt string) cliResult {
 		} else {
 			res = parseCodex(rows)
 		}
-		res.failure = classify(res, c.agent, run.status, run.timedOut, string(jqValidUTF8(errTail)), kind != "judge")
+		res.failure = classify(res, c.agent, run.status, run.timedOut, string(jqValidUTF8(errTail)), !offline(kind))
 		return res
 	})
 	if !ok {
@@ -916,16 +933,23 @@ func (r *roundRun) call(kind string, limit int64, prompt string) cliResult {
 	}
 	call := Obj("kind", Str(kind), "exit_code", Int(int64(run.status)), "seconds", Int(run.seconds), "timed_out", Bool(run.timedOut),
 		"failure", result.failure, "usage", result.usage, "visible_tools", visible, "requests", result.requests)
-	r.state = r.state.With("calls", add(get(r.state, "calls"), Arr(call))).With("exit_code", Int(int64(run.status)))
-	if !result.usage.IsNull() {
-		u := get(r.state, "usage")
-		r.state = r.state.With("usage", Obj(
-			"input_tokens", add(alt(get(u, "input_tokens"), Int(0)), get(result.usage, "input_tokens")),
-			"cached_input_tokens", add(alt(get(u, "cached_input_tokens"), Int(0)), get(result.usage, "cached_input_tokens")),
-			"output_tokens", add(alt(get(u, "output_tokens"), Int(0)), get(result.usage, "output_tokens"))))
-	}
+	r.state = r.state.With("calls", add(get(r.state, "calls"), Arr(call))).With("exit_code", Int(int64(run.status))).
+		With("usage", addUsage(get(r.state, "usage"), result.usage))
 	return result
 }
+
+// addUsage：用量合计加上一次调用的；这一次没有用量时照旧。
+func addUsage(total, u Value) Value {
+	if u.IsNull() {
+		return total
+	}
+	return Obj("input_tokens", add(alt(get(total, "input_tokens"), Int(0)), get(u, "input_tokens")),
+		"cached_input_tokens", add(alt(get(total, "cached_input_tokens"), Int(0)), get(u, "cached_input_tokens")),
+		"output_tokens", add(alt(get(total, "output_tokens"), Int(0)), get(u, "output_tokens")))
+}
+
+// offline：判断和每周复核，一个工具都不带，也不连 world。
+func offline(kind string) bool { return len(roundTools[kind]) == 0 }
 
 // learnTools：init 里列过的 world 工具名并进 world-tools.json；文件坏了就只按这一次的重写。
 func (r *roundRun) learnTools(result cliResult) {

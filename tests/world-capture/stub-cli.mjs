@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { WORLD_TOOLS, candidatesOf } from './harness.mjs';
+import { WORLD_TOOLS, candidatesOf, untouched } from './harness.mjs';
 
 const [, , dir, agent, ...argv] = process.argv;
 const PREFIX = 'mcp__plugin_world_world__';
@@ -28,11 +28,16 @@ const connected = agent === 'claude' ? argv.includes('--plugin-dir') : argv.some
 // 真 claude 把 --disallowedTools 里的工具从模型看到的工具里拿掉，init 的 tools 也不再列它们（CLI 说明）；--allowedTools 只管免确认。
 const disallowed = agent === 'claude' && argv.includes('--disallowedTools') ? argv[argv.indexOf('--disallowedTools') + 1].split(',') : [];
 const visible = connected ? WORLD_TOOLS.map(t => PREFIX + t).filter(name => !disallowed.includes(name)) : [];
-const kind = tools.includes('world_app_sources_ingest') ? 'send' : tools.includes('world_app_sources_report_run') ? 'report'
+let kind = tools.includes('world_app_sources_ingest') ? 'send' : tools.includes('world_app_sources_report_run') ? 'report'
   : tools.includes('world_app_sources_targets') ? 'prepare' : !connected && tools.length === 0 ? 'judge' : 'unknown';
 
 mkdirSync(join(dir, 'calls'), { recursive: true });
-const number = readdirSync(join(dir, 'calls')).length + 1;
+// 不带工具、不连 world 的调用出现在这一轮的回执之后，就是每周复核：命令行、提示词和批的形状都和判断一样，替身按场景的 audit 那一份判。
+const earlier = readdirSync(join(dir, 'calls')).map(name => JSON.parse(readFileSync(join(dir, 'calls', name), 'utf8')));
+if (kind === 'judge' && earlier.some(c => c.kind === 'report' && c.env.WORLD_AUTO_EXTRACT_ROUND === process.env.WORLD_AUTO_EXTRACT_ROUND)) {
+  kind = 'audit';
+}
+const number = earlier.length + 1;
 const record = { n: number, agent, kind, argv, cwd: process.cwd(), env: process.env, stdin, tool_calls: [] };
 const writeRecord = () => writeFileSync(join(dir, 'calls', `${String(number).padStart(3, '0')}.json`), JSON.stringify(record, null, 2));
 writeRecord();
@@ -93,7 +98,7 @@ function run() {
   if (failure === 'world_down') {
     // world 连不上时真模型照样会答一句；启动脚本只认事件流里 world 的返回。
   } else if (kind === 'prepare') prepare();
-  else if (kind === 'judge') final = judge();
+  else if (kind === 'judge' || kind === 'audit') final = judge();
   else if (kind === 'send') send();
   else if (kind === 'report') report();
   if (agent === 'claude') {
@@ -159,8 +164,11 @@ const view = row => ({ import_id: row.import_id, version: 1, status: 'completed'
 
 function answer(name, args) {
   if (name === 'world_app_sources_read') return { selection: state.selection };
+  // 同服务端：recorded 只交 since 以来记下的事实。
   if (name === 'world_app_sources_targets') {
-    return { selection_id: args.selection_id, selection_version: state.selection.version, since: args.since, targets: state.targets };
+    const targets = state.targets.map(target => ({ ...target,
+      recorded: (target.recorded ?? []).filter(fact => !args.since || Date.parse(fact.occurred_at) >= Date.parse(args.since)) }));
+    return { selection_id: args.selection_id, selection_version: state.selection.version, since: args.since, targets };
   }
   if (name === 'world_app_sources_imports') {
     const size = args.limit ?? 50;
@@ -208,22 +216,27 @@ function prepare() {
 }
 
 // 判断：没有工具，提示词里给了时区、目标、本轮已交出的结论和这一批；按场景里的规则给每条候选（带 key 的）一个结果。
+// 每周复核同样判，规则取场景的 audit 那一份；开始时记下本机状态和替身 world，测试核复核什么都没写。
 function judge() {
   const [targets, submitted, batch] = blocks.slice(-3);
   Object.assign(record, { batch, targets, submitted, time_zone: stdin.match(/^## 时区\n\n(.*)$/m)?.[1] ?? null,
     rules_present: stdin.includes('## 什么值得记') && stdin.includes('## 按会话提炼') });
+  const rules = kind === 'audit' ? scenario.audit ?? {} : scenario;
+  if (kind === 'audit') record.untouched = untouched(state.capture_home, state);
   const items = candidatesOf(batch);
-  if ((scenario.unreadable ?? []).some(text => items.some(item => item.text.includes(text)))) return '这一批我没法按格式回答。';
+  if ((rules.unreadable ?? []).some(text => items.some(item => item.text.includes(text)))) return '这一批我没法按格式回答。';
+  // 判断规则：同一件事已在目标的 recorded 里的交 null。场景里按哪段字判非 null，recorded 里有这段字就当已记过。
+  const known = (targets ?? []).flatMap(target => target.recorded ?? []).map(fact => fact.text);
   const results = [];
   for (const item of items) {
-    if ((scenario.omit ?? []).some(text => item.text.includes(text))) continue;
-    const rule = Object.entries(scenario.decide ?? {}).find(([text]) => item.text.includes(text));
+    if ((rules.omit ?? []).some(text => item.text.includes(text))) continue;
+    const rule = Object.entries(rules.decide ?? {}).find(([text]) => item.text.includes(text) && !known.some(fact => fact.includes(text)));
     let result = rule ? rule[1] : null;
-    if (item.rejected && scenario.fix?.[item.rejected] !== undefined) result = scenario.fix[item.rejected];
+    if (item.rejected && rules.fix?.[item.rejected] !== undefined) result = rules.fix[item.rejected];
     results.push({ key: item.key, result });
   }
-  for (const extra of scenario.extra_results ?? []) results.push(extra);
-  return (scenario.chatty ? '好的，结果如下：\n' : '') + JSON.stringify({ results });
+  for (const extra of rules.extra_results ?? []) results.push(extra);
+  return (rules.chatty ? '好的，结果如下：\n' : '') + JSON.stringify({ results });
 }
 
 // 送出：把提示词里的骨架照抄给工具；场景可以让它抄错一个字，或在送出时核对 results/ 里是否已落盘。
@@ -264,5 +277,8 @@ function report() {
   tool('world_app_sources_report_run', args);
 }
 
-if (failure === 'hang') { record.hung = true; writeRecord(); setInterval(() => {}, 1000); }
+// 复核那次的场景 hang：这一批里有哪条候选含这几段字之一，就一直不答，等启动脚本到时限停掉它。
+const hangs = failure === 'hang' || (kind === 'audit' && (scenario.audit?.hang ?? []).some(text => candidatesOf(blocks.at(-1))
+  .some(item => item.text.includes(text))));
+if (hangs) { Object.assign(record, { hung: true, batch: kind === 'audit' ? blocks.at(-1) : undefined }); writeRecord(); setInterval(() => {}, 1000); }
 else run();

@@ -73,6 +73,7 @@ bin/run.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 | `delivered/<格式>.jsonl` | 已收到 world 回执、已判为无增量或被规则挡下的条目，每行一个 JSON 对象：`item_id`、`item_version`、`import_id`、`status`、`round_id`、`at`，队列条目有 `session`、`line` 的也照抄（旧条目没有就不带），见「后台轮」。读增量时只认前两项 | 持锁的启动脚本 |
 | `context/<格式>/<session>.json` | 前文存放：同一会话里判完或被规则挡下的条目（`item_id`、`item_version`、`role`、`reported_at`、`text`、`line`），按行号的最后 3 条加上队列里还没判完的条目前面紧挨着的 3 条，见「后台轮」 | 持锁的启动脚本；队列里没有它的条目了，并且会话已结束或这一份 24 小时没改过，下一次钩子或下一轮删掉 |
 | `rounds/<round_id>.json` | 每一轮的经过，见「后台轮」。只留最近 400 份 | 持锁的启动脚本 |
+| `audits/<格式>/<UTC 日期>.json` | 每周复核的结果：抽了哪些、分歧在哪，见「每周复核」。每种格式只留最近 26 份 | 持锁的启动脚本 |
 | `world-tools.json` | Claude Code 的后台调用见过的 world 工具名（不带前缀），用来关掉每次用不到的，见「后台轮」。删了也行，下一次调用重新学 | 持锁的启动脚本 |
 | `round.lock/` | 目录，里面的 `owner` 记着持锁进程的 `pid`、`round_id`、`started_at`。一轮结束就删 | 持锁的启动脚本 |
 | `work/` | 后台轮里 CLI 的工作目录，一直是空的 | 持锁的启动脚本 |
@@ -157,8 +158,9 @@ bin/run.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 
 | 调用 | 工具 | 做什么 |
 | --- | --- | --- |
-| 准备 | `world_app_sources_read`、`world_app_sources_targets` | 照抄启动脚本给的参数读选择和所选目标（`since` 是这一轮要判的候选里最早的上报时刻往前 24 小时），只回 `done`。有要判的候选才调 |
+| 准备 | `world_app_sources_read`、`world_app_sources_targets` | 照抄启动脚本给的参数读选择和所选目标（`since` 是这一轮要判的候选里最早的上报时刻往前 24 小时；这一轮要做每周复核时，取它和复核窗口起点往前 24 小时里更早的那个，判断仍只用前者以来的 `recorded`），只回 `done`。有要判的候选才调 |
 | 判断 | 没有，也不连 world | 提示词里放好判断规则、时区、目标和这一批，按规则给每条候选交 null 或 SourceItem 字段，一次回一个 JSON |
+| 每周复核 | 没有，也不连 world | 同判断，候选是从 `delivered/` 抽出来、按会话文件重读的条目，见「每周复核」 |
 | 送出 | `world_app_sources_ingest`、`world_app_sources_imports` | 把启动脚本算好的骨架原样交给 `world_app_sources_ingest`；上一轮报过 `IDEMPOTENCY_CONFLICT` 的，先用 `world_app_sources_imports` 读回 |
 | 回执 | `world_app_sources_report_run` | 把启动脚本算好的运行回执原样交上去 |
 
@@ -224,7 +226,23 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
    - `IDEMPOTENCY_CONFLICT`：这个版本 world 已经收过另一份内容，报错不说是哪一条，整份骨架标上 `conflict`。下一轮的送出调用先用 `world_app_sources_imports` 翻页读回（每页 10 条、最多 20 页：页太大时模型只看到「已存到文件」，看不到 `next_cursor`），找到的记进 `delivered/`（`status` 为 `conflict`，带 world 那边的 `import_id`），读完没找到的去掉标记照常重送。
    - 没收到回执的（调用失败、中途断了）留在队列，下一轮用 `results/` 里落盘的那一份原样重送；内容逐字相同时 world 返回原导入，不会收两次。
 8. 回执：用 `world_app_sources_report_run` 报这一轮：还有积压（包括还不可判、等后文的候选）时 `coverage_status` 为 `partial`、`coverage_code` 为 `coverage_incomplete`、一条 `extraction_pending` 缺口，`pending_count` 是积压条数，`pending` 只列出最早的 20 条（服务端要求有积压时至少列一条、最多 200 条，条数照实报；原来列 200 条，模型要逐条照抄两个 64 位十六进制，一次回执约 2.3 万输出 token）；没有积压时是 `ready`。`request_key` 是 `run-<round_id>`。
-9. 扫一遍前文存放，同「起轮决定」：队列里没有条目了、并且已结束或 24 小时没改过的会话，删掉它那一份。
+9. 每周复核：到了时候才做，见「每周复核」。
+10. 扫一遍前文存放，同「起轮决定」：队列里没有条目了、并且已结束或 24 小时没改过的会话，删掉它那一份。
+
+### 每周复核
+
+看判断漏没漏：被规则挡下的和判成 null 的条目里，有多少其实该记。结果只给本人看，不写 world。
+
+- **什么时候跑**：挂在一轮的末尾，在同一把锁里、同一个进程里。准备那一步看离上一次复核完成满没满 7 天（看 `audits/<格式>/` 里文件名最大的那份的 `finished_at`；没有过复核、那份读不出的也算满），满了就是要复核的轮；还要这一轮的准备成功过、这一轮没失败、剩下的时间还有一轮硬时限的一半。不满足的不跑，留给下一轮。两种格式各算各的。
+- **已记的事实读多久**：要复核的轮，准备读目标时 `since` 放宽到复核窗口起点往前 24 小时（不复核的轮照旧）。复核用放宽后读到的全量 `recorded`：复核抽的条目跨 7 天，当初判成 null 的常常是因为同一件事那时已经记过；只读最近一天的 `recorded`，这些会被误算成分歧。这一轮的判断不受影响：启动脚本按每条的 `occurred_at` 在本地筛回原来的 `since`（这一轮要判的候选里最早的上报时刻往前 24 小时）以来的，同服务端按 `since` 筛的规则。
+- **抽什么**：`delivered/<格式>.jsonl` 里 `at` 在最近 7 天的行，分两类：`status` 为 `screened` 的，和 `status` 为 `null` 的（判成 null 的；`dropped` 的不算，包括 `judge_failed`、`occurred_at_missing`）。每类打乱次序往下取，凑满 30 条为止；规则关着的机器上挡下的那类是 0 条。
+- **原文从哪来**：按行里的 `session` 读位置文件 `transcripts/<session>.json`，拿到会话文件的路径，照钩子读增量的同一套规则（解析、条目身份、历史过滤，文件要在 `config.json` 的 `folder` 下面、是普通文件）从头读到最后一个换行，按 `item_id` 找到这一条，再核 `item_version`。整份读不出、但这一条是一轮中间被读进来、后来被同一轮更晚的答复顶掉的，读到它那一行（`line`）为止再找一次，同钩子当时读到的那一段：同一个会话里这样的几条按行号排，接着上一段的读取状态往后读，整个文件只多读一遍。前后文是整份读出的条目里它前后各 3 条。按会话读：往下取到某一行、它的会话还没读过时，池子里这个会话的行（两类）一起找完，就放掉这个文件和它读出的条目，一次复核里每个会话文件只读一次。每读一个会话文件前看剩下的时间，不够一次调用就作罢（见「怎么判」）。原文只在内存里用，不另存：提示词照判断那次一样经运行目录里的临时文件交给标准输入，运行结束就删。
+- **读不到的不抽**：没有 `session`、`line` 的旧行，位置文件没了或读不出，会话文件删了、压缩了（Codex 的 `.jsonl.zst`）、不是普通文件或读不了，找不到这一条，`item_version` 对不上（原文变了），都跳过，计进 `unreadable`。`unreadable` 是往下取的时候碰到的条数，不是整类里读不到的总数。
+- **怎么判**：照判断那一步：同一段提示词、判断规则、这一轮准备读到的时区和目标（`criteria`、放宽后的 `recorded`），「本轮已交出」是这一轮判断交出的那几条；抽中的条目当候选、前后文照带，按会话分组、按行号排，每批最多 30 条候选、候选原文合计最多 60000 字，前后文的截法也一样。两类各自装批，每批一次调用，种类记 `audit`，命令行和判断那次相同：不带任何工具，不连 world。交回的照判断那一步的规则核：合规、带 `occurred_at` 的非 null 是分歧，记下去掉了 null 字段的 `result`；合规却没带 `occurred_at` 的同判断改成 null，不算分歧；不合规的（字段不认识、格式不对、超长，包括 `{}`）计进 `invalid`，只记是哪一条，不记交回的内容。回复读不出、调用失败的那一批不重试，计进 `failed`；没交、或交了却没给 `result` 的候选计进 `unanswered`。`audits/` 先建好，建不了就一次都不调用，直接作罢。每次调用最多等一轮硬时限的四分之一；读会话文件和起每一批之前都看剩下的时间，不够一次调用（一轮硬时限的二十分之一）就作罢：一批都还没判的，什么都不写，留给下一轮；判了几批的，判出的照样写进 `audits/`，记 `partial: true`，也算这一周做过了。
+- **不动的**：不写 world，不改 `delivered/`、队列、`results/`、前文存放。
+- **从旧版本升上来以后**：`delivered/` 里升级前的行没有 `session`、`line`，都读不到，第一次复核只抽得到升级后判完的条目（往往只有升级那一轮的几条），下一次要再等 7 天。想早点有一份完整的，删掉 `audits/<格式>/`，下一轮会重做。
+
+`audits/<格式>/<UTC 日期>.json`（权限同 `rounds/`，每种格式最多留 26 份，多的删最早的）：`audit_id`（`<UTC 时刻>-<随机>`）、`round_id`、`agent`、`format`、`started_at`、`finished_at`、`partial`（没时间判完是 true）、`window`（`from`、`to`：取条目的 7 天）、`screened` 和 `null`（各是 `pool` 这一类有几条、`sampled` 交去复核几条（没起的批不算）、`unreadable`、`unanswered`、`invalid`、`failed` 几批）、`disagreements[]`（每项 `kind` 为 `screened` 或 `null`，`item_id`、`item_version`、`session`、`line`，挡下的另有 `by`，以及核过的 `result`）、`invalid[]`（交回不合规的，每项同 `disagreements` 但没有 `result`）、`usage`（这次复核各次调用的合计）。那一轮的 `rounds/` 记录里 `audit` 是 `file`（相对状态目录的路径）、两类的计数、`disagreements` 的条数和 `partial`；作罢的是 `failure`（`other`/`no_time`，或 `audits_unwritable`）；没跑是 null。日进展的查漏读 `audits/`：最近 8 天里最新的那一份报一项，查漏那天之前做完的注明此前已报；开始采集（`config.json` 那一项的 `confirmed_at`，读不出时用 `history_from`）满 8 天、最近 8 天里有带准备调用的轮，却一份做完的都没有，也报。最近 8 天里一次准备都没调过的，是没有要判的候选，复核也起不了，不报。
 
 ### 前文存放
 
@@ -241,7 +259,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 
 ### rounds/
 
-`round_id`（`<UTC 时刻>-<随机>`）、`agent`、`format`、`trigger`（`session_end` 或 `waited`）、`started_at`、`finished_at`、`taken`（判断了几条）、`accepted`（收到回执几条）、`nulls`、`rejected`、`screened`（这一轮落地的挡下条目几条）、`calls`（每次调用的种类 `prepare`、`judge`、`send`、`report`，退出码、秒数、是否超时、失败类别、用量，以及 Claude Code 的 `visible_tools`：模型看得到几个 world 工具，判断那次是 0，`requests`：这次调用里模型请求了几次；Codex 这两项是 null）、`exit_code`（最后一次调用的）、`usage`（合计）、`failure`、`mismatches`、`failed_batches`（回复读不出的批：第几批、`detail`、这一批的条目）、`imports`、`report`（回执交上去没有）、`backlog`。
+`round_id`（`<UTC 时刻>-<随机>`）、`agent`、`format`、`trigger`（`session_end` 或 `waited`）、`started_at`、`finished_at`、`taken`（判断了几条）、`accepted`（收到回执几条）、`nulls`、`rejected`、`screened`（这一轮落地的挡下条目几条）、`calls`（每次调用的种类 `prepare`、`judge`、`send`、`report`、`audit`（每周复核），退出码、秒数、是否超时、失败类别、用量，以及 Claude Code 的 `visible_tools`：模型看得到几个 world 工具，判断那次是 0，`requests`：这次调用里模型请求了几次；Codex 这两项是 null）、`exit_code`（最后一次调用的）、`usage`（合计）、`failure`、`mismatches`、`failed_batches`（回复读不出的批：第几批、`detail`、这一批的条目）、`imports`、`report`（回执交上去没有）、`backlog`、`audit`（这一轮末尾的每周复核，见「每周复核」）。
 
 ### 失败
 

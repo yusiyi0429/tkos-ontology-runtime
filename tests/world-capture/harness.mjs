@@ -78,8 +78,9 @@ function install(root, skill) {
 }
 
 // 一个隔离的本机：config.json 两种 Agent 各一项（确认过的文件夹是 sessions/），两种 CLI 下都装了 world 插件（只带提炼技能），
-// PATH 上是替身。config 为 false 时不写 config.json，像还没有「开始采集」过的机器。
-export function sandbox(t, { agents = ['claude', 'codex'], skill = SKILL, config = true, device = DEVICE } = {}) {
+// PATH 上是替身。config 为 false 时不写 config.json，像还没有「开始采集」过的机器。audited 为真时两种格式各放一份刚做完的每周复核，
+// 后台轮的测试不会顺带起复核；复核的测试另放或不放。
+export function sandbox(t, { agents = ['claude', 'codex'], skill = SKILL, config = true, device = DEVICE, audited: recent = config } = {}) {
   const root = sandboxRoot('world-capture-round-');
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const s = { root, profile: join(root, 'profile'), sessions: join(root, 'sessions'), bin: join(root, 'bin'), stub: join(root, 'stub') };
@@ -105,7 +106,17 @@ export function sandbox(t, { agents = ['claude', 'codex'], skill = SKILL, config
     }
   }
   world(s, {});
+  if (recent) for (const agent of ['claude', 'codex']) audited(s, agent);
   return s;
+}
+
+// 每周复核：audits/<格式>/<UTC 日期>.json。audited 放一份在 finished 那一刻做完的（文件名取它的 UTC 日期），只写起轮要看的几项。
+export const auditDir = (s, agent) => join(s.home, 'audits', ...FORMAT[agent].split('/'));
+export function audited(s, agent, finished = new Date()) {
+  const at = finished.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  mkdirSync(auditDir(s, agent), { recursive: true });
+  writeFileSync(join(auditDir(s, agent), `${at.slice(0, 10)}.json`), JSON.stringify({ audit_id: 'syn-audit', agent, format: FORMAT[agent],
+    finished_at: at }));
 }
 
 // 替身 world 的状态：选择、目标、已有的导入、送来的运行回执，以及这一次的场景（模型怎么判、world 怎么答、CLI 怎么坏）。
@@ -149,6 +160,22 @@ const listJson = dir => existsSync(dir) ? readdirSync(dir).filter(name => name.e
   .map(name => ({ name: name.replace(/\.json$/, ''), value: JSON.parse(readFileSync(join(dir, name), 'utf8')) })) : [];
 export const queue = (s, agent) => listJson(join(s.home, 'queue', ...FORMAT[agent].split('/')));
 export const results = s => listJson(join(s.home, 'results'));
+export const audits = (s, agent) => listJson(auditDir(s, agent));
+
+// 复核不该动的本机状态（delivered/、队列、results/ 里每个文件的内容）和替身 world 收到的导入、送出与运行回执。
+// 替身在复核那次调用开始时记一份，测试拿它和跑完以后的比。前文存放不在里面：一轮结束时照常清扫已结束的会话。
+export function untouched(home, state) {
+  const files = {};
+  for (const top of ['delivered', 'queue', 'results']) {
+    const dir = join(home, top);
+    if (!existsSync(dir)) continue;
+    for (const entry of readdirSync(dir, { withFileTypes: true, recursive: true })) {
+      const path = join(entry.parentPath ?? entry.path, entry.name);
+      if (entry.isFile()) files[path.slice(home.length)] = readFileSync(path, 'utf8');
+    }
+  }
+  return { files, imports: state.imports ?? [], ingests: state.ingests ?? [], runs: state.runs ?? [] };
+}
 // 按开始时刻排：同一秒里起的两轮，round_id 只差随机后缀。
 export const rounds = s => listJson(join(s.home, 'rounds')).map(entry => entry.value)
   .sort((a, b) => a.started_at === b.started_at ? (a.round_id < b.round_id ? -1 : 1) : a.started_at < b.started_at ? -1 : 1);

@@ -16,8 +16,8 @@
 
 later_* 两项要写入满 7 天才打；不满的这次不出分，下次重跑再补。满不满按取数时刻（extract.sql 输出的 extracted 行）算，
 不能晚于它：之后的读与引用不在事实里。测试身份（显示名含「测试」）的写入不进母体，
-它们的读与引用也不算。母体只取判定时刻往前 RETENTION（30 天）内的写入，事实的起算日（extracted 行的 since，
-extract.sql 按取数时刻减 30 天算）晚于这个窗口的开头就拒绝。
+它们的读与引用也不算。母体只取判定时刻往前 RETENTION（30 天）内、且不早于 SINCE_FLOOR（新加坡 11/01 0 点）的写入，
+事实的起算日（extracted 行的 since，extract.sql 按同样的规则从取数时刻算）晚于这个窗口的开头就拒绝。
 
 用法（仓库根目录）：
 
@@ -32,7 +32,7 @@ import json
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +47,10 @@ WINDOW = timedelta(days=7)
 # publish.py 找不到它的 trace，会在 rule-scores-backfill 里把删掉的补建回来。同 lf_common.RETENTION 与 extract.sql 里
 # 算 since 的间隔，测试守着三处一致。
 RETENTION = timedelta(days=30)
+# 起算日的下限（新加坡 11/01 0 点）：窗口开头取「判定时刻减 RETENTION」与它里晚的那个。第一轮人标取样的母体只取 11 月，
+# 第二轮标注抽样（E2）与健康基线（E1）也按这个口径，掺进 10 月的写入会改变这两份。2026-11-30T16:00Z 以后减 30 天
+# 就晚于它，自然不起作用，留着无害。同 extract.sql 里 GREATEST 的字面量，测试守着一致。
+SINCE_FLOOR = datetime(2026, 10, 31, 16, tzinfo=timezone.utc)
 # 责任对象：有责任人、有生命周期的执行与目标类对象。Company、Strategy、ResponsibilityUnit 是顶层与结构，不算。
 RESPONSIBLE_TYPES = frozenset({"LongTermGoal", "PeriodGoal", "Mission", "Task", "Activity"})
 SCORE_NAMES = ("has_basis", "attached_right", "later_read", "later_cited")
@@ -257,8 +261,12 @@ def later_cited(facts: Facts, write: Write) -> Score:
                  "、".join(f"{name} {count}" for name, count in sorted(via.items())) + "）")
 
 
+def window_start(as_of: datetime) -> datetime:
+    return max(as_of - RETENTION, SINCE_FLOOR)
+
+
 def population(facts: Facts, as_of: datetime) -> list[Write]:
-    since = as_of - RETENTION
+    since = window_start(as_of)
     return sorted((write for write in facts.writes if write.at >= since and not facts.is_test(write.principal_id)),
                   key=lambda write: (write.at, write.write_id))
 
@@ -354,8 +362,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--as-of 要带时区")
     if facts.extracted_at is not None and as_of > facts.extracted_at:
         parser.error(f"--as-of 晚于取数时刻 {facts.extracted_at.isoformat()}")
-    if facts.since is not None and facts.since > as_of - RETENTION:
-        parser.error(f"事实从 {facts.since.isoformat()} 起，不够 {as_of.isoformat()} 往前 {RETENTION.days} 天的母体")
+    if facts.since is not None and facts.since > window_start(as_of):
+        parser.error(f"事实从 {facts.since.isoformat()} 起，不够从 {window_start(as_of).isoformat()} 起的母体"
+                     f"（{as_of.isoformat()} 往前 {RETENTION.days} 天，不早于 {SINCE_FLOOR.isoformat()}）")
     rows = score_all(facts, as_of)
     report = baseline(facts, rows, as_of)
     args.out.mkdir(parents=True, exist_ok=True)

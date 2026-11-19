@@ -7,13 +7,15 @@
 -- 变量：scope（生产 scope 的 scope_id；tenant_id 可改名，不当键，A27）。
 -- since 不再由命令行给：取数时刻减 30 天（同 rule_scores.RETENTION）。Langfuse 生产 trace 满 30 天删，
 -- 更老的写入打了分，publish.py 会在 rule-scores-backfill 里把删掉的 trace 补建回来。
+-- 起算日不早于 2026-10-31 16:00Z（新加坡 11/01 0 点，同 rule_scores.SINCE_FLOOR）：第一轮人标取样的母体只取 11 月，
+-- 第二轮标注抽样（E2）与健康基线（E1）也按这个口径。2026-11-30 16:00Z 以后减 30 天就晚于它，自然不起作用，留着无害。
 \set ON_ERROR_STOP on
 \if :{?scope}
 \else
 DO $$BEGIN RAISE EXCEPTION '缺 -v scope=<生产 scope 的 scope_id>（A27 起不再按 -v tenant 取）'; END$$;
 \endif
 \if :{?since}
-DO $$BEGIN RAISE EXCEPTION '不再收 -v since：起算日是取数时刻减 30 天（11/19 起），去掉 run.sh 里的 -v since'; END$$;
+DO $$BEGIN RAISE EXCEPTION '不再收 -v since：起算日由取数时刻减 30 天、不早于 2026-10-31 16:00Z（11/19 起），去掉 run.sh 里的 -v since'; END$$;
 \endif
 \pset footer off
 \t on
@@ -26,7 +28,10 @@ SELECT scope_id AS prod_scope FROM gov_scopes WHERE scope_id = :'scope' \gset
 
 -- 取数时刻：判「满 7 天」不能晚于它（之后的读与引用不在这份事实里）。起算日 since 由同一个时刻减 30 天：
 -- 按 UTC 减，正好 30×24 小时，同 Python 的 timedelta（会话时区有夏令时也不差一小时）。
-SELECT n.at AS extracted_at, (n.at AT TIME ZONE 'UTC' - interval '30 days') AT TIME ZONE 'UTC' AS since
+-- 再取它与下限 2026-10-31 16:00Z（新加坡 11/01 0 点，同 rule_scores.SINCE_FLOOR）里晚的那个，理由见文件头。
+SELECT n.at AS extracted_at,
+       GREATEST((n.at AT TIME ZONE 'UTC' - interval '30 days') AT TIME ZONE 'UTC', timestamptz '2026-10-31 16:00:00+00')
+         AS since
   FROM (SELECT clock_timestamp() AS at) n \gset
 SELECT json_build_object('t', 'extracted', 'at', :'extracted_at'::timestamptz, 'since', :'since'::timestamptz);
 

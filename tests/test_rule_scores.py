@@ -240,3 +240,54 @@ def test_the_retention_window_matches_langfuse_expiry_and_extract_sql():
     assert rs.RETENTION == lf_common.RETENTION
     sql = (ROOT / "scripts" / "rule_scores" / "extract.sql").read_text(encoding="utf-8")
     assert re.findall(r"interval '(\d+) days'", sql) == [str(rs.RETENTION.days)]
+
+
+FLOOR = "2026-10-31T16:00:00+00:00"  # 新加坡 11/01 0 点
+
+
+def test_the_window_starts_at_the_later_of_thirty_days_back_and_the_november_floor():
+    assert rs.SINCE_FLOOR == rs._time(FLOOR)
+    assert rs.window_start(rs._time("2026-11-20T00:00:00+00:00")) == rs._time(FLOOR)  # 减 30 天是 10/21，早于下限
+    assert rs.window_start(rs._time("2026-12-05T00:00:00+00:00")) == rs._time("2026-11-05T00:00:00+00:00")
+    edge = rs._time("2026-11-30T16:00:00+00:00")  # 新加坡 12/01 0 点：两边正好相等
+    assert rs.window_start(edge) == rs._time(FLOOR) == edge - rs.RETENTION
+    assert rs.window_start(rs._time("2026-11-30T16:00:01+00:00")) > rs._time(FLOOR)
+
+
+def test_population_starts_at_the_floor_before_december_and_thirty_days_back_after():
+    rows = base() + [event("e-oct25", DRI, "2026-10-25T00:00:00+00:00"),
+                     event("e-before-floor", DRI, "2026-10-31T15:59:59+00:00"),
+                     event("e-at-floor", DRI, FLOOR),
+                     event("e-nov04", DRI, "2026-11-04T00:00:00+00:00"),
+                     event("e-nov06", DRI, "2026-11-06T00:00:00+00:00")]
+    facts = rs.load(rows)
+
+    def ids(as_of: str) -> list[str]:
+        return [write.write_id for write in rs.population(facts, rs._time(as_of))]
+
+    assert ids("2026-11-20T00:00:00+00:00") == ["e-at-floor", "e-nov04", "e-nov06"]
+    assert ids("2026-12-05T00:00:00+00:00") == ["e-nov06"]
+
+
+def test_facts_must_reach_back_to_the_window_start_floor_or_thirty_days(tmp_path):
+    def run(at: str, since: str, name: str) -> int:
+        rows = base() + [{"t": "extracted", "at": at, "since": since}, event("e1", DRI, t(10))]
+        facts_file = tmp_path / f"{name}.jsonl"
+        facts_file.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        try:
+            return rs.main(["--facts", str(facts_file), "--out", str(tmp_path / name)])
+        except SystemExit as exc:
+            return exc.code
+
+    nov20, dec05 = "2026-11-20T00:00:00+00:00", "2026-12-05T00:00:00+00:00"
+    assert run(nov20, FLOOR, "nov-floor") == 0  # extract.sql 在 12/01 前给的就是下限
+    assert run(nov20, "2026-10-21T00:00:00+00:00", "nov-earlier") == 0  # 比窗口开头早的事实只是多，不拒
+    assert run(nov20, "2026-10-31T17:00:00+00:00", "nov-short") != 0
+    assert run(dec05, "2026-11-05T00:00:00+00:00", "dec-exact") == 0
+    assert run(dec05, "2026-11-05T01:00:00+00:00", "dec-short") != 0
+
+
+def test_the_since_floor_matches_extract_sql():
+    sql = (ROOT / "scripts" / "rule_scores" / "extract.sql").read_text(encoding="utf-8")
+    assert re.findall(r"GREATEST\(.*?timestamptz '([^']+)'\)", sql) == ["2026-10-31 16:00:00+00"]
+    assert rs._time("2026-10-31 16:00:00+00:00") == rs.SINCE_FLOOR

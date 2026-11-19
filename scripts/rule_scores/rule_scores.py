@@ -16,7 +16,8 @@
 
 later_* 两项要写入满 7 天才打；不满的这次不出分，下次重跑再补。满不满按取数时刻（extract.sql 输出的 extracted 行）算，
 不能晚于它：之后的读与引用不在事实里。测试身份（显示名含「测试」）的写入不进母体，
-它们的读与引用也不算。
+它们的读与引用也不算。母体只取判定时刻往前 RETENTION（30 天）内的写入，事实的起算日（extracted 行的 since，
+extract.sql 按取数时刻减 30 天算）晚于这个窗口的开头就拒绝。
 
 用法（仓库根目录）：
 
@@ -42,6 +43,10 @@ from memory_service_runtime.governed import (
 )
 
 WINDOW = timedelta(days=7)
+# 只给最近 30 天的写入打分：Langfuse 生产 trace 满 30 天整条删（scripts/langfuse_daily/expire.py），更老的写入再打分，
+# publish.py 找不到它的 trace，会在 rule-scores-backfill 里把删掉的补建回来。同 lf_common.RETENTION 与 extract.sql 里
+# 算 since 的间隔，测试守着三处一致。
+RETENTION = timedelta(days=30)
 # 责任对象：有责任人、有生命周期的执行与目标类对象。Company、Strategy、ResponsibilityUnit 是顶层与结构，不算。
 RESPONSIBLE_TYPES = frozenset({"LongTermGoal", "PeriodGoal", "Mission", "Task", "Activity"})
 SCORE_NAMES = ("has_basis", "attached_right", "later_read", "later_cited")
@@ -105,6 +110,7 @@ class Facts:
     reads: dict[str, list[Use]] = field(default_factory=lambda: defaultdict(list))
     cites: dict[str, list[Use]] = field(default_factory=lambda: defaultdict(list))
     extracted_at: datetime | None = None
+    since: datetime | None = None  # 事实的起算日：比它早的写入、读与引用都不在事实里
 
     def is_test(self, principal_id: str) -> bool:
         return bool(self.principals.get(principal_id, {}).get("test"))
@@ -151,6 +157,7 @@ def load(rows: Iterable[dict[str, Any]]) -> Facts:
                                            row.get("receipt_id")))
         elif kind == "extracted":
             facts.extracted_at = _time(row["at"])
+            facts.since = _time(row.get("since"))
         else:
             raise ValueError(f"unknown fact kind: {kind}")
     for items in facts.revisions.values():
@@ -250,8 +257,9 @@ def later_cited(facts: Facts, write: Write) -> Score:
                  "、".join(f"{name} {count}" for name, count in sorted(via.items())) + "）")
 
 
-def population(facts: Facts) -> list[Write]:
-    return sorted((write for write in facts.writes if not facts.is_test(write.principal_id)),
+def population(facts: Facts, as_of: datetime) -> list[Write]:
+    since = as_of - RETENTION
+    return sorted((write for write in facts.writes if write.at >= since and not facts.is_test(write.principal_id)),
                   key=lambda write: (write.at, write.write_id))
 
 
@@ -264,7 +272,7 @@ def score_write(facts: Facts, write: Write, as_of: datetime) -> list[Score]:
 
 def score_all(facts: Facts, as_of: datetime) -> list[dict[str, Any]]:
     rows = []
-    for write in population(facts):
+    for write in population(facts, as_of):
         for score in score_write(facts, write, as_of):
             rows.append({"write_kind": write.kind, "write_id": write.write_id, "receipt_id": write.receipt_id,
                          "principal_type": facts.principal_type(write.principal_id), "category": write.category,
@@ -285,7 +293,7 @@ def baseline(facts: Facts, rows: list[dict[str, Any]], as_of: datetime) -> dict[
         for key in ("all", f"principal:{row['principal_type']}", f"category:{group}",
                     f"principal:{row['principal_type']}/category:{group}"):
             by[(row["name"], key)].append(row["value"])
-    writes = population(facts)
+    writes = population(facts, as_of)
     mature = [write for write in writes if write.at + WINDOW <= as_of]
     snapshots = [write for write in writes if write.kind == "snapshot"]
     reasons = Counter(code for row in rows if row["name"] == "attached_right" for code in row["reasons"])
@@ -303,7 +311,7 @@ def baseline(facts: Facts, rows: list[dict[str, Any]], as_of: datetime) -> dict[
         "assignments_revoked_without_time": sum(not item.active and item.revoked_at is None
                                                 for item in facts.assignments),
     }
-    return {"as_of": as_of.isoformat(), "window_days": WINDOW.days,
+    return {"as_of": as_of.isoformat(), "window_days": WINDOW.days, "retention_days": RETENTION.days,
             "writes": {"total": len(writes), "events": len(writes) - len(snapshots), "snapshots": len(snapshots),
                        "mature": len(mature)},
             "rates": {name: {key: _rate(values) for (score, key), values in sorted(by.items()) if score == name}
@@ -314,7 +322,7 @@ def baseline(facts: Facts, rows: list[dict[str, Any]], as_of: datetime) -> dict[
 
 def render(report: dict[str, Any]) -> str:
     lines = [f"# world 写入规则分基线（截至 {report['as_of']}，窗口 {report['window_days']} 天）", "",
-             (f"母体：写入 {report['writes']['total']} 条（事件 {report['writes']['events']}、快照 "
+             (f"母体：最近 {report['retention_days']} 天的写入 {report['writes']['total']} 条（事件 {report['writes']['events']}、快照 "
               f"{report['writes']['snapshots']}），满 7 天的 {report['writes']['mature']} 条。"), ""]
     for name, groups in report["rates"].items():
         lines += [f"## {name}", "", "| 分组 | 通过 | 总数 | 通过率 |", "| --- | --- | --- | --- |"]
@@ -346,6 +354,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--as-of 要带时区")
     if facts.extracted_at is not None and as_of > facts.extracted_at:
         parser.error(f"--as-of 晚于取数时刻 {facts.extracted_at.isoformat()}")
+    if facts.since is not None and facts.since > as_of - RETENTION:
+        parser.error(f"事实从 {facts.since.isoformat()} 起，不够 {as_of.isoformat()} 往前 {RETENTION.days} 天的母体")
     rows = score_all(facts, as_of)
     report = baseline(facts, rows, as_of)
     args.out.mkdir(parents=True, exist_ok=True)

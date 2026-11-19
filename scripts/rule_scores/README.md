@@ -11,6 +11,11 @@
 
 判法细节见 `rule_scores.py` 的模块说明。`later_*` 写入满 7 天才打，不满的下次重跑补上；满不满按取数时刻算。
 
+只给最近 30 天的写入打分（11/19 起）：Langfuse 生产 trace 满 30 天整条删（`scripts/langfuse_daily/`），更老的写入再打分，
+`publish.py` 找不到它的 trace，会在 `rule-scores-backfill` 里把删掉的补建回来。起算日不再由命令行给：`extract.sql`
+用取数时刻减 30 天算出 `since`，和取数时刻一起写进 `extracted` 那一行；给了 `-v since` 直接报错退出，没跟着改的旧
+`run.sh` 会失败而不是照旧补建。`rule_scores.py` 只取判定时刻往前 30 天内的写入，事实的 `since` 晚于这个窗口的开头就拒绝。
+
 `not_corrected`（7 天内没被更正）本人 11/17 定先不打：11 月库里一条更正都没有，恒为过。要恢复从 git 历史取回。
 
 ## 为什么放在这里
@@ -28,7 +33,7 @@
 取数在 app-host-1 上用只读备份身份连 app-host-4，SQL 从本机经 stdin 送过去，结果回到本机；密码只在主机上从文件读：
 
 ```bash
-ssh prod-host 'cd /srv/app/apps/tkos-prod-world-ontology && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U tkos_prod_world_ontology_backup -d tkos_prod_world_ontology -v scope=a92430fd-e1fc-4a42-8a04-bc2faa0a34cc -v since="2026-10-31 16:00+00" -f -' < scripts/rule_scores/extract.sql | grep -v '^$' > facts.jsonl
+ssh prod-host 'cd /srv/app/apps/tkos-prod-world-ontology && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U tkos_prod_world_ontology_backup -d tkos_prod_world_ontology -v scope=a92430fd-e1fc-4a42-8a04-bc2faa0a34cc -f -' < scripts/rule_scores/extract.sql | grep -v '^$' > facts.jsonl
 ```
 
 ```bash

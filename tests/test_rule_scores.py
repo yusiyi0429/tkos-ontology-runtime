@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -206,3 +207,36 @@ def test_as_of_defaults_to_the_extraction_time_and_cannot_run_ahead_of_it(tmp_pa
         assert exc.code != 0
     else:
         raise AssertionError("as_of 晚于取数时刻应拒绝")
+
+
+def test_only_writes_inside_the_last_thirty_days_are_scored():
+    """Langfuse 生产 trace 满 30 天删：更老的写入打了分，publish.py 会在 rule-scores-backfill 把删掉的 trace 补建回来。"""
+    as_of = "2026-12-20T00:00:00+00:00"
+    rows = base() + [event("e-31d", DRI, t(19)), event("e-29d", DRI, t(21))]
+    got = scores(rows, as_of)
+    assert {write_id for write_id, _ in got} == {"e-29d"}
+    report = rs.baseline(rs.load(rows), list(got.values()), rs._time(as_of))
+    assert report["writes"]["total"] == 1
+
+
+def test_facts_must_reach_back_thirty_days_from_the_judging_time(tmp_path):
+    def run(since: str, name: str) -> int:
+        rows = base() + [{"t": "extracted", "at": "2026-12-20T00:00:00+00:00", "since": since}, event("e1", DRI, t(25))]
+        facts_file = tmp_path / f"{name}.jsonl"
+        facts_file.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        try:
+            return rs.main(["--facts", str(facts_file), "--out", str(tmp_path / name)])
+        except SystemExit as exc:
+            return exc.code
+
+    assert run("2026-11-20T00:00:00+00:00", "exact") == 0  # extract.sql 给的就是取数时刻减 30 天
+    assert run("2026-11-21T00:00:00+00:00", "short") != 0
+
+
+def test_the_retention_window_matches_langfuse_expiry_and_extract_sql():
+    lspec = importlib.util.spec_from_file_location("lf_common", ROOT / "scripts" / "langfuse_daily" / "lf_common.py")
+    lf_common = importlib.util.module_from_spec(lspec)
+    lspec.loader.exec_module(lf_common)
+    assert rs.RETENTION == lf_common.RETENTION
+    sql = (ROOT / "scripts" / "rule_scores" / "extract.sql").read_text(encoding="utf-8")
+    assert re.findall(r"interval '(\d+) days'", sql) == [str(rs.RETENTION.days)]

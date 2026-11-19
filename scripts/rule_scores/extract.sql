@@ -2,13 +2,18 @@
 --
 -- 每行一个 JSON，t 标明是哪类事实。只取 id、类型、时刻与计数，不取事件正文、快照正文与显示名
 -- （主体只带「是否测试身份」一项）。母体口径同第一轮取样（artifacts/langfuse-eval-round1-20261113/sample.sql）：
--- 生产 scope，外部事件按 recorded_at、快照修订按 valid_from 不早于 :since，去掉显示名含「测试」的主体。
+-- 生产 scope，外部事件按 recorded_at、快照修订按 valid_from 不早于 since，去掉显示名含「测试」的主体。
 --
--- 变量：scope（生产 scope 的 scope_id；tenant_id 可改名，不当键，A27）、since（如 2026-10-31 16:00+00）。
+-- 变量：scope（生产 scope 的 scope_id；tenant_id 可改名，不当键，A27）。
+-- since 不再由命令行给：取数时刻减 30 天（同 rule_scores.RETENTION）。Langfuse 生产 trace 满 30 天删，
+-- 更老的写入打了分，publish.py 会在 rule-scores-backfill 里把删掉的 trace 补建回来。
 \set ON_ERROR_STOP on
 \if :{?scope}
 \else
 DO $$BEGIN RAISE EXCEPTION '缺 -v scope=<生产 scope 的 scope_id>（A27 起不再按 -v tenant 取）'; END$$;
+\endif
+\if :{?since}
+DO $$BEGIN RAISE EXCEPTION '不再收 -v since：起算日是取数时刻减 30 天（11/19 起），去掉 run.sh 里的 -v since'; END$$;
 \endif
 \pset footer off
 \t on
@@ -19,8 +24,11 @@ SET LOCAL statement_timeout = '60s';
 -- 只读事务里不能建临时视图：scope 用 \gset 取进变量；库里没有这个 scope 时取不到，后面引用未设的变量报错退出
 SELECT scope_id AS prod_scope FROM gov_scopes WHERE scope_id = :'scope' \gset
 
--- 取数时刻：判「满 7 天」不能晚于它（之后的读与引用不在这份事实里）
-SELECT json_build_object('t', 'extracted', 'at', clock_timestamp());
+-- 取数时刻：判「满 7 天」不能晚于它（之后的读与引用不在这份事实里）。起算日 since 由同一个时刻减 30 天：
+-- 按 UTC 减，正好 30×24 小时，同 Python 的 timedelta（会话时区有夏令时也不差一小时）。
+SELECT n.at AS extracted_at, (n.at AT TIME ZONE 'UTC' - interval '30 days') AT TIME ZONE 'UTC' AS since
+  FROM (SELECT clock_timestamp() AS at) n \gset
+SELECT json_build_object('t', 'extracted', 'at', :'extracted_at'::timestamptz, 'since', :'since'::timestamptz);
 
 -- 主体：只带类型与是否测试身份
 SELECT json_build_object('t', 'principal', 'principal_id', p.principal_id, 'principal_type', p.principal_type,

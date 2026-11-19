@@ -463,8 +463,8 @@ def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool
     预检默认不通过（停在第 3 步）；通过的话，下一步的 docker stop 假 docker 不认（停在第 5 步）。"""
     host, app, release = tmp_path / "host", tmp_path / "app", "20261112.1"
     (host / "deploy").mkdir(parents=True)
-    for name in ("lib.sh", "h6-swap.sh", "image_refs.py", "reads.py", "auth_probe.py", "fingerprint-tables.sql",
-                 "snapshot-rows.sql", "credentials-rows.sql", "scope-fingerprint.sql"):
+    for name in ("lib.sh", "h6-swap.sh", "image_refs.py", "reads.py", "auth_probe.py", "ops_reader.py",
+                 "fingerprint-tables.sql", "snapshot-rows.sql", "credentials-rows.sql", "scope-fingerprint.sql"):
         shutil.copy2(KIT / name, host / name)
     (app / "secrets").mkdir(parents=True)
     for name, text in NEW_DEPLOY.items():
@@ -613,7 +613,7 @@ exit 1
 
 def run_h1(tmp_path: Path, new_version: str | None, live_openapi: str, openapi_version: str = "0.11.1"):
     host = kit(tmp_path)
-    for name in ("h1-readonly.sh", "auth_probe.py", "scope-fingerprint.sql"):
+    for name in ("h1-readonly.sh", "auth_probe.py", "ops_reader.py", "scope-fingerprint.sql"):
         shutil.copy2(KIT / name, host / name)
     text = (host / "kit.env").read_text(encoding="utf-8").replace("OPENAPI_VERSION=0.10.0", f"OPENAPI_VERSION={openapi_version}")
     (host / "kit.env").write_text(text, encoding="utf-8")
@@ -848,7 +848,7 @@ def containers_host(tmp_path: Path, script: str, env_lines: dict[str, str], cont
     """kit() 的套件（新版有 images.mcp）加上 script（h1 或 h7）；.env 写 env_lines，三个容器是 containers。
     prev_mcp=True 时换前那一版是有 world-mcp 名字的新命名构建（v0.11.1），否则是旧名的 20261111.2。"""
     host = kit(tmp_path)
-    for name in (script, "auth_probe.py", "scope-fingerprint.sql"):
+    for name in (script, "auth_probe.py", "ops_reader.py", "scope-fingerprint.sql"):
         shutil.copy2(KIT / name, host / name)
     text = (host / "kit.env").read_text(encoding="utf-8").replace("OPENAPI_VERSION=0.10.0", f"OPENAPI_VERSION={VERSION}")
     (host / "kit.env").write_text(text, encoding="utf-8")

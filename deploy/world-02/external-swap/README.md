@@ -96,6 +96,19 @@ h6 停下会打印「停下：…」和当前阶段的回退命令，不自动�
 
 h6 遇到留下的东西照旧停，不会自己调这个脚本。这个脚本只用于 swap；cutover 没有回到旧栈这条路，停下照上一节报本人。
 
+## 读取用的凭证（D2，2026-11-19 起）
+
+各 scope 的读取一律用每个读取目录（`kit.env` 的 `READ_DIRS`）里的只读 Agent `ops-verify`（显示名「world 运维核对（读取）」）：每次用之前先拿它调一次 `GET /v1/whoami`，核答出来的主体是 `ids.json` 里 `ops-verify` 的 `principal_id`、凭证级别是 `read`（`ops_reader.reader`；只看文件名的话，有人把天枢的凭证拷成 `ops-verify.token`，输出照样写 `ops-verify`）。h1 第 7 节、h6 第 4 步核它（`auth_probe.py`），h6 第 4 步（换前）、h7 第 3 步（换后）用它全量读（`reads.py`），h7 第 5 步的 whoami、5b 的公司全局取材也用它。键名写死在 `ops_reader.py`，三处都从它取；要换键名就改代码、走 PR，不放进 `kit.env`。
+
+- 为什么不借天枢的：以前取「第一枚能认证的 Agent 凭证，天枢的排前面」，换版核对的读取就都记在天枢名下。生产 Langfuse 11/12–11/19 `caller:tianshu` 的 5,473 条根节点里，有 5,218 条是三次换版 h7 的逐对象核对。P7 要量的正是这种共用凭证，它也会搅乱天枢自己的健康数据。换前、换后都是 `ops-verify` 读，前后比对的口径不变。
+- 不退回借用：哪个目录的 `ids.json` 没有它、没有 `ops-verify.token`、文件是空的、它认证不了，或文件里不是它自己的只读凭证，`auth_probe.py` 在那个目录那一行下面写明目录和补法，h1 第 7 节报「不对」，h6 第 4 步停下（还没停服务），`reads.py` 退出，h7 第 5、5b 步报 `"ok": false`。都不改用别的主体的凭证。
+- 凭证 90 天，2027-02-17 到期。补法：
+  - 没有这个主体、没有凭证文件：照那个目录里 O1 的追加清单（`principals-*-20261119.json`）用 `deploy/world-02/add-principals.sh` 重跑（`deploy/world-02/README.md` 第 12 节；已加过的主体跳过，没有凭证文件的签一枚）。
+  - 凭证文件是空的：先删掉它再照上一条重跑。`add-principals.sh` 只跳过非空的文件，控制面签发时又不覆盖已有文件（`TOKEN_FILE_EXISTS`），不删就签不出来。
+  - 过期、吊销了，或文件里不是它自己的只读凭证：`tkos-governed-control issue-credential --scope-id <scope> --principal-id <ops-verify 的 principal_id> --read-only --label ops-verify --expires-in-days 90 --token-file <新文件> --reason …` 签一枚新的（`deploy/world-02/credential-operations.md`「签发与轮换」），放到 `<目录>/ops-verify.token`（部署用户、0600）。报错里已填好这个目录的 scope 与 principal_id。
+  - 还没到期、想提前换：`list-credentials` 查出凭证 id，`rotate-credential --scope-id … --credential-id … --expires-in-days 90 --token-file <新文件> --reason …`。它只认当前有效的凭证，过期或吊销以后用不了。
+- 照旧用各自凭证的：`auth_probe.py` 的逐个 whoami、h7 第 4 步的 `smoke.py --probe-only`。这两步就是要核每枚凭证都能认证。
+
 ## 没做到的
 
 - 主机上没跑过：本机用隔离 PG、MinIO 和 `world-02-20261109.1-amd64` 镜像按 cutover 跑通过一遍（见 PR），app-host-4、app-host-3 没连过。
@@ -103,4 +116,5 @@ h6 遇到留下的东西照旧停，不会自己调这个脚本。这个脚本�
 - `h6-clear-leftovers.sh`（11/19）只在本机用假 docker 跑过（`tests/test_world_swap_clear_leftovers.py`：.env 没拷回、部署文件没拷回、容器不是换前那一版或不 healthy、库多了迁移都停下不挪；都拷回后挪开，h6、h1 不再报「已存在」），没在 app-host-1 上跑过，下次换版真停下时第一次用。
 - cutover 模式要求 `.env` 里那一版的 API 镜像带 PG 客户端（新部署文件的 db-backup 用它）；11/11 那次 cutover 的版本没有，不能再用这一版套件重跑。
 - 按 digest 引用只在本机 Docker（containerd 镜像库）上实测过；主机 app-host-1 是 containerd 镜像库是推断（11/11 h6 在主机上核加载后的镜像 id 与本机构建的一致），h1 第 2 节会实测一次。
-- 自带库时期的 `credentials-rows.sql` 等 SQL 和 `reads.py`、`diffs.py`、`auth_probe.py` 原样搬来（`diffs.py` 的预期改从 `kit.env` 读）。每趟特有的核对（例如某次登录页改版）不在模板里，按需加到 h7。
+- 自带库时期的 `credentials-rows.sql` 等 SQL 和 `reads.py`、`diffs.py`、`auth_probe.py` 是搬来的（`diffs.py` 的预期改从 `kit.env` 读）；11/19 起 `reads.py`、`auth_probe.py` 的读取凭证改由 `ops_reader.py` 定（见上文「读取用的凭证」）。每趟特有的核对（例如某次登录页改版）不在模板里，按需加到 h7。
+- 读取改用 `ops-verify`（11/19）只在本机用桩 API 跑过（`tests/test_world_swap_ops_reader.py`：有天枢也选 `ops-verify`；没有它、没有凭证文件、文件是空的、认证不了、文件里是天枢的或不是只读的凭证都停下，不借别的凭证；h1、h6、h7 照这样报），没在 app-host-1 上跑过，下次换版第一次用。

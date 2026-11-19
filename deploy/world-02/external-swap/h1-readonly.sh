@@ -218,7 +218,7 @@ elif [ -z "${READ_DIRS:-}" ]; then
   echo "READ_DIRS 为空：不做"
 else
   # shellcheck disable=SC2086
-  python3 "$HERE/auth_probe.py" record http://127.0.0.1:$API_PORT "$READ_ROOT" - h1 $READ_DIRS || no "有读取目录没有能认证的 Agent 凭证"
+  python3 "$HERE/auth_probe.py" record http://127.0.0.1:$API_PORT "$READ_ROOT" - h1 $READ_DIRS || no "有读取目录没有能认证的 ops-verify（哪个目录、怎么补见上面）"
 fi
 
 if [ "$bad" = 0 ]; then echo READONLY_OK; else echo READONLY_CHECK_FAILED; exit 1; fi

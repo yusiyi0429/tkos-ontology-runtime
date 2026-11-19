@@ -77,7 +77,7 @@ for f in compose.yaml db_admin.py db_backup.sh .env secrets/object-store-access-
   if [ ! -f "$APP/$f" ]; then die "缺 $APP/$f"; fi
 done
 for f in $DEPLOY_FILES; do if [ ! -f "$HERE/deploy/$f" ]; then die "套件里缺 deploy/$f"; fi; done
-for f in reads.py auth_probe.py image_refs.py fingerprint-tables.sql snapshot-rows.sql credentials-rows.sql scope-fingerprint.sql; do
+for f in reads.py auth_probe.py ops_reader.py image_refs.py fingerprint-tables.sql snapshot-rows.sql credentials-rows.sql scope-fingerprint.sql; do
   if [ ! -f "$HERE/$f" ]; then die "缺 $HERE/$f"; fi
 done
 if ! env_problems; then die ".env 的结构不对"; fi

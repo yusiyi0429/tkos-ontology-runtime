@@ -8,7 +8,8 @@
 #   3 h6 换前→换后快照的逐项差异（diffs.py）；swap 另比 h6 换前与本脚本的各 scope 读取；cutover 没有换前读取，
 #     改核备份身份取的指纹在换前快照时等于 BASELINE_FINGERPRINT（h6 已核）、读取全部 200；
 #   4 各 scope 探活（smoke.py --probe-only）；换版前就认证不了的凭证单列，不算失败；
-#   5 whoami、openapi 版本与关键接口；5b 公司全局取材一次，打印耗时（外接后每条语句多一次跨机往返，看它）；
+#   5 whoami（第一个读取目录的 ops-verify）、openapi 版本与关键接口；5b 公司全局取材一次（冒烟 scope 的 ops-verify），
+#     打印耗时（外接后每条语句多一次跨机往返，看它）。第 3 步的读取和这两步只用 ops-verify（ops_reader.py），不借别的主体的凭证；
 #   6 使用采样；7 对外（经 Nginx）：授权服务元数据、/app/mcp 的受保护资源元数据与无令牌 401、登录页 200；
 #     老入口 /mcp 2026-11-18 下线（A13）：它答 410，它的受保护资源元数据不再给（404 或 410）。
 #   会改什么：不写库（读取会更新所用凭证的使用采样 last_used_*，这是正常认证的副作用）；只在本目录写 after-*.json、writes-*.tsv。
@@ -125,13 +126,14 @@ done
 
 echo "== 5 whoami、openapi"
 first=${READ_DIRS%% *}
-python3 - "$BASE" "$OPENAPI_VERSION" "${KEEP_PATHS:-}" "${first:+$READ_ROOT/$first}" <<'EOF' || fail=1
-import json, os, sys, urllib.error, urllib.request
+python3 - "$BASE" "$OPENAPI_VERSION" "${KEEP_PATHS:-}" "${first:+$READ_ROOT/$first}" "$HERE" <<'EOF' || fail=1
+import json, sys, urllib.error, urllib.request
 base, version, keep, out = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4]
-def get(path, token=None):
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
+sys.path.insert(0, sys.argv[5])
+import ops_reader
+def get(path):
     try:
-        with urllib.request.urlopen(urllib.request.Request(base + path, headers=headers), timeout=60) as response:
+        with urllib.request.urlopen(base + path, timeout=60) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
         return exc.code, b""
@@ -141,28 +143,28 @@ missing = [p for p in keep if p not in api.get("paths", {})]
 result = {"openapi_version": (api.get("info") or {}).get("version"), "key_paths_missing": missing}
 ok = result["openapi_version"] == version and not missing
 if out:
-    ids = json.load(open(os.path.join(out, "ids.json"), encoding="utf-8"))
-    keys = [k for k, p in sorted(ids["principals"].items()) if p.get("type") == "agent" and os.access(os.path.join(out, f"{k}.token"), os.R_OK)]
-    token = open(os.path.join(out, f"{keys[0]}.token"), encoding="utf-8").read().strip() if keys else None
-    w_status, w_body = get("/v1/whoami", token) if token else (0, b"")
-    who = json.loads(w_body) if w_status == 200 else {}
-    result.update(whoami=w_status, whoami_has_usage="last_used_at" in (who.get("credential") or {}))
-    ok = ok and w_status == 200
+    try:
+        _, _, who = ops_reader.reader(base, out)       # 调 whoami，并核答出来的是 ops-verify 自己的只读凭证
+    except ops_reader.Unavailable as exc:
+        print(json.dumps({"ok": False, **result, "reader": ops_reader.KEY, "reason": str(exc)}, ensure_ascii=False))
+        sys.exit(1)
+    result.update(reader=ops_reader.KEY, whoami=200, whoami_has_usage="last_used_at" in (who.get("credential") or {}))
 print(json.dumps({"ok": ok, **result}, ensure_ascii=False))
 sys.exit(0 if ok else 1)
 EOF
 
-echo "== 5b 公司全局取材（冒烟 scope 的 Agent 凭证，只读；打印耗时）"
+echo "== 5b 公司全局取材（冒烟 scope 的 ops-verify，只读；打印耗时）"
 if [ -f "$READ_ROOT/out-smoke/ids.json" ]; then
-  python3 - "$BASE" "$READ_ROOT/out-smoke" <<'EOF' || fail=1
-import json, os, sys, time, urllib.error, urllib.request
+  python3 - "$BASE" "$READ_ROOT/out-smoke" "$HERE" <<'EOF' || fail=1
+import json, sys, time, urllib.error, urllib.request
 base, out = sys.argv[1:3]
-ids = json.load(open(os.path.join(out, "ids.json"), encoding="utf-8"))
-keys = [k for k, p in sorted(ids["principals"].items()) if p.get("type") == "agent" and os.path.isfile(os.path.join(out, f"{k}.token"))]
-if not keys:
-    print(json.dumps({"ok": False, "reason": "冒烟 scope 没有 Agent 凭证文件"}, ensure_ascii=False))
+sys.path.insert(0, sys.argv[3])
+import ops_reader
+try:
+    smoke_scope, token, _ = ops_reader.reader(base, out)   # 先核文件里是 ops-verify 自己的只读凭证，再取材
+except ops_reader.Unavailable as exc:
+    print(json.dumps({"ok": False, "reader": ops_reader.KEY, "reason": str(exc)}, ensure_ascii=False))
     sys.exit(1)
-token = open(os.path.join(out, f"{keys[0]}.token"), encoding="utf-8").read().strip()
 body = json.dumps({"question": "换版核对：列出本公司的对象与负责人", "object_limit": 5, "max_chars": 4000}).encode()
 timings, status, result = [], 0, {}
 for _ in range(3):
@@ -176,9 +178,9 @@ for _ in range(3):
         status, result = exc.code, {}
     timings.append(round((time.monotonic() - started) * 1000))
 scope = (result.get("scope") or {}).get("scope_id")
-ok = status == 200 and result.get("interface_version") == "tkos.world-company-context/0.1" and scope == ids["scope_id"]
-print(json.dumps({"ok": ok, "status": status, "elapsed_ms": timings, "budget_ms": 1500,
-                  "within_budget": max(timings) <= 1500, "scope_matches_smoke": scope == ids["scope_id"]}, ensure_ascii=False))
+ok = status == 200 and result.get("interface_version") == "tkos.world-company-context/0.1" and scope == smoke_scope
+print(json.dumps({"ok": ok, "reader": ops_reader.KEY, "status": status, "elapsed_ms": timings, "budget_ms": 1500,
+                  "within_budget": max(timings) <= 1500, "scope_matches_smoke": scope == smoke_scope}, ensure_ascii=False))
 sys.exit(0 if ok else 1)
 EOF
 else

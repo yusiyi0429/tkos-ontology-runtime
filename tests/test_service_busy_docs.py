@@ -19,7 +19,7 @@ AGENT_DOCS = ["docs/nexus-collaboration.md", "docs/clark-workspace-integration.m
 # 技能随插件发版才到成员手里。#417 去掉了 /app/mcp 的 instructions，服务忙怎么办只剩技能里写。
 SKILLS = ROOT / "plugins" / "world" / "skills"
 # 例外只减不加，写明原因与票号。
-NOT_YET = {"world-source-extract": "A26 约定这次不碰：#461（ADR-0025 PR 3）刚改过它，另开 PR 补上后删掉这项例外"}
+NOT_YET: dict[str, str] = {}
 WORLD_TOOL = re.compile(r"\bworld_[a-z_]+")
 SKILLS_CALLING_WORLD = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md") if WORLD_TOOL.search(p.read_text()))
 

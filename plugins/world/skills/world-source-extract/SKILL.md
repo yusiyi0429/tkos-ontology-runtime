@@ -66,3 +66,9 @@ Windows PowerShell 没有 heredoc，且管道可能改写中文编码：先用�
 交回后读 `GET <base_url>/v1/status`，每 3 秒一次，最多 20 次（约 1 分钟），直到 `submitted` 为 0。到上限仍不为 0，就停止轮询，如实告诉本人“组件尚未送出这些结果”，并说明组件窗口显示的状态；不要重交。再用 world 连接的 `world_app_sources_imports`（按 selection_id）和 `world_app_sources_result` 核对：`source_item_id`、`source_version` 与交回的 item_id/item_version 一致，并分别说明已交回、组件已送出、world 已接收、业务读回和待本人事项；没有读回就说未核实。`world_app_sources_runs` 里仍有 `extraction_pending` 时，如实说还有多少条待提炼。
 
 回复只写数量、结果和本人需要做的事，不贴原文、密钥或路径。所有 Agent 都关闭时组件保持待提炼并显示覆盖缺口，这不是“没有工作”。
+
+## 服务忙
+
+这里说的是核对时调的 world 工具，组件本机通道的 503（`authorization_unavailable`、`target_unavailable` 等）仍按上面停止；world 插件的后台自动整理轮没有 world 连接，不走这一节。
+
+`world_app_sources_imports`、`world_app_sources_result`、`world_app_sources_runs` 都只读，不写任何东西。返回 `SERVICE_BUSY`（503，服务忙，什么都没提交，带 `retry_after_seconds`）时，先等够这些秒，再用原参数原样重读；仍忙就按新给的秒数再等，最多三轮，之后停止核对，如实说明 world 服务忙。`EVIDENCE_UNAVAILABLE`（证据存储或数据库不可用）不是忙，没有等多久的说法，如实说明，不连续重试。两种情况都说读回未核实，已交回和组件已送出的照实分开说；这不是组件没送出，也不是 world 没接收，不要因此向组件重交。

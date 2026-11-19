@@ -56,7 +56,8 @@ uv run python scripts/langfuse_daily/expire.py --data DIR --apply               
 首次装的顺序：
 
 1. 把本目录的 `lf_common.py`、`daily.py`、`expire.py`、`README.md` 拷到 `ops/langfuse-daily/code/`，生成 `code/SHA256SUMS`；
-   公钥放 `ops/langfuse-daily/langfuse-public-key`。
+   公钥放 `ops/langfuse-daily/langfuse-public-key`，私钥放 `ops/langfuse-daily/langfuse-secret-key`（属主 10001、`0440`）。
+   这对钥匙是给定时任务的，不是服务容器那对（`secrets/langfuse-secret-key` 不挂）；和规则分用同一对还是各一对，在主机上定。
 2. 先补跑 11/11 起的汇总（命令在 `run.sh` 头注释里，套着 `flock`，不和定时任务同时写），核 `data/summary-*.jsonl` 每天一行。
 3. `run.sh --dry-run` 看删除计划：项目名、要删的条数、时刻范围、按原因保留的条数、有没有汇总没覆盖的日子。
 4. 第一次真删之前经本人同意，再装 crontab：新加坡时间 01:30，要在规则分 05:20 开始之前跑完（删除落在规则分取数和

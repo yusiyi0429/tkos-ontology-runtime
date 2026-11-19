@@ -212,15 +212,17 @@ services:
       TKOS_WORLD_PUBLIC_URL: ${TKOS_WORLD_PUBLIC_URL:-}
       # 追踪（A23）：出了回执或失败的治理事务各发一棵、读按规则抽样发一棵树到 Langfuse（请求与答复的正文抹过凭证、
       # 截到 64 KiB、取上下文的答复 2 MiB，挂在 world-mcp 工具节点下的成功请求只记字节数与指纹，成功的 whoami 不记，
-      # 事务节点带表汇总；service.name 是 runtime-api，设了 OTEL_SERVICE_NAME 照它的；memory_service_runtime.tracing），默认关，RUNTIME_API_TRACING=langfuse 才开；和 world-mcp 分开开关，地址、公钥、
-      # 私钥文件共用。RUNTIME_API_TRACING_CALLERS 是服务主体对照表（<主体 id>=<名字>，逗号分隔），定 caller:<名字> 这个 tag；
+      # 事务节点带表汇总；service.name 是 runtime-api，设了 OTEL_SERVICE_NAME 照它的；memory_service_runtime.tracing），默认关，RUNTIME_API_TRACING=langfuse 才开；和 world-mcp 分开开关，地址、环境名
+      # 共用。钥匙用自己的一对（RUNTIME_API_LANGFUSE_PUBLIC_KEY、RUNTIME_API_LANGFUSE_SECRET_KEY_FILE），空着退回共用的
+      # LANGFUSE_PUBLIC_KEY、LANGFUSE_SECRET_KEY_FILE；私钥见下面的 runtime-api-langfuse-secret-key。
+      # RUNTIME_API_TRACING_CALLERS 是服务主体对照表（<主体 id>=<名字>，逗号分隔），定 caller:<名字> 这个 tag；
       # RUNTIME_API_TRACING_READ_SAMPLE_RATE 是读的抽样比例（空着 0.02），空的、慢的读不论比例都记。
       TKOS_RUNTIME_API_TRACING: ${RUNTIME_API_TRACING:-}
       TKOS_RUNTIME_API_TRACING_CALLERS: ${RUNTIME_API_TRACING_CALLERS:-}
       TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE: ${RUNTIME_API_TRACING_READ_SAMPLE_RATE:-}
       TKOS_LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
-      TKOS_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
-      TKOS_LANGFUSE_SECRET_KEY_FILE: ${LANGFUSE_SECRET_KEY_FILE:+/run/secrets/langfuse-secret-key}
+      TKOS_LANGFUSE_PUBLIC_KEY: ${RUNTIME_API_LANGFUSE_PUBLIC_KEY:-${LANGFUSE_PUBLIC_KEY:-}}
+      TKOS_LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse-secret-key
       TKOS_LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-}
       # 用飞书登录（ADR-0023）：三项都给了、对外地址也给了才在登录页出「用飞书登录」，默认关。App Secret 只走文件。
       TKOS_FEISHU_APP_ID: ${FEISHU_APP_ID:-}
@@ -231,8 +233,13 @@ services:
       FORWARDED_ALLOW_IPS: ${RUNTIME_FORWARDED_ALLOW_IPS:-127.0.0.1}
       # 结构化日志（http_request、governed_transaction 等）另写到这个卷里，最多 10 个文件、各 50 MiB，换版不丢。
       TKOS_RUNTIME_LOG_DIR: /var/log/tkos-runtime
-    secrets: [object-store-access-key, object-store-secret-key, object-store-ca, postgres-ca, langfuse-secret-key,
-              feishu-app-secret]
+    secrets:
+      - object-store-access-key
+      - object-store-secret-key
+      - object-store-ca
+      - postgres-ca
+      - {source: runtime-api-langfuse-secret-key, target: langfuse-secret-key}
+      - feishu-app-secret
     volumes:
       - runtime-api-logs:/var/log/tkos-runtime
     ports:
@@ -287,14 +294,16 @@ services:
       TKOS_WORLD_MCP_PORT: "8020"
       TKOS_WORLD_MCP_LOG_DIR: /var/lib/tkos-world-mcp
       # 追踪：每次工具调用发一个 trace 到 Langfuse（tkos_world_mcp.tracing，service.name 是 world-mcp，设了 OTEL_SERVICE_NAME
-      # 照它的），默认关，WORLD_MCP_TRACING=langfuse 才开。
+      # 照它的），默认关，WORLD_MCP_TRACING=langfuse 才开。钥匙用自己的一对（WORLD_MCP_LANGFUSE_PUBLIC_KEY、
+      # WORLD_MCP_LANGFUSE_SECRET_KEY_FILE），空着退回共用的 LANGFUSE_PUBLIC_KEY、LANGFUSE_SECRET_KEY_FILE。
       # 私钥只走文件（下面的 secrets）；Langfuse 不可达只丢 trace，不影响工具调用。
       TKOS_WORLD_MCP_TRACING: ${WORLD_MCP_TRACING:-}
       TKOS_LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
-      TKOS_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
-      TKOS_LANGFUSE_SECRET_KEY_FILE: ${LANGFUSE_SECRET_KEY_FILE:+/run/secrets/langfuse-secret-key}
+      TKOS_LANGFUSE_PUBLIC_KEY: ${WORLD_MCP_LANGFUSE_PUBLIC_KEY:-${LANGFUSE_PUBLIC_KEY:-}}
+      TKOS_LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse-secret-key
       TKOS_LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-}
-    secrets: [langfuse-secret-key]
+    secrets:
+      - {source: world-mcp-langfuse-secret-key, target: langfuse-secret-key}
     volumes:
       - world-mcp-runs:/var/lib/tkos-world-mcp
     ports:
@@ -326,9 +335,13 @@ secrets:
   # PG 走 TLS 时：连接串带 ?sslmode=verify-full&sslrootcert=/run/secrets/postgres-ca，.env 的 POSTGRES_CA_FILE 写 CA 的主机路径。
   postgres-ca:
     file: ${POSTGRES_CA_FILE:-/dev/null}
-  # world-mcp 与 runtime-api 追踪共用的 Langfuse 私钥，也是可选的：.env 的 LANGFUSE_SECRET_KEY_FILE 写主机路径，空着挂 /dev/null，程序不读它。
-  langfuse-secret-key:
-    file: ${LANGFUSE_SECRET_KEY_FILE:-/dev/null}
+  # runtime-api、world-mcp 追踪各用的 Langfuse 私钥，都是可选的，在各自容器里都挂成 /run/secrets/langfuse-secret-key：
+  # .env 里该服务的 *_LANGFUSE_SECRET_KEY_FILE 写主机路径；空着退回共用的 LANGFUSE_SECRET_KEY_FILE；都空着挂 /dev/null，
+  # 追踪开着时程序读到空文件就关掉追踪（tracing is off: … is empty），服务照常。
+  runtime-api-langfuse-secret-key:
+    file: ${RUNTIME_API_LANGFUSE_SECRET_KEY_FILE:-${LANGFUSE_SECRET_KEY_FILE:-/dev/null}}
+  world-mcp-langfuse-secret-key:
+    file: ${WORLD_MCP_LANGFUSE_SECRET_KEY_FILE:-${LANGFUSE_SECRET_KEY_FILE:-/dev/null}}
   # 用飞书登录的 App Secret，可选：.env 的 FEISHU_APP_SECRET_FILE 写主机路径，空着挂 /dev/null，程序不读它。
   feishu-app-secret:
     file: ${FEISHU_APP_SECRET_FILE:-/dev/null}

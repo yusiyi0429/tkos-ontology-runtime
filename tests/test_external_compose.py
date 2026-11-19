@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 import shutil
@@ -93,27 +94,55 @@ def test_object_store_credentials_are_files_and_both_ca_files_are_optional():
     assert secrets["postgres-ca"]["file"] == "${POSTGRES_CA_FILE:-/dev/null}"
 
 
+TRACED = ("runtime-api", "world-mcp")
+# 每个服务各自的 Langfuse 钥匙（O3a，11/19 本人定）：变量前缀，私钥在 compose 里的 secret 名。
+OWN_KEY = {"runtime-api": ("RUNTIME_API", "runtime-api-langfuse-secret-key"),
+           "world-mcp": ("WORLD_MCP", "world-mcp-langfuse-secret-key")}
+
+
 def test_tracing_is_off_by_default_and_its_secret_key_is_an_optional_file():
     mcp = SERVICES["world-mcp"]["environment"]
     assert mcp["TKOS_WORLD_MCP_TRACING"] == "${WORLD_MCP_TRACING:-}" and ENV["WORLD_MCP_TRACING"] == ""
-    assert mcp["TKOS_LANGFUSE_SECRET_KEY_FILE"] == "${LANGFUSE_SECRET_KEY_FILE:+/run/secrets/langfuse-secret-key}"
-    assert "TKOS_LANGFUSE_SECRET_KEY" not in mcp and "LANGFUSE_SECRET_KEY" not in mcp
-    assert SERVICES["world-mcp"]["secrets"] == ["langfuse-secret-key"]
-    assert COMPOSE["secrets"]["langfuse-secret-key"]["file"] == "${LANGFUSE_SECRET_KEY_FILE:-/dev/null}"
     assert ENV["LANGFUSE_BASE_URL"] == "http://192.0.2.65:3000" and ENV["LANGFUSE_SECRET_KEY_FILE"] == ""
-    # runtime-api 也追踪（A23）：自己的开关，默认关；地址、公钥、私钥文件和 world-mcp 是同一套。Worker 不拿任何配置。
+    # runtime-api 也追踪（A23）：自己的开关，默认关；地址、环境名和 world-mcp 是同一套。Worker 不拿任何配置。
     api = SERVICES["runtime-api"]["environment"]
     assert api["TKOS_RUNTIME_API_TRACING"] == "${RUNTIME_API_TRACING:-}" and ENV["RUNTIME_API_TRACING"] == ""
     assert api["TKOS_RUNTIME_API_TRACING_CALLERS"] == "${RUNTIME_API_TRACING_CALLERS:-}"
     assert ENV["RUNTIME_API_TRACING_CALLERS"] == ""
     assert api["TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE"] == "${RUNTIME_API_TRACING_READ_SAMPLE_RATE:-}"
     assert ENV["RUNTIME_API_TRACING_READ_SAMPLE_RATE"] == ""  # 空着是程序里的默认 0.02
-    assert {key: api[key] for key in mcp if key.startswith("TKOS_LANGFUSE_")} == {
-        key: value for key, value in mcp.items() if key.startswith("TKOS_LANGFUSE_")}
-    assert "TKOS_LANGFUSE_SECRET_KEY" not in api and "LANGFUSE_SECRET_KEY" not in api
-    assert "langfuse-secret-key" in SERVICES["runtime-api"]["secrets"]
+    for name in TRACED:
+        environment = SERVICES[name]["environment"]
+        assert environment["TKOS_LANGFUSE_BASE_URL"] == "${LANGFUSE_BASE_URL:-}"
+        assert environment["TKOS_LANGFUSE_ENVIRONMENT"] == "${LANGFUSE_ENVIRONMENT:-}"
+        # 私钥只走 secret 文件：环境里只有容器内的路径，没有私钥本身
+        assert environment["TKOS_LANGFUSE_SECRET_KEY_FILE"] == "/run/secrets/langfuse-secret-key"
+        assert not [key for key in environment if "SECRET_KEY" in key and not key.endswith("_FILE")]
     assert not [key for key in SERVICES["runtime-worker"]["environment"] if "LANGFUSE" in key or "TRACING" in key]
-    assert "langfuse-secret-key" not in SERVICES["runtime-worker"]["secrets"]
+    assert not [item for item in SERVICES["runtime-worker"]["secrets"] if "langfuse" in str(item)]
+
+
+def test_each_traced_service_has_its_own_optional_langfuse_key_that_falls_back_to_the_shared_one():
+    for name, (prefix, secret) in OWN_KEY.items():
+        environment = SERVICES[name]["environment"]
+        assert environment["TKOS_LANGFUSE_PUBLIC_KEY"] == \
+            f"${{{prefix}_LANGFUSE_PUBLIC_KEY:-${{LANGFUSE_PUBLIC_KEY:-}}}}"
+        # 挂到容器里还是原来的路径，程序不用改
+        assert {"source": secret, "target": "langfuse-secret-key"} in SERVICES[name]["secrets"]
+        assert COMPOSE["secrets"][secret]["file"] == \
+            f"${{{prefix}_LANGFUSE_SECRET_KEY_FILE:-${{LANGFUSE_SECRET_KEY_FILE:-/dev/null}}}}"
+        assert ENV[f"{prefix}_LANGFUSE_PUBLIC_KEY"] == "" and ENV[f"{prefix}_LANGFUSE_SECRET_KEY_FILE"] == ""
+        # 别的服务不挂这个私钥
+        assert [other for other, service in SERVICES.items()
+                if secret in [item if isinstance(item, str) else item["source"]
+                              for item in service.get("secrets", [])]] == [name]
+    # 共用的那个 secret 不再有人挂，删掉了
+    assert "langfuse-secret-key" not in COMPOSE["secrets"]
+    release_env = dict(line.split("=", 1) for line in (RELEASE / "external.env.example").read_text(encoding="utf-8")
+                       .splitlines() if line and not line.startswith("#"))
+    for prefix, _ in OWN_KEY.values():
+        assert release_env[f"{prefix}_LANGFUSE_PUBLIC_KEY"] == ""
+        assert release_env[f"{prefix}_LANGFUSE_SECRET_KEY_FILE"] == ""
 
 
 def test_feishu_login_is_off_by_default_only_runtime_api_gets_it_and_its_secret_is_an_optional_file():
@@ -196,15 +225,21 @@ def test_the_example_image_lines_are_what_the_swap_kit_writes_and_accepts(tmp_pa
     assert refs.env_problems(str(env), SHOWN) == []
 
 
-def render(tmp_path: Path, drop: str | None = None) -> dict:
-    """在临时固定目录里用样例 .env（占位换成镜像 id；drop 给了就删掉那个键的一行）渲染 compose。"""
+def render(tmp_path: Path, drop: tuple[str, ...] = (), values: dict[str, str] | None = None) -> dict:
+    """在临时固定目录里用样例 .env（占位换成镜像 id；drop 里的键整行删掉，values 里的键改成给的值）渲染 compose。"""
     for name in ("db_admin.py", "db_backup.sh"):
         shutil.copy2(RELEASE / name, tmp_path / name)
     shutil.copy2(RELEASE / "compose.external.yaml", tmp_path / "compose.yaml")
-    lines = filled_example().splitlines(keepends=True)
-    (tmp_path / ".env").write_text("".join(line for line in lines if not (drop and line.startswith(f"{drop}="))),
-                                   encoding="utf-8")
-    (tmp_path / "secrets").mkdir()
+    values = values or {}
+    lines = []
+    for line in filled_example().splitlines(keepends=True):
+        key = line.split("=", 1)[0]
+        if key in drop:
+            continue
+        lines.append(f"{key}={values[key]}\n" if key in values and not line.startswith("#") else line)
+    assert not set(values) - {line.split("=", 1)[0] for line in lines}, "values 里有样例 .env 没有的键"
+    (tmp_path / ".env").write_text("".join(lines), encoding="utf-8")
+    (tmp_path / "secrets").mkdir(exist_ok=True)
     for name in ("object-store-access-key", "object-store-secret-key"):
         (tmp_path / "secrets" / name).write_text("synthetic", encoding="utf-8")
     result = subprocess.run(
@@ -236,9 +271,106 @@ def test_docker_compose_renders_it_with_the_example_env(tmp_path):
 @pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
 def test_an_env_without_the_world_mcp_line_still_starts_world_mcp_on_the_api_image(tmp_path):
     # 回退拷回的旧 .env、离线包的老用户：没有 WORLD_MCP_IMAGE 照旧能起
-    rendered = render(tmp_path, drop="WORLD_MCP_IMAGE")
+    rendered = render(tmp_path, drop=("WORLD_MCP_IMAGE",))
     assert rendered["services"]["world-mcp"]["image"] == rendered["services"]["runtime-api"]["image"] == \
         SHOWN["runtime"]
+
+
+def langfuse_view(rendered: dict, tmp_path: Path) -> dict[str, tuple[str, str, str]]:
+    """两个追踪服务最终拿到的：(公钥, 容器里的私钥路径, 那个路径上挂的主机文件，相对固定目录)。"""
+    view = {}
+    for name in TRACED:
+        service = rendered["services"][name]
+        # 短写法的 secret 挂在 /run/secrets/<名字>，长写法的 target 没写全路径时也在那下面
+        mounted = {str(Path("/run/secrets") / item.get("target", item["source"])):
+                   rendered["secrets"][item["source"]]["file"] for item in service["secrets"]}
+        path = service["environment"]["TKOS_LANGFUSE_SECRET_KEY_FILE"]
+        source = mounted[path]
+        view[name] = (service["environment"]["TKOS_LANGFUSE_PUBLIC_KEY"], path,
+                      source if source == "/dev/null" else str(Path(source).relative_to(tmp_path)))
+    return view
+
+
+def synthetic_keys(tmp_path: Path, *names: str) -> None:
+    (tmp_path / "secrets").mkdir(exist_ok=True)
+    for name in names:
+        (tmp_path / "secrets" / name).write_text(f"sk-lf-synthetic-{name}", encoding="utf-8")
+
+
+def no_secret_in(rendered: dict, tmp_path: Path) -> None:
+    """私钥只走 secret 文件：渲染结果里（环境、命令、所有服务）找不到任何私钥的内容。"""
+    text = json.dumps(rendered, ensure_ascii=False)
+    for path in (tmp_path / "secrets").glob("*langfuse*"):
+        assert path.read_text(encoding="utf-8") not in text
+
+
+SHARED = {"LANGFUSE_PUBLIC_KEY": "pk-lf-shared", "LANGFUSE_SECRET_KEY_FILE": "./secrets/langfuse-secret-key"}
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
+def test_a_shared_only_env_gives_both_services_the_shared_key_at_the_old_path(tmp_path):
+    # 现在 app-host-1 的 .env 就是这样：新变量没有。两个服务拿到的和改之前一样：共用公钥，共用私钥挂在 /run/secrets/langfuse-secret-key
+    synthetic_keys(tmp_path, "langfuse-secret-key")
+    rendered = render(tmp_path, values=SHARED)
+    shared = ("pk-lf-shared", "/run/secrets/langfuse-secret-key", "secrets/langfuse-secret-key")
+    assert langfuse_view(rendered, tmp_path) == {"runtime-api": shared, "world-mcp": shared}
+    no_secret_in(rendered, tmp_path)
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
+def test_an_env_without_the_new_lines_renders_like_one_with_them_empty(tmp_path):
+    # 回退拷回的旧 .env、离线包的老用户：四行新变量整行没有，也和空着一样退回共用的
+    synthetic_keys(tmp_path, "langfuse-secret-key")
+    with_empty = langfuse_view(render(tmp_path, values=SHARED), tmp_path)
+    new_lines = tuple(f"{prefix}_LANGFUSE_{kind}" for prefix, _ in OWN_KEY.values()
+                      for kind in ("PUBLIC_KEY", "SECRET_KEY_FILE"))
+    assert langfuse_view(render(tmp_path, drop=new_lines, values=SHARED), tmp_path) == with_empty
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
+def test_with_nothing_configured_both_services_get_no_public_key_and_an_empty_file(tmp_path):
+    rendered = render(tmp_path)
+    nothing = ("", "/run/secrets/langfuse-secret-key", "/dev/null")
+    assert langfuse_view(rendered, tmp_path) == {"runtime-api": nothing, "world-mcp": nothing}
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
+def test_each_service_gets_its_own_key_when_given_and_the_shared_one_is_ignored(tmp_path):
+    synthetic_keys(tmp_path, "langfuse-secret-key", "runtime-api-langfuse-secret-key", "world-mcp-langfuse-secret-key")
+    rendered = render(tmp_path, values={
+        **SHARED,
+        "RUNTIME_API_LANGFUSE_PUBLIC_KEY": "pk-lf-runtime-api",
+        "RUNTIME_API_LANGFUSE_SECRET_KEY_FILE": "./secrets/runtime-api-langfuse-secret-key",
+        "WORLD_MCP_LANGFUSE_PUBLIC_KEY": "pk-lf-world-mcp",
+        "WORLD_MCP_LANGFUSE_SECRET_KEY_FILE": "./secrets/world-mcp-langfuse-secret-key"})
+    assert langfuse_view(rendered, tmp_path) == {
+        "runtime-api": ("pk-lf-runtime-api", "/run/secrets/langfuse-secret-key",
+                        "secrets/runtime-api-langfuse-secret-key"),
+        "world-mcp": ("pk-lf-world-mcp", "/run/secrets/langfuse-secret-key", "secrets/world-mcp-langfuse-secret-key")}
+    no_secret_in(rendered, tmp_path)
+    # 共用的私钥文件哪个服务都不挂
+    assert [secret for secret in rendered["secrets"].values()
+            if secret["file"] == str(tmp_path / "secrets" / "langfuse-secret-key")] == []
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
+def test_a_service_without_its_own_key_keeps_the_shared_one_while_the_other_switches(tmp_path):
+    # 换版时可以一个一个切：只给了 runtime-api 的，world-mcp 照旧用共用的；不共用的那个服务不需要共用变量
+    synthetic_keys(tmp_path, "langfuse-secret-key", "runtime-api-langfuse-secret-key", "world-mcp-langfuse-secret-key")
+    view = langfuse_view(render(tmp_path, values={
+        **SHARED,
+        "RUNTIME_API_LANGFUSE_PUBLIC_KEY": "pk-lf-runtime-api",
+        "RUNTIME_API_LANGFUSE_SECRET_KEY_FILE": "./secrets/runtime-api-langfuse-secret-key"}), tmp_path)
+    assert view == {"runtime-api": ("pk-lf-runtime-api", "/run/secrets/langfuse-secret-key",
+                                    "secrets/runtime-api-langfuse-secret-key"),
+                    "world-mcp": ("pk-lf-shared", "/run/secrets/langfuse-secret-key", "secrets/langfuse-secret-key")}
+    (tmp_path / "compose.yaml").unlink()
+    view = langfuse_view(render(tmp_path, values={
+        "WORLD_MCP_LANGFUSE_PUBLIC_KEY": "pk-lf-world-mcp",
+        "WORLD_MCP_LANGFUSE_SECRET_KEY_FILE": "./secrets/world-mcp-langfuse-secret-key"}), tmp_path)
+    assert view == {"runtime-api": ("", "/run/secrets/langfuse-secret-key", "/dev/null"),
+                    "world-mcp": ("pk-lf-world-mcp", "/run/secrets/langfuse-secret-key",
+                                  "secrets/world-mcp-langfuse-secret-key")}
 
 
 def _load(name: str, path: Path):

@@ -51,3 +51,9 @@ uv run python scripts/rule_scores/publish.py --scores out/scores.jsonl --eval-sa
 
 `traces.json` 是第一轮 40 条样本的对照表（本机 `artifacts/langfuse-eval-round1-20261113/prod/traces.json`）。
 确认计划后加 `--apply` 写入；写生产前先经本人同意。
+
+## app-host-1 上的定时任务
+
+每天的定时任务按 `deploy/world-02/ops/rule-scores/run.sh` 装在 `ops/rule-scores/`。钥匙是给定时任务的那一对，不是服务容器那对
+（`secrets/langfuse-secret-key` 不挂）：公钥放 `ops/rule-scores/langfuse-public-key`，私钥放 `ops/rule-scores/langfuse-secret-key`
+（属主 10001、`0440`），只挂进一次性容器。和 `ops/langfuse-daily/` 用同一对还是各一对，在主机上定。

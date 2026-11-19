@@ -7,7 +7,8 @@
 写入的 prepare 再 commit 与运行日志，和本机 stdio 入口是同一份（server.WorldTools）。
 - 认凭证：每个 HTTP 请求都带调用者的 Bearer 问一次 GET /v1/whoami。人与 Agent、完整与只读都收；无效、过期、吊销、
   主体没有生效指派都是 401，带 WWW-Authenticate 指向受保护资源元数据（RFC 9728），客户端据此去登录（授权服务另做）。
-  HTTP 面连不上或答非所问是 503，不让客户端以为要重新登录。
+  HTTP 面连不上或答非所问是 503，不让客户端以为要重新登录。成功的认证核对 runtime-api 不出 trace（11/19 定），
+  失败的照旧记。
 - 会话绑定凭证：mcp 库按 (client_id, subject) 把会话绑到开它的那枚凭证上，换一枚凭证拿同一个会话 id 是 404。
   client_id 取凭证的 SHA-256，subject 是 <scope>/<主体>。
 - 选面：每个会话第一次列工具或调用工具时选一次，选出来就沿用。TKOS_WORLD_CONTRACT_VERSION 默认 auto，按 scope 认契约版本；
@@ -185,7 +186,8 @@ class RemoteTools:
         face = await self.face(http, (token.claims or {}).get("access_level"))
         self.prune()
         tools = face and ApplicationTools(http, ApplicationRunLog(self.log_dir, face, principal=token.subject),  # type: ignore[arg-type]
-                                          face, tracer=self.tracer, channel="app")
+                                          face, tracer=self.tracer, channel="app",
+                                          principal_name=(token.claims or {}).get("display_name"))
         if tools is not None:  # 认不出就下次再认：scope 后来有了对象、HTTP 面恢复，同一会话照样能用
             self.sessions[connection] = tools
         return tools

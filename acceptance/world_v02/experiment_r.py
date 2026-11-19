@@ -43,7 +43,7 @@ def experiment_r(book, h, source, url):
               and len(corpus['events']) == counts['events'] == prepared['corpus']['events'])
 
         def own(chunk):
-            refs, events = _content(chunk.source, FACE)
+            refs, events = _content(chunk.source, FACE.ref, FACE.component)
             return refs | {f'event:{event}' for event in events} == {chunk.ref} and chunk.ref in chunk.text.splitlines()[0]
         found = retrieval.chunks(corpus)  # 一块的来源带出别的引用就抛错
         check('experiment_r_every_chunk_carries_exactly_its_own_reference',

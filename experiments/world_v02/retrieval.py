@@ -234,7 +234,7 @@ def chunks(corpus: dict[str, Any]) -> list[Chunk]:
     found: list[Chunk] = []
 
     def add(ref: str, kind: str, label: str, text: str, source: dict[str, Any]) -> None:
-        refs, events = _content(source, FACE)
+        refs, events = _content(source, FACE.ref, FACE.component)
         taken = refs | {f'event:{event_id}' for event_id in events}
         if taken != {ref}:
             raise ValueError(f'the chunk {ref} carries {sorted(taken)}, not exactly its own reference')
@@ -260,7 +260,7 @@ def chunks(corpus: dict[str, Any]) -> list[Chunk]:
 
 def taken(selected: list[Chunk]) -> tuple[set[str], set[str]]:
     """一组分块取到的引用与事件 id（_content 口径，同 MCP 运行日志的 read_refs、read_event_ids）。"""
-    return _content([chunk.source for chunk in selected], FACE)
+    return _content([chunk.source for chunk in selected], FACE.ref, FACE.component)
 
 
 def render(selected: list[Chunk]) -> str:

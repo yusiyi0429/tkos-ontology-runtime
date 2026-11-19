@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import secrets
 import socket
+import subprocess
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -33,6 +35,7 @@ from tkos_world_mcp.remote import RemoteTools  # noqa: E402
 
 OBJECT, EVENT, SELECTION = (str(uuid4()) for _ in range(3))
 PRINCIPAL = f"{uuid4()}/{uuid4()}"
+DISPLAY_NAME = "测试同事的 Claude Code"  # 调用主体的显示名（whoami 的 principal.display_name）
 CLIENT = {"name": "tracing-test-client", "version": "9"}
 WORLD_TOKEN = secrets.token_urlsafe(48)  # 和 world 签的凭证同一形态
 DECLARATION = {"scene": f"{OBJECT}@1", "trigger": "world-daily 每日定时任务 2026-11-11",
@@ -120,8 +123,9 @@ class FakeLangfuse:
         return [fields for name, fields in self.calls if name == kind]
 
 
-def call(tmp_path, tracer, name, arguments, response, *, version="tkos.world/0.3"):
-    """经远程入口的 RemoteTools 办一次工具调用，交回结果、HTTP 面收到的请求与运行日志那一行。"""
+def call(tmp_path, tracer, name, arguments, response, *, version="tkos.world/0.3", display_name=DISPLAY_NAME):
+    """经远程入口的 RemoteTools 办一次工具调用，交回结果、HTTP 面收到的请求与运行日志那一行。凭证的 claims 同 WorldTokens
+    认出来的（display_name 为 None 的不带这一项）。"""
     requests = []
 
     def reply(request):
@@ -130,7 +134,7 @@ def call(tmp_path, tracer, name, arguments, response, *, version="tkos.world/0.3
 
     async def run():
         token = AccessToken(token="fake-tracing-test-token", client_id="test-client", scopes=[], subject=PRINCIPAL,
-                            claims={"access_level": "full"})
+                            claims={"access_level": "full", **({"display_name": display_name} if display_name else {})})
         ctx = SimpleNamespace(session=Session(), request=Request({"type": "http", "user": AuthenticatedUser(token)}))
         # 和两个入口一样装上 REQUEST_HOOKS：开了 trace 的调用，转发的请求带 X-Request-ID。
         async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply),
@@ -171,6 +175,15 @@ def test_a_token_count_is_kept_and_anything_else_under_a_tokens_key_is_still_wip
         assert tracing.redacted({"refresh_tokens": value}) == {"refresh_tokens": tracing.REDACTED}
     assert tracing.redacted({"access_token": 191, "token_count": 3}) == {"access_token": tracing.REDACTED,
                                                                          "token_count": tracing.REDACTED}
+
+
+def test_the_shared_read_content_module_imports_none_of_the_mcp_libraries():
+    """runtime-api 进程也 import tkos_world_mcp.read_content（直调读的 read_refs、read_event_ids 用同一份判据）：它只用标准库，
+    不拉进 mcp、httpx、jsonschema、anyio。"""
+    code = ("import sys, tkos_world_mcp.read_content; "
+            "print(sorted(name for name in ('mcp', 'httpx', 'jsonschema', 'anyio') if name in sys.modules))")
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert run.stdout.strip() == "[]"
 
 
 def test_tracing_is_off_unless_asked_and_a_bad_setup_only_warns(tmp_path, capsys):
@@ -215,6 +228,92 @@ def test_a_write_is_traced_in_full_with_its_trace_attributes_and_two_rule_scores
     assert scores["tool_ok"]["value"] == 1 and scores["latency_ok"]["value"] == 1
     assert {score["trace_id"] for score in scores.values()} == {line["trace_id"]}
     assert {score["data_type"] for score in scores.values()} == {"BOOLEAN"}
+
+
+def test_a_remote_tool_root_names_its_principal_without_changing_the_user_or_the_tags(tmp_path):
+    """11/19 本人定（方案 A）：工具根节点 metadata 另记 principal_name（远程入口取认凭证那次 whoami 的显示名）；user 照旧是
+    <scope>/<主体>，名字不进 tags；没拿到名字的不带这个键。运行日志那一行不加。"""
+    named, unnamed = FakeLangfuse(), FakeLangfuse()
+    _, _, line, _ = call(tmp_path / "named", tracing.LangfuseTracer(named, named.propagate), "world_record_event",
+                         EVENT_ARGS, prepared)
+    call(tmp_path / "unnamed", tracing.LangfuseTracer(unnamed, unnamed.propagate), "world_record_event", EVENT_ARGS,
+         prepared, display_name=None)
+    [updated] = named.step("update")
+    assert updated["metadata"]["principal_name"] == DISPLAY_NAME and "principal_name" not in line
+    assert named.propagated[0]["user_id"] == PRINCIPAL
+    assert DISPLAY_NAME not in json.dumps(named.propagated, ensure_ascii=False)  # 不进 tags、user
+    assert all("principal_name" not in hop["metadata"] for hop in named.step("hop.update"))  # 只上根节点
+    assert "principal_name" not in unnamed.step("update")[0]["metadata"]
+
+
+def test_a_tool_call_that_raised_still_names_its_principal_on_the_root(tmp_path):
+    def broken(request):
+        raise RuntimeError("the transport broke")
+
+    fake = FakeLangfuse()
+    with pytest.raises(RuntimeError):
+        call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate), "world_get_object", {"object_id": OBJECT}, broken)
+    [updated] = fake.step("update")
+    assert (updated["level"], updated["status_message"]) == ("ERROR", "RuntimeError")
+    assert updated["metadata"]["principal_name"] == DISPLAY_NAME
+
+
+def test_the_local_self_check_hands_back_the_principal_name_from_its_one_whoami(capsys):
+    from tkos_world_mcp import server
+
+    asked = []
+    identity = {"principal": {"principal_type": "agent", "display_name": DISPLAY_NAME},
+                "credential": {"access_level": "read"}}
+    with httpx.Client(base_url="http://world.test", transport=httpx.MockTransport(
+            lambda request: asked.append(request) or httpx.Response(200, json=identity))) as http:
+        assert server.access_level(http) == ("read", DISPLAY_NAME) and len(asked) == 1
+    with httpx.Client(base_url="http://world.test", transport=httpx.MockTransport(
+            lambda request: httpx.Response(404, json={"detail": "Not Found"}))) as http:
+        assert server.access_level(http) == ("full", None)  # 早于 whoami 的服务端：没有名字
+
+
+def test_the_local_entry_names_its_principal_on_the_tool_root(tmp_path, monkeypatch):
+    """本机 stdio 入口：main 启动自检那一次 whoami 拿到的显示名交给 _serve 建的 WorldTools，工具根节点上就有 principal_name。"""
+    from contextlib import asynccontextmanager
+    from tkos_world_mcp import server
+
+    fake, made, results = FakeLangfuse(), {}, []
+    real_client, real_async, real_server = httpx.Client, httpx.AsyncClient, server.Server
+
+    def world(request):
+        if request.url.path == "/v1/whoami":
+            return httpx.Response(200, json={"principal": {"principal_type": "human", "display_name": DISPLAY_NAME},
+                                             "credential": {"access_level": "full"}})
+        if request.url.path == f"/v1/world/objects/{OBJECT}":
+            return httpx.Response(200, json={"object_id": OBJECT})
+        return httpx.Response(404, json={"error": {"code": "NOT_FOUND"}})
+
+    class Stop(Exception):
+        pass
+
+    @asynccontextmanager
+    async def no_stdio():  # 不真起 stdio：拿 _serve 装好的处理函数办一次工具调用就停
+        params = types.CallToolRequestParams(name="world_get_object", arguments={"object_id": OBJECT})
+        results.append(await made["on_call_tool"](SimpleNamespace(session=Session()), params))
+        raise Stop
+        yield
+
+    for name, value in (("TKOS_WORLD_API_URL", "https://world.invalid"), ("TKOS_WORLD_AGENT_TOKEN", "fake-local-token"),
+                        ("TKOS_WORLD_CONTRACT_VERSION", "tkos.world/0.3"), ("TKOS_WORLD_MCP_LOG_DIR", str(tmp_path))):
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(server.httpx, "Client",
+                        lambda *args, **kwargs: real_client(*args, **kwargs, transport=httpx.MockTransport(world)))
+    monkeypatch.setattr(server.httpx, "AsyncClient",
+                        lambda *args, **kwargs: real_async(*args, **kwargs, transport=httpx.MockTransport(world)))
+    monkeypatch.setattr(server, "Server", lambda *args, **kwargs: made.update(kwargs) or real_server(*args, **kwargs))
+    monkeypatch.setattr(server, "stdio_server", no_stdio)
+    monkeypatch.setattr(server.tracing, "from_env", lambda: tracing.LangfuseTracer(fake, fake.propagate))
+    with pytest.raises(Stop):
+        server.main()
+    [result] = results
+    assert not result.is_error and json.loads(result.content[0].text) == {"object_id": OBJECT}
+    [updated] = fake.step("update")
+    assert updated["metadata"]["principal_name"] == DISPLAY_NAME
 
 
 def test_a_refused_write_scores_zero_with_its_error_code(tmp_path):
@@ -615,10 +714,11 @@ def test_the_local_entry_forwards_through_a_client_that_sends_the_request_id(tmp
 
 
 class FakeLangfuseServer:
-    """假的 Langfuse：收 OTLP（gzip 的 protobuf）与分数（JSON），只记下来，一律答 200。"""
+    """假的 Langfuse：收 OTLP（gzip 的 protobuf）与分数（JSON），只记下来（span 另记每批 resource 的属性），一律答 200。"""
 
     def __init__(self) -> None:
         self.spans: list = []
+        self.resources: list[dict] = []
         self.scores: list[dict] = []
         self.authorized: set[bool] = set()
         server = self
@@ -637,6 +737,9 @@ class FakeLangfuseServer:
                     request = ExportTraceServiceRequest.FromString(raw)
                     server.spans.extend(span for resource in request.resource_spans
                                         for scope in resource.scope_spans for span in scope.spans)
+                    server.resources.extend({attribute.key: attribute.value.string_value
+                                             for attribute in resource.resource.attributes}
+                                            for resource in request.resource_spans)
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-protobuf")
                     self.end_headers()
@@ -711,6 +814,23 @@ def test_the_real_sdk_sends_the_trace_and_both_scores_to_langfuse(tmp_path):
     # 用自己的 TracerProvider，没接管进程全局的那个：mcp 库用全局 tracer 开的 span 仍是空操作，发不到 Langfuse。
     from opentelemetry import trace
     assert isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider)
+
+
+@pytest.mark.parametrize(("given", "named"), [(None, "world-mcp"), ("  ", "world-mcp"),
+                                             ("world-mcp-staging", "world-mcp-staging")])
+def test_the_real_sdk_names_the_service_world_mcp_unless_otel_service_name_is_set(tmp_path, given, named):
+    """11/19 定：节点的 service.name 在代码里给默认值 world-mcp（以前是 unknown_service:python）；部署里显式设了
+    OTEL_SERVICE_NAME 的照它的。"""
+    pytest.importorskip("langfuse")
+    langfuse = FakeLangfuseServer()
+    try:
+        tracer = tracing.from_env({**_environment(langfuse.url, tmp_path),
+                                   **({"OTEL_SERVICE_NAME": given} if given else {})})
+        call(tmp_path, tracer, "world_record_event", EVENT_ARGS, prepared)
+        tracer.shutdown()
+    finally:
+        langfuse.close()
+    assert len(langfuse.spans) == 3 and {resource["service.name"] for resource in langfuse.resources} == {named}
 
 
 def test_the_real_sdk_sends_a_hop_that_got_no_answer_as_an_error(tmp_path):

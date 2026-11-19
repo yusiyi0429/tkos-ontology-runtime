@@ -16,15 +16,12 @@ TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2 时启用。读与 0.1 是同样四�
 """
 from __future__ import annotations
 
-import re
 from typing import Any
 
-from .server import _KEY, _OBJECT_ID, _READS, TOOLS as TOOLS_V01, _UUID, Face, _schema
+from .read_content import COMPONENT, REF
+from .server import _KEY, _OBJECT_ID, _READS, TOOLS as TOOLS_V01, Face, _schema
 
 CONTRACT_VERSION = "tkos.world/0.2"
-_VERSION, _BLOCK, _COMPONENT = "@[1-9][0-9]*", "#[a-z][a-z0-9_]*", "/[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}"
-REF = re.compile(f"{_UUID}{_VERSION}(?:{_BLOCK}(?:{_COMPONENT})?)?|event:{_UUID}")
-COMPONENT = re.compile(f"{_UUID}{_VERSION}{_BLOCK}{_COMPONENT}")
 
 _DECLARATION = {"type": ["object", "null"], "description": "写入声明三项：scene（任一业务对象的对象形式引用 <id>@<版本>）、"
                 "trigger（触发事件的文字）、human_acceptance（{required, acceptor}）。Agent 写入必须带齐，缺一项由 HTTP 面拒绝。"}

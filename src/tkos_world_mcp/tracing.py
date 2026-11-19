@@ -19,14 +19,17 @@
   traceparent，父节点就是这一跳：runtime-api 的请求节点挂在它下面，trace 名还是工具名（不带的话 runtime-api 那条也当
   trace 的开头记，trace 名被换成路由模板，A23 问题 a）；这一跳没开成的，父节点退回 tool observation。写入的 prepare、
   提交各是一跳，一次调用发几个请求就有几跳，所以 runtime-api 没记下的读（抽样没抽中）在 Tree 里也看得到。
-- 一跳的 input 是实际发出的方法、路径（填好了真实 id）与 query，output 是状态码；请求体、答复体不在这里重复记，下面
-  runtime-api 的请求节点有。metadata 只有 status 与 elapsed_ms（从发出到读完答复正文），status ≥ 400 记 ERROR。没拿到
-  答复的（连不上、超时、读正文时断了）留到工具调用收尾时以 ERROR、status=None 结束，一跳都不漏结束；SDK 不写值为 None
+- 一跳的 input 是实际发出的方法、路径（填好了真实 id）与 query，output 是状态码；请求体、答复体不在这里记。一条 trace 里
+  正文只留一份（11/19 定）：成功的在 tool observation 上（参数与交给 Agent 的返回），下面 runtime-api 的请求节点只记字节数
+  与指纹（sha256 前 16 位）；失败的（≥400）runtime-api 的请求节点照旧记全文。一跳的 metadata 只有 status 与 elapsed_ms
+  （从发出到读完答复正文），status ≥ 400 记 ERROR。没拿到答复的（连不上、超时、读正文时断了）留到工具调用收尾时以 ERROR、status=None 结束，一跳都不漏结束；SDK 不写值为 None
   的 metadata 键，所以 Langfuse 里这种跳没有 status，只有耗时。
 - 没开追踪、或这次没开成 trace 的，两个头都不带、也不开跳，照旧由 runtime-api 自己生成请求编号；不在工具调用里的
   请求（认凭证、选契约版本）同样。
 - input 是解析回来的参数；来源工具不分入口一律是 source_log_arguments 的投影（原文留在本机）。metadata 是运行日志
-  那一行的其余字段加耗时。
+  那一行的其余字段加耗时，另有 principal_name（11/19 本人定，方案 A）：调用主体的显示名，Agent 主体照记（例如「某人的
+  Claude Code」）；远程入口取认凭证那次 whoami 的，本机入口取启动自检那次的，不多发请求。只在 tool observation 上，不进
+  tags，user 照旧是 <scope>/<主体>；拿不到名字的不带；运行日志那一行不加。用途约定：看是谁在用、排障时认人，不用来按人考核。
 - output 是 {status, result}：result 是交给 Agent 的返回全文，读、写一样（取上下文的是交出的那部分 _shown，答复不是
   JSON 的是原文）。失败的是 {status, error}：HTTP 面或本层的错误码与 message，不记 detail。来源工具只记 HTTP 状态
   （错误码在 metadata 里）。
@@ -39,7 +42,8 @@
 原样抛给转发的那一处，和不追踪时同一个错。SDK 在后台线程批量发（trace 走 OTLP 到
 /api/public/otel/v1/traces，分数到 /api/public/scores），发不出去只丢 trace。
 用自己的 TracerProvider，不接管进程全局的那个：mcp 库自己开的 OTel span 不发出去；trace id 每次自己生成，
-trace 不挂到 mcp 或客户端传来的父 span 下。
+trace 不挂到 mcp 或客户端传来的父 span 下。它的 resource 里 service.name 是 world-mcp（11/19 定；以前没设，节点上是
+unknown_service:python），部署里显式给了 OTEL_SERVICE_NAME 的照它的（tracer_provider）。
 """
 from __future__ import annotations
 
@@ -60,6 +64,8 @@ from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 MODE = "TKOS_WORLD_MCP_TRACING"
 BASE_URL, PUBLIC_KEY, SECRET_KEY_FILE = "TKOS_LANGFUSE_BASE_URL", "TKOS_LANGFUSE_PUBLIC_KEY", "TKOS_LANGFUSE_SECRET_KEY_FILE"
 ENVIRONMENT = "TKOS_LANGFUSE_ENVIRONMENT"
+# 节点的 service.name：部署里显式给了这个（OTel 的标准变量）就照它的，否则用各进程的默认名（tracer_provider）。
+SERVICE_NAME = "OTEL_SERVICE_NAME"
 CONTEXT_TOOLS = frozenset({"world_get_context", "world_get_company_context"})
 # 耗时预算（毫秒）：初值，运行日志以前没记耗时、没有数据可依；跑一周按 p95 再调。写入是 prepare + commit 两跳。
 BUDGET_MS = {"context": 8000, "read": 3000, "write": 5000}
@@ -252,6 +258,7 @@ class Span:
     budget_ms: int
     warn: Callable[[BaseException], None]  # 追踪出错时提示（LangfuseTracer._warn，只提示一次）
     unanswered: list[Hop] = field(default_factory=list)  # 开了还没结束的跳
+    principal_name: str | None = None  # 调用主体的显示名：收尾时并进 tool observation 的 metadata
 
     def hop(self, request: Any) -> str:
         """给这个请求在 tool observation 下开一跳「转发 方法 路由模板」，input 是实际的方法、路径与 query（没有 query 不带
@@ -292,7 +299,8 @@ class Tracer:
     """不追踪（默认）：每个方法什么都不做。"""
 
     def start(self, tool: str, arguments: Any, *, kind: str, session: str, principal: str | None,
-              client: Mapping[str, str] | None, contract_version: str, channel: str) -> Span | None:
+              client: Mapping[str, str] | None, contract_version: str, channel: str,
+              principal_name: str | None = None) -> Span | None:
         return None
 
     def end(self, span: Span | None, tool: str, *, arguments: Any, line: Mapping[str, Any], status: int | None,
@@ -315,7 +323,8 @@ class LangfuseTracer(Tracer):
             print(f"tkos-world-mcp: tracing skipped ({exc.__class__.__name__}); tool calls are unaffected.", file=sys.stderr)
 
     def start(self, tool: str, arguments: Any, *, kind: str, session: str, principal: str | None,
-              client: Mapping[str, str] | None, contract_version: str, channel: str) -> Span | None:
+              client: Mapping[str, str] | None, contract_version: str, channel: str,
+              principal_name: str | None = None) -> Span | None:
         try:
             tags = ["path:plugin", contract_version, f"channel:{channel}"]
             if client and isinstance(client.get("name"), str):
@@ -326,7 +335,8 @@ class LangfuseTracer(Tracer):
             with self.propagate(user_id=principal, session_id=session, tags=tags, trace_name=tool):
                 observation = self.client.start_observation(trace_context={"trace_id": trace_id}, name=tool,
                                                             as_type="tool")
-            return Span(observation, trace_id, time.perf_counter(), BUDGET_MS[kind], self._warn)
+            named = principal_name if isinstance(principal_name, str) and principal_name else None
+            return Span(observation, trace_id, time.perf_counter(), BUDGET_MS[kind], self._warn, principal_name=named)
         except Exception as exc:  # noqa: BLE001 追踪的任何错都不能变成工具调用的错
             self._warn(exc)
             return None
@@ -341,7 +351,8 @@ class LangfuseTracer(Tracer):
             elapsed = round((time.perf_counter() - span.started) * 1000)
             given, output, meta = payload(tool, arguments=arguments, line=line, status=status, failed=failed,
                                           body=body, shown=shown, text=text)
-            span.observation.update(input=given, output=output, metadata={**meta, "elapsed_ms": elapsed},
+            named = {"principal_name": span.principal_name} if span.principal_name else {}
+            span.observation.update(input=given, output=output, metadata={**meta, "elapsed_ms": elapsed, **named},
                                     level="ERROR" if failed else None, status_message=error_code)
             span.observation.end()
             scored = {"trace_id": span.trace_id, "observation_id": span.observation.id, "data_type": "BOOLEAN"}
@@ -372,6 +383,17 @@ def _release() -> str | None:
         return None
 
 
+def tracer_provider(environ: Mapping[str, str], default: str) -> Any:
+    """本进程自己的 TracerProvider（不接管进程全局的那个）：resource 的 service.name 取 environ 里的 OTEL_SERVICE_NAME，
+    空着用 default（world-mcp、runtime-api 各给自己的，11/19 定；不给时 OTel 记成 unknown_service:python）。
+    runtime-api 的追踪也用它。"""
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+
+    name = environ.get(SERVICE_NAME, "").strip() or default
+    return TracerProvider(resource=Resource.create({"service.name": name}))
+
+
 def from_env(environ: Mapping[str, str] = os.environ) -> Tracer:
     """按环境变量建追踪；不开或开不了都交回不追踪的 Tracer，不让服务起不来。"""
     mode = environ.get(MODE, "").strip()
@@ -394,13 +416,12 @@ def from_env(environ: Mapping[str, str] = os.environ) -> Tracer:
         return _off(f"{SECRET_KEY_FILE} is empty")
     try:
         from langfuse import Langfuse, propagate_attributes
-        from opentelemetry.sdk.trace import TracerProvider
     except ImportError:
         return _off("the tracing extra (langfuse) is not installed")
     try:
         client = Langfuse(public_key=public_key, secret_key=secret_key, base_url=base_url, timeout=5,
                           environment=environ.get(ENVIRONMENT, "").strip() or None, release=_release(),
-                          tracer_provider=TracerProvider(), mask=_mask)
+                          tracer_provider=tracer_provider(environ, "world-mcp"), mask=_mask)
     except Exception as exc:  # noqa: BLE001
         return _off(f"the Langfuse client did not start ({exc.__class__.__name__})")
     print(f"tkos-world-mcp: tracing tool calls to Langfuse at {base_url}.", file=sys.stderr)

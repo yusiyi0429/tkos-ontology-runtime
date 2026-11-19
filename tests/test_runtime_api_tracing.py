@@ -12,6 +12,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import asdict
 import gzip
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -29,7 +30,7 @@ from uuid import uuid4
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.testclient import TestClient
 import httpx
 import psycopg
@@ -47,16 +48,21 @@ from memory_service_runtime.governed.routes import bearer, install_errors
 
 SCOPE, HUMAN, AGENT, NEXUS, RECEIPT, OTHER_RECEIPT, TASK, SELECTION, IMPORT = (str(uuid4()) for _ in range(9))
 PRIVATE = "只在库里的会议原文片段"
+OBJECTS, EVENTS = [str(uuid4()) for _ in range(60)], [str(uuid4()) for _ in range(60)]
 CREDENTIAL = secrets.token_urlsafe(48)  # 和 world 签的凭证同一形态
 REDACTED = "[redacted]"
 TRACE_ID = uuid4().hex
 UPSTREAM = uuid4().hex[:16]  # 上游 span 的 id（world-mcp 那条 tool observation 一类）
+UNDER_TOOL = {"X-Request-ID": TRACE_ID, "traceparent": f"00-{TRACE_ID}-{UPSTREAM}-01"}  # 插件那一路：挂在工具节点下面
 PEOPLE = {"human": (HUMAN, "human"), "agent": (AGENT, "agent"), "nexus": (NEXUS, "agent")}
+NAMES = {"human": "测试同事", "agent": "测试同事的 Claude Code", "nexus": "测试用服务主体"}  # 主体的显示名
 LINE_KEYS = {"event", "request_id", "scope_id", "pool_wait_ms", "lock_wait_ms", "held_ms", "outcome"}
 ACTION_KEYS = {"action_type", "receipt_id", "effect_task_ids", "replayed"}
 WRITE = "POST /v1/things/{thing_id}/actions"
 PHASES = (("等连接",), ("等 scope 栅栏锁",), ("执行",))  # 走到了栅栏的事务的三段
 REQUEST_KEYS = {"request_id", "method", "route", "status", "duration_ms", "transactions"}
+# 直调的（没有上游工具节点）请求节点另带客户端与主体的名字（11/19 定）；插件那一路的只有 REQUEST_KEYS。
+DIRECT_KEYS = REQUEST_KEYS | {"client", "principal_name"}
 TRANSACTION_KEYS = {"scope_id", "pool_wait_ms", "lock_wait_ms", "held_ms", "tables_read", "tables_written"}
 # 假连接一开始就在 pg_stat_xact_user_tables 里的数：同一连接上前几个事务没刷出去的，表汇总要减掉。
 LEFTOVER = {1: ["gov_credentials", 5, 0, 0, 0], 2: ["gov_scopes", 2, 0, 0, 0], 3: ["gov_action_receipts", 1, 1, 0, 0],
@@ -125,8 +131,8 @@ def conns():
 
 @pytest.fixture
 def governed(monkeypatch):
-    """真的 db._governed，假的连接与认证：token 是 PEOPLE 的键就取 scope 栅栏（真的 acquire_fence）再给身份，别的都当凭证
-    查不到（没走到栅栏）。交回记下的运行记录。"""
+    """真的 db._governed，假的连接与认证：token 是 PEOPLE 的键就取 scope 栅栏（真的 acquire_fence）再给身份（带 NAMES 里的
+    显示名），别的都当凭证查不到（没走到栅栏）。交回记下的运行记录。"""
     def authenticate(conn, token):
         conn.execute("SELECT credential_id FROM gov_credentials WHERE credential_digest=%s", (token,))
         if token not in PEOPLE:
@@ -134,7 +140,7 @@ def governed(monkeypatch):
         db.acquire_fence(conn, "SELECT * FROM gov_scopes WHERE scope_id=%s FOR UPDATE", (SCOPE,))
         principal_id, principal_type = PEOPLE[token]
         return db.AuthContext(scope_id=SCOPE, tenant_id="t", company_id="c", principal_id=principal_id,
-                              principal_type=principal_type, auth_epoch=1, assignments=[])
+                              principal_type=principal_type, auth_epoch=1, assignments=[], display_name=NAMES[token])
 
     monkeypatch.setattr(db, "set_timeouts", lambda conn: None)
     monkeypatch.setattr(db, "authenticate", authenticate)
@@ -290,6 +296,20 @@ def _app(tracer=None, env=None) -> FastAPI:
             with db._governed(_Conn(), authorization, wait):
                 pass
         return {"items": []}
+
+    @app.get("/v1/views")
+    def views(objects: int = 0, events: int = 0, authorization: str = Header()):  # 带着内容回来的对象视图、事件视图
+        with db._governed(_Conn(), authorization, 0.0):
+            return {"items": [{"object_id": object_id, "version": 2, "blocks": [], "title": PRIVATE}
+                              for object_id in OBJECTS[:objects]],
+                    "events": [{"event_id": event_id, "occurred_at": "2026-11-19T09:00:00+08:00",
+                                "subject_refs": [f"{OTHER_RECEIPT}@1"]} for event_id in EVENTS[:events]]}
+
+    @app.get("/v1/streamed")
+    def streamed(authorization: str = Header()):  # 分几片发出的 JSON 答复
+        with db._governed(_Conn(), authorization, 0.0):
+            pass
+        return StreamingResponse(iter([b'{"items": [', json.dumps(PRIVATE).encode(), b"]}"]), media_type="application/json")
 
     @app.get("/v1/odd/{shape}")
     def odd(shape: str, authorization: str = Header()):  # 数不了条数的答复：太大的、不是 JSON 的
@@ -456,7 +476,7 @@ def test_a_write_is_a_request_node_over_its_receipt_transaction_and_three_phases
     assert (sent.user_id, sent.tags) == (f"{SCOPE}/{NEXUS}", ["caller:nexus"])
     root = sent.root
     assert _shape(root) == (WRITE, ("事务 1 · 回执", *PHASES))
-    assert set(root.metadata) == REQUEST_KEYS and (root.level, root.status_message) == (None, None)
+    assert set(root.metadata) == DIRECT_KEYS and (root.level, root.status_message) == (None, None)
     assert (root.metadata["request_id"], root.metadata["route"], root.metadata["status"]) == (
         TRACE_ID, "/v1/things/{thing_id}/actions", 200)
     assert (root.metadata["method"], root.metadata["transactions"]) == ("POST", 1) and root.metadata["duration_ms"] >= 0
@@ -676,7 +696,8 @@ def test_twenty_transactions_are_all_shown_and_an_all_read_request_folds_whole(g
 
 # 读（11/13 本人定）：空的、慢的全记，其余按请求编号抽样；一个请求至多一棵，读的那组字段在请求节点上。
 
-READ_KEYS = REQUEST_KEYS | {"returned", "empty", "slow", "budget_ms", "sampled", "sample_rate"}
+# 直调的读另带返回了哪些对象、事件（11/19 定，见下「直调的读补对象 id」）。
+READ_KEYS = DIRECT_KEYS | {"returned", "empty", "slow", "budget_ms", "sampled", "sample_rate", "read_refs", "read_event_ids"}
 
 
 @pytest.mark.parametrize(("path", "count"), [("/v1/lists/items", 0), ("/v1/lists/events", 0), ("/v1/lists/children", 0),
@@ -804,6 +825,86 @@ def test_a_request_that_fails_after_its_transactions_committed_is_always_an_erro
     assert PRIVATE not in _metadata(fake) and (how == "missing" or PRIVATE not in fake.dump())
 
 
+# 直调的请求节点补客户端（11/19 定）：metadata 的 client 取 User-Agent（observability.USER_AGENT，只留可打印字符），截到
+# 120 字；插件那一路的不带（world-mcp 的工具节点上有 client:<名字> 的 tag）。
+
+def test_a_direct_request_names_its_client_cut_to_120_characters_and_one_under_a_plugin_tool_does_not(governed):
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake)))
+    agent = "nexus-http/2.1 " + "x" * 200
+    assert _write(client, **{"User-Agent": agent}).status_code == 200
+    assert _write(client, **{"User-Agent": agent, **UNDER_TOOL}).status_code == 200
+    direct, under = fake.sent
+    assert direct.root.metadata["client"] == agent[:120] and direct.parent is None
+    assert set(under.root.metadata) == REQUEST_KEYS and under.parent == UPSTREAM
+    assert direct.tags == under.tags == ["caller:human"]  # 客户端不进 tags
+
+
+# 根节点记名字（11/19 本人定，方案 A）：直调的根请求节点 metadata 另记 principal_name（主体的显示名，Agent 主体照记）；
+# user 照旧是 <scope>/<主体>，名字不进 tags；插件那一路它不是根，不记；认证没过、不知道是谁的不记。
+
+@pytest.mark.parametrize("token", ["human", "agent"])
+def test_a_direct_root_names_its_principal_without_changing_the_user_or_the_tags(governed, token):
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake)))
+    assert _write(client, token).status_code == 200
+    assert _write(client, token, **UNDER_TOOL).status_code == 200
+    assert _write(client, "revoked").status_code == 401
+    direct, under, refused = fake.sent
+    principal_id, kind = PEOPLE[token]
+    assert direct.root.metadata["principal_name"] == NAMES[token]
+    assert (direct.user_id, direct.tags) == (f"{SCOPE}/{principal_id}", [f"caller:{kind}"])
+    assert (under.user_id, under.tags) == (direct.user_id, direct.tags) and "principal_name" not in under.root.metadata
+    assert (refused.user_id, refused.tags) == (None, None) and "principal_name" not in refused.root.metadata
+    assert all("principal_name" not in child.metadata for child in direct.root.children)  # 只上请求节点
+
+
+# 直调的读补对象 id（11/19 定）：没有上游工具节点、成功的读，请求节点记返回了哪些对象与事件（read_refs、read_event_ids，
+# 字段名与判据同 world-mcp 工具节点上的），各最多 50 个，超出的另记 *_truncated。
+
+def test_a_direct_read_names_the_objects_and_events_it_returned_up_to_fifty_of_each(governed):
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    for query in ("objects=3&events=2", "objects=51&events=60", ""):
+        assert client.get(f"/v1/views?{query}", headers={"Authorization": "agent"}).status_code == 200
+    few, many, none = (root.metadata for root in fake.roots())
+    assert few["read_refs"] == sorted(f"{object_id}@2" for object_id in OBJECTS[:3])
+    assert few["read_event_ids"] == sorted(EVENTS[:2])
+    assert not {"read_refs_truncated", "read_event_ids_truncated"} & set(few)
+    assert many["read_refs"] == sorted(f"{object_id}@2" for object_id in OBJECTS[:51])[:50]
+    assert many["read_event_ids"] == sorted(EVENTS)[:50]
+    assert many["read_refs_truncated"] is True and many["read_event_ids_truncated"] is True
+    assert (none["read_refs"], none["read_event_ids"], none["empty"]) == ([], [], True)
+    assert f"{OTHER_RECEIPT}@1" not in json.dumps(few)  # 只以引用形式出现的（事件的主体）不算读到
+    assert PRIVATE not in _metadata(fake)
+
+
+def test_a_read_under_a_plugin_tool_a_failed_one_or_one_not_answered_in_json_names_nothing(governed):
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    headers = {"Authorization": "agent"}
+    assert client.get("/v1/views?objects=2&events=1", headers={**headers, **UNDER_TOOL}).status_code == 200
+    assert client.get("/v1/after/missing", headers=headers).status_code == 404  # 提交之后才出错的
+    assert client.get("/v1/odd/text", headers=headers).status_code == 200  # 答复不是 JSON：不记、不报错
+    roots = fake.roots()
+    assert [sent.parent for sent in fake.sent] == [UPSTREAM, None, None]
+    assert all(not {"read_refs", "read_event_ids"} & set(root.metadata) for root in roots)
+    assert not [line for line in governed if line["event"] == "tracing_skipped"]
+
+
+def test_read_content_takes_the_context_pack_on_the_context_routes_and_the_whole_answer_elsewhere():
+    inside, outside, event = (str(uuid4()) for _ in range(3))
+    answer = json.dumps({"context_pack": {"layers": [{"objects": [{"ref": f"{inside}@2", "title": "x"}]}],
+                                          "events": [{"event_id": event, "occurred_at": "2026-11-19T09:00:00Z"}]},
+                         "plan": {"taken": [{"object_id": outside, "version": 1, "blocks": []}]}}).encode()
+    for route in sorted(tracing.CONTEXT_ROUTES):  # 检索计划里的不是交出去的内容（同 world-mcp 的 RunLog.write）
+        assert tracing.read_content(route, answer) == {"read_refs": [f"{inside}@2"], "read_event_ids": [event]}
+    assert tracing.read_content("/v1/lists/{kind}", answer) == {
+        "read_refs": sorted([f"{inside}@2", f"{outside}@1"]), "read_event_ids": [event]}
+    for body in (None, b"not json", b"[]", b'"text"', b"5"):
+        assert tracing.read_content("/v1/lists/{kind}", body) == {}
+
+
 # 待定 5（11/16 定）：被路由接住、请求照样 200 的失败事务记 WARNING；ERROR 只留给让请求失败（答复 ≥400）的。
 
 def test_a_failed_transaction_the_route_swallowed_is_a_warning_and_the_receipt_is_unchanged(governed):
@@ -898,7 +999,7 @@ def test_the_context_facts_take_only_ids_numbers_and_answered_flags():
 # 待定 1（11/16 定）：带了 Authorization 头、进事务前就被拒的 422、413、来源权限的 403，记一棵只有请求节点的 ERROR 树，
 # 不带身份。没带头的、别的码都不记。
 
-REFUSED_KEYS = REQUEST_KEYS | {"error_code"}
+REFUSED_KEYS = REQUEST_KEYS | {"client", "error_code"}  # 直调的，不知道是谁：没有名字
 
 
 @pytest.mark.parametrize(("path", "body", "status", "code"), [
@@ -1054,7 +1155,6 @@ def test_a_source_route_records_only_the_projection_of_its_query_body_and_answer
 
 
 @pytest.mark.parametrize(("method", "path", "body", "route", "status"), [
-    ("GET", f"/v1/whoami?token={CREDENTIAL}&q={PRIVATE}", None, "/v1/whoami", 200),
     ("POST", f"/oauth/token?code={PRIVATE}", {"client_secret": CREDENTIAL, "code": PRIVATE}, "/oauth/token", 200),
 ])
 def test_credential_and_oauth_routes_record_no_query_and_no_body(governed, method, path, body, route, status):
@@ -1065,6 +1165,85 @@ def test_credential_and_oauth_routes_record_no_query_and_no_body(governed, metho
     [root] = fake.roots()
     assert (root.input, root.output) == ({"method": method, "route": route}, {"status": status})
     assert PRIVATE not in fake.dump() and CREDENTIAL not in fake.dump()
+
+
+def test_a_successful_whoami_sends_nothing_and_a_refused_one_is_recorded_without_its_query_or_who(governed):
+    """11/19 本人定：远程 /app/mcp 每个 HTTP 请求都先用调用者的凭证问一次 whoami，成功的不成 trace（读全记也不出）；
+    失败的照旧记，探坏凭证、排障要看，只有方法与路由模板，不知道是谁。"""
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    path = f"/v1/whoami?token={CREDENTIAL}&q={PRIVATE}"
+    assert client.get(path, headers={"Authorization": "agent"}).status_code == 200
+    assert fake.sent == []
+    assert client.get(path, headers={"Authorization": "revoked"}).status_code == 401
+    [sent] = fake.sent
+    root = sent.root
+    assert (root.name, root.level, root.metadata["error_code"]) == ("GET /v1/whoami", "ERROR", "UNAUTHENTICATED")
+    assert (root.input, root.output) == ({"method": "GET", "route": "/v1/whoami"}, {"status": 401})
+    assert (sent.user_id, sent.tags) == (None, None) and "principal_name" not in root.metadata
+    assert PRIVATE not in fake.dump() and CREDENTIAL not in fake.dump()
+
+
+def _fingerprint(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+# 正文去重（11/19 定）：插件那一路（有上游工具节点）成功的请求，正文在 world-mcp 的工具节点上已有一份，请求节点只记原始
+# 字节数与指纹；失败的、直调的照旧记全文。
+
+@pytest.mark.parametrize(("method", "path", "body", "route"), [
+    ("POST", "/v1/things/a/actions", {"content": PRIVATE}, "/v1/things/{thing_id}/actions"),
+    ("GET", "/v1/lists/items?n=2", None, "/v1/lists/{kind}"),
+    ("POST", "/v1/world/objects/a/context", {"question": PRIVATE}, tracing.OBJECT_CONTEXT),
+    ("POST", f"/v1/world-app/sources/{SELECTION}/imports?import_id={IMPORT}", {"selection_version": 1, "note": PRIVATE},
+     "/v1/world-app/sources/{selection_id}/imports"),
+])
+def test_a_successful_request_under_a_plugin_tool_records_only_the_size_and_fingerprint_of_each_body(
+        governed, method, path, body, route):
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    response = client.request(method, path, json=body, headers={"Authorization": "agent", **UNDER_TOOL})
+    assert response.status_code == 200
+    [sent] = fake.sent
+    root, given = sent.root, response.request.content
+    assert sent.parent == UPSTREAM
+    assert root.input == {"method": method, "route": route, "bytes": len(given), "sha256_16": _fingerprint(given)}
+    assert root.output == {"status": 200, "bytes": len(response.content), "sha256_16": _fingerprint(response.content)}
+    assert PRIVATE in response.text + given.decode() and PRIVATE not in fake.dump()
+    [transaction] = root.children  # 事务节点照旧：要做的事与表汇总
+    assert transaction.input is not None and transaction.output["tables"]["read"]
+
+
+def test_a_failed_request_under_a_plugin_tool_and_direct_ones_keep_their_bodies_in_full(governed):
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    refused = client.post("/v1/things/a/refused", json={"content": PRIVATE},
+                          headers={"Authorization": "agent", **UNDER_TOOL})
+    written = _write(client)
+    read = client.get("/v1/lists/items?n=2", headers={"Authorization": "agent"})
+    assert (refused.status_code, written.status_code, read.status_code) == (409, 200, 200)
+    assert [sent.parent for sent in fake.sent] == [UPSTREAM, None, None]
+    failed, direct_write, direct_read = fake.roots()
+    assert failed.input == {"method": "POST", "path": "/v1/things/a/refused", "body": {"content": PRIVATE}}
+    assert failed.output == {"status": 409, "body": refused.json()}
+    assert direct_write.input == {"method": "POST", "path": "/v1/things/a/actions",
+                                  "body": {"content": PRIVATE, "token": REDACTED}}
+    assert direct_write.output == {"status": 200, "body": written.json()}
+    assert direct_read.output == {"status": 200, "body": read.json()}
+
+
+def test_the_fingerprint_covers_every_piece_of_a_body_even_one_too_big_to_keep(governed, monkeypatch):
+    monkeypatch.setattr(tracing, "MAX_COUNTED_BODY", 64)
+    fake = FakeSender()
+    client = TestClient(_app(_tracer(fake, rate=1.0)))
+    echoed = client.post("/v1/echo", json={"text": PRIVATE * 50}, headers={"Authorization": "agent", **UNDER_TOOL})
+    streamed = client.get("/v1/streamed", headers={"Authorization": "agent", **UNDER_TOOL})
+    assert echoed.status_code == streamed.status_code == 200 and json.loads(streamed.content) == {"items": [PRIVATE]}
+    echo, stream = fake.roots()
+    given = echoed.request.content
+    assert len(given) > 64 and echo.input["sha256_16"] == _fingerprint(given) and echo.input["bytes"] == len(given)
+    for root, response in ((echo, echoed), (stream, streamed)):
+        assert root.output == {"status": 200, "bytes": len(response.content), "sha256_16": _fingerprint(response.content)}
 
 
 def test_credentials_are_wiped_from_the_request_body_the_answer_body_and_the_query(governed):
@@ -1246,7 +1425,7 @@ def test_no_connection_from_the_pool_is_an_error_tree_whose_transaction_only_wai
     root = sent.root
     assert _shape(root) == ("GET /v1/pooled", ("事务 1 · 失败", ("等连接",))) and sent.trace_id == TRACE_ID
     assert (root.level, root.status_message) == ("ERROR", code)
-    assert set(root.metadata) == REQUEST_KEYS | {"error_code"}
+    assert set(root.metadata) == REFUSED_KEYS
     assert (root.metadata["error_code"], root.metadata["status"], root.metadata["transactions"]) == (code, 503, 1)
     [failed] = root.children
     assert set(failed.metadata) == {"scope_id", "pool_wait_ms", "error_code"}
@@ -1426,10 +1605,11 @@ def test_a_bad_setup_only_says_why_tracing_is_off(tmp_path, governed):
 # 真 SDK：第 3 条在本机能核的那一半（发出去的只有元数据，树的父子与起止），第 5 条（Langfuse 连不上）。
 
 class FakeLangfuseServer:
-    """假的 Langfuse：收 OTLP（gzip 的 protobuf），只记下来，一律答 200。"""
+    """假的 Langfuse：收 OTLP（gzip 的 protobuf），只记下来（span，与每批 resource 的属性），一律答 200。"""
 
     def __init__(self) -> None:
         self.spans: list = []
+        self.resources: list[dict] = []
         server = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -1445,6 +1625,9 @@ class FakeLangfuseServer:
                     request = ExportTraceServiceRequest.FromString(raw)
                     server.spans.extend(span for resource in request.resource_spans
                                         for scope in resource.scope_spans for span in scope.spans)
+                    server.resources.extend({attribute.key: attribute.value.string_value
+                                             for attribute in resource.resource.attributes}
+                                            for resource in request.resource_spans)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-protobuf")
                 self.send_header("Content-Length", "0")
@@ -1585,6 +1768,24 @@ def test_the_real_sdk_hangs_the_tree_under_the_upstream_span_and_leaves_the_trac
         assert _flags(root)["langfuse.internal.as_root"] is True and root.parent_span_id.hex() != UPSTREAM
         assert not [span.name for span in traces[trace_id] if span is not root and set(_flags(span)) & set(ROOT_FLAGS)]
     assert not [line for line in governed if line["event"] == "tracing_skipped"]
+
+
+@pytest.mark.parametrize(("given", "named"), [(None, "runtime-api"), ("  ", "runtime-api"),
+                                             ("runtime-api-staging", "runtime-api-staging")])
+def test_the_real_sdk_names_the_service_runtime_api_unless_otel_service_name_is_set(tmp_path, governed, given, named):
+    """11/19 定：节点的 service.name 在代码里给默认值 runtime-api（以前是 unknown_service:python）；部署里显式设了
+    OTEL_SERVICE_NAME 的照它的。"""
+    pytest.importorskip("langfuse")
+    langfuse = FakeLangfuseServer()
+    app = _app(env={**_environment(langfuse.url, tmp_path), **({"OTEL_SERVICE_NAME": given} if given else {})})
+    tracer, client = app.state.tracer, TestClient(app)
+    try:
+        assert _write(client, "nexus").status_code == 200
+        tracer.sender.client.flush()
+    finally:
+        tracer.sender.client.shutdown()
+        langfuse.close()
+    assert len(langfuse.spans) == 5 and {resource["service.name"] for resource in langfuse.resources} == {named}
 
 
 def test_a_real_sdk_that_changed_under_us_leaves_requests_alone_and_says_so_once(tmp_path, governed, monkeypatch):

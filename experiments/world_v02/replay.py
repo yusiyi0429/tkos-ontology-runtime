@@ -151,7 +151,7 @@ class Replay:
         pack = self.reader.json('POST', f'/v1/world/objects/{start}/context',
                                 {'question': f"实验 E 回放：{spec.SCENARIOS[answers['id']]}的六问",
                                  'recent_days': RECENT_DAYS})
-        read_refs, read_events = _content(pack['context_pack'], FACE)
+        read_refs, read_events = _content(pack['context_pack'], FACE.ref, FACE.component)
         taken = read_refs | {f'event:{event_id}' for event_id in read_events}
         questions = {}
         for question in answers['questions']:

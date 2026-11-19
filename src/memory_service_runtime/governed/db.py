@@ -61,6 +61,8 @@ class AuthContext:
     # 重放回执时回执里的契约版本（service._replay 设，其余判权为 None）：authorize_domain 据此取写给这个版本的激活策略。
     replay_contract_version: str | None = None
     source_service: dict[str, Any] | None = None
+    # 主体的显示名（authenticate 读主体那一步顺带取的）：只给 runtime-api 的追踪记 principal_name，不参与判权。
+    display_name: str | None = None
 
 
 def jsonable(value: Any) -> Any:
@@ -161,14 +163,14 @@ def authenticate(conn: psycopg.Connection, token: str) -> AuthContext:
     if current is None:
         raise GovernedError("UNAUTHENTICATED")
     principal = conn.execute(
-        "SELECT principal_type, active FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
+        "SELECT principal_type, active, display_name FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
         (scope_id, principal_id),
     ).fetchone()
     if principal is None or not principal["active"]:
         raise GovernedError("FORBIDDEN")
     base = AuthContext(scope_id, scope["tenant_id"], scope["company_id"], principal_id,
                        principal["principal_type"], int(scope["auth_epoch"]), [],
-                       current["access_level"], current["expires_at"])
+                       current["access_level"], current["expires_at"], display_name=principal["display_name"])
     from .world_source_services import current_grant
 
     return replace(base, assignments=_assignments(conn, base), source_service=current_grant(conn, base))

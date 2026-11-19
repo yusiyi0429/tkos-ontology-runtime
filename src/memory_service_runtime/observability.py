@@ -22,7 +22,7 @@ import uuid
 
 LOGGER = logging.getLogger("tkos.runtime")
 REQUEST_ID: ContextVar[str | None] = ContextVar("tkos_request_id", default=None)
-# 仅给凭证使用采样，不进运行日志，也不参与身份与权限判断。
+# 给凭证使用采样与追踪（直调请求节点的 client，tracing.CLIENT_CHARS），不进运行日志，也不参与身份与权限判断。
 USER_AGENT: ContextVar[str | None] = ContextVar("tkos_user_agent", default=None)
 _ACCEPTED = re.compile(r"[A-Za-z0-9._:-]{1,128}\Z")
 # 设了 TKOS_RUNTIME_LOG_DIR 时另写一份到卷里，换版重建容器也留得下；最多 10 个文件、各 50 MiB。

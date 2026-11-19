@@ -27,7 +27,7 @@ read_event_ids，只以引用形式出现的不算）；写入另记幂等键，
 工具用本人的凭证），别的主体拒绝启动（退出码 2）；只读凭证只暴露读工具；凭证无效、主体没有生效指派、HTTP 面连不上，
 都拒绝启动；服务端早于 whoami（404）照常启动，只在 stderr 提示。这是防配置错误的护栏，不是安全边界。auto 在自检
 之后选面，只选一次：scope 在进程运行中途升级的，重启之后才换成 0.3 的面，在那之前的写入由 HTTP 面按版本拒绝，
-什么都不写。
+什么都不写。开了追踪的，同一次 whoami 给的主体显示名记在工具根节点上（principal_name，见 tracing 模块）。
 
 自检之后再比一次客户端版本（#233）：取服务端的客户端清单（GET /v1/world/client），本机装的包和服务端发的那一版不同，
 就在 stderr 打一句，并附在第一次工具调用的结果后面（另起一条文字，原来的答复照旧是第一条）；本机较旧叫人跑
@@ -62,6 +62,7 @@ from tkos_world_cli import update, user_agent
 from tkos_world_cli.cli import AUTO, scope_contract
 
 from . import tracing
+from .read_content import _UUID, _content, _event_ids
 from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 from .tracing import Span, Tracer
 
@@ -70,7 +71,6 @@ CONTRACT_VERSIONS = (CONTRACT_VERSION, "tkos.world/0.2", "tkos.world/0.3")
 REASON = "Agent write through tkos-world-mcp"
 # 写入的两跳：同一条命令先 prepare 再提交。
 PREPARE, COMMIT = "/v1/actions/prepare", "/v1/actions"
-_UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 # 引用的业务形式 `<对象 id>@<版本号>#<块路径>`（契约第 5 节）：运行日志按它从返回里取引用集合。
 _REF = re.compile(_UUID + r"@[1-9][0-9]*(?:#[a-z][a-z0-9_]*)?")
 
@@ -175,12 +175,12 @@ def self_check(http: httpx.Client, face: Face) -> Face:
     """启动自检（#161 R3）：按 GET /v1/whoami 的答复决定用哪个面，不该启动就退出（退出码 2）。
     人与 Agent 的凭证都收（ADR-0016），别的主体拒绝；只读凭证只留读工具；服务端没有 whoami（404，早于只读凭证那一版）
     照原样启动。"""
-    return narrowed(face, access_level(http))
+    return narrowed(face, access_level(http)[0])
 
 
-def access_level(http: httpx.Client) -> Any:
-    """自检的前一半：问 whoami，不该启动就退出，否则交回凭证的访问级别；服务端没有 whoami 时当作 full。auto 在这之后、
-    收窄之前选面（main）。"""
+def access_level(http: httpx.Client) -> tuple[Any, Any]:
+    """自检的前一半：问 whoami，不该启动就退出，否则交回凭证的访问级别与主体的显示名（追踪记在工具根节点上，同一次
+    whoami，不多发请求）；服务端没有 whoami 时当作 full、没有名字。auto 在这之后、收窄之前选面（main）。"""
     try:
         response = http.get("/v1/whoami")
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
@@ -188,7 +188,7 @@ def access_level(http: httpx.Client) -> Any:
     if response.status_code == 404:
         print("tkos-world-mcp: the server has no /v1/whoami (it predates read-only credentials); "
               "skipping the startup self-check.", file=sys.stderr)
-        return "full"
+        return "full", None
     if response.status_code == 401:
         _refuse("the credential was refused: it is invalid, expired or revoked.")
     if response.status_code == 403:
@@ -201,7 +201,7 @@ def access_level(http: httpx.Client) -> Any:
         _refuse(f"this credential belongs to neither a person nor an Agent "
                 f"({str(principal.get('display_name'))[:80]}); configure your own credential in TKOS_WORLD_AGENT_TOKEN.")
     credential = body.get("credential") if isinstance(body.get("credential"), dict) else {}
-    return credential.get("access_level")
+    return credential.get("access_level"), principal.get("display_name")
 
 
 def client_note(http: httpx.Client) -> str | None:
@@ -251,56 +251,6 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def _event_ids(value: Any) -> set[str]:
-    if isinstance(value, dict):
-        found = {value["event_id"]} if isinstance(value.get("event_id"), str) else set()
-        return found.union(*(_event_ids(item) for item in value.values()))
-    if isinstance(value, list):
-        return set().union(*(_event_ids(item) for item in value))
-    return set()
-
-
-def _content(value: Any, face: Face) -> tuple[set[str], set[str]]:
-    """返回里带着内容回来的引用与事件：对象视图（带块的对象、取对象顺带的最新快照、上下文包里一层的对象与状态）、
-    块视图、块里的组件视图（0.2）、事件视图。块内引用、关系、referenced_by、supersedes、生命周期里钉的事件只以引用
-    形式出现，不算读到；0.2 的投影项里只给标题与引用的下级对象（给了正文的组件照算读到）与形成时带入的长期目标
-    （只给对象表头、不带块的内容）也一样（#84）。"""
-    refs: set[str] = set()
-    events: set[str] = set()
-
-    def walk(item: Any) -> None:
-        if isinstance(item, list):
-            for entry in item:
-                walk(entry)
-            return
-        if not isinstance(item, dict):
-            return
-        # 对象视图（带 object_id 与 version）、包里的状态（带 ref 与块）、包里一层的对象（带 ref 与标题）；
-        # 包里的一层本身也带块，但它没有 ref，也没有 object_id，不算一个对象。
-        if isinstance(item.get("blocks"), list) and {"object_id", "version"} <= item.keys():
-            refs.add(f"{item['object_id']}@{item['version']}")
-        elif isinstance(item.get("blocks"), list) and "ref" in item or {"title", "ref"} <= item.keys():
-            refs.add(str(item["ref"]))
-        if {"empty", "text", "ref"} <= item.keys() and face.ref.fullmatch(str(item["ref"])):  # 块视图（空块读到的是标准句）
-            refs.add(item["ref"])
-        if face.component and {"id", "type", "ref"} <= item.keys() and face.component.fullmatch(str(item["ref"])):
-            refs.add(item["ref"])  # 组件视图：随所在的块带着内容回来
-        if isinstance(item.get("event_id"), str) and "occurred_at" in item:  # 事件视图
-            events.add(item["event_id"])
-        for key, entry in item.items():
-            if key == "projection" and isinstance(entry, dict):
-                # 投影项（0.2）：下级对象只给标题与引用，只以引用形式出现；给了正文的组件照组件视图算读到。
-                walk([component for child in entry.get("items") or [] for component in child.get("components") or []])
-            elif key == "long_term_goals" and isinstance(entry, list):
-                # 形成时带入的长期目标（0.2）：只给对象表头与定义类块的引用、不带块的内容，表头只以引用形式出现。
-                walk([part for goal in entry if isinstance(goal, dict) for part in goal.values()])
-            else:
-                walk(entry)
-
-    walk(value)
-    return refs, events
-
-
 class RunLog:
     """运行日志：每个进程一个 JSONL 文件，每次工具调用一行。"""
 
@@ -341,8 +291,8 @@ class RunLog:
         if self.principal is not None:
             line["principal"] = self.principal
         if tool in self.face.reads:
-            read_refs, read_event_ids = _content(taken or body, self.face) if status is not None and status < 400 \
-                else (set(), set())
+            read_refs, read_event_ids = _content(taken or body, self.face.ref, self.face.component) \
+                if status is not None and status < 400 else (set(), set())
             line["read_refs"], line["read_event_ids"] = sorted(read_refs), sorted(read_event_ids)
         if idempotency_key is not None:
             line["idempotency_key"] = idempotency_key
@@ -430,12 +380,13 @@ def _shown(name: str, body: Any) -> dict[str, Any] | None:
 
 class WorldTools:
     def __init__(self, http: httpx.AsyncClient, log: RunLog, face: Face = FACE, note: str | None = None, *,
-                 tracer: Tracer | None = None, channel: str = "local") -> None:
+                 tracer: Tracer | None = None, channel: str = "local", principal_name: str | None = None) -> None:
         self.http, self.log, self.face = http, log, face
         self.announced = False  # 第一次调用时在 stderr 打过客户端没有
         self.note = note  # 启动时比出的版本提示（#233）：附在第一次调用的结果后面，只附一次
-        # 追踪（tracing 模块，默认不追踪）；channel 是入口：本机 stdio 为 local，远程 /app/mcp 为 app。
-        self.tracer, self.channel = tracer or Tracer(), channel
+        # 追踪（tracing 模块，默认不追踪）；channel 是入口：本机 stdio 为 local，远程 /app/mcp 为 app。principal_name 是调用
+        # 主体的显示名（whoami 给的），只记在工具根节点上，不进运行日志。
+        self.tracer, self.channel, self.principal_name = tracer or Tracer(), channel, principal_name
 
     async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
         return types.ListToolsResult(tools=[types.Tool(name=name, description=description, input_schema=schema)
@@ -457,7 +408,8 @@ class WorldTools:
         client = self.client(ctx)
         span = self.tracer.start(params.name, params.arguments, kind=tracing.kind(params.name, self.face.reads),
                                  session=self.log.session, principal=self.log.principal, client=client,
-                                 contract_version=self.face.contract_version, channel=self.channel)
+                                 contract_version=self.face.contract_version, channel=self.channel,
+                                 principal_name=self.principal_name)
         marker = tracing.SPAN.set(span)  # 这次转发的请求都带它的 X-Request-ID 与 traceparent
         try:
             return await self._call_tool(params, client, span)
@@ -590,11 +542,11 @@ class WorldTools:
 
 
 async def _serve(url: str, token: str, log_dir: Path, face: Face, note: str | None = None,
-                 tracer: Tracer | None = None) -> None:
+                 tracer: Tracer | None = None, principal_name: str | None = None) -> None:
     async with httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {token}",
                                  "User-Agent": user_agent("tkos-world-mcp")}, timeout=60,
                                  event_hooks=tracing.REQUEST_HOOKS) as http:
-        tools = WorldTools(http, RunLog(log_dir, face), face, note, tracer=tracer)
+        tools = WorldTools(http, RunLog(log_dir, face), face, note, tracer=tracer, principal_name=principal_name)
         server = Server("tkos-world", instructions=f"{face.instructions} {BUSY}",
                         on_list_tools=tools.list_tools, on_call_tool=tools.call_tool)
         async with stdio_server() as (read, write):
@@ -615,7 +567,7 @@ def main() -> None:
         raise SystemExit(2)
     with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}",
                       "User-Agent": user_agent("tkos-world-mcp")}, timeout=30) as http:
-        level = access_level(http)  # 先认凭证，再比客户端版本；auto 再认 scope 的版本；最后按访问级别收窄
+        level, name = access_level(http)  # 先认凭证，再比客户端版本；auto 再认 scope 的版本；最后按访问级别收窄
         note = client_note(http)
         selected = narrowed(follow(http) if version == AUTO else selected, level)
     log_dir = Path(os.environ.get("TKOS_WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
@@ -625,7 +577,7 @@ def main() -> None:
         print(f"tkos-world-mcp: run log directory unavailable ({exc.__class__.__name__})", file=sys.stderr)
     tracer = tracing.from_env()
     try:
-        anyio.run(_serve, url.rstrip("/"), token, log_dir, selected, note, tracer)
+        anyio.run(_serve, url.rstrip("/"), token, log_dir, selected, note, tracer, name)
     finally:
         tracer.shutdown()
 

@@ -146,7 +146,7 @@ def codex_command(model: str, effort: str, workdir: Path, schema: Path, answer: 
 def fixed_context(body: dict) -> dict:
     """取上下文的 HTTP 返回 -> 固定路径组交给模型的文本（与 MCP 交给调用方的相同）、取到的集合与检索计划的摘要。"""
     text = json.dumps(_shown('world_get_context', body), ensure_ascii=False, separators=(',', ':'))
-    refs, events = _content(body['context_pack'], FACE)
+    refs, events = _content(body['context_pack'], FACE.ref, FACE.component)
     budget = body['budget']
     return {'text': text, 'chars': len(text), 'refs': sorted(refs), 'event_ids': sorted(events),
             'context_pack_id': body['context_pack_id'], 'used_chars': budget['used_chars'],

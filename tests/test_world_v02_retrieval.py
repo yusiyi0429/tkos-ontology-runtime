@@ -516,7 +516,7 @@ def test_the_mcp_takes_a_projections_components_and_only_shows_the_objects_it_li
     for key in ('mission_experiments', 'unit_eo'):
         view = business_view(key, manifest)
         items = view['business']['projection']['items']
-        refs, _ = mcp_content(view, V02)
+        refs, _ = mcp_content(view, V02.ref, V02.component)
         assert f"{view['business']['object_id']}@{view['business']['version']}" in refs
         assert not {item['ref'] for item in items} & refs
         assert {component['ref'] for item in items for component in item.get('components', [])} <= refs
@@ -555,7 +555,7 @@ def test_a_carried_long_term_goal_gives_only_its_header_so_it_counts_as_seen_not
     run['answer'] = {'claims': [{'claim': '周期目标', 'kind': 'fact', 'refs': [block['ref']]}]}
     scored = metrics.score(run, [block['ref']], gold, 'why')
     assert scored['recall'] == [1, 1] and scored['traceability'] == [1, 1]
-    assert mcp_content(goal, V02)[0] == {goal['ref']}  # 单拿出来的表头照旧按对象形状算；只在带入的位置上不算
+    assert mcp_content(goal, V02.ref, V02.component)[0] == {goal['ref']}  # 单拿出来的表头照旧按对象形状算；只在带入的位置上不算
 
 
 def test_the_scan_leaves_out_what_a_projection_pins(world):

@@ -122,6 +122,8 @@ def test_a_recorded_event_sums_the_tables_its_transaction_wrote_including_the_tr
     roots = [trace.root for trace in sender.sent]
     assert [root.name for root in roots] == ["POST /v1/actions/prepare", "POST /v1/actions"] * 2
     for prepare, commit, (receipt_id, event_id) in zip(roots[::2], roots[1::2], events):
+        # 直调的根请求节点记主体的显示名：真的 db.authenticate 在读主体那一步带出来（11/19 定）
+        assert prepare.metadata["principal_name"] == commit.metadata["principal_name"] == "Synthetic CEO"
         [read] = prepare.children
         assert read.input["action_type"] == "world_record_event"
         assert read.output["tables"]["read"] and "inserted" not in read.output["tables"]  # prepare 不写

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import stat
 import sys
 import threading
@@ -326,26 +327,83 @@ def test_only_active_stable_questions_run_unless_all_and_context_calls_carry_the
     assert run.arguments(cold.item(base["who"])) == {"object_id": MISSION}
 
 
-def test_publish_hands_back_the_computed_row_and_scores_both_items():
-    base = drafted()
-    row = run.judge(_question("why", [f"{PG}@1#target"]), text=_shown(rendered_markdown()), is_error=False,
-                    elapsed_ms=3)
-    item = type("Item", (), {"id": base["why"]["id"]})()
-    seen = {}
+class _Item:
+    """数据集项（langfuse.api.DatasetItem）里 run_experiment 用到的几样。"""
 
-    def fake(**kwargs):
-        seen.update(kwargs)
-        return kwargs["task"](item=item)
-    output = run.publish(None, [item, type("Item", (), {"id": "cold-other"})()], {row["id"]: row}, "20261119.1-before",
-                         run_experiment=fake)
-    assert output is row and seen["run_name"] == "20261119.1-before" and seen["max_concurrency"] == 1
-    assert [entry.id for entry in seen["data"]] == [base["why"]["id"]]
-    hit, covered = (evaluator(input=None, output=row, expected_output=None, metadata=None)
-                    for evaluator in seen["evaluators"])
-    assert (hit.name, hit.value, hit.data_type) == ("cold_hit", True, "BOOLEAN")
-    assert (covered.name, covered.value) == ("cold_covered", True)
-    no_ask = {**row, "covered": None}
-    assert seen["evaluators"][1](input=None, output=no_ask, expected_output=None, metadata=None) == []
+    def __init__(self, question):
+        self.id, self.dataset_id = question["id"], "ds-cold"
+        self.input, self.expected_output, self.metadata = (question["input"], question["expected_output"],
+                                                           question["metadata"])
+
+
+@pytest.fixture()
+def experiment(monkeypatch):
+    """真的 SDK 与 run_experiment：节点导到内存里，分数与项目 id 截下来，不发网络请求。"""
+    from langfuse import Langfuse
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+
+    monkeypatch.setattr(cold, "langfuse_keys", lambda project: ("pk-lf-cold-test", "sk-lf-cold-test"))
+    monkeypatch.setattr(cold, "HOST", "http://127.0.0.1:9")
+    exporter, scores = InMemorySpanExporter(), []
+    real = Langfuse
+    monkeypatch.setattr("langfuse.Langfuse", lambda **kwargs: real(**kwargs, span_exporter=exporter,
+                                                                  tracer_provider=TracerProvider()))
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
+    client = run._client("tkos-test-world-ontology")
+    assert "LANGFUSE_SECRET_KEY" not in os.environ  # 钥匙不经环境变量
+    monkeypatch.setattr(client, "_get_project_id", lambda: "project-test")
+    monkeypatch.setattr(client, "create_score", lambda **kwargs: scores.append(kwargs))
+    yield client, exporter, scores
+    client.shutdown()
+
+
+def test_publish_tags_and_names_each_trace_by_type_in_one_experiment_and_binds_score_configs(experiment):
+    from langfuse._client.attributes import LangfuseOtelSpanAttributes as A
+    from langfuse._client.constants import LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT
+
+    client, exporter, scores = experiment
+    base, markdown = drafted(), rendered_markdown()
+    why = run.judge(_question("why", [f"{PG}@1#target"]), text=_shown(markdown), is_error=False, elapsed_ms=3)
+    who = run.judge(_question("who", [f"{MISSION}@9"]), text=json.dumps({"object_id": MISSION, "version": 5,
+                                                                          "blocks": []}), is_error=False, elapsed_ms=4)
+    items = [_Item(_question("who", [f"{MISSION}@9"])), _Item(_question("why", [f"{PG}@1#target"])),
+             _Item(cold.item(base["meeting"]))]  # 没有结果的题不挂
+    configs = {"cold_hit": "cfg-hit", "cold_covered": "cfg-covered"}
+    results = run.publish(client, items, {why["id"]: why, who["id"]: who}, "20261119.1-before", configs)
+    client.flush()
+    assert len(results) == 2 and results[0].experiment_id == results[1].experiment_id  # 两批，同一个实验
+    roots = [span for span in exporter.get_finished_spans() if span.name == "experiment-item-run"]
+    got = {span.attributes[A.TRACE_NAME]: span.attributes for span in roots}
+    assert set(got) == {"冷问题·为什么", "冷问题·谁负责"}  # 按 KINDS 的顺序分批：为什么在谁负责前
+    assert list(got["冷问题·为什么"][A.TRACE_TAGS]) == ["eval-cold", "run:20261119.1-before", "type:why"]
+    assert list(got["冷问题·谁负责"][A.TRACE_TAGS]) == ["eval-cold", "run:20261119.1-before", "type:who"]
+    assert {attributes[A.ENVIRONMENT] for attributes in got.values()} == {LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT}
+    assert run.EXPERIMENT_ENV == LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT == client._environment  # 分数跟着客户端
+    assert {attributes[A.EXPERIMENT_NAME] for attributes in got.values()} == {"20261119.1-before"}
+    written = sorted((score["name"], score["value"], score["config_id"], score["trace_id"]) for score in scores)
+    trace = {span.attributes[A.TRACE_NAME]: format(span.context.trace_id, "032x") for span in roots}
+    assert written == sorted([("cold_hit", True, "cfg-hit", trace["冷问题·为什么"]),
+                              ("cold_covered", True, "cfg-covered", trace["冷问题·为什么"]),
+                              ("cold_hit", False, "cfg-hit", trace["冷问题·谁负责"])])
+    assert all("markdown" not in json.dumps(dict(span.attributes), ensure_ascii=False) for span in roots)
+
+
+def test_score_configs_are_read_across_pages_and_archived_or_other_names_are_skipped():
+    def config(name, cid, archived=False):
+        return type("C", (), {"name": name, "id": cid, "is_archived": archived})()
+    pages = {1: [config("cold_hit", "old", archived=True), config("basis", "x")], 2: [config("cold_hit", "new"),
+                                                                                    config("cold_covered", "cov")]}
+
+    class Api:
+        class score_configs:
+            @staticmethod
+            def get(page, limit):
+                return type("P", (), {"data": pages[page], "meta": type("M", (), {"total_pages": 2})()})()
+    assert run.score_configs(type("L", (), {"api": Api})()) == {"cold_hit": "new", "cold_covered": "cov"}
 
 
 # ------------------------------------------------------------------ 对比

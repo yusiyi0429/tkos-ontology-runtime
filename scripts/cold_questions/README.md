@@ -65,12 +65,23 @@
 ## 放在 Langfuse 哪里
 
 这台 Langfuse 是 4.77.0、v4 events_only 模式（11/19 只读实测）：老的 dataset run 接口（`/api/public/datasets/<名>/runs`）
-答 404 并写明这个模式下不可用，`/api/public/experiments` 答 200。所以 `run.py` 走 SDK 5 的 `run_experiment`：数据集的
-实验运行，run 名就是 `--label`（同名归进同一个实验），每题一条 trace，分数由 evaluator 写。SDK 把实验的 trace 环境定成
-`sdk-experiment`（不是设计稿写的 `eval-cold`；它不在 `scripts/langfuse_daily/expire.py` 的删除名单里，和 eval-round1、2
-一样长期留），另打 tag `eval-cold`、`run:<label>`、`type:<题型>`。trace 只放题目与上面那一行结果。
+答 404 并写明这个模式下不可用，`/api/public/experiments` 答 200（要带 `fromStartTime`）。所以 `run.py` 走 SDK 5 的
+`run_experiment`：数据集的实验运行，run 名就是 `--label`（同名归进同一个实验；SDK 取不到项目 id 时实验 id 是随机的，
+重跑同一个 label 不会并进去，SDK 只打警告）。11/19 在测试项目试写过一次（开发主体，
+两道合成题）：实验挂在数据集上，每题一条 trace，根节点 `experiment-item-run`，下面是 `experiment-item-task`、
+`experiment-item-evaluation` 与两个 evaluator 节点；分数挂在 trace 与它的 `experiment-item-task` 节点上（v3 scores 带 `fields=core,details,subject` 看得到挂在哪）。
 
-`sync.py --apply` 第一次跑时建数据集与两个分数配置 `cold_hit`、`cold_covered`（BOOLEAN）。
+- **环境**：SDK 把实验的节点定成 `sdk-experiment`（不是设计稿写的 `eval-cold`；它不在 `scripts/langfuse_daily/expire.py`
+  的删除名单里，和 eval-round1、2 一样长期留）。分数用客户端的环境，`run.py` 把客户端也设成 `sdk-experiment`，trace 与分数
+  一致（试写那次客户端是 `eval-cold`，两边对不上）。按 `eval-cold` 筛就用 tag。
+- **tag 与 trace 名**：每条 trace 带 `eval-cold`、`run:<label>`、`type:<题型>`，trace 名是「冷问题·<题型>」。根节点是 SDK
+  在 `run_experiment` 里建的，在 task 里打的只落到 task 以下（试写那次 tags 为空、trace 名还是 `experiment-item-run`）；
+  所以按题型分批调 `run_experiment`，每批外面包一层 `propagate_attributes`，后几批沿用第一批的 experiment_id。读法：
+  observations v2 加 `fields=core,basic,trace_context`，看根节点的 tags、traceName。
+- **分数**：`cold_hit`、`cold_covered`（BOOLEAN）绑 `sync.py` 建的同名打分配置（configId）；配置不在就不绑，照样写。
+  读配置的请求本身失败时 `run.py` 报错退出，这时本机结果已经写好，用 `--publish-existing` 补。
+
+trace 只放题目与上面那一行结果，不放返回的正文。`sync.py --apply` 第一次跑时建数据集与两个分数配置。
 
 ## 跑一遍
 
@@ -123,7 +134,9 @@ uv run python scripts/cold_questions/compare.py artifacts/cold-questions-runs/20
 
 ## 没核的
 
-- 实验运行没在这台 Langfuse 上写过：用的是 SDK 5.2 的 `run_experiment`，接口与服务端模式对得上（上面的实测），trace 真挂进
-  实验、对比页能不能看，第一次写测试项目时核。`propagate_attributes` 在 task 那一层打的 tag 会不会落到 trace 上也一样。
+- tag、trace 名、分数的 configId 与环境（11/19 第二个 PR 修的）只在单测里核过：真的 SDK 与 `run_experiment`，节点导到内存、
+  分数在写出之前截下来，看根节点的 `langfuse.trace.tags`、`langfuse.trace.name`、`langfuse.environment` 与分数的 `config_id`。
+  分数的环境没直接看到，是按 SDK 的写法（没给就用客户端的）推的。没在 Langfuse 上读回过，下次在测试项目试写时核这几样：
+  服务端按根节点的属性显示 tag 与 trace 名、中文 trace 名收不收、分批调的几次在对比页是不是同一个实验、BOOLEAN 分数的 configId。
 - 经 `/app/mcp` 用 `ops-verify` 的 Bearer 调工具：本机在进程里起远程入口、打假 HTTP 面核过（测试）；生产上没跑过。
 - `draft.sql` 在隔离验收库（迁移到 0066）上跑通过；生产上没跑过。

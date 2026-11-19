@@ -18,10 +18,14 @@
    所以是「可能被裁」）、other_version（同一对象的别的版本带着内容回来了：题目起草之后对象改过）、more_pages
    （查事件有下一页，这里不翻页）、absent（都不是）、error（工具报错）。拿不到的不另调 HTTP。
 3. Langfuse：数据集 world-cold-questions 的实验运行，run 名就是 --label（同名的 run 归进同一个实验）。这台是 v4
-   events_only（4.77.0，11/19 实测）：老的 dataset run 接口答 404，实验只能经 SDK 5 的 run_experiment 挂上，SDK 把
-   这些 trace 的环境定成 sdk-experiment（不在 30 天删除名单里）；另打 tag eval-cold 与 run:<label>。trace 只放题目、
-   命中的键、没命中的原因、字数、耗时，不放返回的正文。分数 cold_hit、cold_covered（BOOLEAN）由 run_experiment
-   的 evaluator 写。
+   events_only（4.77.0，11/19 实测）：老的 dataset run 接口答 404，实验只能经 SDK 5 的 run_experiment 挂上。
+   - 环境：SDK 把实验的节点定成 sdk-experiment（EXPERIMENT_ENV，不在 30 天删除名单里）；分数用客户端的环境，
+     客户端也设成它，两边一致。
+   - tag eval-cold、run:<label>、type:<题型> 与 trace 名「冷问题·<题型>」：根节点 experiment-item-run 是 SDK 在
+     run_experiment 里建的，task 里打的管不到它（11/19 测试项目实测 tags 为空）。所以按题型分批调 run_experiment，
+     每批外面包一层 propagate_attributes，根节点建的时候就带上；后几批沿用第一批的 experiment_id，仍是同一个实验。
+   - 分数 cold_hit、cold_covered（BOOLEAN）由 evaluator 写，绑 sync.py 建的同名打分配置（configId）；配置不在就不绑。
+   trace 只放题目、命中的键、没命中的原因、字数、耗时，不放返回的正文。
 
 --items FILE 改用本机挑定的题（sync.py 的同一份文件），只跑、只写本机结果，不连 Langfuse：先在隔离栈或只读试跑用。
 数据集里只跑 ACTIVE 且稳的题；--all 连不稳的也跑。钥匙只从 ~/.tkos/langfuse/ 的文件读，凭证只从 --token-file 读，都不打印。
@@ -48,6 +52,8 @@ import cold
 from tkos_world_mcp.read_content import COMPONENT, REF, _content
 
 EXPERIMENT = "world-cold-questions"
+# SDK 给实验节点定死的环境（langfuse._client.constants.LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT，测试守着一致）
+EXPERIMENT_ENV = "sdk-experiment"
 _TICKED = re.compile(r"`([^`]+)`")
 # 取上下文 Markdown 里事件条目的标记（world_v03_context._event_text）：行首是「- <发生时刻> 」，紧跟的第一个「（事件 `」就是
 # 这一条；生命周期、原事件、来源事件只以引用出现，带的是别的标点，不算。锚在行首，正文里抄来的同样字样不算。
@@ -193,46 +199,66 @@ def _as_question(item: Any) -> dict[str, Any]:
                       "metadata": item.metadata})
 
 
-def _cold_hit(*, output: dict[str, Any], **_: Any) -> Any:
+def evaluators(configs: dict[str, str]) -> list[Callable[..., Any]]:
+    """两项分数的 evaluator；configs 是打分配置名 → id（sync.py 建的），绑上 configId。函数名就是 Langfuse 里
+    evaluator 节点的名字。"""
     from langfuse import Evaluation
 
-    comment = "全部命中" if output["hit"] else "；".join(f"{item['key']} {item['why']}" for item in output["missing"])
-    return Evaluation(name="cold_hit", value=bool(output["hit"]), data_type="BOOLEAN",
-                      comment=(f"{output['error_code']}：" if output["error_code"] else "") + comment)
+    def cold_hit(*, output: dict[str, Any], **_: Any) -> Any:
+        comment = "全部命中" if output["hit"] else "；".join(f"{item['key']} {item['why']}" for item in output["missing"])
+        return Evaluation(name="cold_hit", value=bool(output["hit"]), data_type="BOOLEAN",
+                          comment=(f"{output['error_code']}：" if output["error_code"] else "") + comment,
+                          config_id=configs.get("cold_hit"))
+
+    def cold_covered(*, output: dict[str, Any], **_: Any) -> Any:
+        if output["covered"] is None:
+            return []
+        return Evaluation(name="cold_covered", value=bool(output["covered"]), data_type="BOOLEAN",
+                          config_id=configs.get("cold_covered"))
+    return [cold_hit, cold_covered]
 
 
-def _cold_covered(*, output: dict[str, Any], **_: Any) -> Any:
-    from langfuse import Evaluation
+def score_configs(langfuse: Any) -> dict[str, str]:
+    """生效的打分配置名 → id，只取 cold_hit、cold_covered；分页取全。"""
+    found, page = {}, 1
+    while True:
+        batch = langfuse.api.score_configs.get(page=page, limit=100)
+        found.update({config.name: config.id for config in batch.data
+                      if not config.is_archived and config.name in {"cold_hit", "cold_covered"}})
+        if page >= batch.meta.total_pages:
+            return found
+        page += 1
 
-    if output["covered"] is None:
-        return []
-    return Evaluation(name="cold_covered", value=bool(output["covered"]), data_type="BOOLEAN")
 
-
-def publish(langfuse: Any, items: list[Any], rows: dict[str, dict[str, Any]], label: str,
-            run_experiment: Callable[..., Any] | None = None) -> Any:
-    """把已经跑完的结果挂进实验运行：task 只交回本机算好的那一行，不再调 world。"""
+def publish(langfuse: Any, items: list[Any], rows: dict[str, dict[str, Any]], label: str, configs: dict[str, str],
+            run_experiment: Callable[..., Any] | None = None) -> list[Any]:
+    """把已经跑完的结果挂进实验运行：task 只交回本机算好的那一行，不再调 world。按题型分批，每批的 tag 与 trace 名
+    包在 run_experiment 外面（见模块说明第 3 条）；交回各批的结果。"""
     from langfuse import propagate_attributes
 
-    def task(*, item: Any, **_: Any) -> dict[str, Any]:
-        row = rows[item.id]
-        with propagate_attributes(tags=["eval-cold", f"run:{label}", f"type:{row['type']}"],
-                                  trace_name=f"冷问题·{cold.KINDS[row['type']].display}"):
-            return row
-    return (run_experiment or langfuse.run_experiment)(
-        name=EXPERIMENT, run_name=label, description="冷问题回归·取材层（world 有没有把出处交给 Agent）",
-        data=[item for item in items if item.id in rows], task=task, evaluators=[_cold_hit, _cold_covered],
-        max_concurrency=1, metadata={"layer": "retrieval", "label": label})
+    run = run_experiment or langfuse.run_experiment
+    batches: dict[str, list[Any]] = {}
+    for item in items:
+        if item.id in rows:
+            batches.setdefault(rows[item.id]["type"], []).append(item)
+    results, experiment_id = [], None
+    for kind in (name for name in cold.KINDS if name in batches):
+        with propagate_attributes(tags=["eval-cold", f"run:{label}", f"type:{kind}"],
+                                  trace_name=f"冷问题·{cold.KINDS[kind].display}"):
+            result = run(name=EXPERIMENT, run_name=label, description="冷问题回归·取材层（world 有没有把出处交给 Agent）",
+                         data=batches[kind], task=lambda *, item, **_: rows[item.id], evaluators=evaluators(configs),
+                         max_concurrency=1, metadata={"layer": "retrieval", "label": label}, experiment_id=experiment_id)
+        experiment_id = experiment_id or getattr(result, "experiment_id", None)
+        results.append(result)
+    return results
 
 
 def _client(project: str) -> Any:
-    import os
-
-    public, secret = cold.langfuse_keys(project)
-    os.environ["LANGFUSE_PUBLIC_KEY"], os.environ["LANGFUSE_SECRET_KEY"] = public, secret
+    """钥匙作参数交给客户端，不写进进程的环境变量。"""
     from langfuse import Langfuse
 
-    return Langfuse(base_url=cold.HOST, environment="eval-cold", timeout=30)
+    public, secret = cold.langfuse_keys(project)
+    return Langfuse(public_key=public, secret_key=secret, base_url=cold.HOST, environment=EXPERIMENT_ENV, timeout=30)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -287,10 +313,12 @@ def main(argv: list[str] | None = None) -> int:
                "errors": sum(row["error_code"] is not None for row in rows), "out": str(target)}
     print(json.dumps(summary, ensure_ascii=False))
     if langfuse is not None:
-        result = publish(langfuse, items, {row["id"]: row for row in rows}, args.label)
+        configs = score_configs(langfuse)
+        results = publish(langfuse, items, {row["id"]: row for row in rows}, args.label, configs)
         langfuse.flush()
-        print(json.dumps({"experiment_id": getattr(result, "experiment_id", None),
-                          "experiment_url": getattr(result, "experiment_url", None)}, ensure_ascii=False))
+        print(json.dumps({"experiment_id": next((getattr(result, "experiment_id", None) for result in results), None),
+                          "experiment_url": next((getattr(result, "experiment_url", None) for result in results), None),
+                          "batches": len(results), "score_configs": sorted(configs)}, ensure_ascii=False))
     return 0
 
 

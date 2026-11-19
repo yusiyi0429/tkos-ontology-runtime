@@ -1121,8 +1121,7 @@ def test_a_context_answer_is_kept_whole_up_to_the_context_limit_and_its_request_
         assert response.status_code == 200
         answers.append(response.json())
     kept, cut = fake.roots()
-    assert kept.output["status"] == 200 and "truncated" not in kept.output  # 预算里的 estimated_tokens 按键名抹，别的原样
-    assert kept.output["body"]["context_pack"] == answers[0]["context_pack"]
+    assert kept.output == {"status": 200, "body": answers[0]}
     assert LIMIT_BYTES < _sent_size(kept.output) <= CONTEXT_LIMIT_BYTES
     assert cut.output["truncated"] is True and CONTEXT_LIMIT_BYTES - 1024 < _sent_size(cut.output) <= CONTEXT_LIMIT_BYTES
     for root in (kept, cut):

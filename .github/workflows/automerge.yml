@@ -3,6 +3,10 @@
 # 这里重新判一次：同仓库、非草稿、目标 main、带 automerge 标签、除本工作流外的检查都是 pass 或 skipping。
 # 用 GITHUB_TOKEN 合并不会触发「推到 main」的工作流，所以合并后把在这个 PR 上跑过的工作流在 main 上手动触发一遍。
 # 不检出、不执行 PR 的代码，只调 gh；PR 的标题、正文不进 shell。
+# 合并后自己删这个 PR 的远端头分支：仓库的 delete_branch_on_merge 对 GITHUB_TOKEN 合并不起作用
+# （2026-11-19 实测：开了以后 #463、#465、#466 经这里合并，远端分支都没删）。分支名取自接口返回的 PR 的 head.ref，
+# 只删同仓库的、不删 main；分支合并后又推了提交、或还是别的开着 PR 的头分支时不删；还有开着的 PR 以它为基点时也不删（手动删基点会把叠着的 PR 关掉，GitHub 自带的自动删会先改基点，这里不会）；
+# 删不成只警告，PR 已经合并了。
 name: automerge
 
 on:
@@ -38,12 +42,15 @@ jobs:
       HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
     steps:
       - name: 判定并合并
+        id: merge
         run: |
           set -euo pipefail
-          pr=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" --jq "
+          match=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" --jq "
             [.[] | select(.state == \"open\" and (.draft | not) and .base.ref == \"main\"
                           and .head.sha == \"$HEAD_SHA\" and .head.repo.full_name == \"$GH_REPO\"
-                          and ([.labels[].name] | index(\"automerge\")))][0].number // empty")
+                          and ([.labels[].name] | index(\"automerge\")))][0] // empty")
+          pr=$(printf '%s' "$match" | jq -r '.number // empty')
+          head_ref=$(printf '%s' "$match" | jq -r '.head.ref // empty')
           if [ -z "$pr" ]; then
             echo "没有带 automerge 标签、指向 $HEAD_SHA 的打开 PR，不合并。"
             exit 0
@@ -60,9 +67,56 @@ jobs:
           fi
           gh pr merge "$pr" --squash --match-head-commit "$HEAD_SHA"
           echo "#$pr 已合并（$HEAD_SHA）。"
+          # 下一步删头分支用。只在 gh pr merge 成功后才写到这里（没合、合并失败都在上面退出了）；
+          # 写在补跑之前，补跑工作流失败也不耽误删。
+          { echo "merged=true"; echo "pr=$pr"; echo "head_ref=$head_ref"; } >> "$GITHUB_OUTPUT"
           # 合并用的是 GITHUB_TOKEN，main 上的 push 工作流不会自己起；在这个 PR 上跑过的，逐个在 main 上触发。
           gh run list --commit "$HEAD_SHA" --event pull_request --limit 50 --json workflowDatabaseId \
             --jq '[.[].workflowDatabaseId] | unique[]' | while read -r id; do
             gh workflow run "$id" --ref main
             echo "已在 main 上触发工作流 $id。"
           done
+
+      - name: 删已合并 PR 的远端头分支
+        if: ${{ !cancelled() && steps.merge.outputs.merged == 'true' }}
+        env:
+          PR: ${{ steps.merge.outputs.pr }}
+          HEAD_REF: ${{ steps.merge.outputs.head_ref }}
+        run: |
+          set -uo pipefail
+          # 上一步只选 head.repo 是本仓库的 PR，所以这里的分支一定在本仓库。
+          if [ -z "$HEAD_REF" ] || [ "$HEAD_REF" = main ]; then
+            echo "#$PR 的头分支是「${HEAD_REF:-空}」，不删。"
+            exit 0
+          fi
+          if ! printf '%s' "$HEAD_REF" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+            echo "::warning::#$PR 的头分支名含有不认得的字符，没有删，请手动处理。"
+            exit 0
+          fi
+          # 合并后又有人推了新提交，就别连新提交一起删。
+          if ! tip=$(gh api "repos/$GH_REPO/git/ref/heads/$HEAD_REF" --jq '.object.sha'); then
+            echo "::warning::查不到 $HEAD_REF 当前指向的提交（可能已被删），没有删。"
+            exit 0
+          fi
+          if [ "$tip" != "$HEAD_SHA" ]; then
+            echo "::warning::$HEAD_REF 合并后又推了提交（现在是 $tip，合并的是 $HEAD_SHA），没有删，请手动处理。"
+            exit 0
+          fi
+          if ! stacked=$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f base="$HEAD_REF" --jq 'length') \
+             || ! sibling=$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f head="${GH_REPO%%/*}:$HEAD_REF" --jq 'length'); then
+            echo "::warning::查不到和 $HEAD_REF 相关的开着的 PR，为免把它们关掉，没有删，请手动处理。"
+            exit 0
+          fi
+          if [ "$stacked" != 0 ]; then
+            echo "::warning::还有 $stacked 个开着的 PR 以 $HEAD_REF 为基点，没有删：手动删基点分支会把它们关掉。改了它们的基点后再删。"
+            exit 0
+          fi
+          if [ "$sibling" != 0 ]; then
+            echo "::warning::$HEAD_REF 还是 $sibling 个开着的 PR 的头分支，没有删。"
+            exit 0
+          fi
+          if gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$HEAD_REF" > /dev/null; then
+            echo "已删 #$PR 的远端头分支 $HEAD_REF。"
+          else
+            echo "::warning::#$PR 的远端头分支 $HEAD_REF 没删成，请手动处理。"
+          fi

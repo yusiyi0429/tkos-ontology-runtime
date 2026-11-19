@@ -109,7 +109,7 @@ date: 2026-11-17
 
 两种 Agent 的启动方式：
 
-- Claude Code：`claude -p --no-session-persistence --setting-sources "" --plugin-dir <本机 world 插件目录> --tools "" --allowedTools '<上表的工具全名，逗号分隔>' --permission-mode dontAsk --output-format json`。不再用 `--safe-mode`（它会关掉插件和 MCP）和 `--strict-mcp-config`。
+- Claude Code：`claude -p --no-session-persistence --setting-sources "" --plugin-dir <本机 world 插件目录> --tools "" --allowedTools '<上表的工具全名，逗号分隔>' --permission-mode dontAsk --output-format json`。不再用 `--safe-mode`（它会关掉插件和 MCP）和 `--strict-mcp-config`。2026-11-19 起这几次另加 `--input-format stream-json`，先用 `mcp_status` 问 world 连没连上，不是 `connected` 就不写提示词、不调模型，做法见插件 README「后台轮」。
 - Codex：`codex exec --ephemeral --ignore-user-config -c features.shell_tool=false -c mcp_servers.world.url="https://world.example.com/app/mcp" -c mcp_servers.world.enabled_tools=[…] -c mcp_servers.world.default_tools_approval_mode="approve" --json`。Codex 的其他内置工具（`apply_patch`、网页搜索等）也要逐个关掉，第二阶段先列出后台轮实际拿到的工具清单再定。这是实现参数，由第二阶段自己定。
 - 后台轮加载的 world 插件里也有钩子，靠环境变量 `WORLD_AUTO_EXTRACT_ROUND` 让它们一进来就退出（现在的做法）。
 

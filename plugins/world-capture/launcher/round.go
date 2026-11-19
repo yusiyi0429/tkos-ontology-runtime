@@ -858,7 +858,8 @@ func (r *roundRun) cliArgs(kind string) []string {
 		if hidden := r.hiddenTools(kind); hidden != "" {
 			args = append(args, "--disallowedTools", hidden)
 		}
-		return append(args, tail...)
+		// 提示词经 stream-json 输入交：先问 world 连没连上（preflight.go）。
+		return append(append(args, "--input-format", "stream-json"), tail...)
 	}
 	args := []string{"exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "read-only", "-C", filepath.Join(r.c.home, "work"),
 		"-c", "features.shell_tool=false", "-c", "features.view_image=false", "-c", `web_search="disabled"`,
@@ -896,10 +897,19 @@ func (r *roundRun) call(kind string, limit int64, prompt string) cliResult {
 	c := r.c
 	tmp := filepath.Join(c.work, "tmp")
 	os.MkdirAll(tmp, 0o700)
-	// 提示词从文件交给标准输入，两路输出写进文件（同 capture.sh 的重定向）：Node 写的 CLI 往管道写时，进程一退出没写完的就丢了。
+	// 两路输出写进文件（同 capture.sh 的重定向）：Node 写的 CLI 往管道写时，进程一退出没写完的就丢了。
+	// 提示词：Claude Code 连 world 的调用先预检、连上了才经管道写进去；别的调用照旧从文件交给标准输入。
 	files := [3]string{filepath.Join(c.work, "prompt"), filepath.Join(c.work, "out"), filepath.Join(c.work, "err")}
-	os.WriteFile(files[0], []byte(prompt), 0o600)
-	run := runCLI(r.program, r.cliArgs(kind), childEnv(c.agent, r.program, tmp, r.id), filepath.Join(c.home, "work"), files, max(limit, 1))
+	var pre *preflight
+	var talk talker
+	if c.agent == "claude" && !offline(kind) {
+		pre = newPreflight(files[1], prompt, max(limit, 1))
+		talk = pre.talk
+		os.Remove(files[0]) // 上一次调用的提示词不留在盘上
+	} else {
+		os.WriteFile(files[0], []byte(prompt), 0o600)
+	}
+	run := runCLI(r.program, r.cliArgs(kind), childEnv(c.agent, r.program, tmp, r.id), filepath.Join(c.home, "work"), files, max(limit, 1), talk)
 	errTail := run.stderr
 	if len(errTail) > 4000 {
 		errTail = errTail[len(errTail)-4000:]
@@ -910,7 +920,8 @@ func (r *roundRun) call(kind string, limit int64, prompt string) cliResult {
 	result, ok := try(func() cliResult {
 		var rows []Value
 		for _, line := range strings.Split(strings.TrimSuffix(string(jqValidUTF8(run.stdout)), "\n"), "\n") {
-			if v, ok := fromJSON(line); ok && v.Truthy() {
+			// 预检的控制回复不是 CLI 的事件流，不算进去：没写提示词时这一次就是没有输出。
+			if v, ok := fromJSON(line); ok && v.Truthy() && !(pre != nil && v.k == kObject && is(get(v, "type"), "control_response")) {
 				rows = append(rows, v)
 			}
 		}
@@ -925,6 +936,11 @@ func (r *roundRun) call(kind string, limit int64, prompt string) cliResult {
 	})
 	if !ok {
 		result = cliResult{failure: failure("other", "output_unreadable"), worldTools: Null, usage: Null, requests: Null}
+	}
+	// 预检问到 world 不是 connected、没写提示词：这一次没调模型，用量和请求数记 0。
+	if pre.stopped() && !run.timedOut {
+		result = cliResult{failure: failure("world_unavailable", "mcp_"+pre.status), worldTools: Null, requests: Int(0),
+			usage: Obj("input_tokens", Int(0), "cached_input_tokens", Int(0), "output_tokens", Int(0))}
 	}
 	if c.agent == "claude" {
 		r.learnTools(result)

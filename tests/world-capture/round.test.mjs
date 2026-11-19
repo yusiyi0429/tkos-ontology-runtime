@@ -62,8 +62,11 @@ for (const agent of ['claude', 'codex']) {
         }
         // 第一次调用还不知道 world 有哪些工具，看得到全部；之后按 init 里列过的，把这次用不到的 world 工具都关掉，模型就看不到它们的 schema。
         const hidden = n === 0 ? [] : ['--disallowedTools', WORLD_TOOLS.filter(name => !TOOLS[c.kind].includes(name)).sort().map(name => PREFIX + name).join(',')];
+        // 连 world 的调用用 stream-json 输入：先问 world 连没连上，connected 才把提示词作为一条用户消息写进去。
         assert.deepEqual(c.argv, ['-p', '--no-session-persistence', '--setting-sources', '', '--plugin-dir', s.claudeWorld, '--tools', '',
-          '--allowedTools', TOOLS[c.kind].map(name => PREFIX + name).join(','), ...hidden, ...tail]);
+          '--allowedTools', TOOLS[c.kind].map(name => PREFIX + name).join(','), ...hidden, '--input-format', 'stream-json', ...tail]);
+        assert.deepEqual(c.control, ['initialize', 'mcp_status']);
+        assert.equal(typeof c.stdin, 'string');
         assert.equal(round.calls[n].visible_tools, n === 0 ? WORLD_TOOLS.length : TOOLS[c.kind].length);
       } else {
         assert.equal(c.env.ENABLE_CLAUDEAI_MCP_SERVERS, undefined, '这个开关只管 claude');
@@ -76,6 +79,7 @@ for (const agent of ['claude', 'codex']) {
           'mcp_servers.world.default_tools_approval_mode="approve"', 'mcp_servers.world.required=true',
           'mcp_servers.world.omit_tools_from=["deferred","code_mode"]']);
         assert.deepEqual(c.argv.slice(-2), ['--json', '-']);
+        assert.equal(c.control, undefined, 'codex 照旧从标准输入读提示词，不问 world 的状态');
         assert.equal(round.calls[n].visible_tools, null);
       }
     }
@@ -162,6 +166,7 @@ for (const [label, broken] of [['坏了', '{坏的'], ['是空文件', '']]) tes
   assert.equal(rounds(s)[0].failure, null);
 });
 
+const pickCall = ({ kind, exit_code, timed_out, failure, usage, requests, visible_tools }) => ({ kind, exit_code, timed_out, failure, usage, requests, visible_tools });
 const pick = ({ agent, format, trigger, taken, accepted, nulls, failure, backlog, report }) =>
   ({ agent, format, trigger, taken, accepted, nulls, failure, backlog, report });
 const pickRun = ({ request_key, selection_id, coverage_status, coverage_code, pending_count, import_count, delivery_status }) =>
@@ -401,6 +406,129 @@ test('连续失败把间隔加倍，最长 4 小时；下一次成功时回执�
     coverage_status: 'partial', coverage_code: 'coverage_incomplete', pending_count: 1, import_count: 0, delivery_status: 'accepted_with_gaps' });
   assert.deepEqual(worldState(s).runs[0].pending.map(p => p.reason), ['extraction_pending']);
   assert.deepEqual(worldState(s).runs[0].issues, [{ code: 'extraction_pending' }]);
+});
+
+// ---------- Claude Code 连 world 的调用先预检 ----------
+
+// 准备、送出、回执三次带 --plugin-dir 的调用，先用 stream-json 的 initialize、mcp_status 两个控制请求问 world 的状态：
+// connected 才写提示词；needs-auth、failed、列表里没有 world 就不写提示词、关掉标准输入，这一次记 world_unavailable，
+// 用量记 0、请求数记 0（没调模型）；pending 每秒再问，问到时限还是 pending 按 mcp_pending 记。
+const ZERO = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 };
+for (const status of ['needs-auth', 'failed', 'missing']) {
+  test(`claude: 准备之前 world 是 ${status}：不写提示词、不调模型，记 world_unavailable/mcp_${status}，用量 0`, t => {
+    const s = sandbox(t);
+    world(s, { decide: { 里程碑A: MILESTONE }, mcp: { prepare: [status] } });
+    conversation(s, 'claude');
+    hook(s);
+    const [prepare, ...rest] = calls(s);
+    assert.deepEqual(rest, [], '这一轮停在准备');
+    assert.equal(prepare.kind, 'prepare');
+    assert.deepEqual(prepare.control, ['initialize', 'mcp_status']);
+    assert.equal(prepare.stdin, null, '替身没收到提示词');
+    assert.deepEqual(prepare.tool_calls, []);
+    const [round] = rounds(s);
+    assert.deepEqual(round.failure, { class: 'world_unavailable', detail: `mcp_${status}` });
+    assert.deepEqual(pickCall(round.calls[0]), { kind: 'prepare', exit_code: 0, timed_out: false,
+      failure: { class: 'world_unavailable', detail: `mcp_${status}` }, usage: ZERO, requests: 0, visible_tools: null });
+    assert.deepEqual(round.usage, ZERO);
+    assert.equal(queue(s, 'claude').length, 6);
+    assert.deepEqual(results(s), []);
+    assert.equal(existsSync(join(s.home, 'round.lock')), false);
+  });
+}
+
+test('claude: 送出之前 world 掉成 needs-auth：送出那次不写提示词，判断已落盘、留到下一轮送；回执之前掉线时回执记 not_called', t => {
+  const s = sandbox(t);
+  world(s, { decide: { 里程碑A: MILESTONE }, mcp: { send: ['needs-auth'] } });
+  conversation(s, 'claude');
+  hook(s);
+  assert.deepEqual(calls(s).map(c => [c.kind, c.stdin === null]), [['prepare', false], ['judge', false], ['send', true]]);
+  const [round] = rounds(s);
+  assert.deepEqual(round.failure, { class: 'world_unavailable', detail: 'mcp_needs-auth' });
+  assert.deepEqual(round.calls.at(-1).requests, 0);
+  assert.deepEqual(worldState(s).ingests, []);
+  assert.equal(results(s).length, 2, '判成非 null 的两条已落盘，下一轮原样送');
+
+  const s2 = sandbox(t);
+  world(s2, { decide: { 里程碑A: MILESTONE }, mcp: { report: ['failed'] } });
+  conversation(s2, 'claude');
+  hook(s2);
+  const made = calls(s2);
+  assert.deepEqual(made.map(c => [c.kind, c.stdin === null]), [['prepare', false], ['judge', false], ['send', false], ['report', true]]);
+  const [other] = rounds(s2);
+  assert.deepEqual(other.report, { status: 'not_called' });
+  assert.deepEqual(other.calls.at(-1).failure, { class: 'world_unavailable', detail: 'mcp_failed' });
+  assert.deepEqual(worldState(s2).runs, []);
+});
+
+test('claude: world 先是 pending、后来 connected：每秒再问一次，连上了照常跑完', t => {
+  const s = sandbox(t);
+  world(s, { decide: { 里程碑A: MILESTONE }, mcp: { prepare: ['pending', 'pending', 'connected'] } });
+  conversation(s, 'claude');
+  const elapsed = hook(s);
+  const [prepare] = calls(s);
+  assert.deepEqual(prepare.control, ['initialize', 'mcp_status', 'mcp_status', 'mcp_status']);
+  assert.equal(typeof prepare.stdin, 'string');
+  assert.ok(elapsed >= 2000, `问三次之间各隔一秒，用了 ${elapsed} ms`);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'send', 'report']);
+  assert.equal(rounds(s)[0].failure, null);
+});
+
+test('claude: 这次调用只剩几秒、world 第一次答 pending：照样再问，连上了照常跑完，不记成 mcp_pending', t => {
+  const s = sandbox(t);
+  world(s, { decide: { 里程碑A: MILESTONE }, mcp: { prepare: ['pending', 'connected'] } });
+  conversation(s, 'claude');
+  // 一轮时限 8 秒时准备那次只有 2 秒。
+  hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '8' } });
+  const [prepare] = calls(s);
+  assert.deepEqual(prepare.control, ['initialize', 'mcp_status', 'mcp_status']);
+  assert.equal(typeof prepare.stdin, 'string');
+  assert.notDeepEqual(rounds(s)[0].calls[0].failure, { class: 'world_unavailable', detail: 'mcp_pending' });
+});
+
+test('claude: world 一直 pending：问到时限（这次调用的时限减 10 秒，最少 5 秒、最多 45 秒）就停，记 world_unavailable/mcp_pending，不写提示词', t => {
+  const s = sandbox(t);
+  world(s, { mcp: { prepare: ['pending'] } });
+  conversation(s, 'claude');
+  // 一轮时限 60 秒时准备那次最多 15 秒，预检最多问 5 秒。
+  const elapsed = hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '60' } });
+  const [prepare] = calls(s);
+  assert.equal(prepare.stdin, null);
+  assert.ok(prepare.control.length >= 5 && prepare.control.length <= 8, `问了 ${prepare.control.length - 1} 次`);
+  assert.ok(elapsed >= 4000 && elapsed < 14000, `用了 ${elapsed} ms`);
+  const [round] = rounds(s);
+  assert.deepEqual(round.failure, { class: 'world_unavailable', detail: 'mcp_pending' });
+  assert.deepEqual([round.calls[0].timed_out, round.calls[0].requests, round.calls[0].usage], [false, 0, ZERO]);
+});
+
+// 预检本身出错（不答 mcp_status、答了出错、在 initialize 时就退出）不当成 world 不可用：不写提示词，照现在输出读不出的路记 other。
+// 不答的等 10 秒（真 CLI 0.1–0.2 秒就回）。
+for (const [mode, label] of [['silent', '一直不答 mcp_status'], ['error', '答的 mcp_status 是出错'], ['exit', '在 initialize 时就退出']]) {
+  test(`claude: 预检出错（${label}）：不写提示词，记 other/output_unreadable，不记 world_unavailable`, t => {
+    const s = sandbox(t);
+    world(s, { mcp: { prepare: [mode] } });
+    conversation(s, 'claude');
+    hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '60' } });
+    const [prepare, ...rest] = calls(s);
+    assert.deepEqual(rest, []);
+    assert.equal(prepare.stdin, null);
+    const [round] = rounds(s);
+    assert.deepEqual(round.failure, { class: 'other', detail: 'output_unreadable' });
+    assert.equal(round.calls[0].requests, null, '不知道调没调模型，照旧记 null');
+    assert.equal(queue(s, 'claude').length, 6);
+  });
+}
+
+test('claude: world connected、模型那边卡住：照旧到时限停掉，记 other/timeout', t => {
+  const s = sandbox(t);
+  world(s, { fail: { prepare: 'hang' } });
+  conversation(s, 'claude');
+  hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '8' } });
+  const [prepare] = calls(s);
+  assert.equal(typeof prepare.stdin, 'string', '连上了，提示词照写');
+  const [round] = rounds(s);
+  assert.deepEqual(round.failure, { class: 'other', detail: 'timeout' });
+  assert.deepEqual(round.calls.map(c => [c.kind, c.timed_out]), [['prepare', true]]);
 });
 
 const pickGate = ({ due, run, blocked, failures }) => ({ due, run, blocked, failures });
@@ -1026,6 +1154,8 @@ test('Claude Code 的回执超过 50 KB：模型只看到「已存到文件」�
   world(s, { decide: { 里程碑A: MILESTONE }, pad: 60000 });
   conversation(s, 'claude');
   hook(s);
+  // 送出那次是 stream-json 输入：替身最后一口气写出 60 KB 多的事件流就退出。标准输出仍写文件，不经管道，所以一行不丢。
+  assert.deepEqual(calls(s).find(c => c.kind === 'send').control, ['initialize', 'mcp_status']);
   const imported = delivered(s, 'claude').filter(l => l.status === 'imported');
   assert.equal(imported.length, 2);
   assert.deepEqual(imported.map(l => l.import_id).sort(), worldState(s).imports.map(row => row.import_id).sort());

@@ -3,7 +3,7 @@
 插件本身在 `plugins/world-capture/`；测试放在这里，不随插件发布（Codex 按插件里每个文件的内容决定要不要本人重新信任钩子，测试改了不该惊动它）。
 
 - `capture.test.mjs`：读取的对照测试。同一组样例分别交给 Node 库（`packages/world-capture`）和启动程序，要求条目逐字相同。
-- `round.test.mjs`：后台轮。`harness.mjs` 搭一个隔离的本机（状态目录、装好的 world 插件、PATH 上的替身 claude / codex），`stub-cli.mjs` 是替身：记下每次被调用时的命令行、环境、工作目录和标准输入，按场景扮演模型和 world（准备、不带工具的判断、送出、回执四种调用，回执之后不带工具的那次是每周复核，按场景的 `audit` 那一份判，开始时记下 `delivered/`、队列、`results/` 和替身 world，测试拿它核复核什么都没写；判断那次从提示词里解出时区、目标、本轮已交出的结论和按会话分组的这一批），输出与真 CLI 同形的事件流（形状照 claude 2.1.317 的 `stream-json`、codex-cli 0.167.0 的 `exec --json` 对着本机替身服务实测的输出）。不连网络，不用真的 claude、codex。
+- `round.test.mjs`：后台轮。`harness.mjs` 搭一个隔离的本机（状态目录、装好的 world 插件、PATH 上的替身 claude / codex），`stub-cli.mjs` 是替身：记下每次被调用时的命令行、环境、工作目录和标准输入，按场景扮演模型和 world（准备、不带工具的判断、送出、回执四种调用，回执之后不带工具的那次是每周复核，按场景的 `audit` 那一份判，开始时记下 `delivered/`、队列、`results/` 和替身 world，测试拿它核复核什么都没写；判断那次从提示词里解出时区、目标、本轮已交出的结论和按会话分组的这一批），输出与真 CLI 同形的事件流；claude 连 world 的那几次是 stream-json 输入，替身先答 `initialize`、`mcp_status`（world 的状态按场景的 `mcp` 给，`silent`、`error`、`exit` 扮演预检出错），收到用户消息才当提示词照常跑（形状照 claude 2.1.317 的 `stream-json`、codex-cli 0.167.0 的 `exec --json` 对着本机替身服务实测的输出）。不连网络，不用真的 claude、codex。
 - `start.test.mjs`：「开始采集」与迁移的三个子命令（`check`、`enable`、`import`）、回退到组件的 `export`（写过的检查点再交给库读，核只剩没进过 world 的待提炼），以及组件还在采集时钩子只排队、不起后台轮。选择记录是照服务端 `selection_view` 的形状合成的；迁移用的组件状态（检查点、待提炼）由库本身对合成的会话文件算出来，再写成组件 `settings.json`、`source-<选择>.json`、`extraction-<选择>.json` 的格式。
 - `fixtures.mjs`：按字节拼出来的会话样例，内容全部是编造的。
 

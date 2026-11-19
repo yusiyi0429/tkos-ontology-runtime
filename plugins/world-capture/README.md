@@ -154,7 +154,7 @@ bin/run.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 
 一轮在读增量的那个脱离进程里跑，先建 `round.lock/`（建目录：要么建成、要么失败）。锁比硬时限再老 10 分钟，就当持锁的进程已经不在了，挪开重来。
 
-每次模型调用是一次单独的 `claude -p` 或 `codex exec`，提示词从标准输入交，工作目录是空的 `work/`，环境只带 `HOME`、用户名、系统 `PATH` 加程序所在目录（Windows 上再接上钩子环境的 `PATH`：npm 装的 `codex.cmd` 要找 node，node 不在同一个目录）、`LANG`、临时目录、`CLAUDE_CONFIG_DIR` 或 `CODEX_HOME`（设了才带），以及 `WORLD_AUTO_EXTRACT_ROUND=<round_id>`：后台轮加载的 world 插件的钩子靠它一进来就退出。claude 另带 `ENABLE_CLAUDEAI_MCP_SERVERS=false`：账号上的 claude.ai 连接器连上后，claude 会把它们的工具定义补发进下一次请求（本机实测约 12 万 token），`--setting-sources`、`--tools`、`--disallowedTools` 都拦不住，这个变量把它们关掉（0.1.7 起）。四种调用各自只放行这几个 world 工具：
+每次模型调用是一次单独的 `claude -p` 或 `codex exec`，提示词从标准输入交（Claude Code 连 world 的三次先问 world 连没连上，见下），工作目录是空的 `work/`，环境只带 `HOME`、用户名、系统 `PATH` 加程序所在目录（Windows 上再接上钩子环境的 `PATH`：npm 装的 `codex.cmd` 要找 node，node 不在同一个目录）、`LANG`、临时目录、`CLAUDE_CONFIG_DIR` 或 `CODEX_HOME`（设了才带），以及 `WORLD_AUTO_EXTRACT_ROUND=<round_id>`：后台轮加载的 world 插件的钩子靠它一进来就退出。claude 另带 `ENABLE_CLAUDEAI_MCP_SERVERS=false`：账号上的 claude.ai 连接器连上后，claude 会把它们的工具定义补发进下一次请求（本机实测约 12 万 token），`--setting-sources`、`--tools`、`--disallowedTools` 都拦不住，这个变量把它们关掉（0.1.7 起）。四种调用各自只放行这几个 world 工具：
 
 | 调用 | 工具 | 做什么 |
 | --- | --- | --- |
@@ -171,8 +171,18 @@ Claude Code，准备、送出、回执：
 ```sh
 claude -p --no-session-persistence --setting-sources "" --plugin-dir <world 插件的 installPath> --tools "" \
   --allowedTools <这次的工具全名，逗号分隔> [--disallowedTools <这次用不到的 world 工具全名，逗号分隔>] \
-  --permission-mode dontAsk --output-format stream-json --verbose --model sonnet
+  --input-format stream-json --permission-mode dontAsk --output-format stream-json --verbose --model sonnet
 ```
+
+这三次先预检，world 不是 `connected` 就不调模型（2026-11-19 起）。world 没令牌、令牌被拒（`needs-auth`）、连不上（`failed`）、连得慢（`pending`），`claude -p` 都不会自己停，照样带着提示词调一次模型（每次约 4 千输入 token，偶尔失控到十几万；Codex 那边 world 是 required，没连上在调模型之前就退出，不用预检）。做法：
+
+1. 标准输入是一条管道，先写 `{"type":"control_request","request_id":"initialize","request":{"subtype":"initialize"}}`，再写一条 `mcp_status`。回复是输出里的 `control_response` 行，`response.response.mcpServers[]` 里 `plugin:world:world` 那一行的 `status` 就是 world 的状态；列表里没有它记 `missing`。
+2. `connected`：把提示词作为一条用户消息 `{"type":"user","message":{"role":"user","content":"<提示词>"}}` 写进去，关上标准输入，后面和原来交提示词文件一样（11/19 用本机假 world 和 haiku 实测：事件流、`result` 行、用量、退出码都相同，只是开头多几行 `control_response`，读事件流时跳过它们）。
+3. `pending`：每秒再问一次。连得上的 world 第一次问也是 `pending`，约 0.1 秒后变 `connected`；连不上的，claude 在连接超时（`MCP_TIMEOUT`，缺省 30 秒，启动程序不设）以后自己改成 `failed`（实测起进程后约 28 秒）。所以最多问 45 秒，并且不超过这次调用的时限减 10 秒，但至少问 5 秒（时限只剩几秒时也不把第一次的 `pending` 当结果，时限更短的到点照旧记超时）；到了还是 `pending` 就按 `pending` 记。
+4. 别的状态（`needs-auth`、`failed`、`missing` 等）：不写提示词，关上标准输入。claude 不调模型就退出（实测约 1 到 3 秒、退出码 0、没有 `result` 行）。这一次记 `world_unavailable`、detail `mcp_<状态>`，用量记 0、`requests` 记 0，这一轮到此为止，和原来 world 不可用时一样。
+5. 预检本身出错（一次 `mcp_status` 10 秒没回、回的是出错或读不出、进程先退了）：不写提示词，不当成 world 不可用，照输出本身分类（多半是 `other`/`output_unreadable`）。
+
+标准输出、标准错误照旧写文件、不走管道（Node 写的 CLI 往管道写时，进程一退出没写完的就丢了），预检的回复是边写边从输出文件里读的。Mac 和 Windows 一样。
 
 判断：
 
@@ -259,11 +269,11 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 
 ### rounds/
 
-`round_id`（`<UTC 时刻>-<随机>`）、`agent`、`format`、`trigger`（`session_end` 或 `waited`）、`started_at`、`finished_at`、`taken`（判断了几条）、`accepted`（收到回执几条）、`nulls`、`rejected`、`screened`（这一轮落地的挡下条目几条）、`calls`（每次调用的种类 `prepare`、`judge`、`send`、`report`、`audit`（每周复核），退出码、秒数、是否超时、失败类别、用量，以及 Claude Code 的 `visible_tools`：模型看得到几个 world 工具，判断那次是 0，`requests`：这次调用里模型请求了几次；Codex 这两项是 null）、`exit_code`（最后一次调用的）、`usage`（合计）、`failure`、`mismatches`、`failed_batches`（回复读不出的批：第几批、`detail`、这一批的条目）、`imports`、`report`（回执交上去没有）、`backlog`、`audit`（这一轮末尾的每周复核，见「每周复核」）、`next_round_at`（按「起轮决定」的间隔，这种格式的下一轮最早几点；日进展的查漏照它报）。
+`round_id`（`<UTC 时刻>-<随机>`）、`agent`、`format`、`trigger`（`session_end` 或 `waited`）、`started_at`、`finished_at`、`taken`（判断了几条）、`accepted`（收到回执几条）、`nulls`、`rejected`、`screened`（这一轮落地的挡下条目几条）、`calls`（每次调用的种类 `prepare`、`judge`、`send`、`report`、`audit`（每周复核），退出码、秒数、是否超时、失败类别、用量，以及 Claude Code 的 `visible_tools`：模型看得到几个 world 工具，判断那次是 0，`requests`：这次调用里模型请求了几次，预检问到 world 没连上、没调模型的那次是 0，用量也记 0；Codex 这两项是 null）、`exit_code`（最后一次调用的）、`usage`（合计）、`failure`、`mismatches`、`failed_batches`（回复读不出的批：第几批、`detail`、这一批的条目）、`imports`、`report`（回执交上去没有）、`backlog`、`audit`（这一轮末尾的每周复核，见「每周复核」）、`next_round_at`（按「起轮决定」的间隔，这种格式的下一轮最早几点；日进展的查漏照它报）。
 
 ### 失败
 
-`failure` 是 `{class, detail}`，按退出码和输出分五类：`program_missing`（找不到程序）、`login_invalid`（模型那边的账号或登录失效，例如 401）、`world_unavailable`（没装 world 插件、world 连不上或没登录、world 的工具报错）、`network`、`other`（超时、输出读不出、选择已变、目标为空等）。准备或判断那次调用失败，这一轮到此为止。失败时条目都留在队列，已落盘的判断留着，下一轮接着做；这一轮不报回执，下一次成功时的回执里有积压条数。某一批的回复读不出不算这一轮失败（`failure` 仍是 null），只记进 `failed_batches`；但两轮的间隔按失败算（见「起轮决定」），日进展的查漏另报这几批。不跨 Agent 兜底：Claude Code 的条目不交给 Codex 判。
+`failure` 是 `{class, detail}`，按退出码和输出分五类：`program_missing`（找不到程序）、`login_invalid`（模型那边的账号或登录失效，例如 401）、`world_unavailable`（没装 world 插件、world 连不上或没登录、world 的工具报错；Claude Code 预检问到 world 不是 `connected` 时 detail 是 `mcp_<状态>`，例如 `mcp_needs-auth`，见「后台轮」）、`network`、`other`（超时、输出读不出、选择已变、目标为空等）。准备或判断那次调用失败，这一轮到此为止。失败时条目都留在队列，已落盘的判断留着，下一轮接着做；这一轮不报回执，下一次成功时的回执里有积压条数。某一批的回复读不出不算这一轮失败（`failure` 仍是 null），只记进 `failed_batches`；但两轮的间隔按失败算（见「起轮决定」），日进展的查漏另报这几批。不跨 Agent 兜底：Claude Code 的条目不交给 Codex 判。
 
 ### 时限
 

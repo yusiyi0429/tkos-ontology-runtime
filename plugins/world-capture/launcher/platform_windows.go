@@ -341,17 +341,13 @@ func quoteArg(a string) string {
 }
 
 // runCLI：起一次 CLI，最多等 limit 秒，到点连同子进程一起结束（taskkill /T /F）。
-func runCLI(program string, args, env []string, dir string, files [3]string, limit int64) (run cliRun) {
+// talk 不为空时标准输入是一条管道，由 talk 往里写（stdinOf）；为空时是提示词文件 files[0]。
+func runCLI(program string, args, env []string, dir string, files [3]string, limit int64, talk talker) (run cliRun) {
 	started := time.Now()
 	defer func() {
 		run.stdout, _ = os.ReadFile(files[1])
 		run.stderr, _ = os.ReadFile(files[2])
 	}()
-	stdin, err := os.Open(files[0])
-	if err != nil {
-		return cliRun{status: 127}
-	}
-	defer stdin.Close()
 	stdout, err1 := os.OpenFile(files[1], os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	stderr, err2 := os.OpenFile(files[2], os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err1 != nil || err2 != nil {
@@ -372,12 +368,18 @@ func runCLI(program string, args, env []string, dir string, files [3]string, lim
 	}
 	cmd := exec.Command(name)
 	cmd.Dir, cmd.Env = dir, env
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow, CmdLine: line}
+	feed, finish, ok := stdinOf(cmd, files[0], talk)
+	if !ok {
+		return cliRun{status: 127}
+	}
+	defer finish()
 	if cmd.Start() != nil {
 		return cliRun{status: 127}
 	}
 	child = cmd.Process
+	feed()
 	done := make(chan struct{})
 	go func() { cmd.Wait(); close(done) }()
 	timedOut := false

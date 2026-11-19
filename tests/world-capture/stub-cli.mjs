@@ -1,8 +1,10 @@
 // 替身 claude / codex：后台轮测试里放在 PATH 上（或经 TKOS_CAPTURE_CLAUDE / TKOS_CAPTURE_CODEX 指定），
 // 记下每次被调用时的命令行、环境、工作目录和标准输入，再按场景文件扮演模型和 world，输出与真 CLI 同形的事件流。
 // 用法：node stub-cli.mjs <场景目录> <claude|codex> [CLI 的参数...]。不连任何网络。
+// claude 带 --input-format stream-json 时（连 world 的那几次调用）按行读标准输入：先答 initialize、mcp_status 两种控制请求，
+// world 的状态按场景的 mcp 给；收到用户消息才把它当提示词，照原来的样子出事件流。没收到用户消息、标准输入就关了，什么都不再出、退出码 0（同真 CLI，实测）。
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { WORLD_TOOLS, candidatesOf, untouched } from './harness.mjs';
 
@@ -10,7 +12,9 @@ const [, , dir, agent, ...argv] = process.argv;
 const PREFIX = 'mcp__plugin_world_world__';
 const world = () => JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'));
 const save = state => writeFileSync(join(dir, 'world.json'), JSON.stringify(state, null, 2));
-const stdin = readFileSync(0, 'utf8');
+const streaming = agent === 'claude' && argv.includes('--input-format') && argv[argv.indexOf('--input-format') + 1] === 'stream-json';
+// 提示词：stream-json 时是收到的用户消息，没收到就一直是 null。
+let stdin = streaming ? null : readFileSync(0, 'utf8');
 
 // 这次调用能用的工具：Claude 看 --allowedTools，Codex 看 mcp_servers.world.enabled_tools。都没有就是一个工具都没有（判断）。
 function allowed() {
@@ -38,7 +42,7 @@ if (kind === 'judge' && earlier.some(c => c.kind === 'report' && c.env.WORLD_AUT
   kind = 'audit';
 }
 const number = earlier.length + 1;
-const record = { n: number, agent, kind, argv, cwd: process.cwd(), env: process.env, stdin, tool_calls: [] };
+const record = { n: number, agent, kind, argv, cwd: process.cwd(), env: process.env, stdin, tool_calls: [], ...(streaming ? { control: [] } : {}) };
 const writeRecord = () => writeFileSync(join(dir, 'calls', `${String(number).padStart(3, '0')}.json`), JSON.stringify(record, null, 2));
 writeRecord();
 
@@ -48,7 +52,7 @@ if (agent === 'claude') {
   mkdirSync(join(config, 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'), 'memory'), { recursive: true });
 }
 
-const blocks = [...stdin.matchAll(/```json\n([\s\S]*?)\n```/g)].map(match => JSON.parse(match[1]));
+let blocks = [];
 const out = [];
 const emit = line => out.push(JSON.stringify(line));
 let state = world();
@@ -78,7 +82,7 @@ function run() {
   }
   if (agent === 'claude') {
     emit({ type: 'system', subtype: 'init', cwd: process.cwd(), session_id: 'stub', tools: failure === 'world_down' ? [] : visible,
-      mcp_servers: connected ? [{ name: 'plugin:world:world', status: failure === 'world_down' ? 'failed' : 'connected', source: 'plugin' }] : [],
+      mcp_servers: connected ? [{ name: 'plugin:world:world', status: answered ?? (failure === 'world_down' ? 'failed' : 'connected'), source: 'plugin' }] : [],
       model: 'stub' });
   } else {
     emit({ type: 'thread.started', thread_id: 'stub' });
@@ -278,7 +282,58 @@ function report() {
 }
 
 // 复核那次的场景 hang：这一批里有哪条候选含这几段字之一，就一直不答，等启动脚本到时限停掉它。
-const hangs = failure === 'hang' || (kind === 'audit' && (scenario.audit?.hang ?? []).some(text => candidatesOf(blocks.at(-1))
-  .some(item => item.text.includes(text))));
-if (hangs) { Object.assign(record, { hung: true, batch: kind === 'audit' ? blocks.at(-1) : undefined }); writeRecord(); setInterval(() => {}, 1000); }
-else run();
+function start() {
+  blocks = [...stdin.matchAll(/```json\n([\s\S]*?)\n```/g)].map(match => JSON.parse(match[1]));
+  const hangs = failure === 'hang' || (kind === 'audit' && (scenario.audit?.hang ?? []).some(text => candidatesOf(blocks.at(-1))
+    .some(item => item.text.includes(text))));
+  if (hangs) { Object.assign(record, { hung: true, batch: kind === 'audit' ? blocks.at(-1) : undefined }); writeRecord(); setInterval(() => {}, 1000); }
+  else run();
+}
+
+// stream-json 输入：场景的 mcp 按调用种类给 mcp_status 依次答的 world 状态（最后一个一直重复）；缺省是 connected，
+// fail 是 world_down 时是 failed。missing 是列表里没有 world；三个特殊值扮演预检出错：silent 不答 mcp_status，
+// error 答一个 subtype 为 error 的回复，exit 在 initialize 时就退出（退出码 1，什么都没写到标准输出）。
+let answered = null;
+function converse() {
+  const statuses = (scenario.mcp ?? {})[kind] ?? [failure === 'world_down' ? 'failed' : 'connected'];
+  let asked = 0;
+  let buffer = '';
+  const reply = (id, response, subtype = 'success') => writeSync(1, JSON.stringify({ type: 'control_response',
+    response: subtype === 'success' ? { subtype, request_id: id, response } : { subtype, request_id: id, error: response } }) + '\n');
+  const handle = message => {
+    if (message.type === 'control_request') {
+      record.control.push(message.request.subtype);
+      writeRecord();
+      if (message.request.subtype === 'initialize') {
+        if (statuses[0] === 'exit') { process.stderr.write('stub: exited during initialize\n'); process.exit(1); }
+        return reply(message.request_id, { commands: [], models: [], account: {} });
+      }
+      if (message.request.subtype !== 'mcp_status') return reply(message.request_id, `unknown subtype ${message.request.subtype}`, 'error');
+      const status = statuses[Math.min(asked++, statuses.length - 1)];
+      if (status === 'silent') return;
+      if (status === 'error') return reply(message.request_id, 'stub: mcp_status failed', 'error');
+      answered = status;
+      return reply(message.request_id, { mcpServers: status === 'missing' ? []
+        : [{ name: 'plugin:world:world', status, serverInfo: { name: 'world', version: 'stub' }, scope: 'dynamic' }] });
+    }
+    if (message.type === 'user' && stdin === null) {
+      stdin = message.message.content;
+      record.stdin = stdin;
+      writeRecord();
+      start();
+    }
+  };
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', chunk => {
+    buffer += chunk;
+    for (let i = buffer.indexOf('\n'); i >= 0; i = buffer.indexOf('\n')) {
+      const line = buffer.slice(0, i);
+      buffer = buffer.slice(i + 1);
+      if (line.trim()) handle(JSON.parse(line));
+    }
+  });
+  process.stdin.on('end', () => { if (stdin === null) { writeRecord(); process.exit(0); } });
+}
+
+if (streaming) converse();
+else start();

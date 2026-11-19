@@ -261,7 +261,8 @@ func childEnv(agent, program, tmp, round string) []string {
 }
 
 // runCLI：起一次 CLI，最多等 limit 秒，到点先 TERM、过一秒再 KILL。退出码照 sh 的 wait：被信号结束的是 128 加信号。
-func runCLI(program string, args, env []string, dir string, files [3]string, limit int64) (run cliRun) {
+// talk 不为空时标准输入是一条管道，由 talk 往里写（stdinOf）；为空时是提示词文件 files[0]。
+func runCLI(program string, args, env []string, dir string, files [3]string, limit int64, talk talker) (run cliRun) {
 	started := time.Now().Unix()
 	defer func() {
 		run.stdout, _ = os.ReadFile(files[1])
@@ -270,11 +271,6 @@ func runCLI(program string, args, env []string, dir string, files [3]string, lim
 	if !isDir(dir) {
 		return cliRun{status: 1}
 	}
-	stdin, err := os.Open(files[0])
-	if err != nil {
-		return cliRun{status: 1}
-	}
-	defer stdin.Close()
 	stdout, err1 := os.OpenFile(files[1], os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	stderr, err2 := os.OpenFile(files[2], os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err1 != nil || err2 != nil {
@@ -284,7 +280,12 @@ func runCLI(program string, args, env []string, dir string, files [3]string, lim
 	defer stderr.Close()
 	cmd := exec.Command(program, args...)
 	cmd.Dir, cmd.Env = dir, env
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	feed, finish, ok := stdinOf(cmd, files[0], talk)
+	if !ok {
+		return cliRun{status: 1}
+	}
+	defer finish()
 	if err := cmd.Start(); err != nil {
 		status := 127
 		if errors.Is(err, fs.ErrPermission) {
@@ -293,6 +294,7 @@ func runCLI(program string, args, env []string, dir string, files [3]string, lim
 		return cliRun{status: status, seconds: time.Now().Unix() - started}
 	}
 	child = cmd.Process
+	feed()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	timedOut := false

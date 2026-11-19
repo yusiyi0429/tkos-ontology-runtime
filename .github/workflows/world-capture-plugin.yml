@@ -1,7 +1,6 @@
 # 本机采集的启动程序（plugins/world-capture/launcher，Go）：读取对照 Node 库（packages/world-capture），后台轮用替身 claude / codex
 # 核对调用与落盘，「开始采集」与迁移的子命令用合成的选择记录和组件目录核对写出的本机状态。两种 runner 各自编出四个二进制（要和提交的逐字节相同），
 # 经 bin/ 的包装跑同一组测试（macOS 上 sh bin/run.sh，Windows 上 Windows PowerShell 5.1 的 powershell.exe -File bin/run.ps1）。
-# macOS 上另跑对照：每一次钩子和子命令都从同一个状态先跑 0.1.7 的 capture.sh、再跑 Go 程序，要求两边写下的东西逐字节相同。
 name: world-capture-plugin
 
 on:
@@ -72,9 +71,6 @@ jobs:
             echo "rebuilt binaries differ from the committed ones: run sh plugins/world-capture/launcher/build.sh and commit plugins/world-capture/bin"
             exit 1
           fi
-      - if: runner.os == 'macOS'
-        name: System tools the 0.1.7 sh script relies on (parity)
-        run: /usr/bin/jq --version && /usr/bin/sw_vers -productVersion && /usr/bin/openssl version
       - if: runner.os == 'Windows'
         name: Windows PowerShell version the wrapper runs on
         shell: powershell
@@ -89,7 +85,3 @@ jobs:
       - name: Start-capture and migration tests
         timeout-minutes: 10
         run: node --test --test-reporter=spec tests/world-capture/start.test.mjs
-      - if: runner.os == 'macOS'
-        name: Parity with the 0.1.7 sh script
-        timeout-minutes: 20
-        run: node tests/world-capture/parity.mjs

@@ -1,8 +1,9 @@
 package main
 
-// 起轮决定与后台轮：0.1.6 的 capture.sh 的 decide、round、run_round 及其各步（ADR 决定三、九）。
-// 一轮里每次模型调用是一次单独的 claude -p 或 codex exec：判断那次只有两个只读工具，交回的判断由这里核对、落盘；
-// 送出那次只有送出和读回两个工具，参数是这里算好的骨架加上已落盘的判断；最后一次只报运行回执。
+// 起轮决定与后台轮：0.1.6 的 capture.sh 的 decide、round、run_round 及其各步（ADR 决定三、九），加上准备一步和按会话分组的判断。
+// 一轮里每次模型调用是一次单独的 claude -p 或 codex exec：准备那次只有两个只读工具，读本轮各批共用的选择和目标；
+// 判断那次不带任何工具、不连 world，一次答完，交回的判断由这里核对、落盘；送出那次只有送出和读回两个工具，
+// 参数是这里算好的骨架加上已落盘的判断；最后一次只报运行回执。
 
 import (
 	"bytes"
@@ -35,9 +36,6 @@ func roundLimit() int64 {
 	return n
 }
 
-var firstSeenPattern = regexp.MustCompile(`"first_seen_at":"[^"\n]*"`)
-var firstSeenCapture = regexp.MustCompile(`"first_seen_at":"([^"]*)"`)
-
 // entryFiles：目录（含子目录）下的 entry-*.json。
 func entryFiles(dir string) []string {
 	var out []string
@@ -50,37 +48,95 @@ func entryFiles(dir string) []string {
 	return out
 }
 
-// decide：起轮决定。队列规则（最早一条等了 30 分钟或会话结束），加上组件、间隔与锁。
-func (c *capturer) decide() {
-	var seen []Value
-	for _, f := range entryFiles(c.queue) {
-		b, err := os.ReadFile(f)
-		if err != nil {
+// planInput：排一轮要读的本机状态。读不出的文件只跳过它自己。
+func (c *capturer) planInput(omitted string) planInput {
+	in := planInput{format: c.format, omitted: omitted, screen: c.screen, ended: set{}, contexts: map[string][]Value{}, now: time.Now().Unix()}
+	for _, v := range byFile(labeledFiles(c.queue)) {
+		in.queue = append(in.queue, v.value)
+	}
+	if len(listNames(filepath.Join(c.home, "results"))) > 0 {
+		in.results = byFile(labeledFiles(filepath.Join(c.home, "results")))
+	}
+	in.delivered, _ = readText(filepath.Join(c.home, "delivered", c.format+".jsonl"))
+	transcripts := filepath.Join(c.home, "transcripts")
+	for name := range listNames(transcripts) {
+		if v, ok := readJSONFile(filepath.Join(transcripts, name)); ok && is(field(v, "format"), c.format) && field(v, "ended_at").k == kString {
+			in.ended[strings.TrimSuffix(name, ".json")] = true
+		}
+	}
+	for name := range listNames(c.contextDir()) {
+		if v, ok := readJSONFile(filepath.Join(c.contextDir(), name)); ok && v.k == kArray {
+			in.contexts[strings.TrimSuffix(name, ".json")] = v.arr
+		}
+	}
+	return in
+}
+
+// contextDir：前文存放，context/<格式>/<会话>.json。
+func (c *capturer) contextDir() string {
+	return filepath.Join(c.home, "context", filepath.FromSlash(c.format))
+}
+
+// 前文存放超过这么多秒没改过、队列里也没有它的会话的条目，就删掉。
+const contextStale = 86400
+
+// sweepContexts：队列里已没有这个会话的条目时删掉它的前文存放：会话已结束（位置文件有 ended_at），
+// 或前文存放超过 24 小时没改过（Claude 被杀、Codex 的 SessionEnd 没拉起程序时，ended_at 一直记不上）。
+func (c *capturer) sweepContexts(in planInput) {
+	active := set{}
+	for _, q := range in.queue {
+		if q.k == kObject {
+			active[sessionOf(q)] = true
+		}
+	}
+	for name := range listNames(c.contextDir()) {
+		k, file := strings.TrimSuffix(name, ".json"), filepath.Join(c.contextDir(), name)
+		if active[k] {
 			continue
 		}
-		for _, line := range strings.Split(string(b), "\n") {
-			for _, m := range firstSeenPattern.FindAllString(line, -1) {
-				if t := firstSeenCapture.FindStringSubmatch(string(jqValidUTF8([]byte(m)))); t != nil {
-					seen = append(seen, Str(t[1]))
-				}
+		if info, err := os.Stat(file); in.ended[k] || (err == nil && in.now-info.ModTime().Unix() > contextStale) {
+			os.Remove(file)
+		}
+	}
+}
+
+// decide：起轮决定。有可判的候选（或已判完、待送出、待读回的条目），并且这次是会话结束，或其中最早入队的已等满 30 分钟；
+// 再看组件、间隔与锁。
+func (c *capturer) decide() {
+	in := c.planInput("")
+	c.sweepContexts(in)
+	var seen, counted []Value
+	queued := 0
+	for _, q := range in.queue {
+		if q.k == kObject && get(q, "item_id").k == kString {
+			queued++
+			if t := get(q, "first_seen_at"); t.k == kString {
+				seen = append(seen, t)
 			}
 		}
 	}
-	oldest := minOf(seen)
+	judgeable := Null
+	if p, ok := try(func() plan { return planRound(in) }); ok {
+		counted, judgeable = p.due, Int(int64(p.judgeable))
+	} else {
+		// 排不出（状态文件坏了）：退回原来的规则，起一轮把问题记进 rounds/。
+		counted = seen
+	}
+	oldest := minOf(counted)
 	reason := Null
 	switch {
-	case len(seen) == 0:
+	case len(counted) == 0:
 	case c.event == "SessionEnd":
 		reason = Str("session_end")
 	default:
 		if oldest.k == kString {
-			if since, ok := fromDate(oldest.s); ok && float64(time.Now().UnixNano())/1e9-float64(since) >= 1800 {
+			if since, ok := fromDate(oldest.s); ok && in.now-since >= limitQuiet {
 				reason = Str("waited")
 			}
 		}
 	}
 	decision := Obj("agent", Str(c.agent), "event", Str(c.event), "format", Str(c.format), "due", Bool(!reason.IsNull()), "reason", reason,
-		"queued", Int(int64(len(seen))), "oldest_first_seen_at", oldest, "decided_at", Str(nowISO()))
+		"queued", Int(int64(queued)), "judgeable", judgeable, "oldest_first_seen_at", minOf(seen), "decided_at", Str(nowISO()))
 	rounds := roundsOfFormat(c.home, c.format)
 	lock := filepath.Join(c.home, "round.lock")
 	locked := isDir(lock) && !lockStale(lock)
@@ -190,6 +246,8 @@ type roundRun struct {
 	prompts    string
 	plan       plan
 	planBroken bool
+	prepared   prepared
+	submitted  []Value // 本轮前几批已经交出的非 null 结论：target_ref、value、occurred_at
 	send       *sendOutcome
 	sendRan    bool
 }
@@ -211,17 +269,18 @@ func (c *capturer) round(trigger string) {
 	defer r.releaseLock()
 	activeRound = r
 	defer func() { activeRound = nil }()
-	for _, dir := range []string{"rounds", "results", "delivered", "work"} {
+	prefix, _, _ := strings.Cut(c.format, "/")
+	for _, dir := range []string{"rounds", "results", "delivered", "work", "context", filepath.Join("context", prefix), filepath.Join("context", filepath.FromSlash(c.format))} {
 		if !privateDir(filepath.Join(c.home, dir), false) {
 			return
 		}
 	}
-	prefix, _, _ := strings.Cut(c.format, "/")
 	privateDir(filepath.Join(c.home, "delivered", prefix), false)
 	r.delivered = filepath.Join(c.home, "delivered", c.format+".jsonl")
-	r.state = Obj("taken", Int(0), "accepted", Int(0), "nulls", Int(0), "rejected", Int(0), "calls", Arr(), "mismatches", Arr(), "imports", Arr(),
+	r.state = Obj("taken", Int(0), "accepted", Int(0), "nulls", Int(0), "rejected", Int(0), "screened", Int(0), "calls", Arr(), "mismatches", Arr(), "failed_batches", Arr(), "imports", Arr(),
 		"usage", Null, "exit_code", Null, "failure", Null, "report", Null, "backlog", Null)
 	r.run()
+	c.sweepContexts(c.planInput(""))
 	record := Obj("round_id", Str(r.id), "agent", Str(c.agent), "format", Str(c.format), "trigger", Str(trigger), "started_at", Str(r.started),
 		"finished_at", Str(nowISO())).Merge(r.state)
 	replaceFile(filepath.Join(c.home, "rounds", r.id+".json"), record.JSON()+"\n", c.work)
@@ -310,6 +369,10 @@ func (r *roundRun) run() {
 	r.rules = rules
 	r.makePlan()
 	r.settle()
+	// 有要判的候选才准备；准备失败（world 连不上、选择已变、目标为空）整轮停在这里，不花判断的用量。
+	if !r.planBroken && len(r.plan.judge) > 0 && !r.prepare() {
+		return
+	}
 	for i := 0; !r.planBroken && i < len(r.plan.judge); i++ {
 		switch r.judgeBatch(i) {
 		case 1:
@@ -318,6 +381,7 @@ func (r *roundRun) run() {
 			i = len(r.plan.judge)
 		}
 	}
+	// 再排一次：判完的候选前面挡下的，这时才落地。
 	r.makePlan()
 	r.settle()
 	if !r.planBroken && len(r.plan.send)+len(r.plan.readback) > 0 {
@@ -368,33 +432,35 @@ func labeledFiles(dir string) []namedFile {
 	return out
 }
 
-// makePlan：队列、results/、delivered/ 读一遍，算这一轮该做什么。读不出的文件只跳过它自己。
+// makePlan：队列、results/、delivered/、位置文件和前文存放读一遍，算这一轮该做什么。
 func (r *roundRun) makePlan() {
-	c := r.c
-	var queue []Value
-	for _, v := range byFile(labeledFiles(c.queue)) {
-		queue = append(queue, v.value)
-	}
-	var results []namedValue
-	if len(listNames(filepath.Join(c.home, "results"))) > 0 {
-		results = byFile(labeledFiles(filepath.Join(c.home, "results")))
-	}
-	deliveredRaw, _ := readText(r.delivered)
-	p, ok := try(func() plan {
-		var mine []namedValue
-		for _, x := range results {
-			if is(get(x.value, "format"), c.format) {
-				mine = append(mine, x)
-			}
-		}
-		return planRound(queue, mine, deliveredRaw, promptSection(r.prompts, "omitted"))
-	})
+	p, ok := try(func() plan { return planRound(r.c.planInput(promptSection(r.prompts, "omitted"))) })
 	r.plan, r.planBroken = p, !ok
 }
 
-// applyEffects：先把 delivered 记上，再删队列文件和 results/（读增量时先列队列、再读 delivered，这个顺序下不会重排）。
+// applyEffects：先并进前文存放，再把 delivered 记上，再删队列文件和 results/（读增量时先列队列、再读 delivered，这个顺序下不会重排）。
+// 中途断了，条目还在队列里，下一轮再挡或再判一次，并进前文存放的结果相同。
 func (r *roundRun) applyEffects(e effects) {
 	c := r.c
+	bySession := map[string][]Value{}
+	var sessions []string
+	for _, row := range e.context {
+		k := sessionOf(row)
+		if strings.HasPrefix(k, "item:") {
+			continue
+		}
+		if _, ok := bySession[k]; !ok {
+			sessions = append(sessions, k)
+		}
+		bySession[k] = append(bySession[k], row)
+	}
+	for _, k := range sessions {
+		file := filepath.Join(c.contextDir(), k+".json")
+		old, _ := readJSONFile(file)
+		if merged, ok := try(func() Value { return mergeContext(old, bySession[k]) }); ok {
+			replaceFile(file, merged.JSON()+"\n", c.work)
+		}
+	}
 	if len(e.deliver) > 0 {
 		f, err := os.OpenFile(r.delivered, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 		if err == nil {
@@ -417,6 +483,7 @@ func (r *roundRun) applyEffects(e effects) {
 	}
 }
 
+// settle：可以落地的挡下条目和已判为 null 的记进 delivered/，移出队列。
 func (r *roundRun) settle() {
 	if r.planBroken {
 		return
@@ -429,38 +496,89 @@ func (r *roundRun) settle() {
 			nulls++
 		}
 	}
-	r.state = r.state.With("nulls", add(get(r.state, "nulls"), Int(int64(nulls))))
+	r.state = r.state.With("nulls", add(get(r.state, "nulls"), Int(int64(nulls)))).
+		With("screened", add(get(r.state, "screened"), Int(int64(len(r.plan.screen)))))
 }
 
-// judgeBatch 交 0（照常）、1（失败，这一轮到此为止）、2（时间不够，不再起新的一批）。
-func (r *roundRun) judgeBatch(i int) int {
+// judgeBudget：一次准备或判断最多等多久；要给送出和回执留够时间，不够交 0。
+func (r *roundRun) judgeBudget() int64 {
 	limit := r.limit
 	budget := r.left() - limit*9/20
 	if budget <= limit/20 {
+		return 0
+	}
+	return min(budget, limit/4)
+}
+
+// prepare：一次只带两个只读工具的调用，读选择和目标，本轮各批都用这一份。
+func (r *roundRun) prepare() bool {
+	budget := r.judgeBudget()
+	if budget == 0 {
+		r.fail(failure("other", "no_time_to_prepare"))
+		return false
+	}
+	var candidates []Value
+	for _, b := range r.plan.judge {
+		candidates = append(candidates, b.items...)
+	}
+	prompt, ok := try(func() string { return preparePrompt(promptSection(r.prompts, "prepare"), r.cfg, candidates) + "\n" })
+	if !ok {
+		prompt = ""
+	}
+	result := r.call("prepare", budget, prompt)
+	if result.failure.Truthy() {
+		r.fail(result.failure)
+		return false
+	}
+	type outcome struct {
+		p prepared
+		f Value
+	}
+	o, ok := try(func() outcome { p, f := prepareOutcomeOf(result, r.cfg); return outcome{p, f} })
+	switch {
+	case !ok:
+		r.fail(failure("other", "output_unreadable"))
+		return false
+	case !o.f.IsNull():
+		r.fail(o.f)
+		return false
+	}
+	r.prepared = o.p
+	return true
+}
+
+// judgeBatch 交 0（照常）、1（失败，这一轮到此为止）、2（时间不够，不再起新的一批）。
+// 回复解析不了时这一批整批留在队列、记进 rounds/ 的 failed_batches，接着判下一批（决定六第 3 条）。
+func (r *roundRun) judgeBatch(i int) int {
+	budget := r.judgeBudget()
+	if budget == 0 {
 		return 2
 	}
-	budget = min(budget, limit/4)
 	batch := r.plan.judge[i]
 	prompt, ok := try(func() string {
-		return judgePrompt(promptSection(r.prompts, "judge"), trimRightJQ(r.rules), r.cfg, batch) + "\n"
+		return judgePrompt(promptSection(r.prompts, "judge"), trimRightJQ(r.rules), r.prepared, r.submitted, batch) + "\n"
 	})
 	if !ok {
 		prompt = ""
 	}
 	result := r.call("judge", budget, prompt)
-	var outcome judgeOutcome
 	if result.failure.Truthy() {
-		outcome = judgeOutcome{failure: result.failure}
-	} else {
-		o, ok := try(func() judgeOutcome { return judgeOutcomeOf(result, batch, r.cfg) })
-		if !ok {
-			return 1
-		}
-		outcome = o
+		r.fail(result.failure)
+		return 1
+	}
+	outcome, ok := try(func() judgeOutcome { return judgeOutcomeOf(result, batch.items) })
+	if !ok {
+		r.fail(failure("other", "output_unreadable"))
+		return 1
 	}
 	if !outcome.failure.IsNull() {
-		r.fail(outcome.failure)
-		return 1
+		var names []string
+		for _, e := range batch.items {
+			names = append(names, nameOf(e))
+		}
+		failed := append(eachOpt(get(r.state, "failed_batches")), Obj("batch", Int(int64(i+1)), "detail", get(outcome.failure, "detail"), "items", strs(names)))
+		r.state = r.state.With("failed_batches", ArrOf(failed))
+		return 0
 	}
 	e, ok := try(func() effects { return judgeEffects(outcome, r.c.format, r.id, nowISO()) })
 	if !ok {
@@ -477,6 +595,11 @@ func (r *roundRun) judgeBatch(i int) int {
 	}
 	r.state = r.state.With("taken", add(get(r.state, "taken"), Int(int64(len(outcome.accepted)+len(outcome.invalid))))).
 		With("mismatches", ArrOf(append([]Value{}, mismatches...)))
+	for _, a := range outcome.accepted {
+		if res := get(a, "result"); !res.IsNull() {
+			r.submitted = append(r.submitted, Obj("target_ref", get(res, "target_ref"), "value", get(res, "value"), "occurred_at", get(res, "occurred_at")))
+		}
+	}
 	return 0
 }
 
@@ -662,6 +785,17 @@ func transcriptTotals(home, format string) Value {
 // ---------- 一次模型调用 ----------
 
 func (r *roundRun) cliArgs(kind string) []string {
+	model := os.Getenv("TKOS_CAPTURE_CLAUDE_MODEL")
+	if model == "" {
+		model = "sonnet"
+	}
+	tail := []string{"--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose", "--model", model}
+	// 判断不带 world 插件，也不放行任何工具：--tools "" 关内置工具，--strict-mcp-config 不读别处的 MCP 配置，
+	// --disable-slash-commands 不带技能和命令清单（claude 2.1.327 实测 init 里 tools、mcp_servers、skills 都是空的）。
+	if r.c.agent == "claude" && kind == "judge" {
+		return append([]string{"-p", "--no-session-persistence", "--setting-sources", "", "--tools", "", "--strict-mcp-config",
+			"--disable-slash-commands"}, tail...)
+	}
 	if r.c.agent == "claude" {
 		tools := make([]string, len(roundTools[kind]))
 		for i, t := range roundTools[kind] {
@@ -672,20 +806,20 @@ func (r *roundRun) cliArgs(kind string) []string {
 		if hidden := r.hiddenTools(kind); hidden != "" {
 			args = append(args, "--disallowedTools", hidden)
 		}
-		model := os.Getenv("TKOS_CAPTURE_CLAUDE_MODEL")
-		if model == "" {
-			model = "sonnet"
-		}
-		return append(args, "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose", "--model", model)
+		return append(args, tail...)
 	}
-	return []string{"exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "read-only", "-C", filepath.Join(r.c.home, "work"),
+	args := []string{"exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "read-only", "-C", filepath.Join(r.c.home, "work"),
 		"-c", "features.shell_tool=false", "-c", "features.view_image=false", "-c", `web_search="disabled"`,
 		"-c", "tools.experimental_request_user_input.enabled=false", "-c", "agents.enabled=false", "-c", "features.goals=false",
 		"-c", "features.sleep_tool=false", "-c", "features.image_generation=false", "-c", "features.tool_suggest=false", "-c", "features.apps=false",
-		"-c", "cloud.skills.enabled=false", "-c", "features.code_mode=false",
-		"-c", `mcp_servers.world.url="` + worldURL + `"`, "-c", "mcp_servers.world.enabled_tools=" + strs(roundTools[kind]).JSON(),
+		"-c", "cloud.skills.enabled=false", "-c", "features.code_mode=false"}
+	// 判断不配 world。codex 0.167 不读本人配置也会连上远程的官方插件（各带 MCP 工具，本机调试日志实测），连插件一起关掉就一个 MCP 都没有。
+	if kind == "judge" {
+		return append(args, "-c", "features.plugins=false", "--json", "-")
+	}
+	return append(args, "-c", `mcp_servers.world.url="`+worldURL+`"`, "-c", "mcp_servers.world.enabled_tools="+strs(roundTools[kind]).JSON(),
 		"-c", `mcp_servers.world.default_tools_approval_mode="approve"`, "-c", "mcp_servers.world.required=true",
-		"-c", `mcp_servers.world.omit_tools_from=["deferred","code_mode"]`, "--json", "-"}
+		"-c", `mcp_servers.world.omit_tools_from=["deferred","code_mode"]`, "--json", "-")
 }
 
 // hiddenTools：world-tools.json 里学到的、这次用不到的 world 工具（全名，逗号分隔）。
@@ -734,7 +868,7 @@ func (r *roundRun) call(kind string, limit int64, prompt string) cliResult {
 		} else {
 			res = parseCodex(rows)
 		}
-		res.failure = classify(res, c.agent, run.status, run.timedOut, string(jqValidUTF8(errTail)))
+		res.failure = classify(res, c.agent, run.status, run.timedOut, string(jqValidUTF8(errTail)), kind != "judge")
 		return res
 	})
 	if !ok {

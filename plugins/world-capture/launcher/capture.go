@@ -226,6 +226,7 @@ type rawEntry struct {
 	role, text string
 	raw        Value // 会话文件里的原始时刻
 	id         string
+	line       int   // 在会话文件里的行号（从 1 起）
 	priority   int   // Codex：这种表示的优先级
 	key        Value // Codex：拼 id 用的那一项
 }
@@ -279,7 +280,7 @@ func (p *parseRun) claudeStep(r Value) {
 		key = jsstr(ids[0])
 	}
 	makeEntry := func(role, text string) *rawEntry {
-		return &rawEntry{role: role, text: text, raw: get(r, "timestamp"), id: session + "/" + role + "/" + key}
+		return &rawEntry{role: role, text: text, raw: get(r, "timestamp"), id: session + "/" + role + "/" + key, line: p.n}
 	}
 	daily := false
 	for _, x := range texts {
@@ -343,7 +344,7 @@ func (p *parseRun) codexMessages(r Value) {
 		if key.IsNull() {
 			key = Str("line-" + itoa(p.n))
 		}
-		p.msgs = append(p.msgs, rawEntry{role: role, text: text, priority: priority, raw: ts, key: key})
+		p.msgs = append(p.msgs, rawEntry{role: role, text: text, priority: priority, raw: ts, key: key, line: p.n})
 	}
 	is := func(v Value, s string) bool { return equal(v, Str(s)) }
 	if is(typ, "event_msg") && is(pt, "user_message") && get(pl, "message").k == kString {
@@ -448,6 +449,7 @@ type entry struct {
 	id, role, text string
 	raw            string
 	reportedAt     string
+	line           int
 }
 
 type increment struct {
@@ -506,7 +508,7 @@ func parseIncrement(format, from string, base int, previous Value, data []byte) 
 			p.bump("time_unknown")
 		case before(at, from):
 		default:
-			inc.entries = append(inc.entries, entry{id: e.id, role: e.role, text: e.text, raw: e.raw.s, reportedAt: at})
+			inc.entries = append(inc.entries, entry{id: e.id, role: e.role, text: e.text, raw: e.raw.s, reportedAt: at, line: e.line})
 		}
 	}
 	return inc
@@ -533,6 +535,7 @@ type capturer struct {
 	home                 string
 	sourceID, from       string
 	folder               string
+	screen               bool   // config.json 的 screen_short：300 字规则开着
 	queue                string // queue/<格式>
 	work                 string // 这一次运行的临时目录
 }
@@ -656,28 +659,35 @@ func (c *capturer) readFile(path string) {
 			}
 		}
 	}
-	if size <= offset {
-		return
+	if size > offset {
+		f, err := os.Open(path)
+		if err != nil {
+			return
+		}
+		chunk := make([]byte, size-offset)
+		got, _ := f.ReadAt(chunk, offset)
+		f.Close()
+		chunk = chunk[:got]
+		if complete := bytes.LastIndexByte(chunk, '\n') + 1; complete > 0 && c.readIncrement(path, chunk[:complete], offset, size, mtime, lines, previous) {
+			return
+		}
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	chunk := make([]byte, size-offset)
-	got, _ := f.ReadAt(chunk, offset)
-	f.Close()
-	chunk = chunk[:got]
-	complete := bytes.LastIndexByte(chunk, '\n') + 1
-	if complete > 0 {
-		c.readIncrement(path, chunk[:complete], offset, size, mtime, lines, previous)
+	// 没有读到新条目时位置照旧：SessionEnd 只记上会话已结束，SessionStart（新开或恢复）只去掉它。
+	switch {
+	case previous.k != kObject:
+	case c.event == "SessionEnd" && get(previous, "ended_at").IsNull():
+		replaceFile(position, previous.With("ended_at", Str(nowISO())).JSON()+"\n", c.work)
+	case c.event == "SessionStart" && !get(previous, "ended_at").IsNull():
+		replaceFile(position, previous.Without("ended_at").JSON()+"\n", c.work)
 	}
 }
 
-func (c *capturer) readIncrement(path string, data []byte, offset, size, mtime, base int64, previous Value) {
+// readIncrement 读一段增量，写了位置文件交 true。
+func (c *capturer) readIncrement(path string, data []byte, offset, size, mtime, base int64, previous Value) bool {
 	inc := parseIncrement(c.format, c.from, int(base), previous, data)
 	// 认不出是这种格式（Claude 没有带会话 id 的消息，Codex 还没有 session_meta）：不前进，下次从同一处再读。
 	if !inc.recognized {
-		return
+		return false
 	}
 	offset += int64(len(data))
 	headBytes := min(offset, 4096)
@@ -688,11 +698,12 @@ func (c *capturer) readIncrement(path string, data []byte, offset, size, mtime, 
 	seen := nowISO()
 	issues, ok := mergeIssues(previous, inc.issues)
 	if !ok {
-		return
+		return false
 	}
-	positionJSON := Obj("path", Str(path), "format", Str(c.format), "offset", Int(offset), "size", Int(size), "mtime", Int(mtime),
+	key := sha256Hex([]byte(path))
+	position := Obj("path", Str(path), "format", Str(c.format), "offset", Int(offset), "size", Int(size), "mtime", Int(mtime),
 		"head_bytes", Int(headBytes), "head_sha256", Str(headSha), "lines", Int(int64(inc.lines)), "state", inc.state, "issues", issues,
-		"updated_at", Str(seen)).JSON()
+		"updated_at", Str(seen))
 	written := set{}
 	type queued struct{ name, body string }
 	var fresh []queued
@@ -704,7 +715,8 @@ func (c *capturer) readIncrement(path string, data []byte, offset, size, mtime, 
 		}
 		written[name] = true
 		body := Obj("item_id", Str(item), "item_version", Str(version), "locator", Str("local-capture:"+c.sourceID+"/"+item+"@"+version),
-			"role", Str(e.role), "reported_at", Str(e.reportedAt), "text", Str(e.text), "first_seen_at", Str(seen)).JSON()
+			"role", Str(e.role), "reported_at", Str(e.reportedAt), "text", Str(e.text), "first_seen_at", Str(seen),
+			"session", Str(key), "line", Int(int64(e.line))).JSON()
 		fresh = append(fresh, queued{name, body})
 	}
 	sort.Slice(fresh, func(i, j int) bool { return fresh[i].name < fresh[j].name })
@@ -712,7 +724,19 @@ func (c *capturer) readIncrement(path string, data []byte, offset, size, mtime, 
 	for _, q := range fresh {
 		replaceFile(filepath.Join(c.queue, q.name), q.body+"\n", c.work)
 	}
-	replaceFile(filepath.Join(c.home, "transcripts", sha256Hex([]byte(path))+".json"), positionJSON+"\n", c.work)
+	// 会话已结束就一直记着，直到 SessionStart（会话恢复）去掉：写之前再读一次盘上的位置文件，同时在读的另一个进程刚记上的也不丢。
+	file := filepath.Join(c.home, "transcripts", key+".json")
+	ended := Null
+	if current, ok := readJSONFile(file); ok && field(current, "ended_at").k == kString && c.event != "SessionStart" {
+		ended = field(current, "ended_at")
+	} else if c.event == "SessionEnd" {
+		ended = Str(seen)
+	}
+	if !ended.IsNull() {
+		position = position.With("ended_at", ended)
+	}
+	replaceFile(file, position.JSON()+"\n", c.work)
+	return true
 }
 
 // mergeIssues：上次位置文件里的 issues 加上这一段的，键按字母排。

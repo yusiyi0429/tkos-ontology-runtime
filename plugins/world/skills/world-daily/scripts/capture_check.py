@@ -175,6 +175,18 @@ def _rounds(home: Path, agent: str, clock: _Clock, now: datetime) -> tuple[Optio
                          "text": f"{name} 今天有 {len(sent)} 处本机对不上 world 的导入，涉及 {items} 条：模型交给 world 的和本机算好的"
                                  f"骨架不一致、world 照收了的 {counts['copy_mismatch']} 处，送了这一批里没有的条目的 "
                                  f"{counts['unknown_import']} 处。要维护方对着本机 rounds/ 里这几轮核。"})
+    # 判断的回复读不出的批（rounds/ 里 failed_batches）：这一轮的 failure 仍是 null，不算后台轮失败，另报。
+    broken = [[batch for batch in record["failed_batches"] if isinstance(batch, dict)]
+              for record in today if isinstance(record.get("failed_batches"), list)]
+    broken = [batches for batches in broken if batches]
+    if broken:
+        count = sum(len(batches) for batches in broken)
+        items = len({str(item) for batches in broken for batch in batches
+                     if isinstance(listed := batch.get("items"), list) for item in listed})
+        findings.append({"code": "batch_failed", "agent": agent, "rounds": len(broken), "batches": count, "items": items,
+                         "text": f"{name} 今天有 {len(broken)} 轮后台轮里共 {count} 批判断的回复读不出，涉及 {items} 条：这几批什么都没落盘，"
+                                 "条目留在本机队列下一轮重判，两轮的间隔按失败加倍。"
+                                 "要维护方对着本机 rounds/ 里这几轮的 failed_batches 核。"})
     streak = []
     for record in reversed(records):
         if not record.get("failure"):

@@ -1,7 +1,8 @@
-// 对照测试：同一组样例分别交给 Node 库（packages/world-capture）和本机的启动程序（harness.mjs 的 IMPL：默认是 Go 程序，
-// 经 bin/ 的包装调），要求队列里每一条的 item_id、item_version、locator、role、text、reported_at 与库逐字相同。
+// 对照测试：同一组样例分别交给 Node 库（packages/world-capture）和本机的启动程序（经 bin/ 的包装调 Go 程序），
+// 要求队列里每一条的 item_id、item_version、locator、role、text、reported_at 与库逐字相同。
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync,
   writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { capture, prepareSourceLocation } from '../../packages/world-capture/index.mjs';
 import { CLAUDE, CODEX, fixtures, rows } from './fixtures.mjs';
-import { IMPL, UNSUPPORTED, environment as harnessEnvironment, invocationOf, parityCall, sandboxRoot } from './harness.mjs';
+import { UNSUPPORTED, environment as harnessEnvironment, invocationOf, sandboxRoot } from './harness.mjs';
 
 const windows = process.platform === 'win32';
 const hooks = fileURLToPath(new URL('../../plugins/world-capture/hooks/', import.meta.url));
@@ -22,11 +23,10 @@ const FROM = '2026-10-01T00:00:00Z';
 const fixture = name => fixtures.find(f => f.name === name);
 const whole = f => Buffer.concat(f.turns);
 
-// parity：对照时这个沙箱里 sh 版和 Go 程序本来就不同的原因（parity.mjs 照样列出，不算失败）。
-function sandbox(t, { agents = ['claude', 'codex'], from = FROM, parity } = {}) {
-  const root = sandboxRoot(t, 'world-capture-plugin-', { real: false });
+function sandbox(t, { agents = ['claude', 'codex'], from = FROM } = {}) {
+  const root = sandboxRoot('world-capture-plugin-', { real: false });
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
-  const s = { root, test: t.fullName, parityExpected: parity, home: join(root, 'home', '.tkos-world', 'capture'), profile: join(root, 'profile'), sessions: join(root, 'sessions') };
+  const s = { root, home: join(root, 'home', '.tkos-world', 'capture'), profile: join(root, 'profile'), sessions: join(root, 'sessions') };
   mkdirSync(s.profile, { recursive: true });
   mkdirSync(s.sessions, { recursive: true });
   if (agents.length) writeConfig(s, agents, from);
@@ -60,8 +60,7 @@ function payload(s, transcript, event) {
 function hook(s, { agent = 'claude', event = 'Stop', transcript, env = {}, input } = {}) {
   const started = Date.now();
   const environ = environment(s, env);
-  const run = impl => spawnSync(...invocationOf(impl, agent, event), { input: input ?? payload(s, transcript, event), env: environ, timeout: 120000 });
-  const result = environ.TKOS_CAPTURE_FOREGROUND === '1' ? parityCall(s, 'hook', [agent, event], run) : run(IMPL);
+  const result = spawnSync(...invocationOf(agent, event), { input: input ?? payload(s, transcript, event), env: environ, timeout: 120000 });
   const elapsed = Date.now() - started;
   assert.equal(result.error, undefined, String(result.error));
   assert.equal(result.status, 0, `exit ${result.status}`);
@@ -109,8 +108,11 @@ function queue(s, format) {
     const entry = JSON.parse(readFileSync(join(dir, name), 'utf8'));
     assert.equal(name, `${entry.item_id}@${entry.item_version}.json`);
     assert.match(entry.first_seen_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-    assert.deepEqual(Object.keys(entry).sort(), ['first_seen_at', 'item_id', 'item_version', 'locator', 'reported_at', 'role', 'text']);
-    const { first_seen_at, ...rest } = entry;
+    assert.deepEqual(Object.keys(entry).sort(), ['first_seen_at', 'item_id', 'item_version', 'line', 'locator', 'reported_at', 'role', 'session',
+      'text']);
+    assert.match(entry.session, /^[0-9a-f]{64}$/);
+    assert.ok(Number.isInteger(entry.line) && entry.line >= 1, `line ${entry.line}`);
+    const { first_seen_at, session, line, ...rest } = entry;
     return rest;
   }));
 }
@@ -271,7 +273,7 @@ test('Claude 的续接摘要不入队，正文里提到这句话的请求照常�
     ]),
     lines([cu('c4', '2026-10-28T14:11:00Z', mention), ca('c4a', 'cm4', '2026-10-28T14:11:05Z', '这是压缩后自动写的')]),
   ];
-  const s = sandbox(t, { parity: '0.1.7 的 sh 版不排除续接摘要（ADR-0025 决定二只加在库和 Go 程序）' });
+  const s = sandbox(t);
   const path = transcript(s);
   writeFileSync(path, Buffer.alloc(0));
   for (const turn of turns) {
@@ -283,19 +285,17 @@ test('Claude 的续接摘要不入队，正文里提到这句话的请求照常�
   assert.deepEqual(queue(s, CLAUDE), (await reference(CLAUDE, Buffer.concat(turns))).entries);
 });
 
-// sh 版用 jq 读：孤立的低代理项被换成 U+FFFD 照收（原文就不再有孤立代理项），高代理项读不出、换成 U+10FFFF 再读。
-// Go 程序按 JSON.parse 读，原文里的孤立代理项（高低都算）同库的 isWellFormed。
-const LOW_SURROGATE_SH = 'sh 版把孤立的低代理项读成 U+FFFD，原文照收（tests/world-capture/README.md「与库不同的地方」）';
+// 启动程序按 JSON.parse 读，原文里的孤立代理项（高低都算）同库的 isWellFormed。
 test('条目原文含孤立代理项时只丢这一条并记缺口（库会因此整份文件都不交）', async t => {
   const { cu, ca, meta, um, tc, lines } = rows;
-  for (const lone of IMPL === 'sh' ? ['\ud800'] : ['\ud800', '\udc00']) for (const [agent, format, build] of [
+  for (const lone of ['\ud800', '\udc00']) for (const [agent, format, build] of [
     ['claude', CLAUDE, mark => [cu('s1', '2026-10-28T13:00:00Z', `含孤立代理的请求${mark}`), ca('s1a', 'sm1', '2026-10-28T13:00:05Z', '正常答复'),
       cu('s2', '2026-10-28T13:01:00Z', '正常请求'), ca('s2a', 'sm2', '2026-10-28T13:01:05Z', `含孤立代理的答复${mark}`),
       cu('s3', '2026-10-28T13:02:00Z', '最后的请求')]],
     ['codex', CODEX, mark => [meta('syn-codex-lone'), um('2026-10-28T13:00:00Z', `含孤立代理的请求${mark}`), tc('2026-10-28T13:00:05Z', 'x1', '正常答复'),
       um('2026-10-28T13:01:00Z', '正常请求'), tc('2026-10-28T13:01:05Z', 'x2', `含孤立代理的答复${mark}`)]],
   ]) {
-    const s = sandbox(t, { parity: lone === '\udc00' ? LOW_SURROGATE_SH : undefined });
+    const s = sandbox(t);
     const path = transcript(s);
     writeFileSync(path, lines(build(lone)));
     hook(s, { agent, transcript: path });
@@ -307,20 +307,98 @@ test('条目原文含孤立代理项时只丢这一条并记缺口（库会因�
 });
 
 // 条目 id 里的孤立代理项：库把字符串按 UTF-8 编码时换成 U+FFFD 再算摘要（Node 的 Buffer），Go 程序照做。
-// sh 版把读不进的高代理项换成 U+10FFFF 再算，和库对不上（README「两份脚本各自的近似」）。
-test('条目 id 里有孤立代理项时，条目身份仍与库逐字节相同', { skip: IMPL === 'sh' && '旧 sh 版的近似，见上' }, async t => {
+test('条目 id 里有孤立代理项时，条目身份仍与库逐字节相同', async t => {
   const { cu, ca, meta, um, tc, lines } = rows;
   for (const [agent, format, build] of [
     ['claude', CLAUDE, () => [cu('u\ud800', '2026-10-28T13:00:00Z', '请求'), ca('a\udc00', 'm\udbff', '2026-10-28T13:00:05Z', '答复'),
       cu('v\udfff', '2026-10-28T13:01:00Z', '第二个请求')]],
     ['codex', CODEX, () => [meta('syn-\udc00-codex'), um('2026-10-28T13:00:00Z', '请求'), tc('2026-10-28T13:00:05Z', 'x\ud800', '答复')]],
   ]) {
-    const s = sandbox(t, { parity: 'sh 版把孤立的高代理项换成 U+10FFFF 再算条目 id' });
+    const s = sandbox(t);
     writeFileSync(transcript(s), lines(build()));
     hook(s, { agent, transcript: transcript(s) });
     const expected = (await reference(format, lines(build()))).entries;
     assert.ok(expected.length >= 2);
     assert.deepEqual(queue(s, format), expected);
+  }
+});
+
+// 队列文件原样读出来（不去掉 session、line）。
+const rawQueue = (s, format) => existsSync(queueDir(s, format))
+  ? readdirSync(queueDir(s, format)).map(name => JSON.parse(readFileSync(join(queueDir(s, format), name), 'utf8'))) : [];
+const keyOf = path => createHash('sha256').update(path).digest('hex');
+
+// 后台轮按会话分组、按行号排序（ADR-0025 决定五）：session 是这个会话文件的位置文件 key（transcripts/<key>.json），
+// line 是条目在会话文件里的行号（从 1 起，空行也算），分几段读也是整份文件里的行号。
+test('队列条目带会话（位置文件的 key）和它在会话文件里的行号', t => {
+  const { cu, ca, meta, um, tc, lines } = rows;
+  for (const [agent, format, first, second, expected] of [
+    ['claude', CLAUDE, [cu('l1', '2026-10-28T13:00:00Z', '第一个请求'), ca('l2', 'lm2', '2026-10-28T13:00:03Z', '中间的答复'),
+      ca('l3', 'lm3', '2026-10-28T13:00:05Z', '这一轮最后的答复')], ['', cu('l5', '2026-10-28T13:01:00Z', '第二个请求'),
+      ca('l6', 'lm6', '2026-10-28T13:01:05Z', '第二轮的答复')],
+    [['user', '第一个请求', 1], ['assistant', '这一轮最后的答复', 3], ['user', '第二个请求', 5], ['assistant', '第二轮的答复', 6]]],
+    ['codex', CODEX, [meta('syn-codex-lines'), um('2026-10-28T13:00:00Z', '第一个请求'), tc('2026-10-28T13:00:05Z', 'l1', '第一轮的答复')],
+      [um('2026-10-28T13:01:00Z', '第二个请求'), tc('2026-10-28T13:01:05Z', 'l2', '第二轮的答复')],
+    [['user', '第一个请求', 2], ['assistant', '第一轮的答复', 3], ['user', '第二个请求', 4], ['assistant', '第二轮的答复', 5]]],
+  ]) {
+    const s = sandbox(t);
+    const path = transcript(s);
+    writeFileSync(path, lines(first));
+    hook(s, { agent, transcript: path });
+    appendFileSync(path, lines(second));
+    hook(s, { agent, transcript: path });
+    const got = rawQueue(s, format).sort((a, b) => a.line - b.line);
+    assert.deepEqual(got.map(e => [e.role, e.text, e.line]), expected, agent);
+    assert.ok(got.every(e => e.session === keyOf(path)), '同一个会话文件的条目 session 相同');
+    assert.deepEqual(readdirSync(join(s.home, 'transcripts')), [`${keyOf(path)}.json`]);
+  }
+});
+
+// 会话结束才算可判的那一条（ADR-0025「后文从哪来」）：SessionEnd 读过这份文件就在位置文件里写上 ended_at，
+// 这时没有新内容也写；之后的读取不去掉它。
+test('SessionEnd 读过的会话文件，位置文件记上 ended_at；没有新内容也记，之后不去掉', async t => {
+  const f = fixture('claude-pending');
+  const s = sandbox(t);
+  const path = transcript(s);
+  writeFileSync(path, whole(f));
+  hook(s, { agent: 'claude', transcript: path });
+  assert.equal(positions(s)[0].ended_at, undefined, 'Stop 不记');
+  const before = positions(s)[0];
+  hook(s, { agent: 'claude', event: 'SessionEnd', transcript: path });
+  const [ended] = positions(s);
+  assert.match(ended.ended_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+  assert.deepEqual({ ...ended, ended_at: undefined }, { ...before, ended_at: undefined }, '只多了 ended_at，位置照旧');
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  appendFileSync(path, rows.lines([rows.cu('p9', '2026-10-28T15:00:00Z', '会话续上以后的请求')]));
+  hook(s, { agent: 'claude', transcript: path });
+  hook(s, { agent: 'claude', event: 'SessionEnd', transcript: path });
+  assert.equal(positions(s)[0].ended_at, ended.ended_at, '已记的不改');
+  assert.ok(positions(s)[0].offset > ended.offset);
+  const fresh = sandbox(t);
+  writeFileSync(transcript(fresh), whole(f));
+  hook(fresh, { agent: 'claude', event: 'SessionEnd', transcript: transcript(fresh) });
+  assert.match(positions(fresh)[0].ended_at, /Z$/, '读到新内容的那一次也记');
+});
+
+// 会话恢复（SessionStart 的 resume）：会话又在说话了，恢复后的新候选要照常等后文，所以去掉 ended_at；再结束时重新记。
+test('SessionStart 读到已记了 ended_at 的位置文件，去掉 ended_at；有没有新内容都去掉', async t => {
+  const f = fixture('claude-pending');
+  for (const extra of [null, rows.cu('r9', '2026-10-28T15:00:00Z', '恢复以后的请求')]) {
+    const s = sandbox(t);
+    const path = transcript(s);
+    writeFileSync(path, whole(f));
+    hook(s, { event: 'SessionEnd', transcript: path });
+    const { ended_at: endedAt, ...ended } = positions(s)[0];
+    assert.match(endedAt, /Z$/);
+    if (extra) appendFileSync(path, rows.lines([extra]));
+    hook(s, { event: 'SessionStart', transcript: path });
+    const resumed = positions(s)[0];
+    assert.equal('ended_at' in resumed, false, extra ? '读到新内容时' : '没有新内容时');
+    if (!extra) assert.deepEqual(resumed, ended, '只去掉 ended_at，位置照旧');
+    hook(s, { event: 'Stop', transcript: path });
+    assert.equal('ended_at' in positions(s)[0], false, '之后的 Stop 不再带回来');
+    hook(s, { event: 'SessionEnd', transcript: path });
+    assert.match(positions(s)[0].ended_at, /Z$/, '再结束时重新记');
   }
 });
 
@@ -463,7 +541,6 @@ test('后台轮里（WORLD_AUTO_EXTRACT_ROUND）钩子一进来就退出，什�
   const s = sandbox(t, { agents: [] });
   writeFileSync(transcript(s), whole(fixture('claude-pending')));
   hook(s, { agent: 'claude', transcript: transcript(s), env: { WORLD_AUTO_EXTRACT_ROUND: 'round-1' } });
-  hook(s, { agent: 'claude', transcript: transcript(s), env: { WORLD_AUTO_EXTRACT_ROUND: 'round-1', TKOS_CAPTURE_JQ: '/nonexistent/jq' } });
   assert.equal(existsSync(s.home), false);
 });
 

@@ -142,12 +142,17 @@ func selectionEntry(sel Value, agent, format, mode string, device Value, folder 
 		"history_from", get(h, "start_at"), "confirmed_at", field(k, "confirmed_at"), "folder", Str(folder)), own, ""
 }
 
+// withEntry：config.json 换上这种 Agent 的一项；本人打开的 screen_short 开关留着。
 func withEntry(config Value, agent string, device, entry Value) Value {
 	agents := field(config, "agents")
 	if agents.k != kObject {
 		agents = Obj()
 	}
-	return Obj("device_id", device, "agents", agents.Merge(Obj(agent, entry)))
+	out := Obj("device_id", device)
+	if screen, ok := config.Lookup("screen_short"); ok {
+		out = out.With("screen_short", screen)
+	}
+	return out.With("agents", agents.Merge(Obj(agent, entry)))
 }
 
 func configured(config Value, agent, format string) bool {

@@ -1,28 +1,37 @@
 package main
 
-// 后台轮的纯规则：0.1.6 的 round.jq。排批、拼提示词、解析两种 CLI 的输出、核对判断、拼送出骨架和运行回执。
+// 后台轮的纯规则：0.1.6 的 round.jq，加上准备一步和按会话分组的判断。排批、拼提示词、解析两种 CLI 的输出、核对判断、拼送出骨架和运行回执。
 // 文件读写、加锁、起 CLI 在 round.go。jq 在哪里会报错，这里就在哪里 raise（见 jq.go），调用方按 capture.sh 的那条路走。
 
 import (
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
 
 const claudePrefix = "mcp__plugin_world_world__"
 
+// 每种调用放行的 world 工具。判断那次一个都没有，也不连 world。
 var roundTools = map[string][]string{
-	"judge":  {"world_app_sources_read", "world_app_sources_targets"},
-	"send":   {"world_app_sources_ingest", "world_app_sources_imports"},
-	"report": {"world_app_sources_report_run"},
+	"prepare": {"world_app_sources_read", "world_app_sources_targets"},
+	"judge":   {},
+	"send":    {"world_app_sources_ingest", "world_app_sources_imports"},
+	"report":  {"world_app_sources_report_run"},
 }
 
-// 一轮最多 5 批、每批 100 条；每条原文最多交 8000 字，一批原文合计最多 60000 字。读回导入每页 10 条、最多 20 页。回执的积压清单列最早的 20 条。
+// 一轮最多 5 批、每批 30 条候选；候选原文最多交 8000 字（头 6000、尾 2000），一批候选原文合计最多 60000 字。
+// 每个会话组带第一条候选之前、最后一条候选之后各 3 条前后文，前后文最多交 1500 字（头 1000、尾 500）。
+// 读回导入每页 10 条、最多 20 页。回执的积压清单列最早的 20 条。
 const (
 	limitBatches     = 5
-	limitBatch       = 100
+	limitBatch       = 30
 	limitItemChars   = 8000
 	limitBatchChars  = 60000
+	limitContext     = 3
+	limitContextText = 1500
+	limitShort       = 300  // 规则开着时，不到这么多 UTF-16 码元的答复只当前后文
+	limitQuiet       = 1800 // 会话静默这么多秒，它的候选都可判；最早一条可判候选等了这么多秒，就起轮
 	limitIncrement   = 50
 	limitIncrements  = 5
 	limitReadPages   = 20
@@ -44,26 +53,48 @@ func deliveredSet(raw string) set {
 	return out
 }
 
-// clipped：原文太长时留头 6000 字、尾 2000 字，中间换成 round-prompt.md 里 omitted 那一句。
-func clipped(e Value, omitted string) Value {
-	t := get(e, "text")
+// clip：原文超过 limit 字时留头 head 字、尾 tail 字，中间换成 round-prompt.md 里 omitted 那一句；截了的交出原长。
+func clip(t Value, omitted string, limit, head, tail int) (Value, Value) {
 	n := length(t)
-	if n <= limitItemChars {
-		return e
+	if n <= limit {
+		return t, Null
 	}
 	s := str(t)
-	text := runeSlice(s, 0, intp(6000)) + "\n" + fill(omitted, "n", strconv.Itoa(n-8000)) + "\n" + runeSlice(s, -2000, nil)
-	return e.With("text", Str(text)).With("truncated", Int(int64(n)))
+	return Str(runeSlice(s, 0, intp(head)) + "\n" + fill(omitted, "n", strconv.Itoa(n-head-tail)) + "\n" + runeSlice(s, -tail, nil)), Int(int64(n))
+}
+
+// judgeBatch：一次判断调用。items 是候选（队列里的条目加 name，等重判的带 rejected、attempt），顺序就是 key 的顺序（"1" 起）；
+// body 是提示词里的「这一批」：{"sessions":[{"session":"s1","entries":[…]}]}。
+type judgeBatch struct {
+	items []Value
+	body  Value
 }
 
 type plan struct {
-	backlog  int
-	pending  []Value
-	settle   []Value
-	judge    [][]Value
-	send     [][]Value
-	readback []Value
-	stale    []string
+	backlog   int
+	pending   []Value
+	settle    []Value
+	screen    []Value // 规则挡下、这一次可以落地的：队列里的条目加 name、by
+	judge     []judgeBatch
+	judgeable int     // 可判的候选有几条（不只是装进这一轮各批的）
+	due       []Value // 算起轮的条目的入队时刻：可判的候选，可以落地的挡下条目，和已判完、待送出、待读回的
+	send      [][]Value
+	readback  []Value
+	stale     []string
+}
+
+// planInput：排这一轮要读的本机状态。results 是 results/ 里各文件，contexts 是前文存放（会话 → 条目），
+// ended 是位置文件记了 ended_at 的会话，now 是现在（Unix 秒）。
+type planInput struct {
+	format    string
+	queue     []Value
+	results   []namedValue
+	delivered string
+	omitted   string
+	screen    bool
+	ended     set
+	contexts  map[string][]Value
+	now       int64
 }
 
 type namedValue struct {
@@ -71,12 +102,122 @@ type namedValue struct {
 	value Value
 }
 
-// planRound：这一轮要做的事。queue 是队列文件读出来的值，results 是 results/ 里这种格式的各文件，deliveredRaw 是 delivered/<格式>.jsonl。
-func planRound(queue []Value, results []namedValue, deliveredRaw, omitted string) plan {
-	done := deliveredSet(deliveredRaw)
+// utf16Len：字符串的 UTF-16 码元数，和库里的 text.length 一样（jq 的 length 数码点）。
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n++
+		if r > 0xFFFF {
+			n++
+		}
+	}
+	return n
+}
+
+// screenedBy：规则开着时这一条挡不挡（决定一）。用户消息挡，记 rule:user；不到 300 个 UTF-16 码元的答复挡，记 rule:short。
+func screenedBy(e Value) string {
+	switch role := get(e, "role"); {
+	case is(role, "user"):
+		return "rule:user"
+	case is(role, "assistant") && utf16Len(str(get(e, "text"))) < limitShort:
+		return "rule:short"
+	}
+	return ""
+}
+
+// mergeContext：前文存放里原有的加上这一次判完或挡下的，按名字去重，按先后只留最后 3 条。
+func mergeContext(old Value, rows []Value) Value {
+	var all []Value
+	seen := set{}
+	for _, e := range append(eachOpt(alt(old, Arr())), rows...) {
+		if e.k != kObject || get(e, "item_id").k != kString || seen[nameOf(e)] {
+			continue
+		}
+		seen[nameOf(e)] = true
+		all = append(all, Obj("item_id", get(e, "item_id"), "item_version", get(e, "item_version"), "role", get(e, "role"),
+			"reported_at", get(e, "reported_at"), "text", get(e, "text"), "line", get(e, "line")))
+	}
+	all = sortBy(all, byLine)
+	return ArrOf(all[max(0, len(all)-limitContext):])
+}
+
+// sessionOf：条目所在会话（位置文件的 key）。没有 session 的旧条目各自算一个会话。
+func sessionOf(e Value) string {
+	if k := get(e, "session"); k.k == kString && hex64.MatchString(k.s) {
+		return k.s
+	}
+	return "item:" + nameOf(e)
+}
+
+// byLine：会话里的先后，按行号（旧条目没有，算 0），再按名字。
+func byLine(e Value) Value {
+	line := get(e, "line")
+	if line.k != kNumber {
+		line = Int(0)
+	}
+	return Arr(line, Str(nameOf(e)))
+}
+
+// batchBody：一批候选按会话分组，每组带上第一条候选之前、最后一条候选之后各 3 条前后文，以及候选之间的非候选条目。
+// rows 里同一会话的候选挨在一起、按先后排；entries 是各会话的全部条目（按先后排）。
+func batchBody(rows []Value, entries map[string][]Value, omitted string) Value {
+	var groups []Value
+	key := 0
+	for i := 0; i < len(rows); {
+		session := sessionOf(rows[i])
+		j := i
+		candidate := map[string]Value{}
+		for ; j < len(rows) && sessionOf(rows[j]) == session; j++ {
+			candidate[nameOf(rows[j])] = rows[j]
+		}
+		all := entries[session]
+		first, last := -1, -1
+		for n, e := range all {
+			if _, ok := candidate[nameOf(e)]; ok {
+				if first < 0 {
+					first = n
+				}
+				last = n
+			}
+		}
+		var group []Value
+		for _, e := range all[max(0, first-limitContext):min(len(all), last+1+limitContext)] {
+			if row, ok := candidate[nameOf(e)]; ok {
+				key++
+				text, truncated := clip(get(row, "text"), omitted, limitItemChars, 6000, 2000)
+				x := Obj("key", Str(strconv.Itoa(key)), "role", get(row, "role"), "reported_at", get(row, "reported_at"), "text", text)
+				if !truncated.IsNull() {
+					x = x.With("truncated", truncated)
+				}
+				if r := get(row, "rejected"); !r.IsNull() {
+					x = x.With("rejected", r)
+				}
+				group = append(group, x)
+				continue
+			}
+			text, truncated := clip(get(e, "text"), omitted, limitContextText, 1000, 500)
+			x := Obj("role", get(e, "role"), "reported_at", get(e, "reported_at"), "text", text)
+			if !truncated.IsNull() {
+				x = x.With("truncated", truncated)
+			}
+			group = append(group, x)
+		}
+		groups = append(groups, Obj("session", Str("s"+strconv.Itoa(len(groups)+1)), "entries", ArrOf(group)))
+		i = j
+	}
+	return Obj("sessions", ArrOf(groups))
+}
+
+// planRound：这一轮要做的事。
+func planRound(in planInput) plan {
+	queue, omitted := in.queue, in.omitted
+	done := deliveredSet(in.delivered)
 	stored := map[string]Value{}
 	var storedNames []string
-	for _, r := range results {
+	for _, r := range in.results {
+		if !is(get(r.value, "format"), in.format) {
+			continue
+		}
 		if _, ok := stored[r.name]; !ok {
 			storedNames = append(storedNames, r.name)
 		}
@@ -104,14 +245,22 @@ func planRound(queue []Value, results []namedValue, deliveredRaw, omitted string
 	for _, e := range open {
 		p.pending = append(p.pending, Obj("item_id", get(e, "item_id"), "item_version", get(e, "item_version")))
 	}
+	// 落进 delivered/ 的行要带的会话和行号，队列条目有才带（旧条目没有）。
 	pick := func(e Value, keys ...string) Value {
 		out := Obj()
 		for _, k := range keys {
 			out = out.With(k, get(e, k))
 		}
+		for _, k := range []string{"session", "line"} {
+			if v, ok := e.Lookup(k); ok {
+				out = out.With(k, v)
+			}
+		}
 		return out
 	}
-	var judge, send []Value
+	// 要判的条目：规则开着时挡下的不算候选。
+	var send []Value
+	needs := map[string]Value{} // 名字 → 要判的那一行（等重判的带 rejected、attempt）
 	for _, e := range open {
 		s, has := stored[get(e, "name").s]
 		if !has {
@@ -123,14 +272,16 @@ func planRound(queue []Value, results []namedValue, deliveredRaw, omitted string
 		}
 		switch {
 		case !s.IsNull() && hasResult && get(s, "result").IsNull():
-			p.settle = append(p.settle, Obj("name", get(e, "name"), "item_id", get(e, "item_id"), "item_version", get(e, "item_version"),
-				"dropped", get(s, "dropped")))
+			p.settle = append(p.settle, pick(e, "name", "item_id", "item_version").With("dropped", get(s, "dropped")))
 		case s.IsNull() || !hasResult:
-			row := pick(e, "name", "item_id", "item_version", "role", "reported_at", "text")
+			row := e
 			if get(s, "rejected").Truthy() {
 				row = row.Merge(Obj("rejected", get(at(get(s, "rejected"), -1), "code"), "attempt", alt(get(s, "attempt"), Int(1))))
 			}
-			judge = append(judge, clipped(row, omitted))
+			needs[get(e, "name").s] = row
+		}
+		if t := get(e, "first_seen_at"); !s.IsNull() && hasResult && t.k == kString {
+			p.due = append(p.due, t)
 		}
 		if !s.IsNull() && hasResult && !get(s, "result").IsNull() && !get(s, "conflict").Truthy() {
 			send = append(send, pick(e, "name", "item_id", "item_version", "locator", "reported_at").With("result", get(s, "result")).With("stored", s))
@@ -139,25 +290,130 @@ func planRound(queue []Value, results []namedValue, deliveredRaw, omitted string
 			p.readback = append(p.readback, pick(e, "name", "item_id", "item_version").With("stored", s))
 		}
 	}
+	// 每个会话里，候选按先后看：后面队列里已有 3 条、会话已结束、或会话静默满 30 分钟（最新一条入队已满 30 分钟），就可判；
+	// 没有 session 的旧条目立即可判。可判的总是一个会话里前面那几条：第一条不可判的候选及其后的条目都留在队列等后文，
+	// 后面的留在队列里照样算数。规则挡下的条目要两件事都满足才落地：同一会话里排在它前面的候选都已判完落盘（results/ 里有了 result）；
+	// 它后面那条候选也已判完落盘，或它后面已没有候选、会话可判了（结束或静默满 30 分钟）。判断中途停下、某批答坏、超出批数或时间时，
+	// 没判到的候选前后挡下的都还在队列里当前后文，不会已被挤出只留 3 条的前文存放。
+	queued := map[string][]Value{}
+	var keys []string
+	for _, e := range open {
+		if _, ok := queued[sessionOf(e)]; !ok {
+			keys = append(keys, sessionOf(e))
+		}
+		queued[sessionOf(e)] = append(queued[sessionOf(e)], e)
+	}
+	sort.Strings(keys)
+	ready := set{}
+	for _, k := range keys {
+		list := sortBy(queued[k], byLine)
+		newest := maxOf(func() []Value {
+			var t []Value
+			for _, e := range list {
+				t = append(t, get(e, "first_seen_at"))
+			}
+			return t
+		}())
+		quiet := false
+		if newest.k == kString {
+			if t, ok := fromDate(newest.s); ok && in.now-t >= limitQuiet {
+				quiet = true
+			}
+		}
+		allReady := strings.HasPrefix(k, "item:") || in.ended[k] || quiet
+		var waiting []Value // 挡下的，等它后面那条候选判完
+		blocked := false    // 前面有还没判完的候选：之后挡下的都不落地
+		for n, e := range list {
+			_, need := needs[nameOf(e)]
+			by := ""
+			if need && in.screen {
+				by = screenedBy(e)
+			}
+			switch {
+			case by != "":
+				if !blocked {
+					waiting = append(waiting, e.With("by", Str(by)))
+				}
+				continue
+			case !need: // 已判完落盘的候选
+				p.screen = append(p.screen, waiting...)
+				waiting = nil
+				continue
+			}
+			blocked, waiting = true, nil
+			if !allReady && len(list)-n-1 < limitContext {
+				break
+			}
+			ready[nameOf(e)] = true
+			if t := get(e, "first_seen_at"); t.k == kString {
+				p.due = append(p.due, t)
+			}
+		}
+		if allReady {
+			p.screen = append(p.screen, waiting...)
+		}
+	}
+	for _, e := range p.screen {
+		if t := get(e, "first_seen_at"); t.k == kString {
+			p.due = append(p.due, t)
+		}
+	}
+	var judge []Value
+	for _, e := range open {
+		if ready[nameOf(e)] {
+			judge = append(judge, needs[nameOf(e)])
+		}
+	}
+	p.judgeable = len(judge)
+	// 判断按会话：会话按其中最早入队的候选排，会话里的候选按先后排，依次装批。前后文取自队列和前文存放。
+	entries := map[string][]Value{}
+	for k, list := range queued {
+		inQueue := set{}
+		for _, e := range list {
+			inQueue[nameOf(e)] = true
+		}
+		for _, e := range in.contexts[k] {
+			if e.k == kObject && get(e, "item_id").k == kString && !inQueue[nameOf(e)] {
+				list = append(list, e)
+			}
+		}
+		entries[k] = sortBy(list, byLine)
+	}
+	bySession := map[string][]Value{}
+	var sessions []string
+	for _, e := range judge {
+		k := sessionOf(e)
+		if _, seen := bySession[k]; !seen {
+			sessions = append(sessions, k)
+		}
+		bySession[k] = append(bySession[k], e)
+	}
+	var batches [][]Value
 	var current []Value
 	chars := 0
-	for _, e := range judge {
-		n := length(get(e, "text"))
-		switch {
-		case len(p.judge) >= limitBatches:
-		case len(current) > 0 && (len(current) >= limitBatch || chars+n > limitBatchChars):
-			p.judge = append(p.judge, current)
-			current, chars = []Value{e}, n
-		default:
-			current = append(current, e)
-			chars += n
+	for _, k := range sessions {
+		for _, e := range sortBy(bySession[k], byLine) {
+			text, _ := clip(get(e, "text"), omitted, limitItemChars, 6000, 2000)
+			n := length(text)
+			switch {
+			case len(batches) >= limitBatches:
+			case len(current) > 0 && (len(current) >= limitBatch || chars+n > limitBatchChars):
+				batches = append(batches, current)
+				current, chars = []Value{e}, n
+			default:
+				current = append(current, e)
+				chars += n
+			}
 		}
 	}
 	if len(current) > 0 {
-		p.judge = append(p.judge, current)
+		batches = append(batches, current)
 	}
-	if len(p.judge) > limitBatches {
-		p.judge = p.judge[:limitBatches]
+	if len(batches) > limitBatches {
+		batches = batches[:limitBatches]
+	}
+	for _, rows := range batches {
+		p.judge = append(p.judge, judgeBatch{items: rows, body: batchBody(rows, entries, omitted)})
 	}
 	if len(send) > limitIncrement*limitIncrements {
 		send = send[:limitIncrement*limitIncrements]
@@ -192,15 +448,30 @@ type effects struct {
 	deliver []string
 	remove  []string
 	write   []write
+	context []Value // 判完或挡下的条目，并进各自会话的前文存放
 }
 
+// deliveredLine：delivered/ 的一行。条目有 session、line 就原样带上（每周复核按它们从会话文件找回原文），旧条目没有就不带。
 func deliveredLine(row Value, status, round, at string, extra Value) string {
-	return Obj("item_id", get(row, "item_id"), "item_version", get(row, "item_version"), "import_id", alt(get(extra, "import_id"), Null),
-		"status", Str(status), "round_id", Str(round), "at", Str(at)).Merge(extra.Without("import_id")).JSON()
+	out := Obj("item_id", get(row, "item_id"), "item_version", get(row, "item_version"), "import_id", alt(get(extra, "import_id"), Null),
+		"status", Str(status), "round_id", Str(round), "at", Str(at)).Merge(extra.Without("import_id"))
+	for _, k := range []string{"session", "line"} {
+		if v, ok := row.Lookup(k); ok {
+			out = out.With(k, v)
+		}
+	}
+	return out.JSON()
 }
 
+// settleEffects：规则挡下、可以落地的记进 delivered/（status 为 screened，带 by），放进前文存放；已判为 null 的记进 delivered/；
+// 再删掉这些条目的队列文件和 results/，以及已不在待提炼里的。
 func settleEffects(p plan, round, at string) effects {
 	var e effects
+	for _, row := range p.screen {
+		e.deliver = append(e.deliver, deliveredLine(row, "screened", round, at, Obj("by", get(row, "by"))))
+		e.remove = append(e.remove, nameOf(row))
+		e.context = append(e.context, row)
+	}
 	for _, s := range p.settle {
 		status, extra := "null", Obj()
 		if get(s, "dropped").Truthy() {
@@ -224,9 +495,13 @@ type judgeOutcome struct {
 func judgeEffects(o judgeOutcome, format, round, at string) effects {
 	var e effects
 	for _, a := range o.accepted {
-		e.write = append(e.write, write{name: get(a, "name").s, replace: get(a, "attempt").Truthy(), value: Obj("format", Str(format),
-			"item_id", get(a, "item_id"), "item_version", get(a, "item_version"), "result", get(a, "result"),
-			"attempt", add(alt(get(a, "attempt"), Int(0)), Int(1)), "round_id", Str(round), "judged_at", Str(at))})
+		value := Obj("format", Str(format), "item_id", get(a, "item_id"), "item_version", get(a, "item_version"), "result", get(a, "result"))
+		if d := get(a, "dropped"); !d.IsNull() {
+			value = value.With("dropped", d)
+		}
+		e.write = append(e.write, write{name: get(a, "name").s, replace: get(a, "attempt").Truthy(), value: value.Merge(Obj(
+			"attempt", add(alt(get(a, "attempt"), Int(0)), Int(1)), "round_id", Str(round), "judged_at", Str(at)))})
+		e.context = append(e.context, a)
 	}
 	for _, x := range o.invalid {
 		n := add(alt(get(x, "attempt"), Int(0)), Int(1))
@@ -401,15 +676,16 @@ func since(batch []Value) string {
 	return toDate(minOf(times).f - 86400)
 }
 
-// judgePrompt：批内每条用短编号 key（"1" 起）代替 item_id、item_version。
-func judgePrompt(template, rules string, cfg Value, batch []Value) string {
-	items := make([]Value, len(batch))
-	for i, e := range batch {
-		items[i] = Obj("key", Str(strconv.Itoa(i+1))).Merge(e.Without("name", "attempt", "item_id", "item_version"))
-	}
-	body := Obj("selection_id", get(cfg, "selection_id"), "selection_version", get(cfg, "selection_version"), "since", Str(since(batch)),
-		"items", ArrOf(items))
-	return fill(template, "rules", rules, "batch", codeBlock(body)) + "\n"
+// preparePrompt：准备那次两个读工具的参数，since 是这一轮要判的候选里最早的上报时刻往前 24 小时。
+func preparePrompt(template string, cfg Value, candidates []Value) string {
+	return fill(template, "read", codeBlock(Obj("selection_id", get(cfg, "selection_id"))),
+		"targets", codeBlock(Obj("selection_id", get(cfg, "selection_id"), "since", Str(since(candidates))))) + "\n"
+}
+
+// judgePrompt：判断规则、时区、目标（含验收条目和已记事实）、本轮前几批已交出的结论，以及这一批。
+func judgePrompt(template, rules string, p prepared, submitted []Value, b judgeBatch) string {
+	return fill(template, "rules", rules, "time_zone", tostring(p.timeZone), "targets", codeBlock(p.targets),
+		"submitted", codeBlock(ArrOf(submitted)), "batch", codeBlock(b.body)) + "\n"
 }
 
 func sendPrompt(template, readbackStep, ingestStep string, cfg Value, increments []Value, readback []Value) string {
@@ -664,8 +940,8 @@ var (
 
 func failure(class, detail string) Value { return Obj("class", Str(class), "detail", Str(detail)) }
 
-// classify：失败分五类（ADR 决定九）。stderr 是标准错误的末尾一段。
-func classify(r cliResult, agent string, status int, timedOut bool, stderr string) Value {
+// classify：失败分五类（ADR 决定九）。stderr 是标准错误的末尾一段；world 为假（判断那次不连 world）时不看 world 连没连上。
+func classify(r cliResult, agent string, status int, timedOut bool, stderr string, world bool) Value {
 	text := strings.Join(r.errors, "\n") + "\n" + stderr
 	switch {
 	case timedOut:
@@ -685,7 +961,7 @@ func classify(r cliResult, agent string, status int, timedOut bool, stderr strin
 		return failure("network", "model")
 	case r.events == 0:
 		return failure("other", "output_unreadable")
-	case agent == "claude" && !is(r.mcp, "connected"):
+	case agent == "claude" && world && !is(r.mcp, "connected"):
 		return failure("world_unavailable", "mcp_"+tostring(r.mcp))
 	case status != 0:
 		return failure("other", "exit "+strconv.Itoa(status))
@@ -817,12 +1093,14 @@ func answerKey(r Value) Value {
 	return Null
 }
 
-// judgeOutcomeOf：只认这一次调用里真的读到了生效的选择和非空的目标。
-func judgeOutcomeOf(r cliResult, batch []Value, cfg Value) judgeOutcome {
-	by := map[string]Value{}
-	for i, e := range batch {
-		by[strconv.Itoa(i+1)] = e
-	}
+// prepared：准备那一步读到的、本轮各批共用的时区和目标。
+type prepared struct {
+	timeZone Value
+	targets  Value
+}
+
+// prepareOutcomeOf：只认这一次调用里真的读到了生效的选择和非空的目标（从事件流里 world 的返回取，不认模型自己说的）。
+func prepareOutcomeOf(r cliResult, cfg Value) (prepared, Value) {
 	selection := get(toolBody(r, "world_app_sources_read"), "selection")
 	targets := get(toolBody(r, "world_app_sources_targets"), "targets")
 	errCode := alt(toolError(r, "world_app_sources_read"), toolError(r, "world_app_sources_targets"))
@@ -832,12 +1110,21 @@ func judgeOutcomeOf(r cliResult, batch []Value, cfg Value) judgeOutcome {
 		if is(errCode, "HTTP_UNAVAILABLE") {
 			class = "network"
 		}
-		return judgeOutcome{failure: Obj("class", Str(class), "detail", alt(errCode, Str("tools_not_called")))}
+		return prepared{}, Obj("class", Str(class), "detail", alt(errCode, Str("tools_not_called")))
 	case !equal(get(selection, "selection_id"), get(cfg, "selection_id")) || !is(get(selection, "status"), "active") ||
 		!equal(get(selection, "version"), get(cfg, "selection_version")):
-		return judgeOutcome{failure: failure("other", "selection_changed")}
+		return prepared{}, failure("other", "selection_changed")
 	case len(targets.arr) == 0:
-		return judgeOutcome{failure: failure("other", "targets_empty")}
+		return prepared{}, failure("other", "targets_empty")
+	}
+	return prepared{timeZone: path(field(selection, "choice"), "history", "time_zone"), targets: targets}, Null
+}
+
+// judgeOutcomeOf：最终答复里那个 JSON 的 results，按 key 对回这一批的候选。读不出 results 是 answer_unreadable，整批不收。
+func judgeOutcomeOf(r cliResult, batch []Value) judgeOutcome {
+	by := map[string]Value{}
+	for i, e := range batch {
+		by[strconv.Itoa(i+1)] = e
 	}
 	a := answer(r)
 	results := get(a, "results")
@@ -876,7 +1163,13 @@ func judgeOutcomeOf(r cliResult, batch []Value, cfg Value) judgeOutcome {
 					kept = kept.With(k, v)
 				}
 			}
-			o.accepted = append(o.accepted, e.Merge(Obj("result", kept)))
+			// world 按 occurred_at_missing 拒收没有事实时刻的结果，落盘前先改成 null（决定六第 2 条）。
+			if get(kept, "occurred_at").IsNull() {
+				o.accepted = append(o.accepted, e.Merge(Obj("result", Null, "dropped", Str("occurred_at_missing"))))
+				o.mismatches = append(o.mismatches, mismatch("occurred_at_missing"))
+			} else {
+				o.accepted = append(o.accepted, e.Merge(Obj("result", kept)))
+			}
 			seen[key] = true
 		default:
 			o.invalid = append(o.invalid, e)
@@ -1166,10 +1459,15 @@ type gateResult struct {
 }
 
 // gate：上一轮开始后至少隔 30 分钟再起；连续失败几轮，间隔就翻几倍，最长 4 小时（ADR 决定九）。
+// 有一批答坏（failed_batches 不空）的轮在这里也按失败算：那一批留在队列，不该每 30 分钟就重判一次。
 func gate(rounds []Value, now string) gateResult {
 	sorted := sortBy(rounds, func(v Value) Value { return Arr(get(v, "started_at"), get(v, "round_id")) })
+	failedRound := func(v Value) bool {
+		batches := get(v, "failed_batches")
+		return !get(v, "failure").IsNull() || (batches.k == kArray && len(batches.arr) > 0)
+	}
 	failed := 0
-	for i := len(sorted) - 1; i >= 0 && !get(sorted[i], "failure").IsNull(); i-- {
+	for i := len(sorted) - 1; i >= 0 && failedRound(sorted[i]); i-- {
 		failed++
 	}
 	gap := int64(14400)

@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { WORLD_TOOLS } from './harness.mjs';
+import { WORLD_TOOLS, candidatesOf } from './harness.mjs';
 
 const [, , dir, agent, ...argv] = process.argv;
 const PREFIX = 'mcp__plugin_world_world__';
@@ -12,21 +12,24 @@ const world = () => JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'));
 const save = state => writeFileSync(join(dir, 'world.json'), JSON.stringify(state, null, 2));
 const stdin = readFileSync(0, 'utf8');
 
-// 这次调用能用的工具：Claude 看 --allowedTools，Codex 看 mcp_servers.world.enabled_tools。
+// 这次调用能用的工具：Claude 看 --allowedTools，Codex 看 mcp_servers.world.enabled_tools。都没有就是一个工具都没有（判断）。
 function allowed() {
   if (agent === 'claude') {
-    const value = argv[argv.indexOf('--allowedTools') + 1] ?? '';
-    return value.split(',').filter(Boolean).map(name => name.startsWith(PREFIX) ? name.slice(PREFIX.length) : `!${name}`);
+    if (!argv.includes('--allowedTools')) return [];
+    return argv[argv.indexOf('--allowedTools') + 1].split(',').filter(Boolean)
+      .map(name => name.startsWith(PREFIX) ? name.slice(PREFIX.length) : `!${name}`);
   }
   const flag = argv.find(arg => arg.startsWith('mcp_servers.world.enabled_tools='));
   return flag ? JSON.parse(flag.slice(flag.indexOf('=') + 1)) : [];
 }
 const tools = allowed();
+// world 连接只在带了 world 插件（claude 的 --plugin-dir）或配了它（codex 的 mcp_servers.world）时才有。
+const connected = agent === 'claude' ? argv.includes('--plugin-dir') : argv.some(arg => arg.startsWith('mcp_servers.world.'));
 // 真 claude 把 --disallowedTools 里的工具从模型看到的工具里拿掉，init 的 tools 也不再列它们（CLI 说明）；--allowedTools 只管免确认。
 const disallowed = agent === 'claude' && argv.includes('--disallowedTools') ? argv[argv.indexOf('--disallowedTools') + 1].split(',') : [];
-const visible = WORLD_TOOLS.map(t => PREFIX + t).filter(name => !disallowed.includes(name));
+const visible = connected ? WORLD_TOOLS.map(t => PREFIX + t).filter(name => !disallowed.includes(name)) : [];
 const kind = tools.includes('world_app_sources_ingest') ? 'send' : tools.includes('world_app_sources_report_run') ? 'report'
-  : tools.includes('world_app_sources_targets') ? 'judge' : 'unknown';
+  : tools.includes('world_app_sources_targets') ? 'prepare' : !connected && tools.length === 0 ? 'judge' : 'unknown';
 
 mkdirSync(join(dir, 'calls'), { recursive: true });
 const number = readdirSync(join(dir, 'calls')).length + 1;
@@ -70,7 +73,8 @@ function run() {
   }
   if (agent === 'claude') {
     emit({ type: 'system', subtype: 'init', cwd: process.cwd(), session_id: 'stub', tools: failure === 'world_down' ? [] : visible,
-      mcp_servers: [{ name: 'plugin:world:world', status: failure === 'world_down' ? 'failed' : 'connected', source: 'plugin' }], model: 'stub' });
+      mcp_servers: connected ? [{ name: 'plugin:world:world', status: failure === 'world_down' ? 'failed' : 'connected', source: 'plugin' }] : [],
+      model: 'stub' });
   } else {
     emit({ type: 'thread.started', thread_id: 'stub' });
     emit({ type: 'turn.started' });
@@ -87,9 +91,9 @@ function run() {
   }
   let final = 'done';
   if (failure === 'world_down') {
-    // world 连不上时真模型照样会答一份；这里故意交一份全是 null 的结果，启动脚本必须不收。
-    final = JSON.stringify({ results: (blocks.at(-1)?.items ?? []).map(({ key }) => ({ key, result: null })) });
-  } else if (kind === 'judge') final = judge();
+    // world 连不上时真模型照样会答一句；启动脚本只认事件流里 world 的返回。
+  } else if (kind === 'prepare') prepare();
+  else if (kind === 'judge') final = judge();
   else if (kind === 'send') send();
   else if (kind === 'report') report();
   if (agent === 'claude') {
@@ -195,19 +199,23 @@ function answer(name, args) {
 const sortKeys = value => Array.isArray(value) ? value.map(sortKeys)
   : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, sortKeys(value[k])])) : value;
 
-// 判断：先读选择和目标（模型照提示词做），再按场景里的规则给每条一个结果。
-function judge() {
-  const batch = blocks.at(-1);
-  record.batch = batch;
-  record.rules_present = stdin.includes('## 什么值得记') && stdin.includes('## 逐条提炼');
-  // 提示词让两个读工具在同一次回复里调，替身照做。
+// 准备：照抄提示词里的两份参数读选择和目标。提示词让两个读工具在同一次回复里调，替身照做。
+function prepare() {
+  const [read, targets] = blocks;
   const together = stdin.includes('同一次回复');
-  if (!scenario.skip_read) tool('world_app_sources_read', { selection_id: batch.selection_id });
-  const targets = scenario.skip_targets ? null
-    : tool('world_app_sources_targets', { selection_id: batch.selection_id, since: batch.since }, together && !scenario.skip_read);
-  if (targets && !targets.targets?.length) return '{"results":[]}';
+  if (!scenario.skip_read) tool('world_app_sources_read', read);
+  if (!scenario.skip_targets) tool('world_app_sources_targets', targets, together && !scenario.skip_read);
+}
+
+// 判断：没有工具，提示词里给了时区、目标、本轮已交出的结论和这一批；按场景里的规则给每条候选（带 key 的）一个结果。
+function judge() {
+  const [targets, submitted, batch] = blocks.slice(-3);
+  Object.assign(record, { batch, targets, submitted, time_zone: stdin.match(/^## 时区\n\n(.*)$/m)?.[1] ?? null,
+    rules_present: stdin.includes('## 什么值得记') && stdin.includes('## 逐条提炼') });
+  const items = candidatesOf(batch);
+  if ((scenario.unreadable ?? []).some(text => items.some(item => item.text.includes(text)))) return '这一批我没法按格式回答。';
   const results = [];
-  for (const item of batch.items) {
+  for (const item of items) {
     if ((scenario.omit ?? []).some(text => item.text.includes(text))) continue;
     const rule = Object.entries(scenario.decide ?? {}).find(([text]) => item.text.includes(text));
     let result = rule ? rule[1] : null;

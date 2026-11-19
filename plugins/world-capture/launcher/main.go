@@ -209,7 +209,8 @@ func worker(agent, event, format, home, path string) {
 	if !ok || !transcriptOK(path, folder) {
 		return
 	}
-	c := &capturer{agent: agent, event: event, format: format, home: home, sourceID: sourceID, from: from, folder: folder}
+	c := &capturer{agent: agent, event: event, format: format, home: home, sourceID: sourceID, from: from, folder: folder,
+		screen: equal(field(config, "screen_short"), True)}
 	if !c.prepare() {
 		return
 	}

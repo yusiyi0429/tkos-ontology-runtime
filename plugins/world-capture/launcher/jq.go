@@ -405,12 +405,32 @@ func nameOf(v Value) string {
 	return tostring(get(v, "item_id")) + "@" + tostring(get(v, "item_version"))
 }
 
-// fill 是 round.jq 的 fill：按给出的顺序逐个把 {{键}} 换成值。
+// fill：把模板里的 {{键}} 换成对应的值。只换模板本来的：换进去的值（原文、world 的返回、前几批交出的结论）里
+// 再出现 {{…}} 原样留着，不会被后面的键换掉。
 func fill(template string, pairs ...string) string {
+	values := map[string]string{}
 	for i := 0; i+1 < len(pairs); i += 2 {
-		template = strings.Join(jqSplit(template, "{{"+pairs[i]+"}}"), pairs[i+1])
+		values[pairs[i]] = pairs[i+1]
 	}
-	return template
+	var b strings.Builder
+	for {
+		i := strings.Index(template, "{{")
+		j := -1
+		if i >= 0 {
+			j = strings.Index(template[i+2:], "}}")
+		}
+		if j < 0 {
+			b.WriteString(template)
+			return b.String()
+		}
+		if v, ok := values[template[i+2:i+2+j]]; ok {
+			b.WriteString(template[:i] + v)
+			template = template[i+4+j:]
+		} else {
+			b.WriteString(template[:i+2])
+			template = template[i+2:]
+		}
+	}
 }
 
 // set 是 {(k): true} 拼成的那种集合。

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { capture, extractionPending, prepareSourceLocation } from '../../packages/world-capture/index.mjs';
 import { CLAUDE, CODEX, rows } from './fixtures.mjs';
-import { FORMAT, SELECTION, calls, componentDir, delivered, hook, item, queue, repo, results, rounds, sandbox, setup, transcript,
+import { FORMAT, SELECTION, calls, candidatesOf, componentDir, delivered, hook, item, queue, repo, results, rounds, sandbox, setup, transcript,
   UNSUPPORTED, windows, world, worldState } from './harness.mjs';
 
 const DEVICE_ID = '5d7d2c8e-1f3a-4b6c-9d0e-2a4b6c8d0e1f';
@@ -140,6 +140,22 @@ test('enable：数据目录换过（CLAUDE_CONFIG_DIR、CODEX_HOME）时读的�
   setup(s, 'enable', 'codex', selectionFile(s, view('codex')), { CODEX_HOME: join(s.root, 'codex-data') });
   assert.deepEqual([config(s).agents.claude.folder, config(s).agents.codex.folder],
     [join(s.root, 'claude-data', 'projects'), join(s.root, 'codex-data', 'sessions')]);
+});
+
+// 300 字规则的开关（ADR-0025 决定一）是本机 config.json 顶层的 screen_short，本人手工打开；enable、import 重写 config.json 时留着它。
+test('enable、import 重写 config.json 时留着 screen_short 开关', async t => {
+  const s = sandbox(t, { config: false });
+  writeFileSync(join(s.home, 'config.json'), JSON.stringify({ device_id: DEVICE_ID, screen_short: true, agents: {} }));
+  assert.equal(setup(s, 'enable', 'codex', selectionFile(s, view('codex'))).status, 0);
+  assert.equal(config(s).screen_short, true);
+  assert.deepEqual(Object.keys(config(s).agents), ['codex']);
+  await componentRan(s);
+  assert.equal(setup(s, 'import', 'claude', selectionFile(s, componentView())).out.ok, true);
+  assert.equal(config(s).screen_short, true);
+  assert.deepEqual(Object.keys(config(s).agents).sort(), ['claude', 'codex']);
+  const off = sandbox(t, { config: false });
+  setup(off, 'enable', 'claude', selectionFile(off, view('claude')));
+  assert.equal('screen_short' in config(off), false, '没开过就不写这一项（缺省是关）');
 });
 
 test('enable：数据目录（CLAUDE_CONFIG_DIR、CODEX_HOME）是相对路径时拒绝，不写 config.json（否则钩子从此静默不采）', t => {
@@ -289,7 +305,7 @@ test('import：组件已送出的进 delivered/，待提炼和交回未送的连
   assert.deepEqual(delivered(s, 'claude').map(name).sort(), committed);
   assert.ok(delivered(s, 'claude').every(line => line.status === 'component' && line.import_id === null));
   const all = await everything(ran.projects);
-  assert.deepEqual(queue(s, 'claude').map(e => { const { first_seen_at, ...rest } = e.value; return rest; }).sort(byName),
+  assert.deepEqual(queue(s, 'claude').map(e => { const { first_seen_at, session, line, ...rest } = e.value; return rest; }).sort(byName),
     all.filter(e => !committed.includes(name(e))).sort(byName));
   assert.deepEqual(results(s), [{ name: name(ran.returned), value: { format: CLAUDE, item_id: ran.returned.item_id,
     item_version: ran.returned.item_version, result: SENT_BEFORE_COMMIT, attempt: 1, round_id: 'import', judged_at: '2026-11-17T05:00:00.000Z' } }]);
@@ -304,9 +320,15 @@ test('import：组件已送出的进 delivered/，待提炼和交回未送的连
   world(s, { decide: { 里程碑B: item('【ac-1】里程碑B 完成（实测）'), 里程碑C: item('【ac-1】里程碑C 完成（实测）') } },
     { selection: { selection_id: COMPONENT_SELECTION }, imports: ran.imports });
   const queued = new Map(queue(s, 'claude').map(e => [e.value.text, e.name]));
+  // 补读进来的 s2 不是这次结束的会话：要等它静默满 30 分钟（按入队时刻算）才可判。
+  const dir = join(s.home, 'queue', ...CLAUDE.split('/'));
+  for (const file of readdirSync(dir)) {
+    const entry = JSON.parse(readFileSync(join(dir, file), 'utf8'));
+    writeFileSync(join(dir, file), JSON.stringify({ ...entry, first_seen_at: new Date(Date.now() - 31 * 60000).toISOString().replace(/\.\d{3}Z$/, 'Z') }));
+  }
   hook(s, { agent: 'claude', event: 'SessionEnd', transcript: join(ran.projects, 'p2', 's3.jsonl') });
-  assert.deepEqual(calls(s).map(c => c.kind), ['judge', 'send', 'report']);
-  const judged = calls(s)[0].batch.items.map(e => queued.get(e.text));
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'send', 'report']);
+  const judged = candidatesOf(calls(s)[1].batch).map(e => queued.get(e.text));
   assert.ok(judged.every(n => n !== undefined));
   assert.ok(!judged.includes(name(ran.returned)), '交回过的不再判');
   assert.ok(judged.every(n => !committed.includes(n)), '组件已处理的不再判');
@@ -561,7 +583,7 @@ test('组件还在采集（有 agent-channel.json）时钩子照常排队，不�
   assert.equal(existsSync(join(s.home, 'rounds')), false, '没起的轮不记进 rounds/，不算失败');
   rmSync(channel);
   hook(s);
-  assert.deepEqual(calls(s).map(c => c.kind), ['judge', 'send', 'report']);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'send', 'report']);
   assert.equal(existsSync(join(s.home, 'paused.json')), false);
 });
 

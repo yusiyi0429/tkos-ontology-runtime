@@ -83,13 +83,13 @@ class Machine:
             entries[agent] = changes if changes is None or not isinstance(changes, dict) else {**entries[agent], **changes}
         _put(self.home / "config.json", {"device_id": "syn-device", "agents": entries})
 
-    def round(self, agent: str, at: datetime, failure=None, mismatches=()) -> None:
+    def round(self, agent: str, at: datetime, failure=None, mismatches=(), failed_batches=()) -> None:
         stamp = at.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         round_id = f"{stamp}-{hashlib.sha256((agent + stamp).encode()).hexdigest()[:8]}"
         _put(self.home / "rounds" / f"{round_id}.json", {
             "round_id": round_id, "agent": agent, "format": {"claude": CLAUDE, "codex": CODEX}[agent], "trigger": "waited",
             "started_at": _utc(at), "finished_at": _utc(at + timedelta(minutes=3)), "taken": 0, "accepted": 0, "nulls": 0,
-            "rejected": 0, "calls": [], "mismatches": list(mismatches), "imports": [], "usage": None,
+            "rejected": 0, "calls": [], "mismatches": list(mismatches), "failed_batches": list(failed_batches), "imports": [], "usage": None,
             "exit_code": 1 if failure else 0,
             "failure": failure, "report": None, "backlog": None})
 
@@ -336,6 +336,35 @@ def test_judge_side_mismatches_alone_are_not_an_import_problem(checker, collecto
     machine.config()
     machine.round("codex", _at("09:00"), mismatches=[{"name": "entry-a@v", "reason": "unanswered", "call": "judge"}])
     assert ("import_mismatch", "codex") not in _codes(_check(checker, collector, machine))
+
+
+# ------------------------------------------------------------------------- 判断的回复读不出的批
+
+
+def test_batches_whose_answer_could_not_be_read_are_reported(checker, collector, machine):
+    """一轮里有几批判断的回复读不出（rounds/ 的 failed_batches）：那几批什么都没落盘、留在队列下一轮重判，
+    这一轮的 failure 仍是 null，所以不算后台轮失败，另报一项。同一条重判又答坏只算一条；昨天的不算。"""
+    machine.config()
+    machine.round("claude", _at("09:00"), failed_batches=[
+        {"batch": 1, "detail": "answer_unreadable", "items": ["entry-a@v", "entry-b@v"]}])
+    machine.round("claude", _at("11:00"), failed_batches=[
+        {"batch": 1, "detail": "answer_unreadable", "items": ["entry-a@v", "entry-c@v"]},
+        {"batch": 3, "detail": "answer_unreadable", "items": ["entry-d@v"]}])
+    machine.round("claude", _at("13:00"))
+    machine.round("claude", _at("11:00", DAY - timedelta(days=1)), failed_batches=[
+        {"batch": 1, "detail": "answer_unreadable", "items": ["entry-e@v"]}])
+    result = _check(checker, collector, machine)
+    finding = _finding(result, "batch_failed", "claude")
+    assert (finding["rounds"], finding["batches"], finding["items"]) == (2, 3, 4)
+    assert "读不出" in finding["text"] and "4 条" in finding["text"] and "failed_batches" in finding["text"]
+    assert ("round_failing", "claude") not in _codes(result) and ("round_recovered", "claude") not in _codes(result)
+    assert result["rounds"]["claude"]["failed"] == 0
+
+
+def test_rounds_with_no_failed_batches_report_nothing_about_batches(checker, collector, machine):
+    machine.config()
+    machine.round("codex", _at("09:00"))
+    assert ("batch_failed", "codex") not in _codes(_check(checker, collector, machine))
 
 
 # ------------------------------------------------------------------- 之前的日子报过的，注明此前已报

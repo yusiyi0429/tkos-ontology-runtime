@@ -93,6 +93,14 @@ class Machine:
             "exit_code": 1 if failure else 0,
             "failure": failure, "report": None, "backlog": None})
 
+    def delivered(self, agent: str, rows: list[dict]) -> None:
+        fmt = {"claude": CLAUDE, "codex": CODEX}[agent]
+        path = self.home / "delivered" / f"{fmt}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as out:
+            for row in rows:
+                out.write(json.dumps(row, ensure_ascii=False) + "\n")
+
     def queue(self, agent: str, count: int, first_seen: datetime) -> None:
         fmt = {"claude": CLAUDE, "codex": CODEX}[agent]
         for index in range(count):
@@ -342,7 +350,7 @@ def test_judge_side_mismatches_alone_are_not_an_import_problem(checker, collecto
 
 
 def test_batches_whose_answer_could_not_be_read_are_reported(checker, collector, machine):
-    """一轮里有几批判断的回复读不出（rounds/ 的 failed_batches）：那几批什么都没落盘、留在队列下一轮重判，
+    """一轮里有几批判断的回复读不出（rounds/ 的 failed_batches）：那几批的判断没落盘，条目留在队列再判，
     这一轮的 failure 仍是 null，所以不算后台轮失败，另报一项。同一条重判又答坏只算一条；昨天的不算。"""
     machine.config()
     machine.round("claude", _at("09:00"), failed_batches=[
@@ -359,6 +367,23 @@ def test_batches_whose_answer_could_not_be_read_are_reported(checker, collector,
     assert "读不出" in finding["text"] and "4 条" in finding["text"] and "failed_batches" in finding["text"]
     assert ("round_failing", "claude") not in _codes(result) and ("round_recovered", "claude") not in _codes(result)
     assert result["rounds"]["claude"]["failed"] == 0
+
+
+def test_candidates_dropped_after_failing_alone_are_reported(checker, collector, machine):
+    """单独判满 3 次仍没判成的候选按 null 落盘（delivered 里 status dropped、code judge_failed），没经过判断就出了队列：
+    今天落盘的报条数；昨天的、别的 dropped（比如 occurred_at_missing）不算。"""
+    machine.config()
+    today, yesterday = _utc(_at("10:00")), _utc(_at("10:00", DAY - timedelta(days=1)))
+    machine.delivered("claude", [
+        {"item_id": "entry-a", "item_version": "v", "status": "dropped", "code": "judge_failed", "round_id": "r1", "at": today},
+        {"item_id": "entry-b", "item_version": "v", "status": "dropped", "code": "judge_failed", "round_id": "r1", "at": today},
+        {"item_id": "entry-c", "item_version": "v", "status": "dropped", "code": "judge_failed", "round_id": "r0", "at": yesterday},
+        {"item_id": "entry-d", "item_version": "v", "status": "dropped", "code": "occurred_at_missing", "round_id": "r1", "at": today},
+        {"item_id": "entry-e", "item_version": "v", "status": "screened", "by": "rule:user", "round_id": "r1", "at": today}])
+    machine.round("claude", _at("10:00"))
+    finding = _finding(_check(checker, collector, machine), "judge_failed", "claude")
+    assert finding["items"] == 2
+    assert "2 条" in finding["text"] and "judge_failed" in finding["text"]
 
 
 def test_rounds_with_no_failed_batches_report_nothing_about_batches(checker, collector, machine):

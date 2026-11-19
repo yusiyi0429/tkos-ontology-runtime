@@ -557,7 +557,8 @@ test('第一批的回复解析不了：这一批留在队列、记进 rounds/，
   assert.equal(round.failure, null, '一批答坏了不算这一轮失败');
   assert.deepEqual(round.failed_batches.map(f => [f.batch, f.detail, f.items.length]), [[1, 'answer_unreadable', 30]]);
   assert.deepEqual(queue(s, 'claude').map(e => e.value.text).sort(), Array.from({ length: 30 }, (_, n) => `第 ${n} 条消息`).sort());
-  assert.deepEqual(results(s), [], '答坏的那一批什么都不落盘');
+  assert.deepEqual(results(s).map(r => [Object.hasOwn(r.value, 'result'), r.value.judge_failures]), Array.from({ length: 30 },
+    () => [false, [{ reason: 'answer_unreadable', round_id: round.round_id, alone: false }]]), '答坏的那一批不落判断，各记一笔失败');
   assert.deepEqual(worldState(s).ingests.flatMap(i => i.increment.items).map(e => e.value), [MILESTONE.value]);
   assert.equal(worldState(s).runs[0].pending_count, 30);
   clearCalls(s);
@@ -673,6 +674,39 @@ test('前文存放：判完或挡下的条目原文留在本机，下一轮的�
   hook(s);
   assert.deepEqual(contextFiles(s, 'claude'), []);
 });
+
+// 判断次序乱了（某批答坏、漏判、被 world 拒后重判）时，后面先判完的候选不能把前面那条还没判完的候选要用的前文挤掉：
+// 前文存放留按行号的最后 3 条，加上队列里每条还没判完的条目前面紧挨着的 3 条；它判完以后多留的清掉。
+for (const [label, scenario] of [['漏判', () => ({ omit: ['要重判'] })],
+  ['判了非 null、送出被 world 拒', x => ({ decide: { 要重判: MILESTONE }, reject: { [key(x)]: 'criterion_unlinked' } })]]) {
+  test(`前文存放（${label}）：前一条候选没判完、后面几条先判完，下一轮重判它时前面紧挨的 3 条前文都还在；它判完后多留的清掉`, t => {
+    const s = sandbox(t);
+    const first = [['user', '第 0 条'], ['assistant', '第 1 条'], ['user', '第 2 条']];
+    transcript(s, 'claude', first);
+    hook(s, { event: 'Stop' });
+    ageQueue(s, 'claude', 31);
+    hook(s, { event: 'Stop' });
+    assert.deepEqual(contextOf(s, 'claude')[0].map(e => e.line), [1, 2, 3]);
+    // 会话续上：又来了 4 条。第一条这一轮没判完，后面 3 条判完。
+    const more = [...first, ['assistant', '里程碑A 这一条要重判'], ['user', '第 4 条'], ['assistant', '第 5 条'], ['user', '第 6 条']];
+    transcript(s, 'claude', more);
+    hook(s, { event: 'Stop' });
+    const x = queue(s, 'claude').map(e => e.value).find(e => e.text === more[3][1]);
+    world(s, scenario(x));
+    ageQueue(s, 'claude', 31);
+    ageRounds(s, 31);
+    hook(s, { event: 'Stop' });
+    assert.deepEqual(queue(s, 'claude').map(e => e.value.text), [x.text]);
+    assert.deepEqual(contextOf(s, 'claude')[0].map(e => e.line), [1, 2, 3, 5, 6, 7], '它前面的 3 条没被后面先判完的挤掉');
+    clearCalls(s);
+    world(s, {});
+    ageRounds(s, 31);
+    hook(s, { event: 'Stop' });
+    assert.deepEqual(entriesOf(calls(s).find(c => c.kind === 'judge')), more.map(([, text], n) => [n === 3 ? '1' : null, text]));
+    assert.deepEqual(queue(s, 'claude'), []);
+    assert.deepEqual(contextOf(s, 'claude')[0].map(e => e.line), [5, 6, 7], '它判完了，多留的清掉，按行号只留最后 3 条');
+  });
+}
 
 test('可判时机：候选后面有 3 条、会话结束或会话静默 30 分钟才判；起轮看最早一条可判候选等没等满 30 分钟', t => {
   const s = sandbox(t);
@@ -825,6 +859,79 @@ test('一批答坏：这个会话里挡下的条目一条都不落地，第二�
     '第一批的候选重判时，前面挡下的问题都还在，最后一条候选后面紧挨着的那个问题也在');
   assert.deepEqual(queue(s, 'claude'), []);
   assert.equal(rounds(s)[1].screened, 10);
+});
+
+// 答坏或漏判的候选不能一直留在队列、每轮拖着它所在的批：失败过的候选下一轮单独成一批（前后文照常带），
+// 单独判满 3 次还失败就按 null 落盘，dropped 记 judge_failed。
+const judgedTexts = s => calls(s).filter(c => c.kind === 'judge').map(c => judged(c).map(e => e.text));
+
+test('漏判的候选：下一轮单独成一批，新来的候选另成一批照常判完；单独判满 3 次还漏判，按 null 落盘、出队列', t => {
+  const s = sandbox(t);
+  world(s, { omit: ['漏判'] });
+  const messages = [['user', '第 0 条'], ['assistant', '模型每次都漏判的这一条'], ['user', '第 2 条']];
+  transcript(s, 'claude', messages);
+  hook(s);
+  const [x] = queue(s, 'claude').map(e => e.value);
+  assert.equal(x.text, messages[1][1], '同一批的另两条照常判完');
+  assert.deepEqual(resultFile(s, key(x)), { format: FORMAT.claude, item_id: x.item_id, item_version: x.item_version,
+    judge_failures: [{ reason: 'unanswered', round_id: rounds(s)[0].round_id, alone: false }] });
+  clearCalls(s);
+  transcript(s, 'claude', [...messages, ['assistant', '第 3 条'], ['user', '第 4 条']]);
+  ageRounds(s, 31);
+  hook(s);
+  assert.deepEqual(judgedTexts(s), [[x.text], ['第 3 条', '第 4 条']]);
+  assert.deepEqual(entriesOf(calls(s)[1]).slice(0, 3), [[null, '第 0 条'], ['1', x.text], [null, '第 2 条']], '单独判也照常带前后文');
+  assert.deepEqual(queue(s, 'claude').map(e => e.value.text), [x.text]);
+  for (const n of [3, 4]) {
+    clearCalls(s);
+    ageRounds(s, 31);
+    hook(s);
+    assert.deepEqual(judgedTexts(s), [[x.text]], `第 ${n} 轮`);
+  }
+  assert.deepEqual(queue(s, 'claude'), []);
+  assert.deepEqual(results(s), []);
+  assert.deepEqual(delivered(s, 'claude').filter(l => l.item_id === x.item_id).map(l => [l.status, l.code, l.session, l.line]),
+    [['dropped', 'judge_failed', x.session, x.line]]);
+  assert.equal(rounds(s).at(-1).failure, null);
+});
+
+test('整批答坏：先照常整批再判一次；再坏就各自单独判，好的判完，坏的单独判满 3 次按 null 落盘；之后两轮的间隔恢复 30 分钟', t => {
+  const s = sandbox(t);
+  const decide = decideWith(s);
+  world(s, { unreadable: ['答坏'] });
+  const messages = [['user', '第 0 条'], ['assistant', '这一条让整批答坏'], ['user', '第 2 条']];
+  transcript(s, 'claude', messages);
+  hook(s);
+  assert.deepEqual(rounds(s)[0].failed_batches.map(f => f.items.length), [3]);
+  // 偶尔答坏一次多半不是哪一条的问题：整批照常再判一次，不拆成三次单独调用。
+  clearCalls(s);
+  ageRounds(s, 61);
+  hook(s);
+  assert.deepEqual(judgedTexts(s), [messages.map(([, text]) => text)]);
+  clearCalls(s);
+  ageRounds(s, 121);
+  hook(s);
+  assert.deepEqual(judgedTexts(s), messages.map(([, text]) => [text]), '又答坏了：三条各自单独判');
+  const [x] = queue(s, 'claude').map(e => e.value);
+  assert.equal(x.text, messages[1][1], '好的两条判完');
+  for (const n of [4, 5]) {
+    clearCalls(s);
+    ageRounds(s, 241);
+    hook(s);
+    assert.deepEqual(judgedTexts(s), [[x.text]], `第 ${n} 轮`);
+  }
+  assert.deepEqual(queue(s, 'claude'), []);
+  assert.deepEqual(delivered(s, 'claude').filter(l => l.item_id === x.item_id).map(l => [l.status, l.code]), [['dropped', 'judge_failed']]);
+  assert.deepEqual(results(s), []);
+  // 坏的那条出了队列：下一轮不再答坏，再下一轮只隔 30 分钟。
+  clearCalls(s);
+  transcript(s, 'claude', [...messages, ['assistant', '第 3 条']]);
+  ageRounds(s, 241);
+  hook(s);
+  assert.deepEqual(rounds(s).at(-1).failed_batches, []);
+  transcript(s, 'claude', [...messages, ['assistant', '第 3 条'], ['user', '第 4 条']]);
+  ageRounds(s, 31);
+  assert.deepEqual(pickGate(decide('SessionEnd')), { due: true, run: true, blocked: null, failures: 0 });
 });
 
 test('规则开着、会话里只有被挡下的：会话结束或静默满 30 分钟也起一轮，不准备、不判断，挡下的落地，回执照常', t => {

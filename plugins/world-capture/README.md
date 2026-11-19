@@ -71,7 +71,7 @@ bin/run.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 | `queue/<格式>/<item_id>@<item_version>.json` | 待提炼条目，见下文。格式里的 `/` 原样成为一层目录，例如 `queue/claude-session-jsonl/1/` | 启动脚本 |
 | `results/<item_id>@<item_version>.json` | 后台轮给这一条的判断，送出前落盘，见「后台轮」 | 持锁的启动脚本 |
 | `delivered/<格式>.jsonl` | 已收到 world 回执、已判为无增量或被规则挡下的条目，每行一个 JSON 对象：`item_id`、`item_version`、`import_id`、`status`、`round_id`、`at`，队列条目有 `session`、`line` 的也照抄（旧条目没有就不带），见「后台轮」。读增量时只认前两项 | 持锁的启动脚本 |
-| `context/<格式>/<session>.json` | 前文存放：同一会话里最近判完或被规则挡下的最多 3 条（`item_id`、`item_version`、`role`、`reported_at`、`text`、`line`），见「后台轮」 | 持锁的启动脚本；队列里没有它的条目了，并且会话已结束或这一份 24 小时没改过，下一次钩子或下一轮删掉 |
+| `context/<格式>/<session>.json` | 前文存放：同一会话里判完或被规则挡下的条目（`item_id`、`item_version`、`role`、`reported_at`、`text`、`line`），按行号的最后 3 条加上队列里还没判完的条目前面紧挨着的 3 条，见「后台轮」 | 持锁的启动脚本；队列里没有它的条目了，并且会话已结束或这一份 24 小时没改过，下一次钩子或下一轮删掉 |
 | `rounds/<round_id>.json` | 每一轮的经过，见「后台轮」。只留最近 400 份 | 持锁的启动脚本 |
 | `world-tools.json` | Claude Code 的后台调用见过的 world 工具名（不带前缀），用来关掉每次用不到的，见「后台轮」。删了也行，下一次调用重新学 | 持锁的启动脚本 |
 | `round.lock/` | 目录，里面的 `owner` 记着持锁进程的 `pid`、`round_id`、`started_at`。一轮结束就删 | 持锁的启动脚本 |
@@ -142,7 +142,7 @@ bin/run.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 队列里有可判的候选、可以落地的挡下条目（都见「后台轮」第 2 步），或有已判完、待送出、待读回的条目，并且事件是 `SessionEnd`（`reason` 为 `session_end`），或其中最早一条的 `first_seen_at` 已过 30 分钟（`reason` 为 `waited`），这一种格式就该起后台轮（`due`）。只有还不可判的候选、或只有还不能落地的挡下条目，不起：起了也做不了什么。队列文件读不出、排不了时退回原来的规则（队列里任何一条都算）。真起不起（`run`）还看三条：
 
 - 组件：World Capture 组件的 `agent-channel.json` 在（组件正在采集时才有；Mac 上在 `~/Library/Application Support/World Capture/capture/`，Windows 上在 `%APPDATA%\World Capture\capture\`），就不起，不管组件采的是哪种会话（`blocked` 为 `component_capturing`）。同一时间只有一方送；条目照常排队，原因记进 `paused.json`，不记进 `rounds/`，也不算失败。组件停下以后，下一次钩子照常起轮、删掉 `paused.json`。
-- 间隔：这种格式的上一轮开始后至少隔 30 分钟；最近连续失败了几轮，间隔就翻几倍，最长 4 小时（`blocked` 为 `too_soon`）。有一批进了 `failed_batches` 的轮在这里也算失败：那一批留在队列，不该每 30 分钟就重判一次。
+- 间隔：这种格式的上一轮开始后至少隔 30 分钟；最近连续失败了几轮，间隔就翻几倍，最长 4 小时（`blocked` 为 `too_soon`）。有一批进了 `failed_batches` 的轮在这里也算失败：那一批留在队列，不该每 30 分钟就重判一次。答坏的候选单独判满 3 次就按 null 落盘（见「后台轮」第 5 步），间隔不会一直停在 4 小时。
 - 锁：`round.lock/` 在、而且不比硬时限再老 10 分钟以上，说明另一轮正在跑（`blocked` 为 `round_running`）。两种格式共用这一把锁，同一时间只跑一轮。
 
 设了 `TKOS_CAPTURE_DECISION_FILE` 时把决定写出来：`agent`、`event`、`format`、`due`、`reason`、`queued`（队列里的条数）、`judgeable`（其中可判的候选条数；排不了时是 null）、`oldest_first_seen_at`（队列里最早入队的那一条）、`decided_at`、`run`、`blocked`、`failures`、`next_round_at`。
@@ -208,14 +208,15 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 2. 排这一轮：没有判断、或上次被 world 拒了要重判的条目，按会话（`session`）分组、按行号（`line`）排。
    - 规则：`config.json` 的 `screen_short` 为 `true` 时，用户消息（`by` 为 `rule:user`）和不到 300 个 UTF-16 码元的答复（`rule:short`，和库里的 `text.length` 一样数）不判，只当前后文；其余的是候选。没开时所有条目都是候选。
    - 可判时机：一条候选后面队列里已有至少 3 条（按 `line`，在队列里的都算），或这个会话的位置文件有了 `ended_at`，或这个会话最新一条的 `first_seen_at` 已过 30 分钟，就可判。没有 `session` 的旧条目立即可判。一个会话里，第一条还不可判的候选和它后面的条目都留在队列等后文。
-   - 挡下的条目什么时候落地：两件事都满足才落地。一是同一会话里排在它前面的候选都已判完、判断落进 `results/`；二是它后面那条候选也已判完落盘，或它后面已没有候选、会话可判了（位置文件有了 `ended_at`、会话静默满 30 分钟，或是没有 `session` 的旧条目）。其余的留在队列当前后文。判断中途停下、某批答坏、超出批数或时限时，没判到的候选前后挡下的都还在队列里，下一轮照样是它的前后文，不会已被挤出只留 3 条的前文存放。
+   - 挡下的条目什么时候落地：两件事都满足才落地。一是同一会话里排在它前面的候选都已判完、判断落进 `results/`；二是它后面那条候选也已判完落盘，或它后面已没有候选、会话可判了（位置文件有了 `ended_at`、会话静默满 30 分钟，或是没有 `session` 的旧条目）。其余的留在队列当前后文。判断中途停下、某批答坏、超出批数或时限时，没判到的候选前后挡下的都还在队列里，下一轮照样是它的前后文。
 3. 准备：有可判的候选才做，一次准备调用；只有可以落地的挡下条目、没有可判的候选时，不准备、不判断，落地以后照常报回执。只有这次调用里真的读到了生效的选择（`selection_id`、`selection_version` 都对得上、`status` 为 `active`）和非空的目标才往下走；否则（world 连不上、选择已变、目标为空）这一轮到此为止，不判断、不送、不报回执。
 4. 挡下的条目落地：记进 `delivered/`（`status` 为 `screened`，带 `by`），移出队列，放进前文存放。落地的条件见第 2 步：到上一轮为止已经满足的在第 1 步落地，这一轮判完才满足的在第 6 步落地。
-5. 判断：可判的候选按会话装批，会话按其中最早入队的候选排，最多 5 批、每批最多 30 条候选。每批 60000 字只算候选：候选原文合计超过 60000 字就少放几条，前后文不算在内；一条候选超过 8000 字时只交头 6000 字和尾 2000 字。每批一次判断调用，提示词里有判断规则、选择里的时区、准备读到的目标（`criteria`、`recorded` 都在）、这一轮前几批交出的非 null 结论（`target_ref`、`value`、`occurred_at`），和这一批：
+5. 判断：可判的候选按会话装批，会话按其中最早入队的候选排，最多 5 批、每批最多 30 条候选；判断失败过的候选单独成一批（见下面没判成的那一条）。每批 60000 字只算候选：候选原文合计超过 60000 字就少放几条，前后文不算在内；一条候选超过 8000 字时只交头 6000 字和尾 2000 字。每批一次判断调用，提示词里有判断规则、选择里的时区、准备读到的目标（`criteria`、`recorded` 都在）、这一轮前几批交出的非 null 结论（`target_ref`、`value`、`occurred_at`），和这一批：
    - 这一批按会话分组，会话用这一批里的编号 `s1`、`s2`，不给路径或摘要。每组带第一条候选之前 3 条、最后一条候选之后 3 条，候选之间的非候选条目也带上，都是前后文，取自队列和前文存放；一批放不下拆开时，前后文可以重叠。前后文另算，不占那 60000 字，每条最多交 1500 字：超过的只交头 1000 字和尾 500 字。
    - 候选带短编号 `key`（`"1"` 起，代替各 64 位十六进制的 `item_id`、`item_version`），前后文不带，规则写明不能对它们交结果。每条都带 `role`、`reported_at`、`text`，截过的带 `truncated`（原长），等重判的候选带 `rejected`。
-   - 模型按 `key` 交回，启动脚本再对回候选。合规的判断写进 `results/`（已有的不覆盖），并进前文存放；`key` 对不上这一批的、重复的、没交 `result` 的记进这一轮的 `mismatches`，漏判的留在队列。字段不合规（多了字段、越界、格式不对）的算被 world 拒了一次（`invalid_increment`）。非 null 却没有 `occurred_at` 的，world 会拒收（`occurred_at_missing`），落盘前改成 null，`dropped` 记 `occurred_at_missing`，`mismatches` 也记一条。
-   - 回复里读不出 `results` 数组：这一批什么都不落盘，整批留在队列，记进 `failed_batches`，接着判下一批。
+   - 模型按 `key` 交回，启动脚本再对回候选。合规的判断写进 `results/`（已有判断的不覆盖），并进前文存放；`key` 对不上这一批的、重复的、没交 `result` 的记进这一轮的 `mismatches`，漏判的留在队列。字段不合规（多了字段、越界、格式不对）的算被 world 拒了一次（`invalid_increment`）。非 null 却没有 `occurred_at` 的，world 会拒收（`occurred_at_missing`），落盘前改成 null，`dropped` 记 `occurred_at_missing`，`mismatches` 也记一条。
+   - 回复里读不出 `results` 数组：这一批不落判断，整批留在队列，记进 `failed_batches`，接着判下一批。
+   - 没判成的候选（这一批答坏了 `answer_unreadable`，漏了它的 `key` `unanswered`，有 `key` 没 `result` `no_result`）在 `results/` 的 `judge_failures` 里记一笔，留在队列。下一轮它单独成一批，一批只有它一条候选，前后文照常带，坏的那条不再连累同批的别的候选；只失败过一次、是和别的候选一起整批答坏的，还认不出是哪一条，先照常装批再判一次（偶尔答坏一次多半不是哪一条的问题，不值得把一批拆成一条一次调用）。单独判失败满 3 次的按 null 落盘，`dropped` 记 `judge_failed`，第 6 步记进 `delivered/`、移出队列。
 6. 再排一次：判为 null 的记进 `delivered/`（`status` 为 `null`；改成 null 的是 `dropped`，带 `code`），这一轮判完才满足落地条件的挡下条目落地，再删队列文件和 `results/`。
 7. 送出：已有判断（非 null）的条目，按每份 50 条拼成骨架：`selection_id`、`selection_version`、`source_id`、`batch_id`、`snapshot_version`、`source_ready_at`（这一份里最晚的上报时刻）和每条的 `item_id`、`item_version`、`locator` 都是启动脚本填的，模型只交判断字段。一轮最多 5 份，一次送出调用。
    - 收到回执的记进 `delivered/`（`status` 为 `imported`，带 `import_id`），再删队列文件和 `results/`。模型交给工具的参数和骨架不一致、world 也收下了的，照回执记，另记 `copy_mismatch`。
@@ -227,7 +228,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 
 ### 前文存放
 
-`context/<格式>/<session>.json` 是一个 JSON 数组，最多 3 项，每项是同一会话里最近判完或被规则挡下的条目：`item_id`、`item_version`、`role`、`reported_at`、`text`、`line`。每判完一条、每落地一条挡下的就并进去，按名字去重，按 `line` 只留最后 3 条。条目判完或挡下落地以后就移出队列，下一轮的候选要的前文从这里取。队列里没有这个会话的条目了，并且会话的位置文件有了 `ended_at`、或这一份 24 小时没改过，就删掉这一份；没有 `session` 的旧条目不进前文存放。
+`context/<格式>/<session>.json` 是一个 JSON 数组，每项是同一会话里判完或被规则挡下的条目：`item_id`、`item_version`、`role`、`reported_at`、`text`、`line`。每判完一条、每落地一条挡下的就并进去，按名字去重，留两部分的并集：按 `line` 的最后 3 条；这次落盘以后还留在队列、还没判完的每一条（要判的、判失败过的、挡下等落地的，以及判了非 null 等送出或读回的：送出被拒还要重判）前面紧挨着的 3 条。判断次序乱了时（某批答坏、漏判、被 world 拒后重判），后面先判完的候选就挤不掉前面那条还要用的前文；它判完以后，多留的在这个会话下一次并进来时清掉。条目判完或挡下落地以后就移出队列，下一轮的候选要的前文从这里取。队列里没有这个会话的条目了，并且会话的位置文件有了 `ended_at`、或这一份 24 小时没改过，就删掉这一份；没有 `session` 的旧条目不进前文存放。
 
 ### results/
 
@@ -235,6 +236,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 
 - 判断：`result`（null 或 SourceItem 字段）、`attempt`（判过几次）、`round_id`、`judged_at`；判过两次还不合规的是 `result: null` 加 `dropped`（`invalid_increment`），非 null 却没有 `occurred_at` 的也是 `result: null` 加 `dropped`（`occurred_at_missing`）。
 - 等重判：没有 `result`，`rejected` 是历次拒绝的 `code` 与 `round_id`，`attempt`。
+- 判断失败过：没有 `result`，`judge_failures` 是历次没判成的 `reason`（`answer_unreadable`、`unanswered`、`no_result`）、`round_id` 与 `alone`（那一批是不是只有它一条候选），可以和 `rejected`、`attempt` 同在。单独判失败满 3 次的是 `result: null` 加 `dropped`（`judge_failed`），`judge_failures` 留着。判成了就按「判断」改写，`judge_failures` 不留。
 - 等读回：判断之外多一个 `conflict`（报冲突的那一轮）。
 
 ### rounds/
@@ -336,3 +338,4 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 | 两轮的间隔 | 30 分钟，连续失败翻倍，最长 4 小时 | 与原来的自动整理相同 |
 | 一轮的硬时限 | 20 分钟 | 估计的一轮最长约 15 分钟：判断 5 批各一两分钟、送出与回执各一两分钟；锁再宽 10 分钟 |
 | 被拒后重判 | 最多判两次 | 第二次还被拒就当 null，不一直重判 |
+| 没判成后重判 | 单独判，满 3 次还没判成就当 null（`judge_failed`）；只和别的候选一起整批答坏过一次的先整批再判一次 | 坏的那条不一直留在队列、每轮拖着同批的条目和两轮的间隔；一批 30 条偶尔答坏一次就拆成 30 次单独调用太贵 |

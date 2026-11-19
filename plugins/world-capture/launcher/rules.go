@@ -37,6 +37,7 @@ const (
 	limitReadPages   = 20
 	limitReadPage    = 10
 	limitPendingList = 20
+	limitJudgeAlone  = 3 // 失败过的候选单独判，单独判失败满这么多次就按 null 落盘（judge_failed）
 )
 
 var itemFields = []string{"classification", "target_ref", "field_key", "value", "quote", "occurred_at", "links", "source_event_ref", "constraint"}
@@ -76,8 +77,9 @@ type plan struct {
 	settle    []Value
 	screen    []Value // 规则挡下、这一次可以落地的：队列里的条目加 name、by
 	judge     []judgeBatch
-	judgeable int     // 可判的候选有几条（不只是装进这一轮各批的）
-	due       []Value // 算起轮的条目的入队时刻：可判的候选，可以落地的挡下条目，和已判完、待送出、待读回的
+	judgeable int                // 可判的候选有几条（不只是装进这一轮各批的）
+	due       []Value            // 算起轮的条目的入队时刻：可判的候选，可以落地的挡下条目，和已判完、待送出、待读回的
+	held      map[string][]Value // 会话 → 还没判完的队列条目：要判的、判失败过的、挡下等落地的、判了非 null 等送出或读回的（送出被拒还要重判）
 	send      [][]Value
 	readback  []Value
 	stale     []string
@@ -125,8 +127,10 @@ func screenedBy(e Value) string {
 	return ""
 }
 
-// mergeContext：前文存放里原有的加上这一次判完或挡下的，按名字去重，按先后只留最后 3 条。
-func mergeContext(old Value, rows []Value) Value {
+// mergeContext：前文存放里原有的加上这一次判完或挡下的，按名字去重，留两部分的并集：按先后的最后 3 条，
+// 和 held（同一会话里还留在队列、还没判完的条目）每一条前面紧挨着的 3 条。判断次序乱了时（某批答坏、漏判、被 world 拒后重判），
+// 后面先判完的就挤不掉前面那条还要用的前文；它判完以后，多留的在下一次并进来时清掉。
+func mergeContext(old Value, rows, held []Value) Value {
 	var all []Value
 	seen := set{}
 	for _, e := range append(eachOpt(alt(old, Arr())), rows...) {
@@ -138,7 +142,23 @@ func mergeContext(old Value, rows []Value) Value {
 			"reported_at", get(e, "reported_at"), "text", get(e, "text"), "line", get(e, "line")))
 	}
 	all = sortBy(all, byLine)
-	return ArrOf(all[max(0, len(all)-limitContext):])
+	keep := make([]bool, len(all))
+	before := func(end int) { // all[end-3:end]
+		for i := max(0, end-limitContext); i < end; i++ {
+			keep[i] = true
+		}
+	}
+	before(len(all))
+	for _, h := range held {
+		before(sort.Search(len(all), func(i int) bool { return compare(byLine(all[i]), byLine(h)) >= 0 }))
+	}
+	var kept []Value
+	for i, e := range all {
+		if keep[i] {
+			kept = append(kept, e)
+		}
+	}
+	return ArrOf(kept)
 }
 
 // sessionOf：条目所在会话（位置文件的 key）。没有 session 的旧条目各自算一个会话。
@@ -208,6 +228,17 @@ func batchBody(rows []Value, entries map[string][]Value, omitted string) Value {
 	return Obj("sessions", ArrOf(groups))
 }
 
+// judgeAlone：判断失败过的候选（results/ 里有 judge_failures）单独成一批，前后文照常带，坏的那条不再连累同批的别的候选。
+// 只失败过一次、是和别的候选一起整批答坏的，还认不出是哪一条，先照常装批再判一次：偶尔答坏一次多半不是哪一条的问题，
+// 不值得把一批拆成一条一次调用。
+func judgeAlone(row Value) bool {
+	failures := eachOpt(path(row, "stored", "judge_failures"))
+	if len(failures) == 1 && !field(failures[0], "alone").Truthy() && is(field(failures[0], "reason"), "answer_unreadable") {
+		return false
+	}
+	return len(failures) > 0
+}
+
 // planRound：这一轮要做的事。
 func planRound(in planInput) plan {
 	queue, omitted := in.queue, in.omitted
@@ -241,7 +272,7 @@ func planRound(in planInput) plan {
 	for _, e := range open {
 		isOpen[get(e, "name").s] = true
 	}
-	p := plan{backlog: len(open)}
+	p := plan{backlog: len(open), held: map[string][]Value{}}
 	for _, e := range open {
 		p.pending = append(p.pending, Obj("item_id", get(e, "item_id"), "item_version", get(e, "item_version")))
 	}
@@ -270,11 +301,18 @@ func planRound(in planInput) plan {
 		if s.k != kNull && s.k != kObject {
 			raise("has on non-object")
 		}
+		settled := !s.IsNull() && hasResult && get(s, "result").IsNull()
+		if !settled {
+			p.held[sessionOf(e)] = append(p.held[sessionOf(e)], e)
+		}
 		switch {
-		case !s.IsNull() && hasResult && get(s, "result").IsNull():
+		case settled:
 			p.settle = append(p.settle, pick(e, "name", "item_id", "item_version").With("dropped", get(s, "dropped")))
 		case s.IsNull() || !hasResult:
 			row := e
+			if !s.IsNull() {
+				row = row.With("stored", s)
+			}
 			if get(s, "rejected").Truthy() {
 				row = row.Merge(Obj("rejected", get(at(get(s, "rejected"), -1), "code"), "attempt", alt(get(s, "attempt"), Int(1))))
 			}
@@ -294,7 +332,7 @@ func planRound(in planInput) plan {
 	// 没有 session 的旧条目立即可判。可判的总是一个会话里前面那几条：第一条不可判的候选及其后的条目都留在队列等后文，
 	// 后面的留在队列里照样算数。规则挡下的条目要两件事都满足才落地：同一会话里排在它前面的候选都已判完落盘（results/ 里有了 result）；
 	// 它后面那条候选也已判完落盘，或它后面已没有候选、会话可判了（结束或静默满 30 分钟）。判断中途停下、某批答坏、超出批数或时间时，
-	// 没判到的候选前后挡下的都还在队列里当前后文，不会已被挤出只留 3 条的前文存放。
+	// 没判到的候选前后挡下的都还在队列里当前后文。
 	queued := map[string][]Value{}
 	var keys []string
 	for _, e := range open {
@@ -365,7 +403,8 @@ func planRound(in planInput) plan {
 		}
 	}
 	p.judgeable = len(judge)
-	// 判断按会话：会话按其中最早入队的候选排，会话里的候选按先后排，依次装批。前后文取自队列和前文存放。
+	// 判断按会话：会话按其中最早入队的候选排，会话里的候选按先后排，依次装批；判断失败过的候选单独成一批（见 judgeAlone）。
+	// 前后文取自队列和前文存放。
 	entries := map[string][]Value{}
 	for k, list := range queued {
 		inQueue := set{}
@@ -390,20 +429,22 @@ func planRound(in planInput) plan {
 	}
 	var batches [][]Value
 	var current []Value
-	chars := 0
+	chars, sealed := 0, false // sealed：current 是一条失败过的候选单独成的一批
 	for _, k := range sessions {
 		for _, e := range sortBy(bySession[k], byLine) {
 			text, _ := clip(get(e, "text"), omitted, limitItemChars, 6000, 2000)
 			n := length(text)
+			alone := judgeAlone(e)
 			switch {
 			case len(batches) >= limitBatches:
-			case len(current) > 0 && (len(current) >= limitBatch || chars+n > limitBatchChars):
+			case len(current) > 0 && (alone || sealed || len(current) >= limitBatch || chars+n > limitBatchChars):
 				batches = append(batches, current)
 				current, chars = []Value{e}, n
 			default:
 				current = append(current, e)
 				chars += n
 			}
+			sealed = alone
 		}
 	}
 	if len(current) > 0 {
@@ -484,24 +525,50 @@ func settleEffects(p plan, round, at string) effects {
 	return e
 }
 
+// judgeOutcome：一次判断调用的结果。missed 是这一次没判成的候选（带 reason：answer_unreadable 整批答坏，unanswered 漏了它的 key，
+// no_result 有 key 没 result），alone 是这一批只有一条候选。
 type judgeOutcome struct {
 	failure    Value
 	accepted   []Value
 	invalid    []Value
+	missed     []Value
+	alone      bool
 	mismatches []Value
-	unanswered []string
 }
 
+// judgeEffects：合规的判断写进 results/（已有 results/ 文件的是等重判或判失败过的，改写），不合规的算被拒一次；
+// 没判成的在 results/ 的 judge_failures 里记一笔（reason、round_id、alone），已有的 rejected、attempt 照留；
+// 单独判失败满 3 次的按 null 落盘，dropped 记 judge_failed，不再判，也不再拖着它所在的批。
 func judgeEffects(o judgeOutcome, format, round, at string) effects {
 	var e effects
+	stored := func(x Value) bool { return get(x, "stored").k == kObject }
 	for _, a := range o.accepted {
 		value := Obj("format", Str(format), "item_id", get(a, "item_id"), "item_version", get(a, "item_version"), "result", get(a, "result"))
 		if d := get(a, "dropped"); !d.IsNull() {
 			value = value.With("dropped", d)
 		}
-		e.write = append(e.write, write{name: get(a, "name").s, replace: get(a, "attempt").Truthy(), value: value.Merge(Obj(
+		e.write = append(e.write, write{name: get(a, "name").s, replace: stored(a), value: value.Merge(Obj(
 			"attempt", add(alt(get(a, "attempt"), Int(0)), Int(1)), "round_id", Str(round), "judged_at", Str(at)))})
 		e.context = append(e.context, a)
+	}
+	for _, x := range o.missed {
+		base := get(x, "stored")
+		if !stored(x) {
+			base = Obj("format", Str(format), "item_id", get(x, "item_id"), "item_version", get(x, "item_version"))
+		}
+		failures := append(append([]Value{}, eachOpt(get(base, "judge_failures"))...),
+			Obj("reason", get(x, "reason"), "round_id", Str(round), "alone", Bool(o.alone)))
+		value := base.With("judge_failures", ArrOf(failures))
+		alone := 0
+		for _, f := range failures {
+			if field(f, "alone").Truthy() {
+				alone++
+			}
+		}
+		if alone >= limitJudgeAlone {
+			value = value.Merge(Obj("result", Null, "dropped", Str("judge_failed"), "round_id", Str(round), "judged_at", Str(at)))
+		}
+		e.write = append(e.write, write{name: get(x, "name").s, replace: true, value: value})
 	}
 	for _, x := range o.invalid {
 		n := add(alt(get(x, "attempt"), Int(0)), Int(1))
@@ -513,7 +580,7 @@ func judgeEffects(o judgeOutcome, format, round, at string) effects {
 			value = Obj("format", Str(format), "item_id", get(x, "item_id"), "item_version", get(x, "item_version"),
 				"rejected", Arr(Obj("code", Str("invalid_increment"), "round_id", Str(round))), "attempt", n)
 		}
-		e.write = append(e.write, write{name: get(x, "name").s, replace: get(x, "attempt").Truthy(), value: value})
+		e.write = append(e.write, write{name: get(x, "name").s, replace: stored(x), value: value})
 	}
 	return e
 }
@@ -1120,18 +1187,23 @@ func prepareOutcomeOf(r cliResult, cfg Value) (prepared, Value) {
 	return prepared{timeZone: path(field(selection, "choice"), "history", "time_zone"), targets: targets}, Null
 }
 
-// judgeOutcomeOf：最终答复里那个 JSON 的 results，按 key 对回这一批的候选。读不出 results 是 answer_unreadable，整批不收。
+// judgeOutcomeOf：最终答复里那个 JSON 的 results，按 key 对回这一批的候选。读不出 results 是 answer_unreadable，整批不收、都算没判成。
 func judgeOutcomeOf(r cliResult, batch []Value) judgeOutcome {
 	by := map[string]Value{}
 	for i, e := range batch {
 		by[strconv.Itoa(i+1)] = e
 	}
+	missed := func(e Value, reason string) Value { return e.With("reason", Str(reason)) }
 	a := answer(r)
 	results := get(a, "results")
 	if results.k != kArray {
-		return judgeOutcome{failure: failure("other", "answer_unreadable")}
+		o := judgeOutcome{failure: failure("other", "answer_unreadable"), alone: len(batch) == 1}
+		for _, e := range batch {
+			o.missed = append(o.missed, missed(e, "answer_unreadable"))
+		}
+		return o
 	}
-	o := judgeOutcome{failure: Null}
+	o := judgeOutcome{failure: Null, alone: len(batch) == 1}
 	seen := set{}
 	for _, x := range results.arr {
 		key := tostring(alt(answerKey(x), Str("")))
@@ -1151,6 +1223,7 @@ func judgeOutcomeOf(r cliResult, batch []Value) judgeOutcome {
 			o.mismatches = append(o.mismatches, mismatch("duplicate"))
 		case !hasResult:
 			o.mismatches = append(o.mismatches, mismatch("no_result"))
+			o.missed = append(o.missed, missed(e, "no_result"))
 			seen[key] = true
 		case get(x, "result").IsNull():
 			o.accepted = append(o.accepted, e.Merge(Obj("result", Null)))
@@ -1178,7 +1251,7 @@ func judgeOutcomeOf(r cliResult, batch []Value) judgeOutcome {
 	}
 	for i, e := range batch {
 		if !seen[strconv.Itoa(i+1)] {
-			o.unanswered = append(o.unanswered, tostring(get(e, "name")))
+			o.missed = append(o.missed, missed(e, "unanswered"))
 		}
 	}
 	return o

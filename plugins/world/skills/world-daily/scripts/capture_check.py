@@ -91,6 +91,23 @@ def _records(folder: Path, pattern: str) -> list[dict]:
     return found
 
 
+def _lines(path: Path) -> list[dict]:
+    """JSONL 文件里每一行读得出的 JSON 对象；读不出的行、读不了的文件跳过。"""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    found = []
+    for line in text.splitlines():
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            found.append(value)
+    return found
+
+
 def _entry(config: Any, agent: str) -> tuple[str, Optional[dict]]:
     """config.json 里这种 Agent 的那一项，按钩子的规则判合不合用：absent、invalid 或 capturing。"""
     agents = config.get("agents") if isinstance(config, dict) else None
@@ -184,9 +201,18 @@ def _rounds(home: Path, agent: str, clock: _Clock, now: datetime) -> tuple[Optio
         items = len({str(item) for batches in broken for batch in batches
                      if isinstance(listed := batch.get("items"), list) for item in listed})
         findings.append({"code": "batch_failed", "agent": agent, "rounds": len(broken), "batches": count, "items": items,
-                         "text": f"{name} 今天有 {len(broken)} 轮后台轮里共 {count} 批判断的回复读不出，涉及 {items} 条：这几批什么都没落盘，"
-                                 "条目留在本机队列下一轮重判，两轮的间隔按失败加倍。"
-                                 "要维护方对着本机 rounds/ 里这几轮的 failed_batches 核。"})
+                         "text": f"{name} 今天有 {len(broken)} 轮后台轮里共 {count} 批判断的回复读不出，涉及 {items} 条：这几批的判断没落盘，"
+                                 "条目留在本机队列再判；再答坏就逐条单独判，单独判满 3 次按 null 落盘（另报 judge_failed）。"
+                                 "两轮的间隔按失败加倍。要维护方对着本机 rounds/ 里这几轮的 failed_batches 核。"})
+    # 单独判满 3 次仍没判成、按 null 落盘的候选（delivered/ 里 status dropped、code judge_failed）：没经过判断就出了队列。
+    gave_up = {(row.get("item_id"), row.get("item_version"))
+               for row in _lines(home / "delivered" / f"{FORMATS[agent]}.jsonl")
+               if row.get("status") == "dropped" and row.get("code") == "judge_failed"
+               and (moment := _time(row.get("at"))) and clock.today(moment)}
+    if gave_up:
+        findings.append({"code": "judge_failed", "agent": agent, "items": len(gave_up),
+                         "text": f"{name} 今天有 {len(gave_up)} 条候选单独判了 3 次都没判成，已按 null 落盘（judge_failed），"
+                                 "没经过判断就出了队列，不会再判。要维护方对着本机 delivered/ 和 rounds/ 核是哪几条、为什么判不成。"})
     streak = []
     for record in reversed(records):
         if not record.get("failure"):

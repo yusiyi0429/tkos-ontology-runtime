@@ -454,10 +454,14 @@ func (r *roundRun) applyEffects(e effects) {
 		}
 		bySession[k] = append(bySession[k], row)
 	}
+	held := map[string][]Value{}
+	if len(sessions) > 0 {
+		held = r.heldEntries(e)
+	}
 	for _, k := range sessions {
 		file := filepath.Join(c.contextDir(), k+".json")
 		old, _ := readJSONFile(file)
-		if merged, ok := try(func() Value { return mergeContext(old, bySession[k]) }); ok {
+		if merged, ok := try(func() Value { return mergeContext(old, bySession[k], held[k]) }); ok {
 			replaceFile(file, merged.JSON()+"\n", c.work)
 		}
 	}
@@ -481,6 +485,33 @@ func (r *roundRun) applyEffects(e effects) {
 			createFile(target, w.value.JSON()+"\n", c.work)
 		}
 	}
+}
+
+// heldEntries：这些落盘做完以后还留在队列、还没判完的条目，按会话分，它们前面的前文不挤掉。照本机现在的状态重排一次（这一轮前几批
+// 判成 null 的这时已在 results/），再去掉这一次要移出队列的和这一次判成 null 的。排不出时退回这一轮开头排的那份，只会多留。
+func (r *roundRun) heldEntries(e effects) map[string][]Value {
+	p, ok := try(func() plan { return planRound(r.c.planInput("")) })
+	if !ok {
+		p = r.plan
+	}
+	gone := set{}
+	for _, name := range e.remove {
+		gone[name] = true
+	}
+	for _, row := range e.context {
+		if v, has := row.Lookup("result"); has && v.IsNull() {
+			gone[nameOf(row)] = true
+		}
+	}
+	out := map[string][]Value{}
+	for k, list := range p.held {
+		for _, x := range list {
+			if !gone[nameOf(x)] {
+				out[k] = append(out[k], x)
+			}
+		}
+	}
+	return out
 }
 
 // settle：可以落地的挡下条目和已判为 null 的记进 delivered/，移出队列。
@@ -548,7 +579,7 @@ func (r *roundRun) prepare() bool {
 }
 
 // judgeBatch 交 0（照常）、1（失败，这一轮到此为止）、2（时间不够，不再起新的一批）。
-// 回复解析不了时这一批整批留在队列、记进 rounds/ 的 failed_batches，接着判下一批（决定六第 3 条）。
+// 回复解析不了时这一批不落判断、整批留在队列，各条在 results/ 记一笔失败，这一批记进 rounds/ 的 failed_batches，接着判下一批（决定六第 3 条）。
 func (r *roundRun) judgeBatch(i int) int {
 	budget := r.judgeBudget()
 	if budget == 0 {
@@ -571,6 +602,12 @@ func (r *roundRun) judgeBatch(i int) int {
 		r.fail(failure("other", "output_unreadable"))
 		return 1
 	}
+	e, ok := try(func() effects { return judgeEffects(outcome, r.c.format, r.id, nowISO()) })
+	if !ok {
+		r.fail(failure("other", "effects_unreadable"))
+		return 1
+	}
+	r.applyEffects(e)
 	if !outcome.failure.IsNull() {
 		var names []string
 		for _, e := range batch.items {
@@ -580,18 +617,14 @@ func (r *roundRun) judgeBatch(i int) int {
 		r.state = r.state.With("failed_batches", ArrOf(failed))
 		return 0
 	}
-	e, ok := try(func() effects { return judgeEffects(outcome, r.c.format, r.id, nowISO()) })
-	if !ok {
-		r.fail(failure("other", "effects_unreadable"))
-		return 1
-	}
-	r.applyEffects(e)
 	mismatches := each(get(r.state, "mismatches"))
 	for _, m := range outcome.mismatches {
 		mismatches = append(mismatches, m.Merge(Obj("call", Str("judge"))))
 	}
-	for _, name := range outcome.unanswered {
-		mismatches = append(mismatches, Obj("name", Str(name), "reason", Str("unanswered"), "call", Str("judge")))
+	for _, m := range outcome.missed {
+		if is(get(m, "reason"), "unanswered") {
+			mismatches = append(mismatches, Obj("name", get(m, "name"), "reason", Str("unanswered"), "call", Str("judge")))
+		}
 	}
 	r.state = r.state.With("taken", add(get(r.state, "taken"), Int(int64(len(outcome.accepted)+len(outcome.invalid))))).
 		With("mismatches", ArrOf(append([]Value{}, mismatches...)))

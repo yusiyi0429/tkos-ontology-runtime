@@ -7,7 +7,8 @@
 - 缺一项、私钥文件读不了或是空的、没装 tracing extra、SDK 起不来：stderr 打一行，服务照常，不追踪。
 
 记什么（2026-11-11 定写入全文、读取只记元数据；11/18 本人改成两头都记全文，来源工具仍只记投影）：
-- 一次工具调用一个 trace，根 observation（类型 tool）名就是工具名；session 是运行日志的会话，user 是调用主体
+- 一次工具调用一个 trace，根 observation（类型 tool）名就是工具名；session 在远程入口是 threadId 的哈希，没有 threadId
+  就按主体加客户端、相邻调用不超过 15 分钟分段（remote 模块，D5），本机入口仍是运行日志的会话；user 是调用主体
   （<scope>/<主体>，本机入口没有）；tags 是 path:plugin（按「插件这一路」筛就用它）、契约版本、入口、客户端名，写入声明
   的 trigger 带 world-daily 的另打 agent:world-daily。
 - 这次调用转给 HTTP 面的每个请求都带 X-Request-ID，值就是这次的 trace id（REQUEST_HOOKS 装在转发用的 httpx 客户端上）：

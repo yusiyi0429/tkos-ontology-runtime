@@ -263,7 +263,8 @@ class RunLog:
         self.tools_listed = False
 
     def listed(self, tools: list[str], client: dict[str, str] | None, access_level: Any) -> None:
-        """记第一次列工具时交出去的工具（A20），再列不记，不占调用序号。远程入口每个会话一个 RunLog，所以是每个会话一行。"""
+        """记第一次列工具时交出去的工具（A20），再列不记，不占调用序号。远程入口每个 Connection 一个 RunLog（老协议是一个
+        会话，2026-07-28 是一个请求），所以是每个 Connection 一行。"""
         if self.tools_listed:
             return
         self.tools_listed = True
@@ -403,11 +404,13 @@ class WorldTools:
             print(f"tkos-world-mcp: first tool call from {said}.", file=sys.stderr)
         return client
 
-    async def call_tool(self, ctx: ServerRequestContext, params: types.CallToolRequestParams) -> types.CallToolResult:
-        """开一个 trace（不追踪时什么都不做）再办这次调用；本层没接住的异常也把 trace 收尾，再原样抛出。"""
+    async def call_tool(self, ctx: ServerRequestContext, params: types.CallToolRequestParams, *,
+                        session: str | None = None) -> types.CallToolResult:
+        """开一个 trace（不追踪时什么都不做）再办这次调用；本层没接住的异常也把 trace 收尾，再原样抛出。
+        session 是 trace 的会话：远程入口按对话或时间分段算好交进来（remote 模块），本机入口不给，用运行日志的会话。"""
         client = self.client(ctx)
         span = self.tracer.start(params.name, params.arguments, kind=tracing.kind(params.name, self.face.reads),
-                                 session=self.log.session, principal=self.log.principal, client=client,
+                                 session=session or self.log.session, principal=self.log.principal, client=client,
                                  contract_version=self.face.contract_version, channel=self.channel,
                                  principal_name=self.principal_name)
         marker = tracing.SPAN.set(span)  # 这次转发的请求都带它的 X-Request-ID 与 traceparent

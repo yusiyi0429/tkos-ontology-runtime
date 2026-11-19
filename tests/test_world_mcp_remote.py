@@ -3,11 +3,13 @@
 只挂本人应用 /app/mcp（ADR-0018）：老入口 /mcp 与它的受保护资源元数据 2026-11-18 下线（A13），进程答 404。
 断言：不带凭证或凭证不对是 401，WWW-Authenticate 指向受保护资源元数据；元数据给出受保护资源与授权服务；每个会话用
 自己带来的凭证转发、按 scope 选面、只读凭证只有读工具；会话绑定开它的凭证；HTTP 面连不上是 503；运行日志记主体；
-User-Agent 带客户端报的名字。不连数据库，也不启动真 API。
+User-Agent 带客户端报的名字。MCP 2026-07-28（Claude Code 走的，没有会话、每个请求一个新 Connection）：选面按凭证记 10 分钟，
+追踪的 session 按 threadId 或按主体加客户端 15 分钟分段。不连数据库，也不启动真 API。
 """
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -15,6 +17,7 @@ from pathlib import Path
 import socket
 import threading
 import time
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -25,11 +28,15 @@ import httpx2  # noqa: E402
 import uvicorn  # noqa: E402
 from mcp import ClientSession, types  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser  # noqa: E402
+from mcp.server.auth.provider import AccessToken  # noqa: E402
 import anyio  # noqa: E402
 from starlette.applications import Starlette  # noqa: E402
+from starlette.requests import Request  # noqa: E402
 
 from memory_service_runtime.governed.errors import GovernedError  # noqa: E402
-from tkos_world_mcp.remote import KEEP_SECONDS, RemoteTools, create_app  # noqa: E402
+from tkos_world_mcp import tracing  # noqa: E402
+from tkos_world_mcp.remote import FACE_SECONDS, KEEP_SECONDS, RemoteTools, create_app  # noqa: E402
 
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 SCOPE = "7c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -39,8 +46,10 @@ RECEIPT, FACT_EVENT = "dc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06", "ec5a7e2c-7d4f-4c1
 PEOPLE = {"remote-full-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-read-token-for-tests": ("human", "read", "9c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-other-token-for-tests": ("agent", "full", "ac5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
-          "remote-empty-token-for-tests": ("human", "full", "bc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06")}
-FULL, READ, OTHER, EMPTY = PEOPLE
+          "remote-empty-token-for-tests": ("human", "full", "bc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
+          # 和 FULL 同一个主体的另一枚凭证：选面按凭证记，不按主体
+          "remote-full-second-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06")}
+FULL, READ, OTHER, EMPTY, SECOND = PEOPLE
 SERVICE = {"version": "0.11.1", "build": "20261113.1"}
 READ_TOOLS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state", "world_list_objects",
               "world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record",
@@ -61,10 +70,15 @@ class FakeApi(ThreadingHTTPServer):
         self.application_requests: list[tuple[str, dict]] = []
         self.snapshot_requests: list[tuple[str, dict]] = []
         self.source_requests: list[tuple] = []
+        self.revoked: set[str] = set()  # 吊销了的凭证：哪个路径都答 401
 
     @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.server_address[1]}"
+
+    def person(self, auth: str) -> tuple[str, str, str] | None:
+        token = auth.removeprefix("Bearer ")
+        return None if token in self.revoked else PEOPLE.get(token)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -86,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         auth = self.headers.get("Authorization", "")
         self.server.seen.append((self.path, auth, self.headers.get("User-Agent", "")))
-        person = PEOPLE.get(auth.removeprefix("Bearer "))
+        person = self.server.person(auth)
         if person is None:
             return self.answer(401, {"error": {"code": "UNAUTHENTICATED", "message": "no"}})
         kind, level, principal = person
@@ -123,7 +137,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         auth = self.headers.get("Authorization", "")
         self.server.seen.append((self.path, auth, self.headers.get("User-Agent", "")))
-        person = PEOPLE.get(auth.removeprefix("Bearer "))
+        person = self.server.person(auth)
         if person is None:
             return self.answer(401, {"error": {"code": "UNAUTHENTICATED", "message": "no"}})
         if person[1] != "full" and self.path not in {
@@ -174,14 +188,29 @@ def _free_port() -> int:
         return probe.getsockname()[1]
 
 
+class Sessions(tracing.Tracer):
+    """只记下每次工具调用交给追踪的 session（Langfuse 的 sessionId），别的同不追踪。"""
+
+    def __init__(self) -> None:
+        self.given: list[str] = []
+
+    def start(self, tool, arguments, *, session, **_):
+        self.given.append(session)
+
+
 @pytest.fixture()
-def world(tmp_path: Path):
+def traced() -> Sessions:
+    return Sessions()
+
+
+@pytest.fixture()
+def world(tmp_path: Path, traced: Sessions):
     api = FakeApi()
     threading.Thread(target=api.serve_forever, daemon=True).start()
     port = _free_port()
     public = f"http://127.0.0.1:{port}"
-    server = uvicorn.Server(uvicorn.Config(create_app(api.url, public, tmp_path), host="127.0.0.1", port=port,
-                                           log_level="warning", lifespan="on"))
+    server = uvicorn.Server(uvicorn.Config(create_app(api.url, public, tmp_path, tracer=traced), host="127.0.0.1",
+                                           port=port, log_level="warning", lifespan="on"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     for _ in range(200):
@@ -685,6 +714,127 @@ def test_a_scope_whose_contract_cannot_be_told_gets_no_tools(world) -> None:
     _, public, _ = world
     names, result = anyio.run(_session, public, EMPTY, "world_get_object")
     assert names == set() and result["error"]["code"] == "CONTRACT_UNKNOWN"
+
+
+MODERN = "2026-07-28"
+CLAUDE_CODE = {"name": "claude-code", "version": "2.1.327"}
+
+
+def _modern(public: str, token: str, method: str, params: dict, meta: dict | None = None) -> httpx.Response:
+    """MCP 2026-07-28 的一个请求，照 Claude Code 2.1.327 实测（O4）：没有 initialize、没有 Mcp-Session-Id，每个 POST 在
+    params._meta 里自带协议版本、能力与客户端，头里带 mcp-method、mcp-name。mcp 2.2 每个这样的请求新建一个 Connection。"""
+    envelope = {"io.modelcontextprotocol/protocolVersion": MODERN, "io.modelcontextprotocol/clientCapabilities": {},
+                "io.modelcontextprotocol/clientInfo": CLAUDE_CODE, **(meta or {})}
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream",
+               "mcp-protocol-version": MODERN, "mcp-method": method}
+    if method == "tools/call":
+        headers["mcp-name"] = params["name"]
+    return httpx.post(f"{public}/app/mcp", headers=headers,
+                      json={"jsonrpc": "2.0", "id": 1, "method": method, "params": {**params, "_meta": envelope}})
+
+
+def _modern_call(public: str, token: str, meta: dict | None = None) -> tuple[bool, dict]:
+    """2026-07-28 的一次带参数的 tools/call（mcp 2.2 为了核 Mcp-Param 头，会先在另一个新 Connection 上列一次工具）。"""
+    response = _modern(public, token, "tools/call", {"name": "world_get_object", "arguments": {"object_id": OBJ}}, meta)
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    return result["isError"], json.loads(result["content"][0]["text"])
+
+
+def _listed(api: FakeApi) -> list[str]:
+    """选面那一跳（GET /v1/world/objects?limit=1）每次带的凭证。"""
+    return [auth for path, auth, _ in api.seen if path.startswith("/v1/world/objects?")]
+
+
+def test_on_2026_07_28_every_request_is_a_new_connection_yet_each_credential_tells_the_contract_once(world) -> None:
+    """Claude Code 走 2026-07-28，每个请求一个新 Connection，按 Connection 记的工具从不命中。选面按凭证记 10 分钟：
+    同一枚凭证连调只列一次对象；同一主体的另一枚凭证自己选一次。认凭证照旧每个请求一次，转发照旧用这次请求的凭证。"""
+    api, public, _ = world
+    tokens = (FULL, FULL, FULL, SECOND, SECOND, FULL)
+    for token in tokens:
+        failed, body = _modern_call(public, token)
+        assert not failed and body == {"object_id": OBJ, "seen_by": PEOPLE[FULL][2]}
+    assert _listed(api) == [f"Bearer {FULL}", f"Bearer {SECOND}"]
+    forwarded = [auth for path, auth, _ in api.seen if path == f"/v1/world/objects/{OBJ}"]
+    assert forwarded == [f"Bearer {token}" for token in tokens]
+    assert [auth for path, auth, _ in api.seen if path == "/v1/whoami"] == [f"Bearer {token}" for token in tokens]
+
+
+def test_on_2026_07_28_a_credential_whose_contract_cannot_be_told_is_asked_again_next_time(world) -> None:
+    """选不出面不记：scope 后来有了对象，下一次调用就认得出。"""
+    api, public, _ = world
+    failed, body = _modern_call(public, EMPTY)
+    assert failed and body["error"]["code"] == "CONTRACT_UNKNOWN"
+    first = len(_listed(api))
+    failed, body = _modern_call(public, EMPTY)
+    assert failed and body["error"]["code"] == "CONTRACT_UNKNOWN"
+    assert first >= 1 and len(_listed(api)) > first
+
+
+def test_on_2026_07_28_a_revoked_credential_is_refused_although_its_face_is_remembered(world) -> None:
+    """记住的只是面：吊销以后这枚凭证的请求在认凭证这一步就是 401，什么都不转发；同一主体的另一枚凭证照旧用它自己的。"""
+    api, public, _ = world
+    assert not _modern_call(public, FULL)[0]
+    api.revoked.add(FULL)
+    before = len(api.seen)
+    response = _modern(public, FULL, "tools/call", {"name": "world_get_object", "arguments": {"object_id": OBJ}})
+    assert response.status_code == 401
+    assert 'resource_metadata="' in response.headers["WWW-Authenticate"]
+    assert [path for path, _, _ in api.seen[before:]] == ["/v1/whoami"]
+    assert not _modern_call(public, SECOND)[0]
+    assert [auth for path, auth, _ in api.seen[before:] if path == f"/v1/world/objects/{OBJ}"] == [f"Bearer {SECOND}"]
+
+
+def test_on_2026_07_28_calls_without_a_thread_share_a_session_and_thread_ids_split_them_unseen(world, traced) -> None:
+    """Langfuse 的 sessionId：Claude Code 没有会话也没有对话标识，同一主体、同一客户端连调三次是同一个；Codex 带的
+    threadId 按 sha256(<scope>/<主体>、threadId) 的前 16 位分组。原始 threadId 不进 session，也不进运行日志。"""
+    _, public, logs = world
+    for _ in range(3):
+        assert not _modern_call(public, FULL)[0]
+    one, two = str(uuid4()), str(uuid4())
+    for thread in (one, one, two):
+        assert not _modern_call(public, FULL, {"threadId": thread})[0]
+    plain, threaded = traced.given[:3], traced.given[3:]
+    assert len(traced.given) == 6 and len(set(plain)) == 1
+    subject = f"{SCOPE}/{PEOPLE[FULL][2]}"
+    assert threaded == [hashlib.sha256(f"{subject}\n{thread}".encode()).hexdigest()[:16] for thread in (one, one, two)]
+    assert threaded[0] != threaded[2] and plain[0] not in threaded
+    written = "".join(path.read_text() for path in (logs / "application").glob("*.jsonl"))
+    assert all(thread not in session for thread in (one, two) for session in traced.given)
+    assert one not in written and two not in written
+
+
+class Fresh:
+    """2026-07-28 的一个请求：mcp 2.2 每个请求新建 ServerSession 和背后的 Connection，这里每次一个新对象兼作两者。"""
+
+    client_params = SimpleNamespace(client_info=types.Implementation(**CLAUDE_CODE))
+    _connection = property(lambda self: self)
+
+
+def test_a_remembered_face_is_chosen_again_after_ten_minutes(tmp_path: Path) -> None:
+    """选面记 FACE_SECONDS（10 分钟），到期重新列对象，scope 升级、HTTP 面恢复都跟得上。时钟是假的。"""
+    listed, now = [], [0.0]
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/world/objects":
+            listed.append(request.headers["Authorization"])
+            return httpx.Response(200, json={"items": [{"object_id": OBJ, "contract_version": "tkos.world/0.3"}]})
+        return httpx.Response(200, json={"object_id": OBJ})
+
+    async def calls() -> None:
+        token = AccessToken(token=FULL, client_id=hashlib.sha256(FULL.encode()).hexdigest(), scopes=[],
+                            subject=f"{SCOPE}/{PEOPLE[FULL][2]}", claims={"access_level": "full"})
+        async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply)) as http:
+            remote = RemoteTools(http, tmp_path, "auto", clock=lambda: now[0])
+            for at in (0, FACE_SECONDS - 1, FACE_SECONDS + 1):
+                now[0] = at
+                ctx = SimpleNamespace(session=Fresh(), request=Request({"type": "http", "user": AuthenticatedUser(token)}))
+                result = await remote.call_tool(ctx, types.CallToolRequestParams(name="world_get_object",
+                                                                                 arguments={"object_id": OBJ}))
+                assert not result.is_error
+
+    anyio.run(calls)
+    assert listed == [f"Bearer {FULL}"] * 2
 
 
 def test_run_logs_older_than_30_days_are_removed_at_most_hourly(tmp_path: Path) -> None:

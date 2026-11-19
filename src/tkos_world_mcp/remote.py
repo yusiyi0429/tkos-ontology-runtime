@@ -11,12 +11,19 @@
   失败的照旧记。
 - 会话绑定凭证：mcp 库按 (client_id, subject) 把会话绑到开它的那枚凭证上，换一枚凭证拿同一个会话 id 是 404。
   client_id 取凭证的 SHA-256，subject 是 <scope>/<主体>。
-- 选面：每个会话第一次列工具或调用工具时选一次，选出来就沿用。TKOS_WORLD_CONTRACT_VERSION 默认 auto，按 scope 认契约版本；
-  本人应用只有 0.3 的面，0.2 的 scope 没有工具；只读凭证只留读工具。认不出 scope 的版本时这次没有工具，调用报 CONTRACT_UNKNOWN；列对象时 HTTP 面答忙，调用报
-  SERVICE_BUSY 并带要等的秒数。认不出不记住，下次列工具或调用时再认。服务端和 MCP 是同一个版本，
+- 选面：TKOS_WORLD_CONTRACT_VERSION 默认 auto，用调用者的凭证列一个对象，按 scope 认契约版本；本人应用只有 0.3 的面，
+  0.2 的 scope 没有工具；只读凭证只留读工具。选出来的面按凭证（摘要）与访问级别记 10 分钟（FACE_SECONDS），只记面、
+  不带凭证（D5：Claude Code 走 MCP 2026-07-28，没有会话，不记的话每个请求都多列一次对象，runtime-api 那边各成一条
+  独立的根 trace）。认不出 scope 的版本时这次没有工具，调用报 CONTRACT_UNKNOWN；列对象时
+  HTTP 面答忙，调用报 SERVICE_BUSY 并带要等的秒数。这两种都不记，下次列工具或调用时再认。服务端和 MCP 是同一个版本，
   不比客户端版本（#233 的提示只给本机入口）。
-- 运行日志同本机入口，每个会话一个文件，另记调用的主体。每个会话第一次列工具时另记一行 tools/list：主体、客户端、
-  凭证的访问级别、契约版本和交给客户端的工具个数与名单（排序），不占调用序号，再列不记。
+- 追踪的 sessionId（Langfuse 的会话分组，D5、O4）：tools/call 的 _meta 带 threadId（Codex 有，同一次对话不变；没有
+  就看 x-codex-turn-metadata.thread_id）的，取 sha256(<scope>/<主体>、threadId) 的前 16 位，原始 threadId 不往外写；
+  都没有的（Claude Code），同一主体、同一客户端，距上一次调用不超过 15 分钟（SESSION_GAP_SECONDS）沿用上一个，
+  超过了另开一个随机的。这张表在进程里，有条数上限，重启从头记。
+- 运行日志同本机入口，每个 Connection 一个文件（老协议是一个会话，2026-07-28 是一个请求），另记调用的主体。
+  每个 Connection 第一次列工具时另记一行 tools/list：主体、客户端、凭证的访问级别、契约版本和交给客户端的工具个数
+  与名单（排序），不占调用序号，再列不记。
   只留 30 天（ADR-0017 决定六）：开新会话时顺手删掉 30 天前的文件，至多一小时查一次。
 - 转发时 User-Agent 是 tkos-world-mcp-remote/<包版本>，后面带握手时客户端报的名字与版本，凭证使用采样分得出客户端。
 
@@ -31,12 +38,15 @@
 """
 from __future__ import annotations
 
+from collections import OrderedDict
+from collections.abc import Callable, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
 import time
 import hashlib
 import os
 from pathlib import Path
+import secrets
 import sys
 from typing import Any
 from urllib.parse import urlsplit
@@ -65,6 +75,12 @@ from .tracing import Tracer
 
 TOOL = "tkos-world-mcp-remote"
 KEEP_SECONDS, RECHECK_SECONDS = 30 * 86400, 3600
+# 没有对话标识时按「同一主体、同一客户端，相邻调用间隔」分段。O4 生产实测：对话类相邻调用落在 10–30 分钟的只有 2.9%，
+# 这一段里怎么取都差不多；采集后台约每 30–37 分钟一轮，取 15 分钟有一倍余量，不会把相邻两轮并成一段。
+SESSION_GAP_SECONDS = 15 * 60
+# 选面结果记多久（D5 定不超过 10 分钟）：到期重选，scope 升级、HTTP 面恢复这类变化能跟上。
+FACE_SECONDS = 10 * 60
+REMEMBERED = 4096  # 上面两张表各至多记这么多条，满了先删最旧的
 
 
 class WorldUnavailable(Exception):
@@ -141,6 +157,38 @@ class _Bearer:
         return await self.http.post(url, headers=self.headers, **kwargs)
 
 
+class _Recent:
+    """进程内的小表：每项记下放进来的时刻，最旧的在前；取之前先删掉过了 ttl 秒的，放进去时删掉超出 cap 条的。"""
+
+    def __init__(self, ttl: float, cap: int, clock: Callable[[], float]) -> None:
+        self.ttl, self.cap, self.clock = ttl, cap, clock
+        self.items: OrderedDict[Any, tuple[float, Any]] = OrderedDict()
+
+    def get(self, key: Any) -> Any:
+        now = self.clock()
+        while self.items and now - next(iter(self.items.values()))[0] > self.ttl:
+            self.items.popitem(last=False)
+        entry = self.items.get(key)
+        return entry[1] if entry else None
+
+    def put(self, key: Any, value: Any) -> None:
+        self.items[key] = (self.clock(), value)
+        self.items.move_to_end(key)
+        while len(self.items) > self.cap:
+            self.items.popitem(last=False)
+
+
+def _thread(meta: Mapping[str, Any] | None) -> str | None:
+    """tools/call 的 _meta 里的对话标识：threadId，没有就是 x-codex-turn-metadata.thread_id（Codex 0.167 实测都带，O4）。
+    两个都是客户端自己的扩展键，不在 MCP 规范里，换版可能没有；不是非空字符串就当没有。"""
+    meta = meta or {}
+    turn = meta.get("x-codex-turn-metadata")
+    for thread in (meta.get("threadId"), turn.get("thread_id") if isinstance(turn, dict) else None):
+        if isinstance(thread, str) and thread:
+            return thread
+    return None
+
+
 def _token(ctx: ServerRequestContext) -> AccessToken:
     user = ctx.request.scope.get("user") if isinstance(ctx.request, Request) else None
     if not isinstance(user, AuthenticatedUser):  # 认证中间件挡在前面，走不到这里；防的是装配错
@@ -149,13 +197,16 @@ def _token(ctx: ServerRequestContext) -> AccessToken:
 
 
 class RemoteTools:
-    """按会话分派：每个会话第一次用到时选面、建 ApplicationTools，之后沿用；会话结束随之回收。"""
+    """按 Connection 分派：每个 Connection 第一次用到时建 ApplicationTools，之后沿用，Connection 没了随之回收。
+    选面结果按凭证、追踪的 sessionId 按主体加客户端，各记在进程级的表里（clock 给这两张表计时，测试换成假的）。"""
 
     def __init__(self, http: httpx.AsyncClient, log_dir: Path, version: str, tokens: WorldTokens | None = None,
-                 tracer: Tracer | None = None) -> None:
+                 tracer: Tracer | None = None, clock: Callable[[], float] = time.monotonic) -> None:
         self.http, self.log_dir, self.version, self.tokens = http, log_dir, version, tokens
         self.tracer = tracer or Tracer()
-        self.sessions: weakref.WeakKeyDictionary[Connection, WorldTools | None] = weakref.WeakKeyDictionary()
+        self.connections: weakref.WeakKeyDictionary[Connection, WorldTools | None] = weakref.WeakKeyDictionary()
+        self.sessions = _Recent(SESSION_GAP_SECONDS, REMEMBERED, clock)  # (主体, 客户端名) → sessionId
+        self.faces = _Recent(FACE_SECONDS, REMEMBERED, clock)  # (凭证摘要, 访问级别) → Face
         self.pruned_at = 0.0
 
     def prune(self, now: float | None = None) -> None:
@@ -173,9 +224,11 @@ class RemoteTools:
 
     async def tools_for(self, ctx: ServerRequestContext) -> WorldTools | None:
         # mcp 2.2 的 ServerSession 每个请求新建一个，按它记永远认不出同一会话；跨请求不变的是它背后的 Connection。
+        # 老协议（Codex 的 2025-06-18）一个会话一个 Connection，这里命中；2026-07-28（Claude Code）每个请求一个新
+        # Connection，从不命中，每次都用这次请求的凭证新建，跨请求省下的只有选面（faces）。
         connection = ctx.session._connection
-        if connection in self.sessions:
-            return self.sessions[connection]
+        if connection in self.connections:
+            return self.connections[connection]
         token = _token(ctx)
         params = ctx.session.client_params
         reported = f" ({params.client_info.name[:80]} {params.client_info.version[:80]})" if params else ""
@@ -183,16 +236,22 @@ class RemoteTools:
         if self.tokens is not None:
             self.tokens.agents[token.client_id] = agent
         http = _Bearer(self.http, token.token, agent)
-        face = await self.face(http, (token.claims or {}).get("access_level"))
+        face = await self.face(http, token.client_id, (token.claims or {}).get("access_level"))
         self.prune()
         tools = face and ApplicationTools(http, ApplicationRunLog(self.log_dir, face, principal=token.subject),  # type: ignore[arg-type]
                                           face, tracer=self.tracer, channel="app",
                                           principal_name=(token.claims or {}).get("display_name"))
         if tools is not None:  # 认不出就下次再认：scope 后来有了对象、HTTP 面恢复，同一会话照样能用
-            self.sessions[connection] = tools
+            self.connections[connection] = tools
         return tools
 
-    async def face(self, http: _Bearer, level: Any) -> Face | None:
+    async def face(self, http: _Bearer, credential: str, level: Any) -> Face | None:
+        """选面，按凭证摘要与访问级别记 FACE_SECONDS。只记面本身（工具与端点），转发照旧用这次请求的 _Bearer；
+        认凭证在这之前、每个请求都做，吊销了的到不了这里。选不出（None）和 HTTP 面答忙（抛出）都不记。"""
+        key = (credential, level)
+        remembered = self.faces.get(key)
+        if remembered is not None:
+            return remembered
         selected = face_for(self.version)
         if self.version == AUTO:
             try:
@@ -204,7 +263,23 @@ class RemoteTools:
                 raise WorldUnavailable("listing objects answered busy", busy)
             selected = face_for((listed is not None and listed_contract(listed)) or "")
         selected = application_face(selected) if selected and selected.contract_version == "tkos.world/0.3" else None
-        return selected and narrowed(selected, level)
+        if selected is None:
+            return None
+        selected = narrowed(selected, level)
+        self.faces.put(key, selected)
+        return selected
+
+    def session(self, ctx: ServerRequestContext, params: types.CallToolRequestParams) -> str:
+        """这次工具调用的追踪 sessionId（见模块说明）。按时间分段的那张表只在真要调工具时才动。"""
+        subject = _token(ctx).subject
+        thread = _thread(params.meta)
+        if thread is not None:
+            return hashlib.sha256(f"{subject}\n{thread}".encode()).hexdigest()[:16]
+        client = ctx.session.client_params
+        key = (subject, client.client_info.name if client else "")
+        session = self.sessions.get(key) or secrets.token_hex(8)
+        self.sessions.put(key, session)  # 刷新时刻：间隔按距上一次调用算
+        return session
 
     async def list_tools(self, ctx: ServerRequestContext, params: types.PaginatedRequestParams | None) -> types.ListToolsResult:
         try:
@@ -230,7 +305,7 @@ class RemoteTools:
             text = _error("CONTRACT_UNKNOWN", "Could not tell this scope's contract version (tkos.world/0.2 or 0.3); "
                                               "the scope may have no objects yet.")
             return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
-        return await tools.call_tool(ctx, params)
+        return await tools.call_tool(ctx, params, session=self.session(ctx, params))
 
 
 async def _unavailable(request: Request, exc: Exception) -> JSONResponse:

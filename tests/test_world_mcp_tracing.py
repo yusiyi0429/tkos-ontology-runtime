@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import gzip
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import secrets
@@ -49,6 +50,12 @@ PACK = {"context_pack_id": str(uuid4()), "context_pack": {"markdown": MARKDOWN, 
         "coverage": {"why": True}, "budget": {"used_chars": len(MARKDOWN), "max_chars": 4000}, "plan": {"trimmed": []}}
 PRIVATE = "仅限来源的私密摘录"
 TRACE = uuid4().hex
+THREAD = str(uuid4())  # Codex 在 tools/call 的 _meta 里带的对话标识（UUIDv7 那样的串）
+
+
+def thread_session(subject: str, thread: str) -> str:
+    """带 threadId 的调用该落的 Langfuse sessionId（D5）：sha256(<scope>/<主体>、threadId) 的前 16 位。"""
+    return hashlib.sha256(f"{subject}\n{thread}".encode()).hexdigest()[:16]
 
 
 class Session:
@@ -123,9 +130,10 @@ class FakeLangfuse:
         return [fields for name, fields in self.calls if name == kind]
 
 
-def call(tmp_path, tracer, name, arguments, response, *, version="tkos.world/0.3", display_name=DISPLAY_NAME):
-    """经远程入口的 RemoteTools 办一次工具调用，交回结果、HTTP 面收到的请求与运行日志那一行。凭证的 claims 同 WorldTokens
-    认出来的（display_name 为 None 的不带这一项）。"""
+def call(tmp_path, tracer, name, arguments, response, *, version="tkos.world/0.3", display_name=DISPLAY_NAME,
+         meta=None):
+    """经远程入口的 RemoteTools 办一次工具调用，交回结果、HTTP 面收到的请求、运行日志那一行与运行日志的会话。凭证的
+    claims 同 WorldTokens 认出来的（display_name 为 None 的不带这一项）；meta 是 tools/call 的 _meta。"""
     requests = []
 
     def reply(request):
@@ -140,7 +148,7 @@ def call(tmp_path, tracer, name, arguments, response, *, version="tkos.world/0.3
         async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply),
                                      event_hooks=tracing.REQUEST_HOOKS) as http:
             remote = RemoteTools(http, tmp_path, version, tracer=tracer)
-            result = await remote.call_tool(ctx, types.CallToolRequestParams(name=name, arguments=arguments))
+            result = await remote.call_tool(ctx, types.CallToolRequestParams(name=name, arguments=arguments, _meta=meta))
             tools = await remote.tools_for(ctx)
             return result, requests, json.loads(tools.log.path.read_text()), tools.log.session
 
@@ -203,11 +211,12 @@ def test_tracing_is_off_unless_asked_and_a_bad_setup_only_warns(tmp_path, capsys
 
 def test_a_write_is_traced_in_full_with_its_trace_attributes_and_two_rule_scores(tmp_path):
     fake = FakeLangfuse()
-    result, requests, line, session = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate),
-                                           "world_record_event", EVENT_ARGS, prepared)
+    result, requests, line, _ = call(tmp_path, tracing.LangfuseTracer(fake, fake.propagate),
+                                     "world_record_event", EVENT_ARGS, prepared, meta={"threadId": THREAD})
     assert not result.is_error and [r.url.path for r in requests] == ["/v1/actions/prepare", "/v1/actions"]
     [attributes] = fake.propagated
-    assert attributes["user_id"] == PRINCIPAL and attributes["session_id"] == session
+    assert attributes["user_id"] == PRINCIPAL and attributes["session_id"] == thread_session(PRINCIPAL, THREAD)
+    assert THREAD not in json.dumps([fake.propagated, fake.calls], ensure_ascii=False)
     assert attributes["trace_name"] == "world_record_event"
     assert attributes["tags"] == ["path:plugin", "tkos.world/0.3", "channel:app", "client:tracing-test-client",
                                   "agent:world-daily"]
@@ -256,6 +265,100 @@ def test_a_tool_call_that_raised_still_names_its_principal_on_the_root(tmp_path)
     [updated] = fake.step("update")
     assert (updated["level"], updated["status_message"]) == ("ERROR", "RuntimeError")
     assert updated["metadata"]["principal_name"] == DISPLAY_NAME
+
+
+class Fresh:
+    """MCP 2026-07-28 的一个请求（Claude Code 2.1.327 实测，O4）：没有会话，mcp 2.2 每个请求新建 ServerSession 和背后的
+    Connection，这里每次一个新对象兼作两者。client 为 None 是信封里没带 clientInfo。"""
+
+    def __init__(self, client: dict | None = CLIENT) -> None:
+        self.client_params = client and SimpleNamespace(client_info=types.Implementation(**client))
+
+    _connection = property(lambda self: self)
+
+
+class Sessions(tracing.Tracer):
+    """只记下每次工具调用交给追踪的 session（Langfuse 的 sessionId），别的同不追踪。"""
+
+    def __init__(self) -> None:
+        self.given: list[str] = []
+
+    def start(self, tool, arguments, *, session, **_):
+        self.given.append(session)
+
+
+def sessions(tmp_path, calls) -> list[str]:
+    """经远程入口的 RemoteTools 逐个办 calls，每次都是 2026-07-28 的新 Connection，交回每次交给追踪的 session。
+    calls 的每项是 (假时钟的秒数, 主体, 客户端, tools/call 的 _meta)。"""
+    now, tracer = [0.0], Sessions()
+
+    async def run():
+        async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, json={"object_id": OBJECT}))) as http:
+            tools = RemoteTools(http, tmp_path, "tkos.world/0.3", tracer=tracer, clock=lambda: now[0])
+            for at, subject, client, meta in calls:
+                now[0] = at
+                token = AccessToken(token="fake-tracing-test-token", client_id="test-client", scopes=[],
+                                    subject=subject, claims={"access_level": "full"})
+                ctx = SimpleNamespace(session=Fresh(client), request=Request({"type": "http", "user": AuthenticatedUser(token)}))
+                result = await tools.call_tool(ctx, types.CallToolRequestParams(
+                    name="world_get_object", arguments={"object_id": OBJECT}, _meta=meta))
+                assert not result.is_error
+
+    anyio.run(run)
+    return tracer.given
+
+
+MINUTE = 60
+
+
+def test_on_2026_07_28_a_thread_id_groups_calls_by_its_hash_whatever_the_gap(tmp_path):
+    """Codex 每次 tools/call 的 _meta 带 threadId（同一次对话不变），没有就看 x-codex-turn-metadata.thread_id：sessionId 是
+    sha256(<scope>/<主体>、threadId) 的前 16 位，隔多久都一样，不同对话、不同主体各是各的；原始 threadId 不出现。"""
+    other, second, someone = str(uuid4()), str(uuid4()), f"{uuid4()}/{uuid4()}"
+    given = sessions(tmp_path, [(0, PRINCIPAL, CLIENT, {"threadId": THREAD}),
+                                (120 * MINUTE, PRINCIPAL, CLIENT, {"threadId": THREAD, "sessionId": THREAD}),
+                                (120 * MINUTE, PRINCIPAL, CLIENT, {"threadId": other}),
+                                (120 * MINUTE, someone, CLIENT, {"threadId": THREAD}),
+                                (120 * MINUTE, PRINCIPAL, CLIENT, {"x-codex-turn-metadata": {"thread_id": second,
+                                                                                             "turn_id": "turn-1"}})])
+    assert given == [thread_session(PRINCIPAL, THREAD), thread_session(PRINCIPAL, THREAD), thread_session(PRINCIPAL, other),
+                     thread_session(someone, THREAD), thread_session(PRINCIPAL, second)]
+    assert len(set(given)) == 4
+    assert not any(thread in session for thread in (THREAD, other, second) for session in given)
+
+
+def test_on_2026_07_28_without_a_thread_id_calls_at_most_15_minutes_apart_share_a_session(tmp_path):
+    """Claude Code 每个请求一个新 Connection、也不带对话标识：同一主体、同一客户端，距上一次调用不超过 15 分钟就沿用上一个
+    sessionId（14 分钟一次连着三次还是同一个），隔了 16 分钟另开一个。"""
+    gaps = [(at * MINUTE, PRINCIPAL, CLIENT, None) for at in (0, 14, 28, 44, 45)]
+    given = sessions(tmp_path, gaps)
+    assert given[0] == given[1] == given[2] != given[3] == given[4]
+
+
+def test_on_2026_07_28_without_a_thread_id_principals_and_clients_are_grouped_apart(tmp_path):
+    someone, codex = f"{uuid4()}/{uuid4()}", {"name": "codex-mcp-client", "version": "0.167.0"}
+    given = sessions(tmp_path, [(0, PRINCIPAL, CLIENT, None), (MINUTE, someone, CLIENT, None),
+                                (2 * MINUTE, PRINCIPAL, codex, None), (3 * MINUTE, PRINCIPAL, None, None),
+                                (4 * MINUTE, PRINCIPAL, CLIENT, None)])
+    assert len(set(given[:4])) == 4 and given[4] == given[0]
+
+
+def test_on_2026_07_28_unusable_thread_keys_fall_back_to_time_segments(tmp_path):
+    """threadId、x-codex-turn-metadata 是客户端自己的扩展键，不在 MCP 规范里：类型不对、是空串就当没有，按时间分段，不报错。"""
+    unusable = [None, {}, {"threadId": 7}, {"threadId": ""}, {"threadId": None, "x-codex-turn-metadata": "thread"},
+                {"x-codex-turn-metadata": {"thread_id": ["x"]}}, {"x-codex-turn-metadata": {"thread_id": ""}}]
+    given = sessions(tmp_path, [(index * MINUTE, PRINCIPAL, CLIENT, meta) for index, meta in enumerate(unusable)])
+    assert len(set(given)) == 1
+
+
+def test_the_session_table_is_capped_and_drops_its_oldest_entry(tmp_path, monkeypatch):
+    """按主体加客户端记的表有条数上限（进程级，只增不减不行）：超出时最旧的一项先走，再来就另开一个。"""
+    monkeypatch.setattr("tkos_world_mcp.remote.REMEMBERED", 2)
+    first, second, third = (f"{uuid4()}/{uuid4()}" for _ in range(3))
+    given = sessions(tmp_path, [(0, first, CLIENT, None), (1, second, CLIENT, None), (2, third, CLIENT, None),
+                                (3, third, CLIENT, None), (4, first, CLIENT, None)])
+    assert len(set(given[:3])) == 3 and given[3] == given[2] and given[4] not in given[:4]
 
 
 def test_the_local_self_check_hands_back_the_principal_name_from_its_one_whoami(capsys):
@@ -782,7 +885,8 @@ def test_the_real_sdk_sends_the_trace_and_both_scores_to_langfuse(tmp_path):
     try:
         tracer = tracing.from_env(_environment(langfuse.url, tmp_path))
         assert isinstance(tracer, tracing.LangfuseTracer)
-        _, requests, line, session = call(tmp_path, tracer, "world_record_event", EVENT_ARGS, prepared)
+        _, requests, line, _ = call(tmp_path, tracer, "world_record_event", EVENT_ARGS, prepared,
+                                    meta={"threadId": THREAD})
         tracer.shutdown()
     finally:
         langfuse.close()
@@ -803,7 +907,7 @@ def test_the_real_sdk_sends_the_trace_and_both_scores_to_langfuse(tmp_path):
         assert "langfuse.observation.level" not in given and hop.end_time_unix_nano <= span.end_time_unix_nano
     attributes = _attributes(span)
     assert attributes["langfuse.observation.type"] == "tool"
-    assert attributes["user.id"] == PRINCIPAL and attributes["session.id"] == session
+    assert attributes["user.id"] == PRINCIPAL and attributes["session.id"] == thread_session(PRINCIPAL, THREAD)
     assert json.loads(attributes["langfuse.observation.input"])["content"]["summary"] == EVENT_ARGS["content"]["summary"]
     assert json.loads(attributes["langfuse.observation.output"]) == {"status": 200, "result": RECEIPT}
     assert WORLD_TOKEN not in json.dumps({key: str(value) for key, value in attributes.items()}, ensure_ascii=False)

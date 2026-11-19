@@ -10,7 +10,7 @@ import httpx2  # noqa: E402
 from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 
-from tests.test_world_mcp_remote import world, FULL, READ, RECEIPT  # noqa: E402,F401
+from tests.test_world_mcp_remote import traced, world, FULL, READ, RECEIPT  # noqa: E402,F401
 from tests.test_world_source_logging_mcp import call, PRIVATE, REPLY  # noqa: E402
 
 

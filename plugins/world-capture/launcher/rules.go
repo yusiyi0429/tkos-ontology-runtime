@@ -1534,19 +1534,29 @@ type gateResult struct {
 
 // gate：上一轮开始后至少隔 30 分钟再起；连续失败几轮，间隔就翻几倍，最长 4 小时（ADR 决定九）。
 // 有一批答坏（failed_batches 不空）的轮在这里也按失败算：那一批留在队列，不该每 30 分钟就重判一次。
+// 登录类失败（login_invalid、world_unavailable）不翻倍（本人 2026-11-19 定）：最近一轮是登录类的，照旧隔 30 分钟，
+// 本人登录好以后最多半小时自动恢复；数连续失败轮数时登录类的轮跳过，既不算数也不打断，别的类照旧翻倍。
+// failures 交出的是连续失败的总轮数，登录类的也算在里面。
 func gate(rounds []Value, now string) gateResult {
 	sorted := sortBy(rounds, func(v Value) Value { return Arr(get(v, "started_at"), get(v, "round_id")) })
 	failedRound := func(v Value) bool {
 		batches := get(v, "failed_batches")
 		return !get(v, "failure").IsNull() || (batches.k == kArray && len(batches.arr) > 0)
 	}
-	failed := 0
+	loginRound := func(v Value) bool { return oneOf(path(v, "failure", "class"), "login_invalid", "world_unavailable") }
+	failed, doubling := 0, 0
 	for i := len(sorted) - 1; i >= 0 && failedRound(sorted[i]); i-- {
 		failed++
+		if !loginRound(sorted[i]) {
+			doubling++
+		}
+	}
+	if failed > 0 && loginRound(sorted[len(sorted)-1]) {
+		doubling = 0
 	}
 	gap := int64(14400)
-	if failed < 4 {
-		gap = min(int64(1800)<<failed, 14400)
+	if doubling < 4 {
+		gap = min(int64(1800)<<doubling, 14400)
 	}
 	g := gateResult{failures: failed, next: Null}
 	if len(sorted) == 0 {

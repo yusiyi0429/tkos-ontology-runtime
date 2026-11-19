@@ -405,6 +405,50 @@ test('连续失败把间隔加倍，最长 4 小时；下一次成功时回执�
 
 const pickGate = ({ due, run, blocked, failures }) => ({ due, run, blocked, failures });
 
+// 登录类失败（login_invalid、world_unavailable）不翻倍：最近一轮是登录类的，下一轮照旧隔 30 分钟；
+// 数连续失败轮数时登录类的轮不算，也不打断，别的类照旧翻倍（本人 2026-11-19 定）。
+// 每一轮的记录里写上下一轮最早几点（next_round_at），日进展查漏照它报。
+const SCENARIOS = { login: { fail: { judge: 'login' } }, world: { fail: { prepare: 'world_down' } },
+  other: { fail: { judge: 'garbage' } }, network: { fail: { judge: 'network' } } };
+const failRounds = (s, kinds) => {
+  const decide = decideWith(s);
+  for (const kind of kinds) {
+    ageRounds(s, 24 * 60);
+    world(s, SCENARIOS[kind]);
+    assert.equal(decide('SessionEnd').run, true);
+  }
+  return decide;
+};
+const waitsMinutes = (s, decide, minutes) => {
+  const last = rounds(s).at(-1);
+  assert.equal(Date.parse(last.next_round_at) - Date.parse(last.started_at), minutes * 60000, `记录里的下一轮最早是开始后 ${minutes} 分钟`);
+  ageRounds(s, minutes - 1);
+  assert.equal(decide('SessionEnd').run, false, `不到 ${minutes} 分钟不起`);
+  ageRounds(s, 2);
+  world(s, {});
+  assert.equal(decide('SessionEnd').run, true, `过了 ${minutes} 分钟就起`);
+};
+for (const [kinds, minutes, expected] of [
+  [['login'], 30, 'login_invalid'],
+  [['login', 'login', 'login', 'login'], 30, 'login_invalid'],
+  [['other'], 60, 'other'],
+  [['world', 'world', 'world', 'world'], 30, 'world_unavailable'],
+  [['other', 'other', 'other', 'other'], 240, 'other'],
+  [['network', 'login', 'network'], 120, 'network'],
+  [['other', 'other', 'other', 'login'], 30, 'login_invalid'],
+  [['other', 'login', 'world', 'other', 'other'], 240, 'other']]) {
+  test(`间隔：连续失败 ${kinds.join('、')} 之后隔 ${minutes} 分钟`, t => {
+    const s = sandbox(t);
+    conversation(s, 'claude');
+    const decide = failRounds(s, kinds);
+    assert.deepEqual(rounds(s).map(r => r.failure?.class), kinds.map(k => ({ login: 'login_invalid', world: 'world_unavailable' })[k] ?? k));
+    assert.equal(rounds(s).at(-1).failure.class, expected);
+    waitsMinutes(s, decide, minutes);
+    assert.equal(rounds(s).at(-1).failure, null);
+    assert.equal(Date.parse(rounds(s).at(-1).next_round_at) - Date.parse(rounds(s).at(-1).started_at), 30 * 60000, '成功之后回到 30 分钟');
+  });
+}
+
 test('同一时间只跑一轮：锁新的就不起，比时限再老一截的锁删掉重来', t => {
   const s = sandbox(t);
   conversation(s, 'claude');

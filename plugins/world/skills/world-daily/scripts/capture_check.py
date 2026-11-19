@@ -38,6 +38,8 @@ FAILURES = {
     "network": ("网络不通", "网络恢复后下一轮自动重试"),
     "other": ("其他（{detail}）", "看本机 rounds/ 里这几轮的 calls"),
 }
+# 登录类失败：最近一轮是这两类的，下一轮照旧隔 30 分钟、不翻倍（启动程序的 gate，本人 2026-11-19 定）。
+LOGIN_FAILURES = ("login_invalid", "world_unavailable")
 # 钩子写进 unsupported.json 的原因（sh 版与 PowerShell 版）。
 UNSUPPORTED = {
     "macos_too_old": "macOS 低于 15（本机采集只支持 15 及以上）",
@@ -226,11 +228,17 @@ def _rounds(home: Path, agent: str, clock: _Clock, now: datetime) -> tuple[Optio
         since, last = _time(streak[0]["started_at"]), _time(streak[-1]["started_at"])
         classes, labels, hints = _classes(streak, agent)
         earlier = since < clock.start
+        latest = streak[-1]["failure"] if isinstance(streak[-1]["failure"], dict) else {}
+        recovers = "登录好以后半小时内自动恢复。" if latest.get("class") in LOGIN_FAILURES else ""
+        # 下一轮最早几点：启动程序写这一轮记录时按同一条间隔规则算好的（next_round_at），这里不另算；旧记录没有就不报。
+        upcoming = _time(streak[-1].get("next_round_at"))
         findings.append({"code": "round_failing", "agent": agent, "failing": len(streak), "since": _utc(since), "last": _utc(last),
                          "classes": classes, "queued": len(queue), "earlier": earlier,
+                         "next_round_at": _utc(upcoming) if upcoming else None,
                          "text": f"{name} 的后台轮连续失败 {len(streak)} 轮（{clock.span(since, last)}{'，此前已报' if earlier else ''}）："
                                  f"{labels}。"
-                                 f"待提炼积压 {len(queue)} 条，都留在本机队列，下一轮成功时补送。处理：{hints}。"})
+                                 f"待提炼积压 {len(queue)} 条，都留在本机队列，下一轮成功时补送。处理：{hints}。{recovers}"
+                                 + (f"下一轮最早 {clock.show(upcoming)}。" if upcoming else "")})
     elif failed_today:
         first, last = _time(failed_today[0]["started_at"]), _time(failed_today[-1]["started_at"])
         classes, labels, _ = _classes(failed_today, agent)

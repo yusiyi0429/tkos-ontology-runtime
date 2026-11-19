@@ -143,7 +143,7 @@ bin/run.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 队列里有可判的候选、可以落地的挡下条目（都见「后台轮」第 2 步），或有已判完、待送出、待读回的条目，并且事件是 `SessionEnd`（`reason` 为 `session_end`），或其中最早一条的 `first_seen_at` 已过 30 分钟（`reason` 为 `waited`），这一种格式就该起后台轮（`due`）。只有还不可判的候选、或只有还不能落地的挡下条目，不起：起了也做不了什么。队列文件读不出、排不了时退回原来的规则（队列里任何一条都算）。真起不起（`run`）还看三条：
 
 - 组件：World Capture 组件的 `agent-channel.json` 在（组件正在采集时才有；Mac 上在 `~/Library/Application Support/World Capture/capture/`，Windows 上在 `%APPDATA%\World Capture\capture\`），就不起，不管组件采的是哪种会话（`blocked` 为 `component_capturing`）。同一时间只有一方送；条目照常排队，原因记进 `paused.json`，不记进 `rounds/`，也不算失败。组件停下以后，下一次钩子照常起轮、删掉 `paused.json`。
-- 间隔：这种格式的上一轮开始后至少隔 30 分钟；最近连续失败了几轮，间隔就翻几倍，最长 4 小时（`blocked` 为 `too_soon`）。有一批进了 `failed_batches` 的轮在这里也算失败：那一批留在队列，不该每 30 分钟就重判一次。答坏的候选单独判满 3 次就按 null 落盘（见「后台轮」第 5 步），间隔不会一直停在 4 小时。
+- 间隔：这种格式的上一轮开始后至少隔 30 分钟；最近连续失败了几轮，间隔就翻几倍，最长 4 小时（`blocked` 为 `too_soon`）。有一批进了 `failed_batches` 的轮在这里也算失败：那一批留在队列，不该每 30 分钟就重判一次。登录类失败（`login_invalid`、`world_unavailable`）不翻倍（本人 2026-11-19 定）：最近一轮是登录类的，下一轮照旧隔 30 分钟，本人登录好以后最多半小时自动恢复；数连续失败的轮数时跳过登录类的轮，它们不算数也不打断，别的失败照旧翻倍（例如 `network`、`login_invalid`、`network` 之后隔 2 小时）。`failures` 报的是连续失败的总轮数，登录类的也算在内。答坏的候选单独判满 3 次就按 null 落盘（见「后台轮」第 5 步），间隔不会一直停在 4 小时。
 - 锁：`round.lock/` 在、而且不比硬时限再老 10 分钟以上，说明另一轮正在跑（`blocked` 为 `round_running`）。两种格式共用这一把锁，同一时间只跑一轮。
 
 设了 `TKOS_CAPTURE_DECISION_FILE` 时把决定写出来：`agent`、`event`、`format`、`due`、`reason`、`queued`（队列里的条数）、`judgeable`（其中可判的候选条数；排不了时是 null）、`oldest_first_seen_at`（队列里最早入队的那一条）、`decided_at`、`run`、`blocked`、`failures`、`next_round_at`。
@@ -259,7 +259,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 
 ### rounds/
 
-`round_id`（`<UTC 时刻>-<随机>`）、`agent`、`format`、`trigger`（`session_end` 或 `waited`）、`started_at`、`finished_at`、`taken`（判断了几条）、`accepted`（收到回执几条）、`nulls`、`rejected`、`screened`（这一轮落地的挡下条目几条）、`calls`（每次调用的种类 `prepare`、`judge`、`send`、`report`、`audit`（每周复核），退出码、秒数、是否超时、失败类别、用量，以及 Claude Code 的 `visible_tools`：模型看得到几个 world 工具，判断那次是 0，`requests`：这次调用里模型请求了几次；Codex 这两项是 null）、`exit_code`（最后一次调用的）、`usage`（合计）、`failure`、`mismatches`、`failed_batches`（回复读不出的批：第几批、`detail`、这一批的条目）、`imports`、`report`（回执交上去没有）、`backlog`、`audit`（这一轮末尾的每周复核，见「每周复核」）。
+`round_id`（`<UTC 时刻>-<随机>`）、`agent`、`format`、`trigger`（`session_end` 或 `waited`）、`started_at`、`finished_at`、`taken`（判断了几条）、`accepted`（收到回执几条）、`nulls`、`rejected`、`screened`（这一轮落地的挡下条目几条）、`calls`（每次调用的种类 `prepare`、`judge`、`send`、`report`、`audit`（每周复核），退出码、秒数、是否超时、失败类别、用量，以及 Claude Code 的 `visible_tools`：模型看得到几个 world 工具，判断那次是 0，`requests`：这次调用里模型请求了几次；Codex 这两项是 null）、`exit_code`（最后一次调用的）、`usage`（合计）、`failure`、`mismatches`、`failed_batches`（回复读不出的批：第几批、`detail`、这一批的条目）、`imports`、`report`（回执交上去没有）、`backlog`、`audit`（这一轮末尾的每周复核，见「每周复核」）、`next_round_at`（按「起轮决定」的间隔，这种格式的下一轮最早几点；日进展的查漏照它报）。
 
 ### 失败
 
@@ -353,7 +353,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 | 规则 | 用户消息和不到 300 个 UTF-16 码元的答复不判，`screen_short` 打开才用 | 用户消息几乎从来不是要记的进展，短答复也很少是；这条线可能挡掉别人写得短的结论，所以缺省关着 |
 | 可判时机 | 后面有 3 条、会话结束，或会话静默 30 分钟 | 前后文要等它产生；30 分钟同起轮的等待 |
 | 回执的积压清单 | 最早 20 条，条数照实报 | 要求 world 服务已允许清单只列一部分（有积压时至少列一条）；旧服务端要求列满 `min(积压, 200)` 条，会对回执报 422，所以先部署服务、再发这一版插件 |
-| 两轮的间隔 | 30 分钟，连续失败翻倍，最长 4 小时 | 与原来的自动整理相同 |
+| 两轮的间隔 | 30 分钟，连续失败翻倍，最长 4 小时；登录类失败（`login_invalid`、`world_unavailable`）不翻倍（本人 2026-11-19 定） | 翻倍与原来的自动整理相同；登录类的失败要等本人登录，翻倍只会让本人登录好以后白等几小时 |
 | 一轮的硬时限 | 20 分钟 | 估计的一轮最长约 15 分钟：判断 5 批各一两分钟、送出与回执各一两分钟；锁再宽 10 分钟 |
 | 被拒后重判 | 最多判两次 | 第二次还被拒就当 null，不一直重判 |
 | 没判成后重判 | 单独判，满 3 次还没判成就当 null（`judge_failed`）；只和别的候选一起整批答坏过一次的先整批再判一次 | 坏的那条不一直留在队列、每轮拖着同批的条目和两轮的间隔；一批 30 条偶尔答坏一次就拆成 30 次单独调用太贵 |

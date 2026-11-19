@@ -41,6 +41,7 @@ node --test --test-reporter=spec tests/world-capture/capture.test.mjs tests/worl
 - 队列条目多了 `session`（位置文件的 key）和 `line`（在会话文件里的行号）；位置文件在 `SessionEnd` 读过时记 `ended_at`，`SessionStart`（会话恢复）读过时去掉它（ADR-0025「前后文从哪来」）。库没有这几项，`capture.test.mjs` 比对条目时先去掉它们。
 - 后台轮先准备、再过规则、再按会话分组做不带工具的判断：每批最多 30 条候选，候选原文合计最多 6 万字，这 6 万字只算候选；前后文另算，每条最多 1500 字。`screen_short` 打开时挡下用户消息和短答复（`screened`），挡下的要等同一会话里它前面的候选和它后面那条候选都判完才落地。判完或落地的条目进前文存放，留按行号的最后 3 条，加上队列里还没判完的条目前面紧挨着的 3 条；队列里没有这个会话的条目了、会话结束或 24 小时没动过就删掉。候选等有了后文才可判，起轮也看有没有可判的候选或可以落地的挡下条目；有一批答坏的轮，两轮的间隔按失败算。没判成的候选（整批答坏、漏判）在 `results/` 记进 `judge_failures`，下一轮单独成一批（只和别的候选一起整批答坏过一次的先整批再判一次），单独判满 3 次按 null 落盘（`dropped` 为 `judge_failed`）。`delivered/` 的行照抄队列条目的 `session`、`line`（ADR-0025 决定一、五、六）。
 - 每周复核（ADR-0025 决定四）：一轮末尾，准备成功、没失败、剩下一半时间、离上一次复核完成满 7 天，就从 `delivered/` 最近 7 天的 `screened` 和 `null` 两类里各随机抽最多 30 条，按 `session` 找到会话文件、照读增量的规则重读、按 `item_id` 和 `item_version` 找回原文和前后各 3 条，照判断的调法重判（目标用准备时放宽 `since` 读到的全量 `recorded`，判断那一步只用原 `since` 以来的；带上这一轮已交出的结论），交回的照判断的规则核：合规、带时刻的非 null 是分歧，记进 `audits/<格式>/<UTC 日期>.json`，不合规的只计 `invalid`、不留内容，`rounds/` 那一轮记 `audit`。`audits/` 建不了就不调用；判了几批才没时间的照样写，记 `partial`（替身的 `audit.hang` 让含某段字的那批一直不答）。不写 world，不改 `delivered/`、队列、`results/`。做法与文件格式见插件 README 的「每周复核」。`harness.mjs` 的 `sandbox` 缺省给两种格式各放一份刚做完的复核，别的后台轮测试不会顺带起复核；复核的测试用 `audited: false` 或自己放。
+- 两轮的间隔：登录类失败（`login_invalid`、`world_unavailable`）不翻倍，最近一轮是登录类的照旧隔 30 分钟；数连续失败轮数时跳过登录类的轮，别的失败照旧翻倍、最长 4 小时（本人 2026-11-19 定）。每份 `rounds/` 记录多了 `next_round_at`（同一个 `gate` 算的下一轮最早时刻），日进展的查漏照它报。
 
 ## 性能
 

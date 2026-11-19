@@ -83,8 +83,8 @@ class Machine:
             entries[agent] = changes if changes is None or not isinstance(changes, dict) else {**entries[agent], **changes}
         _put(self.home / "config.json", {"device_id": "syn-device", "agents": entries})
 
-    def round(self, agent: str, at: datetime, failure=None, mismatches=(), failed_batches=(), calls=()) -> None:
-        """一份后台轮记录；calls 给这一轮各次调用的 kind。"""
+    def round(self, agent: str, at: datetime, failure=None, mismatches=(), failed_batches=(), calls=(), next_round_at=None) -> None:
+        """一份后台轮记录；calls 给这一轮各次调用的 kind；next_round_at 是启动程序写的下一轮最早时刻，不给就不写这个键（旧记录）。"""
         stamp = at.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         round_id = f"{stamp}-{hashlib.sha256((agent + stamp).encode()).hexdigest()[:8]}"
         _put(self.home / "rounds" / f"{round_id}.json", {
@@ -92,7 +92,8 @@ class Machine:
             "started_at": _utc(at), "finished_at": _utc(at + timedelta(minutes=3)), "taken": 0, "accepted": 0, "nulls": 0,
             "rejected": 0, "calls": [{"kind": kind} for kind in calls], "mismatches": list(mismatches), "failed_batches": list(failed_batches), "imports": [], "usage": None,
             "exit_code": 1 if failure else 0,
-            "failure": failure, "report": None, "backlog": None})
+            "failure": failure, "report": None, "backlog": None,
+            **({"next_round_at": _utc(next_round_at)} if next_round_at else {})})
 
     def delivered(self, agent: str, rows: list[dict]) -> None:
         fmt = {"claude": CLAUDE, "codex": CODEX}[agent]
@@ -201,6 +202,46 @@ def test_unrecovered_round_failures_report_the_class_period_streak_and_backlog(c
     for words in ("Claude Code", "连续失败 3 轮", "11-17 09:00", "11-17 11:30", "登录失效", "积压 3 条", "重新登录"):
         assert words in failing["text"], words
     assert result["rounds"]["claude"] == {"rounds": 3, "ok": 0, "failed": 3, "queued": 3}
+
+
+def test_a_failing_streak_reports_when_the_next_round_starts_at_the_earliest(checker, collector, machine):
+    machine.config()
+    machine.round("claude", _at("09:00"), {"class": "network", "detail": "model"}, next_round_at=_at("10:00"))
+    machine.round("claude", _at("10:00"), {"class": "login_invalid", "detail": "api 401"}, next_round_at=_at("10:30"))
+    machine.round("codex", _at("09:00"), {"class": "network", "detail": "model"}, next_round_at=_at("10:00"))
+    machine.round("codex", _at("10:00"), {"class": "other", "detail": "timeout"}, next_round_at=_at("12:00"))
+    result = _check(checker, collector, machine)
+
+    claude = _finding(result, "round_failing", "claude")
+    assert claude["next_round_at"] == "2026-11-17T02:30:00Z"
+    assert "下一轮最早 11-17 10:30" in claude["text"]
+    assert "登录好以后半小时内自动恢复" in claude["text"], "最近一轮是登录类的"
+    codex = _finding(result, "round_failing", "codex")
+    assert codex["next_round_at"] == "2026-11-17T04:00:00Z" and "下一轮最早 11-17 12:00" in codex["text"]
+    assert "半小时内自动恢复" not in codex["text"], "最近一轮不是登录类的，间隔照旧翻倍"
+
+
+def test_world_unavailable_last_also_says_it_recovers_within_half_an_hour(checker, collector, machine):
+    machine.config()
+    machine.round("codex", _at("09:00"), {"class": "world_unavailable", "detail": "mcp_not_ready"}, next_round_at=_at("09:30"))
+    text = _finding(_check(checker, collector, machine), "round_failing", "codex")["text"]
+    assert "下一轮最早 11-17 09:30" in text and "登录好以后半小时内自动恢复" in text
+
+
+def test_with_mixed_classes_the_login_note_stands_as_its_own_sentence(checker, collector, machine):
+    machine.config()
+    machine.round("claude", _at("09:00"), {"class": "login_invalid", "detail": "api 401"}, next_round_at=_at("09:30"))
+    machine.round("claude", _at("09:30"), {"class": "network", "detail": "model"}, next_round_at=_at("10:30"))
+    machine.round("claude", _at("10:30"), {"class": "login_invalid", "detail": "api 401"}, next_round_at=_at("11:00"))
+    text = _finding(_check(checker, collector, machine), "round_failing", "claude")["text"]
+    assert "网络恢复后下一轮自动重试。登录好以后半小时内自动恢复。下一轮最早 11-17 11:00。" in text
+
+
+def test_round_records_without_a_next_round_time_leave_it_out(checker, collector, machine):
+    machine.config()
+    machine.round("claude", _at("09:00"), {"class": "login_invalid", "detail": "api 401"})
+    failing = _finding(_check(checker, collector, machine), "round_failing", "claude")
+    assert failing["next_round_at"] is None and "下一轮最早" not in failing["text"]
 
 
 def test_failures_followed_by_a_good_round_are_reported_as_recovered_not_as_failing(checker, collector, machine):

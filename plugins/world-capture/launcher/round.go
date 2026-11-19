@@ -285,6 +285,8 @@ func (c *capturer) round(trigger string) {
 	c.sweepContexts(c.planInput(""))
 	record := Obj("round_id", Str(r.id), "agent", Str(c.agent), "format", Str(c.format), "trigger", Str(trigger), "started_at", Str(r.started),
 		"finished_at", Str(nowISO())).Merge(r.state)
+	// 下一轮最早几点：同一条 gate 规则算出，日进展查漏照这里报，不另写一份规则。
+	record = record.With("next_round_at", gate(append(roundsOfFormat(c.home, c.format), record), nowISO()).next)
 	replaceFile(filepath.Join(c.home, "rounds", r.id+".json"), record.JSON()+"\n", c.work)
 	// 只留最近 400 份。
 	var names []string

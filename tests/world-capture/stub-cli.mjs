@@ -211,7 +211,7 @@ function prepare() {
 function judge() {
   const [targets, submitted, batch] = blocks.slice(-3);
   Object.assign(record, { batch, targets, submitted, time_zone: stdin.match(/^## 时区\n\n(.*)$/m)?.[1] ?? null,
-    rules_present: stdin.includes('## 什么值得记') && stdin.includes('## 逐条提炼') });
+    rules_present: stdin.includes('## 什么值得记') && stdin.includes('## 按会话提炼') });
   const items = candidatesOf(batch);
   if ((scenario.unreadable ?? []).some(text => items.some(item => item.text.includes(text)))) return '这一批我没法按格式回答。';
   const results = [];

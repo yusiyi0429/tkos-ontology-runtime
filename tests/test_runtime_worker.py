@@ -459,3 +459,40 @@ def test_health_is_unhealthy_while_due_tasks_wait_unclaimed(runtime_scope) -> No
         claimed = claim_task(conn, worker_id="backlog-worker", lease_seconds=30, scopes={scope})
     assert claimed is not None and claimed.task_id == task.task_id
     assert health(0)[0] is True
+
+
+def test_an_unexpected_handler_error_logs_only_its_class(monkeypatch, caplog) -> None:
+    import contextlib
+    import logging as _logging
+
+    from memory_service_runtime import worker as worker_module
+
+    marker = f"payload-text-{uuid.uuid4().hex}"
+    task = SimpleNamespace(task_id="task-1", task_type="test.boom", payload={"note": marker}, attempt=1)
+    finalized: dict = {}
+
+    def boom(_task):
+        raise RuntimeError(f"handler saw {marker}")
+
+    def fail_task(_conn, _task, **kwargs):
+        finalized.update(kwargs)
+        return "retryable"
+
+    monkeypatch.setattr(worker_module.db, "set_write_capability", lambda conn: None)
+    monkeypatch.setattr(worker_module, "recover_expired_tasks", lambda conn, scopes: SimpleNamespace(retryable=0, failed=0))
+    monkeypatch.setattr(worker_module, "claim_task", lambda conn, **kwargs: task)
+    monkeypatch.setattr(worker_module, "record_worker_heartbeat", lambda conn, **kwargs: None)
+    monkeypatch.setattr(worker_module, "fail_task", fail_task)
+    config = RuntimeConfig(database_url="postgresql://unused", tenant_id="t", organization_id="o", worker_id="worker-a",
+                           retry_base_seconds=0, retry_max_seconds=0)
+    worker = RuntimeWorker(config, handlers={"test.boom": boom}, connect=lambda: contextlib.nullcontext(object()))
+    caplog.set_level(_logging.INFO, logger="tkos.memory.worker")
+
+    assert worker.run_once() is True
+
+    assert marker not in caplog.text
+    records = [r for r in caplog.records if r.name == "tkos.memory.worker"]
+    assert all(r.exc_info is None for r in records)
+    raised = [r for r in records if "handler raised" in r.getMessage()]
+    assert len(raised) == 1 and "RuntimeError" in raised[0].getMessage()
+    assert finalized["error_code"] == "handler_unexpected_error" and finalized["retryable"] is True

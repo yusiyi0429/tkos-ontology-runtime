@@ -105,11 +105,12 @@ class RuntimeWorker:
             except TaskExecutionError as exc:
                 error_code = exc.code
                 retryable = exc.retryable
-            except Exception:  # task payload and exception text must not enter durable state/log line
-                LOGGER.exception(
-                    "runtime task handler raised task_id=%s task_type=%s",
+            except Exception as exc:
+                LOGGER.error(
+                    "runtime task handler raised task_id=%s task_type=%s error=%s",
                     task.task_id,
                     task.task_type,
+                    type(exc).__name__,
                 )
                 error_code = "handler_unexpected_error"
                 retryable = True

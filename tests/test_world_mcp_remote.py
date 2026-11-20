@@ -35,7 +35,7 @@ from starlette.applications import Starlette  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 
 from memory_service_runtime.governed.errors import GovernedError  # noqa: E402
-from tkos_world_mcp import tracing  # noqa: E402
+from tkos_world_mcp import source_notifications, tracing  # noqa: E402
 from tkos_world_mcp.remote import FACE_SECONDS, KEEP_SECONDS, RemoteTools, create_app  # noqa: E402
 
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -48,12 +48,17 @@ PEOPLE = {"remote-full-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9
           "remote-other-token-for-tests": ("agent", "full", "ac5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           "remote-empty-token-for-tests": ("human", "full", "bc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
           # 和 FULL 同一个主体的另一枚凭证：选面按凭证记，不按主体
-          "remote-full-second-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06")}
-FULL, READ, OTHER, EMPTY, SECOND = PEOPLE
+          "remote-full-second-token-for-tests": ("human", "full", "8c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"),
+          # 和 READ 同一个主体的另一枚只读凭证：同一个进程里另选一次面
+          "remote-read-second-token-for-tests": ("human", "read", "9c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06")}
+FULL, READ, OTHER, EMPTY, SECOND, READ_SECOND = PEOPLE
 SERVICE = {"version": "0.11.1", "build": "20261113.1"}
 READ_TOOLS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state", "world_list_objects",
               "world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record",
               "world_get_action_receipt", "world_get_company_context", "world_get_roster"}
+# 来源提醒（A29）：HTTP 面现有的连接状态端点与那 11 个提醒工具
+CONNECTION = "/v1/world-app/source-notifications/connection"
+NOTIFICATIONS = set(source_notifications.TOOLS)
 
 
 class FakeApi(ThreadingHTTPServer):
@@ -71,6 +76,7 @@ class FakeApi(ThreadingHTTPServer):
         self.snapshot_requests: list[tuple[str, dict]] = []
         self.source_requests: list[tuple] = []
         self.revoked: set[str] = set()  # 吊销了的凭证：哪个路径都答 401
+        self.notifications: str | None = None  # 提醒连接答 200 时的 status（A29）；None 不答这条路径（落到 404）
 
     @property
     def url(self) -> str:
@@ -132,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
             url = httpx.URL(self.path)
             self.server.source_requests.append(("GET", url.path, dict(url.params), None))
             return self.answer(200, {"actor_id": principal})
+        if self.path == CONNECTION and self.server.notifications is not None:
+            return self.answer(200, {"provider": "feishu", "status": self.server.notifications, "binding": None})
         return self.answer(404, {"error": {"code": "NOT_FOUND", "message": self.path}})
 
     def do_POST(self) -> None:
@@ -474,11 +482,18 @@ def test_the_personal_application_is_a_separate_channel_and_forwards_exact_reque
 # （openai/codex#44308，0.167 已核）；initialize 的 instructions 还会摊进每个工具。下面按紧凑 UTF-8 JSON 量，和 Codex
 # 自己的计量不完全一样：11/17 用本机 Codex 实测，这么量 66,917 字节时 62 个工具全在，只剩约 1.5 KB 余量。
 # 所以这里只许不涨：加工具或加长说明之前先删减别处，再用 Codex 实测一遍，才能调这个数。
+# 公司没配飞书适配时少列 11 个提醒工具（A29），另守一份上限，取的是改后的实测值。这份余量只在提醒没配置时有：配置好提醒的
+# 清单仍贴着上面那个数，不能拿它加工具或加长说明。
 APP_TOOLS_BUDGET, APP_TOOL_MAX = 67_000, 7_000
+UNCONFIGURED_TOOLS_BUDGET = 60_164
 
 
-def test_the_personal_application_fits_the_codex_plugin_tool_budget(world) -> None:
-    _, public, _ = world
+@pytest.mark.parametrize("notifications, budget", [("unverified", APP_TOOLS_BUDGET),
+                                                   ("not_configured", UNCONFIGURED_TOOLS_BUDGET)],
+                         ids=["notifications-configured", "notifications-not-configured"])
+def test_the_personal_application_fits_the_codex_plugin_tool_budget(world, notifications, budget) -> None:
+    api, public, _ = world
+    api.notifications = notifications
 
     async def listing():
         async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
@@ -493,7 +508,7 @@ def test_the_personal_application_fits_the_codex_plugin_tool_budget(world) -> No
                                         "inputSchema": tool.input_schema},
                                        ensure_ascii=False, separators=(",", ":")).encode()) for tool in tools}
     assert {"world_get_connection", "world_app_submit_work_item", "world_refresh_state"} <= set(sizes)
-    assert sum(sizes.values()) <= APP_TOOLS_BUDGET, sum(sizes.values())
+    assert sum(sizes.values()) <= budget, sum(sizes.values())
     assert max(sizes.values()) <= APP_TOOL_MAX, max(sizes, key=sizes.get)
 
 
@@ -661,6 +676,49 @@ def test_the_first_tools_list_of_each_session_is_logged_once_as_the_client_recei
     assert all(FULL not in text and READ not in text for text in texts)
 
 
+@pytest.mark.parametrize("token, sibling", [(FULL, SECOND), (READ, READ_SECOND)], ids=["full", "read"])
+def test_without_a_feishu_adapter_the_notification_tools_are_neither_listed_nor_forwarded(world, token, sibling) -> None:
+    """A29：公司没配飞书适配（提醒连接明确答 200 not_configured）时谁也用不了那 11 个提醒工具，/app/mcp 不列，别的工具和
+    配置了时一样；只读凭证只少提醒里的读工具。调一个不列的提醒工具是「没有这个工具」的拒绝，不转发到 HTTP 面。
+    A20 运行日志 tools/list 那一行记的是实际交给客户端的名单与个数。"""
+    api, public, logs = world
+    hidden = "world_app_sources_notification_watches"
+
+    async def listing(credential: str, call: bool) -> tuple[list[str], types.CallToolResult | None]:
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {credential}"}) as http:
+            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    received = [tool.name for tool in (await session.list_tools()).tools]
+                    return received, (await session.call_tool(hidden, {}) if call else None)
+
+    api.notifications = "unverified"  # 同一主体的另一枚凭证先在配置了提醒时列一次，作对照
+    configured, _ = anyio.run(listing, sibling, False)
+    api.notifications = "not_configured"
+    received, refused = anyio.run(listing, token, True)
+    assert set(configured) & NOTIFICATIONS == (NOTIFICATIONS if token == FULL else set(source_notifications.READS))
+    assert set(received) == set(configured) - NOTIFICATIONS
+    assert not [name for name in received if "notification" in name]
+    assert refused.is_error and json.loads(refused.content[0].text)["error"]["code"] == "INVALID_ARGUMENTS"
+    # 两枚凭证选面时各问一次连接，那次调用没有转到 HTTP 面
+    assert [path for path, _, _ in api.seen if path.startswith("/v1/world-app/source-notifications/")] == [CONNECTION] * 2
+    sessions = [[json.loads(line) for line in path.read_text().splitlines()]
+                for path in (logs / "application").glob("*.jsonl")]
+    listed = next(lines[0] for lines in sessions if any(line.get("tool") == hidden for line in lines))
+    assert listed["event"] == "tools/list"
+    assert listed["tools"] == sorted(received) and listed["tool_count"] == len(received)
+
+
+@pytest.mark.parametrize("status", ["unverified", "identity_verified"])
+def test_a_configured_feishu_adapter_keeps_every_notification_tool(world, status) -> None:
+    """A29：配置了飞书适配的公司（本人绑没绑都算）照旧列全部 11 个提醒工具，清单和不问提醒连接时一样。"""
+    api, public, _ = world
+    before, _ = anyio.run(_session, public, SECOND)  # 提醒连接答 404：照旧全列
+    api.notifications = status
+    names, _ = anyio.run(_session, public, FULL)
+    assert NOTIFICATIONS <= names and names == before
+
+
 def test_a_session_belongs_to_the_credential_that_opened_it(world) -> None:
     _, public, _ = world
     accept = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
@@ -755,6 +813,8 @@ def test_on_2026_07_28_every_request_is_a_new_connection_yet_each_credential_tel
         failed, body = _modern_call(public, token)
         assert not failed and body == {"object_id": OBJ, "seen_by": PEOPLE[FULL][2]}
     assert _listed(api) == [f"Bearer {FULL}", f"Bearer {SECOND}"]
+    # 选面时问的提醒连接（A29）随面一起记，和列对象同步
+    assert [auth for path, auth, _ in api.seen if path == CONNECTION] == [f"Bearer {FULL}", f"Bearer {SECOND}"]
     forwarded = [auth for path, auth, _ in api.seen if path == f"/v1/world/objects/{OBJ}"]
     assert forwarded == [f"Bearer {token}" for token in tokens]
     assert [auth for path, auth, _ in api.seen if path == "/v1/whoami"] == [f"Bearer {token}" for token in tokens]
@@ -812,13 +872,16 @@ class Fresh:
 
 
 def test_a_remembered_face_is_chosen_again_after_ten_minutes(tmp_path: Path) -> None:
-    """选面记 FACE_SECONDS（10 分钟），到期重新列对象，scope 升级、HTTP 面恢复都跟得上。时钟是假的。"""
-    listed, now = [], [0.0]
+    """选面记 FACE_SECONDS（10 分钟），到期重新列对象、重新问提醒连接，scope 升级、HTTP 面恢复、提醒配好了都跟得上。
+    时钟是假的。"""
+    listed, probed, now = [], [], [0.0]
 
     def reply(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/world/objects":
             listed.append(request.headers["Authorization"])
             return httpx.Response(200, json={"items": [{"object_id": OBJ, "contract_version": "tkos.world/0.3"}]})
+        if request.url.path == CONNECTION:
+            probed.append(request.headers["Authorization"])
         return httpx.Response(200, json={"object_id": OBJ})
 
     async def calls() -> None:
@@ -834,7 +897,73 @@ def test_a_remembered_face_is_chosen_again_after_ten_minutes(tmp_path: Path) -> 
                 assert not result.is_error
 
     anyio.run(calls)
-    assert listed == [f"Bearer {FULL}"] * 2
+    assert listed == probed == [f"Bearer {FULL}"] * 2
+
+
+def _probed(tmp_path: Path, level: str, answer) -> tuple[set[str], list[tuple[str, str]]]:
+    """经 RemoteTools 列一次工具（2026-07-28 的一个新 Connection，契约 auto），提醒连接那一问交给 answer(request)：交回答复，
+    或抛出 httpx 的异常。交回列出的工具名与 HTTP 面收到的 (路径, Authorization)。"""
+    seen = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.headers["Authorization"]))
+        if request.url.path == "/v1/world/objects":
+            return httpx.Response(200, json={"items": [{"object_id": OBJ, "contract_version": "tkos.world/0.3"}]})
+        if request.url.path == CONNECTION:
+            return answer(request)
+        return httpx.Response(404, json={"error": {"code": "NOT_FOUND", "message": request.url.path}})
+
+    async def listing() -> set[str]:
+        token = AccessToken(token=FULL, client_id=hashlib.sha256(FULL.encode()).hexdigest(), scopes=[],
+                            subject=f"{SCOPE}/{PEOPLE[FULL][2]}", claims={"access_level": level})
+        async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply)) as http:
+            remote = RemoteTools(http, tmp_path, "auto")
+            ctx = SimpleNamespace(session=Fresh(), request=Request({"type": "http", "user": AuthenticatedUser(token)}))
+            return {tool.name for tool in (await remote.list_tools(ctx, None)).tools}
+
+    return anyio.run(listing), seen
+
+
+def _status(value: str):
+    return lambda request: httpx.Response(200, json={"provider": "feishu", "status": value, "binding": None})
+
+
+def _raises(error: type[httpx.TransportError]):
+    def answer(request: httpx.Request) -> httpx.Response:
+        raise error("synthetic failure", request=request)
+    return answer
+
+
+@pytest.mark.parametrize("level", ["full", "read"])
+def test_not_configured_drops_only_the_notification_tools_from_either_face(tmp_path: Path, level: str) -> None:
+    """A29：提醒连接明确答 200 not_configured，这一面只少那 11 个提醒工具；只读凭证只少提醒里的读工具，别的读工具都在。
+    问的是调用者自己的凭证，只问一次。"""
+    configured, _ = _probed(tmp_path / "configured", level, _status("unverified"))
+    names, seen = _probed(tmp_path / "not-configured", level, _status("not_configured"))
+    assert configured & NOTIFICATIONS == (NOTIFICATIONS if level == "full" else set(source_notifications.READS))
+    assert names == configured - NOTIFICATIONS
+    assert [auth for path, auth in seen if path == CONNECTION] == [f"Bearer {FULL}"]
+
+
+@pytest.mark.parametrize("answer", [
+    lambda request: httpx.Response(403, json={"error": {"code": "FORBIDDEN", "message": "no"}}),
+    lambda request: httpx.Response(404, json={"error": {"code": "NOT_FOUND", "message": "no"}}),
+    lambda request: httpx.Response(500, json={"error": {"code": "INTERNAL", "message": "internal error"}}),
+    lambda request: httpx.Response(503, json=GovernedError("SERVICE_BUSY", retry_after=2).body(), headers={"Retry-After": "2"}),
+    _raises(httpx.ReadTimeout),
+    _raises(httpx.ConnectError),
+    lambda request: httpx.Response(200, text="not_configured"),
+    lambda request: httpx.Response(200, json=["not_configured"]),
+    lambda request: httpx.Response(200, json={"provider": "feishu", "binding": None}),
+    _status("something_new"),
+], ids=["403", "404", "500", "503-busy", "timeout", "connect-error", "not-json", "not-an-object", "no-status", "other-status"])
+def test_when_the_notification_connection_does_not_say_not_configured_every_tool_is_listed(tmp_path: Path, answer) -> None:
+    """A29：只有明确的 not_configured 才少列。问不到（403、404、500、答忙、超时、连不上）、答非所问（不是 JSON、不是对象、
+    没有 status）或别的状态，都照旧全列；选面不因此失败，也不报忙。"""
+    configured, _ = _probed(tmp_path / "configured", "full", _status("unverified"))
+    names, seen = _probed(tmp_path / "unknown", "full", answer)
+    assert NOTIFICATIONS <= configured and names == configured
+    assert [path for path, _ in seen].count(CONNECTION) == 1
 
 
 def test_run_logs_older_than_30_days_are_removed_at_most_hourly(tmp_path: Path) -> None:

@@ -50,6 +50,13 @@ def face(base: Face) -> Face:
                    "（含登记、撤销委托）。原 world/0.3 Agent 面在另一条连接保持锁版；不支持代记、凭证或身份管理。登录或工具许可不等于业务确认。")
 
 
+def without_notifications(base: Face) -> Face:
+    # A29：公司没配飞书适配时谁也用不了来源提醒工具，这一面不列也不转发它们；别的不动。
+    def kept(table: dict) -> dict:
+        return {name: value for name, value in table.items() if name not in source_notifications.TOOLS}
+    return replace(base, tools=kept(base.tools), reads=kept(base.reads), posts=kept(base.posts))
+
+
 class ApplicationRunLog(RunLog):
     """来源工具的日志投影已在 RunLog 里、两个入口同一规则；这里不再另加。"""
 

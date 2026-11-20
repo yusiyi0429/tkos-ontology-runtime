@@ -32,6 +32,7 @@ from mcp.server.auth.provider import AccessToken  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 
 from tkos_world_mcp import tracing  # noqa: E402
+from tkos_world_mcp.application import NOTIFICATION_CONNECTION  # noqa: E402
 from tkos_world_mcp.remote import RemoteTools  # noqa: E402
 
 OBJECT, EVENT, SELECTION = (str(uuid4()) for _ in range(3))
@@ -133,10 +134,13 @@ class FakeLangfuse:
 def call(tmp_path, tracer, name, arguments, response, *, version="tkos.world/0.3", display_name=DISPLAY_NAME,
          meta=None):
     """经远程入口的 RemoteTools 办一次工具调用，交回结果、HTTP 面收到的请求、运行日志那一行与运行日志的会话。凭证的
-    claims 同 WorldTokens 认出来的（display_name 为 None 的不带这一项）；meta 是 tools/call 的 _meta。"""
+    claims 同 WorldTokens 认出来的（display_name 为 None 的不带这一项）；meta 是 tools/call 的 _meta。
+    选面时问的提醒连接（A29）照配置了提醒答，不算这次调用转发的请求。"""
     requests = []
 
     def reply(request):
+        if request.url.path == NOTIFICATION_CONNECTION:
+            return httpx.Response(200, json={"status": "unverified"})
         requests.append(request)
         return response(request) if callable(response) else response
 
@@ -739,7 +743,8 @@ def test_a_hop_that_failed_to_open_leaves_the_tool_observation_as_the_parent(tmp
 
 
 def test_choosing_the_contract_version_is_outside_the_tool_call_and_opens_no_hop(tmp_path):
-    """远程入口 auto 选面时列的那一个对象不在工具调用里：不带头、不开跳（C2「不带头的请求」）。"""
+    """远程入口 auto 选面时列的那一个对象不在工具调用里：不带头、不开跳（C2「不带头的请求」）。选面时问的提醒连接（A29）
+    同样不开跳：开了的跳只有工具转发的那一个。"""
     def reply(request):
         if request.url.path == "/v1/world/objects":
             return httpx.Response(200, json={"items": [{"contract_version": "tkos.world/0.3"}]})

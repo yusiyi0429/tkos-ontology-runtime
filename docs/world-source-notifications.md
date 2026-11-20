@@ -30,7 +30,7 @@ World 本人先创建有时限、随机 state challenge；官方登录回调只�
 
 ## 公共入口与配置
 
-独立个人应用入口提供：配置/绑定状态、开始本人官方登录核验、读待确认核验、确认/撤回绑定、对已有来源启用/停用提醒、查询问题/发送状态、触发一次真实 SourceRun 检查及受限重试。MCP 名均以 `world_app_sources_` 开头，参数与响应日志继承 Source 最小投影；code、token、state 和 provider 全文不进日志。所有本人写入口拒绝只读凭证；官方 OAuth 回调由一次性 challenge 授权，不能借回调完成绑定或经营写入。
+独立个人应用入口提供：配置/绑定状态、开始本人官方登录核验、读待确认核验、确认/撤回绑定、对已有来源启用/停用提醒、查询问题/发送状态、触发一次真实 SourceRun 检查及受限重试。MCP 名均以 `world_app_sources_` 开头，参数与响应日志继承 Source 最小投影；code、token、state 和 provider 全文不进日志。公司没配飞书适配（GET `/connection` 答 not_configured）时 `/app/mcp` 不列这 11 个工具（A29）；配好后至多 10 分钟，新开的连接重新列出，已开着的连接要重连。所有本人写入口拒绝只读凭证；官方 OAuth 回调由一次性 challenge 授权，不能借回调完成绑定或经营写入。
 
 HTTP 根为 `/v1/world-app/source-notifications`：GET `/connection`、`/bindings/challenges/{challenge_id}`、`/watches`、`/selections/{selection_id}`；POST `/bindings/prepare`、`/bindings`、`/bindings/revoke`、`/selections/{selection_id}/{enable,disable,evaluate,retry}`。`enable` 使用当前 selection_version，其余来源控制使用 watch 的 expected_version。七个 POST 都属只读凭证拒绝类；GET `/oauth/callback` 属一次性 provider proof 回调，不是业务写入或绑定激活。回调专有中间件会在访问日志前去掉 query，内部只在本次调用内取回 code/state。
 

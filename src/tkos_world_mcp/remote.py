@@ -12,9 +12,13 @@
 - 会话绑定凭证：mcp 库按 (client_id, subject) 把会话绑到开它的那枚凭证上，换一枚凭证拿同一个会话 id 是 404。
   client_id 取凭证的 SHA-256，subject 是 <scope>/<主体>。
 - 选面：TKOS_WORLD_CONTRACT_VERSION 默认 auto，用调用者的凭证列一个对象，按 scope 认契约版本；本人应用只有 0.3 的面，
-  0.2 的 scope 没有工具；只读凭证只留读工具。选出来的面按凭证（摘要）与访问级别记 10 分钟（FACE_SECONDS），只记面、
-  不带凭证（D5：Claude Code 走 MCP 2026-07-28，没有会话，不记的话每个请求都多列一次对象，runtime-api 那边各成一条
-  独立的根 trace）。认不出 scope 的版本时这次没有工具，调用报 CONTRACT_UNKNOWN；列对象时
+  0.2 的 scope 没有工具；只读凭证只留读工具。选出 0.3 的面后再用这枚凭证问一次 GET /v1/world-app/source-notifications/
+  connection（A29）：只有明确答 200 且 status 是 not_configured（公司没配飞书适配），tools、reads、posts 才去掉那 11 个
+  来源提醒工具；别的答复、答忙、连不上都照旧全列，也不让选面失败。选出来的面按凭证（摘要）与访问级别记 10 分钟
+  （FACE_SECONDS），只记面、不带凭证（D5：Claude Code 走 MCP 2026-07-28，没有会话，不记的话每个请求都多列一次对象，
+  runtime-api 那边各成一条独立的根 trace）。提醒连接这一问和列对象一样不在工具调用里，不带 X-Request-ID 与 traceparent，
+  runtime-api 那边也可能各成一条根 trace；它随面一起记，同一凭证 10 分钟至多一次。
+  认不出 scope 的版本时这次没有工具，调用报 CONTRACT_UNKNOWN；列对象时
   HTTP 面答忙，调用报 SERVICE_BUSY 并带要等的秒数。这两种都不记，下次列工具或调用时再认。服务端和 MCP 是同一个版本，
   不比客户端版本（#233 的提示只给本机入口）。
 - 追踪的 sessionId（Langfuse 的会话分组，D5、O4）：tools/call 的 _meta 带 threadId（Codex 有，同一次对话不变；没有
@@ -70,7 +74,8 @@ from tkos_world_cli.cli import AUTO, listed_contract
 
 from . import tracing
 from .server import CONTRACT_VERSIONS, Face, WorldTools, _error, face_for, narrowed
-from .application import ApplicationRunLog, ApplicationTools, face as application_face
+from .application import (NOTIFICATION_CONNECTION, ApplicationRunLog, ApplicationTools, face as application_face,
+                          without_notifications)
 from .tracing import Tracer
 
 TOOL = "tkos-world-mcp-remote"
@@ -155,6 +160,16 @@ class _Bearer:
 
     async def post(self, url: str, **kwargs: Any) -> httpx.Response:
         return await self.http.post(url, headers=self.headers, **kwargs)
+
+
+async def _notifications_unconfigured(http: _Bearer) -> bool:
+    """A29：公司明确没配飞书适配，即提醒连接答 200、正文是对象且 status 为 not_configured。别的答复、答忙、连不上都不算。"""
+    try:
+        response = await http.get(NOTIFICATION_CONNECTION)
+        body = response.json() if response.status_code == 200 else None
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        return False
+    return isinstance(body, dict) and body.get("status") == "not_configured"
 
 
 class _Recent:
@@ -266,6 +281,8 @@ class RemoteTools:
         if selected is None:
             return None
         selected = narrowed(selected, level)
+        if await _notifications_unconfigured(http):
+            selected = without_notifications(selected)
         self.faces.put(key, selected)
         return selected
 

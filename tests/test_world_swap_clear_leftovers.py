@@ -16,6 +16,10 @@ from tests.test_world_swap_image_refs import (FAKE_CURL, KIT, NEW_DEPLOY, OLD_DE
                                               stop_at_preflight, swap_host)
 
 STOPPED = re.compile(r"\.stopped-\d{14}$")
+FAKE_DATE = f"""#!/bin/sh
+if [ "$*" = "+%Y%m%d%H%M%S" ]; then echo "$FAKE_NOW"; else exec {shutil.which('date')} "$@"; fi
+"""
+NOW, ONE_SECOND_LATER = "20261120090000", "20261120090001"
 
 
 def stopped_swap(tmp_path: Path) -> tuple[Path, Path, dict, str]:
@@ -37,8 +41,12 @@ def stopped_names(app: Path) -> list[Path]:
     return sorted(p for p in app.rglob("*") if STOPPED.search(p.name))
 
 
-def clear(host: Path, env: dict) -> subprocess.CompletedProcess:
-    return subprocess.run(["bash", str(host / "h6-clear-leftovers.sh")], capture_output=True, text=True, check=False, env=env)
+def clear(host: Path, env: dict, now: str = NOW) -> subprocess.CompletedProcess:
+    date = host.parent / "bin" / "date"
+    date.write_text(FAKE_DATE, encoding="utf-8")
+    date.chmod(0o755)
+    return subprocess.run(["bash", str(host / "h6-clear-leftovers.sh")], capture_output=True, text=True, check=False,
+                          env={**env, "FAKE_NOW": now})
 
 
 def set_state(tmp_path: Path, **changes) -> None:
@@ -125,8 +133,8 @@ def test_clears_after_everything_is_copied_back_and_h6_h1_no_longer_stop_on_them
     assert len(moved) == 3, done.stdout
     for path in before.values():
         assert not path.exists()
-        renamed = [p for p in stopped_names(app) if p.name.startswith(path.name + ".stopped-")]
-        assert len(renamed) == 1 and f"挪了：{path} → {renamed[0]}" in moved
+        renamed = path.with_name(f"{path.name}.stopped-{NOW}")
+        assert renamed.exists() and f"挪了：{path} → {renamed}" in moved
     # 不删：内容原样在改过名的地方
     assert next(app.glob(".env.bak-*.stopped-*")).read_text(encoding="utf-8") == bak_text == OLD_ENV
     snap = next((app / "releases" / "world-02-20261111.2").glob("deployed.stopped-*"))
@@ -136,7 +144,7 @@ def test_clears_after_everything_is_copied_back_and_h6_h1_no_longer_stop_on_them
     assert "已存在" not in output and "换了： compose.yaml db_admin.py db_backup.sh" in output
     # h1 不再报那两条「已存在」（先回退这一趟 h6 改的，再挪开它新留下的）
     assert subprocess.run(["bash", "-c", command], check=False).returncode == 0
-    assert clear(host, env).stdout.splitlines()[-1] == "LEFTOVERS_CLEARED"
+    assert clear(host, env, ONE_SECOND_LATER).stdout.splitlines()[-1] == "LEFTOVERS_CLEARED"
     bin_dir = tmp_path / "bin"
     (bin_dir / "curl").write_text(FAKE_CURL, encoding="utf-8")
     (bin_dir / "curl").chmod(0o755)
@@ -144,6 +152,18 @@ def test_clears_after_everything_is_copied_back_and_h6_h1_no_longer_stop_on_them
                         env={**env, "LIVE_OPENAPI": openapi("0.11.0")})
     assert "## 4 上传的构建" in h1.stdout, h1.stdout + h1.stderr
     assert "已存在" not in h1.stdout and "空：" in h1.stdout, h1.stdout
+
+
+def test_a_second_clear_in_the_same_second_stops_and_moves_nothing(tmp_path):
+    host, app, env, command = stopped_swap(tmp_path)
+    assert subprocess.run(["bash", "-c", command], check=False).returncode == 0
+    assert clear(host, env).returncode == 0
+    _, command = stop_at_preflight(host, env)
+    assert subprocess.run(["bash", "-c", command], check=False).returncode == 0
+    first = stopped_names(app)
+    done = clear(host, env)
+    assert done.returncode == 2 and done.stdout.splitlines()[-1].endswith(f".stopped-{NOW} 已存在。什么都没挪"), done.stdout
+    assert all(p.exists() for p in leftovers(app).values()) and stopped_names(app) == first
 
 
 def test_nothing_left_is_cleared_without_checking(tmp_path):

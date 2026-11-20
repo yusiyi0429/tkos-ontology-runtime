@@ -15,6 +15,7 @@ from .models import ActionRequest, ActionTarget
 from .routes import bearer
 from .task_writeback_models import Conclusion
 from .world_app_common import Binding, DialogueConfirmation, authorize_binding
+from .world_v03_models import ACTION_PARAMS
 
 
 INTERFACE_VERSION = "tkos.world-app-personal/0.1"
@@ -30,6 +31,16 @@ SupportedAction = Literal[
 ]
 SUPPORTED = frozenset(get_args(SupportedAction))
 router = APIRouter(prefix="/v1/world-app/personal-actions", tags=["world-app-personal-0.1"])
+# 被拒时只交回契约本来公开的约束。pydantic 的 msg 会带出调用者填的值（object_type 的 value_error 就是），input、url 同样不带。
+_PUBLIC_CONSTRAINTS = ("expected", "pattern", "min_length", "max_length")
+
+
+def _rejected(exc: ValidationError, *prefix: str) -> GovernedError:
+    fields = [{"path": ".".join(str(part) for part in (*prefix, *error["loc"])), "type": error["type"],
+               **{key: value for key, value in error.get("ctx", {}).items() if key in _PUBLIC_CONSTRAINTS}}
+              for error in exc.errors(include_url=False, include_input=False)[:5]]
+    return GovernedError("INVALID_REQUEST", "The operation does not satisfy its existing world action model.",
+                         status=422, details={"fields": fields})
 
 
 def _validate_personal_command(command):
@@ -165,6 +176,11 @@ def _check_service_source(conn, ctx, command):
 
 @router.post("/prepare")
 def prepare_personal(body: PreparePersonalAction, token: Annotated[str, Depends(bearer)]):
+    # 先单独校验参数：ActionRequest 里参数报错的位置不带 params 这一层，和信封本身的错分不开。
+    try:
+        ACTION_PARAMS[body.action_type].model_validate(body.params)
+    except ValidationError as exc:
+        raise _rejected(exc, "params") from exc
     try:
         command = ActionRequest.model_validate({
             "contract_version": "tkos.world/0.3", "action_type": body.action_type,
@@ -173,7 +189,7 @@ def prepare_personal(body: PreparePersonalAction, token: Annotated[str, Depends(
         })
         _validate_personal_command(command)
     except ValidationError as exc:
-        raise GovernedError("INVALID_REQUEST", "The operation does not satisfy its existing world action model.", status=422) from exc
+        raise _rejected(exc) from exc
     except ValueError as exc:
         raise GovernedError("INVALID_REQUEST", str(exc), status=422) from exc
     with db.transaction(token) as (conn, ctx):

@@ -81,9 +81,11 @@ _DECLARATION = {"type": ["object", "null"], "description": "写入声明三项�
 _KEY = {"type": "string", "minLength": 16, "maxLength": 128, "description": "幂等键；不给则每次调用生成一个。"}
 # 服务忙（503 SERVICE_BUSY）与证据存储坏了（503 EVIDENCE_UNAVAILABLE）是两回事，附在 /mcp 与本机入口的 instructions 后面；
 # /app/mcp 不带 instructions（Codex 会把它摊进每个工具的预算），同样的话在 world 插件的技能里。
+# EVIDENCE_UNAVAILABLE 的这句另由 finish 附在这个码的返回里（next_step），没加载技能的 Agent 也看得到。
+EVIDENCE_NEXT_STEP = "不是忙（证据存储或数据库不可用），没有等多久的说法：重试一次仍不行就如实告诉用户，不要连续重试。"
 BUSY = ("服务忙时 HTTP 面答 503 SERVICE_BUSY，什么都没有提交，返回里有 retry_after_seconds：读请求等这么多秒后原样重试；"
         "写入等同样的秒数，用返回里交回的 idempotency_key 原样重放同一条命令，不要换键。"
-        "503 EVIDENCE_UNAVAILABLE 不是忙（证据存储或数据库不可用），没有等多久的说法：重试一次仍不行就如实告诉用户，不要连续重试。")
+        f"503 EVIDENCE_UNAVAILABLE {EVIDENCE_NEXT_STEP}")
 
 
 def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -528,6 +530,9 @@ class WorldTools:
         if failed and idempotency_key and isinstance(error, dict) and error.get("retryable") is True:
             # 调用方没给过键（工具生成的），重放全靠这里交回；HTTP 连不上的那条（HTTP_UNAVAILABLE）早就这样做。
             error["idempotency_key"] = idempotency_key
+            text = json.dumps(body, ensure_ascii=False)
+        if code == "EVIDENCE_UNAVAILABLE":
+            error["next_step"] = EVIDENCE_NEXT_STEP
             text = json.dumps(body, ensure_ascii=False)
         shown = None if failed else _shown(name, body)
         if shown is not None:

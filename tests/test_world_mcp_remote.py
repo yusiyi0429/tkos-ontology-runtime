@@ -34,7 +34,7 @@ import anyio  # noqa: E402
 from starlette.applications import Starlette  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 
-from memory_service_runtime.governed.errors import GovernedError  # noqa: E402
+from memory_service_runtime.governed.errors import RETRY, GovernedError  # noqa: E402
 from tkos_world_mcp import source_notifications, tracing  # noqa: E402
 from tkos_world_mcp.remote import FACE_SECONDS, KEEP_SECONDS, RemoteTools, create_app  # noqa: E402
 
@@ -59,6 +59,8 @@ READ_TOOLS = {"world_get_object", "world_get_context", "world_get_events", "worl
 # 来源提醒（A29）：HTTP 面现有的连接状态端点与那 11 个提醒工具
 CONNECTION = "/v1/world-app/source-notifications/connection"
 NOTIFICATIONS = set(source_notifications.TOOLS)
+# world-mcp 自己答忙时的两句，和 HTTP 面答忙的逐字相同（A33）
+BUSY_RETRY = {"read": RETRY["SERVICE_BUSY"].read, "write": RETRY["SERVICE_BUSY"].write}
 
 
 class FakeApi(ThreadingHTTPServer):
@@ -67,6 +69,7 @@ class FakeApi(ThreadingHTTPServer):
         self.seen: list[tuple[str, str, str]] = []  # (路径, Authorization, User-Agent)
         self.busy = False  # 认凭证的 whoami 回 503 SERVICE_BUSY
         self.list_busy = 0  # 接下来这么多次列对象回 503 SERVICE_BUSY
+        self.evidence_down = False  # 取对象回 503 EVIDENCE_UNAVAILABLE（真错误处理器给出的形状）
         self.assignments = [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
         self.service: object = SERVICE  # whoami 的 service（A18）；None 表示不给这一项（早于 v0.11.1 的服务端）
         self.company_name: object = COMPANY_NAME  # whoami 的 scope.company_name（A27）；None 表示不给这一项（更早的服务端）
@@ -128,6 +131,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/v1/world/objects?"):
             items = [] if principal == PEOPLE[EMPTY][2] else [{"object_id": OBJ, "contract_version": "tkos.world/0.3"}]
             return self.answer(200, {"items": items})
+        if self.path == f"/v1/world/objects/{OBJ}" and self.server.evidence_down:
+            return self.answer(503, GovernedError("EVIDENCE_UNAVAILABLE").body())
         if self.path == f"/v1/world/objects/{OBJ}":
             return self.answer(200, {"object_id": OBJ, "seen_by": principal})
         if self.path == f"/v1/action-receipts/{RECEIPT}" and self.server.recorded:
@@ -753,7 +758,7 @@ def test_when_world_is_busy_the_answer_says_so_and_passes_the_wait_on(world) -> 
                           json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert response.status_code == 503 and response.headers["Retry-After"] == "2"
     assert response.json()["error"] == {"code": "SERVICE_BUSY", "message": "world is busy; retry later.",
-                                        "retryable": True, "retry_after_seconds": 2}
+                                        "retryable": True, "retry_after_seconds": 2, "retry": BUSY_RETRY}
 
 
 def test_busy_while_telling_the_contract_says_busy_and_is_not_remembered(world) -> None:
@@ -762,10 +767,21 @@ def test_busy_while_telling_the_contract_says_busy_and_is_not_remembered(world) 
     names, result = anyio.run(_session, public, FULL, "world_get_object")
     assert names == set()
     assert result["error"] == {"code": "SERVICE_BUSY", "message": "world is busy; retry later.",
-                               "retryable": True, "retry_after_seconds": 2}
+                               "retryable": True, "retry_after_seconds": 2, "retry": BUSY_RETRY}
     api.list_busy = 1  # 只有列工具撞上忙：同一会话里调工具时重新认出契约
     names, result = anyio.run(_session, public, FULL, "world_get_object")
     assert names == set() and result == {"object_id": OBJ, "seen_by": PEOPLE[FULL][2]}
+
+
+def test_evidence_unavailable_says_what_to_do_and_stays_not_retryable(world) -> None:
+    """/app/mcp 不带 instructions，没加载技能的 Agent 只看得到返回体：证据存储不可用时返回里自带怎么办（A33）。"""
+    api, public, _ = world
+    api.evidence_down = True
+    _, result = anyio.run(_session, public, FULL, "world_get_object")
+    error = result["error"]
+    assert error["code"] == "EVIDENCE_UNAVAILABLE" and error["message"] == "Required evidence could not be verified."
+    assert "不是忙" in error["next_step"] and "重试一次" in error["next_step"] and "如实告诉用户" in error["next_step"]
+    assert "retryable" not in error and "retry_after_seconds" not in error and "idempotency_key" not in error
 
 
 def test_a_scope_whose_contract_cannot_be_told_gets_no_tools(world) -> None:

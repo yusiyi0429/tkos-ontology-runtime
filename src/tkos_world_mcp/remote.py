@@ -48,6 +48,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
 import time
 import hashlib
+import json
 import os
 from pathlib import Path
 import secrets
@@ -69,6 +70,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from memory_service_runtime.governed.errors import GovernedError
 from tkos_world_cli import user_agent
 from tkos_world_cli.cli import AUTO, listed_contract
 
@@ -94,6 +96,11 @@ class WorldUnavailable(Exception):
     def __init__(self, reason: str, retry_after: int | None = None) -> None:
         super().__init__(reason)
         self.retry_after = retry_after
+
+
+def _busy(seconds: int | None) -> dict:
+    """本层自己答的忙，和 HTTP 面答忙同形：retry 两句取自同一份 RETRY 登记（governed/errors.py）。"""
+    return GovernedError("SERVICE_BUSY", "world is busy; retry later.", retry_after=seconds).body()
 
 
 def _busy_seconds(response: httpx.Response) -> int | None:
@@ -316,7 +323,7 @@ class RemoteTools:
         try:
             tools = await self.tools_for(ctx)
         except WorldUnavailable as exc:
-            text = _error("SERVICE_BUSY", "world is busy; retry later.", retryable=True, retry_after_seconds=exc.retry_after)
+            text = json.dumps(_busy(exc.retry_after), ensure_ascii=False)
             return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
         if tools is None:
             text = _error("CONTRACT_UNKNOWN", "Could not tell this scope's contract version (tkos.world/0.2 or 0.3); "
@@ -328,9 +335,7 @@ class RemoteTools:
 async def _unavailable(request: Request, exc: Exception) -> JSONResponse:
     if isinstance(exc, WorldUnavailable) and exc.retry_after:
         # 认凭证这一步最先撞上忙：忙就照实说并转交 Retry-After，不说成连不上。
-        return JSONResponse({"error": {"code": "SERVICE_BUSY", "message": "world is busy; retry later.",
-                                       "retryable": True, "retry_after_seconds": exc.retry_after}},
-                            status_code=503, headers={"Retry-After": str(exc.retry_after)})
+        return JSONResponse(_busy(exc.retry_after), status_code=503, headers={"Retry-After": str(exc.retry_after)})
     if isinstance(exc, WorldUnavailable):
         return JSONResponse({"error": {"code": "HTTP_UNAVAILABLE", "message": "world is unavailable; try again."}},
                             status_code=503)

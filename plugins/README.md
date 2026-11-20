@@ -28,11 +28,11 @@
    codex plugin add world@tkos-world
    ```
 
-2. 重启 Codex，用 `/hooks` 审核并信任插件的 hook。
+2. 重启 Codex。
 3. 登录 world，只需登录一次：运行 `codex mcp login world`，会打开浏览器。登录页上点「用飞书登录」，在飞书里确认就行；也可以填邮箱和密码。
 4. 登录后对 Agent 说「核对 world 的身份和可用能力」，看显示的是不是你本人和正确的公司。刚登录的那个对话里 Agent 可能还看不到 world 的工具，再问一次；不行就新开一个对话。
 
-Codex 每次启动都会更新市场和已装的插件，不用另外设置。插件更新改动了 hook 时，新的 hook 要你再用一次 `/hooks` 信任后才会运行。
+Codex 每次启动都会更新市场和已装的插件，不用另外设置。
 
 ## world 调用会记进 Langfuse
 

@@ -1,6 +1,6 @@
 # world 接入包
 
-工程包版本：0.12.9。需要 world 服务 v0.12.6 及以上。0.12.9 起「开始采集」调 world-capture 0.2.0 的 `bin/` 包装，更早的版本照旧调 `hooks/` 里的脚本，行为不变；0.12.8 只把这句最低服务版本跟着线上改成 v0.12.5，行为不变；0.12.7 起核对身份时报公司名（`scope.company_name`，world 服务 v0.12.4 起返回；没设时才报内部标识）；0.12.6 起已切换到本机采集的人，日进展照旧记飞书、`extra_sources` 和当天会上的结论，日终按采集记下的事件写快照，查漏另报本机采集的后台轮失败、Codex 钩子没在跑、这台机器不支持采集、迁移时找不到原文的条目和组件在采集时的暂停；0.12.5 起登录页可以「用飞书登录」，邮箱和密码照旧能用，飞书第一次对不上 world 账号时把页面给的 `union_id` 交给管理员；world 服务 v0.12.3 起 Codex 里能看到 world 的全部工具（之前只看得到一部分，基础工具和提交、核对类的看不到）。0.12.4 起刚登录时看不到 world 的工具，Agent 会先请本人再问一次或新开对话，不再说成服务端缺工具，并写明需要的 world 服务版本；0.12.3 起 Claude Code 里的连接改回 `plugin:world:world`（桌面端连接器显示 World），从 0.12.2 更新后要重新登录一次；0.12.2 曾把 Claude Code 里的连接键改成 `app`，更新后要重新登录一次；0.12.1 只改了措辞，行为不变。0.12.0 起带 `world-ask`（问事）和 `world-daily`（写日报，收集会话的脚本随包带），本人动作支持登记、撤销委托，老入口 2026-11-20 下线；0.11.2 起 Claude Code 也能后台自动整理待提炼（macOS），整理技能只记对得上目标验收条目的事；各技能写明服务忙（503 `SERVICE_BUSY`）时怎么等、怎么重放，与证据存储不可用分开；0.11.0 起有本机采集组件的“原来源 Agent 在线提炼”技能，组件安装、登录与真实运行另行验收。
+工程包版本：0.12.9。需要 world 服务 v0.12.6 及以上。待填 起不再带 hook：它们只为已下线的 World Capture 组件做后台自动提炼，删了以后会话里不再空跑脚本，Codex 装上或更新本包也不用再在 `/hooks` 里信任；0.12.9 起「开始采集」调 world-capture 0.2.0 的 `bin/` 包装，更早的版本照旧调 `hooks/` 里的脚本，行为不变；0.12.8 只把这句最低服务版本跟着线上改成 v0.12.5，行为不变；0.12.7 起核对身份时报公司名（`scope.company_name`，world 服务 v0.12.4 起返回；没设时才报内部标识）；0.12.6 起已切换到本机采集的人，日进展照旧记飞书、`extra_sources` 和当天会上的结论，日终按采集记下的事件写快照，查漏另报本机采集的后台轮失败、Codex 钩子没在跑、这台机器不支持采集、迁移时找不到原文的条目和组件在采集时的暂停；0.12.5 起登录页可以「用飞书登录」，邮箱和密码照旧能用，飞书第一次对不上 world 账号时把页面给的 `union_id` 交给管理员；world 服务 v0.12.3 起 Codex 里能看到 world 的全部工具（之前只看得到一部分，基础工具和提交、核对类的看不到）。0.12.4 起刚登录时看不到 world 的工具，Agent 会先请本人再问一次或新开对话，不再说成服务端缺工具，并写明需要的 world 服务版本；0.12.3 起 Claude Code 里的连接改回 `plugin:world:world`（桌面端连接器显示 World），从 0.12.2 更新后要重新登录一次；0.12.2 曾把 Claude Code 里的连接键改成 `app`，更新后要重新登录一次；0.12.1 只改了措辞，行为不变。0.12.0 起带 `world-ask`（问事）和 `world-daily`（写日报，收集会话的脚本随包带），本人动作支持登记、撤销委托，老入口 2026-11-20 下线；0.11.2 起 Claude Code 也能后台自动整理待提炼（macOS），整理技能只记对得上目标验收条目的事；各技能写明服务忙（503 `SERVICE_BUSY`）时怎么等、怎么重放，与证据存储不可用分开；0.11.0 起有本机采集组件的“原来源 Agent 在线提炼”技能，组件安装、登录与真实运行另行验收。
 
 本包提供远程连接、身份与能力核对、工作查询与普通事实记录，以及获准工作来源归位、对话内单项 Task 修改、本人门、创建/指派、生命周期操作和委托登记与撤销。使用既有 world 账号，问事、记事、办门不需要安装 Python、配置环境变量或维护脚本；用 `world-daily` 写日报和日终查漏要本机有 Python。
 
@@ -55,16 +55,10 @@
 
 本机 World Capture 组件显示“待提炼”时，可在对应 Agent 中显式调用 `world-source-extract`（Codex `$world-source-extract`，Claude Code `/world:world-source-extract`，pi `/skill:world-source-extract`）。Agent 只处理自己格式的条目，经本机通道交回 null 或有限结果，组件用自己的连接送出；Agent 全部关闭时保持待提炼并显示覆盖缺口。
 
-**自动提炼（macOS，Codex、Claude Code 与 pi）。** 插件给 Codex 和 Claude Code 各带一份 hook 配置（`hooks/codex.json`、`hooks/claude.json`，各只被自己的 Agent 加载），给 pi 带一个扩展 `hooks/pi.ts`（要本人装，见下），三者共用 `hooks/auto-extract.sh <agent> <事件>`：会话开始、每轮结束、会话结束时只读组件的通道描述文件、问组件一次。组件正在采集调用它的这个 Agent 的会话（描述文件里的来源格式与它一致；Claude Code 的 hook 不替 Codex 或 pi 整理，反过来也一样）、有待提炼，且最早一条已等 30 分钟以上（或本会话结束）时，hook 在后台另起一轮：Codex 用 `codex exec --ephemeral --ignore-user-config`，Claude Code 用 `claude -p --no-session-persistence --safe-mode`，pi 用 `pi -p --no-session -ne`（这两种都在一个空的临时目录里、清空环境运行）；三种都不留会话文件，也不加载本人的配置、MCP 和插件 hook（pi 不加载本人的扩展、技能和提示词模板）。Codex 那一轮只能读组件目录；Claude Code 和 pi 那一轮读不到主目录、临时目录和外接卷，只放行组件目录和本轮临时目录；pi 没有内置沙箱，那一轮只有随包的整理轮扩展 `hooks/pi-round.ts` 注册的一个工具 `world_channel_curl`（内置 bash 不注册），它只放行访问组件通道的单行 `curl`，每条命令去掉代理变量、放进 macOS 的 `sandbox-exec`，网络只到通道那一个端口；三种都写不了组件目录，网络只到 127.0.0.1；每轮最多 5 批、每批 20 条，交回后结束，不打扰当前对话。同一时间只跑一轮。时间、条数和用量记在组件里，窗口「详细信息」可看可关；关闭后回到手动调用。Codex 首次安装插件、以及之后插件更新改动 hook 时，要在 Codex 里审核并信任一次。Windows、Grok，以及没装扩展的 pi，仍用上面的手动调用。
-
 **在 pi 里装整理技能。** pi 从 `~/.pi/agent/skills/<名>/SKILL.md` 发现技能。把克隆下来的公开仓库 world-plugin 里的 `world/skills/world-source-extract` 链接过去，以后在仓库里拉新版就跟着更新，不用再装：
 
 - macOS：`mkdir -p ~/.pi/agent/skills && ln -s "<world-plugin 仓库>/world/skills/world-source-extract" ~/.pi/agent/skills/world-source-extract`
 - Windows PowerShell：`New-Item -ItemType Directory -Force "$HOME\.pi\agent\skills" | Out-Null; New-Item -ItemType Junction -Path "$HOME\.pi\agent\skills\world-source-extract" -Target "<world-plugin 仓库>\world\skills\world-source-extract"`
-
-要 pi 也在后台自动整理（只限 macOS），再把扩展链接进 pi 的扩展目录；装了才有后台轮，没装就仍是手动调用。扩展按链接指向的真实位置找同目录的脚本，所以要链接，不要复制：
-
-- macOS：`mkdir -p ~/.pi/agent/extensions && ln -s "<world-plugin 仓库>/world/hooks/pi.ts" ~/.pi/agent/extensions/world-auto-extract.ts`
 
 清单校验、隔离的真实 MCP 协议测试与成员在干净客户端完成安装登录是不同检查。各参考客户端及系统组合的实际安装、登录、来源覆盖与跨端连续性由验收记录确认，不能从包格式校验推定通过。
 

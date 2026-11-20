@@ -4,6 +4,5 @@
   "description": "连接 world、查询和记录工作，选择获准来源归位 Task，逐项办理本人操作并跨 Agent 恢复。",
   "author": { "name": "ExampleOrg" },
   "skills": "./skills/",
-  "mcpServers": "./.mcp.json",
-  "hooks": "./hooks/claude.json"
+  "mcpServers": "./.mcp.json"
 }

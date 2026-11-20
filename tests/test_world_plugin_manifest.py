@@ -1,4 +1,4 @@
-"""world 与 world-capture 插件包：整棵公开树通过发布检查，每个技能目录都有同名 SKILL.md，钩子配置各自固定。"""
+"""world 与 world-capture 插件包：整棵公开树通过发布检查，每个技能目录都有同名 SKILL.md，world 不带钩子，world-capture 的钩子配置各自固定。"""
 import importlib.util
 import json
 import re
@@ -54,36 +54,12 @@ def test_skills_and_readme_point_only_at_packaged_skills():
         assert named <= packaged, (path.relative_to(PLUGIN), named - packaged)
 
 
-def _hook_commands(path: Path) -> list[str]:
-    hooks = json.loads(path.read_text(encoding="utf-8"))["hooks"]
-    return [hook["command"] for groups in hooks.values() for group in groups for hook in group["hooks"]]
-
-
-def test_codex_manifest_loads_its_own_hook_file_and_calls_the_shared_script_as_codex():
-    manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))
-    assert manifest["hooks"] == "./hooks/codex.json"
-    assert not (PLUGIN / "hooks/hooks.json").exists()
-    commands = _hook_commands(PLUGIN / "hooks/codex.json")
-    assert len(commands) == 3
-    for event, command in zip(("SessionStart", "Stop", "SessionEnd"), commands):
-        assert command == f'sh "${{PLUGIN_ROOT}}/hooks/auto-extract.sh" codex {event}'
-    assert (PLUGIN / "hooks/auto-extract.sh").is_file()
-
-
-def test_claude_manifest_loads_its_own_hook_file_and_calls_the_shared_script_as_claude():
-    manifest = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
-    assert manifest["hooks"] == "./hooks/claude.json"
-    hooks = json.loads((PLUGIN / "hooks/claude.json").read_text(encoding="utf-8"))["hooks"]
-    assert list(hooks) == ["SessionStart", "Stop", "SessionEnd"]
-    assert hooks["SessionStart"][0]["matcher"] == "startup|resume"
-    for event, groups in hooks.items():
-        [hook] = groups[0]["hooks"]
-        assert hook["command"] == f'sh "${{CLAUDE_PLUGIN_ROOT}}/hooks/auto-extract.sh" claude {event}'
-        assert hook["timeout"] == 10
-
-
-def test_hooks_directory_holds_only_the_two_named_hook_files_never_a_default_hooks_json():
-    assert sorted(path.name for path in (PLUGIN / "hooks").glob("*.json")) == ["claude.json", "codex.json"]
+def test_world_plugin_brings_no_hooks():
+    """world 插件不带钩子：Codex 装上或更新 world 不用再审核信任 hook，会话里也不空跑脚本。
+    清单里没写 hooks 时 Claude Code 仍会加载默认的 hooks/hooks.json，所以整个 hooks/ 目录都不能有。"""
+    assert not (PLUGIN / "hooks").exists()
+    for name in ("plugin.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json"):
+        assert "hooks" not in json.loads((PLUGIN / name).read_text(encoding="utf-8")), name
 
 
 def _servers(path: Path) -> dict[str, dict]:

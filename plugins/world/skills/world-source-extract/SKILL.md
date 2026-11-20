@@ -5,7 +5,7 @@ description: 本机 World Capture 组件显示“待提炼”时使用；由原�
 
 本技能只在本机 World Capture 组件已启用时有用。组件用自己的 world 连接送出结果；你不取得、不打印组件的 world 令牌，组件也不读你的凭据。建议本人显式调用（Codex `$world-source-extract`，Claude Code `/world:world-source-extract`，pi `/skill:world-source-extract`，其他 Agent `/world-source-extract`），这样这次提炼会话本身不会再被采集成新的待提炼。
 
-Codex 或 Claude Code 在 macOS 上装了 world 插件（pi 要另把插件的 `hooks/pi.ts` 链接进 `~/.pi/agent/extensions/`）、组件里没关「自动整理」时，待提炼等够 30 分钟或会话结束，插件会在后台另起一轮自动跑本技能（只放行组件目录和本轮临时目录、只连 127.0.0.1，一轮最多 5 批、每批 20 条）；本人不用再手动调用。pi 没装这个扩展时没有后台自动整理，待提炼要本人在 pi 里手动调用 `/skill:world-source-extract`。`/v1/pending` 返回的 `targets[]` 是本人所选 Task/Mission 的当前版本，带着它们的验收条目和近期已记事实，判断标准见「什么值得记」。
+`/v1/pending` 返回的 `targets[]` 是本人所选 Task/Mission 的当前版本，带着它们的验收条目和近期已记事实，判断标准见「什么值得记」。
 
 ## 只处理自己的格式
 
@@ -69,6 +69,6 @@ Windows PowerShell 没有 heredoc，且管道可能改写中文编码：先用�
 
 ## 服务忙
 
-这里说的是核对时调的 world 工具，组件本机通道的 503（`authorization_unavailable`、`target_unavailable` 等）仍按上面停止；world 插件的后台自动整理轮没有 world 连接，不走这一节。
+这里说的是核对时调的 world 工具，组件本机通道的 503（`authorization_unavailable`、`target_unavailable` 等）仍按上面停止。
 
 `world_app_sources_imports`、`world_app_sources_result`、`world_app_sources_runs` 都只读，不写任何东西。返回 `SERVICE_BUSY`（503，服务忙，什么都没提交，带 `retry_after_seconds`）时，先等够这些秒，再用原参数原样重读；仍忙就按新给的秒数再等，最多三轮，之后停止核对，如实说明 world 服务忙。`EVIDENCE_UNAVAILABLE`（证据存储或数据库不可用）不是忙，没有等多久的说法，如实说明，不连续重试。两种情况都说读回未核实，已交回和组件已送出的照实分开说；这不是组件没送出，也不是 world 没接收，不要因此向组件重交。

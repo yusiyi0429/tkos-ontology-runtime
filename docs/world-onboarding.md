@@ -17,14 +17,14 @@
 
 经插件的每次调用都会记进维护方自建的 Langfuse，记什么、谁能看、留多久见 [world 插件指南里的「world 调用会记进 Langfuse」](../plugins/world/README.md#world-调用会记进-langfuse)。
 
-插件新版本从同一个公开仓库自动到达。Claude Code 要先打开该市场的自动更新（下文「装插件，登录一次，核对身份」里有），打开后新版本在会话开始后约 10 分钟内下载，下次启动生效；Codex 每次启动时更新市场和已装的插件，不用设置，插件的 hook 有改动时要在 `/hooks` 里重新信任一次，信任前新的 hook 不运行。本机来源组件使用产品更新入口。签名渠道未配置、工具缺失或服务尚未升级时交维护方处理，日常成员无需安装 Python、编辑配置或执行命令补正常流程。源码可用、连接成功和真实升级/业务验收分别核对。
+插件新版本从同一个公开仓库自动到达。Claude Code 要先打开该市场的自动更新（下文「装插件，登录一次，核对身份」里有），打开后新版本在会话开始后约 10 分钟内下载，下次启动生效；Codex 每次启动时更新市场和已装的插件，不用设置。本机来源组件使用产品更新入口。签名渠道未配置、工具缺失或服务尚未升级时交维护方处理，日常成员无需安装 Python、编辑配置或执行命令补正常流程。源码可用、连接成功和真实升级/业务验收分别核对。
 
 ## 装插件，登录一次，核对身份
 
 下面由你本人的 Agent（Codex 或 Claude Code）在你的电脑上做，改动前你在对话里确认。维护方不代改你的配置。从公开仓库装，不再收压缩包：
 
 - Claude Code：`claude plugin install world --marketplace example-org/world-plugin`。然后让你的 Agent 在 `~/.claude/settings.json` 的 `extraKnownMarketplaces` 下，给 `tkos-world` 加上 `"autoUpdate": true`，改之前它会先问你。重启，运行 `claude mcp login plugin:world:world` 登录一次（会打开浏览器）。
-- Codex：`codex plugin marketplace add example-org/world-plugin`，再 `codex plugin add world@tkos-world`（也可以在 `/plugins` 里装）。重启 Codex，在 `/hooks` 里信任一次插件的 hook，运行 `codex mcp login world` 登录一次（会打开浏览器）。
+- Codex：`codex plugin marketplace add example-org/world-plugin`，再 `codex plugin add world@tkos-world`（也可以在 `/plugins` 里装）。重启 Codex，运行 `codex mcp login world` 登录一次（会打开浏览器）。
 - 之前用压缩包装过 world 插件的，先删本地来源：`claude plugin uninstall world@tkos-world-local`，再 `claude plugin marketplace remove tkos-world-local`。
 - 登录填邮箱、密码，选公司。没设过密码的，按上文先向管理员要邀请码。然后问一句「核对 world 的身份和可用能力」，确认显示的是你本人。连不上时先看浏览器能不能打开 `https://world.example.com/v1/health`。
 

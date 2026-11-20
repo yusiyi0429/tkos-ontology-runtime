@@ -8,7 +8,7 @@
 
 ## 包格式与构建
 
-`plugins/world` 包含 Agent Plugins 根清单和 Codex、Claude Code 兼容清单。全部连接通过远程 HTTPS 与 OAuth，包内没有 token 和环境变量插值。接入技能随包分发；`world-daily` 带两个收集本机会话的 Python 脚本，由技能按需运行；`hooks/` 里是本机采集组件用的自动整理 hook。
+`plugins/world` 包含 Agent Plugins 根清单和 Codex、Claude Code 兼容清单。全部连接通过远程 HTTPS 与 OAuth，包内没有 token 和环境变量插值。接入技能随包分发；`world-daily` 带两个收集本机会话的 Python 脚本，由技能按需运行；包内不带 hook。
 
 维护方可在仓库的 `plugins` 目录运行标准 ZIP 构建：
 

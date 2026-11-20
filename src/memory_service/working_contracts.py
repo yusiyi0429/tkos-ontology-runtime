@@ -1,10 +1,3 @@
-"""Frozen v1 contracts for the six Working Memory object types.
-
-The governed write service consumes these declarations directly.
-
-- ``required_content`` : the non-empty content fields each object type must carry; every create and
-  version append checks them via ``working._validate_object_content``.
-"""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -16,7 +9,6 @@ AGREEMENT_DISPOSITIONS: tuple[str, ...] = ("strategic_mission", "close")
 
 @dataclass(frozen=True)
 class WorkingObjectSpec:
-    """One object type's v1 contract, frozen against service behavior."""
 
     object_type: str
     required_content: tuple[str, ...]
@@ -42,12 +34,10 @@ OBJECT_TYPES = frozenset(SPECS)
 
 
 def spec(object_type: str) -> WorkingObjectSpec:
-    """Return the frozen contract for one object type (KeyError on unknown)."""
     return SPECS[object_type]
 
 
 def missing_required_content(object_type: str, content: Mapping[str, object] | None) -> tuple[str, ...]:
-    """Return required fields whose persisted values are absent or blank strings."""
     if content is None:
         return spec(object_type).required_content
     missing: list[str] = []

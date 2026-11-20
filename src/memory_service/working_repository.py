@@ -1,4 +1,3 @@
-"""Persistence primitives and read projections for Working Memory."""
 from __future__ import annotations
 
 from typing import Any

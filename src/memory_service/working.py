@@ -1,7 +1,3 @@
-"""Working Memory governed writes on a caller-owned transaction.
-
-Enforces typed version transitions, scoped human confirmation, and frozen source integrity.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -24,7 +20,6 @@ from memory_service.working_contracts import (
     OBJECT_TYPES,
     missing_required_content,
 )
-# get_* / list_chains 是对外再导出：Clark 与 src/adapter 通过 working.* 读取，本模块自身不用。
 from memory_service.working_repository import (  # noqa: F401
     _VERSION_UUID_KEYS, _dictcur, _stringify,
     get_chain, get_current_version, get_latest_confirmed_version,
@@ -34,23 +29,20 @@ from memory_service.working_repository import (  # noqa: F401
 
 _lock_current_version = lock_current_version
 
-# Re-export stable public constants while keeping working_contracts as their sole declaration.
 AGREEMENT_DISPOSITIONS: frozenset[str] = frozenset(_AGREEMENT_DISPOSITIONS)
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
-# Required Agreement disposition for each downstream object type.
 _MISSION_LIKE_DISPOSITION = {"Strategic Mission": "strategic_mission", "Close": "close"}
 
 
-# 异常
 
 
 class WorkingMemoryError(Exception):
-    """Working Memory 服务层错误基类。"""
+    pass
 
 
 class NotHumanApproverError(WorkingMemoryError):
-    """Confirmation and transition actors must be real human users."""
+    pass
 
 
 class ActorOutOfScopeError(WorkingMemoryError):
@@ -74,11 +66,11 @@ class VersionNotFoundError(WorkingMemoryError):
 
 
 class InvalidObjectTypeError(WorkingMemoryError):
-    """The referenced object or version type is invalid for the operation."""
+    pass
 
 
 class CrossChainReferenceError(WorkingMemoryError):
-    """A referenced object belongs to a different chain."""
+    pass
 
 
 class FormationError(WorkingMemoryError):
@@ -86,35 +78,35 @@ class FormationError(WorkingMemoryError):
 
 
 class IssueStateTransitionError(WorkingMemoryError):
-    """The Issue state transition is invalid or non-monotonic."""
+    pass
 
 
 class AlreadyConfirmedError(WorkingMemoryError):
-    """目标版本行已经是 confirmed，不能重复确认（"单调"）。"""
+    pass
 
 
 class NotAPartyError(WorkingMemoryError):
-    """The confirmer is not a party to this Agreement version."""
+    pass
 
 
 class AlreadyConfirmedByPartyError(WorkingMemoryError):
-    """同一人对同一 Agreement 版本重复确认（PRIMARY KEY (agreement_record_id, confirmer) 兜底）。"""
+    pass
 
 
 class EmptyPartiesError(WorkingMemoryError):
-    """An Agreement version must have at least one party."""
+    pass
 
 
 class InvalidDispositionError(WorkingMemoryError):
-    """Agreement disposition must be strategic_mission or close."""
+    pass
 
 
 class NotConfirmedError(WorkingMemoryError):
-    """引用的版本行尚未 confirmed，不能作为承接/确认依据。"""
+    pass
 
 
 class DispositionMismatchError(WorkingMemoryError):
-    """Agreement disposition does not match the downstream object type."""
+    pass
 
 
 class SourceRefImmutableError(WorkingMemoryError):
@@ -122,14 +114,13 @@ class SourceRefImmutableError(WorkingMemoryError):
 
 
 class InvalidSourceRefError(WorkingMemoryError):
-    """来源引用参数不合法（如 content_hash_snapshot 不是 sha256 十六进制格式）。"""
+    pass
 
 
 class SourceRefDriftError(WorkingMemoryError):
-    """来源引用的摘录与哈希快照不一致，拒绝确认。"""
+    pass
 
 
-# 内部帮助函数
 
 
 def _validate_object_content(object_type: str, content: dict[str, Any]) -> None:
@@ -161,7 +152,6 @@ def _require_human(
         raise NotHumanApproverError(str(exc)) from exc
 
 
-# 普通提案（非确认）允许的 actor kind；确认路径仍只允许 human。
 _PROPOSER_KINDS = frozenset({"human", "agent_service"})
 
 
@@ -169,7 +159,6 @@ def _require_proposer(
     conn, user_id, *, tenant_id: str, organization_id: str,
     field_name: str = "created_by", lock: bool = False,
 ) -> None:
-    """统一的 actor-in-scope 校验：普通提案允许 human / agent_service，失败即零写入。"""
     try:
         kind = require_actor(
             conn,
@@ -187,22 +176,11 @@ def _require_proposer(
         )
 
 
-# ---------------------------------------------------------------------------
-# 写入口授权读取（scoped lookup + 事务内行锁）
-#
-# actor 与目标 chain/object/version 的同 tenant/org JOIN 一次完成授权：目标缺失、
-# actor 缺失、actor 跨 scope 在 SQL 层同为零行，统一泛化错误，不泄露外部 chain_id、
-# object_type、status、disposition 等元数据。FOR SHARE/FOR UPDATE 行锁持有至调用方
-# 事务 commit，消除"校验后、写入前"的身份/目标 TOCTOU 窗口。
-# ---------------------------------------------------------------------------
 
 _TARGET_OR_ACTOR_ERROR = "目标不存在或 actor 不属于其 tenant/organization scope"
 
 
 def _canonical_uuid(value) -> uuid.UUID | None:
-    """Python 侧 UUID 规范化：非法输入返回 None（由调用处映射为与 missing 完全同文的
-    泛化领域错误，不送 PG、不毒化调用方事务）；合法输入返回 canonical ``uuid.UUID``，
-    SQL 一律绑定该值而非原始替代表示。"""
     try:
         return uuid.UUID(str(value))
     except (ValueError, AttributeError, TypeError):
@@ -308,12 +286,6 @@ def _authorized_version(
 
 
 def _validate_issue_ref(conn, *, chain_id, issue_id) -> None:
-    """Require an Issue identity in the given chain (chain_id constrained in SQL).
-
-    非法 UUID 在 Python 侧预校验：与不存在同为 ObjectNotFoundError 泛化文案，不送 PG。
-    跨链/跨 scope 与不存在同为零行：泛化错误，不泄露外部对象的任何元数据。
-    FOR SHARE 锁持有至调用方事务结束，消除“校验后、挂载前”的目标 TOCTOU 窗口。
-    """
     canonical_issue_id = _canonical_uuid(issue_id)
     canonical_chain_id = _canonical_uuid(chain_id)
     if canonical_issue_id is None or canonical_chain_id is None:
@@ -331,7 +303,6 @@ def _validate_issue_ref(conn, *, chain_id, issue_id) -> None:
 
 
 def _assert_source_refs_fresh(conn, record_id) -> None:
-    """确认前验证服务自有的冻结摘录与 SHA-256 快照互相一致。"""
     rows = conn.execute(
         """SELECT fragment_id, excerpt_snapshot, content_hash_snapshot
            FROM wm_version_source_refs WHERE record_id = %s""",
@@ -347,12 +318,6 @@ def _assert_source_refs_fresh(conn, record_id) -> None:
 def _validate_confirmed_agreement_ref(
     conn, agreement_record_id, expected_disposition: str, chain_id, expected_issue_id=None,
 ) -> dict:
-    """Require a confirmed Agreement in the given chain (SQL-scoped) with the expected disposition.
-
-    非法 UUID 在 Python 侧预校验：与不存在同为 VersionNotFoundError 泛化文案，不送 PG。
-    chain_id 在 SQL 层约束：跨链/跨 scope 与不存在同为零行，泛化错误不泄露外部元数据。
-    FOR SHARE OF v, o 锁持有至调用方事务结束，消除“校验后、承接前”的 TOCTOU 窗口。
-    """
     canonical_record_id = _canonical_uuid(agreement_record_id)
     canonical_chain_id = _canonical_uuid(chain_id)
     if canonical_record_id is None or canonical_chain_id is None:
@@ -394,11 +359,6 @@ def _validate_confirmed_agreement_ref(
 
 
 def _validate_confirmed_judgment_ref(conn, judgment_record_id, *, chain_id, issue_id) -> dict:
-    """Require a confirmed Judgment version in the given chain (SQL-scoped) and Issue.
-
-    非法 UUID 在 Python 侧预校验：与不存在同为 VersionNotFoundError 泛化文案，不送 PG；
-    FOR SHARE OF v, o 锁持有至调用方事务结束（TOCTOU 防护）。
-    """
     canonical_record_id = _canonical_uuid(judgment_record_id)
     canonical_chain_id = _canonical_uuid(chain_id)
     if canonical_record_id is None or canonical_chain_id is None:
@@ -441,10 +401,6 @@ def _create_object_with_first_version(
     confirmed_judgment_record_id=None,
     agreement_record_id=None,
 ) -> dict:
-    """Insert one stable object and its first version without updating either row.
-
-    A Python-generated UUID lets an Issue self-anchor ``issue_id`` in the initial INSERT.
-    """
     if object_type not in OBJECT_TYPES:
         raise InvalidObjectTypeError(f"非法 object_type：{object_type!r}，必须 ∈ {sorted(OBJECT_TYPES)}")
     _validate_object_content(object_type, content)
@@ -460,7 +416,6 @@ def _create_object_with_first_version(
         _validate_issue_ref(conn, chain_id=chain_id, issue_id=issue_id)
         real_issue_id = issue_id
 
-    # 写入绑定 canonical UUID（上游已完成授权/校验，严格 helper 无 raw fallback）。
     canonical_chain_id = _require_canonical_uuid(chain_id)
     canonical_created_by = _require_canonical_uuid(created_by)
     canonical_issue_id = _require_canonical_uuid(real_issue_id) if real_issue_id is not None else None
@@ -504,11 +459,9 @@ def _create_object_with_first_version(
     }
 
 
-# 建链 + 首 Signal（全局不变量）
 
 
 def _validate_chain_title(title: str) -> str:
-    """Normalize a chain title and reject characters that break inline-reference syntax."""
     if not isinstance(title, str):
         raise WorkingMemoryError(f"链 title 必须是字符串，实际类型 {type(title).__name__}")
     # 先在【原始 title】上拒绝任何位置的换行/控制字符，再 strip：
@@ -537,14 +490,11 @@ def create_chain_with_first_signal(
     tenant_id: str,
     organization_id: str,
 ) -> dict:
-    """Insert a chain and its first Signal atomically in the caller-owned transaction."""
     _validate_object_content("Signal", signal_content)
     title = _validate_chain_title(title)
-    # actor 校验先于任何写入（scoped SQL + FOR SHARE）：失败时本函数不产生部分记录。
     _require_proposer(
         conn, created_by, tenant_id=tenant_id, organization_id=organization_id, lock=True
     )
-    # 授权通过即说明 created_by 已被 Python 规范：后续写入一律绑定 canonical 值。
     created_by = _require_canonical_uuid(created_by)
 
     try:
@@ -575,10 +525,7 @@ def create_chain_with_first_signal(
 
 
 def create_signal(conn, *, chain_id, content: dict[str, Any], created_by) -> dict:
-    """Append one independent, stable Signal object to an existing chain."""
-    # actor 与目标链的同 scope JOIN 授权读取（FOR SHARE）：缺失/跨 scope 泛化错误。
     _authorized_chain(conn, chain_id=chain_id, actor_id=created_by)
-    # 授权后统一 canonical：后续 INSERT 不绑定原始替代表示。
     chain_id = _require_canonical_uuid(chain_id)
     created_by = _require_canonical_uuid(created_by)
     return _create_object_with_first_version(
@@ -586,7 +533,6 @@ def create_signal(conn, *, chain_id, content: dict[str, Any], created_by) -> dic
     )
 
 
-# 通用版本 CAS 追加（旧版本行业务列永不 UPDATE）
 
 
 def append_version(
@@ -599,13 +545,7 @@ def append_version(
     confirmed_judgment_record_id=None,
     agreement_record_id=None,
 ) -> dict:
-    """Append one CAS version after locking the current version.
-
-    State changes use dedicated operations; compatible Judgment and Agreement refs are revalidated.
-    """
     obj = _authorized_object(conn, object_id=object_id, actor_id=created_by)
-    # 授权后统一 canonical（严格 helper，无 raw fallback）：后续版本 INSERT / parties 复制
-    # INSERT 不绑定原始替代表示。
     object_id = _require_canonical_uuid(object_id)
     created_by = _require_canonical_uuid(created_by)
     object_type = obj["object_type"]
@@ -627,11 +567,8 @@ def append_version(
 
     if object_type == "Agreement":
         if confirmed_judgment_record_id is None:
-            # 继承值来自 DB 行（_stringify 后的 canonical 字符串），可直接绑定。
             confirmed_judgment_record_id = current["confirmed_judgment_record_id"]
         else:
-            # 显式传入先 canonicalize 再比较/校验：非法 UUID 与不存在/跨链同文泛化；
-            # urn/无连字符等表示与当前值等价时不触发多余的重校验，INSERT 绑定 uuid.UUID。
             canonical_ref = _canonical_uuid(confirmed_judgment_record_id)
             if canonical_ref is None:
                 raise VersionNotFoundError("confirmed_judgment_record_id 指向的版本行不存在或不在本链")
@@ -647,7 +584,6 @@ def append_version(
 
     if object_type in ("Strategic Mission", "Close"):
         if agreement_record_id is None:
-            # 继承值来自 DB 行，可直接绑定。
             agreement_record_id = current["agreement_record_id"]
         else:
             canonical_ref = _canonical_uuid(agreement_record_id)
@@ -712,7 +648,6 @@ def append_version(
     }
 
 
-# Issue：formation + 状态机
 
 
 def form_issue(
@@ -725,10 +660,8 @@ def form_issue(
     created_by,
     extra_content: dict[str, Any] | None = None,
 ) -> dict:
-    """Create a potential Issue and link at least one same-chain Signal."""
     if not signal_object_ids:
         raise FormationError("Issue 创建必须关联至少一条同链 Signal")
-    # actor 与目标链的同 scope JOIN 授权读取（FOR SHARE）：缺失/跨 scope 泛化错误。
     _authorized_chain(conn, chain_id=chain_id, actor_id=created_by)
 
     seen: set[str] = set()
@@ -736,14 +669,10 @@ def form_issue(
     created_by = _require_canonical_uuid(created_by)
     for sid in signal_object_ids:
         canonical_sid = _canonical_uuid(sid)
-        # 按 canonical 形式去重：urn/大写/无连字符形式的同一 Signal 只关联一次。
         sid_key = str(canonical_sid) if canonical_sid is not None else str(sid)
         if sid_key in seen:
             continue
         seen.add(sid_key)
-        # 非法 UUID 与不存在同文；chain_id 在 SQL 层约束（跨链/跨 scope 与不存在同为
-        # 零行，泛化错误）；FOR SHARE 锁持有至调用方事务结束（TOCTOU 防护）。
-        # SQL 绑定 canonical uuid.UUID，不绑定原始替代表示。
         if canonical_sid is None or canonical_chain_id is None:
             raise ObjectNotFoundError("formation 来源对象不存在或不在本链")
         signal_row = conn.execute(
@@ -774,7 +703,6 @@ def form_issue(
 
 
 def list_issue_signals(conn, issue_object_id) -> list[str]:
-    """Return the Signals from which an Issue was formed."""
     rows = conn.execute(
         "SELECT signal_object_id FROM wm_issue_signals WHERE issue_object_id=%s ORDER BY noted_at",
         (issue_object_id,),
@@ -785,13 +713,10 @@ def list_issue_signals(conn, issue_object_id) -> list[str]:
 def advance_issue_to_strategic(
     conn, issue_object_id, *, confirmed_by, transition_note: str | None = None,
 ) -> dict:
-    """Advance a potential Issue to a human-confirmed strategic version."""
-    # actor 与目标对象的同 scope JOIN 授权读取（FOR SHARE）：缺失/跨 scope 泛化错误。
     obj = _authorized_object(
         conn, object_id=issue_object_id, actor_id=confirmed_by,
         field_name="confirmed_by", human_only=True,
     )
-    # 授权后统一 canonical：Issue 新版本 INSERT 不绑定原始替代表示。
     issue_object_id = _require_canonical_uuid(issue_object_id)
     confirmed_by = _require_canonical_uuid(confirmed_by)
     if obj["object_type"] != "Issue":
@@ -825,18 +750,13 @@ def advance_issue_to_strategic(
     }
 
 
-# Judgment
 
 
 def create_judgment(
     conn, *, chain_id, issue_id, statement: str, responsible_party: str, created_by,
     extra_content: dict[str, Any] | None = None,
 ) -> dict:
-    # actor 与目标链的同 scope JOIN 授权读取（FOR SHARE）：缺失/跨 scope 泛化错误。
     _authorized_chain(conn, chain_id=chain_id, actor_id=created_by)
-    # 授权后统一 canonical：对象/版本 INSERT 不绑定原始替代表示。
-    # issue_id 由下游 _validate_issue_ref（_create_object_with_first_version 内）做
-    # Python 侧规范化与泛化错误映射，INSERT 前再严格 canonicalize。
     chain_id = _require_canonical_uuid(chain_id)
     created_by = _require_canonical_uuid(created_by)
     content = {**(extra_content or {}), "statement": statement, "responsible_party": responsible_party}
@@ -847,10 +767,7 @@ def create_judgment(
 
 
 def confirm_judgment(conn, judgment_record_id, *, confirmed_by) -> dict:
-    """Judgment 属于 confirmation_required_types，unconfirmed→confirmed 单调、原位更新确认元数据。"""
-    # actor 与目标版本行的同 scope JOIN 授权读取（FOR UPDATE OF v）：缺失/跨 scope 泛化错误。
     row = _authorized_version(conn, record_id=judgment_record_id, actor_id=confirmed_by)
-    # 授权后统一 canonical：确认 UPDATE 不绑定原始替代表示。
     judgment_record_id = _require_canonical_uuid(judgment_record_id)
     confirmed_by = _require_canonical_uuid(confirmed_by)
     if row["object_type"] != "Judgment":
@@ -867,7 +784,6 @@ def confirm_judgment(conn, judgment_record_id, *, confirmed_by) -> dict:
     return {"record_id": str(judgment_record_id), "confirmation_status": "confirmed", "confirmed_by": str(confirmed_by)}
 
 
-# Agreement：创建 + parties + 逐人确认
 
 
 def create_agreement(
@@ -883,19 +799,11 @@ def create_agreement(
     added_by=None,
     extra_content: dict[str, Any] | None = None,
 ) -> dict:
-    """Create an unconfirmed Agreement and non-empty parties in one transaction.
-
-    ``confirmed_judgment_record_id`` must identify a confirmed Judgment in the same chain and Issue.
-    """
     if disposition not in AGREEMENT_DISPOSITIONS:
         raise InvalidDispositionError(f"disposition 必须 ∈ {sorted(AGREEMENT_DISPOSITIONS)}，实际 {disposition!r}")
     if not party_ids:
         raise EmptyPartiesError("Agreement 版本创建时 parties 不能为空")
-    # actor 与目标链的同 scope JOIN 授权读取（FOR SHARE OF c, u）：缺失/跨 scope 泛化错误。
-    # added_by 显式给出且与 created_by 不同时，同样要求落在同一 scope（加行锁）。
     chain = _authorized_chain(conn, chain_id=chain_id, actor_id=created_by)
-    # 授权后统一 canonical（严格 helper，无 raw fallback）：后续校验比较与全部 INSERT
-    # 不绑定原始替代表示（urn/大写/无连字符等同一人不重复校验、不重复 INSERT）。
     chain_id = _require_canonical_uuid(chain_id)
     created_by = _require_canonical_uuid(created_by)
     if added_by is not None:
@@ -910,9 +818,6 @@ def create_agreement(
                 lock=True,
             )
         added_by = _require_canonical_uuid(added_by)
-    # issue_id / confirmed_judgment_record_id 由下游校验器做 Python 规范化与泛化错误映射
-    #（非法值与 missing 同文，不送 PG），INSERT 前由 _create_object_with_first_version
-    # 严格 canonicalize。
     _validate_confirmed_judgment_ref(conn, confirmed_judgment_record_id, chain_id=chain_id, issue_id=issue_id)
 
     # Validate every human party before INSERT so a swallowed exception cannot commit a partial object.
@@ -928,7 +833,6 @@ def create_agreement(
             organization_id=chain["organization_id"],
             lock=True,
         )
-        # 校验通过后按 canonical 形式去重并入库：同一人的 urn/大写/无连字符表示只 INSERT 一次。
         seen.add(str(_require_canonical_uuid(party)))
 
     content: dict[str, Any] = {**(extra_content or {}), "statement": statement, "disposition": disposition}
@@ -949,8 +853,6 @@ def create_agreement(
 
 
 def confirm_agreement(conn, agreement_record_id, *, confirmer, note: str | None = None) -> dict:
-    """Record one party confirmation and confirm the Agreement when every party has signed."""
-    # actor 与目标版本行的同 scope JOIN 授权读取（FOR UPDATE OF v）：缺失/跨 scope 泛化错误。
     version_row = _authorized_version(
         conn, record_id=agreement_record_id, actor_id=confirmer, field_name="confirmer"
     )
@@ -972,7 +874,6 @@ def confirm_agreement(conn, agreement_record_id, *, confirmer, note: str | None 
         )
         party_ids = {str(r["party"]) for r in cur.fetchall()}
     if not party_ids:
-        # 结构上不该发生（创建时已强制非空），防御性报错而非静默通过
         raise EmptyPartiesError(f"Agreement 版本 {agreement_record_id} 的 parties 名单为空（数据不一致）")
     if str(confirmer) not in party_ids:
         raise NotAPartyError(f"{confirmer} 不在 Agreement 版本 {agreement_record_id} 的确认人名单中")
@@ -1011,22 +912,17 @@ def confirm_agreement(conn, agreement_record_id, *, confirmer, note: str | None 
     }
 
 
-# Strategic Mission / Close：承接 confirmed Agreement
 
 
 def create_mission(
     conn, *, chain_id, issue_id, title: str, outcome: str, owner: str, boundary: str,
     agreement_record_id, created_by, extra_content: dict[str, Any] | None = None,
 ) -> dict:
-    # actor 与目标链的同 scope JOIN 授权读取（FOR SHARE）：缺失/跨 scope 泛化错误。
     _authorized_chain(conn, chain_id=chain_id, actor_id=created_by)
     _validate_confirmed_agreement_ref(
         conn, agreement_record_id, _MISSION_LIKE_DISPOSITION["Strategic Mission"], chain_id,
         expected_issue_id=issue_id,
     )
-    # 授权/校验后统一 canonical：对象/版本 INSERT 不绑定原始替代表示。
-    # issue_id / agreement_record_id 已经 _validate_confirmed_agreement_ref 做 Python 规范化
-    # 与泛化错误映射，INSERT 前由 _create_object_with_first_version 严格 canonicalize。
     chain_id = _require_canonical_uuid(chain_id)
     created_by = _require_canonical_uuid(created_by)
     content = {**(extra_content or {}), "title": title, "outcome": outcome, "owner": owner, "boundary": boundary}
@@ -1040,15 +936,10 @@ def create_close(
     conn, *, chain_id, issue_id, reason: str, assumptions: str, monitor: str, reopen_condition: str,
     agreement_record_id, created_by, extra_content: dict[str, Any] | None = None,
 ) -> dict:
-    """Create an unconfirmed Close without changing the Issue or chain state."""
-    # actor 与目标链的同 scope JOIN 授权读取（FOR SHARE）：缺失/跨 scope 泛化错误。
     _authorized_chain(conn, chain_id=chain_id, actor_id=created_by)
     _validate_confirmed_agreement_ref(
         conn, agreement_record_id, _MISSION_LIKE_DISPOSITION["Close"], chain_id, expected_issue_id=issue_id,
     )
-    # 授权/校验后统一 canonical：对象/版本 INSERT 不绑定原始替代表示。
-    # issue_id / agreement_record_id 已经 _validate_confirmed_agreement_ref 做 Python 规范化
-    # 与泛化错误映射，INSERT 前由 _create_object_with_first_version 严格 canonicalize。
     chain_id = _require_canonical_uuid(chain_id)
     created_by = _require_canonical_uuid(created_by)
     content = {
@@ -1062,14 +953,7 @@ def create_close(
 
 
 def confirm_close(conn, close_record_id, *, confirmed_by, transition_note: str | None = None) -> dict:
-    """Atomically confirm Close, append a closed Issue version, and close the chain.
-
-    All three writes share the caller's transaction, so no committed state can contain a confirmed
-    Close while its Issue remains strategic.
-    """
-    # actor 与目标版本行的同 scope JOIN 授权读取（FOR UPDATE OF v）：缺失/跨 scope 泛化错误。
     close_row = _authorized_version(conn, record_id=close_record_id, actor_id=confirmed_by)
-    # 授权后统一 canonical：确认 UPDATE 与 Issue 新版本 INSERT 不绑定原始替代表示。
     close_record_id = _require_canonical_uuid(close_record_id)
     confirmed_by = _require_canonical_uuid(confirmed_by)
     if close_row["object_type"] != "Close":
@@ -1086,18 +970,14 @@ def confirm_close(conn, close_record_id, *, confirmed_by, transition_note: str |
         raise VersionNotFoundError(f"Issue {issue_object_id} 没有任何版本行（数据不一致）")
     if issue_current["issue_state"] == "closed":
         raise IssueStateTransitionError(f"Issue {issue_object_id} 已经是 closed 状态")
-    # confirm_close 是 Issue 的确认时刻之一（新版本直接 confirmed），同样需要比对 Issue 当前版
-    # Validate source freshness for the Issue as well as the Close version.
     _assert_source_refs_fresh(conn, issue_current["record_id"])
 
-    # 1. Close 版本行确认（唯一允许的原位 UPDATE：确认元数据）
     conn.execute(
         """UPDATE wm_object_versions SET confirmation_status='confirmed', confirmed_by=%s, confirmed_at=now()
            WHERE record_id=%s AND confirmation_status='unconfirmed'""",
         (confirmed_by, close_record_id),
     )
 
-    # 2. Create a confirmed closed Issue version from the previous business content.
     new_content = dict(issue_current["content"])
     if transition_note is not None:
         new_content["transition_note"] = transition_note
@@ -1112,7 +992,6 @@ def confirm_close(conn, close_record_id, *, confirmed_by, transition_note: str |
          Jsonb(new_content), confirmed_by, confirmed_by),
     )
 
-    # 3. 链状态：closed
     conn.execute(
         "UPDATE wm_issue_chains SET status='closed', closed_at=now() WHERE chain_id=%s",
         (chain_id,),
@@ -1130,25 +1009,12 @@ def confirm_close(conn, close_record_id, *, confirmed_by, transition_note: str |
     }
 
 
-# Frozen source references
 
 
 def attach_source_ref(
     conn, record_id, *, actor, fragment_id, ordinal: int, excerpt_snapshot: str,
     content_hash_snapshot: str, source_locator_snapshot: dict[str, Any] | None = None,
 ) -> dict:
-    """Attach one frozen source ref to an unconfirmed version.
-
-    ``actor`` 必填（keyword-only）：一次 scoped version+object+chain+users JOIN 完成授权
-    并持有行锁（FOR UPDATE OF v / FOR SHARE OF o, c, u）；human/agent_service 可给未确认
-    版本加 ref。target missing、跨 scope actor、非法 record UUID 统一为不含
-    ID/type/status 的 VersionNotFoundError 泛化文案；非法 actor 在 Python 侧拦截，不送
-    PG。object/chain/tenant/org 全部从 scoped row 派生，不接受调用方 scope。
-
-    ``fragment_id`` 只是冻结的外部标识：本阶段没有可信 fragment registry，不伪造
-    fragment scope 校验（真正的 Evidence scope 校验在 P2E）；仅做 Python 侧 UUID
-    规范化，非法时 InvalidSourceRefError，事务保持可读。
-    """
     if ordinal < 1:
         raise InvalidSourceRefError("ordinal 必须 >= 1")
     if not excerpt_snapshot:
@@ -1166,8 +1032,6 @@ def attach_source_ref(
             conn, record_id=record_id, actor_id=actor, field_name="actor", human_only=False
         )
     except ActorOutOfScopeError as exc:
-        # target missing / 跨 scope actor / 非法 record 或 actor UUID 同文泛化，
-        # 不泄露外部 ID、type、status、disposition。
         raise VersionNotFoundError("版本行不存在或不在调用者 scope") from exc
     if version_row["confirmation_status"] == "confirmed":
         raise SourceRefImmutableError(
@@ -1195,7 +1059,6 @@ def attach_source_ref(
 
 
 def list_source_refs(conn, record_id) -> list[dict]:
-    """Return frozen source refs in ordinal order without joining live fragments."""
     with _dictcur(conn) as cur:
         cur.execute(
             """SELECT record_id, fragment_id, ordinal, excerpt_snapshot, content_hash_snapshot,
@@ -1207,11 +1070,9 @@ def list_source_refs(conn, record_id) -> list[dict]:
     return [_stringify(r, ("record_id", "fragment_id")) for r in rows]
 
 
-# Read-only retrieval
 
 
 def list_chain_current_versions_by_type(conn, chain_id, object_type: str) -> list[dict]:
-    """Return current versions of one object type in a chain."""
     if object_type not in OBJECT_TYPES:
         raise InvalidObjectTypeError(f"非法 object_type：{object_type!r}")
     return _list_chain_current_versions_by_type(conn, chain_id, object_type)

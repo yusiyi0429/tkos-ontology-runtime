@@ -1,4 +1,3 @@
-"""Actor checks shared by Memory governance write paths."""
 from __future__ import annotations
 
 import uuid
@@ -38,13 +37,6 @@ def require_actor(
     field_name: str = "actor",
     lock: bool = False,
 ) -> str:
-    """Return the actor kind, failing closed on absence or a scope mismatch.
-
-    tenant/org scope 在 SQL 层约束（不存在与跨 scope 同为零行，泛化错误不泄露目标
-    是否存在）；``lock=True`` 时对 actor 行 FOR SHARE，锁在事务内持有至 commit，
-    防止校验后、写入前的并发身份变更（TOCTOU）。非法 UUID 等输入统一转换为稳定
-    领域错误，不外泄 psycopg 的类型错误细节。
-    """
     if (tenant_id is None) != (organization_id is None):
         raise ValueError("tenant_id and organization_id must be supplied together")
     canonical_user_id = _canonical_uuid(user_id, field_name=field_name)

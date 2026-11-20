@@ -11,7 +11,8 @@
 #   5 whoami（第一个读取目录的 ops-verify）、openapi 版本与关键接口；5b 公司全局取材一次（冒烟 scope 的 ops-verify），
 #     打印耗时（外接后每条语句多一次跨机往返，看它）。第 3 步的读取和这两步只用 ops-verify（ops_reader.py），不借别的主体的凭证；
 #   6 使用采样；7 对外（经 Nginx）：授权服务元数据、/app/mcp 的受保护资源元数据与无令牌 401、登录页 200；
-#     老入口 /mcp 2026-11-18 下线（A13）：它答 410，它的受保护资源元数据不再给（404 或 410）。
+#     老入口 /mcp 2026-11-18 下线（A13）：它答 410，它的受保护资源元数据不再给（404 或 410）；
+#     老命令行的自更新 11/20 停发：/v1/world/client 与 /v1/world/client/wheel 不带令牌也答 410（进程会答 401）。
 #   会改什么：不写库（读取会更新所用凭证的使用采样 last_used_*，这是正常认证的副作用）；只在本目录写 after-*.json、writes-*.tsv。
 #   成功标记：最后一行 VERIFY_OK（有已解释的差异时，上面会逐条列出「解释得了：…」，请人工过一眼）。失败：逐项打印 FAIL，
 #     最后 VERIFY_FAILED（退出码 1），不中途停。凭证只从文件读、不打印；业务内容不打印。
@@ -226,6 +227,9 @@ s5, _, _ = call("POST", "/mcp", INIT, MCP_HEADERS)
 s6, _, _ = call("GET", "/.well-known/oauth-protected-resource/mcp")
 result["/mcp"] = {"retired": s5, "resource_metadata": s6}
 ok = ok and s5 == 410 and s6 in (404, 410)
+retired = {path: call("GET", path)[0] for path in ("/v1/world/client", "/v1/world/client/wheel")}
+result["client_update"] = retired
+ok = ok and set(retired.values()) == {410}
 s4, _, _ = call("GET", "/oauth/login")
 result["login_page"] = s4
 ok = ok and s4 == 200

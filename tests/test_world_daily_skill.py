@@ -46,6 +46,11 @@ def _templates(skill: Path) -> list[tuple[str, dict]]:
     return [(kind, json.loads(body)) for kind, body in _TEMPLATE.findall(text)]
 
 
+def _docs(skill: Path) -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8")
+            for path in (skill / "SKILL.md", *sorted((skill / "references").glob("*.md")))}
+
+
 def _tools(version: str) -> dict:
     pytest.importorskip("mcp")
     from tkos_world_mcp import tools_v02, tools_v03
@@ -111,11 +116,11 @@ def test_daily_event_follows_the_four_cell_template(skill):
     positions = [text.index(cell) for cell in CELLS]
     assert positions == sorted(positions)
     payloads = (skill / "references" / "payloads.md").read_text(encoding="utf-8")
-    skill = (skill / "SKILL.md").read_text(encoding="utf-8")
-    for doc in (skill, payloads):
+    write = (skill / "references" / "write.md").read_text(encoding="utf-8")
+    for doc in (write, payloads):
         assert all(cell in doc for cell in CELLS)
         assert "在已覆盖来源中未见" in doc
-    assert "（Agent 初步判断）" in skill and "（Agent 初步判断）" in text
+    assert "（Agent 初步判断）" in write and "（Agent 初步判断）" in text
 
 
 def test_execution_template_keeps_its_own_daily_item_and_carries_the_rest(skill):
@@ -141,11 +146,12 @@ def test_refs_take_the_revision_number_not_the_concurrency_version(skill):
     business = object_view(head, revision, {}, responsible=[])["business"]
     assert (business["version"], business["object_version"]) == (2, 3)
     assert business["blocks"][0]["ref"].startswith(f"{object_id}@2#")  # 读投影自己给的引用也钉在修订序号上
-    for doc in (skill / "SKILL.md", skill / "references" / "payloads.md"):
+    for doc in (skill / "references" / "write.md", skill / "references" / "payloads.md"):
         text = doc.read_text(encoding="utf-8")
         lines = [line for line in text.splitlines() if "引用写成" in line or "版本取" in line]
         assert lines and all("@<version>" in line or "`version`" in line for line in lines), doc.name
-        assert "@<object_version>" not in text, doc.name
+    for name, text in _docs(skill).items():
+        assert "@<object_version>" not in text, name
 
 
 # ---------------------------------------------------------------------------------------- collect_sessions
@@ -411,16 +417,18 @@ def test_progress_is_scoped_by_the_work_itself_and_session_dirs_only_narrow_what
     """收集范围按方法侧 10/22 的写法：只写和本人负责的公司经营目标、Mission 及其相关 Task 直接相关的工作，按工作内容和
     任务的实际关联判，不按工具、本机目录，判断不了的不写。session_dirs（拆解侧 10/22 的建议）只缩小读取的范围，不是判断
     依据；建配置时照本人说的目录写，不自己猜。各处不再说「TKOS 项目」。"""
-    skill = (skill / "SKILL.md").read_text(encoding="utf-8")
-    assert "TKOS 项目" not in skill and "TKOS 的工作" not in skill and "TKOS 的目录" not in skill
+    docs = _docs(skill)
+    for name, text in docs.items():
+        assert "TKOS 项目" not in text and "TKOS 的工作" not in text and "TKOS 的目录" not in text, name
+    skill = docs["SKILL.md"]
     assert "公司经营目标、Mission 及其相关 Task" in skill
     scope = skill.split("## 收集范围")[1].split("## 配置")[0]
     assert all(label in scope for label in ("**纳入**", "**不纳入**", "**怎么判**"))
     assert "不按会话在哪个工具" in scope and "判断不了" in scope and "不决定算不算进展" in scope
-    setup = skill.split("## 配置")[1].split("## 每次运行")[0]
-    assert "不要替本人加它" not in setup and "不要自己猜" in setup and "只缩小读取的范围" in setup
+    config, setup = skill.split("## 配置")[1].split("## 每次运行")[0], docs["setup.md"]
+    assert "不要替本人加它" not in config + setup and "不要自己猜" in config and "只缩小读取的范围" in config
     assert "要不要只读某些目录下的会话" in setup and "照着写进 `session_dirs`" in setup
-    collect = skill.split("### 1. 收集今天的进展")[1].split("### 2. 按目标对象整理")[0]
+    collect = docs["write.md"].split("## 1. 收集今天的进展")[1].split("## 2. 按目标对象整理")[0]
     assert "按「收集范围」判" in collect and "没有 `session_dirs`" in collect and "提醒" in collect
 
 
@@ -431,22 +439,70 @@ def _skill(skill: Path) -> str:
     return (skill / "SKILL.md").read_text(encoding="utf-8")
 
 
+def _ref(skill: Path, name: str) -> str:
+    return (skill / "references" / name).read_text(encoding="utf-8")
+
+
+def _step_zero(text: str) -> str:
+    return text.split("### 0. ")[1].split("\n## ")[0]
+
+
 def test_step_zero_takes_the_route_from_the_scripts_mode_and_not_from_the_agents_own_judgement(skill):
-    skill = _skill(skill)
-    step_zero = skill.split("### 0. ")[1].split("\n### ")[0]
+    docs = _docs(skill)
+    skill = docs["SKILL.md"]
+    step_zero = _step_zero(skill)
     assert all(word in step_zero for word in ("`mode`", "`check_only`", "`write`", "`capture_switch`", "不自己判断"))
     rule, = [line for line in skill.split("## 不做的事")[1].split("## 收集范围")[0].splitlines()
              if line.startswith("- 不自己判断")]
     assert "capture_switch" in rule and "check_only" in rule
-    assert "### 持续来源先核完整获准范围" not in skill  # 并进第 0 步与只查漏，不留第二套说法
-    assert "尚未启用持续来源" not in skill and "已启用持续来源的人日终只核覆盖" not in skill
+    for text in docs.values():
+        assert "### 持续来源先核完整获准范围" not in text  # 并进第 0 步与只查漏，不留第二套说法
+        assert "尚未启用持续来源" not in text and "已启用持续来源的人日终只核覆盖" not in text
+
+
+def test_step_zero_tells_each_case_which_reference_to_read_now(skill):
+    """定时运行没人在场，Agent 只读得到第 0 步写明要读的那份。切换不是一次运行，不经过选日，所以排在找 Python 之前。"""
+    text = _skill(skill)
+    lines = [line.strip() for line in _step_zero(text).splitlines()]
+
+    def linked(line: str) -> set[str]:
+        return set(re.findall(r"\]\(references/([\w-]+\.md)\)", line))
+
+    missing, = [line for line in lines if "daily.json" in line and "现在去读" in line]
+    assert linked(missing) == {"setup.md"} and "定时运行" in missing and "什么都不写" in missing
+    assert any("按 `mode` 现在去读" in line for line in lines)
+    write, = [line for line in lines if line.startswith("- `write`：")]
+    check_only, = [line for line in lines if line.startswith("- `check_only`：")]
+    assert linked(write) == {"write.md"} and linked(check_only) == {"check-only.md", "write.md"}
+    switch, = [line for line in lines if "提出要切换到本机采集" in line]
+    assert "现在去读" in switch and linked(switch) == {"switch-to-capture.md"} and "不跑下面的选日" in switch
+    python = next(i for i, line in enumerate(lines) if line.startswith("- 先找 Python"))
+    assert lines.index(missing) < python and lines.index(switch) < python
+    for name in ("setup.md", "write.md", "check-only.md", "switch-to-capture.md"):
+        assert (skill / "references" / name).is_file(), name
+    for moved in ("## 切换到本机采集", "### 1. 收集今天的进展", "### 3. 写入", "### 已切换的人", "问一次本人的名字"):
+        assert moved not in text, moved
+
+
+def test_every_relative_link_in_the_skill_lands_on_a_file(skill):
+    for path in (skill / "SKILL.md", *sorted((skill / "references").glob("*.md"))):
+        for target in re.findall(r"\]\(([^)\s]+)\)", path.read_text(encoding="utf-8")):
+            if not re.match(r"[a-z]+://", target):
+                assert (path.parent / target.split("#")[0]).is_file(), (path.name, target)
+
+
+def test_the_references_point_back_only_at_steps_that_are_still_where_they_say(skill):
+    for path in sorted((skill / "references").glob("*.md")):
+        text = path.read_text(encoding="utf-8")
+        assert set(re.findall(r"SKILL\.md 第 (\d+) [步节]", text)) <= {"0"}, path.name
+        assert set(re.findall(r"write\.md 第 (\d+) [步节]", text)) <= {"1", "2", "3", "4"}, path.name
 
 
 def test_the_write_route_skips_what_the_local_capture_already_recorded(skill):
     from memory_service_runtime.governed.world_app_sources_engine import _source_content
     from memory_service_runtime.governed.world_app_sources_models import SourceItem
 
-    write = _skill(skill).split("### 3. 写入")[1].split("### 4. 汇报")[0]
+    write = _ref(skill, "write.md").split("## 3. 写入")[1].split("## 4. 汇报")[0]
     item = SourceItem.model_validate({"item_id": "one", "item_version": "v1", "classification": "fact",
                                       "field_key": "record/progress", "value": "A bounded source fact.",
                                       "quote": "Original words.", "occurred_at": "2026-11-02T00:00:00Z"})
@@ -457,7 +513,7 @@ def test_the_write_route_skips_what_the_local_capture_already_recorded(skill):
 
 
 def test_the_switch_flow_checks_the_prerequisites_and_needs_the_persons_consent(skill):
-    flow = _skill(skill).split("## 切换到本机采集")[1].split("## 出错怎么办")[0]
+    flow = _ref(skill, "switch-to-capture.md")
     for word in ("`session_dirs`", "后台自动整理", "按人汇总视图", "明确同意", "不代停", "`world-record`", "未核实"):
         assert word in flow, word
     assert "不得自己判断" in flow
@@ -473,7 +529,7 @@ def test_scheduling_keeps_to_the_same_switch_rule_as_the_skill(skill):
 
 
 def test_the_documented_capture_switch_is_what_the_script_accepts(skill):
-    flow = _skill(skill).split("## 切换到本机采集")[1].split("## 出错怎么办")[0]
+    flow = _ref(skill, "switch-to-capture.md")
     block, = re.findall(r"```json\n(\"capture_switch\".*?)\n```", flow, re.S)
     documented = json.loads("{" + block + "}")["capture_switch"]
     filled = {"confirmed_at": "2026-11-06T10:00:00+08:00", "selection_id": "4b1e5a0c-8d3f-4a62-9c17-2f6d0a9b7e11"}
@@ -491,41 +547,52 @@ def _plugin_docs() -> dict[str, str]:
 
 
 def test_the_plugin_skill_says_it_runs_on_the_plugin_connection_and_needs_python():
-    head = _plugin_docs()["SKILL.md"].split("---")[1]
+    skill = _plugin_docs()["SKILL.md"]
+    head, body = skill.split("---")[1], skill.split("---", 2)[2]
     assert re.search(r"^description: \S.{40,}$", head, re.M)
-    assert "world 插件的连接" in head and "Python" in head and "tkos-world MCP" not in head
+    assert "tkos-world MCP" not in head
+    assert "插件 world 连接" in body and "都要 Python" in _step_zero(skill)
+
+
+def test_the_plugin_description_is_one_or_two_sentences_and_keeps_the_trigger_phrases():
+    """技能清单超预算时先丢最少调用的技能的描述，描述越长越挤别的技能。"""
+    description, = re.findall(r"^description: (.*)$", _plugin_docs()["SKILL.md"].split("---")[1], re.M)
+    assert description.count("。") <= 2 and len(description) <= 150, len(description)
+    for phrase in ("每日定时任务", "「写今天的进展」", "「把日进展写进本体」", "「同步今天的进展」", "「设一个每天写进展的定时任务」",
+                   "切换到本机采集"):  # 切换流程只在正文第 0 步指到，描述里不提就匹配不到这个技能
+        assert phrase in description, phrase
 
 
 def test_the_plugin_skill_finds_python_and_stops_without_it():
     """先用 ~/.tkos-world/venv 的，没有再用系统的；都没有就停在第 0 步，汇报怎么在对话里先记。收集会话用同一个。
-    只查漏也要先跑第 0 步的选日脚本才知道 mode，所以停机话术、说明和排期文档都写「写日报和只查漏都要 Python」。"""
+    只查漏也要先跑第 0 步的选日脚本才知道 mode，所以停机话术、排期文档和插件 README 都写「写日报、日终快照与查漏都要
+    Python」。"""
     docs = _plugin_docs()
     skill = docs["SKILL.md"]
-    step_zero = skill.split("### 0. ")[1].split("### 只查漏")[0]
+    step_zero = _step_zero(skill)
     order = ["~/.tkos-world/venv/bin/python", "`python3`", "\\.tkos-world\\venv\\Scripts\\python.exe", "`py -3`",
              "「world-daily（写日报、日终快照与查漏）都要 Python；没有就先用 world-record 在对话里记」",
              "`<python>` 运行 `<skill 目录>/scripts/collect_sessions.py --select-dates`"]
     positions = [step_zero.index(phrase) for phrase in order]
     assert positions == sorted(positions)
-    collect = skill.split("### 1. 收集今天的进展")[1].split("### 2. 按目标对象整理")[0]
+    collect = docs["write.md"].split("## 1. 收集今天的进展")[1].split("## 2. 按目标对象整理")[0]
     assert "`<python> <skill 目录>/scripts/collect_sessions.py`" in collect
     assert "& <python> <skill 目录>\\scripts\\collect_sessions.py" in collect
-    assert "写日报、日终快照与查漏都要 Python" in skill.split("---")[1]
+    assert "（写日报、日终快照与查漏）都要 Python" in step_zero
     assert "写日报、日终快照与查漏都要先跑它们" in docs["scheduling.md"].split("2. **备好 Python。**")[1].split("3. ")[0]
     assert "写日报、日终快照与查漏都要本机有 Python" in (PLUGIN_SKILL.parents[1] / "README.md").read_text(encoding="utf-8")
 
 
 def test_without_python_the_local_capture_checks_are_said_to_go_unreported():
     """没有 Python 停在第 0 步：本机采集的三项查漏（后台轮失败、Codex 钩子没在跑、这台机器为什么不采集）都报不出来，要说出来。"""
-    step_zero = _plugin_docs()["SKILL.md"].split("### 0. ")[1].split("\n### ")[0]
+    step_zero = _step_zero(_plugin_docs()["SKILL.md"])
     stop = step_zero.split("都没有就停下")[1].split("\n")[0]
     assert all(word in stop for word in ("后台轮", "Codex", "钩子", "不采集", "报不出来"))
 
 
 def _switched_route() -> str:
-    """插件技能里 `mode` 为 `check_only` 的那一节（标题里写着 `check_only`）。"""
-    route, = [section for section in _plugin_docs()["SKILL.md"].split("\n### ")
-              if "`check_only`" in section.split("\n", 1)[0]]
+    route = _plugin_docs()["check-only.md"]
+    assert "`check_only`" in route.split("\n", 1)[0]
     return route
 
 
@@ -549,7 +616,7 @@ def test_the_switched_route_records_what_capture_cannot_read_and_writes_the_snap
         assert word in route, word
     plugin = _plugin_docs()
     assert all("这一路不读" not in text and "日终不再读它们" not in text for text in plugin.values())
-    flow = plugin["SKILL.md"].split("## 切换到本机采集")[1].split("## 出错怎么办")[0]
+    flow = plugin["switch-to-capture.md"]
     sources, = [line for line in flow.splitlines() if "`extra_sources`" in line]
     assert "照旧" in sources and "`world-record`" in sources
 
@@ -590,12 +657,11 @@ def test_the_switched_route_names_the_session_command_apart_from_the_capture_che
     assert all(word in local for word in ("Claude Code 的采集钩子没在跑", "对不上 world 的导入", "读不了的会话文件"))
 
 
-def test_the_plugin_description_and_scheduling_say_what_the_switched_route_does_now():
+def test_the_skill_intro_and_scheduling_say_what_the_switched_route_does_now():
     docs = _plugin_docs()
-    head = docs["SKILL.md"].split("---")[1]
-    assert "改为只查漏、提醒，不写日报" not in head
-    switched = head.split("`capture_switch`")[1]
-    assert all(word in switched for word in ("飞书", "快照", "查漏"))
+    assert all("改为只查漏、提醒，不写日报" not in text for text in docs.values())
+    switched = docs["SKILL.md"].split("## 不做的事")[0].split("`check_only`")[1]
+    assert all(word in switched for word in ("飞书", "快照", "查采集的漏"))
     scheduling = docs["scheduling.md"]
     assert "--capture-check" in scheduling and "不写日报" not in scheduling and "由组件沿原进度" not in scheduling
     # 写快照要先读所选目标：定时运行没人点批准，四个来源读取工具都要事先放行
@@ -616,15 +682,16 @@ def test_the_plugin_skill_needs_no_local_mcp_config_and_restarts_on_a_contract_m
         for stale in ("TKOS_WORLD_CONTRACT_VERSION", "tkos-world update", "tkos-world-mcp", "claude mcp add -s user",
                       "TKOS_WORLD_AGENT_TOKEN"):
             assert stale not in text, (name, stale)
-    for name in ("SKILL.md", "scheduling.md"):  # payloads.md 的样例正文里讲的是 10 月的旧事，不算
+    for name in docs.keys() - {"payloads.md"}:  # payloads.md 的样例正文里讲的是 10 月的旧事，不算
         assert "tkos-world MCP" not in docs[name] and "接入说明" not in docs[name], name
 
 
 def test_the_plugin_skill_writes_under_the_person_logged_into_the_plugin():
-    skill = _plugin_docs()["SKILL.md"]
+    docs = _plugin_docs()
+    skill = docs["SKILL.md"]
     intro = skill.split("## 不做的事")[0]
     assert "插件 world 连接" in intro and "登录的本人名下" in intro
-    assert "还没换成人凭证的" not in skill
+    assert all("还没换成人凭证的" not in text for text in docs.values())
     credentials, = [line for line in skill.splitlines() if line.startswith("- 不碰凭证")]
     assert "插件连接的登录" in credentials
 

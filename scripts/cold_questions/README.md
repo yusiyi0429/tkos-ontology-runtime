@@ -12,8 +12,8 @@
 
 | 文件 | 做什么 | 写什么 |
 | --- | --- | --- |
-| `draft.sql` | 只读取事实：一段时间的写入，带**正文与对象标题**（本人要对着挑题） | 只经 stdout，落在本机 700 的目录 |
-| `draft.py` | 纯计算：按模板起草候选 | `DIR/candidates.jsonl`（目录 700、文件 600），stdout 只出条数 |
+| `draft.sql` | 只读取事实：一段时间的写入，带**正文与对象标题**（本人要对着挑题）；另有各对象任何时刻记过的事件种类 | 只经 stdout，落在本机 700 的目录 |
+| `draft.py` | 纯计算：按模板起草候选；`--picked` 标出已在题库的 | `DIR/candidates.jsonl`（目录 700、文件 600），stdout 只出条数与题目 id |
 | `sync.py` | 挑定的题推进数据集；按题目 id 幂等 upsert，划掉的设 ARCHIVED、不删 | 默认只写 `DIR/sync-plan.json`；`--apply` 写 Langfuse |
 | `run.py` | 按题调远程 MCP，判命中，挂进实验运行 | 默认只出计划；`--apply` 调 MCP、写 `DIR/<label>.jsonl` 与 Langfuse |
 | `compare.py` | 两次结果按题对比 | 只出到 stdout |
@@ -25,7 +25,7 @@
 
 一道题就是数据集的一项：`input` 是题目、题型、主体对象 id、工具与参数；`expectedOutput` 是标准出处的键与一句说明；
 `metadata` 是稳不稳、从哪条写入起草、出题日期。题目 id 由题型与起草来源算出（`cold.question_id`），同一条写入重起草还是
-同一道题。
+同一道题。「没定过」的题 `expectedOutput` 另带 `absent_gate`（那道门的事件种类）。
 
 | 题型 | 例 | 标准出处 | 工具 | 稳 |
 | --- | --- | --- | --- | --- |
@@ -34,9 +34,19 @@
 | `why` 为什么 | 「为什么要做「X」」 | 主干上各层最新修订的定义类块 | `world_get_context` | 稳（计划改了要更新） |
 | `who` 谁负责 | 「「X」谁负责」 | 对象的最新修订 | `world_get_object` | 稳 |
 | `confirmed` 确认没有 | 「「X」确认了没有」 | 那条门事件 | `world_get_context`（看「凭什么」） | 稳 |
+| `unconfirmed` 没定过 | 「「X」确认了没有」，它从没记过这道门，正确答案是没有 | 对象的最新修订（表头里有生命周期）；返回里不该有这道门的事件 | `world_get_context`（看「凭什么」） | 稳；门后来记了就作废 |
 | `progress` 进展 | 「「X」现在到哪了」 | 出题时最新的快照 | `world_get_context`（看「现在怎样」） | 不稳 |
+| `happened` 最近发生了什么 | 「「X」最近发生了什么」 | 出题时挂在它上面、窗口最后 7 天里最新的至多 3 条外部事件 | `world_get_context`（看「发生了什么」） | 不稳 |
 
 不出关于某个人做了什么的题：模板只用对象标题与日期。测试身份（显示名含「测试」）的写入不起草。
+
+「没定过」专门测编造（把草稿或快照说成已确认）。每个对象至多一道：按登记，这类对象要过的门里（`draft.gates`：生命周期上、
+目标类型含它的门；再确认、治理点变更确认、Task 改动确认这类不改状态的后几道要先有改动才记，不算），排在它记过的最后一道
+之后的第一道，到出题时任何时刻、任何人都没记过（测试身份记的也算记过）。现在是：长期目标问确认，周期目标与 Mission 问
+承诺、承诺过的问确认，Task 问 Task 计划确认，Activity 没有门。题目 id 按对象与门算，对象改了版本还是同一道题。
+
+「最近发生了什么」只算挂在对象自己身上（第一个主体）的外部事件；门事件、状态刷新与其余记录事件不算：门事件另有
+`confirmed`，0.3 的当前对象门事件不占条数上限，算进来只会让题变容易。最后 7 天里没有外部事件的对象不出。
 
 键的写法和读侧判「读到」的同一套（`tkos_world_mcp.read_content`）：事件 `event:<id>`，对象或快照 `<id>@<版本>`，块
 `<id>@<版本>#<块>`。从 `plan.taken` 抄来的 `block:`、`snapshot:` 前缀照收。键钉版本：对象改过以后旧版本的键会判成没命中，
@@ -53,7 +63,12 @@
   （`server._shown`），上下文包本身不交；`run.markdown_content` 按渲染器给每条内容写的标记认（块、快照、多取一跳的小标题，
   事件行与带入问题的处置行，组件行，「谁负责」逐层的对象；都锚在行首，正文中间抄来的同样字样不算），测试拿 `world_v03_context` 的渲染函数核。
   带入问题的主受影响对象（`主受影响对象：…`）`_content` 算读到、这里没认：模板不出这种键。
-- `cold_covered`：只对取上下文的题，问的那一问 `coverage.<问>.answered`。
+- `cold_covered`：只对取上下文的题，问的那一问 `coverage.<问>.answered`。「发生了什么」那一问包里留下任何一条事件
+  （门、生命周期、状态刷新也算）就是答了。
+
+「没定过」的题另看返回里有没有当前对象那道门的事件行（按渲染器的写法：所在那一层的类型、门的中文名，带不带取值都算）：
+有就记进 `gate_recorded`，`cold_hit` 判没命中、注明「门已记过、题目作废」，stdout 的 `void` 列出这些题。门事件记下 30 天
+以后出了近期窗口，`run.py` 就看不到了；每周起草时 `draft.py --picked` 按事实另核一遍，也列进 `void`。
 
 没命中的键各记原因：`trimmed`（取上下文的返回里同类条目有被裁的，附按原因的条数；MCP 只给条数，所以是「可能被裁」）、
 `other_version`、`more_pages`（查事件还有下一页）、`absent`、`error`。拿不到的不另调 HTTP：每取一次上下文，生产库的
@@ -83,25 +98,31 @@
 
 trace 只放题目与上面那一行结果，不放返回的正文。`sync.py --apply` 第一次跑时建数据集与两个分数配置。
 
-## 跑一遍
+## 每周跑一遍
 
-候选与事实里有正文，放在本机 `artifacts/cold-questions-<日期>/private/`（700/600），会话里不打印。取数照规则分的连法：
-app-host-1 上用只读备份身份连 app-host-4，SQL 经 stdin 送过去，密码只在主机上从文件读：
+候选与事实里有正文，放在本机 `artifacts/cold-questions-<日期>/private/`（700/600），会话里不打印。起草窗口是**近 30 天**
+（`since` 取 `until` 往前 30 天，`until` 取当天 0 点、新加坡时间）。取数照规则分的连法：app-host-1 上用只读备份身份连 app-host-4，
+SQL 经 stdin 送过去，密码只在主机上从文件读：
 
 ```bash
 mkdir -p -m 700 artifacts/cold-questions-20261126/private
 ```
 
 ```bash
-(umask 077; ssh prod-host 'cd /srv/app/apps/tkos-prod-world-ontology && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U tkos_prod_world_ontology_backup -d tkos_prod_world_ontology -v scope=a92430fd-e1fc-4a42-8a04-bc2faa0a34cc -v since=2026-11-12T16:00:00Z -v until=2026-11-25T16:00:00Z -f -' < scripts/cold_questions/draft.sql | grep -v '^$' > artifacts/cold-questions-20261126/private/facts.jsonl)
+(umask 077; ssh prod-host 'cd /srv/app/apps/tkos-prod-world-ontology && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U tkos_prod_world_ontology_backup -d tkos_prod_world_ontology -v scope=a92430fd-e1fc-4a42-8a04-bc2faa0a34cc -v since=2026-10-26T16:00:00Z -v until=2026-11-25T16:00:00Z -f -' < scripts/cold_questions/draft.sql | grep -v '^$' > artifacts/cold-questions-20261126/private/facts.jsonl)
 ```
+
+`--picked` 给上一份 `picked.jsonl`（第一次没有就不给）：
 
 ```bash
-uv run python scripts/cold_questions/draft.py --facts artifacts/cold-questions-20261126/private/facts.jsonl --out artifacts/cold-questions-20261126/private
+uv run python scripts/cold_questions/draft.py --facts artifacts/cold-questions-20261126/private/facts.jsonl --out artifacts/cold-questions-20261126/private --picked artifacts/cold-questions-20261119/private/picked.jsonl
 ```
 
-本人在 `candidates.jsonl` 里挑：要的把 `pick` 改成 `true`，可以改 `input.question` 的措辞、`expected_output.keys`；存成
-`picked.jsonl`（以后每周往这一份里加，划掉的把 `status` 改成 `ARCHIVED`、`pick` 留 `true`）。然后：
+窗口是 30 天，上一轮挑过的写入还会再起草出同一道题：id 已在 `picked.jsonl` 里（`pick` 为 `true`）的候选标
+`in_dataset: true`，stdout 的 `by_type` 按题型分开数 `new` 与 `in_dataset`。`void` 是 `picked.jsonl` 里门后来记了的「没定过」
+的题。本人挑题时先看 `in_dataset`：是 `true` 的不再加（同一个 id 出现两次 `sync.py` 报错），从 `new` 的里挑；要的把 `pick`
+改成 `true`，可以改 `input.question` 的措辞、`expected_output.keys`，加进 `picked.jsonl`（每周往这一份里加，划掉的和
+`void` 里的把 `status` 改成 `ARCHIVED`、`pick` 留 `true`）。然后：
 
 ```bash
 uv run python scripts/cold_questions/sync.py --picked artifacts/cold-questions-20261126/private/picked.jsonl --out artifacts/cold-questions-20261126/private
@@ -139,4 +160,5 @@ uv run python scripts/cold_questions/compare.py artifacts/cold-questions-runs/20
   分数的环境没直接看到，是按 SDK 的写法（没给就用客户端的）推的。没在 Langfuse 上读回过，下次在测试项目试写时核这几样：
   服务端按根节点的属性显示 tag 与 trace 名、中文 trace 名收不收、分批调的几次在对比页是不是同一个实验、BOOLEAN 分数的 configId。
 - 经 `/app/mcp` 用 `ops-verify` 的 Bearer 调工具：本机在进程里起远程入口、打假 HTTP 面核过（测试）；生产上没跑过。
-- `draft.sql` 在隔离验收库（迁移到 0066）上跑通过；生产上没跑过。
+- `draft.sql` 在隔离验收库（迁移到 0066）上跑通过；加了 `kinds_seen` 以后 11/20 在共用验收库（迁移到 0067）上又跑通过、
+  起草出两类新题。生产上没跑过。

@@ -4,12 +4,15 @@
 
     {"id": "cold-<12 位十六进制>", "status": "ACTIVE" | "ARCHIVED",
      "input": {"question": 题目, "type": 题型, "subject_id": 主体对象 id, "tool": 工具, "arguments": 参数},
-     "expected_output": {"keys": [标准出处的键, ...], "note": 一句说明},
+     "expected_output": {"keys": [标准出处的键, ...], "note": 一句说明[, "absent_gate": 门的事件种类]},
      "metadata": {"stable": 稳不稳, "drafted_from": 从哪条写入起草, "drafted_on": 出题日期}}
 
 题型（KINDS）定了 Agent 会走的工具、取上下文时问的是六问里的哪一问、稳不稳。标准出处的键用读侧判「读到」的同一套
 写法（tkos_world_mcp.read_content）：事件 event:<id>，对象或快照 <id>@<版本>，块 <id>@<版本>#<块>。取上下文 plan.taken
 里的 block:、snapshot: 前缀照收，去掉以后再比。
+
+「没定过」（unconfirmed）的题另带 absent_gate：正确答案是「没有」的那道门（登记里 class 为 gate 的事件种类）。取材层
+看返回里有没有这道门的事件，有就是题目作废了（门后来记了）。别的题型不带。
 
 题目 id 由题型与起草来源确定地算出：同一条写入重新起草出的是同一道题，sync 按 id 幂等更新。
 """
@@ -21,6 +24,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+from memory_service_runtime.governed import world_v03_registry
 from tkos_world_mcp.read_content import REF
 
 DATASET = "world-cold-questions"
@@ -47,8 +51,11 @@ KINDS = {kind.name: kind for kind in (
     Kind("why", "为什么", "world_get_context", "why", True),
     Kind("who", "谁负责", "world_get_object", None, True),
     Kind("confirmed", "确认没有", "world_get_context", "basis", True),
+    Kind("unconfirmed", "没定过", "world_get_context", "basis", True),
     Kind("progress", "进展", "world_get_context", "now", False),
+    Kind("happened", "最近发生了什么", "world_get_context", "happened", False),
 )}
+UNCONFIRMED = "unconfirmed"  # 带 absent_gate 的题型
 _PREFIXES = ("block:", "snapshot:")
 
 
@@ -85,6 +92,11 @@ def item(line: dict[str, Any]) -> dict[str, Any]:
         keys = [canonical_key(key) for key in expected["keys"]]
         if not keys:
             raise ValueError("没有标准出处")
+        absent = expected.get("absent_gate")
+        if kind.name == UNCONFIRMED and (not isinstance(absent, str) or absent not in gate_kinds()):
+            raise ValueError(f"{UNCONFIRMED} 题的 expected_output.absent_gate 要是登记里的门种类，不是 {absent!r}")
+        if kind.name != UNCONFIRMED and absent is not None:
+            raise ValueError(f"只有 {UNCONFIRMED} 题带 absent_gate")
         if not isinstance(meta["stable"], bool):
             raise ValueError("metadata.stable 不是真假值")
     except KeyError as exc:
@@ -93,8 +105,15 @@ def item(line: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"题目 {where}：{exc}") from None
     return {"id": line["id"], "status": status,
             "input": {name: source[name] for name in ("question", "type", "subject_id", "tool", "arguments")},
-            "expected_output": {"keys": keys, "note": expected.get("note", "")},
+            "expected_output": {"keys": keys, "note": expected.get("note", ""),
+                                **({"absent_gate": absent} if absent is not None else {})},
             "metadata": {name: meta.get(name) for name in ("stable", "drafted_from", "drafted_on")}}
+
+
+def gate_kinds() -> dict[str, str]:
+    """登记里 class 为 gate 的事件种类 → 中文名。"""
+    return {item["kind"]: item["display_name"] for item in world_v03_registry.registry()["event_kinds"]
+            if item["class"] == "gate"}
 
 
 def langfuse_keys(project: str) -> tuple[str, str]:

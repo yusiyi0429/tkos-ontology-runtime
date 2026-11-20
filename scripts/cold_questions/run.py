@@ -14,6 +14,9 @@
      逐层的对象，都锚在行首），
      和 _content 认的是同一批条目，测试按渲染器（world_v03_context）的真实输出核。
    - cold_covered：只对取上下文的题，问的那一问 coverage.<问>.answered。
+   「没定过」的题另看返回里有没有当前对象那道门（absent_gate）的事件行：有就是门后来记了、题目作废，记进
+   gate_recorded，cold_hit 判没命中，stdout 的 void 列出这些题，要在 picked.jsonl 里改成 ARCHIVED 再跑 sync.py。门事件
+   记下 30 天以后就出了近期窗口，这里看不到了：起草时 draft.py --picked 按事实另核一遍。
    没命中的键各记一个原因：trimmed（取上下文的返回里同类条目有被裁的，附按原因的条数；MCP 只给条数，不给是哪几条，
    所以是「可能被裁」）、other_version（同一对象的别的版本带着内容回来了：题目起草之后对象改过）、more_pages
    （查事件有下一页，这里不翻页）、absent（都不是）、error（工具报错）。拿不到的不另调 HTTP。
@@ -49,6 +52,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cold
 
+from memory_service_runtime.governed import world_v03_registry
 from tkos_world_mcp.read_content import COMPONENT, REF, _content
 
 EXPERIMENT = "world-cold-questions"
@@ -68,6 +72,10 @@ _COMPONENT_LINE = re.compile(r"^\s*- [^`：]+ `([^`]+)`(?:：|$)")
 _WHO_LINE = re.compile(r"》 `([^`]+)` 责任人（")
 # 带入的有效长期目标只给表头与定义类块的引用，_content 不算读到（read_content 的 long_term_goals），这里同样跳过。
 _NOT_CONTENT_HEADINGS = ("### 有效的长期目标",)
+# 事件行里「<所在那一层的类型> <种类·取值>」那一段（_event_text；种类的中文名可能带空格，如「Task 计划确认」）；当前对象的
+# 类型取「谁负责」的那一行（_who_text）。
+_EVENT_LABEL = re.compile(r"^- \d{4}-\d\d-\d\dT[^ ]+ (.+?)（事件 `event:([0-9a-f-]{36})`，")
+_CURRENT = re.compile(r"^- 当前对象 (.+?)《")
 
 
 def markdown_content(markdown: str) -> tuple[set[str], set[str]]:
@@ -89,6 +97,18 @@ def markdown_content(markdown: str) -> tuple[set[str], set[str]]:
         elif who and REF.fullmatch(who.group(1)):
             refs.add(who.group(1))
     return refs, events
+
+
+def gate_events(markdown: str, gate: str) -> list[str]:
+    """取上下文 Markdown 里当前对象的这道门的事件 id：事件行的类型是当前对象的类型，种类是这道门（带不带取值都算）。"""
+    outcomes = {item["id"]: item["display_name"]
+                for item in world_v03_registry.registry()["event_attribute_values"]["outcome"]}
+    name = cold.gate_kinds()[gate]
+    spec = next(item for item in world_v03_registry.registry()["event_kinds"] if item["kind"] == gate)
+    lines = markdown.splitlines()
+    current = next((match.group(1) for line in lines if (match := _CURRENT.match(line))), None)
+    labels = {f"{current} {label}" for label in (name, *(f"{name}·{outcomes[outcome]}" for outcome in spec["outcomes"]))}
+    return [match.group(2) for line in lines if (match := _EVENT_LABEL.match(line)) and match.group(1) in labels]
 
 
 def delivered(tool: str, body: Any) -> tuple[set[str], set[str]]:
@@ -114,9 +134,10 @@ def judge(question: dict[str, Any], *, text: str, is_error: bool, elapsed_ms: in
     except ValueError:
         body = None
     error = body.get("error") if isinstance(body, dict) else None
+    gate = question["expected_output"].get("absent_gate")
     row: dict[str, Any] = {"id": question["id"], "type": source["type"], "tool": tool, "chars": len(text),
                            "elapsed_ms": elapsed_ms, "error_code": None, "hit_keys": [], "missing": [],
-                           "covered": None, "trimmed": None}
+                           "covered": None, "trimmed": None, "gate_recorded": None}
     if is_error or error is not None or body is None:
         row["error_code"] = (error or {}).get("code") if isinstance(error, dict) else "NOT_JSON"
         row["missing"] = [{"key": key, "why": "error"} for key in keys]
@@ -129,7 +150,10 @@ def judge(question: dict[str, Any], *, text: str, is_error: bool, elapsed_ms: in
             row["hit_keys"].append(key)
             continue
         row["missing"].append(_why(key, refs, trimmed, body))
-    row["hit"] = not row["missing"]
+    if gate is not None:
+        markdown = body.get("markdown") if isinstance(body, dict) else None
+        row["gate_recorded"] = gate_events(markdown, gate) if isinstance(markdown, str) else []
+    row["hit"] = not row["missing"] and not row["gate_recorded"]
     if tool in cold.CONTEXT_TOOLS:
         row["trimmed"] = trimmed
         if ask:
@@ -206,6 +230,9 @@ def evaluators(configs: dict[str, str]) -> list[Callable[..., Any]]:
 
     def cold_hit(*, output: dict[str, Any], **_: Any) -> Any:
         comment = "全部命中" if output["hit"] else "；".join(f"{item['key']} {item['why']}" for item in output["missing"])
+        if output.get("gate_recorded"):
+            comment = "门已记过、题目作废：" + "、".join(f"event:{event}" for event in output["gate_recorded"]) \
+                + ("；" + comment if output["missing"] else "")
         return Evaluation(name="cold_hit", value=bool(output["hit"]), data_type="BOOLEAN",
                           comment=(f"{output['error_code']}：" if output["error_code"] else "") + comment,
                           config_id=configs.get("cold_hit"))
@@ -310,8 +337,11 @@ def main(argv: list[str] | None = None) -> int:
     summary = {"hit": sum(row["hit"] for row in rows), "total": len(rows),
                "covered": sum(bool(row["covered"]) for row in rows),
                "context_questions": sum(row["covered"] is not None for row in rows),
-               "errors": sum(row["error_code"] is not None for row in rows), "out": str(target)}
+               "errors": sum(row["error_code"] is not None for row in rows),
+               "void": [row["id"] for row in rows if row.get("gate_recorded")], "out": str(target)}
     print(json.dumps(summary, ensure_ascii=False))
+    if summary["void"]:
+        print("void：这几道「没定过」的题门已经记了，在 picked.jsonl 里改成 ARCHIVED、再跑 sync.py（先看计划，--apply 才写）")
     if langfuse is not None:
         configs = score_configs(langfuse)
         results = publish(langfuse, items, {row["id"]: row for row in rows}, args.label, configs)

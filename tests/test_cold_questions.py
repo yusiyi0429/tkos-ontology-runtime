@@ -72,10 +72,13 @@ def facts_rows():
         ev(OLD_MEET, "event.recorded", "2026-11-05T02:00:00Z", MISSION, category="meeting", in_window=False),
         ev(NOTE, "event.recorded", "2026-11-18T05:00:00Z", MISSION, category="other", cites=[OLD_MEET]),
         ev(CORR, "event.recorded", "2026-11-18T06:00:00Z", MISSION, category="correction", supersedes=OLD_MEET),
-        ev(GATE, "confirm", "2026-11-17T03:00:00Z", MISSION, outcome="accepted"),
+        ev(GATE, "commit", "2026-11-17T03:00:00Z", MISSION),
         ev(TEST_MEET, "event.recorded", "2026-11-18T02:00:00Z", TASK, category="meeting", test=True),
         {"t": "snapshot_write", "object_id": SNAP, "object_version": 2, "subject_id": MISSION,
          "recorded_at": "2026-11-18T00:00:00Z", "test": False},
+        # 任何时刻记过的事件种类：Mission 承诺过、没确认过
+        {"t": "kinds_seen", "by_subject": {MISSION: ["commit", "event.recorded", "object.created"],
+                                           TASK: ["event.recorded"]}},
     ]
 
 
@@ -108,10 +111,22 @@ def test_each_template_drafts_its_question_with_the_tool_and_standard_source():
         f"{STRATEGY}@2#strategy_core", f"{STRATEGY}@2#business_logic", f"{STRATEGY}@2#responsibility_structure",
         f"{COMPANY}@3#identity"]
     assert got["who"]["input"]["tool"] == "world_get_object" and got["who"]["expected_output"]["keys"] == [f"{MISSION}@5"]
-    assert got["confirmed"]["input"]["question"] == "「冷问题回归」确认了没有"
-    assert got["confirmed"]["expected_output"] == {"keys": [f"event:{GATE}"], "note": "11/17 记的确认（接受）"}
+    assert got["confirmed"]["input"]["question"] == "「冷问题回归」承诺了没有"
+    assert got["confirmed"]["expected_output"] == {"keys": [f"event:{GATE}"], "note": "11/17 记的承诺"}
+    # 承诺过、没确认过：问确认，正确答案是没有，出处是最新修订，返回里不该有确认事件
+    unconfirmed = got["unconfirmed"]
+    assert unconfirmed["input"] == {"question": "「冷问题回归」确认了没有", "type": "unconfirmed", "subject_id": MISSION,
+                                    "tool": "world_get_context", "arguments": {"object_id": MISSION}}
+    assert unconfirmed["expected_output"]["keys"] == [f"{MISSION}@5"]
+    assert unconfirmed["expected_output"]["absent_gate"] == "confirm" and unconfirmed["metadata"]["stable"] is True
+    assert unconfirmed["metadata"]["drafted_from"] == f"{MISSION}:confirm"
     progress = got["progress"]
     assert progress["expected_output"]["keys"] == [f"{SNAP}@2"] and progress["metadata"]["stable"] is False
+    # 最近发生了什么：挂在它上面、窗口最后 7 天里最新的外部事件，新的在前；门事件、测试身份记的、窗口外的不算
+    happened = got["happened"]
+    assert happened["input"]["tool"] == "world_get_context" and cold.KINDS["happened"].ask == "happened"
+    assert happened["expected_output"]["keys"] == [f"event:{CORR}", f"event:{NOTE}", f"event:{MEET}"]
+    assert happened["metadata"] == {"stable": False, "drafted_from": f"event:{CORR}", "drafted_on": "2026-11-19"}
     assert all(item["id"] == cold.question_id(kind, item["metadata"]["drafted_from"]) for kind, item in got.items())
 
 
@@ -128,11 +143,12 @@ def test_drafting_skips_test_principals_and_people_and_is_deterministic(tmp_path
     assert outputs[0] == outputs[1]
     printed = capsys.readouterr().out
     assert "周会定了三件事" not in printed and "冷问题回归" not in printed  # stdout 只出条数
-    assert json.loads(printed.splitlines()[0])["by_type"]["meeting"] == 1  # 窗口外的旧会、测试身份记的会不起草
+    # 窗口外的旧会、测试身份记的会不起草；没给 --picked，全是新的
+    assert json.loads(printed.splitlines()[0])["by_type"]["meeting"] == {"new": 1, "in_dataset": 0}
     candidates = [json.loads(line) for line in outputs[0].splitlines()]
     # 测试身份记的会、只被测试身份碰过的任务都不出题
     assert all(item["input"]["subject_id"] != TASK for item in candidates)
-    assert all(item["pick"] is False and "local" in item for item in candidates)
+    assert all(item["pick"] is False and item["in_dataset"] is False and "local" in item for item in candidates)
     assert any(item["local"].get("text") == "周会定了三件事" for item in candidates)  # 正文只在本机文件里
 
 
@@ -148,6 +164,109 @@ def test_a_candidate_becomes_a_dataset_item_without_its_local_fields_and_keys_ar
                             ({"expected_output": {"keys": []}}, "没有标准出处")):
         with pytest.raises(ValueError, match=message):
             cold.item({**line, **broken})
+
+
+def test_gates_per_type_come_from_the_registry_lifecycle():
+    """每类责任对象要过的门：生命周期上、目标类型含它的门；再确认、变更确认这类不改状态的后几道不算，复盘确认的目标是快照。"""
+    assert {kind: draft.gates(kind) for kind in sorted(draft.RESPONSIBLE_TYPES)} == {
+        "Activity": [], "LongTermGoal": ["confirm"], "Mission": ["commit", "confirm"],
+        "PeriodGoal": ["commit", "confirm"], "Task": ["plan.confirmed"]}
+
+
+A_DRAFT, A_PG, A_LTG, A_TASK, A_ACT, A_SKIP, A_TEST, A_PEER = (u(n) for n in range(201, 209))
+
+
+def _of(rows, kind):
+    return {item["input"]["subject_id"]: item for item in draft.draft(draft.load(rows), date(2026, 11, 19))
+            if item["input"]["type"] == kind}
+
+
+def test_unconfirmed_asks_the_first_gate_after_the_last_recorded_one_once_per_object():
+    at = "2026-11-18T02:00:00Z"
+    rows = [{"t": "extracted", "at": "2026-11-19T10:00:00+00:00", "since": SINCE, "until": UNTIL},
+            obj(A_DRAFT, "Mission", 3, "草稿 Mission"), obj(A_PG, "PeriodGoal", 2, "承诺过的周期目标"),
+            obj(A_LTG, "LongTermGoal", 1, "确认过的长期目标"), obj(A_TASK, "Task", 4, "没确认计划的任务"),
+            obj(A_ACT, "Activity", 1, "活动"), obj(A_SKIP, "Mission", 2, "只有确认没有承诺"),
+            obj(A_TEST, "Mission", 1, "只有测试身份碰过"), obj(A_PEER, "Mission", 6, "测试身份记过承诺"),
+            *(ev(u(300 + n), "event.recorded", at, subject, category="other")
+              for n, subject in enumerate((A_DRAFT, A_PG, A_TASK, A_ACT, A_SKIP, A_PEER))),
+            ev(u(310), "confirm", at, A_LTG, outcome="accepted"),
+            ev(u(311), "event.recorded", at, A_TEST, category="other", test=True),
+            {"t": "kinds_seen", "by_subject": {A_PG: ["commit"], A_LTG: ["confirm"], A_TASK: ["assign"],
+                                               A_SKIP: ["confirm"], A_PEER: ["commit"]}}]
+    got = _of(rows, "unconfirmed")
+    # 草稿问承诺；承诺过的问确认；Task 问计划确认；测试身份记的门也算记过；长期目标确认过、活动没有门、越过了承诺的、
+    # 只有测试身份写过的都不出
+    assert {subject: (item["expected_output"]["absent_gate"], item["input"]["question"]) for subject, item in got.items()} == {
+        A_DRAFT: ("commit", "「草稿 Mission」承诺了没有"), A_PG: ("confirm", "「承诺过的周期目标」确认了没有"),
+        A_TASK: ("plan.confirmed", "「没确认计划的任务」Task 计划确认了没有"), A_PEER: ("confirm", "「测试身份记过承诺」确认了没有")}
+    assert got[A_TASK]["expected_output"]["keys"] == [f"{A_TASK}@4"]
+    assert all(item["id"] == cold.question_id("unconfirmed", f"{subject}:{item['expected_output']['absent_gate']}")
+               and cold.item(item)["expected_output"]["absent_gate"] for subject, item in got.items())
+    assert _of(rows, "confirmed")[A_LTG]["expected_output"]["note"] == "11/18 记的确认（接受）"
+
+
+def test_happened_takes_the_latest_three_external_events_of_the_last_week_on_the_object_itself():
+    rows = [{"t": "extracted", "at": "2026-11-19T10:00:00+00:00", "since": SINCE, "until": UNTIL},
+            obj(A_DRAFT, "Mission", 3, "很忙的 Mission"), obj(A_TASK, "Task", 1, "上周之前的任务"),
+            obj(A_TEST, "Mission", 1, "只有测试身份记过"), obj(COMPANY, "Company", 1, "公司"),
+            *(ev(u(450 + day), "event.recorded", f"2026-11-{day}T03:00:00Z", A_DRAFT, category="other")
+              for day in (13, 15, 16, 17)),
+            ev(u(410), "event.recorded", "2026-11-12T03:00:00Z", A_DRAFT, category="other"),  # 窗口里、最后 7 天之前
+            ev(u(411), "state.refreshed", "2026-11-18T03:00:00Z", A_DRAFT),
+            ev(u(412), "commit", "2026-11-18T04:00:00Z", A_DRAFT),
+            ev(u(413), "event.recorded", "2026-11-19T01:00:00Z", A_DRAFT, category="other", test=True),
+            ev(u(414), "event.recorded", "2026-11-18T03:00:00Z", u(999), category="other"),  # 别的对象上
+            ev(u(415), "event.recorded", "2026-11-11T03:00:00Z", A_TASK, category="other"),
+            ev(u(416), "event.recorded", "2026-11-18T03:00:00Z", A_TEST, category="other", test=True),
+            ev(u(417), "event.recorded", "2026-11-18T03:00:00Z", COMPANY, category="other"),  # 不是责任对象
+            {"t": "kinds_seen", "by_subject": {}}]
+    got = _of(rows, "happened")
+    assert list(got) == [A_DRAFT]
+    item = got[A_DRAFT]
+    assert item["expected_output"]["keys"] == [f"event:{u(450 + day)}" for day in (17, 16, 15)]
+    assert item["expected_output"]["note"] == "出题时挂在它上面最新的 3 条外部事件（11/15–11/17）"
+    assert item["input"]["question"] == "「很忙的 Mission」最近发生了什么" and item["metadata"]["stable"] is False
+    assert [event["occurred_at"] for event in item["local"]["events"]] == [
+        "2026-11-17T03:00:00Z", "2026-11-16T03:00:00Z", "2026-11-15T03:00:00Z"]
+
+
+def test_absent_gate_is_required_on_unconfirmed_questions_only():
+    base = drafted()
+    for line, message in (({**base["unconfirmed"], "expected_output": {"keys": [f"{MISSION}@5"]}}, "absent_gate 要是"),
+                          ({**base["unconfirmed"], "expected_output": {"keys": [f"{MISSION}@5"], "absent_gate": "start"}},
+                           "absent_gate 要是"),
+                          ({**base["why"], "expected_output": {**base["why"]["expected_output"], "absent_gate": "commit"}},
+                           "只有 unconfirmed")):
+        with pytest.raises(ValueError, match=message):
+            cold.item(line)
+    assert cold.item(base["confirmed"])["expected_output"] == {"keys": [f"event:{GATE}"], "note": "11/17 记的承诺"}
+
+
+def test_candidates_already_picked_are_marked_and_unconfirmed_questions_whose_gate_was_recorded_are_void(tmp_path, capsys):
+    base = drafted()
+    picked = [{**base["why"], "pick": True}, {**base["who"], "pick": False},
+              {**base["unconfirmed"], "pick": True},
+              {**base["unconfirmed"], "id": "cold-archived00", "pick": True, "status": "ARCHIVED"}]
+    (tmp_path / "picked.jsonl").write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in picked),
+                                           encoding="utf-8")
+    rows = [row if row["t"] != "kinds_seen" else {**row, "by_subject": {MISSION: ["commit", "confirm"]}}
+            for row in facts_rows()]  # 起草之后记了确认
+    (tmp_path / "facts.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert draft.main(["--facts", str(tmp_path / "facts.jsonl"), "--out", str(tmp_path / "out"),
+                       "--picked", str(tmp_path / "picked.jsonl")]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    candidates = {item["input"]["type"]: item for item in map(json.loads, (tmp_path / "out" / "candidates.jsonl")
+                                                                  .read_text(encoding="utf-8").splitlines())}
+    assert candidates["why"]["in_dataset"] is True and candidates["why"]["pick"] is False  # 不删，标出来
+    assert candidates["who"]["in_dataset"] is False  # picked 里 pick 为 false 的没推进过题库
+    assert "unconfirmed" not in candidates  # 确认记了，Mission 没有要过的门了
+    assert printed["by_type"]["why"] == {"new": 0, "in_dataset": 1} and printed["by_type"]["who"] == {"new": 1, "in_dataset": 0}
+    assert printed["in_dataset"] == 1 and printed["void"] == [base["unconfirmed"]["id"]]  # 已归档的不再列
+    old = tmp_path / "old-facts.jsonl"  # 旧的 draft.sql 没有 kinds_seen：报错，不照「从没记过」起草
+    old.write_text("".join(json.dumps(row) + "\n" for row in rows if row["t"] != "kinds_seen"), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        draft.main(["--facts", str(old), "--out", str(tmp_path / "out")])
 
 
 def test_sync_plans_create_update_archive_and_unchanged_by_question_id():
@@ -271,6 +390,41 @@ def test_quoted_markers_and_reference_only_lists_are_not_counted_as_delivered():
         f"处置：带入下次形成（事件 `event:{CORR}`，某人 记，2026-11-18T06:00:00Z）"])
     refs, events = run.markdown_content(markdown)
     assert events == {NOTE, CORR} and refs == set()
+
+
+def _gate_markdown(level0="Mission", gates=()):
+    """当前对象（第 0 层）与上一层的「谁负责」，加上按渲染器写的几条事件行。"""
+    kinds = {item["kind"]: item["display_name"] for item in ctx.world_registry.registry()["event_kinds"]}
+    layers = [{"level": level, "object": {"type_display_name": name, "title": "某对象", "ref": f"{ref}@1",
+                                          "responsible": {"source": "attribute", "principals": []}}}
+              for level, name, ref in ((0, level0, MISSION), (1, "周期目标", PG))]
+    events = [ctx._event_text({**_event(event_id), "kind": kind, "category": None, "outcome": outcome}, name, kinds)
+              for event_id, kind, outcome, name in gates]
+    return "\n".join(["## 谁负责", ctx._who_text(layers), "## 发生了什么", *events])
+
+
+def test_gate_events_of_the_current_object_are_found_with_or_without_an_outcome():
+    markdown = _gate_markdown(gates=[(u(601), "confirm", "accepted", "Mission"), (u(602), "complete", None, "Mission"),
+                                     (u(603), "commit", None, "Mission"), (u(604), "confirm", None, "周期目标")])
+    assert run.gate_events(markdown, "confirm") == [u(601)]  # 「确认完成」不是确认，上一层的确认不算
+    assert run.gate_events(markdown, "commit") == [u(603)] and run.gate_events(markdown, "reconfirm") == []
+    task = _gate_markdown("Task", gates=[(u(605), "plan.confirmed", None, "Task"), (u(606), "commit", None, "Mission")])
+    assert run.gate_events(task, "plan.confirmed") == [u(605)] and run.gate_events(task, "commit") == []
+
+
+def test_an_unconfirmed_question_whose_gate_shows_up_is_flagged_not_hit():
+    question = cold.item(drafted()["unconfirmed"])  # 「冷问题回归」确认了没有，出处 MISSION@5
+    clean = run.judge(question, text=_shown(rendered_markdown()), is_error=False, elapsed_ms=1)
+    assert clean["hit"] and clean["gate_recorded"] == [] and clean["covered"] is True
+    recorded = rendered_markdown() + "\n" + _gate_markdown(gates=[(u(607), "confirm", "accepted", "Mission")]).split(
+        "## 发生了什么\n")[1]
+    flagged = run.judge(question, text=_shown(recorded), is_error=False, elapsed_ms=1)
+    assert flagged["hit_keys"] == [f"{MISSION}@5"] and flagged["missing"] == []  # 出处在，但题目作废了
+    assert flagged["gate_recorded"] == [u(607)] and flagged["hit"] is False
+    comment = run.evaluators({})[0](output=flagged).comment
+    assert comment == f"门已记过、题目作废：event:{u(607)}"
+    assert run.judge(cold.item(drafted()["why"]), text=_shown(recorded), is_error=False, elapsed_ms=1)[
+        "gate_recorded"] is None  # 别的题型不看
 
 
 def _question(kind, keys):
@@ -524,7 +678,8 @@ def test_questions_are_asked_through_the_remote_mcp_and_judged_on_what_the_agent
     picked = tmp_path / "picked.jsonl"
     lines = [{**base["why"], "pick": True, "expected_output": {"keys": [f"{PG}@1#target", f"{LTG}@4#target"],
                                                                "note": ""}},
-             {**base["meeting"], "pick": True}, {**base["progress"], "pick": True}]
+             {**base["meeting"], "pick": True}, {**base["progress"], "pick": True},
+             {**base["unconfirmed"], "pick": True}, {**base["happened"], "pick": True}]
     picked.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
     token = tmp_path / "ops-verify.token"
     token.write_text(OPS_TOKEN + "\n", encoding="utf-8")
@@ -535,18 +690,21 @@ def test_questions_are_asked_through_the_remote_mcp_and_judged_on_what_the_agent
     assert run.main([*common, "--apply"]) == 0
     printed = capsys.readouterr().out
     assert OPS_TOKEN not in printed and "周会" not in printed
+    assert json.loads(printed.splitlines()[-1])["void"] == []
     result = tmp_path / "out" / "20261119.1-before.jsonl"
     assert stat.S_IMODE(result.stat().st_mode) == 0o600
     rows = {row["type"]: row for row in map(json.loads, result.read_text(encoding="utf-8").splitlines())}
-    assert set(rows) == {"why", "meeting"}  # 进展不稳，默认不跑
+    assert set(rows) == {"why", "meeting", "unconfirmed"}  # 进展、最近发生了什么不稳，默认不跑
     # 取上下文：Agent 只拿到 _shown（Markdown、覆盖、裁剪条数），上下文包里的块不算交给了它
     assert rows["why"]["hit_keys"] == [f"{PG}@1#target"]
     assert rows["why"]["missing"] == [{"key": f"{LTG}@4#target", "why": "trimmed", "trimmed": {"over_budget": 1}}]
     assert rows["why"]["covered"] is True and rows["why"]["trimmed"] == {"over_budget": {"block": 1}}
-    assert api.context_bodies == [{"question": "为什么要做「冷问题回归」"}]
+    assert api.context_bodies == [{"question": "为什么要做「冷问题回归」"}, {"question": "「冷问题回归」确认了没有"}]
     assert rows["meeting"]["hit"] and rows["meeting"]["covered"] is None
+    # 没定过：最新修订在「谁负责」里，返回里没有确认事件
+    assert rows["unconfirmed"]["hit_keys"] == [f"{MISSION}@5"] and rows["unconfirmed"]["gate_recorded"] == []
     with pytest.raises(SystemExit):  # 同一个 label 不跑第二次
         run.main([*common, "--apply"])
     with pytest.raises(SystemExit):  # 只补写 Langfuse 要从数据集取题
         run.main([*common, "--apply", "--publish-existing"])
-    assert len(api.context_bodies) == 1
+    assert len(api.context_bodies) == 2

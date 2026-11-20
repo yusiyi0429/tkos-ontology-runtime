@@ -72,6 +72,14 @@ SELECT json_build_object('t', 'event', 'event_id', e.event_id, 'kind', e.kind, '
              WHERE w.scope_id = :'prod_scope' AND jsonb_typeof(ref) = 'object' AND ref ? 'event_id'
                AND w.recorded_at >= :'since'::timestamptz AND w.recorded_at < :'until'::timestamptz));
 
+-- 每个对象（事件的第一个主体，同生命周期的推导）任何时刻记过的事件种类，不分窗口、不分谁记的：「没定过」的题要知道
+-- 一道门从没记过。只一行，没有事件时是空对象；draft.py 见不到这一行就报错（旧的 draft.sql 取的事实）。
+SELECT json_build_object('t', 'kinds_seen', 'by_subject', COALESCE(json_object_agg(s.subject_id, s.kinds), '{}'::json))
+  FROM (SELECT e.subject_refs->0->>'object_id' AS subject_id, json_agg(DISTINCT e.kind ORDER BY e.kind) AS kinds
+          FROM gov_world_events e
+         WHERE e.scope_id = :'prod_scope' AND e.subject_refs->0->>'object_id' IS NOT NULL
+         GROUP BY 1) s;
+
 -- 这一段里写的状态快照修订：只为知道哪些主体这一段有人写过
 SELECT json_build_object('t', 'snapshot_write', 'object_id', r.object_id, 'object_version', r.object_version,
                          'subject_id', r.payload->'subject_ref'->>'object_id', 'recorded_at', r.valid_from,

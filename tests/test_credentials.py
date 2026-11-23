@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import threading
 import time
 from types import SimpleNamespace
@@ -392,3 +393,121 @@ def test_control_cli_accepts_issuance_metadata_and_the_unused_filter(seeded, tmp
     control.main()
     listed = json.loads(capsys.readouterr().out)
     assert issued["credential_id"] in {row["credential_id"] for row in listed["credentials"]}
+
+
+# ------------------------------------------------- set-credential-expiry（ADR-0028）
+
+
+def _set_expiry(seeded, credential_ids, expires_in_days):
+    return _run(control.set_credential_expiry, scope_id=seeded["scope_id"], credential_ids=credential_ids,
+                expires_in_days=expires_in_days)
+
+
+def _expiry_events(seeded) -> dict[str, list[dict]]:
+    """本 scope 的 credential_expiry_set 事件，按凭证分组、各自按记录先后。"""
+    with control._connect() as conn:
+        control._begin(conn, seeded["scope_id"])
+        rows = conn.execute("SELECT detail FROM gov_protocol_control_events WHERE scope_id=%s"
+                            " AND event_type='credential_expiry_set' ORDER BY recorded_at, event_id",
+                            (seeded["scope_id"],)).fetchall()
+    grouped: dict[str, list[dict]] = {}
+    for row in rows:
+        grouped.setdefault(row["detail"]["credential_id"], []).append(row["detail"])
+    return grouped
+
+
+def test_no_expiry_clears_several_current_credentials_in_place_and_audits_each_without_secrets(seeded, tmp_path):
+    month = _issue(seeded, tmp_path / "month.token", expires_in_days=30)
+    day = _issue(seeded, tmp_path / "day.token", expires_in_days=1)
+    report = _set_expiry(seeded, [day["credential_id"], month["credential_id"]], None)
+    assert [(item["credential_id"], item["previous_expires_at"], item["expires_at"], item["label"])
+            for item in report["credentials"]] == [(day["credential_id"], day["expires_at"], None, "agent pilot"),
+                                                   (month["credential_id"], month["expires_at"], None, "agent pilot")]
+    assert all(_listed(seeded, issued["credential_id"])["expires_at"] is None for issued in (month, day))
+    tokens = [(tmp_path / name).read_text().strip() for name in ("month.token", "day.token")]
+    assert all(_authenticates(token) for token in tokens)  # 还是原来那两枚令牌
+    events = _expiry_events(seeded)
+    agent = seeded["actors"]["agent"]["principal_id"]
+    assert events == {issued["credential_id"]: [{
+        "credential_id": issued["credential_id"], "principal_id": agent, "previous_expires_at": issued["expires_at"],
+        "expires_at": None, "reason": "credential lifecycle test"}] for issued in (month, day)}
+    assert len({item["event_id"] for item in report["credentials"]}) == 2
+    written = json.dumps(events)
+    assert not any(value in written for token in tokens
+                   for value in (token, hashlib.sha256(token.encode("utf-8")).hexdigest()))
+
+
+def test_a_number_of_days_sets_the_expiry_that_far_out_and_the_token_keeps_working(seeded, tmp_path):
+    issued = _issue(seeded, tmp_path / "forever.token")
+    before = datetime.now(timezone.utc)
+    [changed] = _set_expiry(seeded, [issued["credential_id"]], 7)["credentials"]
+    after = datetime.now(timezone.utc)
+    listed = _listed(seeded, issued["credential_id"])
+    assert changed["previous_expires_at"] is None and changed["expires_at"] == listed["expires_at"]
+    expires = datetime.fromisoformat(listed["expires_at"])
+    slack = timedelta(minutes=1)  # 本机与数据库的时钟
+    assert before + timedelta(days=7) - slack <= expires <= after + timedelta(days=7) + slack
+    assert _authenticates((tmp_path / "forever.token").read_text().strip())
+
+
+@pytest.mark.parametrize("other", ["revoked", "expired", "unknown", "another_scope"])
+def test_a_batch_naming_a_credential_that_is_not_current_in_the_scope_changes_nothing(seeded, tmp_path, other):
+    valid = _issue(seeded, tmp_path / "valid.token", expires_in_days=30)
+    if other == "unknown":
+        other_id = str(uuid4())
+    elif other == "another_scope":
+        label = uuid4().hex[:12]
+        with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
+            elsewhere = bootstrap.seed_scope(conn, f"runtime-acceptance-credentials-{label}",
+                                             f"runtime-acceptance-credentials-company-{label}")
+        other_id = _issue(elsewhere, tmp_path / "elsewhere.token", expires_in_days=30)["credential_id"]
+    else:
+        other_id = _issue(seeded, tmp_path / "stale.token", expires_in_days=30)["credential_id"]
+        if other == "revoked":
+            _run(control.revoke_credential, scope_id=seeded["scope_id"], credential_id=other_id)
+        else:
+            with control._connect() as conn:
+                control._begin(conn, seeded["scope_id"])
+                conn.execute("UPDATE gov_credentials SET expires_at = clock_timestamp() - interval '1 second' "
+                             "WHERE credential_id=%s", (other_id,))
+    with pytest.raises(control.ControlError) as refused:
+        _set_expiry(seeded, [valid["credential_id"], other_id], None)
+    assert refused.value.code == "CREDENTIAL_NOT_FOUND" and other_id in refused.value.message
+    assert valid["credential_id"] not in refused.value.message
+    assert _listed(seeded, valid["credential_id"])["expires_at"] == valid["expires_at"]
+    assert _expiry_events(seeded) == {}
+
+
+@pytest.mark.parametrize("spell", [lambda one: [one, one], lambda one: [one, one.upper()], lambda one: [one, "not-a-uuid"]],
+                         ids=["twice", "twice_in_capitals", "not_a_uuid"])
+def test_a_repeated_or_malformed_credential_id_is_refused_before_anything_changes(seeded, tmp_path, spell):
+    issued = _issue(seeded, tmp_path / "named.token", expires_in_days=30)
+    with pytest.raises(control.ControlError) as refused:
+        _set_expiry(seeded, spell(issued["credential_id"]), None)
+    assert refused.value.code == "INVALID_REQUEST"
+    assert _listed(seeded, issued["credential_id"])["expires_at"] == issued["expires_at"]
+    assert _expiry_events(seeded) == {}
+
+
+def test_no_expiry_again_on_a_credential_that_already_has_none_succeeds_and_is_audited(seeded, tmp_path):
+    issued = _issue(seeded, tmp_path / "already.token")
+    for _ in range(2):
+        [changed] = _set_expiry(seeded, [issued["credential_id"]], None)["credentials"]
+        assert (changed["previous_expires_at"], changed["expires_at"]) == (None, None)
+    assert [(event["previous_expires_at"], event["expires_at"])
+            for event in _expiry_events(seeded)[issued["credential_id"]]] == [(None, None), (None, None)]
+    assert _listed(seeded, issued["credential_id"])["expires_at"] is None
+
+
+def test_control_cli_sets_no_expiry_on_two_credentials_in_one_call(seeded, tmp_path, monkeypatch, capsys):
+    first = _issue(seeded, tmp_path / "cli-first.token", expires_in_days=30)
+    second = _issue(seeded, tmp_path / "cli-second.token", expires_in_days=1)
+    monkeypatch.setattr("sys.argv", ["tkos-governed-control", "set-credential-expiry", "--scope-id", seeded["scope_id"],
+        "--credential-id", first["credential_id"], "--credential-id", second["credential_id"], "--no-expiry",
+        "--reason", "Synthetic CLI check"])
+    control.main()
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] and report["command"] == "set-credential-expiry"
+    assert [(item["credential_id"], item["expires_at"]) for item in report["credentials"]] == [
+        (first["credential_id"], None), (second["credential_id"], None)]
+    assert all(_listed(seeded, issued["credential_id"])["expires_at"] is None for issued in (first, second))

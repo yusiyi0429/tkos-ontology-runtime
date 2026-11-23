@@ -24,7 +24,7 @@ import re
 import secrets
 import sys
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
@@ -1195,6 +1195,41 @@ def revoke_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dic
     return {**jsonable(dict(row)), "auth_epoch": epoch}
 
 
+def set_credential_expiry(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """原地改当前有效凭证的到期时间，不换令牌；一次可改多个，有一个不是当前有效的就全不改。
+    不推进 auth_epoch：只动当前有效的凭证，提交后它们仍有效（不过期，或至少还有一天），提交时不收回任何权限，撤权栅栏
+    没有要等的；改短的到期是将来的自然过期，authenticate 每次请求都核 expires_at，同别的到期一样。"""
+    _check_credential_terms(args.expires_in_days, None, None)
+    try:
+        ids = [str(UUID(value)) for value in args.credential_ids]
+    except (TypeError, ValueError):
+        _fail("INVALID_REQUEST", "Each credential_id must be a UUID.")
+    if not ids or len(set(ids)) != len(ids):
+        _fail("INVALID_REQUEST", "Name at least one credential, each once.")
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id, lock=True)
+    current = {str(row["credential_id"]): row for row in conn.execute(
+        """SELECT credential_id, principal_id, label, expires_at FROM gov_credentials
+           WHERE scope_id=%s AND credential_id = ANY(%s::uuid[]) AND revoked_at IS NULL
+             AND (expires_at IS NULL OR expires_at > clock_timestamp()) FOR UPDATE""",
+        (args.scope_id, ids)).fetchall()}
+    missing = [value for value in ids if value not in current]
+    if missing:
+        _fail("CREDENTIAL_NOT_FOUND", f"No current credential in the scope with id {', '.join(missing)}.")
+    updated = {str(row["credential_id"]): row["expires_at"] for row in conn.execute(
+        """UPDATE gov_credentials SET expires_at = CASE WHEN %s::int IS NULL THEN NULL
+                                                      ELSE clock_timestamp() + make_interval(days => %s::int) END
+           WHERE scope_id=%s AND credential_id = ANY(%s::uuid[]) RETURNING credential_id, expires_at""",
+        (args.expires_in_days, args.expires_in_days, args.scope_id, ids)).fetchall()}
+    credentials = []
+    for value in ids:
+        detail = jsonable({"credential_id": value, "principal_id": current[value]["principal_id"],
+                           "previous_expires_at": current[value]["expires_at"], "expires_at": updated[value]})
+        event = _audit(conn, args.scope_id, "credential_expiry_set", {**detail, "reason": args.reason}, args.actor)
+        credentials.append({**detail, "label": current[value]["label"], "event_id": event})
+    return {"scope_id": args.scope_id, "credentials": credentials}
+
+
 def list_credentials(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     """列出本 scope 的凭证：标识、级别、日期、使用采样与签发用途，不含摘要。"""
     _begin(conn, args.scope_id)
@@ -1310,7 +1345,7 @@ def rename_tenant(conn: psycopg.Connection, args: argparse.Namespace) -> dict[st
 
 
 def _expiry(parser: argparse.ArgumentParser) -> None:
-    """新凭证的有效期必须写明：天数，或显式声明永不过期。"""
+    """凭证的有效期必须写明：天数，或显式声明永不过期（签发、轮换、改到期都用）。"""
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--expires-in-days", type=int)
     group.add_argument("--no-expiry", dest="expires_in_days", action="store_const", const=None)
@@ -1482,6 +1517,12 @@ def main() -> None:
     p.add_argument("--credential-id", required=True)
     p.add_argument("--reason", required=True)
 
+    p = base("set-credential-expiry", help="原地改当前有效凭证的到期时间，不换令牌；可一次给多个 --credential-id")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--credential-id", dest="credential_ids", action="append", required=True)
+    _expiry(p)
+    p.add_argument("--reason", required=True)
+
     p = base("configure-source-service", help="按已批准来源创建 Agent 服务选择及有期限绑定；不发凭据或角色")
     p.add_argument("--scope-id", required=True)
     p.add_argument("--principal-id", required=True)
@@ -1521,6 +1562,7 @@ def main() -> None:
         "issue-invite": issue_invite,
         "rotate-credential": rotate_credential,
         "revoke-credential": revoke_credential,
+        "set-credential-expiry": set_credential_expiry,
         "list-credentials": list_credentials,
         "configure-source-service": configure_source_service,
         "disable-source-service": disable_source_service,

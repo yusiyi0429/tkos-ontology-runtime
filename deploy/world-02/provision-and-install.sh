@@ -62,7 +62,7 @@ for d in $(ids "print(' '.join(ids['domains'].values()))"); do
 done
 ctl status --scope-id "$SCOPE"
 
-echo "== 5. issue credentials (90 天有效期，到期前用 rotate-credential 轮换)"
+echo "== 5. issue credentials (不过期，ADR-0028；换令牌用 rotate-credential)"
 # ids.json 里标了 read_only 的主体签只读凭证（#161）；没标的命令与以前完全一样，旧版控制面也认。
 ids "[print(k, p['principal_id'], 'read' if p.get('read_only') else 'full', p['type']) for k, p in ids['principals'].items()]" |
 while read -r key pid level kind; do
@@ -72,7 +72,7 @@ while read -r key pid level kind; do
   ro=""; [ "$level" != read ] || ro=--read-only
   issued_to=$(ids "print(ids['principals']['$key'].get('issued_to', ''))")
   purpose=$(ids "print(ids['principals']['$key'].get('purpose', ''))")
-  ctl "$command" --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 ${ro:+--read-only} \
+  ctl "$command" --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --no-expiry ${ro:+--read-only} \
     ${issued_to:+--issued-to "$issued_to"} ${purpose:+--purpose "$purpose"} \
     "$file_flag" "/ops/out/$key.$suffix" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('invite_id','credential_id','principal_id','label','access_level','expires_at','issued_to','purpose','token_file','invite_file')})"
 done

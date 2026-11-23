@@ -104,11 +104,12 @@ h6 遇到留下的东西照旧停，不会自己调这个脚本。这个脚本�
 
 - 为什么不借天枢的：以前取「第一枚能认证的 Agent 凭证，天枢的排前面」，换版核对的读取就都记在天枢名下。生产 Langfuse 11/12–11/19 `caller:tianshu` 的 5,473 条根节点里，有 5,218 条是三次换版 h7 的逐对象核对。P7 要量的正是这种共用凭证，它也会搅乱天枢自己的健康数据。换前、换后都是 `ops-verify` 读，前后比对的口径不变。
 - 不退回借用：哪个目录的 `ids.json` 没有它、没有 `ops-verify.token`、文件是空的、它认证不了，或文件里不是它自己的只读凭证，`auth_probe.py` 在那个目录那一行下面写明目录和补法，h1 第 7 节报「不对」，h6 第 4 步停下（还没停服务），`reads.py` 退出，h7 第 5、5b 步报 `"ok": false`。都不改用别的主体的凭证。
-- 凭证 90 天，2027-02-17 到期。补法：
+- 新签的不过期（ADR-0028）。11/19 签的那几枚是 90 天，2027-02-17 到期，没用 `set-credential-expiry` 改成不过期之前照旧到期。补法：
   - 没有这个主体、没有凭证文件：照那个目录里 O1 的追加清单（`principals-*-20261119.json`）用 `deploy/world-02/add-principals.sh` 重跑（`deploy/world-02/README.md` 第 12 节；已加过的主体跳过，没有凭证文件的签一枚）。
   - 凭证文件是空的：先删掉它再照上一条重跑。`add-principals.sh` 只跳过非空的文件，控制面签发时又不覆盖已有文件（`TOKEN_FILE_EXISTS`），不删就签不出来。
-  - 过期、吊销了，或文件里不是它自己的只读凭证：`tkos-governed-control issue-credential --scope-id <scope> --principal-id <ops-verify 的 principal_id> --read-only --label ops-verify --expires-in-days 90 --token-file <新文件> --reason …` 签一枚新的（`deploy/world-02/credential-operations.md`「签发与轮换」），放到 `<目录>/ops-verify.token`（部署用户、0600）。报错里已填好这个目录的 scope 与 principal_id。
-  - 还没到期、想提前换：`list-credentials` 查出凭证 id，`rotate-credential --scope-id … --credential-id … --expires-in-days 90 --token-file <新文件> --reason …`。它只认当前有效的凭证，过期或吊销以后用不了。
+  - 过期、吊销了，或文件里不是它自己的只读凭证：`tkos-governed-control issue-credential --scope-id <scope> --principal-id <ops-verify 的 principal_id> --read-only --label ops-verify --no-expiry --token-file <新文件> --reason …` 签一枚新的（`deploy/world-02/credential-operations.md`「签发与轮换」），放到 `<目录>/ops-verify.token`（部署用户、0600）。报错里已填好这个目录的 scope 与 principal_id。
+  - 还没到期、只想让它不过期：`list-credentials` 查出凭证 id，`set-credential-expiry --scope-id … --credential-id … --no-expiry --reason …`，令牌不变，文件不用动。
+  - 还没到期、想换一枚新令牌：`rotate-credential --scope-id … --credential-id … --no-expiry --token-file <新文件> --reason …`。这两条都只认当前有效的凭证，过期或吊销以后用不了。
 - 照旧用各自凭证的：`auth_probe.py` 的逐个 whoami、h7 第 4 步的 `smoke.py --probe-only`。这两步就是要核每枚凭证都能认证。
 
 ## 没做到的

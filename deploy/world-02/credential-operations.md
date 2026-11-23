@@ -13,17 +13,17 @@ API 仍用应用角色；它仅新增执行 `gov_claim_credential(text,text,text
 
 ```bash
 tkos-governed-control issue-invite --scope-id "$SCOPE" --principal-id "$PERSON" \
-  --label personal --expires-in-days 90 --issued-to "接入维护方" --purpose "本人业务世界接入" \
+  --label personal --no-expiry --issued-to "接入维护方" --purpose "本人业务世界接入" \
   --invite-file /private/person.invite --reason "按本人要求接入"
 
 tkos-governed-control rotate-credential --scope-id "$SCOPE" --credential-id "$CREDENTIAL" \
-  --expires-in-days 90 --invite --invite-file /private/reissue.invite --reason "按本人要求重发"
+  --no-expiry --invite --invite-file /private/reissue.invite --reason "按本人要求重发"
 ```
 
 - 只为已有活跃 HUMAN 发码；32 随机字节，库中只存 SHA-256，默认 24 小时有效，原文只写新的 0600 文件。
   输出与 `credential_invite_issued` 事件仅含标识、绑定信息及到期时间。同人重发使旧未领取码失效，已有凭证不变。
 - scope、本人、访问级别、label、接收方、用途和新凭证有效期在发码时绑定；`--read-only` 可限制为只读。
-  重发沿用被替换凭证的级别、label 和接收方／用途，新凭证有效期仍须显式给出。
+  重发沿用被替换凭证的级别、label 和接收方／用途，新凭证有效期仍须显式给出，一律写 `--no-expiry`（ADR-0028）。
 - 加人和首次供给脚本可带 `--invite`：HUMAN 写 `<键>.invite`，服务 Agent 仍走原来的凭证签发。
   已存在的同名非空输出文件跳过；码过期要重发到新的私有文件，不覆盖原文件。
 - 接入方安装带 `claim` 的 wheel 后运行 `tkos-world claim --api <HTTPS 地址>`，隐藏输入邀请码；不需要 Bearer。
@@ -51,7 +51,7 @@ tkos-governed-control rotate-credential --scope-id "$SCOPE" --credential-id "$CR
 
 ```bash
 tkos-governed-control issue-invite --scope-id "$SCOPE" --principal-id "$PERSON" \
-  --label personal --expires-in-days 90 --email "<本人登录邮箱>" \
+  --label personal --no-expiry --email "<本人登录邮箱>" \
   --invite-file /private/person.invite --reason "远程 MCP 接入：设密码"
 
 tkos-governed-control unlock-account --scope-id "$SCOPE" --email "<邮箱>" --reason "本人确认是自己输错"
@@ -61,7 +61,7 @@ tkos-governed-control disable-account --scope-id "$SCOPE" --email "<邮箱>" --r
 - 带 `--email` 的码是**设密码用的**：本人在登录页凭它给这个邮箱设密码，同时把这个人连到这个邮箱的账号上（已有账号就连上新的 scope，并把密码换成这次设的）。码一次有效、24 小时过期；用过的码不能再经 `tkos-world claim` 领凭证。没用来设密码之前，它照样能被 `claim` 领取（会替换旧凭证，同上节）。
 - 忘记密码：再签一个带同一邮箱的码，本人凭它重设。重设只换密码，已签的凭证不动；怀疑泄露时另用 `revoke-credential`。
 - world 不发信，邮箱只当登录名；码照旧由管理员私下转交。只给人主体发；天枢等服务主体照旧用 `issue-credential`。
-- 登录签出的凭证 label 为 `remote-mcp`、`issued_to` 是客户端名、90 天，用 `list-credentials` 能看到；收回用 `revoke-credential`。迁移 0056 起：同一人经同一 OAuth client 再登录时，这个 client 先前签给他的凭证自动吊销（审计 `credential_login_issued` 记 `replaced_credential_ids`）；持有者也可经 OAuth `/revoke` 吊销自己那一枚（审计 `credential_revoked`，actor `login-oauth`）。别的客户端与控制面签的凭证不受影响。
+- 登录签出的凭证 label 为 `remote-mcp`、`issued_to` 是客户端名，迁移 0068 起不过期（ADR-0028；之前签的带 90 天到期，见下文「改到期」），用 `list-credentials` 能看到；收回用 `revoke-credential`。迁移 0056 起：同一人经同一 OAuth client 再登录时，这个 client 先前签给他的凭证自动吊销（审计 `credential_login_issued` 记 `replaced_credential_ids`）；持有者也可经 OAuth `/revoke` 吊销自己那一枚（审计 `credential_revoked`，actor `login-oauth`）。别的客户端与控制面签的凭证不受影响。
 - 连续输错 10 次锁 15 分钟，`unlock-account` 立即解锁；`disable-account` 后登录不进任何 scope，已签的凭证另行吊销。
 - 登录与设密码按来源每分钟 10 次；API 在反向代理后面时来源多半都是代理，等于全站每分钟 10 次。
 
@@ -102,6 +102,22 @@ tkos-governed-control unlink-feishu --scope-id "$SCOPE" --email "<登录邮箱>"
 也可以在原有 `issue-credential` 命令上加 `--issued-to "E&O 读取产品维护方" --purpose "业务上下文只读接入"`。
 两项与 `credential_issued` 在同一事务中记录；轮换沿用原来的两项，并写入 `credential_rotated`。
 凭证仍只写进新的 0600 文件。旧命令、旧清单可继续使用，未声明的值为 null，不推断或补写历史接收方。
+
+## 改到期（ADR-0028）
+
+world 的凭证一律不过期（本人 2026-11-23 定）。新签的写 `--no-expiry`；已有的带到期的，用 `set-credential-expiry` 原地改，不换令牌，持有方不用动：
+
+```bash
+tkos-governed-control list-credentials --scope-id "$SCOPE"
+tkos-governed-control set-credential-expiry --scope-id "$SCOPE" \
+  --credential-id "$CREDENTIAL_A" --credential-id "$CREDENTIAL_B" \
+  --no-expiry --reason "ADR-0028：凭证一律不过期"
+```
+
+- 只改当前有效（没吊销、没过期）的凭证；`--credential-id` 可以给多次，一个事务里改。有一枚不存在、不在这个 scope、已吊销或已过期，就整批不改，报错里列出是哪几枚。已过期、已吊销的改不回来，另签新的。
+- 也可以用 `--expires-in-days N`（N ≥ 1）改成 N 天后到期。
+- 每枚记一条审计 `credential_expiry_set`，写改前、改后的 `expires_at` 和理由；输出同样列出每枚的改前改后。已经不过期的再改一次照样成功、照样记一条，重跑无害。
+- 不推进 `auth_epoch`、不吊销任何凭证：改完这些凭证在提交时仍然有效，没有在途事务要等（理由见 ADR-0028 决定四）。要收回凭证照旧用 `revoke-credential`。
 
 ## 使用与闲置检查
 

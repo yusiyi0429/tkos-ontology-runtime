@@ -134,7 +134,7 @@ ls -l $LAB/out $LAB/out-smoke
 1. `provision.py`（在 `migrate` 服务的容器里跑，`DATABASE_URL` 是 owner 连接串，`--contract-version` 取上面的版本）先校验 spec，再在一个事务里建 scope、域、主体与角色指派，并写 `out/ids.json`（scope、域、主体 id 与角色，`contract_version` 记供给时的版本；角色可以带到期时间，见第 14.5 节）、`out/scope-policy.json`（默认协议 `tkos.world`、默认契约即这个版本、钉同版本的 profile）、每个域一份 `out/activation-<域id>.json`。0.2 的激活策略与 0.2 验收（`acceptance/world_v02/fixture.py`）同一规则：只开支持登记里已实现的动作，门动作按登记的门表（周期目标的承诺 DOMAIN_DRI、确认 CEO，Mission 的承诺 OWNER、确认 DOMAIN_DRI，长期目标确认与关注标记 CEO），其余对全部 world 角色开放，谁能做什么由服务代码的责任人规则拦下。0.3 的就是升级命令给各域装的那一版（`world_v03_upgrade.activation_policy`：同一规则按 0.3 的支持登记与登记，没有验收通过与退回，写明 `contract_version: tkos.world/0.3`），只有 notes 写域键。`out/ids.json` 已存在就跳过（否则会建出第二个 scope）。
 2. 镜像里的 `tkos-governed-control`（安装材料在 `/opt/tkos/docs/`，owner 连接串给 `MIGRATION_DATABASE_URL`）依次 `install-profile`（这个版本的 profile、契约、登记三份一起校验钉定）、`install-policy`、`set-registry`（这个版本的支持登记）、每个域一次 `install-activation-policy`，最后 `status`。重跑时 profile 报 `already_installed`，策略与登记各加一条同内容的新序号，无害。
    - 版本护栏：装之前先核对，这次要装的版本与 `out/ids.json` 记的一致，scope 库里已有的默认契约（`status` 里 scope 级创建策略的最新一条）也一致，否则停下、什么都不装。原地升级过的 scope 库里已是 0.3、`ids.json` 记的还是 0.2，所以不再重跑本步：`out/` 里的策略文件是供给时按 0.2 写的，重装会把 scope 切回 0.2。升级过的 scope 加主体照第 12 节，加域照第 13 节。
-3. 每个主体签一枚 90 天的凭证写进 `out/<键>.token`（0600，不进日志）；已有的文件跳过。到期前 `rotate-credential --grace-minutes` 轮换，吊销 `revoke-credential`。
+3. 每个主体签一枚不过期的凭证（`--no-expiry`，ADR-0028）写进 `out/<键>.token`（0600，不进日志）；已有的文件跳过。换令牌用 `rotate-credential --grace-minutes`，吊销用 `revoke-credential`；旧凭证带到期的，用 `set-credential-expiry` 原地改成不过期（`credential-operations.md`「改到期」）。
 
 一次性容器都以 `run -T … </dev/null` 起：不接 `/dev/null` 的话 `docker compose run` 会吃掉管道里的 stdin，签发循环只走一轮。
 
@@ -383,7 +383,7 @@ sudo chown -R "$USER:$USER" $OUT
 
 ## 12. 给已在运行的 scope 加主体
 
-`provision.py` 只在建 scope 时供给一次，控制面只给已有主体签发、轮换、吊销凭证。已在运行的 scope 要加人（例如给某人的 Codex 建一个 Agent 身份），用 `add-principals.sh`：它在 `migrate` 容器里跑 `add_principals.py`，在一个事务里建主体与角色指派，提交前把 `ids.json` 原子换成追加后的版本（没提交成就换回原样）；再给清单里还没有凭证文件的主体签 90 天凭证。不重装 profile 与策略，不动已有主体。
+`provision.py` 只在建 scope 时供给一次，控制面只给已有主体签发、轮换、吊销凭证。已在运行的 scope 要加人（例如给某人的 Codex 建一个 Agent 身份），用 `add-principals.sh`：它在 `migrate` 容器里跑 `add_principals.py`，在一个事务里建主体与角色指派，提交前把 `ids.json` 原子换成追加后的版本（没提交成就换回原样）；再给清单里还没有凭证文件的主体签不过期的凭证（ADR-0028）。不重装 profile 与策略，不动已有主体。
 
 追加清单的写法同 spec 的 `principals`（角色可以带到期时间，见第 14.5 节），域键必须是 `ids.json` 里已有的域，校验与供给同一套（Agent 只持 AGENT，人不持 AGENT）。按键幂等：已加过、类型、显示名与角色（含到期时间）都一致的键跳过，不一致就整份拒绝，改已有主体不在这里做。`ids.json` 指的 scope 不在这个库里就拒绝，防止连错库或拿错输出目录。上一次留下的文件已 `chown` 回部署用户也能重跑：`ids.json` 是写临时文件再换名，凭证只写新文件、已有的跳过。
 

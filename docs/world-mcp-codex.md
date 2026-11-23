@@ -6,7 +6,7 @@
 
 ## 远程 MCP（0.9.0 起，`/mcp` 2026-11-18 下线）
 
-0.9.0 起 world 在 `https://world.example.com/mcp` 用 Streamable HTTP 提供同一套 Agent 工具（`tkos-world-mcp-remote`，ADR-0017）。2026-11-18 19:22（UTC+8）起它经 nginx 答 410；之后的版本里 `tkos-world-mcp-remote` 只挂本人应用 `/app/mcp`（ADR-0018，工具面见 [world 插件](../plugins/world/README.md)），`/mcp` 与 `/.well-known/oauth-protected-resource/mcp` 都不再挂。登录页、OAuth 授权服务与令牌（90 天，可经 `/revoke` 吊销）照旧，供 `/app/mcp` 用，接法见[接入说明](world-onboarding.md)。
+0.9.0 起 world 在 `https://world.example.com/mcp` 用 Streamable HTTP 提供同一套 Agent 工具（`tkos-world-mcp-remote`，ADR-0017）。2026-11-18 19:22（UTC+8）起它经 nginx 答 410；之后的版本里 `tkos-world-mcp-remote` 只挂本人应用 `/app/mcp`（ADR-0018，工具面见 [world 插件](../plugins/world/README.md)），`/mcp` 与 `/.well-known/oauth-protected-resource/mcp` 都不再挂。登录页、OAuth 授权服务与令牌（不过期，ADR-0028；可经 `/revoke` 吊销）照旧，供 `/app/mcp` 用，接法见[接入说明](world-onboarding.md)。
 
 ## 安装
 

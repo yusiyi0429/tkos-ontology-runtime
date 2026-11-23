@@ -57,7 +57,7 @@ def reader(base, out):
     scope_id, value = token(out)
     principal_id = json.load(open(os.path.join(out, "ids.json"), encoding="utf-8"))["principals"][KEY]["principal_id"]
     issue = (f"签一枚新的只读凭证：tkos-governed-control issue-credential --scope-id {scope_id} --principal-id {principal_id}"
-             f" --read-only --label {KEY} --expires-in-days 90 --token-file <新文件> --reason <为什么>"
+             f" --read-only --label {KEY} --no-expiry --token-file <新文件> --reason <为什么>"
              f"（deploy/world-02/credential-operations.md「签发与轮换」），再放到 {out}/{KEY}.token（部署用户、0600）")
     code, body = _get(base, value, "/v1/whoami")
     if code != 200:

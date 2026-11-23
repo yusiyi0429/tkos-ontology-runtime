@@ -23,7 +23,7 @@ dcrun --rm --no-deps \
   -v "$OUT:/ops/out" \
   --entrypoint python migrate /ops/add_principals.py /ops/add.json /ops/out
 
-echo "== issue credentials for the listed principals (90 天有效期，到期前用 rotate-credential 轮换)"
+echo "== issue credentials for the listed principals (不过期，ADR-0028；换令牌用 rotate-credential)"
 ids() { python3 -c "import json,sys; ids=json.load(open('$OUT/ids.json')); add=json.load(open('$ADD')); $1"; }
 SCOPE=$(ids "print(ids['scope_id'])")
 R="world-02（tkos.world/0.2）：$(ids "print(ids['tenant_id'])")：追加主体"
@@ -36,7 +36,7 @@ while read -r key pid level kind; do
   ro=""; [ "$level" != read ] || ro=--read-only
   issued_to=$(ids "print(ids['principals']['$key'].get('issued_to', ''))")
   purpose=$(ids "print(ids['principals']['$key'].get('purpose', ''))")
-  ctl "$command" --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --expires-in-days 90 ${ro:+--read-only} \
+  ctl "$command" --scope-id "$SCOPE" --principal-id "$pid" --label "$key" --no-expiry ${ro:+--read-only} \
     ${issued_to:+--issued-to "$issued_to"} ${purpose:+--purpose "$purpose"} \
     "$file_flag" "/ops/out/$key.$suffix" --reason "$R" | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in d if k in ('invite_id','credential_id','principal_id','label','access_level','expires_at','issued_to','purpose','token_file','invite_file')})"
 done

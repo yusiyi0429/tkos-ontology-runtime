@@ -141,7 +141,7 @@ uv run python verification/authority_fence/check.py
 
 没覆盖的：
 
-- 自然到期，即 `expires_at`、`valid_to` 到点。这种到期不经过栅栏，代码靠 `recheck_final_barrier` 在提交前再查一次；从这次复查到提交之间的窗口不在模型里。
+- 自然到期，即 `expires_at`、`valid_to` 到点。这种到期不经过栅栏，代码靠 `recheck_final_barrier` 在提交前再查一次；从这次复查到提交之间的窗口不在模型里。控制面的 `set-credential-expiry`（ADR-0028）只把当前有效凭证的到期取消，或定到至少一天以后，提交时不收回权限，也属于这一类，所以不推进 `auth_epoch`。迁移 0068 改写 `gov_oauth_exchange` 只改了新凭证的 `expires_at`，吊销同 client 旧凭证那一段（先锁 scope 行、推进 `auth_epoch`）原样保留。
 - 对象绑定的改动（`backfill-legacy`、`upgrade-world` 的重绑）。`upgrade-world` 先推进 `auth_epoch`，本身与在途事务串行；`backfill-legacy` 只给没有绑定的对象补绑定，这些对象原本就写不进去。
 - 效果派发那一侧的停写：`gate_effect_dispatch` 在栅栏内也查 `can_write`，派发的栅栏同样是 `FOR UPDATE`，按同样的道理与停写串行。这一步没进模型，派发端的 `Recheck` 不看登记。
 - 不读支持登记的写入。停写本来就拦不住它们，冻结之前之后都照写。按代码搜索（没逐条跑过）：本人应用的工作项与草稿（`gov_world_app_work_items`）、来源导入与选择、来源运行记录、来源通知的绑定与订阅、workspace 的事件与回执、取上下文的留痕（`gov_context_snapshots`、`gov_world_context_packs`）、凭证使用记录、登录与 OAuth 的 SQL 函数。它们落成治理记录的那一步才走协议门。所以 ADR-0008 窗口里的「全实例只停写」对这些行不成立：窗口内若靠整库恢复回退，窗口里写进来的这些行会一起丢。

@@ -4,7 +4,7 @@
 provider，加上三张页：登录（/oauth/login）、凭邀请码设密码（/oauth/setup）、改密码（/oauth/password）。
 - /authorize 核过客户端与跳转地址后转到登录页，待办的授权参数放在查询串与表单的隐藏字段里；落授权码时库再核一次
   客户端与跳转地址，所以改隐藏字段只会让自己的登录失败。
-- 发出的令牌就是一枚 world 凭证（90 天），没有刷新令牌。同一人经同一 client 再登录，库在同一事务里吊销这个 client
+- 发出的令牌就是一枚 world 凭证，不过期（ADR-0028），没有刷新令牌。同一人经同一 client 再登录，库在同一事务里吊销这个 client
   先前签给他的凭证（迁移 0056），别的 client 与控制面签的不动；所以每台设备登记一个长期 client，不累积有效的旧凭证。
 - 登记的跳转地址是回环 IP 字面量（http://127.0.0.1、http://[::1]）时，授权请求可以换任意端口（RFC 8252 §7.3；
   1–65535、无前导零），其余部分逐字一致；localhost 与别的地址照旧逐字比；没登记跳转地址的客户端哪儿都跳不了。令牌交换仍按授权时实际用的地址逐字核对（库做）。
@@ -197,8 +197,9 @@ class WorldProvider:
                                  client.client_name or client.client_id)
         if "error" in result:
             raise TokenError("invalid_grant", "The authorization code is used, expired or no longer valid.")
+        expires_at = result["expires_at"]
         return OAuthToken(access_token=result["token"], token_type="Bearer",
-                          expires_in=max(int(float(result["expires_at"]) - time.time()), 1))
+                          expires_in=None if expires_at is None else max(int(float(expires_at) - time.time()), 1))
 
     async def load_refresh_token(self, client, refresh_token):  # 第一版不发刷新令牌
         return None

@@ -73,6 +73,7 @@ class FakeApi(ThreadingHTTPServer):
         self.assignments = [{"domain_id": SCOPE, "domain_name": "test domain", "role": "IC", "valid_to": None}]
         self.service: object = SERVICE  # whoami 的 service（A18）；None 表示不给这一项（早于 v0.11.1 的服务端）
         self.company_name: object = COMPANY_NAME  # whoami 的 scope.company_name（A27）；None 表示不给这一项（更早的服务端）
+        self.expires_at: str | None = None  # whoami 的 credential.expires_at；world 的凭证不过期（ADR-0028）
         self.recorded: dict[str, dict] = {}
         self.lose_record_reply = False
         self.application_requests: list[tuple[str, dict]] = []
@@ -117,7 +118,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(503, GovernedError("SERVICE_BUSY", retry_after=2).body(), {"Retry-After": "2"})
         if self.path == "/v1/whoami":
             who = {"principal": {"principal_id": principal, "principal_type": kind, "display_name": kind},
-                   "credential": {"access_level": level, "expires_at": "2027-01-01T00:00:00+00:00"},
+                   "credential": {"access_level": level, "expires_at": self.server.expires_at},
                    "scope": {"scope_id": SCOPE, "tenant_id": TENANT, "company_id": COMPANY},
                    "assignments": self.server.assignments}
             if self.server.service is not None:
@@ -722,6 +723,21 @@ def test_a_configured_feishu_adapter_keeps_every_notification_tool(world, status
     api.notifications = status
     names, _ = anyio.run(_session, public, FULL)
     assert NOTIFICATIONS <= names and names == before
+
+
+@pytest.mark.parametrize("expires_at, refused", [(None, False), ("2999-01-01T00:00:00+00:00", False),
+                                                  ("2020-01-01T00:00:00+00:00", True)])
+def test_a_credential_without_expiry_is_accepted_and_one_past_its_expiry_is_refused(world, expires_at, refused) -> None:
+    """whoami 答 credential.expires_at 为 null（ADR-0028）的凭证照常认；whoami 报的到期已过的，在认凭证这一步就是 401。"""
+    api, public, _ = world
+    api.expires_at = expires_at
+    response = _modern(public, FULL, "tools/call", {"name": "world_get_object", "arguments": {"object_id": OBJ}})
+    if refused:
+        assert response.status_code == 401
+        assert [path for path, _, _ in api.seen] == ["/v1/whoami"]
+    else:
+        assert response.status_code == 200, response.text
+        assert json.loads(response.json()["result"]["content"][0]["text"]) == {"object_id": OBJ, "seen_by": PEOPLE[FULL][2]}
 
 
 def test_a_session_belongs_to_the_credential_that_opened_it(world) -> None:

@@ -144,21 +144,24 @@ def test_setup_then_token_gives_the_person_a_new_world_credential_beside_their_o
     invite, answer = _setup_and_log_in(seeded, tmp_path, client, client_id)
     assert answer.status_code == 200, answer.text
     body = answer.json()
-    assert body["token_type"].lower() == "bearer" and 89 * 86400 < body["expires_in"] <= 90 * 86400
+    # 登录签的凭证不过期（ADR-0028）：令牌答复不带 expires_in（RFC 6749 §5.1 允许省略）
+    assert body["token_type"].lower() == "bearer" and "expires_in" not in body
     assert "refresh_token" not in body or body["refresh_token"] is None
     api = _api()
     who = api.get("/v1/whoami", headers={"Authorization": f"Bearer {body['access_token']}"})
     assert who.status_code == 200
     assert who.json()["principal"]["principal_id"] == seeded["actors"]["ceo"]["principal_id"]
-    assert who.json()["credential"]["access_level"] == "full"
+    assert who.json()["credential"]["access_level"] == "full" and who.json()["credential"]["expires_at"] is None
     # 不替换：本人原来的凭证照旧能用；设密码的码再领凭证是 410。
     assert api.get("/v1/whoami", headers={"Authorization": f"Bearer {seeded['actors']['ceo']['token']}"}).status_code == 200
     assert api.post("/v1/credentials/claim", json={"invite_code": invite}).status_code == 410
     listed = [row for row in _run(control.list_credentials, scope_id=seeded["scope_id"], principal_id=None)["credentials"]
               if row["label"] == "remote-mcp"]
-    assert len(listed) == 1 and listed[0]["issued_to"] == "Synthetic Codex"
+    assert len(listed) == 1 and listed[0]["issued_to"] == "Synthetic Codex" and listed[0]["expires_at"] is None
     written = json.dumps(_events(seeded), default=str)
     assert {"login_account_set", "credential_login_issued"} <= {e["event_type"] for e in _events(seeded)}
+    [issued] = [e["detail"] for e in _events(seeded) if e["event_type"] == "credential_login_issued"]
+    assert "expires_at" in issued and issued["expires_at"] is None
     assert not any(secret in written for secret in (invite, body["access_token"], PASSWORD, seeded["email"]))
 
 

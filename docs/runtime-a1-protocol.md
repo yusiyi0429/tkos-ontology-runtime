@@ -123,7 +123,8 @@ freeze-writes 按契约版本冻结（#102）：
   - 迁移 0038 给凭证加了 `expires_at`，过期的凭证认证不通过。
   - 迁移 0040 给凭证加了访问级别 `access_level`（`full` / `read`，#161）。`issue-credential --read-only` 签只读凭证，轮换沿用旧凭证的级别，列表显示级别。只读凭证在每个写入口、幂等重放之前被拒（403 `READ_ONLY_CREDENTIAL`），读与取上下文照常，见 ADR-0010。
   - 控制面会话（迁移所有者，加控制面设置）看得见全部 scope 的凭证，每条命令只处理 `--scope-id` 指定的那一个；运行时会话仍只看得见自己那一行，应用角色即使打开控制面设置也一样。
-  - 签发与轮换必须写明有效期：`--expires-in-days N`，或显式声明 `--no-expiry`。
+  - 签发与轮换必须写明有效期：`--expires-in-days N`，或显式声明 `--no-expiry`；部署脚本一律 `--no-expiry`（ADR-0028）。
+  - set-credential-expiry 原地改当前有效凭证的到期（`--no-expiry` 或 `--expires-in-days N`），不换令牌，可一次给多个 `--credential-id`，一个事务；有一枚已吊销、已过期或不在这个 scope 就整批不改。每枚记 `credential_expiry_set`（改前、改后的 `expires_at` 与理由）。不推进 `auth_epoch`：改完的凭证提交时仍然有效，没有收回权限。
   - 新凭证只写进 `--token-file`：0600，不覆盖已有文件。路径先占住，事务提交之后才写入，命令失败就删掉占位，同一路径可以重试。命令输出与审计事件里都没有凭证本身，列表也不显示摘要。
   - 轮换时，旧凭证在 `--grace-minutes` 之后过期；宽限为 0 就立即吊销。
   - 立即吊销（revoke-credential，或宽限为 0 的轮换）先推进 scope 的 `auth_epoch`，与撤角色一样锁住 scope 行：已过栅栏的在途事务先提交，吊销再生效，之后的请求一律认证不通过。审计事件记下推进后的 `auth_epoch`。

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, copyFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, copyFile, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -122,11 +122,7 @@ test('显式调用待提炼技能的会话本身不再成为新的待提炼条�
 });
 
 test('调用日进展技能（插件名 world-daily 与老名 tkos-world-daily）的会话不进采集，名字相近的照常记录', async t => {
-  const excluded = ['$world-daily 定时运行', '/world:world-daily', '/world-daily', '<command-name>/world:world-daily</command-name>',
-    '<command-name>/world-daily</command-name>', '$tkos-world-daily 定时运行', '/tkos-world-daily', '<command-name>/tkos-world-daily</command-name>',
-    '/skill:world-daily', '/skill:tkos-world-daily 定时运行'];
-  const kept = ['/world-daily-notes 整理', '$my-world-daily 整理', '/world:world-daily-notes', '$tkos-world-daily-notes 整理',
-    '<command-name>/world:world-daily-notes</command-name>', '/skill:world-daily-notes'];
+  const { daily: excluded, not_daily: kept } = JSON.parse(await readFile(new URL('./daily-calls.json', import.meta.url), 'utf8'));
   for (const format of ['codex-rollout-jsonl/1', 'claude-session-jsonl/1', 'pi-session-jsonl/1']) {
     for (const text of excluded) {
       const { path, source: selected } = await source(t, 'codex-old-session.jsonl', format);

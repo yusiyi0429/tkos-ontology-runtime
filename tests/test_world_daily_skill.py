@@ -708,6 +708,15 @@ def test_the_prompts_the_plugin_docs_give_are_runs_the_collector_skips():
     assert all(module._calls_daily(prompt) for prompt in prompts)
 
 
+DAILY_CALLS = json.loads((ROOT / "packages" / "world-capture" / "tests" / "daily-calls.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(("text", "daily"), [(text, True) for text in DAILY_CALLS["daily"]]
+                         + [(text, False) for text in DAILY_CALLS["not_daily"]])
+def test_the_collector_tells_daily_runs_by_the_same_cases_as_the_capture_library(text, daily):
+    assert _collector(PLUGIN_SKILL)._calls_daily(text) is daily
+
+
 @pytest.mark.parametrize("text", [
     "<command-name>/world:world-daily</command-name>",
     "/world:world-daily 定时运行",

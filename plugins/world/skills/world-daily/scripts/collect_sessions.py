@@ -36,6 +36,8 @@ SKILL_NAMES = ("world-daily", "tkos-world-daily")
 # 调起时写的名字：Claude Code 里插件技能带插件名前缀
 CALL_NAMES = (*SKILL_NAMES, "world:world-daily")
 DAILY_EVENT = "【日进展"
+# 同 packages/world-capture/adapters.mjs 的 dailyRequest；两边跑同一份 packages/world-capture/tests/daily-calls.json
+_CALL = re.compile(r"[$/](?:tkos-|world:|skill:(?:tkos-)?)?world-daily(?![\w-])", re.ASCII)
 # Claude Code 载入 skill 时注入的目录行；别的 skill 正文提到本 skill 名字不算
 _SKILL_DIRECTORY = re.compile(rf"^Base directory for this skill: .*[\\/](?:{'|'.join(map(re.escape, SKILL_NAMES))})[\\/]?\s*$",
                               re.M)
@@ -141,7 +143,7 @@ def _calls_daily(text: str) -> bool:
     """调起日进展任务的用户消息：$ 或 / 开头的调用、Claude Code 的命令回显、载入 skill 时注入的正文。
     只是在对话里提到 skill 名字的不算。"""
     stripped = text.strip()
-    return (stripped.startswith(tuple(f"{sign}{name}" for name in CALL_NAMES for sign in "$/"))
+    return (bool(_CALL.match(stripped))
             or any(f"<command-name>/{name}</command-name>" in stripped for name in CALL_NAMES)
             or bool(_SKILL_DIRECTORY.search(stripped)))
 

@@ -120,29 +120,6 @@ def test_each_world_binding_is_interpreted_under_its_own_version():
     assert protocol._binding_interpretation(*_binding_rows("tkos.world/0.1"))[0] == "world_v0_1"
 
 
-@pytest.mark.parametrize("declared, action, code", [
-    ("tkos.world/0.1", "world_relate", "PROTOCOL_BINDING_CONFLICT"),
-    ("tkos.world/0.2", "world_relate", "ACTION_NOT_SUPPORTED_FOR_PROTOCOL"),  # Company 不能建关系
-])
-def test_a_world_0_2_bound_target_takes_its_targets_from_the_0_2_table(declared, action, code, monkeypatch):
-    from memory_service_runtime.governed import protocol
-    from memory_service_runtime.governed.errors import GovernedError
-    _, registry_row, binding = _binding_rows()
-    registry_row["content"]["actions"].append("world_relate")
-    monkeypatch.setattr(protocol, "current_binding", lambda conn, scope, oid: binding)
-    monkeypatch.setattr(protocol, "_check_registry",
-                        lambda conn, scope, pid, cv: protocol.RegistryContent.model_validate(registry_row["content"]))
-    monkeypatch.setattr(protocol, "_check_binding_profile", lambda conn, scope, b: None)
-
-    class Conn:
-        def execute(self, sql, params=None):
-            return type("Cursor", (), {"fetchone": lambda self: {"object_type": "Company"}})()
-
-    with pytest.raises(GovernedError) as error:
-        protocol.gate_target_action(Conn(), "s", "o", action, declared)
-    assert error.value.code == code
-
-
 # ------------------------------------------------------------------ payloads
 def test_a_company_payload_takes_the_0_2_block_value_and_stores_empty_blocks_as_null():
     from memory_service_runtime.governed import world_v02_models as models

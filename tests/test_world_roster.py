@@ -184,20 +184,16 @@ def test_digest_ignores_clock_fields_and_follows_content():
 
 @pytest.fixture
 def api(monkeypatch):
-    """路由挂在假事务上：进入事务就记一次，tkos.world 支持登记许读，库里读出的名册换成 ROSTER。"""
+    """路由挂在假事务上：进入事务就记一次，不碰库；读出名册与判权连库测，见 test_world_roster_db.py。"""
     from memory_service_runtime.governed import db, routes
     calls = SimpleNamespace(transactions=0)
 
     @contextmanager
     def transaction(token):
         calls.transactions += 1
-        yield SimpleNamespace(execute=lambda sql, params=None: None), SimpleNamespace(scope_id=SCOPE)
+        yield None, None
 
     monkeypatch.setattr(db, "transaction", transaction)
-    monkeypatch.setattr(db, "_assignments", lambda conn, ctx: [])
-    monkeypatch.setattr(world_roster.protocol, "current_registry",
-                        lambda conn, scope_id, protocol_id, contract_version: {"content": {"can_read": True}})
-    monkeypatch.setattr(world_roster, "load", lambda conn, scope: ROSTER)
     app = FastAPI()
     app.include_router(routes.router)
     routes.install_errors(app)
@@ -214,22 +210,6 @@ def test_unknown_or_repeated_query_parameters_are_422_before_any_transaction(api
     response = client.get("/v1/world/roster", params=query)
     assert response.status_code == 422 and response.json()["error"]["code"] == "INVALID_REQUEST"
     assert calls.transactions == 0
-
-
-def test_the_route_reads_the_named_slice_and_marks_the_response_no_store(api):
-    client, calls = api
-    response = client.get("/v1/world/roster", params={"domain_id": EO.upper(), "status": "all"})
-    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
-    body = response.json()
-    assert body["status"] == "all" and body["filters"] == {"domain_ids": [EO], "principal_ids": None}
-    assert [item["assignment_id"] for item in body["assignments"]] == [uid(24), uid(22), uid(23), uid(26), uid(25)]
-    everyone = client.get("/v1/world/roster").json()
-    assert everyone["status"] == "current" and [item["principal_id"] for item in everyone["principals"]] == [
-        AGENT, CEO, DRI]
-    for query in ({"domain_id": uid(78)}, {"principal_id": uid(79)}, {"domain_id": EO, "principal_id": uid(79)}):
-        response = client.get("/v1/world/roster", params=query)
-        assert response.status_code == 404 and response.json()["error"]["code"] == "NOT_FOUND", query
-    assert calls.transactions == 5
 
 
 def test_the_roster_module_imports_no_versioned_module_and_no_workbench():

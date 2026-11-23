@@ -26,6 +26,7 @@ IDENTITY = db.AuthContext("scope", "tenant", "org", "principal", "human", 1,
 FACT = {"object_id": str(uuid.uuid4()), "revision_id": str(uuid.uuid4()),
         "object_type": "CompanyOutcome", "payload_hash": "a" * 64,
         "outcome_achievement": "not_achieved", "source_refs": []}
+SOURCE = {"object_id": str(uuid.uuid4()), "revision_id": str(uuid.uuid4())}
 
 
 @pytest.fixture
@@ -45,14 +46,14 @@ def boundary(monkeypatch):
             if compact.startswith("SELECT generation_id"):
                 return SimpleNamespace(fetchone=lambda: {"generation_id": GENERATION})
             # A1: the second transaction re-checks protocol read support for
-            # every fact/source; only the fixture FACT object is registered
-            # (frozen legacy rows), unknown objects stay unregistered.
+            # every fact/source; only the fixture FACT and SOURCE objects are
+            # registered (frozen legacy rows), unknown objects stay unregistered.
             mode = state.get("protocol_mode", "legacy")
             if mode == "contract_a":
                 protocol_rows = _as_contract_a(compact, args)
             else:
                 protocol_rows = legacy_protocol_fixture.answer_query(
-                    compact, args, IDENTITY.scope_id, {FACT["object_id"]})
+                    compact, args, IDENTITY.scope_id, {FACT["object_id"], SOURCE["object_id"]})
                 if mode == "read_revoked" and protocol_rows is not None:
                     protocol_rows = [
                         {**row, "content": {**row["content"], "can_read": False}}
@@ -183,6 +184,38 @@ def test_no_effective_facts_is_not_a_successful_empty_context(boundary):
     with pytest.raises(GovernedError) as error:
         build()
     assert error.value.code == "NARRATIVE_EMPTY"
+
+
+@pytest.mark.parametrize("unreadable", ["fact", "source"])
+def test_a_source_the_caller_can_no_longer_read_at_the_final_check_is_not_served(boundary, monkeypatch, unreadable):
+    boundary["facts"]["selected"] = [{**FACT, "source_refs": [SOURCE]}]
+    hidden = FACT if unreadable == "fact" else SOURCE
+
+    def revision_row(conn, ctx, object_id, revision_id):
+        if (object_id, revision_id) == (hidden["object_id"], hidden["revision_id"]):
+            raise GovernedError("NOT_FOUND")
+
+    monkeypatch.setattr(api.db, "revision_row", revision_row)
+    with pytest.raises(GovernedError) as error:
+        build()
+    assert error.value.code == "NOT_FOUND"
+
+
+def test_legacy_background_needs_its_own_grant_even_in_the_matching_process_scope(boundary, monkeypatch):
+    monkeypatch.setenv("TKOS_NARRATIVE_LEGACY_ENABLED", "1")
+    fetched = []
+
+    def authorize(conn, ctx, domain, action="read"):
+        if action == "read_legacy_context":
+            raise GovernedError("FORBIDDEN")
+
+    monkeypatch.setattr(api.db, "authorize_domain", authorize)
+    monkeypatch.setattr(api, "_legacy_pack", lambda *args: fetched.append(args) or SimpleNamespace(
+        main_paths=[], lateral_nodes=[]))
+    with pytest.raises(GovernedError) as error:
+        build()
+    assert error.value.code == "FORBIDDEN"
+    assert fetched == []
 
 
 def test_revoked_authority_during_assembly_is_rejected(boundary, monkeypatch):

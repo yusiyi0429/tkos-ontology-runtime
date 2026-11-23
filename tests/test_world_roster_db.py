@@ -215,6 +215,17 @@ def test_domains_carry_their_activation_state_and_filters_take_a_slice(world):
     assert dri["filters"] == {"domain_ids": [world.domain["company"]], "principal_ids": [world.pid["dri"]]}
 
 
+def test_an_upper_case_id_names_the_same_slice_and_one_unknown_name_in_a_pair_is_404(world):
+    eo, ceo = world.domain["eo"], world.w.clients["ceo"]
+    upper, lower = ({key: value for key, value in _roster(ceo, domain_id=named, status="all").items() if key != "as_of"}
+                    for named in (eo.upper(), eo))
+    assert upper == lower and upper["filters"] == {"domain_ids": [eo], "principal_ids": None}
+    for query in ({"domain_id": eo, "principal_id": str(uuid4())},
+                  {"domain_id": str(uuid4()), "principal_id": world.pid["dri"]}):
+        response = _get(ceo, **query)
+        assert response.status_code == 404 and response.json()["error"]["code"] == "NOT_FOUND", query
+
+
 # ------------------------------------------------------------------ 读权限与 scope 隔离
 def test_read_permission_and_scope_isolation(world):
     a, b = world.w.clients, world.w_b.clients

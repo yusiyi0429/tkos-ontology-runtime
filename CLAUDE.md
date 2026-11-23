@@ -109,6 +109,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 - `acceptance/world_common/`——world 0.2、0.3 验收与 `experiments/world_v02` 共用的夹具、Flow 与进程控制，不随任何退役家族移走。
 - `acceptance/runtime/`——v0.2 的 HTTP/DB/S3/故障与恢复验收（`infra.py up` 后跑 `run.py`）。
 - `acceptance/narrative/`、`acceptance/clark_v02/`——叙述兼容与 Clark 联调；`acceptance/workbench/`——工作台读取接口的独立 QA（见其 `INDEPENDENT.md`）。
+- CI 的验收冒烟（`.github/workflows/acceptance-smoke.yml`，改到验收、源码、契约、发布授权或依赖时跑，每晚在 main 上再跑）：自己起隔离栈，跑 runtime 的业务组（`run.py --business-only`）和新建库上的 world 0.3 矩阵。别的矩阵、runtime 的 09–11 组仍只在本机跑。冒烟红了先分清是被测代码坏了，还是验收没跟上合法的改动（例如读投影上新加的键要进 `world_v03/rehearsal.py` 的 `BEYOND_EVENT_KEYS`），后者改验收。
 - `verification/authority_fence/`——撤权栅栏、停写与效果租约的 TLA+ 模型（`check.py` 一次跑完）。改到 `covered-paths.txt` 里的代码、模型或技能说明时 CI 自动跑（`.github/workflows/authority-fence.yml`）；模型过了只说明模型自洽，代码和模型是否仍一致按 `verify-authority-fence` 技能核。
 
 汇报结果时，已执行的检查、跳过项、未验证的部署边界要分开写；合并或本地通过不等于已部署。

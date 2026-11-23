@@ -13,7 +13,7 @@ name: automerge
 
 on:
   workflow_run:
-    workflows: [ci, authority-fence, world-capture-plugin]
+    workflows: [ci, authority-fence, world-capture-plugin, capture-queue, acceptance-smoke]   # 随 PR 跑的全列上，tests/test_acceptance_smoke_ci.py 守着
     types: [completed]
   pull_request_target:
     types: [labeled]

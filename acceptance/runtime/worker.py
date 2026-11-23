@@ -8,6 +8,7 @@ option to exercise the real lease-expiry/retry path.
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from datetime import datetime, timezone
 import json
 import logging
@@ -61,6 +62,9 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     config = RuntimeConfig.from_env()
+    # 生产的 Worker 领整库所有 scope 的任务（#455）。验收只领本场景这一对（MEMORY_TENANT/ORG 由 Harness 设成夹具的
+    # scope），v02_05 在另一个 scope 里留下的生效任务不归它，第 06 组才能按账本行数核「撤权后没有派发」。
+    config = replace(config, claim_scopes=frozenset({(config.tenant_id, config.organization_id)}))
     handlers = default_handlers()
     original = handlers.get("governance.dispatch")
     if original is None:

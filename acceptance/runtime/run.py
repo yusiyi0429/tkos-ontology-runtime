@@ -566,6 +566,10 @@ def main():
     parser.add_argument("--run-id")
     parser.add_argument("--through", type=int, choices=range(1, 9), default=8,
                         help="development stop after N business groups; partial runs never pass the full gate")
+    parser.add_argument("--business-only", action="store_true",
+                        help="stop after every business group and extra check; skip 09 restart/restore (it stops "
+                             "this stack's containers), 10 the repository's own regression and build, and 11 the "
+                             "manifest, so the run never passes the full gate (CI's acceptance smoke)")
     args = parser.parse_args()
     if args.fixture_file:
         run_id, fixture_file = args.run_id, args.fixture_file
@@ -630,6 +634,7 @@ def main():
             from acceptance.runtime.receipt_domain_check import run_receipt_domain_check
             with harness.group("extra_old_receipt_after_single_domain_revocation") as result:
                 result.update(run_receipt_domain_check(harness, scenario.api_url))
+        if args.through == 8 and not args.business_only:
             from acceptance.runtime.recovery import run_recovery
             run_recovery(harness, fixture)
             from acceptance.runtime.final_checks import run_regression, save_source_and_receiver

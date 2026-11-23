@@ -1,0 +1,85 @@
+# 验收冒烟：独立验收不在 CI 里跑，就会在 HEAD 上慢慢坏，等有人要用才发现（#135、#361）。这里在 runner 上用
+# acceptance/runtime/infra.py up 起和本机同一份 compose 的隔离栈（PostgreSQL + MinIO），跑两段：
+#   1. runtime 验收的全部业务组与附加检查（--business-only：不跑 09 停启与恢复、10 原有回归与构建、11 源码清单）；
+#   2. 用 acceptance/isolated_db 新建一个库（从接受基线迁到 0020，再升级到这份源码），跑 world 0.3 独立矩阵。
+# 改到验收、源码、契约与支持登记、发布授权规则、依赖或本文件时跑；每晚在 main 上兜底跑一次（路径之外的输入变了也能发现）。
+# push 与 pull_request 的两份 paths 要相同，且要盖住验收读的源码外文件（tests/test_acceptance_smoke_ci.py 守着）。
+name: acceptance-smoke
+
+on:
+  workflow_dispatch:   # automerge 用 GITHUB_TOKEN 合并后在 main 上手动触发，代替不会自己起的 push
+  schedule:
+    - cron: '17 18 * * *'   # UTC 18:17，新加坡时间 02:17
+  push:
+    branches: [main]
+    paths:
+      - acceptance/**
+      - src/**
+      - docs/contracts/**
+      - docs/runtime-world-support-*.json
+      - deploy/offline-release/db_admin.py
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/acceptance-smoke.yml
+  pull_request:
+    paths:
+      - acceptance/**
+      - src/**
+      - docs/contracts/**
+      - docs/runtime-world-support-*.json
+      - deploy/offline-release/db_admin.py
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/acceptance-smoke.yml
+
+permissions:
+  contents: read
+
+# PR 上新推送就取消旧的；main 上按提交分组、不取消：连着合两次时，前一次的补跑结果也要留下
+concurrency:
+  group: acceptance-smoke-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  smoke:
+    name: 验收冒烟（runtime 业务组与 world 0.3 矩阵）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # compose.yaml 默认的 MinIO 两个镜像上游仓库已删，runner 拉不到；换成社区分支 pgsty/minio（RELEASE.2026-08-04T00-00-00Z，
+      # 带 mc 与 curl），服务端与 minio-init 共用，钉多架构索引的摘要。
+      TKOS_ACCEPTANCE_MINIO_IMAGE: docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+      TKOS_ACCEPTANCE_MC_IMAGE: docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # isolated_db 建库要 git archive 接受基线的源码
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - run: uv sync --frozen --extra s3
+      - name: 拉隔离栈的镜像（infra.py up 用 --pull never；用 compose 自己解析出的镜像，含上面的替换）
+        run: |
+          set -euo pipefail
+          # 只为列出镜像给 compose.yaml 里必填的变量随便填个值，不起任何容器。
+          images=$(env POSTGRES_ADMIN_PASSWORD=- POSTGRES_PORT=1 MINIO_ROOT_USER=- MINIO_ROOT_PASSWORD=- MINIO_PORT=2 \
+            MINIO_APP_ACCESS_KEY=- MINIO_APP_SECRET_KEY=- docker compose -f acceptance/runtime/compose.yaml config --images | sort -u)
+          for image in $images; do
+            docker pull --quiet "$image"
+          done
+      - name: 起隔离栈（凭据由 infra.py 随机生成，只写进 .runtime-acceptance/，不打印）
+        id: stack
+        run: python3 acceptance/runtime/infra.py up
+      - name: runtime 验收的业务组与附加检查
+        run: .venv/bin/python acceptance/runtime/run.py --business-only
+      - name: world 0.3 独立矩阵（新建库，从 0020 的基线升级到这份源码）
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          private=.runtime-acceptance/world-v03-db
+          out=artifacts/runtime-acceptance
+          .venv/bin/python -m acceptance.isolated_db.database create --env-file .runtime-acceptance/env.json \
+            --private "$private" --output "$out/world-v03-db"
+          .venv/bin/python -m acceptance.isolated_db.database upgrade --env-file "$private/env.json" \
+            --output "$out/world-v03-db-upgrade"
+          .venv/bin/python -m acceptance.world_v03.run --env-file "$private/env.json" \
+            --upgrade-evidence "$out/world-v03-db-upgrade/upgrade.json" \
+            --private .runtime-acceptance/world-v03 --output "$out/world-v03"

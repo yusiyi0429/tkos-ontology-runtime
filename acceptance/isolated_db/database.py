@@ -103,7 +103,10 @@ def same_instance(env: Environment) -> None:
     published = subprocess.check_output(['docker', 'port', CONTAINER, '5432'], text=True).split()
     if published != [f"{owner.get('host')}:{owner.get('port')}"]:
         raise ValueError('the env does not reach the running isolated acceptance PostgreSQL')
-    if subprocess.check_output(['docker', 'context', 'show'], text=True).strip() != 'desktop-linux':
+    # 只认本机的 Docker 守护进程：Docker Desktop 的 desktop-linux、CI runner 的 default，端点都是本机 unix socket。
+    endpoint = subprocess.check_output(['docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
+                                       text=True).strip()
+    if not endpoint.startswith('unix://'):
         raise ValueError('unexpected Docker context')
 
 

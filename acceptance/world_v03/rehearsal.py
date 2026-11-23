@@ -30,12 +30,19 @@ NAMES_02 = {t: {s['id']: s['display_name'] for s in spec['states']}
 NAMES_03 = {t: {s['id']: s['display_name'] for s in spec['states']}
             for t, spec in {**R03['lifecycles'], 'Issue': R03['issue']['lifecycle']}.items()}
 ISSUES = ('iss-not-raised', 'iss-pending', 'iss-routed', 'iss-owned', 'iss-forming', 'iss-disposed', 'iss-delegated')
+# 读侧在契约的事件投影上多加的键（ADR-0012 决定四）：只有 0.3 的读带，升级前按 0.2 读的没有。验收不导入被测实现，照写。
+BEYOND_EVENT_KEYS = ('readable_text', 'cited_by')  # 来源事件的可读正文 #385、引用这条事件的事件 #386
 
 
 def content(blocks):
     """块里写下的内容：块 id → 值。不看块类（0.3 把 Mission 计划从正式块改成 DRI 维护块）与没写的空块（0.3 新增的块，例如执行
     状态的里程碑判定，升级前的快照读成空块）。"""
     return {block['id']: block['value'] for block in blocks if not block['empty']}
+
+
+def contract_events(events):
+    """事件读回里契约投影的部分：去掉 BEYOND_EVENT_KEYS。"""
+    return [{key: value for key, value in event.items() if key not in BEYOND_EVENT_KEYS} for event in events]
 
 
 class Rehearsal:
@@ -669,7 +676,7 @@ def mapping(book, w):
                   for key in ('M_round', 'M_prog_round', 'M_deliv_round', 'M_adj_round', 'PG_round', 'S_main', 'S_agreed',
                               'S_effective')))
     check('the_events_of_every_object_read_the_same_after_the_upgrade_each_by_its_own_version',
-          all(after['events'][key] == w.before['events'][key] for key in r.made)
+          all(contract_events(after['events'][key]) == w.before['events'][key] for key in r.made)
           and {(e['kind'], e['class'], e['action']) for e in after['events']['M_closed']
                if e['event_id'] == r.at['M_closed.accept']} == {('accept', 'lifecycle', 'world_accept')}
           and {(e['kind'], e['action']) for e in after['events']['T_adj']

@@ -5,7 +5,7 @@
 ## 前提
 
 - 隔离验收栈正在运行：`python3 acceptance/runtime/infra.py status`（项目 `tkos-ontology-runtime-acceptance`）。本工具不启动、停止或重建容器。
-- 工具要求 Docker 上下文为 `desktop-linux`（仅 Docker Desktop），其他上下文以 `unexpected Docker context` 拒绝。
+- 工具要求当前 Docker 上下文连的是本机守护进程（端点是 `unix://` socket：Docker Desktop 的 `desktop-linux`、CI runner 的 `default`），其他上下文（包括设了 `DOCKER_HOST=tcp://…`）以 `unexpected Docker context` 拒绝。
 - 基础 env 为仅本人可读的 `.runtime-acceptance/env.json`（infra 自身状态文件）：应用与迁移角色分离，owner 端点必须就是上述栈 PostgreSQL 当前发布的回环端口。不要打印 env、DSN 或令牌，也不要提交 `.runtime-acceptance/`。
 - 只接受 `infra.py` 起的隔离验收栈，不连 54350/54351 的 Clark 联动栈。
 

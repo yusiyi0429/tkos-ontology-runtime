@@ -13,6 +13,8 @@ docker pull minio/mc@sha256:ba8af71554963bb6ad5c4301ff3d82176e96f0b0c7595047da98
 docker pull alpine:3.21.2
 ```
 
+上面两个 MinIO 镜像的上游仓库已删（2026-11-23 实测：`docker.io/minio/*` 不存在，`quay.io/minio/*` 报 unauthorized），只有已缓存过的机器还能用。新机器在运行 `infra.py` 的 shell 里设 `TKOS_ACCEPTANCE_MINIO_IMAGE`、`TKOS_ACCEPTANCE_MC_IMAGE`，指向别的钉摘要镜像，compose 会用它们替换默认值。CI 用的是 `.github/workflows/acceptance-smoke.yml` 里那一个。已有的栈换镜像前要先想清楚：新镜像会接手同一个数据卷。第 09 组 `backup_restore.py` 自己起的恢复用 MinIO，仍然写死默认镜像。
+
 使用项目现有依赖和 S3 extra 建立 `.venv`，启动独立数据服务，然后执行：
 
 ```bash
@@ -23,7 +25,7 @@ python3 acceptance/runtime/infra.py up
 
 完整 runner 另外执行 5 组 v0.2 交付验收：任务基线与精确 DRI、版本化提交及并发/幂等、退回与 v2 精确验收、交付/Outcome/MF 独立判断，以及同人多角色、非指定人和撤权后的权限拒绝。恢复阶段核对这些新记录和原始证据。
 
-runner 每次建立新的合成业务 scope，按真实 HTTP 完成八组业务与故障测试，并补充跨域撤权、完整依赖遗漏、S3 不可用、数据库/S3 停启、第二数据库和独立对象存储卷恢复、原有 pytest 与构建检查。所有必需步骤通过才写 `runtime_accepted: true`。`--through N` 仅供开发定位，始终不构成完整验收。
+runner 每次建立新的合成业务 scope，按真实 HTTP 完成八组业务与故障测试，并补充跨域撤权、完整依赖遗漏、S3 不可用、数据库/S3 停启、第二数据库和独立对象存储卷恢复、原有 pytest 与构建检查。所有必需步骤通过才写 `runtime_accepted: true`。`--through N` 仅供开发定位，始终不构成完整验收。`--business-only` 跑完全部业务组与附加检查后停下，不跑 09 停启与恢复、10 原有回归与构建、11 源码清单，同样不构成完整验收；CI 的 `.github/workflows/acceptance-smoke.yml` 在它自己起的隔离栈上这样跑（第 05 组会停启本栈的 MinIO，本机共用栈上跑前先确认没人在用）。
 
 本地验收证据位于 `artifacts/runtime-acceptance/<run_id>/`：结构化报告、脱敏 HTTP 记录、OpenAPI、SQL 断言、恢复比对、回归 JUnit、接收端 SQLite 账本、源文件 hash 和 `SHA256SUMS`。真实令牌与数据库/S3 凭据仅位于私有目录。不要同时运行两个完整 runner 或备份演练，它们会串行停止自己的 PostgreSQL/MinIO。
 

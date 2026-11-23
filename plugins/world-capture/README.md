@@ -143,7 +143,7 @@ bin/run.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 队列里有可判的候选、可以落地的挡下条目（都见「后台轮」第 2 步），或有已判完、待送出、待读回的条目，并且事件是 `SessionEnd`（`reason` 为 `session_end`），或其中最早一条的 `first_seen_at` 已过 30 分钟（`reason` 为 `waited`），这一种格式就该起后台轮（`due`）。只有还不可判的候选、或只有还不能落地的挡下条目，不起：起了也做不了什么。队列文件读不出、排不了时退回原来的规则（队列里任何一条都算）。真起不起（`run`）还看三条：
 
 - 组件：World Capture 组件的 `agent-channel.json` 在（组件正在采集时才有；Mac 上在 `~/Library/Application Support/World Capture/capture/`，Windows 上在 `%APPDATA%\World Capture\capture\`），就不起，不管组件采的是哪种会话（`blocked` 为 `component_capturing`）。同一时间只有一方送；条目照常排队，原因记进 `paused.json`，不记进 `rounds/`，也不算失败。组件停下以后，下一次钩子照常起轮、删掉 `paused.json`。
-- 间隔：这种格式的上一轮开始后至少隔 30 分钟；最近连续失败了几轮，间隔就翻几倍，最长 4 小时（`blocked` 为 `too_soon`）。有一批进了 `failed_batches` 的轮在这里也算失败：那一批留在队列，不该每 30 分钟就重判一次。登录类失败（`login_invalid`、`world_unavailable`）不翻倍（本人 2026-11-19 定）：最近一轮是登录类的，下一轮照旧隔 30 分钟，本人登录好以后最多半小时自动恢复；数连续失败的轮数时跳过登录类的轮，它们不算数也不打断，别的失败照旧翻倍（例如 `network`、`login_invalid`、`network` 之后隔 2 小时）。`failures` 报的是连续失败的总轮数，登录类的也算在内。答坏的候选单独判满 3 次就按 null 落盘（见「后台轮」第 5 步），间隔不会一直停在 4 小时。
+- 间隔：这种格式的上一轮开始后至少隔 30 分钟；最近连续失败了几轮，间隔就翻几倍，最长 4 小时（`blocked` 为 `too_soon`）。有一批进了 `failed_batches` 的轮在这里也算失败：那一批留在队列，不该每 30 分钟就重判一次。登录类失败（`login_invalid`、`world_unavailable`）不翻倍（本人 2026-11-19 定）：最近一轮是登录类的，下一轮照旧隔 30 分钟，本人登录好以后最多半小时自动恢复；数连续失败的轮数时跳过登录类的轮，它们不算数也不打断，别的失败照旧翻倍（例如 `network`、`login_invalid`、`network` 之后隔 2 小时）。`failures` 报的是连续失败的总轮数，登录类的也算在内。答坏、漏判或判断调用失败的候选单独判满 3 次就按 null 落盘（见「后台轮」第 5 步），间隔不会一直停在 4 小时。
 - 锁：`round.lock/` 在、而且不比硬时限再老 10 分钟以上，说明另一轮正在跑（`blocked` 为 `round_running`）。两种格式共用这一把锁，同一时间只跑一轮。
 
 设了 `TKOS_CAPTURE_DECISION_FILE` 时把决定写出来：`agent`、`event`、`format`、`due`、`reason`、`queued`（队列里的条数）、`judgeable`（其中可判的候选条数；排不了时是 null）、`oldest_first_seen_at`（队列里最早入队的那一条）、`decided_at`、`run`、`blocked`、`failures`、`next_round_at`。
@@ -228,7 +228,8 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
    - 候选带短编号 `key`（`"1"` 起，代替各 64 位十六进制的 `item_id`、`item_version`），前后文不带，规则写明不能对它们交结果。每条都带 `role`、`reported_at`、`text`，截过的带 `truncated`（原长），等重判的候选带 `rejected`。
    - 模型按 `key` 交回，启动脚本再对回候选。合规的判断写进 `results/`（已有判断的不覆盖），并进前文存放；`key` 对不上这一批的、重复的、没交 `result` 的记进这一轮的 `mismatches`，漏判的留在队列。字段不合规（多了字段、越界、格式不对）的算被 world 拒了一次（`invalid_increment`）。非 null 却没有 `occurred_at` 的，world 会拒收（`occurred_at_missing`），落盘前改成 null，`dropped` 记 `occurred_at_missing`，`mismatches` 也记一条。
    - 回复里读不出 `results` 数组：这一批不落判断，整批留在队列，记进 `failed_batches`，接着判下一批。
-   - 没判成的候选（这一批答坏了 `answer_unreadable`，漏了它的 `key` `unanswered`，有 `key` 没 `result` `no_result`）在 `results/` 的 `judge_failures` 里记一笔，留在队列。下一轮它单独成一批，一批只有它一条候选，前后文照常带，坏的那条不再连累同批的别的候选；只失败过一次、是和别的候选一起整批答坏的，还认不出是哪一条，先照常装批再判一次（偶尔答坏一次多半不是哪一条的问题，不值得把一批拆成一条一次调用）。单独判失败满 3 次的按 null 落盘，`dropped` 记 `judge_failed`，第 6 步记进 `delivered/`、移出队列。
+   - 判断那次调用本身失败：登录、网络、找不到程序、模型服务不可用（`model_unavailable`）这几类是环境的问题，后面的批照样会失败，这一轮到此为止。别的类（超时、退出码非 0、输出读不出）可能是这一批的内容引起的，也可能是环境：判断比准备多带几个参数（上面的命令行），CLI 不认其中一个时准备照样成功、判断每次都失败。所以紧接着用同样的命令行和提示词再调一次探针，只是这一批换成一条内置的无害候选（`calls` 里种类是 `probe`，判成什么都不落盘）。探针成功，和回复读不出一样处理，`failed_batches` 的 `detail` 是那次调用的失败（例如 `timeout`）；探针也失败，是环境的问题，这一轮记探针的失败、到此为止，这一批不记 `judge_failures`，好的条目不会因为环境坏着按 `judge_failed` 落盘。没时间再调探针就当时间不够，这一批不记、不再起新的一批：没给满 5 分钟就超时的那次总是这样，它是被前面的调用占了时间，不算这一批的。
+   - 没判成的候选（这一批答坏了 `answer_unreadable`，判断调用失败了 `call_failed`，漏了它的 `key` `unanswered`，有 `key` 没 `result` `no_result`）在 `results/` 的 `judge_failures` 里记一笔，留在队列。下一轮它单独成一批，一批只有它一条候选，前后文照常带，坏的那条不再连累同批的别的候选；只失败过一次、是和别的候选一起整批答坏或调用失败的，还认不出是哪一条，先照常装批再判一次（偶尔答坏一次多半不是哪一条的问题，不值得把一批拆成一条一次调用）。单独判失败满 3 次的按 null 落盘，`dropped` 记 `judge_failed`，第 6 步记进 `delivered/`、移出队列。
 6. 再排一次：判为 null 的记进 `delivered/`（`status` 为 `null`；改成 null 的是 `dropped`，带 `code`），这一轮判完才满足落地条件的挡下条目落地，再删队列文件和 `results/`。
 7. 送出：已有判断（非 null）的条目，按每份 50 条拼成骨架：`selection_id`、`selection_version`、`source_id`、`batch_id`、`snapshot_version`、`source_ready_at`（这一份里最晚的上报时刻）和每条的 `item_id`、`item_version`、`locator` 都是启动脚本填的，模型只交判断字段。一轮最多 5 份，一次送出调用。
    - 收到回执的记进 `delivered/`（`status` 为 `imported`，带 `import_id`），再删队列文件和 `results/`。模型交给工具的参数和骨架不一致、world 也收下了的，照回执记，另记 `copy_mismatch`。
@@ -264,20 +265,20 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 
 - 判断：`result`（null 或 SourceItem 字段）、`attempt`（判过几次）、`round_id`、`judged_at`；判过两次还不合规的是 `result: null` 加 `dropped`（`invalid_increment`），非 null 却没有 `occurred_at` 的也是 `result: null` 加 `dropped`（`occurred_at_missing`）。
 - 等重判：没有 `result`，`rejected` 是历次拒绝的 `code` 与 `round_id`，`attempt`。
-- 判断失败过：没有 `result`，`judge_failures` 是历次没判成的 `reason`（`answer_unreadable`、`unanswered`、`no_result`）、`round_id` 与 `alone`（那一批是不是只有它一条候选），可以和 `rejected`、`attempt` 同在。单独判失败满 3 次的是 `result: null` 加 `dropped`（`judge_failed`），`judge_failures` 留着。判成了就按「判断」改写，`judge_failures` 不留。
+- 判断失败过：没有 `result`，`judge_failures` 是历次没判成的 `reason`（`answer_unreadable`、`call_failed`、`unanswered`、`no_result`）、`round_id` 与 `alone`（那一批是不是只有它一条候选），可以和 `rejected`、`attempt` 同在。单独判失败满 3 次的是 `result: null` 加 `dropped`（`judge_failed`），`judge_failures` 留着。判成了就按「判断」改写，`judge_failures` 不留。
 - 等读回：判断之外多一个 `conflict`（报冲突的那一轮）。
 
 ### rounds/
 
-`round_id`（`<UTC 时刻>-<随机>`）、`agent`、`format`、`trigger`（`session_end` 或 `waited`）、`started_at`、`finished_at`、`taken`（判断了几条）、`accepted`（收到回执几条）、`nulls`、`rejected`、`screened`（这一轮落地的挡下条目几条）、`calls`（每次调用的种类 `prepare`、`judge`、`send`、`report`、`audit`（每周复核），退出码、秒数、是否超时、失败类别、用量，以及 Claude Code 的 `visible_tools`：模型看得到几个 world 工具，判断那次是 0，`requests`：这次调用里模型请求了几次，预检问到 world 没连上、没调模型的那次是 0，用量也记 0；Codex 这两项是 null）、`exit_code`（最后一次调用的）、`usage`（合计）、`failure`、`mismatches`、`failed_batches`（回复读不出的批：第几批、`detail`、这一批的条目）、`imports`、`report`（回执交上去没有）、`backlog`、`audit`（这一轮末尾的每周复核，见「每周复核」）、`next_round_at`（按「起轮决定」的间隔，这种格式的下一轮最早几点；日进展的查漏照它报）。
+`round_id`（`<UTC 时刻>-<随机>`）、`agent`、`format`、`trigger`（`session_end` 或 `waited`）、`started_at`、`finished_at`、`taken`（判断了几条）、`accepted`（收到回执几条）、`nulls`、`rejected`、`screened`（这一轮落地的挡下条目几条）、`calls`（每次调用的种类 `prepare`、`judge`、`probe`（判断调用失败后的探针）、`send`、`report`、`audit`（每周复核），退出码、秒数、是否超时、失败类别、用量，以及 Claude Code 的 `visible_tools`：模型看得到几个 world 工具，判断那次是 0，`requests`：这次调用里模型请求了几次，预检问到 world 没连上、没调模型的那次是 0，用量也记 0；Codex 这两项是 null）、`exit_code`（最后一次调用的）、`usage`（合计）、`failure`、`mismatches`、`failed_batches`（回复读不出或判断调用失败的批：第几批、`detail`、这一批的条目）、`imports`、`report`（回执交上去没有）、`backlog`、`audit`（这一轮末尾的每周复核，见「每周复核」）、`next_round_at`（按「起轮决定」的间隔，这种格式的下一轮最早几点；日进展的查漏照它报）。
 
 ### 失败
 
-`failure` 是 `{class, detail}`，按退出码和输出分五类：`program_missing`（找不到程序）、`login_invalid`（模型那边的账号或登录失效，例如 401）、`world_unavailable`（没装 world 插件、world 连不上或没登录、world 的工具报错；Claude Code 预检问到 world 不是 `connected` 时 detail 是 `mcp_<状态>`，例如 `mcp_needs-auth`，见「后台轮」）、`network`、`other`（超时、输出读不出、选择已变、目标为空等）。准备或判断那次调用失败，这一轮到此为止。失败时条目都留在队列，已落盘的判断留着，下一轮接着做；这一轮不报回执，下一次成功时的回执里有积压条数。某一批的回复读不出不算这一轮失败（`failure` 仍是 null），只记进 `failed_batches`；但两轮的间隔按失败算（见「起轮决定」），日进展的查漏另报这几批。不跨 Agent 兜底：Claude Code 的条目不交给 Codex 判。
+`failure` 是 `{class, detail}`，按退出码和输出分六类：`program_missing`（找不到程序）、`login_invalid`（模型那边的账号或登录失效，例如 401）、`world_unavailable`（没装 world 插件、world 连不上或没登录、world 的工具报错；Claude Code 预检问到 world 不是 `connected` 时 detail 是 `mcp_<状态>`，例如 `mcp_needs-auth`，见「后台轮」）、`network`、`model_unavailable`（模型服务限流、过载、额度用完或报 5xx：Claude Code 的 `api_error_status` 是 429 或 5xx 时 detail 是 `api <状态>`，报错里有这类字样时是 `busy`）、`other`（超时、输出读不出、选择已变、目标为空等）。准备那次调用失败，或判断那次是 `other` 以外的几类失败、或 `other` 而探针也失败，这一轮到此为止。失败时条目都留在队列，已落盘的判断留着，下一轮接着做；这一轮不报回执，下一次成功时的回执里有积压条数。某一批的回复读不出、或判断那次调用 `other` 类失败而探针成功，不算这一轮失败（`failure` 仍是 null），只记进 `failed_batches`；但两轮的间隔按失败算（见「起轮决定」），日进展的查漏另报这几批。不跨 Agent 兜底：Claude Code 的条目不交给 Codex 判。
 
 ### 时限
 
-一轮硬时限 20 分钟（`ROUND_LIMIT`，1200 秒）。准备和判断每次最多 5 分钟，并且要给送出（最多 4 分钟）和回执（最多 5 分钟）留够时间，不够就不再起新的一批；到点 CLI 先收 TERM、再收 KILL（Windows 上 `taskkill /T /F`），这一轮记 `other`/`timeout`。
+一轮硬时限 20 分钟（`ROUND_LIMIT`，1200 秒）。准备和判断每次最多 5 分钟，并且要给送出（最多 4 分钟）和回执（最多 5 分钟）留够时间，不够就不再起新的一批；到点 CLI 先收 TERM、再收 KILL（Windows 上 `taskkill /T /F`），记 `other`/`timeout`；判断那次先发探针，见「后台轮」第 5 步。
 
 ## 开始采集与迁移
 
@@ -367,3 +368,4 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 | 一轮的硬时限 | 20 分钟 | 估计的一轮最长约 15 分钟：判断 5 批各一两分钟、送出与回执各一两分钟；锁再宽 10 分钟 |
 | 被拒后重判 | 最多判两次 | 第二次还被拒就当 null，不一直重判 |
 | 没判成后重判 | 单独判，满 3 次还没判成就当 null（`judge_failed`）；只和别的候选一起整批答坏过一次的先整批再判一次 | 坏的那条不一直留在队列、每轮拖着同批的条目和两轮的间隔；一批 30 条偶尔答坏一次就拆成 30 次单独调用太贵 |
+| 判断调用 `other` 类失败 | 紧接着发一次探针（同样的命令行和提示词，只放一条内置的无害候选），探针成功才记到这一批头上 | 准备成功不说明判断调用是通的；环境坏着时每一次判断都失败，记到候选头上，好的条目几轮后就按 `judge_failed` 落盘。只在判断调用失败时多一次小调用 |

@@ -338,12 +338,14 @@ test('模型抄错骨架：照 world 的回执记进 delivered，另记 copy_mis
 });
 
 for (const agent of ['claude', 'codex']) {
-  // 准备失败（world 连不上、选择已变、目标为空等）整轮停下，不再调判断。
+  // 准备失败（world 连不上、选择已变、目标为空等）整轮停下，不再调判断。判断那次是登录、网络或模型服务过载、限流的失败也整轮停下；
+  // 别的类先发探针，见下面「判断那次调用」几条。
   for (const [scenario, expected, made] of [[{ fail: { prepare: 'login' } }, 'login_invalid', ['prepare']],
     [{ fail: { prepare: 'network' } }, 'network', ['prepare']], [{ fail: { prepare: 'world_down' } }, 'world_unavailable', ['prepare']],
     [{ fail: { prepare: 'garbage' } }, 'other', ['prepare']], [{ skip_targets: true }, 'world_unavailable', ['prepare']],
+    [{ fail: { prepare: 'busy' } }, 'model_unavailable', ['prepare']],
     [{ fail: { judge: 'login' } }, 'login_invalid', ['prepare', 'judge']], [{ fail: { judge: 'network' } }, 'network', ['prepare', 'judge']],
-    [{ fail: { judge: 'garbage' } }, 'other', ['prepare', 'judge']]]) {
+    [{ fail: { judge: 'busy' } }, 'model_unavailable', ['prepare', 'judge']]]) {
     test(`${agent}: 失败归类为 ${expected}（${JSON.stringify(scenario)}），条目留在队列，不落盘、不回执`, t => {
       const s = sandbox(t);
       world(s, scenario, { selection: { selection_id: SELECTION[agent] } });
@@ -537,7 +539,7 @@ const pickGate = ({ due, run, blocked, failures }) => ({ due, run, blocked, fail
 // 数连续失败轮数时登录类的轮不算，也不打断，别的类照旧翻倍（本人 2026-11-19 定）。
 // 每一轮的记录里写上下一轮最早几点（next_round_at），日进展查漏照它报。
 const SCENARIOS = { login: { fail: { judge: 'login' } }, world: { fail: { prepare: 'world_down' } },
-  other: { fail: { judge: 'garbage' } }, network: { fail: { judge: 'network' } } };
+  other: { fail: { prepare: 'garbage' } }, network: { fail: { judge: 'network' } } };
 const failRounds = (s, kinds) => {
   const decide = decideWith(s);
   for (const kind of kinds) {
@@ -601,17 +603,42 @@ test('一轮跑到一半锁被别的轮接手（判为无主）：这一轮结�
   assert.equal(owner.round_id, 'other-round');
 });
 
-test('硬时限到了就结束这一轮：CLI 被停掉，条目留在队列，锁放掉', t => {
+// 判断那次调用本身失败、又不是登录或网络的问题（卡住到这次调用的时限被停掉、输出读不出），紧接着发一次探针。
+// 每次判断调用都这样坏（探针也坏）是环境的问题：这一轮记探针的失败、到此为止，这一批什么都不记、留在队列。
+for (const [mode, detail] of [['hang', 'timeout'], ['garbage', 'output_unreadable']]) {
+  test(`判断那次调用 ${detail}、探针也 ${detail}：这一轮记 other/${detail}、到此为止，这一批不记 judge_failures、留在队列，锁放掉`, t => {
+    const s = sandbox(t);
+    world(s, { fail: { judge: mode } });
+    conversation(s, 'claude');
+    const elapsed = hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '8' } });
+    assert.ok(elapsed < 8000, `用了 ${elapsed} ms`);
+    const [round] = rounds(s);
+    assert.deepEqual(round.failure, { class: 'other', detail });
+    assert.deepEqual(round.failed_batches, []);
+    assert.deepEqual(round.calls.map(c => [c.kind, c.timed_out]), [['prepare', false], ['judge', mode === 'hang'], ['probe', mode === 'hang']]);
+    assert.deepEqual(results(s), []);
+    assert.equal(queue(s, 'claude').length, 6);
+    assert.equal(existsSync(join(s.home, 'round.lock')), false);
+  });
+}
+
+// 一次判断最多给 limit/4（硬时限 20 秒时是 5 秒），还要给送出和回执留时间：前面的调用用掉了时间，后面那批就给不满。
+// 给不满的那次超时不算这一批的：不发探针、不记 judge_failures，当时间不够，不再起新的一批，照常报回执。
+// 替身的准备先等 4 秒、每次判断先等 3.5 秒；31 条装成两批，第二批（只有一条）一直不答，它只剩 3 到 4 秒。
+test('后面那批没给满时间就超时：不算这一批的，不发探针、不记 judge_failures，当时间不够，照常报回执', t => {
   const s = sandbox(t);
-  world(s, { fail: { judge: 'hang' } });
-  conversation(s, 'claude');
-  const elapsed = hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '8' } });
-  assert.ok(elapsed < 8000, `用了 ${elapsed} ms`);
+  world(s, { hang: ['慢的这一条'], slow: { prepare: 4, judge: 3.5 } });
+  const texts = Array.from({ length: 31 }, (_, n) => `第 ${n} 条`);
+  texts[30] = '慢的这一条';
+  transcript(s, 'claude', texts.map(text => ['user', text]));
+  hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '20' } });
   const [round] = rounds(s);
-  assert.deepEqual(round.failure, { class: 'other', detail: 'timeout' });
-  assert.deepEqual(round.calls.map(c => [c.kind, c.timed_out]), [['prepare', false], ['judge', true]]);
-  assert.equal(queue(s, 'claude').length, 6);
-  assert.equal(existsSync(join(s.home, 'round.lock')), false);
+  assert.equal(round.failure, null);
+  assert.deepEqual(round.failed_batches, []);
+  assert.deepEqual(round.calls.map(c => [c.kind, c.timed_out]), [['prepare', false], ['judge', false], ['judge', true], ['report', false]]);
+  assert.ok(round.calls[2].seconds < 5, `第二批给了 ${round.calls[2].seconds} 秒`);
+  assert.deepEqual(results(s), [], '第一批判成 null 已落地；第二批什么都不记');
+  assert.deepEqual(queue(s, 'claude').map(e => e.value.text), ['慢的这一条']);
 });
 
 test('一轮最多 5 批、每批 30 条候选；剩下的留到下一轮，回执报积压条数、只列最早的 20 条', t => {
@@ -1037,6 +1064,10 @@ test('一批答坏：这个会话里挡下的条目一条都不落地，第二�
 // 答坏或漏判的候选不能一直留在队列、每轮拖着它所在的批：失败过的候选下一轮单独成一批（前后文照常带），
 // 单独判满 3 次还失败就按 null 落盘，dropped 记 judge_failed。
 const judgedTexts = s => calls(s).filter(c => c.kind === 'judge').map(c => judged(c).map(e => e.text));
+// 探针：判断调用失败以后紧接着的那一次，替身看来也是判断，这一批只有一条内置的无害候选。
+const PROBE = '好的，谢谢。';
+const isProbe = call => call.kind === 'judge' && judged(call).map(e => e.text).join() === PROBE;
+const withoutBatch = prompt => prompt.slice(0, prompt.lastIndexOf('```json'));
 
 test('漏判的候选：下一轮单独成一批，新来的候选另成一批照常判完；单独判满 3 次还漏判，按 null 落盘、出队列', t => {
   const s = sandbox(t);
@@ -1106,6 +1137,98 @@ test('整批答坏：先照常整批再判一次；再坏就各自单独判，�
   ageRounds(s, 31);
   assert.deepEqual(pickGate(decide('SessionEnd')), { due: true, run: true, blocked: null, failures: 0 });
 });
+
+// 毒条目让判断那次调用本身失败（超时、退出码非 0、输出读不出），紧接着的探针成功，判断调用是通的，就和整批答坏一样算这一批没判成：
+// 认不出是哪一条，先整批再判一次，再失败就各自单独判，单独判满 3 次按 null 落盘。不能让它那一批每轮排第一、每轮失败，
+// 把同批的、排在后面的和等送出的都拖住。
+test('判断调用一直失败的毒条目：探针成功就记到这一批头上；先整批再判一次，再失败就各自单独判；好的判完送出，毒条目单独判满 3 次按 null 落盘，间隔恢复 30 分钟', t => {
+  const s = sandbox(t);
+  const decide = decideWith(s);
+  world(s, { crash: ['毒条目'], decide: { 里程碑A: MILESTONE } });
+  const messages = [['user', '里程碑A 已完成，请记一下'], ['assistant', '这条毒条目每次都让判断调用失败'], ['user', '第 2 条']];
+  const texts = messages.map(([, text]) => text);
+  transcript(s, 'claude', messages);
+  hook(s, { event: 'Stop' });
+  const textOf = new Map(queue(s, 'claude').map(e => [e.value.item_id, e.value.text]));
+  const judgedEachRound = [];
+  for (const minutes of [0, 61, 121, 241, 241]) {
+    clearCalls(s);
+    ageRounds(s, minutes);
+    hook(s);
+    judgedEachRound.push(judgedTexts(s));
+  }
+  assert.deepEqual(judgedEachRound, [[texts, [PROBE]], [texts, [PROBE]], [[texts[0]], [texts[1]], [PROBE], [texts[2]]],
+    [[texts[1]], [PROBE]], [[texts[1]], [PROBE]]],
+    '每次调用失败后紧接着一次探针；第一次整批失败认不出是哪一条，整批再判一次；再失败就各自单独判，好的两条判完，毒条目单独判到第 3 次');
+  assert.deepEqual(queue(s, 'claude'), [], '5 轮之内全部出队');
+  assert.deepEqual(results(s), []);
+  assert.deepEqual(delivered(s, 'claude').map(l => [textOf.get(l.item_id), l.status, l.code]),
+    [[texts[2], 'null', undefined], [texts[0], 'imported', undefined], [texts[1], 'dropped', 'judge_failed']]);
+  assert.deepEqual(worldState(s).imports.map(row => row.item.value), [MILESTONE.value]);
+  assert.deepEqual(rounds(s).map(r => [r.failure, r.failed_batches.map(f => [f.batch, f.detail, f.items.length])]),
+    [[null, [[1, 'exit 1', 3]]], [null, [[1, 'exit 1', 3]]], [null, [[2, 'exit 1', 1]]], [null, [[1, 'exit 1', 1]]], [null, [[1, 'exit 1', 1]]]],
+    '调用失败的那一批记进 failed_batches，不算这一轮失败');
+  // 毒条目出了队列：下一轮没有失败的批，再下一轮只隔 30 分钟。
+  transcript(s, 'claude', [...messages, ['assistant', '第 3 条']]);
+  ageRounds(s, 241);
+  hook(s);
+  assert.deepEqual(rounds(s).at(-1).failed_batches, []);
+  transcript(s, 'claude', [...messages, ['assistant', '第 3 条'], ['user', '第 4 条']]);
+  ageRounds(s, 31);
+  assert.deepEqual(pickGate(decide('SessionEnd')), { due: true, run: true, blocked: null, failures: 0 });
+});
+
+for (const [label, poison] of [['毒条目在第一批', 0], ['毒条目在最后一批', 30]]) {
+  test(`判断调用失败的那一批不挡住同一轮别的批：${label}，别的批照常判，判完要记的照常送出`, t => {
+    const s = sandbox(t);
+    world(s, { crash: ['毒条目'], decide: { 里程碑A: MILESTONE } });
+    // 一批最多 30 条候选：31 条装成 30 条和 1 条两批。要记的那条放在毒条目不在的那一批。
+    const texts = Array.from({ length: 31 }, (_, n) => `第 ${n} 条`);
+    texts[poison] = '这条毒条目每次都让判断调用失败';
+    texts[30 - poison] = '里程碑A 已完成，请记一下';
+    transcript(s, 'claude', texts.map(text => ['user', text]));
+    hook(s);
+    assert.deepEqual(rounds(s)[0].calls.map(c => c.kind), poison === 0 ? ['prepare', 'judge', 'probe', 'judge', 'send', 'report']
+      : ['prepare', 'judge', 'judge', 'probe', 'send', 'report'], '调用失败的那一批之后紧接着一次探针');
+    const made = calls(s);
+    const probe = made.find(isProbe);
+    const crashed = made[made.indexOf(probe) - 1];
+    assert.equal(crashed.crashed, true);
+    assert.deepEqual(probe.argv, crashed.argv, '探针的命令行和判断一样');
+    assert.equal(withoutBatch(probe.stdin), withoutBatch(crashed.stdin), '探针的提示词和判断一样，只换了这一批');
+    const failed = poison === 0 ? texts.slice(0, 30) : [texts[30]];
+    assert.deepEqual(rounds(s)[0].failed_batches.map(f => [f.batch, f.detail, f.items.length]), [[poison === 0 ? 1 : 2, 'exit 1', failed.length]]);
+    assert.deepEqual(worldState(s).imports.map(row => row.item.value), [MILESTONE.value], '要记的那条这一轮就送进 world');
+    assert.deepEqual(queue(s, 'claude').map(e => e.value.text).sort(), [...failed].sort(), '只有调用失败的那一批留在队列');
+  });
+}
+
+// 环境坏了、准备照常：例如 CLI 升级以后不认判断才用的参数（claude 的 --tools ""、--strict-mcp-config、--disable-slash-commands，
+// codex 的 features.plugins=false），每一次判断调用都失败。这不是哪一条候选的问题，不能记到候选头上、按 judge_failed 落盘：
+// 条目都留在队列，这几轮按失败退避，环境好了照常判。
+for (const agent of ['claude', 'codex']) {
+  test(`${agent}: 判断调用每次都失败、准备照常：5 轮之后好的条目一条都没落盘、都还在队列，间隔按失败退避`, t => {
+    const s = sandbox(t);
+    world(s, { fail: { judge: 'exit2' }, decide: { 里程碑A: MILESTONE } }, { selection: { selection_id: SELECTION[agent] } });
+    transcript(s, agent, [['user', '里程碑A 已完成，请记一下'], ['assistant', '好的，记下了'], ['user', '第 2 条']]);
+    hook(s, { agent, event: 'Stop' });
+    const queued = queue(s, agent).map(e => e.name).sort();
+    assert.equal(queued.length, 3);
+    const gaps = [];
+    for (const minutes of [0, 61, 121, 241, 241]) {
+      ageRounds(s, minutes);
+      hook(s, { agent });
+      const last = rounds(s).at(-1);
+      gaps.push((Date.parse(last.next_round_at) - Date.parse(last.started_at)) / 60000);
+    }
+    assert.deepEqual(delivered(s, agent), [], '一条都没落盘（没有 judge_failed）');
+    assert.deepEqual(queue(s, agent).map(e => e.name).sort(), queued, '都还在队列');
+    assert.deepEqual(results(s), [], 'judge_failures 一笔都不记');
+    assert.deepEqual(worldState(s).imports, []);
+    assert.deepEqual(rounds(s).map(r => [r.failure?.class, r.failed_batches.length]), Array(5).fill(['other', 0]), '每一轮都按失败停下');
+    assert.deepEqual(gaps, [60, 120, 240, 240, 240], '间隔按失败退避');
+  });
+}
 
 test('规则开着、会话里只有被挡下的：会话结束或静默满 30 分钟也起一轮，不准备、不判断，挡下的落地，回执照常', t => {
   for (const trigger of ['SessionEnd', 'quiet']) {

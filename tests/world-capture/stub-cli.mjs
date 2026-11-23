@@ -75,6 +75,9 @@ function finish(code) {
 
 
 function run() {
+  // 场景 slow：这种调用先等这么多秒再答，用来吃掉一轮的时间。
+  const delay = (scenario.slow ?? {})[kind];
+  if (delay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay * 1000);
   if (failure === 'garbage') { process.stdout.write('this is not json\n'); process.exit(0); }
   if (agent === 'codex' && failure === 'world_down') {
     process.stderr.write('ERROR codex_core::session: Failed to create session: required MCP servers failed to initialize: world: handshaking with MCP server failed: AuthRequired\n');
@@ -88,11 +91,14 @@ function run() {
     emit({ type: 'thread.started', thread_id: 'stub' });
     emit({ type: 'turn.started' });
   }
-  if (failure === 'login' || failure === 'network') {
-    const message = failure === 'login' ? 'Invalid API key · Fix external API key' : 'API Error: Connection refused (ECONNREFUSED)';
-    if (agent === 'claude') emit({ type: 'result', subtype: 'success', is_error: true, result: message, api_error_status: failure === 'login' ? 401 : null, usage });
+  // busy 是模型服务过载或限流（报错的字是合成的：claude 照 API 的错误体，codex 照它重试用完时的那句）。
+  if (failure === 'login' || failure === 'network' || failure === 'busy') {
+    const message = { login: 'Invalid API key · Fix external API key', network: 'API Error: Connection refused (ECONNREFUSED)',
+      busy: 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}' }[failure];
+    if (agent === 'claude') emit({ type: 'result', subtype: 'success', is_error: true, result: message, api_error_status: { login: 401, busy: 529 }[failure] ?? null, usage });
     else {
-      const text = failure === 'login' ? 'unexpected status 401 Unauthorized: Incorrect API key provided' : 'stream disconnected before completion: error sending request for url';
+      const text = { login: 'unexpected status 401 Unauthorized: Incorrect API key provided',
+        network: 'stream disconnected before completion: error sending request for url', busy: 'exceeded retry limit, last status: 429 Too Many Requests' }[failure];
       emit({ type: 'error', message: text });
       emit({ type: 'turn.failed', error: { message: text } });
     }
@@ -228,6 +234,8 @@ function judge() {
   const rules = kind === 'audit' ? scenario.audit ?? {} : scenario;
   if (kind === 'audit') record.untouched = untouched(state.capture_home, state);
   const items = candidatesOf(batch);
+  // 场景 crash：这一批里有哪条候选含这几段字之一，这次调用就中途退出（退出码 1，没有答复），扮演跟着内容走的调用失败。
+  if ((rules.crash ?? []).some(text => items.some(item => item.text.includes(text)))) { record.crashed = true; finish(1); }
   if ((rules.unreadable ?? []).some(text => items.some(item => item.text.includes(text)))) return '这一批我没法按格式回答。';
   // 判断规则：同一件事已在目标的 recorded 里的交 null。场景里按哪段字判非 null，recorded 里有这段字就当已记过。
   const known = (targets ?? []).flatMap(target => target.recorded ?? []).map(fact => fact.text);
@@ -281,12 +289,14 @@ function report() {
   tool('world_app_sources_report_run', args);
 }
 
-// 复核那次的场景 hang：这一批里有哪条候选含这几段字之一，就一直不答，等启动脚本到时限停掉它。
+// 判断和复核那次的场景 hang（复核取 audit 那一份）：这一批里有哪条候选含这几段字之一，就一直不答，等启动脚本到时限停掉它。
 function start() {
   blocks = [...stdin.matchAll(/```json\n([\s\S]*?)\n```/g)].map(match => JSON.parse(match[1]));
-  const hangs = failure === 'hang' || (kind === 'audit' && (scenario.audit?.hang ?? []).some(text => candidatesOf(blocks.at(-1))
+  const judging = kind === 'judge' || kind === 'audit';
+  const rules = kind === 'audit' ? scenario.audit ?? {} : scenario;
+  const hangs = failure === 'hang' || (judging && (rules.hang ?? []).some(text => candidatesOf(blocks.at(-1))
     .some(item => item.text.includes(text))));
-  if (hangs) { Object.assign(record, { hung: true, batch: kind === 'audit' ? blocks.at(-1) : undefined }); writeRecord(); setInterval(() => {}, 1000); }
+  if (hangs) { Object.assign(record, { hung: true, batch: judging ? blocks.at(-1) : undefined }); writeRecord(); setInterval(() => {}, 1000); }
   else run();
 }
 

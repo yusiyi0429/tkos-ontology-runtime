@@ -599,22 +599,24 @@ func (r *roundRun) prepare() bool {
 
 // judgeBatch 交 0（照常）、1（失败，这一轮到此为止）、2（时间不够，不再起新的一批）。
 // 回复解析不了时这一批不落判断、整批留在队列，各条在 results/ 记一笔失败，这一批记进 rounds/ 的 failed_batches，接着判下一批（决定六第 3 条）。
+// 调用本身失败：登录、网络、找不到程序、模型服务不可用这几类是环境的问题，后面的批照样会失败，这一轮到此为止。别的类（超时、退出码非 0、
+// 输出读不出）可能是这一批的内容引起的，也可能是环境：准备成功不说明判断调用是通的，判断另带一组参数（见 cliArgs），CLI 不认其中一个，
+// 准备照样成功、判断每次都失败。所以先发一次探针（见 probe），判断调用是通的，才和回复解析不了一样记到这一批头上。
 func (r *roundRun) judgeBatch(i int) int {
 	budget := r.judgeBudget()
 	if budget == 0 {
 		return 2
 	}
 	batch := r.plan.judge[i]
-	prompt, ok := try(func() string {
-		return judgePrompt(promptSection(r.prompts, "judge"), trimRightJQ(r.rules), r.prepared, r.submitted, batch) + "\n"
-	})
-	if !ok {
-		prompt = ""
-	}
-	result := r.call("judge", budget, prompt)
-	if result.failure.Truthy() {
-		r.fail(result.failure)
-		return 1
+	result := r.call("judge", budget, r.judgeInput(batch))
+	if f := result.failure; f.Truthy() {
+		if !is(get(f, "class"), "other") {
+			r.fail(f)
+			return 1
+		}
+		if code := r.probe(); code != 0 {
+			return code
+		}
 	}
 	outcome, ok := try(func() judgeOutcome { return judgeOutcomeOf(result, batch.items) })
 	if !ok {
@@ -651,6 +653,35 @@ func (r *roundRun) judgeBatch(i int) int {
 		if res := get(a, "result"); !res.IsNull() {
 			r.submitted = append(r.submitted, Obj("target_ref", get(res, "target_ref"), "value", get(res, "value"), "occurred_at", get(res, "occurred_at")))
 		}
+	}
+	return 0
+}
+
+// judgeInput：判断那次的提示词。探针用的也是它，只换了这一批。拼不出时交空的提示词，照样调用。
+func (r *roundRun) judgeInput(batch judgeBatch) string {
+	prompt, ok := try(func() string {
+		return judgePrompt(promptSection(r.prompts, "judge"), trimRightJQ(r.rules), r.prepared, r.submitted, batch) + "\n"
+	})
+	if !ok {
+		return ""
+	}
+	return prompt
+}
+
+// probe：判断调用别的类失败以后，紧接着用同样的命令行和提示词再调一次，只是这一批换成一条内置的无害候选（probeBatch）。交 0、1、2 同 judgeBatch。
+// 探针成功，判断调用本身是通的，刚才的失败跟着那一批的内容走。探针也失败是环境的问题：这一轮记探针的失败、到此为止，
+// 那一批什么都不记，好的条目就不会因为环境坏着按 judge_failed 落盘。探针判成什么都不落盘。
+// 没时间再调一次就当时间不够（交 2），那一批也不记。没给满时间（limit/4）就超时的那次总是这样：它用完了留给判断的时间，
+// 超时是前面的调用占了时间，不算那一批的。
+func (r *roundRun) probe() int {
+	budget := r.judgeBudget()
+	if budget == 0 {
+		return 2
+	}
+	result := r.call("probe", budget, r.judgeInput(probeBatch(r.started)))
+	if result.failure.Truthy() {
+		r.fail(result.failure)
+		return 1
 	}
 	return 0
 }

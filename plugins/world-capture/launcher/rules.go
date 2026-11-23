@@ -12,10 +12,11 @@ import (
 
 const claudePrefix = "mcp__plugin_world_world__"
 
-// 每种调用放行的 world 工具。判断和每周复核一个都没有，也不连 world。
+// 每种调用放行的 world 工具。判断、探针和每周复核一个都没有，也不连 world。
 var roundTools = map[string][]string{
 	"prepare": {"world_app_sources_read", "world_app_sources_targets"},
 	"judge":   {},
+	"probe":   {},
 	"audit":   {},
 	"send":    {"world_app_sources_ingest", "world_app_sources_imports"},
 	"report":  {"world_app_sources_report_run"},
@@ -230,11 +231,11 @@ func batchBody(rows []Value, entries map[string][]Value, omitted string) Value {
 }
 
 // judgeAlone：判断失败过的候选（results/ 里有 judge_failures）单独成一批，前后文照常带，坏的那条不再连累同批的别的候选。
-// 只失败过一次、是和别的候选一起整批答坏的，还认不出是哪一条，先照常装批再判一次：偶尔答坏一次多半不是哪一条的问题，
+// 只失败过一次、是和别的候选一起整批答坏或调用失败的，还认不出是哪一条，先照常装批再判一次：偶尔答坏一次多半不是哪一条的问题，
 // 不值得把一批拆成一条一次调用。
 func judgeAlone(row Value) bool {
 	failures := eachOpt(path(row, "stored", "judge_failures"))
-	if len(failures) == 1 && !field(failures[0], "alone").Truthy() && is(field(failures[0], "reason"), "answer_unreadable") {
+	if len(failures) == 1 && !field(failures[0], "alone").Truthy() && oneOf(field(failures[0], "reason"), "answer_unreadable", "call_failed") {
 		return false
 	}
 	return len(failures) > 0
@@ -526,8 +527,8 @@ func settleEffects(p plan, round, at string) effects {
 	return e
 }
 
-// judgeOutcome：一次判断调用的结果。missed 是这一次没判成的候选（带 reason：answer_unreadable 整批答坏，unanswered 漏了它的 key，
-// no_result 有 key 没 result），alone 是这一批只有一条候选。
+// judgeOutcome：一次判断调用的结果。missed 是这一次没判成的候选（带 reason：answer_unreadable 整批答坏，call_failed 调用本身失败，
+// unanswered 漏了它的 key，no_result 有 key 没 result），alone 是这一批只有一条候选。
 type judgeOutcome struct {
 	failure    Value
 	accepted   []Value
@@ -754,6 +755,12 @@ func preparePrompt(template string, cfg Value, from string) string {
 func judgePrompt(template, rules string, p prepared, submitted []Value, b judgeBatch) string {
 	return fill(template, "rules", rules, "time_zone", tostring(p.timeZone), "targets", codeBlock(p.targets),
 		"submitted", codeBlock(ArrOf(submitted)), "batch", codeBlock(b.body)) + "\n"
+}
+
+// probeBatch：探针那次的「这一批」，只有一条内置的无害候选，不对应队列里的条目，判成什么都不落盘。
+func probeBatch(at string) judgeBatch {
+	entry := Obj("key", Str("1"), "role", Str("user"), "reported_at", Str(at), "text", Str("好的，谢谢。"))
+	return judgeBatch{body: Obj("sessions", Arr(Obj("session", Str("s1"), "entries", Arr(entry))))}
 }
 
 func sendPrompt(template, readbackStep, ingestStep string, cfg Value, increments []Value, readback []Value) string {
@@ -1004,11 +1011,17 @@ var (
 	mcpNetwork   = regexp.MustCompile(`error sending request|dns error|[Cc]onnection refused|timed out|[Nn]etwork`)
 	loginPattern = regexp.MustCompile(`401 Unauthorized|403 Forbidden|[Ii]nvalid API key|/login|[Nn]ot logged in|log in again|refresh token|suspended|authentication_error`)
 	netPattern   = regexp.MustCompile(`error sending request|stream disconnected|[Cc]onnection refused|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|Unable to connect|fetch failed|getaddrinfo`)
+	// 模型服务那边暂时不可用：限流、过载、额度用完、服务端 5xx。
+	busyPattern = regexp.MustCompile(`rate_limit|[Rr]ate limit|[Oo]verloaded|[Uu]sage limit|hour limit|[Ww]eekly limit|hit your limit|[Qq]uota|[Cc]redit balance|` +
+		`Too Many Requests|high demand|server_error|\bapi_error\b|(status|API Error):? (429|5[0-9][0-9])\b|` +
+		`\b5[0-9][0-9] (Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)`)
 )
 
 func failure(class, detail string) Value { return Obj("class", Str(class), "detail", Str(detail)) }
 
-// classify：失败分五类（ADR 决定九）。stderr 是标准错误的末尾一段；world 为假（判断那次不连 world）时不看 world 连没连上。
+// classify：失败分六类：program_missing、login_invalid、world_unavailable、network、model_unavailable（模型服务限流、过载、
+// 额度用完、5xx）和 other。stderr 是标准错误的末尾一段；world 为假（判断那次不连 world）时不看 world 连没连上。
+// model_unavailable 的字样只在调用真失败了（退出码非 0 或报了错）时才认，成功的调用标准错误里碰巧有这些字不算。
 func classify(r cliResult, agent string, status int, timedOut bool, stderr string, world bool) Value {
 	text := strings.Join(r.errors, "\n") + "\n" + stderr
 	switch {
@@ -1018,6 +1031,8 @@ func classify(r cliResult, agent string, status int, timedOut bool, stderr strin
 		return failure("program_missing", "exit "+strconv.Itoa(status))
 	case agent == "claude" && (equal(r.apiStatus, Int(401)) || equal(r.apiStatus, Int(403))):
 		return failure("login_invalid", "api "+tostring(r.apiStatus))
+	case agent == "claude" && r.apiStatus.k == kNumber && (r.apiStatus.f == 429 || r.apiStatus.f >= 500 && r.apiStatus.f < 600):
+		return failure("model_unavailable", "api "+tostring(r.apiStatus))
 	case mcpFailed.MatchString(text):
 		if mcpNetwork.MatchString(text) {
 			return failure("network", "world")
@@ -1027,6 +1042,8 @@ func classify(r cliResult, agent string, status int, timedOut bool, stderr strin
 		return failure("login_invalid", "auth")
 	case netPattern.MatchString(text):
 		return failure("network", "model")
+	case (status != 0 || len(r.errors) > 0) && busyPattern.MatchString(text):
+		return failure("model_unavailable", "busy")
 	case r.events == 0:
 		return failure("other", "output_unreadable")
 	case agent == "claude" && world && !is(r.mcp, "connected"):
@@ -1189,20 +1206,27 @@ func prepareOutcomeOf(r cliResult, cfg Value) (prepared, Value) {
 }
 
 // judgeOutcomeOf：最终答复里那个 JSON 的 results，按 key 对回这一批的候选。读不出 results 是 answer_unreadable，整批不收、都算没判成。
+// 调用本身失败的（judgeBatch 只把探针证实了判断调用是通的那几次交到这里）是 call_failed，也是整批都算没判成。
 func judgeOutcomeOf(r cliResult, batch []Value) judgeOutcome {
 	by := map[string]Value{}
 	for i, e := range batch {
 		by[strconv.Itoa(i+1)] = e
 	}
 	missed := func(e Value, reason string) Value { return e.With("reason", Str(reason)) }
+	whole := func(f Value, reason string) judgeOutcome {
+		o := judgeOutcome{failure: f, alone: len(batch) == 1}
+		for _, e := range batch {
+			o.missed = append(o.missed, missed(e, reason))
+		}
+		return o
+	}
+	if r.failure.Truthy() {
+		return whole(r.failure, "call_failed")
+	}
 	a := answer(r)
 	results := get(a, "results")
 	if results.k != kArray {
-		o := judgeOutcome{failure: failure("other", "answer_unreadable"), alone: len(batch) == 1}
-		for _, e := range batch {
-			o.missed = append(o.missed, missed(e, "answer_unreadable"))
-		}
-		return o
+		return whole(failure("other", "answer_unreadable"), "answer_unreadable")
 	}
 	o := judgeOutcome{failure: Null, alone: len(batch) == 1}
 	seen := set{}

@@ -1,8 +1,10 @@
 # 打了 automerge 标签的 PR，检查全部通过后由这里 squash 合并（维护人 2026-11-17 授权）。
 # 仓库不允许 GitHub 自动合并，当前套餐下 main 也设不了必过检查，所以每个 PR 工作流跑完、或 PR 打上标签时，
-# 这里重新判一次：同仓库、非草稿、目标 main、带 automerge 标签、除本工作流外的检查都是 pass 或 skipping。
+# 这里重新判一次：同仓库、非草稿、目标 main、带 automerge 标签、除本工作流外的检查都是 pass 或 skipping，
+# 再过 scripts/automerge_gate.py 的两道门：有写权限的人发过当前 head 的核验记录（评论里的 <!-- verified-head: <sha> -->）；
+# 改了迁移的 PR 已包含当前 main、新编号不排在 main 最大号之前。门没过就在 PR 上留言说怎么办。发核验记录的评论也触发重判。
 # 用 GITHUB_TOKEN 合并不会触发「推到 main」的工作流，所以合并后把在这个 PR 上跑过的工作流在 main 上手动触发一遍。
-# 不检出、不执行 PR 的代码，只调 gh；PR 的标题、正文不进 shell。
+# 只检出 main 来跑 main 上的脚本，不检出、不执行 PR 的代码；PR 的标题、正文、评论不进 shell。
 # 合并后自己删这个 PR 的远端头分支：仓库的 delete_branch_on_merge 对 GITHUB_TOKEN 合并不起作用
 # （2026-11-19 实测：开了以后 #463、#465、#466 经这里合并，远端分支都没删）。分支名取自接口返回的 PR 的 head.ref，
 # 只删同仓库的、不删 main；分支合并后又推了提交、或还是别的开着 PR 的头分支时不删；还有开着的 PR 以它为基点时也不删（手动删基点会把叠着的 PR 关掉，GitHub 自带的自动删会先改基点，这里不会）；
@@ -15,6 +17,8 @@ on:
     types: [completed]
   pull_request_target:
     types: [labeled]
+  issue_comment:
+    types: [created, edited]   # 把旧记录改成新 sha 也要重判
 
 permissions:
   contents: write
@@ -22,8 +26,14 @@ permissions:
   actions: write
   checks: read
 
+# 按 PR 排队：评论触发的那次和检查跑完触发的那次不会同时去合同一个 PR。
+# 不带核验记录的评论各占一组：同一组里排着的只留最新一个，别让它把排着的那次判定挤掉。
 concurrency:
-  group: automerge-${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
+  group: >-
+    automerge-${{ github.event_name == 'issue_comment' && !contains(github.event.comment.body, '<!-- verified-head:')
+    && format('comment-{0}', github.event.comment.id)
+    || github.event.pull_request.number || github.event.issue.number
+    || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 jobs:
@@ -34,17 +44,32 @@ jobs:
         && github.event.workflow_run.event == 'pull_request'
         && github.event.workflow_run.conclusion == 'success')
       || (github.event_name == 'pull_request_target' && github.event.label.name == 'automerge')
+      || (github.event_name == 'issue_comment' && github.event.issue.pull_request
+        && contains(github.event.comment.body, '<!-- verified-head:'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
+      COMMENTED_PR: ${{ github.event.issue.number }}
     steps:
+      # pull_request_target、workflow_run、issue_comment 的 GITHUB_SHA 都是 main 上的提交（和这份 workflow 同一版），
+      # 检出的是 main，只为跑 scripts/automerge_gate.py。放进子目录，下面的 gh 照旧在没有检出的目录里跑；
+      # gh 用 GH_TOKEN，不用把令牌留在检出里。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: main
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - name: 判定并合并
         id: merge
         run: |
           set -euo pipefail
+          if [ -z "$HEAD_SHA" ]; then
+            # 核验记录评论触发的：事件里没有 head，取这个 PR 现在的 head
+            HEAD_SHA=$(gh api "repos/$GH_REPO/pulls/$COMMENTED_PR" --jq .head.sha)
+          fi
           match=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" --jq "
             [.[] | select(.state == \"open\" and (.draft | not) and .base.ref == \"main\"
                           and .head.sha == \"$HEAD_SHA\" and .head.repo.full_name == \"$GH_REPO\"
@@ -65,11 +90,19 @@ jobs:
             echo "#$pr 还不能合：通过 $passed 项；未通过或未跑完：${waiting:-无}。"
             exit 0
           fi
+          # 退出码 3 是门没过（脚本已列出原因，并在 PR 上留过言）；别的非零是脚本或接口出错，这一步跟着红。
+          gate=0
+          uv run --directory main --frozen --no-dev python scripts/automerge_gate.py --pr "$pr" --head "$HEAD_SHA" --post || gate=$?
+          if [ "$gate" -eq 3 ]; then
+            echo "#$pr 没过合并前的门，不合并。"
+            exit 0
+          fi
+          [ "$gate" -eq 0 ] || exit "$gate"
           gh pr merge "$pr" --squash --match-head-commit "$HEAD_SHA"
           echo "#$pr 已合并（$HEAD_SHA）。"
           # 下一步删头分支用。只在 gh pr merge 成功后才写到这里（没合、合并失败都在上面退出了）；
           # 写在补跑之前，补跑工作流失败也不耽误删。
-          { echo "merged=true"; echo "pr=$pr"; echo "head_ref=$head_ref"; } >> "$GITHUB_OUTPUT"
+          { echo "merged=true"; echo "pr=$pr"; echo "head_ref=$head_ref"; echo "head_sha=$HEAD_SHA"; } >> "$GITHUB_OUTPUT"
           # 合并用的是 GITHUB_TOKEN，main 上的 push 工作流不会自己起；在这个 PR 上跑过的，逐个在 main 上触发。
           gh run list --commit "$HEAD_SHA" --event pull_request --limit 50 --json workflowDatabaseId \
             --jq '[.[].workflowDatabaseId] | unique[]' | while read -r id; do
@@ -82,6 +115,7 @@ jobs:
         env:
           PR: ${{ steps.merge.outputs.pr }}
           HEAD_REF: ${{ steps.merge.outputs.head_ref }}
+          HEAD_SHA: ${{ steps.merge.outputs.head_sha }}
         run: |
           set -uo pipefail
           # 上一步只选 head.repo 是本仓库的 PR，所以这里的分支一定在本仓库。

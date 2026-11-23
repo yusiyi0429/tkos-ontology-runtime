@@ -12,13 +12,16 @@ the run.  The runner:
   upgrading (the delivery-candidate acceptance compares them with the v0.4.0
   image);
 - refuses names outside ``NNNN_name.sql`` and new duplicate numbers — the two
-  historical 0028 files stay allowed, their identities are never rewritten.
+  historical 0028 files stay allowed, their identities are never rewritten;
+- refuses a pending file that sorts before the latest applied one (0053 was
+  merged after 0054 and 0055 in #306).
 
 A refusal applies nothing.
 """
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 import hashlib
 import os
 from pathlib import Path
@@ -51,6 +54,12 @@ def _files() -> list[Path]:
     return paths
 
 
+def out_of_order(existing: Iterable[str], new: Iterable[str]) -> list[str]:
+    """新文件里排在已有最大文件名之前的：它们在老库上会晚于后面的迁移执行，新库上却在前面，两边的结构可能不一样。"""
+    latest = max(existing, default="")
+    return sorted(name for name in new if name < latest)
+
+
 def migrate(database_url: str, *, connect_timeout: int = 5) -> list[str]:
     """Apply every migration exactly once and return newly applied filenames."""
     paths = _files()
@@ -75,6 +84,10 @@ def migrate(database_url: str, *, connect_timeout: int = 5) -> list[str]:
                          if recorded is not None and recorded != digests[name])
         if changed:
             raise MigrationError(f"已应用的迁移文件被改动过：{', '.join(changed)}")
+        late = out_of_order(done, (path.name for path in paths if path.name not in done))
+        if late:
+            raise MigrationError(f"待应用的迁移排在已应用的 {max(done)} 之前：{', '.join(late)}；"
+                                 "还没在任何库上应用过的，改用目录里下一个未用的编号重命名")
         for name, recorded in done.items():
             if recorded is None:
                 conn.execute("UPDATE schema_migrations SET sha256=%s WHERE name=%s", (digests[name], name))

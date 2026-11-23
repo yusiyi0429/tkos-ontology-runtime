@@ -42,6 +42,12 @@ jobs:
         run: uv run --frozen pytest tests -q -m "not db"
       - name: import 分层（规则与例外在 pyproject.toml 的 [tool.importlinter]）
         run: uv run --frozen lint-imports
+      # 检出的是 PR 的合并提交，第一个父提交是事件发生时的 main；重跑时 main 前进了也照这一版比，不会把 main 新加的迁移当成被删
+      - name: 迁移相对 PR 基线只许追加，新编号排在基线最大号之后
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --deepen=1
+          uv run --frozen python scripts/check_migrations_append_only.py --base HEAD^1 --head HEAD
       - name: 静态检查（最小规则集：语法错误与未定义名称）
         run: uvx ruff@0.16.7 check --select E9,F63,F7,F82 --output-format github src tests acceptance scripts deploy experiments
 

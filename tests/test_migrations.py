@@ -43,7 +43,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0005_context_graph.sql",
             "0006_working_memory.sql",
             "0007_memory_service_boundary.sql",
-            # 0008-0014 are reserved for the documented governance roadmap.
+            # 0008-0014 were never used; migrate() refuses a new file below the latest applied one.
             "0015_runtime_tasks.sql",
             "0016_governed_runtime.sql",
             "0017_dri_delivery.sql",
@@ -531,6 +531,17 @@ def test_a_new_duplicate_number_is_refused_before_anything_is_applied(scratch):
         migrate(url)
     with psycopg.connect(url) as conn:
         assert conn.execute("SELECT to_regclass('schema_migrations')").fetchone()[0] is None
+
+
+def test_a_new_file_that_sorts_before_the_latest_applied_is_refused(scratch):
+    copy, url = scratch
+    migrate(url)
+    (copy / "0010_merged_late.sql").write_text("CREATE TABLE merged_late(x int);\n", encoding="utf-8")
+    (copy / "9999_after_it.sql").write_text("CREATE TABLE after_it(x int);\n", encoding="utf-8")
+    with pytest.raises(migrate_module.MigrationError, match="0010_merged_late.sql.*下一个未用的编号"):
+        migrate(url)
+    with psycopg.connect(url) as conn:
+        assert conn.execute("SELECT to_regclass('merged_late'), to_regclass('after_it')").fetchone() == (None, None)
 
 
 def test_concurrent_runs_apply_each_migration_once(scratch):

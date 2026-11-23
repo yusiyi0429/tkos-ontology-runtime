@@ -26,8 +26,6 @@ EXEMPT = {
         "进来的镜像、不带 digest，并核渲染后的镜像正好是包里的标签",
     "deploy/world-02/world-02.env.example":
         "自带库时期（11/11 外接以前）的样例，旧名 tkos/ontology-*:world-02-<发布号>-amd64，只作那时的记录与回滚",
-    "deploy/world-lab/world-lab.env.example": "world-lab 联调实例，跑 v0.5.0 离线包的旧名标签",
-    "deploy/remote-production/.env.example": "Clark 用的生产实例（旧名 tkos/ontology-*），不走 world 的换版套件",
 }
 SKIP_DIRS = {".git", ".venv", "node_modules", "artifacts", ".runtime-acceptance", ".claude"}
 ROLE_OF_KEY = {key: role for role, key in image_refs.ENV_KEYS.items()}

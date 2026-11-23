@@ -315,7 +315,7 @@ def test_a_long_multi_level_redirect_is_stored_and_shown_whole(seeded, tmp_path)
     _password(seeded, tmp_path)
     host = "world.example.com." + "a" * 63 + "." + "b" * 63 + "." + "c" * 63 + ".evil.example"
     redirect = f"https://{host}/cb"
-    assert len(host) == 226  # 每段不超过 63，整体不超过 DNS 的 253
+    assert len(host) == 222  # 每段不超过 63，整体不超过 DNS 的 253
     attacker = _oauth()
     client_id = _register(attacker, redirects=(redirect,))
     verifier, pending = _link(attacker, client_id, redirect)

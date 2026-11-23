@@ -34,7 +34,6 @@ def load(name: str, path: Path):
 
 
 RELEASE = load("release_db_admin_external", DEPLOY / "offline-release" / "db_admin.py")
-REMOTE = load("remote_db_admin_external", DEPLOY / "remote-production" / "db_admin.py")
 
 
 @pytest.fixture(scope="module")
@@ -175,14 +174,6 @@ def test_a_migration_role_that_is_not_the_database_owner_is_refused(deploy_env, 
     assert "roles_not_distinct" in _preflight_problems(monkeypatch)
     with pytest.raises(RuntimeError, match="MIGRATION_ROLE_NOT_DATABASE_OWNER"):
         RELEASE.grants()
-
-
-def test_backup_identity_fingerprint_equals_the_superuser_fingerprint(deploy_env, monkeypatch, external):
-    ours = RELEASE.fingerprint()
-    monkeypatch.setenv("POSTGRES_ADMIN_URL", external["admin_url"])
-    theirs = REMOTE.fingerprint()
-    assert ours["ok"] is True and ours["tables"] == theirs["tables"] > 90
-    assert ours["sha256"] == theirs["sha256"]
 
 
 def test_fingerprint_refuses_an_identity_that_cannot_bypass_rls(deploy_env, monkeypatch, external):

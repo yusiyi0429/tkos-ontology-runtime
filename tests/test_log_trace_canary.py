@@ -10,7 +10,7 @@
 
 日志是进程里每个 logger 交出的每一行（tkos.runtime 的 http_request、governed_transaction 等，和别的 logger）；trace 是
 真 SDK 发给本进程里假 Langfuse 的 OTLP span（名字、每个属性、事件、状态）。不连数据库：连接池交出一个空库的假连接
-（查询都查不到行，SQL 函数答 null），认证按 token 给身份。管不到的：uvicorn 的访问日志（不经 TestClient）、Worker、
+（查询都查不到行，SQL 函数答 null），认证按 token 给身份。管不到的：Worker、
 world-mcp 的运行日志与 trace。
 """
 from __future__ import annotations

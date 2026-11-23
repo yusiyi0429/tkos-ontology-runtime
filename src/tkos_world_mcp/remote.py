@@ -415,7 +415,7 @@ def main() -> None:
 
     uvicorn.run(create_app(api_url, public_url, log_dir, version, tracing.from_env()),
                 host=os.environ.get("TKOS_WORLD_MCP_HOST", "127.0.0.1"),
-                port=int(os.environ.get("TKOS_WORLD_MCP_PORT", "8020")))
+                port=int(os.environ.get("TKOS_WORLD_MCP_PORT", "8020")), access_log=False)
 
 
 if __name__ == "__main__":

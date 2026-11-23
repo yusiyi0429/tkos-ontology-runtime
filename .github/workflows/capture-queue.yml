@@ -1,0 +1,89 @@
+# World Capture 后台轮的队列、批量判断、重试与退避的 TLA+ 模型（verification/capture_queue/）：改到模型覆盖的代码、模型本身、
+# 共用的 TLC 运行器、技能说明或这份 workflow 时才跑。覆盖哪些代码以 verification/capture_queue/covered-paths.txt 为准，
+# 下面两份 paths 要和它一致（tests/test_capture_queue_ci.py 守着）。
+# 做两件事：跑 check.py（现有代码的两份配置通过，每份变体、已知缺口都按预期失败）；在 PR 上列出改到了哪些被覆盖的文件。
+# 模型通过只说明模型自洽，不说明改动后的代码仍和模型一致：那一步按 .claude/skills/verify-capture-queue 核。
+name: capture-queue
+
+on:
+  workflow_dispatch:   # automerge 用 GITHUB_TOKEN 合并后在 main 上手动触发，代替不会自己起的 push
+  push:
+    branches: [main]
+    paths:
+      - plugins/world-capture/launcher/round.go
+      - plugins/world-capture/launcher/rules.go
+      - plugins/world-capture/launcher/capture.go
+      - plugins/world-capture/launcher/main.go
+      - verification/capture_queue/**
+      - verification/authority_fence/check.py
+      - .claude/skills/verify-capture-queue/SKILL.md
+      - .github/workflows/capture-queue.yml
+  pull_request:
+    paths:
+      - plugins/world-capture/launcher/round.go
+      - plugins/world-capture/launcher/rules.go
+      - plugins/world-capture/launcher/capture.go
+      - plugins/world-capture/launcher/main.go
+      - verification/capture_queue/**
+      - verification/authority_fence/check.py
+      - .claude/skills/verify-capture-queue/SKILL.md
+      - .github/workflows/capture-queue.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capture-queue-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  model:
+    name: TLA+ 采集队列模型
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # 要和 PR 的基线、技能说明里记的同步提交比
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: zulu
+          java-version: '21.0.11'   # 同 verification/authority_fence/check.py 的 JAVA_TOOL（zulu-21.50.19.0 就是 21.0.11）
+      - name: 取钉死版本的 TLC（地址与校验和取自撤权栅栏的 check.py，两个模型共用，不另抄一份）
+        run: |
+          set -euo pipefail
+          read -r url sha <<<"$(python3 -c 'import sys; sys.path.insert(0, "verification/authority_fence"); import check; print(check.TLC_URL, check.TLC_SHA256)')"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/tla2tools.jar" "$url"
+          echo "$sha  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+          echo "TLA2TOOLS=$RUNNER_TEMP/tla2tools.jar" >> "$GITHUB_ENV"
+          echo "JAVA=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
+      - name: 跑模型、变体与已知缺口（最后一行是「全部符合预期」才算过）
+        run: python3 verification/capture_queue/check.py
+      - name: 列出本 PR 改到的被覆盖文件（只提示，不判失败）
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          paths=verification/capture_queue/covered-paths.txt
+          sync=$(grep -oE '同步提交：`[0-9a-f]{40}`' .claude/skills/verify-capture-queue/SKILL.md | grep -oE '[0-9a-f]{40}')
+          touched=$(xargs git diff --name-only "origin/$BASE_REF...HEAD" -- < "$paths")
+          behind=$(xargs git diff --name-only "$sync" HEAD -- < "$paths")
+          {
+            echo "### 采集队列模型"
+            echo
+            echo "模型通过只说明模型自洽。代码改了以后模型还对不对，按 \`.claude/skills/verify-capture-queue\` 第 1 步核。"
+            echo
+            if [ -n "$touched" ]; then
+              echo "本 PR 改到的被覆盖文件："
+              echo
+              echo "$touched" | sed 's/^/- `/; s/$/`/'
+            else
+              echo "本 PR 没有改到被覆盖的文件。"
+            fi
+            echo
+            echo "模型上次和代码对过是在 \`${sync:0:7}\`；从那以后改过的被覆盖文件有 $(printf '%s' "$behind" | grep -c . || true) 个。"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$touched" ]; then
+            echo "::warning title=改到了采集队列模型覆盖的代码::本 PR 改了 $(printf '%s\n' "$touched" | grep -c .) 个被覆盖的文件。模型通过不说明代码仍和模型一致，合并前按 verify-capture-queue 技能第 1 步核。"
+          fi

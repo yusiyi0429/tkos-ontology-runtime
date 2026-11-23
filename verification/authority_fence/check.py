@@ -20,8 +20,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SPEC = HERE / "AuthorityFence.tla"
-# The pinned TLC: mise installs it locally; .github/workflows/authority-fence.yml downloads the same URL and checks
-# the same sha256, reading both from here.
+# The pinned TLC: mise installs it locally; .github/workflows/authority-fence.yml and capture-queue.yml download the
+# same URL and check the same sha256, reading both from here. verification/capture_queue/check.py runs through main().
 TLC_VERSION = "1.7.4"
 TLC_URL = f"https://github.com/tlaplus/tlaplus/releases/download/v{TLC_VERSION}/tla2tools.jar"
 TLC_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
@@ -49,12 +49,13 @@ def tools() -> tuple[str, str]:
     return jar, java
 
 
-def configs(names: list[str]) -> list[Path]:
-    found = [HERE / "AuthorityFence.cfg", *sorted((HERE / "mutations").glob("*.cfg")),
-             *sorted((HERE / "gaps").glob("*.cfg"))]
+def configs(names: list[str], here: Path = HERE) -> list[Path]:
+    """Top-level *.cfg describe the code as written; then mutations/, then gaps/."""
+    found = [*sorted(here.glob("*.cfg")), *sorted((here / "mutations").glob("*.cfg")),
+             *sorted((here / "gaps").glob("*.cfg"))]
     if not names:
         return found
-    picked = [cfg for cfg in found if cfg.stem in names or str(cfg.relative_to(HERE)) in names]
+    picked = [cfg for cfg in found if cfg.stem in names or str(cfg.relative_to(here)) in names]
     if len(picked) != len(set(names)):
         sys.exit("不认识的配置名：" + ", ".join(sorted(set(names) - {c.stem for c in picked})))
     return picked
@@ -63,7 +64,7 @@ def configs(names: list[str]) -> list[Path]:
 def expectation(cfg: Path) -> str:
     match = re.search(r"^\\\*\s*expect:\s*(pass|violates\s+\w+)\s*$", cfg.read_text(encoding="utf-8"), re.MULTILINE)
     if not match:
-        sys.exit(f"{cfg.relative_to(HERE)} 缺少 `\\* expect: pass` 或 `\\* expect: violates <规则>` 一行")
+        sys.exit(f"{cfg.name} 缺少 `\\* expect: pass` 或 `\\* expect: violates <规则>` 一行")
     return " ".join(match.group(1).split())
 
 
@@ -102,35 +103,38 @@ def trace(output: str) -> str:
     return output[start:end if end > 0 else None].rstrip() if start >= 0 else output[-4000:]
 
 
-def run(cfg: Path, jar: str, java: str) -> tuple[str, str, float]:
-    with tempfile.TemporaryDirectory(prefix="authority-fence-") as tmp:
+def run(cfg: Path, jar: str, java: str, spec: Path = SPEC) -> tuple[str, str, float]:
+    with tempfile.TemporaryDirectory(prefix=f"{spec.stem}-") as tmp:
         # TLC writes states/ and *_TTrace_*.tla next to the spec; keep the checkout clean.
-        shutil.copy(SPEC, tmp)
+        shutil.copy(spec, tmp)
         shutil.copy(cfg, Path(tmp) / "MC.cfg")
         started = time.monotonic()
         proc = subprocess.run(
             [java, "-XX:+UseParallelGC", f"-Djava.io.tmpdir={tmp}", "-cp", jar, "tlc2.TLC",
-             "-workers", "auto", "-cleanup", "-config", "MC.cfg", SPEC.name],
+             "-workers", "auto", "-cleanup", "-config", "MC.cfg", spec.name],
             capture_output=True, text=True, cwd=tmp, check=False)
         output = proc.stdout + proc.stderr
         return outcome(output, cfg), output, time.monotonic() - started
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("names", nargs="*", help="只跑这些配置（文件名去掉 .cfg，如 AuthorityFence PostUnderFence）")
+def main(spec: Path = SPEC, doc: str | None = __doc__) -> int:
+    """Run every config next to `spec` (see configs); another model's check.py calls this with its own spec."""
+    here = spec.parent
+    parser = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("names", nargs="*", help=f"只跑这些配置（文件名去掉 .cfg，如 {spec.stem}）")
     parser.add_argument("--trace", action="store_true", help="打印每个出错配置的反例")
     args = parser.parse_args()
     jar, java = tools()
     failed = 0
-    for cfg in configs(args.names):
+    for cfg in configs(args.names, here):
         want = expectation(cfg)
-        got, output, seconds = run(cfg, jar, java)
-        states = re.search(r"([\d,]+) distinct states found", output)
+        got, output, seconds = run(cfg, jar, java, spec)
+        # The last count is the final one; longer runs print progress lines with the same wording first.
+        states = re.findall(r"([\d,]+) distinct states found", output)
         ok = got == want
         failed += not ok
-        print(f"{'OK  ' if ok else 'FAIL'} {cfg.relative_to(HERE)!s:42} 期望 {want:34} 实际 {got:34} "
-              f"{states.group(1) if states else '?':>7} 状态 {seconds:4.1f}s")
+        print(f"{'OK  ' if ok else 'FAIL'} {cfg.relative_to(here)!s:42} 期望 {want:34} 实际 {got:34} "
+              f"{states[-1] if states else '?':>9} 状态 {seconds:5.1f}s")
         if not ok and got == "error":
             print(output[-4000:])
         elif got != "pass" and (args.trace or not ok):

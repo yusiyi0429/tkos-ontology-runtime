@@ -1,0 +1,10 @@
+# 模型里每道防线在代码里的那几行：防线、文件、去掉首尾空白后必须原样有的一行，用制表符隔开。
+# tests/test_capture_queue_ci.py 逐行核。哪一行没了或改了，先按 .claude/skills/verify-capture-queue 第 3 步核模型，再改这里。
+JudgeFailureCap	plugins/world-capture/launcher/rules.go	limitJudgeAlone  = 3 // 失败过的候选单独判，单独判失败满这么多次就按 null 落盘（judge_failed）
+JudgeFailureCap	plugins/world-capture/launcher/rules.go	if alone >= limitJudgeAlone {
+AloneBatch	plugins/world-capture/launcher/rules.go	if len(failures) == 1 && !field(failures[0], "alone").Truthy() && is(field(failures[0], "reason"), "answer_unreadable") {
+AloneBatch	plugins/world-capture/launcher/rules.go	case len(current) > 0 && (alone || sealed || len(current) >= limitBatch || chars+n > limitBatchChars):
+LoginNoDoubling	plugins/world-capture/launcher/rules.go	loginRound := func(v Value) bool { return oneOf(path(v, "failure", "class"), "login_invalid", "world_unavailable") }
+LoginNoDoubling	plugins/world-capture/launcher/rules.go	if !loginRound(sorted[i]) {
+LoginNoDoubling	plugins/world-capture/launcher/rules.go	if failed > 0 && loginRound(sorted[len(sorted)-1]) {
+LoginNoDoubling	plugins/world-capture/launcher/rules.go	gap = min(int64(1800)<<doubling, 14400)

@@ -86,7 +86,7 @@ uv run python verification/authority_fence/check.py
 
 每一行是一份配置：
 
-- `AuthorityFence.cfg`：现有代码，期望 `pass`。3 个 worker，`MaxAttempts = 3`，约 17 万个状态。
+- `AuthorityFence.cfg`：现有代码，期望 `pass`。3 个 worker，`MaxAttempts = 3`，约 27 万个状态（`check.py` 以前报的是 TLC 第一条进度行里的数，不是最后的总数）。
 - `mutations/*.cfg`：期望 `violates <规则>`。只有关掉的那道防线守着这条规则时，它才会失败。
 - `gaps/*.cfg`：已知缺口，期望 `violates`，见下文。
 

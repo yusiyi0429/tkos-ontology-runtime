@@ -1,0 +1,4 @@
+plugins/world-capture/launcher/round.go
+plugins/world-capture/launcher/rules.go
+plugins/world-capture/launcher/capture.go
+plugins/world-capture/launcher/main.go

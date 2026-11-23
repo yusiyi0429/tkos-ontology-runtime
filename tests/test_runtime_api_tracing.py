@@ -968,7 +968,7 @@ def test_a_context_answer_over_the_counting_limit_still_carries_its_facts(govern
     assert (root.metadata["context_pack_id"], root.metadata["used_chars"]) == (RECEIPT, 763)
 
 
-def test_a_broken_route_match_names_the_tree_by_its_raw_path_and_leaves_the_request_alone(governed, monkeypatch):
+def test_a_broken_route_match_names_the_tree_unrouted_and_leaves_the_request_alone(governed, monkeypatch):
     from starlette.routing import Route
 
     def broken(self, scope):
@@ -980,7 +980,7 @@ def test_a_broken_route_match_names_the_tree_by_its_raw_path_and_leaves_the_requ
     path = f"/v1/world/objects/{uuid4()}/context"
     response = client.post(path, json={"question": "x" * (2 << 20)}, headers={"Authorization": "Bearer nexus"})
     assert response.status_code == 413
-    assert [root.name for root in fake.roots()] == [f"POST {path}"]
+    assert [root.name for root in fake.roots()] == [f"POST {observability.UNROUTED}"]
 
 
 def test_the_context_facts_take_only_ids_numbers_and_answered_flags():
@@ -1041,7 +1041,8 @@ def test_the_refused_request_is_named_by_its_route_template_even_when_refused_be
     assert client.post(f"/v1/world/objects/{uuid4()}/context", json=big, headers=headers).status_code == 413
     assert client.post("/v1/no/such/route", json=big, headers=headers).status_code == 413
     assert [root.name for root in fake.roots()] == ["POST /v1/world-app/sources/{code}",
-                                                    "POST /v1/world/objects/{object_id}/context", "POST /v1/no/such/route"]
+                                                    "POST /v1/world/objects/{object_id}/context",
+                                                    f"POST {observability.UNROUTED}"]
 
 
 @pytest.mark.parametrize(("path", "body", "headers", "status"), [
@@ -1903,13 +1904,13 @@ def test_an_unreachable_langfuse_leaves_requests_alone_and_says_so_once(tmp_path
 @pytest.mark.parametrize(("method", "path", "template"), [
     ("POST", "/v1/world/objects/0b0e6c0a-1c1a-4b6e-9c55-0d9f0a3d3b11/context", "/v1/world/objects/{object_id}/context"),
     ("GET", "/v1/objects/0b0e6c0a-1c1a-4b6e-9c55-0d9f0a3d3b11", "/v1/objects/{object_id}"),
-    ("POST", "/v1/no/such/route", "/v1/no/such/route"),
+    ("POST", "/v1/no/such/route", observability.UNROUTED),
 ])
 def test_a_request_refused_before_routing_is_named_by_the_real_apps_route_template(method, path, template):
     # 真 main.app 的顶层是 include_router 装进来的路由组（FastAPI 0.141 起是没有 .path 的 _IncludedRouter），
-    # 只扫顶层会找不到模板、退回带实际 id 的原始 path（C3.2）。
+    # 只扫顶层会找不到模板、退回带实际 id 的原始 path（C3.2）；配不上的也不用原始 path。
     from memory_service_app.main import app
 
     scope = {"type": "http", "method": method, "path": path, "root_path": "", "headers": [], "query_string": b"",
              "app": app}
-    assert tracing.route_of(scope) == template
+    assert observability.route_path(scope) == template

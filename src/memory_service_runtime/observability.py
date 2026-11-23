@@ -1,6 +1,7 @@
 """请求 ID 与结构化运行记录。
 
-- 每个 HTTP 请求一行 ``http_request``：方法、路由模板、状态与耗时，响应头带回 ``X-Request-ID``。
+- 每个 HTTP 请求一行 ``http_request``：方法、路由模板（route_path：没走到路由的按路由表找，找不到的记 UNROUTED）、
+  状态与耗时，响应头带回 ``X-Request-ID``。
 - 每个治理事务一行 ``governed_transaction``：取连接与等 scope 锁的耗时、持有时长、结果；
   经 /v1/actions 或工作台提交的动作、证据上传，另带回执 id、动作类型与效果任务 id。
   Worker 的任务日志按 task_id 对上。
@@ -29,6 +30,28 @@ _ACCEPTED = re.compile(r"[A-Za-z0-9._:-]{1,128}\Z")
 # 轮转只在单进程里安全：只给 runtime-api 设，不给 Worker。
 LOG_FILE_BYTES = 50 * 1024 * 1024
 LOG_FILE_COUNT = 10
+# 配不上任何路由的请求（404、路由之前按长度拒的 413）在运行记录与 trace 里的路由名：原始 path 是调用方写的，可能带着实际 id。
+UNROUTED = "<unrouted>"
+
+
+def route_path(scope: dict) -> str:
+    """运行记录与 trace 共用的路由名：路由过的取它的模板；没走到路由就答了的（413 在 BodyLimitMiddleware 里拒）按 app 的
+    路由表找完全匹配的那条，没有就取第一条只差方法的（同 Starlette 选 405 的那条）；都匹配不上、匹配时出了错的是 UNROUTED，不用原始 path，也不往外抛。
+    include_router 装进来的路由在 app.routes 顶层是一组（FastAPI 0.141 起是没有 .path 的 _IncludedRouter），要用
+    fastapi.routing.iter_route_contexts 展开成一条条带完整前缀的路由再配。"""
+    route = scope.get("route")
+    if route is None:
+        try:
+            from fastapi.routing import iter_route_contexts
+            from starlette.routing import Match
+
+            routes = list(iter_route_contexts(getattr(scope.get("app"), "routes", ())))
+            matches = [(candidate, candidate.matches(scope)[0]) for candidate in routes]
+            route = next((candidate for candidate, match in matches if match == Match.FULL),
+                         next((candidate for candidate, match in matches if match == Match.PARTIAL), None))
+        except Exception:  # noqa: BLE001 记日志、追踪的错都不能变成请求的错
+            route = None
+    return getattr(route, "path", None) or UNROUTED
 
 
 def log(event: str, **fields: Any) -> None:
@@ -79,8 +102,7 @@ class RequestIdMiddleware:
         try:
             await self.app(scope, receive, send_with_id)
         finally:
-            route = scope.get("route")
-            log("http_request", method=scope["method"], path=getattr(route, "path", None) or scope["path"],
+            log("http_request", method=scope["method"], path=route_path(scope),
                 status=status, duration_ms=round((time.perf_counter() - started) * 1000, 1))
             REQUEST_ID.reset(token)
             USER_AGENT.reset(client_token)

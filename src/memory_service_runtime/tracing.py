@@ -24,9 +24,10 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
 - 缺一项、私钥文件读不了或是空的、没装 tracing extra、SDK 起不来：记一行 tracing_off，服务照常，不追踪。
 
 记成什么（11/17 立项，A–E 按建议定）：一个记下的请求是一棵树，request_tree 先算出节点（Node），LangfuseSender 再照着开 span。
-- 请求节点「方法 路由模板」，例如 POST /v1/actions：从进 TraceMiddleware 到响应发完。metadata 是请求编号、方法、路由模板、
-  状态码、请求耗时（duration_ms）和事务数（transactions）；全是读的请求另带读的那组字段（见下）。答复 ≥400 的是 ERROR，
-  另记答复的错误码：JSON 答复的 error.code，取不到记 HTTP_<状态码>，不记 message（进事务前被拒的、提交之后才出错的都落在这里）。
+- 请求节点「方法 路由模板」，例如 POST /v1/actions：从进 TraceMiddleware 到响应发完。路由模板与运行记录同取
+  observability.route_path：配不上路由的（路由之前按长度拒的 413）是 <unrouted>，不带原始 path，正文按 none 记。
+  metadata 是请求编号、方法、路由模板、状态码、请求耗时（duration_ms）和事务数（transactions）；全是读的请求另带读的
+  那组字段（见下）。答复 ≥400 的是 ERROR，另记答复的错误码：JSON 答复的 error.code，取不到记 HTTP_<状态码>，不记 message（进事务前被拒的、提交之后才出错的都落在这里）。
   input 是 {method, path, query, body}（实际路径、query、请求体），output 是 {status, body}（答复体），按路由分三档记
   （见下「正文」）。直调的、失败的都在这一层记全文；插件那一路成功的只记字节数与指纹（11/19 定），正文在 world-mcp 的
   工具节点上已有一份；转发跳（world-mcp）不记正文。
@@ -912,7 +913,7 @@ class TraceMiddleware:
             finished = time.perf_counter()
             NOTED.reset(marker)
             if noted or (carries and status in PRE_TRANSACTION):
-                route = route_of(scope)
+                route = observability.route_path(scope)  # 和运行记录同一个路由名：配不上路由的不用原始 path
                 headers = dict(scope["headers"])
                 declared = headers.get(b"content-length", b"")
                 # 在应用读请求体之前就被拒的（按 Content-Length 拒的 413）没收到正文：字节数取声明的长度。
@@ -924,24 +925,6 @@ class TraceMiddleware:
                                 request_digest.hexdigest()[:16], answer_digest.hexdigest()[:16])
                 self.tracer.send(noted, method=scope["method"], route=route, status=status, wall=wall, started=started,
                                  finished=finished, http=http, parent=parent, credentialed=carries)
-
-
-def route_of(scope: dict) -> str:
-    """span 名与 metadata 里的路由模板：路由过的取它的模板；没走到路由就被拒的（413 在 BodyLimitMiddleware 里拒）按 app 的
-    路由表找完全匹配的那条，名字里不带实际 id；都匹配不上、匹配时出了错的用原始 path（C8：不往外抛）。
-    include_router 装进来的路由在 app.routes 顶层是一组（FastAPI 0.141 起是没有 .path 的 _IncludedRouter），要用
-    fastapi.routing.iter_route_contexts 展开成一条条带完整前缀的路由再配。"""
-    route = scope.get("route")
-    if route is None:
-        try:
-            from fastapi.routing import iter_route_contexts
-            from starlette.routing import Match
-
-            route = next((candidate for candidate in iter_route_contexts(getattr(scope.get("app"), "routes", ()))
-                          if candidate.matches(scope)[0] == Match.FULL), None)
-        except Exception:  # noqa: BLE001 追踪的任何错都不能变成请求的错
-            route = None
-    return getattr(route, "path", None) or scope["path"]
 
 
 def credentialed(scope: dict) -> bool:

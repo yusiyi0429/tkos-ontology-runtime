@@ -160,8 +160,9 @@ class RuntimeWorker:
             while not stop.is_set():
                 try:
                     processed = self.run_once()
-                except (psycopg.Error, OSError):
-                    LOGGER.exception("runtime worker cycle failed worker_id=%s", self.config.worker_id)
+                except (psycopg.Error, OSError) as exc:
+                    LOGGER.error("runtime worker cycle failed worker_id=%s error=%s",
+                                 self.config.worker_id, type(exc).__name__)
                     processed = False
                 if not processed:
                     stop.wait(self.config.poll_seconds)

@@ -33,9 +33,8 @@ def get_conn(
         conn = psycopg.connect(
             settings.database_url, connect_timeout=settings.db_connect_timeout
         )
-    except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
-        # 原文带地址、端口、库名与用户名，只进服务端日志。
-        LOGGER.warning("memory_service database unreachable: %s", exc)
+    except psycopg.Error as exc:
+        LOGGER.warning("memory_service database unreachable error=%s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="memory_service 数据库不可达") from exc
     try:
         try:

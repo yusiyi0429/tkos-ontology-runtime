@@ -31,8 +31,7 @@ def build_health_report(settings: Settings) -> HealthReport:
             )
         )
     except psycopg.Error as exc:
-        # 原文带地址、端口、库名与用户名，只进服务端日志；未鉴权的响应只说不可达。
-        LOGGER.warning("health check could not reach the database: %s", exc)
+        LOGGER.warning("health check could not reach the database error=%s", type(exc).__name__)
         warnings.append("数据库不可达")
     finally:
         if conn is not None:

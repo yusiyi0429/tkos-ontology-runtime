@@ -57,6 +57,7 @@ jobs:
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then echo "gofmt: $unformatted"; exit 1; fi
           for os in darwin windows; do GOOS=$os go vet .; done
+          go test .
       # 四个二进制都编，打出 SHA-256：两种 runner 编出的哈希应当一样（同样的源码、Go 版本和参数）。
       - name: Build the four binaries
         shell: bash

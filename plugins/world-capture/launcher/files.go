@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 )
 
 func exists(path string) bool {
@@ -42,19 +43,27 @@ func tempFile(dir, content string) (string, bool) {
 	return name, true
 }
 
-// replaceFile：先写临时文件再改名（mv -f，capture.ps1 的 Write-Atomic）。不在同一个卷上改不了名时，像 mv 一样直接写过去。
-// 不重试：两份脚本写这些状态文件都只试一次。
+// replaceFile：先在 tmpDir 写临时文件再改名。改不了名时（Windows 上杀毒、索引或组件一时占着目标）隔一会儿再试，最多十次；
+// 不在同一个卷上改不了名时，像 mv 一样直接写过去。
 func replaceFile(path, content, tmpDir string) bool {
 	tmp, ok := tempFile(tmpDir, content)
 	if !ok {
 		return false
 	}
 	defer os.Remove(tmp)
-	err := os.Rename(tmp, path)
-	if err != nil && crossDevice(err) {
-		return os.WriteFile(path, []byte(content), 0o600) == nil
+	for attempt := 1; ; attempt++ {
+		err := os.Rename(tmp, path)
+		if err == nil {
+			return true
+		}
+		if crossDevice(err) {
+			return os.WriteFile(path, []byte(content), 0o600) == nil
+		}
+		if attempt >= 10 {
+			return false
+		}
+		time.Sleep(time.Duration(10*attempt) * time.Millisecond)
 	}
-	return err == nil
 }
 
 // createFile：目标还没有时才写（ln 临时文件 目标）；已有的不动。

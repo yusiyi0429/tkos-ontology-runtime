@@ -677,7 +677,7 @@ func (s *setup) export(selectionFile, readbackFile string) {
 	if !isFile(backupFile) && !copyPreserving(checkpointFile, backupFile) {
 		refuse("state_unwritable")
 	}
-	if !replaceComponentFile(checkpointFile, calc.checkpoint.JSON()+"\n") {
+	if !replaceFile(checkpointFile, calc.checkpoint.JSON()+"\n", filepath.Dir(checkpointFile)) {
 		refuse("component_unwritable")
 	}
 	record, ok := readJSONFile(recordFile)
@@ -706,23 +706,6 @@ func copyPreserving(from, to string) bool {
 	}
 	os.Chmod(to, info.Mode().Perm())
 	os.Chtimes(to, time.Now(), info.ModTime())
-	return true
-}
-
-// replaceComponentFile：组件检查点先写在它旁边的临时文件（0600），再改名。改不了名时（Windows 上杀毒、索引或组件一时占着文件）
-// 隔一会儿再试，最多十次，同 capture.ps1 的 Write-Replace；Mac 上改名不会这样一时失败，多试几次结果不变。
-func replaceComponentFile(path, content string) bool {
-	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+itoa(os.Getpid())+".tmp")
-	defer os.Remove(tmp)
-	if os.WriteFile(tmp, []byte(content), 0o600) != nil || os.Chmod(tmp, 0o600) != nil {
-		return false
-	}
-	for attempt := 1; os.Rename(tmp, path) != nil; attempt++ {
-		if attempt >= 10 {
-			return false
-		}
-		time.Sleep(time.Duration(10*attempt) * time.Millisecond)
-	}
 	return true
 }
 

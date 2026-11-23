@@ -237,6 +237,17 @@ def test_with_mixed_classes_the_login_note_stands_as_its_own_sentence(checker, c
     assert "网络恢复后下一轮自动重试。登录好以后半小时内自动恢复。下一轮最早 11-17 11:00。" in text
 
 
+def test_model_service_failures_are_named_as_such_not_as_other(checker, collector, machine):
+    machine.config()
+    machine.round("codex", _at("09:00"), {"class": "model_unavailable", "detail": "busy"}, next_round_at=_at("10:00"))
+    machine.round("codex", _at("10:00"), {"class": "model_unavailable", "detail": "api 529"}, next_round_at=_at("12:00"))
+    failing = _finding(_check(checker, collector, machine), "round_failing", "codex")
+    assert {(item["class"], item["count"]) for item in failing["classes"]} == {("model_unavailable", 2)}
+    assert "Codex 的模型服务限流、过载或额度用完 2 轮" in failing["text"]
+    assert "服务恢复或额度重置后下一轮自动重试" in failing["text"]
+    assert "其他" not in failing["text"] and "半小时内自动恢复" not in failing["text"], "不是登录类，间隔照旧翻倍"
+
+
 def test_round_records_without_a_next_round_time_leave_it_out(checker, collector, machine):
     machine.config()
     machine.round("claude", _at("09:00"), {"class": "login_invalid", "detail": "api 401"})

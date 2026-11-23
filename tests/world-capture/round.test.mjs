@@ -338,14 +338,15 @@ test('模型抄错骨架：照 world 的回执记进 delivered，另记 copy_mis
 });
 
 for (const agent of ['claude', 'codex']) {
-  // 准备失败（world 连不上、选择已变、目标为空等）整轮停下，不再调判断。判断那次是登录、网络或模型服务过载、限流的失败也整轮停下；
-  // 别的类先发探针，见下面「判断那次调用」几条。
+  // 准备失败（world 连不上、选择已变、目标为空等）整轮停下，不再调判断。判断那次失败不论哪一类都先发探针（替身看来也是一次判断）；
+  // 环境坏着，探针照样失败，这一轮记探针那次的失败类、到此为止。别的类见下面「判断那次调用」几条。
   for (const [scenario, expected, made] of [[{ fail: { prepare: 'login' } }, 'login_invalid', ['prepare']],
     [{ fail: { prepare: 'network' } }, 'network', ['prepare']], [{ fail: { prepare: 'world_down' } }, 'world_unavailable', ['prepare']],
     [{ fail: { prepare: 'garbage' } }, 'other', ['prepare']], [{ skip_targets: true }, 'world_unavailable', ['prepare']],
     [{ fail: { prepare: 'busy' } }, 'model_unavailable', ['prepare']],
-    [{ fail: { judge: 'login' } }, 'login_invalid', ['prepare', 'judge']], [{ fail: { judge: 'network' } }, 'network', ['prepare', 'judge']],
-    [{ fail: { judge: 'busy' } }, 'model_unavailable', ['prepare', 'judge']]]) {
+    [{ fail: { judge: 'login' } }, 'login_invalid', ['prepare', 'judge', 'judge']],
+    [{ fail: { judge: 'network' } }, 'network', ['prepare', 'judge', 'judge']],
+    [{ fail: { judge: 'busy' } }, 'model_unavailable', ['prepare', 'judge', 'judge']]]) {
     test(`${agent}: 失败归类为 ${expected}（${JSON.stringify(scenario)}），条目留在队列，不落盘、不回执`, t => {
       const s = sandbox(t);
       world(s, scenario, { selection: { selection_id: SELECTION[agent] } });
@@ -991,7 +992,7 @@ test('判断失败：候选前面挡下的条目不落地，留在队列；下�
   const messages = [['user', '里程碑A 进展如何'], ['assistant', SHORT], ['user', '再展开说说'], ['assistant', LONG]];
   transcript(s, 'claude', messages);
   hook(s);
-  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge']);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'judge'], '判断失败后的探针也失败，这一轮停下');
   assert.deepEqual(delivered(s, 'claude'), [], '一条都没落地');
   assert.equal(queue(s, 'claude').length, 4);
   assert.equal(rounds(s)[0].screened, 0);
@@ -1014,7 +1015,7 @@ test('会话里最后一条候选判失败：它后面挡下的条目不落地�
     ['assistant', '不客气']];
   transcript(s, 'claude', messages);
   hook(s);
-  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge']);
+  assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'judge'], '判断失败后的探针也失败，这一轮停下');
   assert.deepEqual(delivered(s, 'claude'), [], '会话已结束，候选后面挡下的 4 条也不落地');
   assert.equal(queue(s, 'claude').length, 6);
   assert.deepEqual(contextFiles(s, 'claude'), []);
@@ -1138,14 +1139,18 @@ test('整批答坏：先照常整批再判一次；再坏就各自单独判，�
   assert.deepEqual(pickGate(decide('SessionEnd')), { due: true, run: true, blocked: null, failures: 0 });
 });
 
-// 毒条目让判断那次调用本身失败（超时、退出码非 0、输出读不出），紧接着的探针成功，判断调用是通的，就和整批答坏一样算这一批没判成：
+// 毒条目让判断那次调用本身失败，紧接着的探针成功，判断调用是通的，就和整批答坏一样算这一批没判成：
 // 认不出是哪一条，先整批再判一次，再失败就各自单独判，单独判满 3 次按 null 落盘。不能让它那一批每轮排第一、每轮失败，
-// 把同批的、排在后面的和等送出的都拖住。
-test('判断调用一直失败的毒条目：探针成功就记到这一批头上；先整批再判一次，再失败就各自单独判；好的判完送出，毒条目单独判满 3 次按 null 落盘，间隔恢复 30 分钟', t => {
+// 把同批的、排在后面的和等送出的都拖住。替身的报错回显毒条目的原文：原文里碰巧有「Overloaded」「quota」这类字样时，
+// 报错看着像模型服务不可用，环境是不是坏了照样由探针定，不由报错的字样定。
+for (const [label, poisonText, detail] of [['退出码 1', '这条毒条目每次都让判断调用失败', 'exit 1'],
+  ['报错里回显的原文带 Overloaded', '这条毒条目每次都让判断调用失败，原文讲 Overloaded 报错怎么重试', 'busy'],
+  ['报错里回显的原文带 quota.rs', '这条毒条目每次都让判断调用失败，原文改了 quota.rs', 'exit 1'],
+  ['报错里回显的原文带 /login', '这条毒条目每次都让判断调用失败，原文说先跑 /login 再试', 'auth']]) test(`判断调用一直失败的毒条目（${label}）：探针成功就记到这一批头上；先整批再判一次，再失败就各自单独判；好的判完送出，毒条目单独判满 3 次按 null 落盘，间隔恢复 30 分钟`, t => {
   const s = sandbox(t);
   const decide = decideWith(s);
   world(s, { crash: ['毒条目'], decide: { 里程碑A: MILESTONE } });
-  const messages = [['user', '里程碑A 已完成，请记一下'], ['assistant', '这条毒条目每次都让判断调用失败'], ['user', '第 2 条']];
+  const messages = [['user', '里程碑A 已完成，请记一下'], ['assistant', poisonText], ['user', '第 2 条']];
   const texts = messages.map(([, text]) => text);
   transcript(s, 'claude', messages);
   hook(s, { event: 'Stop' });
@@ -1166,7 +1171,7 @@ test('判断调用一直失败的毒条目：探针成功就记到这一批头�
     [[texts[2], 'null', undefined], [texts[0], 'imported', undefined], [texts[1], 'dropped', 'judge_failed']]);
   assert.deepEqual(worldState(s).imports.map(row => row.item.value), [MILESTONE.value]);
   assert.deepEqual(rounds(s).map(r => [r.failure, r.failed_batches.map(f => [f.batch, f.detail, f.items.length])]),
-    [[null, [[1, 'exit 1', 3]]], [null, [[1, 'exit 1', 3]]], [null, [[2, 'exit 1', 1]]], [null, [[1, 'exit 1', 1]]], [null, [[1, 'exit 1', 1]]]],
+    [[null, [[1, detail, 3]]], [null, [[1, detail, 3]]], [null, [[2, detail, 1]]], [null, [[1, detail, 1]]], [null, [[1, detail, 1]]]],
     '调用失败的那一批记进 failed_batches，不算这一轮失败');
   // 毒条目出了队列：下一轮没有失败的批，再下一轮只隔 30 分钟。
   transcript(s, 'claude', [...messages, ['assistant', '第 3 条']]);

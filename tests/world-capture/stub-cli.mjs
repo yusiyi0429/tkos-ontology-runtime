@@ -235,7 +235,13 @@ function judge() {
   if (kind === 'audit') record.untouched = untouched(state.capture_home, state);
   const items = candidatesOf(batch);
   // 场景 crash：这一批里有哪条候选含这几段字之一，这次调用就中途退出（退出码 1，没有答复），扮演跟着内容走的调用失败。
-  if ((rules.crash ?? []).some(text => items.some(item => item.text.includes(text)))) { record.crashed = true; finish(1); }
+  // 报错里回显那条候选的原文（有的 CLI 出错时把输入的片段打进标准错误）：原文里碰巧有「Overloaded」「quota」这类字样，报错看着就像模型服务不可用。
+  const crashed = items.find(item => (rules.crash ?? []).some(text => item.text.includes(text)));
+  if (crashed) {
+    record.crashed = true;
+    process.stderr.write(`Error: request failed while processing input: ${crashed.text}\n`);
+    finish(1);
+  }
   if ((rules.unreadable ?? []).some(text => items.some(item => item.text.includes(text)))) return '这一批我没法按格式回答。';
   // 判断规则：同一件事已在目标的 recorded 里的交 null。场景里按哪段字判非 null，recorded 里有这段字就当已记过。
   const known = (targets ?? []).flatMap(target => target.recorded ?? []).map(fact => fact.text);

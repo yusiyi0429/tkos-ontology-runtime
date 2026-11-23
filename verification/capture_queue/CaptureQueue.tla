@@ -5,7 +5,8 @@
 (*   CandidateLeaves：入队的候选最终都出队：判成后送进 world、判为 null 落盘，  *)
 (*     或判不成的单独判满 3 次按 null 落盘（judge_failed）。                  *)
 (*   GapRecovers：一条毒条目（每次都让所在的批答坏、每次都被漏判，或每次都让   *)
-(*     判断调用本身失败）不会让这种格式的两轮间隔一直停在 4 小时（#462）。     *)
+(*     判断调用本身失败，报错看着像哪一类都行）不会让这种格式的两轮间隔一直    *)
+(*     停在 4 小时（#462）。                                                 *)
 (*   LoginRecovery：登录类失败之后，本人登录好、过了 30 分钟，间隔就不再挡   *)
 (*     下一轮（#474）。                                                      *)
 (*   NoGoodDropped：环境故障（每一次判断调用都失败、准备照常）期间，不是毒条目 *)
@@ -24,7 +25,8 @@ CONSTANTS
     PoisonModes,  \* 毒条目所在的批会怎样，每次从中任选一种：
                   \*   "unreadable"：回复里读不出 results（answer_unreadable），整批没判成
                   \*   "missed"：别的照常判，就是漏了它的 key（unanswered / no_result）
-                  \*   "callFails"：判断那次调用本身失败（超时、退出码非 0、输出读不出），紧跟着的探针照常成功
+                  \*   "callFails"：判断那次调用本身失败，紧跟着的探针照常成功。报错归成哪一类（CallClasses）跟环境
+                  \*     坏没坏无关：CLI 把这一批的原文回显进报错、原文里碰巧有限流或登录的字样，看着就像环境的问题
     Flaky,        \* 别的候选模型也可能答坏、漏判、交不合规的结果，world 也可能 422 拒收
     Hooks,        \* 同时在跑的钩子进程（Claude Code、Codex 的会话每轮结束各起一个）
     MaxBreaks,    \* world 或模型的登录失效几次
@@ -34,14 +36,17 @@ CONSTANTS
     \* 下面每个开关是代码里的一道防线（anchors.tsv 记着每道防线在代码里的那一行）。CaptureQueue.cfg 按现有代码
     \* 全设 TRUE；mutations/ 里每份配置关掉一个或几个，证明它守的那条规则真会失败。#462 之前两道都没有，
     \* #474 之前没有第三道；第四道补上之前，判断调用本身失败整轮停下、什么都不记（原来记在 gaps/ 里）；
-    \* 第五道补上之前，第四道把环境故障也记到候选头上。
+    \* 第五道补上之前，第四道把环境故障也记到候选头上；第六道补上之前，只有别的类的失败才走第四、五道，
+    \* 报错看着像登录、网络、限流的，整轮停下、什么都不记。
     JudgeFailureCap,   \* #462 rules.go judgeEffects：单独判失败满 3 次（limitJudgeAlone）按 null 落盘，dropped judge_failed
     AloneBatch,        \* #462 rules.go judgeAlone 与 planRound 装批：判断失败过的候选单独成一批
     LoginNoDoubling,   \* #474 rules.go gate：登录类失败（login_invalid、world_unavailable）不翻倍、不计数
-    CallFailureCounts, \* round.go judgeBatch、rules.go judgeOutcomeOf：判断那次调用失败、又不是登录或网络这几类
-                       \* （超时、退出码非 0、输出读不出），也算这一批没判成（call_failed），接着判下一批、送出
-    JudgeProbe         \* round.go probe：记 call_failed 之前先发一次探针（同样的命令行和提示词，只放一条内置的无害候选），
+    CallFailureCounts, \* round.go judgeBatch、rules.go judgeOutcomeOf：判断那次调用本身失败也算这一批没判成（call_failed），
+                       \* 接着判下一批、送出；关掉时一律整轮停下（return 1），什么都不记
+    JudgeProbe,        \* round.go probe：记 call_failed 之前先发一次探针（同样的命令行和提示词，只放一条内置的无害候选），
                        \* 探针也失败就是环境的问题，这一轮到此为止，这一批什么都不记
+    ProbeAnyClass      \* round.go judgeBatch：判断调用不论报成哪一类失败都发探针，不看失败的类（类是按报错字样认的，
+                       \* 分不清是这一批的内容还是环境）
 
 ASSUME Poison \in Items
 ASSUME PoisonModes # {} /\ PoisonModes \subseteq {"unreadable", "missed", "callFails"}
@@ -202,8 +207,19 @@ Answers(B) ==
             \cup (IF "missed" \in PoisonModes THEN PoisonMissed ELSE {})
        ELSE (IF Flaky THEN Unreadable ELSE {}) \cup [B -> ItemOutcomes]
 
-\* 这一批的判断调用会不会本身按别的类失败：环境故障期间每一批都会；毒条目的 callFails 跟着内容走。
+\* 这一批的判断调用会不会本身失败：环境故障期间每一批都会；毒条目的 callFails 跟着内容走。
 CallFails(B) == fault \/ (Poison \in B /\ "callFails" \in PoisonModes)
+
+\* 判断那次调用失败时报错归成哪一类：rules.go classify 按报错的字样认，和环境坏没坏无关。
+\*   "login"：login_invalid、world_unavailable（gate 不翻倍的两类）；"busy"：网络、模型服务不可用、找不到程序；
+\*   "other"：超时、退出码非 0、输出读不出。
+CallClasses == {"login", "busy", "other"}
+RoundClass(c) == IF c = "login" THEN "login" ELSE "other"   \* EndRound 只分登录类和别的类
+
+\* 报错归成 c 类以后发不发探针：第四道补上之前一律整轮停下、不发；第五道补上之前不发；第六道补上之前只有别的类发。
+Probes(c) == CallFailureCounts /\ JudgeProbe /\ (ProbeAnyClass \/ c = "other")
+\* 不发探针也记 call_failed 的：第四道补上、第五道还没补上时的别的类。
+CountsUnprobed(c) == CallFailureCounts /\ ~JudgeProbe /\ c = "other"
 
 \* judgeEffects 按各条的结局 f 落盘；lost 记下经上限落盘的非毒条目。
 Record(B, f) ==
@@ -283,10 +299,10 @@ Prepare ==
           /\ UNCHANGED <<order, q, rec, gateVars, envVars, hook, lock, batches, bi, failedBatch, lost>>
 
 \* round.go judgeBatch：一批一次判断调用（不带工具、不连 world）。
-\*   调用本身失败、是登录、网络、找不到程序、模型服务不可用这几类：return 1，这一轮到此为止，这一批什么都不记。
-\*   别的类（超时、退出码非 0、输出读不出）：紧接着发一次探针（round.go probe）。探针成功，judgeOutcomeOf 把整批
-\*   记成 call_failed，往下走；探针也失败，r.fail、return 1，这一批什么都不记。这一批的调用和紧跟着的探针合成一步：
-\*   两次调用相隔几秒，环境故障在两次之间开始或结束不建模。
+\*   调用本身失败，不论报成哪一类：紧接着发一次探针（round.go probe）。探针成功，judgeOutcomeOf 把整批记成
+\*   call_failed，往下走；探针也失败，r.fail（记探针那次的失败类）、return 1，这一批什么都不记。这一批的调用和
+\*   紧跟着的探针合成一步：两次调用相隔几秒，环境故障在两次之间开始或结束不建模。
+\*   登录失效、网络或模型服务一时不可用（~login、Transient）：判断失败，探针照样失败，这一轮按那一类停下。
 \*   正常返回：judgeOutcomeOf 对回候选，judgeEffects 写 results/，applyEffects 落盘；读不出 results 或调用
 \*   失败的这一批记进 failed_batches，接着判下一批；judgeBudget 不够时不再起新的一批（return 2）。
 \*   前面的调用占了时间、这一次没给满就超时：留给判断的时间用完了，探针没时间调（probe 交 2），这一批不记，
@@ -305,11 +321,12 @@ Judge ==
              /\ pc' = "send"
              /\ UNCHANGED <<order, q, rec, gateVars, envVars, hook, lock, batches, bi, failedBatch, lost>>
           \/ /\ CallFails(B)
-             /\ ~CallFailureCounts \/ (JudgeProbe /\ fault)  \* 补上之前一律 return 1；探针也失败：环境的问题
-             /\ EndRound("other", failedBatch)
+             /\ \E c \in CallClasses :
+                  \/ Probes(c) /\ fault /\ EndRound("other", failedBatch)   \* 探针也失败：环境的问题，记探针那次的
+                  \/ ~Probes(c) /\ ~CountsUnprobed(c) /\ EndRound(RoundClass(c), failedBatch)  \* 不发探针，记判断那次的
              /\ UNCHANGED <<order, q, rec, envVars, hook, lost>>
           \/ /\ CallFails(B)
-             /\ CallFailureCounts /\ ~(JudgeProbe /\ fault)  \* 探针成功（关掉探针时不问）：整批 call_failed
+             /\ \E c \in CallClasses : IF Probes(c) THEN ~fault ELSE CountsUnprobed(c)  \* 探针成功，或不发探针就记
              /\ Record(B, [i \in B |-> "callFailed"])
              /\ failedBatch' = TRUE
              /\ NextBatch

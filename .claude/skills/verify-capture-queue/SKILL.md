@@ -1,6 +1,6 @@
 ---
 name: verify-capture-queue
-description: 用 TLA+ 模型核 World Capture 后台轮的队列、批量判断、重试与退避：入队的候选最终都出队；一条每次都答坏、被漏判或让判断调用失败的毒条目不会让两轮间隔一直停在 4 小时（#462）；登录类失败之后本人登录好、过 30 分钟间隔就不再挡（#474）；判断调用的环境故障（准备照常、每次判断都失败）不会让好的条目按 judge_failed 落盘。改了 plugins/world-capture/launcher 的 round.go（decide、round、enterLock、run、prepare、judgeBatch、probe、sendBatch）、rules.go（planRound 的装批、judgeAlone、judgeEffects、judgeOutcomeOf、settleEffects、sendEffects、classify、gate、limitJudgeAlone）、capture.go 的 readIncrement 入队、main.go 的 worker 时用；tests/test_capture_queue_ci.py 报 anchors.tsv 里的代码行没了时也用。评估调重试上限、改失败分类（包括判断调用失败时哪几类整轮停下、什么时候发探针）或间隔规则、让多个后台轮并行、把送出挪进判断循环时也用。
+description: 用 TLA+ 模型核 World Capture 后台轮的队列、批量判断、重试与退避：入队的候选最终都出队；一条每次都答坏、被漏判或让判断调用失败（报错看着像哪一类都行）的毒条目不会让两轮间隔一直停在 4 小时（#462）；登录类失败之后本人登录好、过 30 分钟间隔就不再挡（#474）；判断调用的环境故障（准备照常、每次判断都失败）不会让好的条目按 judge_failed 落盘。改了 plugins/world-capture/launcher 的 round.go（decide、round、enterLock、run、prepare、judgeBatch、probe、sendBatch）、rules.go（planRound 的装批、judgeAlone、judgeEffects、judgeOutcomeOf、settleEffects、sendEffects、classify、gate、limitJudgeAlone）、capture.go 的 readIncrement 入队、main.go 的 worker 时用；tests/test_capture_queue_ci.py 报 anchors.tsv 里的代码行没了时也用。评估调重试上限、改失败分类（包括判断调用失败后什么时候发探针、探针失败记哪一类）或间隔规则、让多个后台轮并行、把送出挪进判断循环时也用。
 ---
 
 # 核采集队列
@@ -14,18 +14,18 @@ description: 用 TLA+ 模型核 World Capture 后台轮的队列、批量判断�
 | 规则 | 一句话 | 坏了会怎样 | 守它的代码 | 变体（`mutations/`） |
 | --- | --- | --- | --- | --- |
 | `CandidateLeaves` | 入队的候选最终都出队：判成后送进 world、判为 null 落盘，或按 null 落盘（`judge_failed`、`invalid_increment`、422 两次） | 条目永远留在队列，每轮都排进来、每轮都花一次判断 | `judgeEffects` 单独判失败满 3 次按 null 落盘 | `Before462Missed`（#462 之前，毒条目每次被漏判） |
-| `GapRecovers` | 只要队列里还有条目，两轮间隔不会从某一刻起一直停在 4 小时 | 同一种格式所有会话的候选都只能每 4 小时判一次（#462 当时的现象） | `judgeEffects` 的上限；`judgeAlone` 与装批让失败过的候选单独成批；`judgeBatch` 只让登录、网络这几类调用失败停下整轮，别的类探针成功后由 `judgeOutcomeOf` 记成 `call_failed` | `Before462`（#462 之前，毒条目每次让整批答坏）、`JudgeFailureCap`、`AloneBatch`、`CallFailureCounts`（毒条目每次让判断调用失败） |
+| `GapRecovers` | 只要队列里还有条目，两轮间隔不会从某一刻起一直停在 4 小时 | 同一种格式所有会话的候选都只能每 4 小时判一次（#462 当时的现象） | `judgeEffects` 的上限；`judgeAlone` 与装批让失败过的候选单独成批；`judgeBatch` 判断调用不论报成哪一类失败都先发探针，探针成功由 `judgeOutcomeOf` 记成 `call_failed` | `Before462`（#462 之前，毒条目每次让整批答坏）、`JudgeFailureCap`、`AloneBatch`、`CallFailureCounts`（毒条目每次让判断调用失败）、`ProbeAnyClass`（报错看着像限流时不发探针） |
 | `LoginRecovery` | 最近一轮是登录类失败，本人登录好以后过 30 分钟，间隔就不再挡下一轮 | 登录好了还要等到 4 小时（#474，飞书管理员 11/19 在 Windows 上碰到） | `gate` 里登录类的轮不翻倍、不计数 | `Before474` |
-| `NoGoodDropped` | 判断调用的环境故障（准备照常、每次判断都失败）期间，不是毒条目的候选不会按 `judge_failed` 落盘 | CLI 升级后不认判断才用的参数时，好的条目几轮后全按 `judge_failed` 出队、没进 world（单条约 3 小时，同批多条约 11 小时） | `judgeBatch` 别的类调用失败后先调 `probe`，探针也失败就整轮停下、什么都不记 | `JudgeProbe` |
+| `NoGoodDropped` | 判断调用的环境故障（准备照常、每次判断都失败）期间，不是毒条目的候选不会按 `judge_failed` 落盘 | CLI 升级后不认判断才用的参数时，好的条目几轮后全按 `judge_failed` 出队、没进 world（单条约 3 小时，同批多条约 11 小时） | `judgeBatch` 判断调用失败后先调 `probe`，探针也失败就整轮停下、什么都不记 | `JudgeProbe` |
 
-毒条目有三种：`unreadable`（它所在的批回复读不出 `results`）、`missed`（别的照常判，就是漏了它的 `key`）和 `callFails`（它所在的批那次判断调用本身失败：超时、退出码非 0、输出读不出；紧跟着的探针照常成功）。环境故障和 `callFails` 在判断那一次看起来一样，分别靠的是探针：故障期间探针也失败。现有代码的配置里，它每一次判断都可以任选一种。`CaptureQueueFlaky.cfg` 再让另一条候选也可能答坏、漏判、交不合规的结果，world 也可能 422 拒收：`CandidateLeaves`、`GapRecovers` 照样成立，靠的是三处上限（单独判 3 次、不合规 2 次、422 两次）。那里不核 `NoGoodDropped`：另一条候选自己每次都被漏判，按 `judge_failed` 落盘是上限该做的。
+毒条目有三种：`unreadable`（它所在的批回复读不出 `results`）、`missed`（别的照常判，就是漏了它的 `key`）和 `callFails`（它所在的批那次判断调用本身失败，紧跟着的探针照常成功）。失败按报错的字样归类，CLI 把毒条目的原文回显进报错、原文里碰巧有限流或登录的字样时，看着就像环境的问题，所以 `callFails` 报成哪一类（`CallClasses`：登录类、网络与限流一类、别的类）都可能。环境故障和 `callFails` 在判断那一次看起来一样，失败的类也分不出它们，分别靠的是探针：故障期间探针也失败。现有代码的配置里，它每一次判断都可以任选一种。`CaptureQueueFlaky.cfg` 再让另一条候选也可能答坏、漏判、交不合规的结果，world 也可能 422 拒收：`CandidateLeaves`、`GapRecovers` 照样成立，靠的是三处上限（单独判 3 次、不合规 2 次、422 两次）。那里不核 `NoGoodDropped`：另一条候选自己每次都被漏判，按 `judge_failed` 落盘是上限该做的。
 
-`anchors.tsv` 把五道防线各钉在 `rules.go`、`round.go` 的几行上，`tests/test_capture_queue_ci.py` 逐行核还在。有人删了或改了这几行（比如把 #462 的修复去掉），无库测试先红，报出是哪道防线。
+`anchors.tsv` 把六道防线各钉在 `rules.go`、`round.go` 的几行上，`tests/test_capture_queue_ci.py` 逐行核还在。有人删了或改了这几行（比如把 #462 的修复去掉），无库测试先红，报出是哪道防线。`ProbeAnyClass` 和 `JudgeProbe` 钉在同一行（判断失败后调探针的那一行）：在判断失败和探针之间加回一个按类返回的分支（等于 `ProbeAnyClass = FALSE`）不删任何一行，锚点看不出来，要靠第 1 步对照步骤表。
 
 ## 1. 先看改动碰没碰覆盖的代码
 
 ```bash
-git diff --stat e37e9e59f7f30f43e0833195a03f10514b0288c0 -- plugins/world-capture/launcher/round.go plugins/world-capture/launcher/rules.go plugins/world-capture/launcher/capture.go plugins/world-capture/launcher/main.go
+git diff --stat a5b00f9bce28a69dcd05ef588beadd2442de544e -- plugins/world-capture/launcher/round.go plugins/world-capture/launcher/rules.go plugins/world-capture/launcher/capture.go plugins/world-capture/launcher/main.go
 ```
 
 命令里的路径就是 `verification/capture_queue/covered-paths.txt` 那一份（写全是为了能原样粘贴运行）。覆盖清单加减文件时三处一起改：那份文件、这条命令、CI 的触发路径（`.github/workflows/capture-queue.yml`）；`tests/test_capture_queue_ci.py` 守着三处一致。命令里的提交就是下面「覆盖清单」记的同步提交。它拿工作区和同步提交比，看不到还没 `git add` 的新文件。
@@ -44,9 +44,9 @@ uv run python verification/capture_queue/check.py
 
 每一行是一份配置：
 
-- `CaptureQueue.cfg`：现有代码，期望 `pass`，另核 `NoGoodDropped`。两个钩子同时跑，毒条目三种都可能，另一条候选照常判，登录失效一次、非登录类调用失败一次、判断调用的环境故障一段（可以连着好几轮，在任何两步之间开始、结束），约 135 万个状态、70 秒。
+- `CaptureQueue.cfg`：现有代码，期望 `pass`，另核 `NoGoodDropped`。两个钩子同时跑，毒条目三种都可能（`callFails` 报成哪一类都可能），另一条候选照常判，登录失效一次、非登录类调用失败一次、判断调用的环境故障一段（可以连着好几轮，在任何两步之间开始、结束），约 135 万个状态、70 秒。
 - `CaptureQueueFlaky.cfg`：现有代码，另一条候选也可能答坏，world 也可能 422。只放一个钩子、不放环境故障，约 73 万个状态。放一段环境故障约 235 万个状态、2 分钟，2026-11-23 跑过一次也通过，为了跑得快没放进来。
-- `mutations/*.cfg`：期望 `violates <规则>`。`Before462`、`Before462Missed`、`Before474` 是修复之前的规则；`JudgeFailureCap`、`AloneBatch` 各只关 #462 的一半；`CallFailureCounts` 退回到判断调用失败就整轮停下、什么都不记（原来的已知缺口 `PoisonFailsJudgeCall`）；`JudgeProbe` 退回到判断调用别的类失败直接记 `call_failed`、不发探针（第四道防线刚补上时就是这样），期望 `violates NoGoodDropped`。
+- `mutations/*.cfg`：期望 `violates <规则>`。`Before462`、`Before462Missed`、`Before474` 是修复之前的规则；`JudgeFailureCap`、`AloneBatch` 各只关 #462 的一半；`CallFailureCounts` 退回到判断调用失败就整轮停下、什么都不记（原来的已知缺口 `PoisonFailsJudgeCall`）；`JudgeProbe` 退回到判断调用别的类失败直接记 `call_failed`、不发探针（第四道防线刚补上时就是这样），期望 `violates NoGoodDropped`；`ProbeAnyClass` 退回到只有别的类的判断失败才发探针，登录、网络、限流这几类直接整轮停下、什么都不记（`a5b00f9b` 的代码），期望 `violates GapRecovers`（报错看着像登录类时间隔不翻倍，`CandidateLeaves` 也不成立，2026-11-23 另跑过）。
 - `gaps/*.cfg`：已知缺口，期望 `violates`，见下文。
 
 读每份结果（包括通过的）都用 pstack 的 `/statechart` skill（Claude Code 里是 `/pstack:statechart`）。它把每条违反画成最短路径，用平实的话写出来；配置通过时，它画出状态之间怎么走。变量名对读者没有意义，要按它的说明写一个视图，箭头上的字可以照第 3 步的步骤表写。把它的输出交给本人，不要直接贴 TLC 原文。
@@ -65,11 +65,11 @@ uv run python verification/capture_queue/check.py
 | `Capture` | `capture.go` `readIncrement`：先列队列（696）、再读 `delivered/`（697），两边都没有才写 `queue/<格式>/<名字>.json`（713、725）。新条目只入队一次 |
 | `Decide` | `main.go` `worker` 读完增量就调 `decide`（219–220）；`round.go` `decide`（105–170）：`planRound` 的 `p.due`（119），读 `rounds/`（140），`round.lock` 在不在（142），`gate`（150），`run`（162） |
 | `Begin` | `round.go` `round`（263）：`r.started`（266），`enterLock` 的 `os.Mkdir`（268、305）建不成就返回；`run`（343）的 `makePlan`、`settle`（374–375） |
-| `Prepare` | `round.go` `run` 有要判的候选才调 `prepare`（377）；`prepare`（552–598）：一次 `call("prepare")`（574），`prepareOutcomeOf`（`rules.go` 1188）。失败整轮停 |
-| `Judge` | `round.go` `judgeBatch`（605–658）：`judgeBudget` 不够返回 2（606–609）；`call("judge")`（611），`result.failure` 不是 `other` 类（登录、网络、找不到程序、模型服务不可用）就返回 1（613–616）；`other` 类先调 `probe`（617，676–687：同样的命令行和 `judgeInput` 拼的提示词，这一批换成 `rules.go` 的 `probeBatch`（761–764）；没时间交 2，探针失败 `r.fail`、交 1）；`judgeOutcomeOf`（621，`rules.go` 1210；调用失败整批记 `call_failed`，1224）；`judgeEffects`（626，`rules.go` 544–588）；`applyEffects`（631）；读不出或调用失败的批记 `failed_batches`（632–639） |
-| `Send` | `round.go` `run` 判断之后的 `makePlan`、`settle`（389–390），`sendBatch`（392，689–756；`sendEffects` 在 `rules.go` 607），`reportRun`（397，回执失败不算这一轮失败） |
+| `Prepare` | `round.go` `run` 有要判的候选才调 `prepare`（377）；`prepare`（552–598）：一次 `call("prepare")`（574），`prepareOutcomeOf`（`rules.go` 1190）。失败整轮停 |
+| `Judge` | `round.go` `judgeBatch`（606–655）：`judgeBudget` 不够返回 2（607–610）；`call("judge")`（612），失败了不论哪一类都先调 `probe`（613–617，673–684：同样的命令行和 `judgeInput` 拼的提示词，这一批换成 `rules.go` 的 `probeBatch`（761–764）；没时间交 2，探针失败 `r.fail` 记探针那次的失败、交 1）；`judgeOutcomeOf`（618，`rules.go` 1212；调用失败整批记 `call_failed`，1226）；`judgeEffects`（623，`rules.go` 544–588）；`applyEffects`（628）；读不出或调用失败的批记 `failed_batches`（629–636）。判断失败的类（`CallClasses`）是 `rules.go` `classify`（1027）按报错字样认的 |
+| `Send` | `round.go` `run` 判断之后的 `makePlan`、`settle`（389–390），`sendBatch`（392，686–753；`sendEffects` 在 `rules.go` 607），`reportRun`（397，回执失败不算这一轮失败） |
 | `EndRound` | `round.go` `round` 写 `rounds/<round_id>.json`（284–290），`defer releaseLock`（271） |
-| `Doubling`、`GapTicks` | `rules.go` `gate`（1564–1601）。`streak`、`dbl`、`lastLogin` 就是它从 `rounds/` 往回数出的 `failed`、`doubling` 和最后一轮是不是登录类 |
+| `Doubling`、`GapTicks` | `rules.go` `gate`（1566–1603）。`streak`、`dbl`、`lastLogin` 就是它从 `rounds/` 往回数出的 `failed`、`doubling` 和最后一轮是不是登录类 |
 | `JudgeAlone`、`Pack` | `rules.go` `judgeAlone`（236–242），`planRound` 末尾的装批循环（432–458） |
 | `Judged`、`Record` | `rules.go` `judgeEffects`（544–588）一条候选的那一段；`Record` 另记 `lost`，代码里没有 |
 | `Tick`、`Break`、`Restore` | 环境：过 30 分钟；world 令牌被拒或模型账号登录失效；本人重新登录 |
@@ -96,7 +96,7 @@ uv run python verification/capture_queue/check.py
 - 入队的候选都当可判：会话里等后文（后面已有 3 条、会话结束、静默 30 分钟）那一段不建模；起轮的 `waited`（最早一条等满 30 分钟）也不建模，有条目就可以起。
 - `failed_batches` 和失败的轮都写进 `rounds/`；`gate` 读得出全部记录（`rounds/` 坏了时 `roundsOfFormat` 当没有记录，这不建模）。
 - world 没登录、模型照常时，判断照样能做；模型没登录时判断那次失败。两种都穷举，合成一个「登录失效」。
-- 判断那次调用失败分三种建：登录、网络、模型服务不可用这几类（`Break`、`Transient`），整轮停下；跟着内容走的别的类，就是毒条目的 `callFails`，探针成功；环境故障期间的别的类（`fault`），探针也失败。一批的调用和紧跟着的探针合成一步：两次相隔几秒，故障在这两次之间开始或结束不建模。
+- 判断那次调用失败分三种建，报错归成哪一类（`CallClasses`）都穷举，现有代码不看它：登录失效、网络或模型服务一时不可用（`Break`、`Transient`），探针照样失败，整轮按那一类停下；跟着内容走的，就是毒条目的 `callFails`，探针成功；环境故障（`fault`），探针也失败，记别的类。一批的调用和紧跟着的探针合成一步：两次相隔几秒，故障在这两次之间开始或结束不建模。
 - 前面的调用占了时间、后面那批没给满时间就超时（`Judge` 里 `bi > 1` 那一支）：留给判断的时间正好用完，探针调不了，这一批不记，到送出。第一批总给得满，因为准备最多用 limit/4。
 
 没覆盖的：
@@ -104,7 +104,7 @@ uv run python verification/capture_queue/check.py
 - `screen_short` 的挡下与落地、前文存放、每周复核、运行回执的内容。
 - 送出那次模型没调工具、world 返回 422 和 `IDEMPOTENCY_CONFLICT` 以外的错：代码里这一轮不算失败，条目留着，下一轮原样重送，没有次数上限（读代码得出，没进模型）。`IDEMPOTENCY_CONFLICT` 的读回也不建模。
 - `run()` 开头的检查失败（配置变了、找不到程序、没装 world 插件），这时连 `settle` 都不做。
-- 环境时好时坏，恰好让这一批的调用失败、紧跟着的探针成功：这一批照样记 `call_failed`。好的条目要这样撞上 3 到 5 次（单独成批的 3 次，和别的候选同批的 5 次）才会按 `judge_failed` 落盘（读代码推断，没进模型）。限流、过载、额度、5xx 已归 `model_unavailable`，整轮停下，不走这条路。
+- 环境时好时坏，恰好让这一批的调用失败、紧跟着的探针成功：这一批照样记 `call_failed`。好的条目要这样撞上 3 到 5 次（单独成批的 3 次，和别的候选同批的 5 次）才会按 `judge_failed` 落盘（读代码推断，没进模型）。限流、过载、额度、5xx（`model_unavailable`）现在也走这条路：一次判断撞上限流、几秒后的探针恰好成功，这一批也记一笔。CLI 报出限流、过载之前多半自己先重试过几次，报出来的多半持续得比这几秒长（推断，没在本机核过 CLI 的重试次数）。
 - 环境让回复读不出、调用本身却成功（例如 CLI 换了输出格式，最终答复取不到）：照旧按 `answer_unreadable` 记到这一批头上，不发探针。
 - 两种格式共用一把锁；每批 60000 字、5 批、30 条的限制（两条候选碰不到）；`TwoHookRace` 里两轮的 `started_at` 落在同一秒时 `gate` 按 `round_id` 随机排先后，模型按结束先后记。
 - 同一条目被重新读到（会话文件被改写）：钩子先列队列、后台轮先记 `delivered/` 再删队列文件，所以两边总有一边有它，什么都不写；只有 `delivered/` 里那一行读不出时才会重新入队，这不建模。
@@ -115,11 +115,11 @@ uv run python verification/capture_queue/check.py
 
 ## 覆盖清单与同步提交
 
-同步提交：`e37e9e59f7f30f43e0833195a03f10514b0288c0`。2026-11-23 在这个提交上确认过：模型描述的就是下列代码（这些文件最后一次改动是 `fe9533e1`，11/19）。之后只有一处改动，分两步：判断调用别的类失败改成按这一批没判成记（`judgeBatch`、`judgeOutcomeOf`、`judgeAlone`，模型里是 `CallFailureCounts`）；再在记之前先发探针，加 `model_unavailable` 一类（`judgeBatch`、`probe`、`judgeInput`、`probeBatch`、`classify`，模型里是 `JudgeProbe`、`EnvFaults`、`NoGoodDropped`）。模型在同一次改动里跟上了，步骤表的行号已按改后的代码。这次改动合并以后，把同步提交挪到合并出的那个提交。
+同步提交：`a5b00f9bce28a69dcd05ef588beadd2442de544e`。2026-11-23 在这个提交上确认过：模型描述的就是下列代码（步骤表引用的行逐行对过；判断调用失败的处理是 `CallFailureCounts`、`JudgeProbe` 两道，模型当时假设跟着内容走的判断失败都归别的类）。之后只有一处改动：判断调用失败不论报成哪一类都先发探针（`judgeBatch`、`probe`），`classify` 的限流、额度、`/login` 几个字样加词边界（模型里是 `ProbeAnyClass`、`CallClasses`）。模型在同一次改动里跟上了，步骤表的行号已按改后的代码。这次改动合并以后，把同步提交挪到合并出的那个提交。
 
 | 文件 | 函数 |
 | --- | --- |
 | `plugins/world-capture/launcher/round.go` | `decide`、`round`、`enterLock`、`releaseLock`、`run`、`makePlan`、`applyEffects`、`settle`、`judgeBudget`、`prepare`、`judgeBatch`、`judgeInput`、`probe`、`sendBatch`、`reportRun`（只看它不改 `failure`） |
-| `plugins/world-capture/launcher/rules.go` | 常量 `limitBatches`、`limitBatch`、`limitJudgeAlone`；`judgeAlone`、`planRound`（候选、`due`、装批）、`settleEffects`、`judgeEffects`、`judgeOutcomeOf`、`sendEffects`、`prepareOutcomeOf`、`probeBatch`、`classify`（登录类、整轮停下的几类与别的类）、`gate` |
+| `plugins/world-capture/launcher/rules.go` | 常量 `limitBatches`、`limitBatch`、`limitJudgeAlone`；`judgeAlone`、`planRound`（候选、`due`、装批）、`settleEffects`、`judgeEffects`、`judgeOutcomeOf`、`sendEffects`、`prepareOutcomeOf`、`probeBatch`、`classify`（登录类与别的类：准备、送出那次的类定间隔；判断那次的类只进 `failed_batches` 的 `detail`，发不发探针不看它）、`gate` |
 | `plugins/world-capture/launcher/capture.go` | `readIncrement`（入队） |
 | `plugins/world-capture/launcher/main.go` | `worker`（先读增量、再 `decide`） |

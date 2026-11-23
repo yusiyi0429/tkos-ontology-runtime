@@ -71,7 +71,7 @@ def test_the_workflow_takes_tlc_from_the_shared_runner():
 
 def test_every_guard_has_code_anchors_and_a_mutation():
     names = guards()
-    assert names == ["JudgeFailureCap", "AloneBatch", "LoginNoDoubling", "CallFailureCounts", "JudgeProbe"]
+    assert names == ["JudgeFailureCap", "AloneBatch", "LoginNoDoubling", "CallFailureCounts", "JudgeProbe", "ProbeAnyClass"]
     assert sorted({guard for guard, _, _ in anchors()}) == sorted(names)
     for guard in names:
         flipped = [cfg.name for cfg in (MODEL / "mutations").glob("*.cfg")

@@ -36,6 +36,7 @@ FAILURES = {
     "login_invalid": ("{agent} 的模型账号或登录失效", "在命令行重新登录 {agent}"),
     "world_unavailable": ("world 连接不可用（没装 world 插件、连不上或没登录）", "在任一交互会话里重新登录 world 插件的连接"),
     "network": ("网络不通", "网络恢复后下一轮自动重试"),
+    "model_unavailable": ("{agent} 的模型服务限流、过载或额度用完", "服务恢复或额度重置后下一轮自动重试"),
     "other": ("其他（{detail}）", "看本机 rounds/ 里这几轮的 calls"),
 }
 # 登录类失败：最近一轮是这两类的，下一轮照旧隔 30 分钟、不翻倍（启动程序的 gate，本人 2026-11-19 定）。

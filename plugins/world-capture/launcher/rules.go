@@ -1009,10 +1009,12 @@ func parseCodex(rows []Value) cliResult {
 var (
 	mcpFailed    = regexp.MustCompile(`required MCP servers failed to initialize`)
 	mcpNetwork   = regexp.MustCompile(`error sending request|dns error|[Cc]onnection refused|timed out|[Nn]etwork`)
-	loginPattern = regexp.MustCompile(`401 Unauthorized|403 Forbidden|[Ii]nvalid API key|/login|[Nn]ot logged in|log in again|refresh token|suspended|authentication_error`)
+	loginPattern = regexp.MustCompile(`401 Unauthorized|403 Forbidden|[Ii]nvalid API key|/login\b|[Nn]ot logged in|log in again|refresh token|suspended|authentication_error`)
 	netPattern   = regexp.MustCompile(`error sending request|stream disconnected|[Cc]onnection refused|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|Unable to connect|fetch failed|getaddrinfo`)
-	// 模型服务那边暂时不可用：限流、过载、额度用完、服务端 5xx。
-	busyPattern = regexp.MustCompile(`rate_limit|[Rr]ate limit|[Oo]verloaded|[Uu]sage limit|hour limit|[Ww]eekly limit|hit your limit|[Qq]uota|[Cc]redit balance|` +
+	// 模型服务那边暂时不可用：限流、过载、额度用完、服务端 5xx。词前加边界，免得 separate limit、generate_limit 这类词的后半截也算；
+	// 额度只认整句（Quota exceeded、exceeded your current quota、insufficient_quota），quota.rs、quotation 这类不算。
+	busyPattern = regexp.MustCompile(`\brate_limit|\b[Rr]ate limit|\b[Oo]verloaded|\b[Uu]sage limit|hour limit|[Ww]eekly limit|hit your limit|` +
+		`[Qq]uota exceeded|exceeded your (current )?quota|insufficient_quota|[Cc]redit balance|` +
 		`Too Many Requests|high demand|server_error|\bapi_error\b|(status|API Error):? (429|5[0-9][0-9])\b|` +
 		`\b5[0-9][0-9] (Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)`)
 )

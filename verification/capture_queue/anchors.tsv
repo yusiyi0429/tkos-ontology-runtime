@@ -8,7 +8,7 @@ LoginNoDoubling	plugins/world-capture/launcher/rules.go	loginRound := func(v Val
 LoginNoDoubling	plugins/world-capture/launcher/rules.go	if !loginRound(sorted[i]) {
 LoginNoDoubling	plugins/world-capture/launcher/rules.go	if failed > 0 && loginRound(sorted[len(sorted)-1]) {
 LoginNoDoubling	plugins/world-capture/launcher/rules.go	gap = min(int64(1800)<<doubling, 14400)
-CallFailureCounts	plugins/world-capture/launcher/round.go	if !is(get(f, "class"), "other") {
 CallFailureCounts	plugins/world-capture/launcher/rules.go	return whole(r.failure, "call_failed")
 JudgeProbe	plugins/world-capture/launcher/round.go	if code := r.probe(); code != 0 {
 JudgeProbe	plugins/world-capture/launcher/round.go	result := r.call("probe", budget, r.judgeInput(probeBatch(r.started)))
+ProbeAnyClass	plugins/world-capture/launcher/round.go	if code := r.probe(); code != 0 {

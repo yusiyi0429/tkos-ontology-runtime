@@ -100,22 +100,45 @@ def test_the_bundle_env_template_covers_the_external_compose_with_standard_names
 # ---- world-mcp 的名字：prepare_images 打上、build_bundle 核过并带进包、包里的 .env 样例引用的正好是包里的 ----------
 
 FAKE_DOCKER = """#!/usr/bin/env python3
-# buildx build 记下每个 --tag 指向哪个镜像（runtime 的 id 全是 a，worker 的全是 b）；image inspect 按它答；别的退出 9
-import json, os, sys
+# 照 Dockerfile 的接法造镜像：buildx build 记下每个 --tag 指向哪个镜像（runtime 的 id 全是 a，worker 的全是 b）、
+# 标签里的版本与提交、--build-arg WORLD_BUILD 写进的 TKOS_WORLD_BUILD（没传就是空的）与构建上下文；
+# image inspect（按名字或 名字@id）、tag、save 与核 0.2 材料的 run 都按它答；别的退出 9
+import hashlib, json, os, sys
 path = os.environ["FAKE_STATE"]
 state = json.load(open(path, encoding="utf-8"))
 args = sys.argv[1:]
+
+
+def resolve(name):
+    tag, _, digest = name.partition("@")
+    image_id = state["tags"].get(tag)
+    return image_id if image_id and digest in ("", image_id) else None
+
+
 if args[:2] == ["buildx", "build"]:
     image_id = "sha256:" + ("a" if args[args.index("--target") + 1] == "runtime" else "b") * 64
     built = dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "--build-arg")
     state["labels"][image_id] = {"org.opencontainers.image.version": built["VERSION"],
                                  "org.opencontainers.image.revision": built["VCS_REF"]}
+    state.setdefault("env", {})[image_id] = ["TKOS_WORLD_BUILD=" + built.get("WORLD_BUILD", "")]
     state["tags"].update({args[i + 1]: image_id for i, a in enumerate(args) if a == "--tag"})
+    state["context"] = args[-1]
     json.dump(state, open(path, "w", encoding="utf-8"))
-elif args[:2] == ["image", "inspect"] and args[2] in state["tags"]:
-    image_id = state["tags"][args[2]]
-    print(json.dumps([{"Id": image_id, "Os": "linux", "Architecture": state["arch"],
-                       "Config": {"Labels": state["labels"][image_id]}}]))
+elif args[:2] == ["image", "inspect"] and resolve(args[2]):
+    image_id = resolve(args[2])
+    print(image_id if "--format" in args else json.dumps([{
+        "Id": image_id, "Os": "linux", "Architecture": state["arch"],
+        "Config": {"Labels": state["labels"][image_id], "Env": state.get("env", {}).get(image_id, [])}}]))
+elif args[:1] == ["tag"] and resolve(args[1]):
+    state["tags"][args[2]] = resolve(args[1])
+    json.dump(state, open(path, "w", encoding="utf-8"))
+elif args[:1] == ["run"] and "-c" in args:  # 镜像里的 /opt/tkos/docs 就是构建上下文的 docs
+    inside = args[args.index("-c") + 2:]
+    print(json.dumps({"docs": {p: hashlib.sha256(open(os.path.join(state["context"], p.removeprefix("/opt/tkos/")),
+                                                      "rb").read()).hexdigest() for p in inside},
+                      "world_0_2_supported": True}))
+elif args[:1] == ["save"] and all(resolve(name) for name in args[1:]):
+    print("fake image archive")
 else:
     sys.exit(9 if args[:2] != ["image", "inspect"] else 1)
 """

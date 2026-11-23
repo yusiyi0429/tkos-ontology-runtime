@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_release_without_vendor_images import fake_docker, prepared_image_set
+
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("world_02_build_images", ROOT / "deploy/world-02/build_images.py")
 build_images = importlib.util.module_from_spec(_spec)
@@ -191,13 +193,32 @@ def test_the_offline_bundle_builds_the_same_repositories():
 
 # ---- 内部构建号（A18）：build_images.py 把发布号写进两个镜像的 TKOS_WORLD_BUILD，whoami 报出；离线包不写 ----------------
 
-def test_the_release_goes_into_both_images_as_the_world_build():
+def test_the_dockerfile_writes_the_world_build_arg_into_both_images():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     base = dockerfile.split(" AS runtime-base\n", 1)[1].split("\nFROM ", 1)[0]  # worker 与 runtime 都从这一段来
     assert "ARG WORLD_BUILD=\nENV TKOS_WORLD_BUILD=${WORLD_BUILD}\n" in base
-    assert '"--build-arg", f"WORLD_BUILD={args.release}"' in (ROOT / "deploy/world-02/build_images.py").read_text(encoding="utf-8")
-    # 离线包（vX.Y.Z）没有内部构建号：不传，镜像里是空的，whoami 报 null
-    assert "WORLD_BUILD" not in (ROOT / "deploy/offline-release/prepare_images.py").read_text(encoding="utf-8")
+
+
+def test_the_build_writes_the_release_into_both_images_as_the_world_build(tmp_path, monkeypatch):
+    # 假 docker 照上面那两行 Dockerfile 造镜像；第三方 wheel 要联网下载，这里不备 wheelhouse
+    state = fake_docker(tmp_path, monkeypatch, "amd64")
+    monkeypatch.setattr(build_images, "wheelhouse", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", ["build_images.py", "--commit", "HEAD", "--release", "20261120.1", "--arch", "amd64",
+                                      "--output-dir", str(tmp_path / "out")])
+    build_images.main()
+    manifest = json.loads(next((tmp_path / "out").glob("*/build-manifest.json")).read_text(encoding="utf-8"))
+    env = json.loads(state.read_text(encoding="utf-8"))["env"]
+    assert {role: env[image["id"]] for role, image in manifest["images"].items()} == {
+        role: ["TKOS_WORLD_BUILD=20261120.1"] for role in ("runtime", "worker", "mcp")}
+
+
+def test_the_offline_images_carry_no_world_build(tmp_path, monkeypatch):
+    # 离线包（vX.Y.Z）没有内部构建号：镜像里是空的，whoami 报 null
+    path, _ = prepared_image_set(tmp_path, monkeypatch, "amd64")
+    images = json.loads(path.read_text(encoding="utf-8"))["images"]
+    env = json.loads(Path(os.environ["FAKE_STATE"]).read_text(encoding="utf-8"))["env"]
+    assert {component: env[image["id"]] for component, image in images.items()} == {
+        component: ["TKOS_WORLD_BUILD="] for component in ("runtime_api", "runtime_worker")}
 
 
 @pytest.mark.parametrize(("env", "build"), [

@@ -565,9 +565,80 @@ def test_the_full_smoke_stops_on_a_version_it_cannot_follow(tmp_path, items, giv
         run.follow_scope(given)
 
 
-def test_the_mcp_cli_part_follows_the_scope_with_auto() -> None:
-    source = (DEPLOY / "smoke.py").read_text(encoding="utf-8")
-    assert '"TKOS_WORLD_CONTRACT_VERSION": "auto"' in source and "== V02" not in source
+# 假的 tkos-world 与 tkos-world-mcp：记下自己被告知的 TKOS_WORLD_CONTRACT_VERSION；auto 时跟随 scope（FAKE_SCOPE_VERSION），
+# 否则照告知的版本答，与真客户端一样。
+FAKE_FOLLOW = """import json, os
+told = os.environ.get("TKOS_WORLD_CONTRACT_VERSION")
+with open(os.environ["FAKE_LAUNCHES"], "a", encoding="utf-8") as log:
+    log.write(json.dumps({"program": PROGRAM, "contract_version": told}) + "\\n")
+version = os.environ["FAKE_SCOPE_VERSION"] if told == "auto" else told
+"""
+FAKE_CLI = """import sys
+command, target = sys.argv[1:3]
+if command == "get":
+    print(json.dumps({"business": {"object_id": target}}))
+elif command == "context":
+    print(json.dumps({"contract_version": version}))
+else:
+    print(json.dumps({"status": "committed", "result": {"contract_version": version, "event_id": "cli-event"}}))
+"""
+FAKE_MCP = """import anyio
+from mcp import types
+from mcp.server.lowlevel import Server
+from mcp.server.stdio import stdio_server
+from tkos_world_mcp.tools_v02 import TOOLS as V02_TOOLS
+from tkos_world_mcp.tools_v03 import TOOLS as V03_TOOLS
+
+
+async def list_tools(ctx, params):
+    names = V03_TOOLS if version == "tkos.world/0.3" else V02_TOOLS
+    return types.ListToolsResult(tools=[types.Tool(name=name, input_schema={"type": "object"}) for name in names])
+
+
+async def call_tool(ctx, params):
+    with open(os.path.join(os.environ["TKOS_WORLD_MCP_LOG_DIR"], "calls.log"), "a", encoding="utf-8") as log:
+        log.write(params.name + "\\n")
+    body = ({"business": {"object_id": params.arguments["object_id"]}} if params.name == "world_get_object" else
+            {"status": "committed", "result": {"contract_version": version, "event_id": "mcp-event"}})
+    return types.CallToolResult(content=[types.TextContent(type="text", text=json.dumps(body))])
+
+
+async def serve():
+    server = Server("fake-world", on_list_tools=list_tools, on_call_tool=call_tool)
+    async with stdio_server() as (read, write):
+        await server.run(read, write, server.create_initialization_options())
+
+anyio.run(serve)
+"""
+
+
+def test_the_mcp_cli_part_has_the_cli_and_the_mcp_server_follow_the_scope(tmp_path, monkeypatch) -> None:
+    run, _ = smoke_for(tmp_path, "tkos.world/0.3", ["tkos.world/0.3"])
+    assert run.follow_scope() == "tkos.world/0.3"
+    activity = "00000000-0000-4000-8000-0000000000a1"
+
+    def answer(method, path, body=None, who=None):
+        if path == f"/v1/world/objects/{activity}":
+            return 200, {"business": {"object_id": activity, "version": 3}}
+        assert (method, path) == ("GET", f"/v1/world/objects/{activity}/events")
+        return 200, {"events": [{"event_id": event, "principal": {"principal_id": run.pid["exec-agent"]}}
+                                for event in ("cli-event", "mcp-event")]}
+    run.call = answer
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for program, body in (("tkos-world", FAKE_CLI), ("tkos-world-mcp", FAKE_MCP)):
+        script = tmp_path / f"{program}.py"
+        script.write_text(f"PROGRAM = {program!r}\n" + FAKE_FOLLOW + body, encoding="utf-8")
+        (bin_dir / program).write_text(f"#!/bin/sh\nexec '{sys.executable}' '{script}' \"$@\"\n", encoding="utf-8")
+        (bin_dir / program).chmod(0o755)
+    launches = tmp_path / "launches.jsonl"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_LAUNCHES", str(launches))
+    monkeypatch.setenv("FAKE_SCOPE_VERSION", "tkos.world/0.3")
+    run.mcp_cli(activity)  # 每一项检查都过；不过就以 1 退出
+    assert [json.loads(line) for line in launches.read_text(encoding="utf-8").splitlines()] == [
+        *[{"program": "tkos-world", "contract_version": "auto"}] * 3,
+        {"program": "tkos-world-mcp", "contract_version": "auto"}]
 
 
 @pytest.mark.parametrize(("tenant", "allowed"), [("example-world", False), ("example-world-smoke", True)])

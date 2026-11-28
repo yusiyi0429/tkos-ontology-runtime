@@ -383,6 +383,25 @@ def test_an_upstream_seen_only_in_formal_shows_the_title_and_version_of_its_form
     assert shown == {"ltg": (1, "正式的标题"), "unit-ltg": (2, "最新修订的标题")}  # full 的照旧
 
 
+def test_children_seen_only_in_formal_show_their_formal_revision_and_follow_its_parent_ref(monkeypatch):
+    levels = {"ltg": Access.FORMAL, "moved": Access.FORMAL, "task": Access.FULL}
+    monkeypatch.setattr(Reading, "judge_ids", lambda self, ids: {key: Judgment(levels[key], "grant") for key in ids})
+    pin = {"object_id": "company", "object_version": 1, "revision_id": "rev-c", "block": None, "component": None}
+    monkeypatch.setattr(Reading, "_formal_heads", lambda self, ids, **options: {
+        "ltg": {"version": 1, "revision_id": "rev-1", "title": "正式的标题", "parent_ref": pin},
+        "moved": {"version": 1, "revision_id": "rev-m", "title": "别处", "parent_ref": {**pin, "object_id": "else"}}})
+
+    def child(object_id, object_type="LongTermGoal"):
+        return {"object_id": object_id, "object_type": object_type, "title": "最新修订的标题", "version": 3,
+                "revision_id": "rev-3", "ref": f"{object_id}@3", "parent_ref": pin}
+    view = {"object_id": "company", "children": [child("ltg"), child("moved"), child("task", "Task")]}
+    reading = Reading(_Conn(), CTX, _scope(members=[UNIT_A]), "test")
+    shaped = policy._shape_children(reading, _target("Company", Judgment(Access.FULL, "member")), view)
+    assert [(item["object_id"], item["title"], item["version"], item["ref"]) for item in shaped["children"]] == [
+        ("ltg", "正式的标题", 1, "ltg@1"), ("task", "最新修订的标题", 3, "task@3")]
+    assert reading.hidden == {"children": ["moved"]}  # 正式修订的 parent_ref 不指向它：formal 读者那里不是它的子对象
+
+
 def test_full_only_keeps_the_objects_read_in_full_and_counts_the_rest(monkeypatch):
     levels = {"task-a": Access.FULL, "task-b": Access.NONE, "strategy": Access.FORMAL}
     monkeypatch.setattr(Reading, "judge_ids", lambda self, ids: {key: Judgment(levels[key], "grant") for key in ids})

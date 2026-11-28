@@ -1013,3 +1013,56 @@ def test_a_cross_unit_counterpart_carries_only_the_title_of_its_formal_revision(
         (made["ub.mission"], "合成 Mission ub"), (draft, None)]  # 没有正式内容的对端不给标题
     context = w.clients["a_ic"].post(f"/v1/world/objects/{made['ua.mission']}/context", json={"question": "依赖谁"})
     assert "单元乙的草稿 Mission" not in context.text
+
+
+def test_expected_versions_naming_an_object_the_caller_cannot_see_answer_like_a_missing_object(world, runs):
+    w, made = world.w, world.made
+    hidden = made["ua.task"]
+    version = w.read(hidden)["business"]["object_version"]
+
+    def commit(object_id: str, expected: int):
+        body = w.body("world_record_event", params={
+            "category": "meeting", "subject_refs": [w.ref(made["ub.task"])], "occurred_at": _moment(),
+            "content": {"text": "期望版本里放别的单元的对象（合成数据）"}})
+        return w.clients["b_ic"].post("/v1/actions", json={
+            **body, "expected_versions": [{"object_id": object_id, "expected_version": expected}]})
+    missing = commit(str(uuid4()), 1)
+    assert missing.status_code == 404, missing.text
+    for expected in (version, version + 1):  # 版本对与不对，答复都同不存在：试不出版本号
+        answer = commit(hidden, expected)
+        assert (answer.status_code, answer.text) == (404, missing.text), expected
+
+
+def test_an_external_reference_conflict_does_not_name_an_object_the_caller_cannot_see(world, runs):
+    w, made = world.w, world.made
+    system, code = "conflict-system", f"X-{uuid4().hex[:8]}"
+    w.act("ceo", "world_revise_object", made["ua.task"], {"payload": {"external_refs": [{"system": system, "id": code}]}})
+    clash = w.attempt("b_ic", "world_revise_object", made["ub.task"], {"payload": {"external_refs": [
+        {"system": system, "id": code}]}})
+    assert clash.status_code == 409 and clash.json()["error"]["code"] == "INVALID_STATE", clash.text
+    assert made["ua.task"] not in clash.text
+    seen = w.attempt("ceo", "world_revise_object", made["ub.task"], {"payload": {"external_refs": [
+        {"system": system, "id": code}]}})
+    assert made["ua.task"] in seen.text  # 看得见的照旧写出是哪个对象
+
+
+def test_only_the_latest_snapshot_or_the_one_holding_an_open_issue_counts_as_seen_through_its_subject(world, runs):
+    w, made = world.w, world.made
+    older = w.act("a_ic", "world_refresh_state", params={"payload": {
+        "subject_ref": w.ref(made["ua.mission"]), "title": "合成 Mission ua 旧周检", "as_of": _moment(minutes=-20),
+        "payload_type": "execution_state", "source_event_refs": [f"event:{world.events['ua.task.meeting']}"],
+        "blocks": {"current_state": {"text": "合成的旧状态"}}}})
+    latest = w.act("a_ic", "world_refresh_state", params={"payload": {
+        "subject_ref": w.ref(made["ua.mission"]), "title": "合成 Mission ua 新周检", "as_of": _moment(minutes=-10),
+        "payload_type": "execution_state", "source_event_refs": [f"event:{world.events['ua.task.meeting']}"],
+        "blocks": {"current_state": {"text": "合成的新状态"}}}})
+
+    def cite(ref: str):  # 承接人凭 R4a 读 Mission A：在以它为主体的外部事件里引用一条快照
+        return w.attempt("assignee", "world_record_event", params={
+            "category": "meeting", "subject_refs": [w.ref(made["ua.mission"])], "occurred_at": _moment(),
+            "content": {"text": "引用快照（合成数据）", "refs": [ref]}})
+    missing = cite(f"{uuid4()}@1")
+    assert missing.status_code == 422
+    assert (cite(older["ref"]).status_code, cite(older["ref"]).text) == (422, missing.text)  # 历史快照：同不存在
+    assert cite(latest["ref"]).status_code in (200, 201)  # 主体的最新快照
+    assert cite(world.refs["ua.snapshot"]).status_code in (200, 201)  # 他承接的问题所在的那条快照

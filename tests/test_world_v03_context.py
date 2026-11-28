@@ -45,6 +45,8 @@ class Conn:
         elif sql.startswith("INSERT INTO gov_world_context_packs"):
             rows = [{"context_pack_id": "00000000-0000-4000-8000-000000000099",
                      "created_at": datetime(2026, 11, 5, tzinfo=timezone.utc)}]
+        elif sql.startswith("INSERT INTO gov_world_context_pack_"):  # 索引行与引用行（迁移 0070）
+            rows = []
         else:
             raise AssertionError(f"unexpected query: {sql}")
         return SimpleNamespace(fetchone=lambda: rows[0], fetchall=lambda: rows)
@@ -141,6 +143,8 @@ class Chain:
                      "payload": {"title": object_type, "external_refs": [], "blocks": {}, **pinned}}]
         elif sql.startswith("INSERT INTO gov_world_context_packs"):
             rows = [{"context_pack_id": uid(99), "created_at": datetime(2026, 11, 20, tzinfo=timezone.utc)}]
+        elif sql.startswith("INSERT INTO gov_world_context_pack_"):  # 索引行与引用行（迁移 0070）
+            rows = []
         else:
             raise AssertionError(f"unexpected query: {sql}")
         return SimpleNamespace(fetchone=lambda: rows[0], fetchall=lambda: rows)

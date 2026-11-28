@@ -11,6 +11,8 @@ tests/test_world_v03_copies.py 核对，其余与 0.2 相同）：
   「窗口内没有取到事件」（A12 缺口 2）：trim 把已裁掉的事件条数（cut_events）交给 lead，cover() 与 guide() 多收这一项。
 - 每对象事件条数上限另不计当前对象的门事件与每个对象最新的一条状态刷新事件，更早的状态刷新事件都记 over_level_cap
   （ADR-0027，锁版契约之外；见 uncapped_events、stale_refreshes）：被确认盖过的承诺不再被日进展挤掉。
+- 落包的同一事务里另写它的索引行（world_context_pack_index，迁移 0070，ADR-0030）：整包到期由控制面整行删除，
+  索引行和它的引用清单留下。
 
 以下是 0.2 的说明。
 
@@ -65,6 +67,7 @@ from typing import Any, Callable, Collection
 from psycopg.types.json import Jsonb
 
 from . import db
+from . import world_context_pack_index
 from . import world_v02_registry
 from . import world_v03_lifecycle as world_lifecycle
 from . import world_v03_readers as readers
@@ -925,9 +928,13 @@ def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest) -> 
     coverage = cover(packed, carried, cut_events(result["trimmed"]))
     row = conn.execute(
         """INSERT INTO gov_world_context_packs (scope_id, principal_id, object_id, question, pack, plan, coverage, budget)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING context_pack_id, created_at""",
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING context_pack_id, created_at, pack, plan, coverage, budget""",
         (ctx.scope_id, ctx.principal_id, object_id, request.question, Jsonb(context_pack), Jsonb(plan), Jsonb(coverage),
          Jsonb(usage))).fetchone()
+    # 索引按存进库的四列算：jsonb 会改写一部分浮点数（如 1e16 读回是整数），按内存里的对象算，清理时就对不上。
+    world_context_pack_index.write(conn, scope_id=ctx.scope_id, context_pack_id=row["context_pack_id"],
+                                   principal_id=ctx.principal_id, object_id=object_id, created_at=row["created_at"],
+                                   pack=row["pack"], plan=row["plan"], coverage=row["coverage"], budget=row["budget"])
     return {"contract_version": CONTRACT_VERSION, "context_pack_id": str(row["context_pack_id"]),
             "created_at": utc_text(row["created_at"].isoformat()), "object_id": object_id, "question": request.question,
             "context_pack": context_pack, "plan": plan, "coverage": coverage, "budget": usage}

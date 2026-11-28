@@ -19,9 +19,9 @@ PRODUCTION = "tkos-prod-world-ontology"
 KEYS = Path.home() / ".tkos" / "langfuse"
 # 一天是新加坡的自然日。新加坡没有夏令时，固定偏移就够，不依赖镜像里有没有 tzdata。
 TZ = timezone(timedelta(hours=8), "UTC+08:00")
-# 生产 trace 留 30 天（11/19 本人定）：取上下文的内容在 world 库 gov_world_context_packs 里永久存着，效用从库里算，
-# Langfuse 不必长期留全文。expire.py 删满 30 天的，daily.py 不重算进了删除范围的日子；
-# 规则分（scripts/rule_scores/）只给 30 天内的写入打分，测试守着几处一致。
+# 生产 trace 留 30 天（11/19 本人定）：取上下文的整包在 world 库 gov_world_context_packs 里留保留期（默认 90 天，
+# ADR-0030，到期整包删除），长于这里的 30 天，效用从库里算，Langfuse 不必长期留全文。expire.py 删满 30 天的，
+# daily.py 不重算进了删除范围的日子；规则分（scripts/rule_scores/）只给 30 天内的写入打分，测试守着几处一致。
 RETENTION = timedelta(days=30)
 WRONG_PROJECT = 5  # 退出码：钥匙所属的不是生产项目，什么都没取、没写、没删
 

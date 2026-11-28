@@ -11,7 +11,8 @@ world 的 Langfuse 生产项目 `tkos-prod-world-ontology` 只留 30 天（11/19
 
 ## 为什么这样
 
-- 取上下文的内容在 world 库 `gov_world_context_packs` 里永久存着，效用分（`later_read`）从库里算，Langfuse 不必长期留全文；
+- 取上下文的整包在 world 库 `gov_world_context_packs` 里留保留期（默认 90 天，ADR-0030），长于这里的 30 天，
+  效用分（`later_read`）从库里算，Langfuse 不必长期留全文；
   接入方健康要看长期趋势，所以删之前每天留一行只含计数的汇总。汇总不带 userId、principal、名字、trace id 和任何正文。
 - 自建的 Langfuse 不能按项目自动删（企业版功能），只能调 `DELETE /api/public/traces`，由它的 worker 删掉 events、scores
   与 `blob_storage_file_log` 记过的 S3 文件。

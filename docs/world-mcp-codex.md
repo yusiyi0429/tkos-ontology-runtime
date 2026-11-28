@@ -29,6 +29,7 @@ pip install 'tkos-memory-service[mcp]'     # 从 wheel 安装
 | `TKOS_WORLD_AGENT_TOKEN` | 是 | Agent 身份的 Bearer 凭证；该身份须在 scope 内有生效的角色指派，写快照还须在主体所在域持 AGENT 角色。启动时会核对它是谁的，见[启动自检](#启动自检) |
 | `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，启动时跟随 scope，见 [auto](#auto跟随-scope)）、`tkos.world/0.3`、`tkos.world/0.2`，或 `tkos.world/0.1`（写入已退役，#245），只认这几个写法；其余取值启动即退出（退出码 2） |
 | `TKOS_WORLD_MCP_LOG_DIR` | 否 | 运行日志目录，默认 `artifacts/world-mcp-runs`（相对启动目录，本地产物，不入库） |
+| `TKOS_WORLD_MCP_LOG_RETENTION_DAYS` | 否 | 运行日志留几天，默认 `30`。日志按 UTC 日一个文件（`YYYY-MM-DD.jsonl`），启动时删掉最后写入早于这个天数的文件；只认 1–9999 的整数，其余取值启动即退出（退出码 2） |
 
 ## 启动自检
 
@@ -197,8 +198,8 @@ scope 升级到 0.3 时同事要做的：
 
 ## 运行日志
 
-每个进程一个 JSONL 文件，每次工具调用一行：`at`（UTC）、`session`、`seq`、`tool`、`arguments`（传成 JSON 字符串又解析回来的，记解析之后的）、`coerced`（这次解析回来的参数路径：顶层参数写名字，往下用 `.` 接字段、`[i]` 接下标，例如 `["declaration", "target.expected_version"]`；没有为 `[]`）、`client`（握手时客户端报的 `{"name", "version"}`，没报为 `null`）、`status`（HTTP 状态；没拿到 HTTP 答复为 null）、`error_code`、`refs`（返回里出现的引用 `<id>@<版本>[#块]`）、`event_ids`、`chars`（交给调用方的字符数；取上下文成功时是上面四项的紧凑 JSON）；写入另有 `idempotency_key`；取上下文另有 `context_pack_id` 与 `used_chars`（渲染后 Markdown 的字符数），其 `refs`、`event_ids` 与下面的 `read_refs`、`read_event_ids` 都按 HTTP 面返回的上下文包本身算：交出去的 Markdown 就是这个包渲染的，检索计划里裁掉的条目与主干上钉定的旧版本不计入。四个读工具另有 `read_refs` 与 `read_event_ids`：带着内容回来的对象版本、块与事件，也就是对象视图（取对象，连同它顺带返回的最新快照；取状态的快照；上下文包里一层的对象、状态与多取一跳的对象）、块视图（空块读到的是标准句）与事件视图；块内引用、关系、`referenced_by`、`supersedes`、生命周期里钉的事件只以引用形式出现，只进 `refs` 与 `event_ids`。凭证不进日志；日志写不进去只在 stderr 提示。
+按 UTC 日一个 JSONL 文件（`YYYY-MM-DD.jsonl`，同一天的各个进程写进同一个文件，跨过 UTC 零点的一次运行分在两个文件里），每次工具调用一行：`at`（UTC）、`session`、`seq`、`tool`、`arguments`（传成 JSON 字符串又解析回来的，记解析之后的）、`coerced`（这次解析回来的参数路径：顶层参数写名字，往下用 `.` 接字段、`[i]` 接下标，例如 `["declaration", "target.expected_version"]`；没有为 `[]`）、`client`（握手时客户端报的 `{"name", "version"}`，没报为 `null`）、`status`（HTTP 状态；没拿到 HTTP 答复为 null）、`error_code`、`refs`（返回里出现的引用 `<id>@<版本>[#块]`）、`event_ids`、`chars`（交给调用方的字符数；取上下文成功时是上面四项的紧凑 JSON）；写入另有 `idempotency_key`；取上下文另有 `context_pack_id` 与 `used_chars`（渲染后 Markdown 的字符数），其 `refs`、`event_ids` 与下面的 `read_refs`、`read_event_ids` 都按 HTTP 面返回的上下文包本身算：交出去的 Markdown 就是这个包渲染的，检索计划里裁掉的条目与主干上钉定的旧版本不计入。四个读工具另有 `read_refs` 与 `read_event_ids`：带着内容回来的对象版本、块与事件，也就是对象视图（取对象，连同它顺带返回的最新快照；取状态的快照；上下文包里一层的对象、状态与多取一跳的对象）、块视图（空块读到的是标准句）与事件视图；块内引用、关系、`referenced_by`、`supersedes`、生命周期里钉的事件只以引用形式出现，只进 `refs` 与 `event_ids`。凭证不进日志；日志写不进去只在 stderr 提示。
 
 选 0.2、0.3 时字段不变，引用按 0.2 的四种业务形式识别（契约第 5 节，0.3 相同）：对象 `<id>@<版本>`、块 `<id>@<版本>#<块>`、组件 `<id>@<版本>#<块>/<组件>` 与事件 `event:<事件 id>`，组件引用整条记下，不截到块；`read_refs` 另含随块带着内容回来的组件（块内与组件里引用的组件只进 `refs`）；推出生命周期的事件、快照的来源事件与委托的登记事件只以引用形式出现：进 `event_ids`，写成 `event:<事件 id>` 的另进 `refs`，不进 `read_event_ids`。列对象返回的对象头不算读到内容：`read_refs`、`read_event_ids` 为空，对象头里推出生命周期的事件只进 `event_ids`。
 
-实验指标（召回、可追溯、预算、确定性）从这里算，「取到」按 `read_refs` 与 `read_event_ids`。`codex exec` 每次运行都会起一个新的 server 进程，所以一次运行对应一个日志文件和一个 `session`。
+实验指标（召回、可追溯、预算、确定性）从这里算，「取到」按 `read_refs` 与 `read_event_ids`。`codex exec` 每次运行都会起一个新的 server 进程，所以一次运行对应一个 `session`：按 `session` 筛日志行，不按文件分。

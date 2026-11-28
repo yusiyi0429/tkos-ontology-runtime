@@ -142,10 +142,11 @@ def test_the_mcp_with_auto_reads_and_writes_the_upgraded_scope_under_0_3(world, 
     event = next(item for item in _events(world, activity) if item["event_id"] == delivered["result"]["event_id"])
     assert (event["kind"], event["principal"]["principal_id"]) == (
         "deliver", world.w.ids["principals"]["agent"]["principal_id"])
-    log, = tmp_path.iterdir()
-    assert [json.loads(line)["tool"] for line in log.read_text().splitlines()] == [
+    # 运行日志按 UTC 日分文件，跨零点会拆成两个，按文件名顺序拼起来读
+    text = "".join(path.read_text() for path in sorted(tmp_path.iterdir()))
+    assert [json.loads(line)["tool"] for line in text.splitlines()] == [
         "world_get_object", "world_record_event", "world_get_object", "world_deliver", "world_get_object"]
-    assert world.tokens["agent"] not in log.read_text()
+    assert world.tokens["agent"] not in text
 
 
 def test_the_cli_with_auto_declares_0_3_and_a_write_pinned_to_0_2_is_refused(world, monkeypatch, capsys):

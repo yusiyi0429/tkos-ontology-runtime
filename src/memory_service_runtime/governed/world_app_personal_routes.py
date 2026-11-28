@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 
-from . import canon, db, readers, service, world_v03_readers, world_v03_registry
+from . import canon, db, readers, service, world_read_policy, world_v03_readers, world_v03_registry
 from .errors import GovernedError
 from .models import ActionRequest, ActionTarget
 from .routes import bearer
@@ -125,10 +125,14 @@ def supported_actions(token: Annotated[str, Depends(bearer)]):
                 "confirmation": "One current-dialogue decision about the exact request; not a tool permission or independent human signature."}
 
 
-def _target_state(conn, ctx, command):
+def _target_state(conn, ctx, command, reading=None):
+    """目标对象的读投影、基线与目标。reading 给了（核对时），装了读策略的 scope 上要调用者对目标 full，否则 404（ADR-0029）；
+    读投影不整形，基线摘要与准备时算的要对得上。"""
     if command.target is None:
         return None, None, None
     object_id = command.target.object_id
+    if reading is not None:
+        reading.require_full(str(object_id))
     head, _metadata = world_v03_readers.head_and_binding(conn, ctx, object_id)
     view = world_v03_readers.read_object(conn, ctx, object_id)
     events = world_v03_readers.events(conn, ctx, object_id)["events"]
@@ -246,17 +250,22 @@ def submit_personal(body: PersonalSubmission, token: Annotated[str, Depends(bear
         if not db.ACTION.get()["replayed"]:
             record_service_decision_proof(conn, ctx, receipt, source_proof)
     try:
-        with db.transaction(token) as (conn, ctx):
+        with db.transaction(token) as (conn, ctx), \
+                world_read_policy.reading(conn, ctx, "personal_action_readback") as reading:
             authorize_binding(ctx, body.request.binding)
-            return _readback(conn, ctx, command, receipt)
+            return _readback(conn, ctx, command, receipt, reading)
     except (GovernedError, psycopg.Error):
         return {"receipt": receipt, "readback": "unavailable", "status": "committed_unverified"}
 
 
-def _readback(conn, ctx, command, receipt):
-    proof = readers.action_receipt(conn, ctx, receipt["receipt_id"])["receipt"]
+def _readback(conn, ctx, command, receipt, reading):
+    """回读：回执、它记下的事件与涉及的对象的当前读投影。装了读策略的 scope 上（ADR-0029）回执按读策略判，目标要 full
+    （否则 404），事件的 cited_by 只留可见的；其余涉及的对象（事件的别的主体）enforce 时只给能 full 读的，另计扣下的条数。"""
+    proof = readers.action_receipt(conn, ctx, receipt["receipt_id"], reading=reading)["receipt"]
+    if command.target:
+        reading.require_full(str(command.target.object_id))
     rows = world_v03_readers.event_rows(conn, ctx, "e.event_id=%s::uuid", [proof["result"]["event_id"]], about=None)
-    event = next(iter(world_v03_readers.event_views(conn, ctx, rows)), None)
+    event = next(iter(reading.event_views(world_v03_readers.event_views(conn, ctx, rows))), None)
     matches = event is not None and event["action_id"] == proof["receipt_id"] and event["action"] == command.action_type
     matches = matches and event["principal"]["principal_id"] == proof["actor_id"] == ctx.principal_id
     objects = []
@@ -269,6 +278,9 @@ def _readback(conn, ctx, command, receipt):
         object_ids.add(proof["result"]["object_id"])
     if command.target:
         object_ids.add(command.target.object_id)
+    shown = reading.full_only("current_objects", object_ids)
+    hidden = len(object_ids) - len(shown)
+    object_ids = shown
     for object_id in sorted(object_ids):
         head, _metadata = world_v03_readers.head_and_binding(conn, ctx, object_id)
         objects.append(world_v03_readers.read_object(conn, ctx, object_id))
@@ -284,8 +296,11 @@ def _readback(conn, ctx, command, receipt):
         status = "written_withdrawn"
     elif matches and (changed or event["corrected_by"]):
         status = "written_with_later_changes"
-    return {"receipt": proof, "readback": "verified" if matches else "mismatch", "status": status,
-            "event": event, "current_objects": objects, "current_changed": changed}
+    found = {"receipt": proof, "readback": "verified" if matches else "mismatch", "status": status,
+             "event": event, "current_objects": objects, "current_changed": changed}
+    if reading.enforce:
+        found["withheld"] = [{"kind": "current_objects", "count": hidden, "reason": "not_visible"}] if hidden else []
+    return found
 
 
 @router.post("/verify")
@@ -293,7 +308,7 @@ def verify_personal(body: PersonalVerification, token: Annotated[str, Depends(be
     submission = body.submission
     command = _execution_command(submission)
     digest = canon.digest(command.model_dump(mode="json", exclude_none=True))
-    with db.transaction(token) as (conn, ctx):
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "personal_action_verify") as reading:
         authorize_binding(ctx, submission.request.binding)
         if body.receipt_id is None:
             row = conn.execute("SELECT * FROM gov_action_receipts WHERE scope_id=%s AND principal_id=%s AND idempotency_key=%s",
@@ -304,7 +319,7 @@ def verify_personal(body: PersonalVerification, token: Annotated[str, Depends(be
         if row is None:
             if body.receipt_id is not None:
                 raise GovernedError("NOT_FOUND", "The requested receipt was not found in this company.", status=404)
-            _view, current, _target = _target_state(conn, ctx, submission.request.command)
+            _view, current, _target = _target_state(conn, ctx, submission.request.command, reading)
             try:
                 _check_service_source(conn, ctx, submission.request.command)
             except GovernedError as exc:
@@ -314,4 +329,4 @@ def verify_personal(body: PersonalVerification, token: Annotated[str, Depends(be
             return {"recorded": False, "status": "not_recorded", "stale_baseline": current != submission.request.baseline}
         if str(row["principal_id"]) != ctx.principal_id or row["request_hash"] != digest:
             raise GovernedError("RECEIPT_MISMATCH", "The receipt does not belong to this person's exact confirmed operation.", status=409)
-        return {"recorded": True, **_readback(conn, ctx, command, readers.frozen_receipt(row))}
+        return {"recorded": True, **_readback(conn, ctx, command, readers.frozen_receipt(row), reading)}

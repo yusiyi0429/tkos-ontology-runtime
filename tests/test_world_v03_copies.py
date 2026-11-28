@@ -74,7 +74,12 @@ COPIES = {
         "_CUT_REASONS", "cut_events", "_cut_text",  # 取上下文裁掉事件时写明条数与原因（A12 缺口 2）
         # 锁版后改第 15.3 节已定义的每对象事件上限，契约正文不动、不重钉（ADR-0027）
         "_refreshes", "stale_refreshes",  # 状态刷新事件每个对象只留最新一条
+        # 不是契约改动：装了读策略的 scope 按调用者的级别整形（ADR-0029，设计稿 A6），没装的照旧
+        "Access", "_shaped", "_formal_blocks", "_formal_layer", "_shaped_refs", "_shaped_hop", "_shaped_carried",
+        "_held", "_relations",
     }, set(), {
+        # 读策略：formal 级读正式内容指针那一修订，跨链对端带 R4c 的标题，公司复盘因权限未取到写明（ADR-0029）
+        "_latest", "_layer", "_codes", "_review_text",
         "uncapped_events",  # 上限另不计当前对象的门事件与最新的状态刷新事件（ADR-0027）
         IMPORTS, "_object", "_now_text",  # 表头的生命周期带 upgraded_from，「现在怎样」写出升级前的状态
         "_pending_issues", "_carried_issue",  # 问题按两段推导；处置与之后的门事件可能分在升级前后

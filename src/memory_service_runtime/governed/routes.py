@@ -171,8 +171,8 @@ def world_object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)
         target = reading.target(str(object_id))
         contract = target.contract
         if contract == world_v03_readers.CONTRACT_VERSION:
-            return reading.read("object", target,
-                                lambda: world_v03_readers.read_object(conn, ctx, str(object_id), version))
+            return reading.read("object", target, lambda: world_v03_readers.read_object(
+                conn, ctx, str(object_id), reading.formal_version(target, version)))
         if contract == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.read_object(conn, ctx, str(object_id), version)
         if view is not None:
@@ -237,12 +237,13 @@ def world_events_find(request: Request, response: Response, token: Annotated[str
 @router.post("/world/objects/{object_id}/context")
 def world_object_context(object_id: uuid.UUID, body: WorldContextRequest, response: Response,
                          token: Annotated[str, Depends(bearer)]):
-    """取上下文（票 #25、#56）：按对象绑定的契约版本分派，0.1 对象的输出不变；每次调用在同一事务里落一行上下文包。"""
-    from . import world_v01_context, world_v02_context, world_v02_readers, world_v03_readers
-    with db.transaction(token) as (conn, ctx):
-        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+    """取上下文（票 #25、#56）：按对象绑定的契约版本分派，0.1 对象的输出不变；每次调用在同一事务里落一行上下文包。
+    判级与整形见 world_read_policy 与 world_v03_context（装了读策略的 scope）。"""
+    from . import world_read_policy, world_v01_context, world_v02_context, world_v02_readers, world_v03_readers
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "world_object_context") as reading:
+        contract = reading.target(str(object_id)).contract
         if contract == world_v03_readers.CONTRACT_VERSION:
-            result = world_v03_readers.context(conn, ctx, str(object_id), body)
+            result = world_v03_readers.context(conn, ctx, str(object_id), body, reading=reading)
         elif contract == world_v02_readers.CONTRACT_VERSION:
             result = world_v02_context.build(conn, ctx, str(object_id), body)
         else:

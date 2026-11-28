@@ -13,7 +13,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 import pytest
 
-from memory_service_runtime.governed import db, evidence, readers, routes, service, world_v02_readers
+from memory_service_runtime.governed import db, evidence, readers, routes, service, world_read_policy
 from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.models import ActionRequest
 
@@ -71,7 +71,7 @@ def calls(monkeypatch):
 
     monkeypatch.setattr(db, "transaction", transaction)
     for module, name in ((service, "_replay"), (service, "_execution_factory"), (routes, "_evidence_replay"),
-                         (evidence, "store_bytes"), (world_v02_readers, "bound_contract"), (readers, "context_pack")):
+                         (evidence, "store_bytes"), (world_read_policy, "reading"), (readers, "context_pack")):
         monkeypatch.setattr(module, name, stub(name))
     monkeypatch.setattr(readers, "whoami", stub("whoami", {"credential": {"access_level": "read"}}))
     return called
@@ -102,7 +102,7 @@ def test_a_read_only_credential_is_refused_at_every_write_entry_before_anything_
 
 
 @pytest.mark.parametrize("path, body, handler", [
-    (f"/v1/world/objects/{uuid4()}/context", {"question": "做什么"}, "bound_contract"),
+    (f"/v1/world/objects/{uuid4()}/context", {"question": "做什么"}, "reading"),
     ("/v1/context-packs", CONTEXT, "context_pack"),
 ])
 def test_a_read_only_credential_may_take_context_through_the_read_like_posts(api, calls, path, body, handler):

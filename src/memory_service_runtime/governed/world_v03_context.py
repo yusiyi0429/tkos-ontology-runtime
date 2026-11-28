@@ -13,6 +13,10 @@ tests/test_world_v03_copies.py 核对，其余与 0.2 相同）：
   （ADR-0027，锁版契约之外；见 uncapped_events、stale_refreshes）：被确认盖过的承诺不再被日进展挤掉。
 - 落包的同一事务里另写它的索引行（world_context_pack_index，迁移 0070，ADR-0030）：整包到期由控制面整行删除，
   索引行和它的引用清单留下。
+- 装了读策略的 scope（ADR-0029，设计稿 A6）按调用者的级别整形（见 _shaped）：出发对象要 full，否则 404；上溯各层与多取的
+  一跳按各自的级别给，公司域的上层只给已成为正式内容的定义类块，尚未正式的只给表头；跨链关系的对端看不见的只计条数；
+  形成时带入的公司复盘只给持 R3 角色的人。扣下的条目写进检索计划的 ``withheld``，六问缺口写「因权限未取到」。包里只有
+  调用者看过的内容，所以索引行的引用清单也只有这些。代读（X-TKOS-Reader）另在检索计划里记 ``read_as``。
 
 以下是 0.2 的说明。
 
@@ -68,6 +72,7 @@ from psycopg.types.json import Jsonb
 
 from . import db
 from . import world_context_pack_index
+from . import world_read_policy
 from . import world_v02_registry
 from . import world_v03_lifecycle as world_lifecycle
 from . import world_v03_readers as readers
@@ -104,6 +109,7 @@ _GUIDE_GAPS = {**_GAPS, "now": "当前对象没有生命周期，也没有取到
                "basis": "没有取到验收标准、约束、上层已确认的正式内容或文档链接"}
 # trim 裁掉事件的原因（reason）与文字里的叫法。
 _CUT_REASONS = (("over_level_cap", "每对象条数上限"), ("over_budget", "超预算"))
+Access = world_read_policy.Access
 
 
 # ------------------------------------------------------------ pure: budget and trimming（#70）
@@ -265,18 +271,33 @@ def _cut_text(cut: dict[str, int], *, whole: bool) -> str:
         + "），用 `world_get_events` 按对象取全"
 
 
+def _held(withheld: list[dict[str, Any]] | None) -> dict[str, str]:
+    """读策略扣下的条目（检索计划的 withheld）落在哪几问的缺口上，各补一句「因权限未取到」：上层的块、层与多取的一跳算
+    「为什么」与「凭什么」，形成时带入的有效长期目标算「为什么」，公司复盘与问题算「凭什么」。"""
+    if not withheld:
+        return {}
+    upper = sum(entry["count"] for entry in withheld if entry["kind"] == "hop"
+                or entry["kind"] in {"blocks", "layers"} and entry["level"] > 0)
+    carried = {entry["item"]: entry["count"] for entry in withheld if entry["kind"] == "carried"}
+    found = {"why": upper + carried.get("long_term_goals", 0),
+             "basis": upper + carried.get("company_review", 0) + carried.get("issues", 0)}
+    return {name: f"；另有 {count} 处因权限未取到（见检索计划的 withheld）" for name, count in found.items() if count}
+
+
 def cover(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None,
-          cut: dict[str, int] | None = None) -> dict[str, Any]:
+          cut: dict[str, int] | None = None, withheld: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """六问各自答没答（按上下文包里留下的内容判），依据哪些引用，答不了的缺口。第 0 层是当前对象；上溯各层与多取的
     一跳都算上层。判法同 0.1，依据细到组件、事件给事件引用；「凭什么」的上层正式内容只算已正式对象的正式块。约束、
     验收与贡献按组件的取上下文角色取（#79）：主干各层（不含多取的一跳）带约束与验收角色的组件算「凭什么」，当前对象
     带贡献角色的组件算「为什么」。形成时带入的也计入：公司复盘（快照与它有内容的块、组件）与待带入的问题（问题组件与
     处置事件）算「凭什么」，本单元有效的长期目标（非空的定义类块）算「为什么」。cut 是 trim 裁掉的事件条数
-    （cut_events）：「发生了什么」答不了而事件是被裁掉的，缺口写裁了几条与取全的办法，不写没取到。"""
+    （cut_events）：「发生了什么」答不了而事件是被裁掉的，缺口写裁了几条与取全的办法，不写没取到。withheld 是读策略扣下
+    的条目：答不了的问题缺口另写因权限未取到几处（_held）。"""
     current, upper = layers[0], _reach(layers)
     carried = carried or {}
     review = carried.get("company_review")
     gaps = {**_GAPS, "happened": _cut_text(cut, whole=True)} if cut and sum(cut.values()) else _GAPS
+    gaps = {**gaps, **{name: gaps[name] + text for name, text in _held(withheld).items()}}
 
     def cites(chosen: list[dict[str, Any]], test) -> list[dict[str, str]]:
         return [item for layer in chosen for block in layer["blocks"] if test(block) for item in _cites(block)]
@@ -301,7 +322,7 @@ def cover(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None,
 
 
 def guide(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None,
-          cut: dict[str, int] | None = None) -> str:
+          cut: dict[str, int] | None = None, withheld: list[dict[str, Any]] | None = None) -> str:
     """六问指引（同 0.1 批次 D）：Markdown 开头按问题给出处，内容在下文各节；只指向包里留下的内容，没有就写缺口。
 
     - 为什么：当前对象带贡献角色的组件；当前对象之上的各层与多取的一跳，由近及远直到 Company，各给非空的定义类块，
@@ -384,6 +405,7 @@ def guide(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None,
         "basis": "；".join(basis),
     }
     gaps = {**_GUIDE_GAPS, "happened": _cut_text(cut, whole=True)} if cut_any else _GUIDE_GAPS
+    gaps = {**gaps, **{name: gaps[name] + text for name, text in _held(withheld).items()}}
     return "\n".join(["## 六问指引", "按问题给出处，内容在下文各节。"]
                      + [f"- {QUESTIONS[name]}：{answer or '（缺口）' + gaps[name]}"
                         for name, answer in answers.items()])
@@ -434,17 +456,22 @@ def _object(conn: Any, ctx: Any, head: dict[str, Any], revision: dict[str, Any])
                             "principals": readers.responsible_principals(conn, ctx, head, revision["payload"])}}
 
 
+def _relations(head: dict[str, Any], payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """跨链关系（只列引用，不递归）：登记里由建关系写的关系字段。"""
+    return [{"field": field["field"], "relation": field["relation"],
+             "refs": readers.cited(payload.get(field["field"], []))}
+            for field in world_registry.object_spec(head["object_type"])["relation_fields"]
+            if field["written_by"] == "world_relate"]
+
+
 def _layer(conn: Any, ctx: Any, head: dict[str, Any], revision: dict[str, Any], level: int, window: Any,
            seen_events: set[str], state: dict[str, Any] | None) -> dict[str, Any]:
-    spec = world_registry.object_spec(head["object_type"])
-    object_id, payload = head["object_id"], revision["payload"]
+    object_id = head["object_id"]
     layer = {
         "level": level,
         "object": _object(conn, ctx, head, revision),
         "blocks": _blocks(head, revision),
-        "relations": [{"field": field["field"], "relation": field["relation"],
-                       "refs": readers.cited(payload.get(field["field"], []))}
-                      for field in spec["relation_fields"] if field["written_by"] == "world_relate"],
+        "relations": _relations(head, revision["payload"]),
         "referenced_by": readers.referenced_by(conn, ctx, object_id),
         "hop": None, "state": None, "events": [],
         # 投影项只给出发对象（契约第 15.3 节）：Mission 的 Task 预期结果与质量标准、责任单元的战役引用。
@@ -464,9 +491,10 @@ def _layer(conn: Any, ctx: Any, head: dict[str, Any], revision: dict[str, Any], 
     return layer
 
 
-def _latest(conn: Any, ctx: Any, head: dict[str, Any]) -> dict[str, Any]:
+def _latest(conn: Any, ctx: Any, head: dict[str, Any], revision_id: str | None = None) -> dict[str, Any]:
+    """对象的最新修订；给了 revision_id 取那一修订（读策略的 formal 级读正式内容指针那一修订）。"""
     return db.jsonable(conn.execute("SELECT * FROM gov_object_revisions WHERE scope_id=%s AND revision_id=%s",
-                                    (ctx.scope_id, head["latest_revision_id"])).fetchone())
+                                    (ctx.scope_id, revision_id or head["latest_revision_id"])).fetchone())
 
 
 def _hop(conn: Any, ctx: Any, head: dict[str, Any], revision: dict[str, Any], field: str, label: str) -> dict[str, Any]:
@@ -594,7 +622,8 @@ def _display(group: str, value: str | None) -> str:
 
 
 def _codes(refs: list[dict[str, Any]]) -> str:
-    return "、".join(f"`{ref['ref']}`" for ref in refs)
+    """引用逐条写成代码；只凭 R4c 看见的跨链对端带着标题（读策略的 show_title），另写书名号。"""
+    return "、".join(f"`{ref['ref']}`" + (f"《{ref['title']}》" if ref.get("title") else "") for ref in refs)
 
 
 def _attribute_text(attribute: dict[str, Any], value: Any) -> str:
@@ -686,8 +715,11 @@ def _hop_text(hop: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _review_text(review: dict[str, Any] | None) -> str:
-    """带入的已确认公司复盘：快照与时点、确认事件（记录者，代记时写两个人）、复盘的各块；没有时写缺口。"""
+def _review_text(review: dict[str, Any] | None, withheld: bool = False) -> str:
+    """带入的已确认公司复盘：快照与时点、确认事件（记录者，代记时写两个人）、复盘的各块；没有时写缺口，读策略扣下的
+    （调用者不持 R3 的角色）写明是因权限未取到，不写成没有。"""
+    if withheld:
+        return "### 已确认的公司复盘\n（缺口）已确认的公司复盘因权限未取到：只有持读策略列出的角色的人能读"
     if review is None:
         return "### 已确认的公司复盘\n（缺口）本 scope 里还没有已确认的公司复盘"
     snapshot = review["snapshot"]
@@ -805,7 +837,7 @@ def _items(question: str, start: str, layers: list[dict[str, Any]],
     for layer in layers:
         obj, level, name = layer["object"], layer["level"], layer["object"]["type_display_name"]
         relations = [f"{relation['field']}：" + _codes(relation["refs"]) for relation in layer["relations"] if relation["refs"]]
-        relations += [f"被 `{item['source']['ref']}` 以 {item['field']} 引用" for item in layer["referenced_by"]]
+        relations += [f"被 {_codes([item['source']])} 以 {item['field']} 引用" for item in layer["referenced_by"]]
         if relations:
             parts["why"].append(entry(f"relations:{level}", "relations", level, obj["object_id"],
                                       f"{name} 的跨链关系（只列引用，不展开）：\n" + "\n".join(relations)))
@@ -831,7 +863,8 @@ def _items(question: str, start: str, layers: list[dict[str, Any]],
         if formation:
             review = carried["company_review"]
             items.append(entry(f"carried:review:{review['snapshot']['ref']}" if review else "carried:review", "carried",
-                               0, review and review["snapshot"]["object_id"], _review_text(review)))
+                               0, review and review["snapshot"]["object_id"],
+                               _review_text(review, carried.get("company_review_withheld", False))))
             items += [entry(f"carried:goal:{goal['ref']}", "carried", 0, goal["object_id"], _goal_text(goal))
                       for goal in carried["long_term_goals"]]
         items += [entry(f"carried:{item['disposed_by']['ref']}", "carried", 0, item["primary"]["object_id"],
@@ -856,9 +889,148 @@ def _keep(layers: list[dict[str, Any]], kept: set[str]) -> list[dict[str, Any]]:
             for layer in layers]
 
 
-def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest) -> dict[str, Any]:
+# ------------------------------------------------------------ read isolation（ADR-0029，设计稿 A6）
+def _shaped(conn: Any, ctx: Any, reading: world_read_policy.Reading, layers: list[dict[str, Any]],
+            heads: list[dict[str, Any]], hop_heads: dict[int, dict[str, Any]],
+            carried: dict[str, Any] | None) -> tuple[list[dict[str, Any]], dict[str, Any] | None, list[dict[str, Any]]]:
+    """装了读策略时按调用者的级别整形各层与形成时带入；返回整形后的各层、形成时带入与扣下的条目（检索计划的 withheld，
+    {kind, level, count, reason}，块另带 ref，形成时带入另带 item）。出发对象已判过 full。
+
+    - full 的层照旧（同单元的上层）；看不见（none）的层连同它以上的各层都不给，只计层数。
+    - formal 的层（公司域的上层）与 formal 的多取一跳：读正式内容指针那一修订，只给已成为正式内容的定义类块
+      （world_read_policy.formal_block_ids）；尚未正式的只给表头（表头写着「正式内容：尚未确认」）。不带快照与事件。
+    - 跨链关系与 referenced_by 的对端：看得见的照列（full 的层另按 R4c 至少 stub，只凭它看见的带标题），其余只计条数。
+      出发对象的投影项只留 full 的；事件的 cited_by 只留可见的。
+    - 形成时带入：公司复盘只给能 full 读它的人（R3），其余记缺口；有效的长期目标与待带入的问题只留能 full 读的。
+    shadow 也照算（记运行日志），用不用由调用方按模式定。"""
+    withheld: list[dict[str, Any]] = []
+
+    def hold(entry: dict[str, Any]) -> None:
+        withheld.append(entry)
+        reading._withhold(entry["kind"], entry["count"])
+    shaped = []
+    for index, (layer, head) in enumerate(zip(layers, heads)):
+        found = reading.access(head)
+        if found is Access.NONE:
+            hold({"kind": "layers", "level": index, "count": len(layers) - index, "reason": "not_visible"})
+            break
+        if found is not Access.FULL:
+            layer = _formal_layer(conn, ctx, reading, layer, head, found, hold)
+        layer = _shaped_refs(reading, layer, found is Access.FULL, hold)
+        if layer["hop"]:
+            layer = {**layer, "hop": _shaped_hop(conn, ctx, reading, layer, hop_heads[index], hold)}
+        shaped.append(layer)
+    return shaped, _shaped_carried(reading, carried, hold), withheld
+
+
+def _formal_blocks(conn: Any, ctx: Any, reading: world_read_policy.Reading, head: dict[str, Any],
+                   found: Access) -> tuple[dict[str, Any] | None, list[dict[str, Any]], str]:
+    """formal 以下的一个对象读哪一修订、给哪些块：formal 而有正式内容的，读正式内容指针那一修订、给已成为正式内容的定义类
+    块；其余只给表头（修订为 None）。返回修订、块与扣块的原因。"""
+    reading.downgraded.append(head["object_id"])
+    if found is not Access.FORMAL or head["effective_revision_id"] is None:
+        return None, [], "not_formal_yet" if found is Access.FORMAL else "stub_only"
+    revision = _latest(conn, ctx, head, head["effective_revision_id"])
+    shown = world_read_policy.formal_block_ids(head["object_type"])
+    return revision, [block for block in _blocks(head, revision) if block["id"] in shown], "formal_only"
+
+
+def _formal_layer(conn: Any, ctx: Any, reading: world_read_policy.Reading, layer: dict[str, Any],
+                  head: dict[str, Any], found: Access, hold: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+    """formal 以下的一层：表头与已成为正式内容的定义类块（见 _formal_blocks），跨链关系取同一修订的；不带快照与事件。"""
+    revision, blocks, reason = _formal_blocks(conn, ctx, reading, head, found)
+    out = {**layer, "blocks": blocks, "state": None, "events": [], "projection": None}
+    if revision is not None:
+        out.update(object=_object(conn, ctx, head, revision), relations=_relations(head, revision["payload"]))
+    if len(layer["blocks"]) > len(blocks):
+        hold({"kind": "blocks", "level": layer["level"], "ref": out["object"]["ref"],
+              "count": len(layer["blocks"]) - len(blocks), "reason": reason})
+    for kind, count in (("snapshot", 1 if layer["state"] else 0), ("events", len(layer["events"]))):
+        if count:
+            hold({"kind": kind, "level": layer["level"], "count": count, "reason": "formal_only"})
+    return out
+
+
+def _shaped_refs(reading: world_read_policy.Reading, layer: dict[str, Any], full: bool,
+                 hold: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+    """一层的跨链关系、referenced_by、投影项与事件的 cited_by 按对端整形。"""
+    linked = [ref["object_id"] for relation in layer["relations"] for ref in relation["refs"]]
+    sources = [entry["source"]["object_id"] for entry in layer["referenced_by"]]
+    items = layer["projection"]["items"] if layer["projection"] else []
+    levels = reading.judge_ids([*linked, *sources, *(item["object_id"] for item in items)])
+    seen, titles = reading.counterparts({key: levels[key] for key in [*linked, *sources]}, full)
+    relations = [{**relation, "refs": [world_read_policy.titled(ref, titles) for ref in relation["refs"]
+                                       if seen(ref["object_id"])]} for relation in layer["relations"]]
+    referenced_by = [{**entry, "source": world_read_policy.titled(entry["source"], titles)}
+                     for entry in layer["referenced_by"] if seen(entry["source"]["object_id"])]
+    cut = len(linked) + len(sources) - sum(len(relation["refs"]) for relation in relations) - len(referenced_by)
+    if cut:
+        hold({"kind": "relations", "level": layer["level"], "count": cut, "reason": "not_visible"})
+    out = {**layer, "relations": relations, "referenced_by": referenced_by,
+           "events": world_read_policy.shape_events(reading, layer["events"])}
+    projection = layer["projection"]
+    if projection:
+        kept = [item for item in items if levels[item["object_id"]].level is Access.FULL]
+        out["projection"] = {**projection, "items": kept}
+        if len(items) > len(kept):
+            hold({"kind": "projection", "level": layer["level"], "count": len(items) - len(kept),
+                  "reason": "not_visible"})
+    return out
+
+
+def _shaped_hop(conn: Any, ctx: Any, reading: world_read_policy.Reading, layer: dict[str, Any],
+                head: dict[str, Any], hold: Callable[[dict[str, Any]], None]) -> dict[str, Any] | None:
+    """多取的一跳按它自己的级别：full 照旧，none 不给，formal 以下同 _formal_layer（它本来只带定义类块）。"""
+    hop, found = layer["hop"], reading.access(head)
+    if found is Access.FULL:
+        return hop
+    if found is Access.NONE:
+        hold({"kind": "hop", "level": layer["level"], "count": 1, "reason": "not_visible"})
+        return None
+    revision, blocks, reason = _formal_blocks(conn, ctx, reading, head, found)
+    out = {**hop, "blocks": blocks, **({"object": _object(conn, ctx, head, revision)} if revision else {})}
+    if len(hop["blocks"]) > len(blocks):
+        hold({"kind": "hop", "level": layer["level"], "ref": out["object"]["ref"],
+              "count": len(hop["blocks"]) - len(blocks), "reason": reason})
+    return out
+
+
+def _shaped_carried(reading: world_read_policy.Reading, carried: dict[str, Any] | None,
+                    hold: Callable[[dict[str, Any]], None]) -> dict[str, Any] | None:
+    """形成时带入按读策略：公司复盘调用者能 full 读才给（R3），否则记缺口；有效的长期目标与待带入的问题（主受影响对象与
+    问题所在的快照都要）只留能 full 读的。"""
+    if carried is None:
+        return None
+    out = dict(carried)
+    review = carried.get("company_review")
+    levels = reading.judge_ids([*([review["snapshot"]["object_id"]] if review else []),
+                                *(goal["object_id"] for goal in carried.get("long_term_goals", [])),
+                                *(item[key]["object_id"] for item in carried["issues"] for key in ("primary", "issue_ref"))])
+
+    def full(object_id: str) -> bool:
+        return levels[object_id].level is Access.FULL
+    if review is not None and not full(review["snapshot"]["object_id"]):
+        out.update(company_review=None, company_review_withheld=True)
+        hold({"kind": "carried", "item": "company_review", "count": 1, "reason": "role_required"})
+    parts = (("long_term_goals", lambda goal: full(goal["object_id"])),
+             ("issues", lambda item: full(item["primary"]["object_id"]) and full(item["issue_ref"]["object_id"])))
+    for key, keep in parts:
+        if key in carried:
+            out[key] = [item for item in carried[key] if keep(item)]
+            if len(carried[key]) > len(out[key]):
+                hold({"kind": "carried", "item": key, "count": len(carried[key]) - len(out[key]),
+                      "reason": "not_visible"})
+    return out
+
+
+def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest, *,
+          reading: world_read_policy.Reading | None = None) -> dict[str, Any]:
     """取上下文：遍历、渲染、裁剪、判覆盖，并在同一事务里落一行上下文包。scope 外与找不到的对象是 NOT_FOUND，
-    判权与找不到的规则同取对象（契约第 15.1 节）。"""
+    判权与找不到的规则同取对象（契约第 15.1 节）。装了读策略的 scope 上出发对象（从快照出发时还有它的主体）要 full，
+    各层按 _shaped 整形；reading 是路由开的那次读，没给按没有读策略。"""
+    reading = reading or world_read_policy.Reading(conn, ctx, None, "world_object_context")
+    if reading.scope is not None:
+        reading.require_full(object_id)
     head, _ = readers.readable(conn, ctx, object_id)
     budget = {"max_chars": DEFAULT_MAX_CHARS, "max_events_per_object": DEFAULT_MAX_EVENTS_PER_OBJECT,
               **(request.budget.model_dump(exclude_none=True) if request.budget else {}),
@@ -873,9 +1045,13 @@ def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest) -> 
         subject = revision["payload"]["subject_ref"]["object_id"]
         start = citation(head["object_id"], revision["object_version"])
         state = readers.latest_snapshot(conn, ctx, subject, revision["payload"]["as_of"])
+        if reading.scope is not None:
+            reading.require_full(subject)
         head, _ = readers.readable(conn, ctx, subject)
     current = head
     layers: list[dict[str, Any]] = []
+    heads: list[dict[str, Any]] = []  # 各层的对象行；hop_heads 是各层多取一跳的（按层号），读策略判级用
+    hop_heads: dict[int, dict[str, Any]] = {}
     walked: list[tuple[str, dict[str, Any]]] = []  # 沿主干走过的每一步：(引用字段, 钉定的引用)
     hops: list[dict[str, Any]] = []  # 主干之外多取的一跳
     seen_events: set[str] = set()
@@ -886,11 +1062,13 @@ def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest) -> 
         if hop_field and revision["payload"].get(hop_field):
             # 同主干一样读对方的最新修订，引用字段钉定的版本只作出处。
             target, _ = readers.readable(conn, ctx, revision["payload"][hop_field]["object_id"])
+            hop_heads[len(layers)] = target
             layer["hop"] = _hop(conn, ctx, target, _latest(conn, ctx, target), hop_field, hop_label)
             hops.append({"from": layer["object"]["ref"], "field": hop_field,
                          "pinned": readers.cited(revision["payload"][hop_field])["ref"],
                          "read": layer["hop"]["object"]["ref"]})
         layers.append(layer)
+        heads.append(head)
         parent_field = world_registry.object_spec(head["object_type"])["spine_parent_field"]
         if parent_field is None:
             break
@@ -899,10 +1077,19 @@ def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest) -> 
     start = start or layers[0]["object"]["ref"]
     # 形成时带入：周期目标 goal_ref 指的长期目标就是主干的上一层。
     carried = _carried_in(conn, ctx, current, layers[1]["object"]["object_id"] if len(layers) > 1 else None)
+    withheld = None
+    if reading.scope is not None:  # shadow 也照算、记运行日志；只有 enforce 用整形后的
+        shaped, shaped_carried, held = _shaped(conn, ctx, reading, layers, heads, hop_heads, carried)
+        if reading.enforce:
+            pinned = {entry["from"]: entry["pinned"] for entry in hops}
+            hops = [{"from": layer["object"]["ref"], "field": layer["hop"]["field"],
+                     "pinned": pinned[original["object"]["ref"]], "read": layer["hop"]["object"]["ref"]}
+                    for layer, original in zip(shaped, layers) if layer["hop"]]
+            layers, carried, withheld, walked = shaped, shaped_carried, held, walked[:len(shaped) - 1]
     result = trim(_items(request.question, start, layers, carried), max_chars=budget["max_chars"],
                   max_events_per_object=budget["max_events_per_object"], why=why_keys(layers, walked),
                   uncapped=uncapped_events(layers), stale=stale_refreshes(layers),
-                  lead=lambda kept, cut: guide(_keep(layers, kept), carried, cut))
+                  lead=lambda kept, cut: guide(_keep(layers, kept), carried, cut, withheld))
     packed = _keep(layers, {item["key"] for item in result["kept"]})
     plan = {
         # 沿主干读的是上一级的最新修订，引用字段钉定的版本（责任单元的是责任单元条目）只作出处。
@@ -921,12 +1108,16 @@ def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest) -> 
                                          if layer["level"] == 0 or layer["object"]["object_type"] in _EXECUTION_TYPES],
         "over_budget": result["over_budget"],
     }
+    if withheld is not None:  # 读策略扣下的（enforce）：写明是权限，不让模型以为没有
+        plan["withheld"] = withheld
+    if reading.as_reader is not None:  # 代读：包按调用者落表，被代的人记在这里
+        plan["read_as"] = reading.as_reader.ctx.principal_id
     usage = {**budget, "window_start": utc_text(window.isoformat()), "used_chars": result["chars"],
              "estimated_tokens": math.ceil(result["chars"] / CHARS_PER_TOKEN_ESTIMATE),
              "over_budget": result["over_budget"]}
     context_pack = {"contract_version": CONTRACT_VERSION, "question": request.question, "start": start,
                     "layers": packed, "carried": carried, "markdown": result["markdown"]}
-    coverage = cover(packed, carried, cut_events(result["trimmed"]))
+    coverage = cover(packed, carried, cut_events(result["trimmed"]), withheld)
     row = conn.execute(
         """INSERT INTO gov_world_context_packs (scope_id, principal_id, object_id, question, pack, plan, coverage, budget)
            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING context_pack_id, created_at, pack, plan, coverage, budget""",

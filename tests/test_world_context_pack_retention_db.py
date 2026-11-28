@@ -8,9 +8,11 @@ Activity 各取一次上下文。迁移 0070 之前落的包没有索引行：�
   索引里没有提问原文，也没有它的摘要；content_digest 按 ADR-0030 的定义算得出来。
 - 补齐只补没有索引行的包，已有的不动；重跑什么都不加。
 - 包表的闸门：没开控制面、本事务没记清理、清理记在别的事务、清理记在别的 scope、包不早于 older_than、没有索引行，DELETE
-  都被拒（55000）；UPDATE 怎样都被拒。条件都满足时删得掉，索引行的 refs 不变，按引用照样查得到。
-- 清理命令：只出计划时什么都不改；还有没索引的过期包就拒绝 --apply；--apply 只删早于阈值的整包，记一行清理与一条控制面
-  事件，索引行和它的 refs 留下；摘要对不上整个事务放弃，什么都不删。最后一条留下一个摘要对不上的过期包，所以放在最后。
+  都被拒（55000）；UPDATE 怎样都被拒。条件都满足时删得掉，索引行的 refs 不变，按引用照样查得到。清理行插入时给的 txid
+  不算，预填以后的事务号放行不了以后的事务。
+- 清理命令：天数短于 30 天、理由不足 5 字先拒；只出计划时什么都不改；还有没索引的过期包就拒绝 --apply；--apply 只删早于
+  阈值的整包，记一行清理与一条控制面事件，索引行和它的 refs 留下；摘要对不上的包跳过不删，列在输出里，命令以 3 退出。
+  最后一条留下一个摘要对不上的过期包，所以放在最后。
 """
 from __future__ import annotations
 
@@ -261,11 +263,22 @@ def test_purge_plans_without_writing_refuses_unindexed_packs_and_deletes_whole_e
     assert _state(scope) == before
     assert plan["status"] == "plan" and plan["days"] == 90
     assert plan["packs"]["rows"] >= len(expired) and plan["packs"]["bytes"] > 0 and plan["unindexed"] == 1
+    assert plan["digest_mismatch"] == {"count": 0, "context_pack_ids": []}
     assert "backfill-context-pack-index" in _refused("INVALID_STATE", control.purge_context_packs, scope_id=scope,
                                                      older_than="90d", apply=True)
     assert _state(scope) == before
     for text in ("90", "0d", "90days", "-1d"):
         _refused("INVALID_REQUEST", control.purge_context_packs, scope_id=scope, older_than=text, apply=False)
+    for text in ("1d", "29d"):  # 规则分的 later_read 读 30 天内的包
+        assert "30d" in _refused("RETENTION_BELOW_MINIMUM", control.purge_context_packs, scope_id=scope,
+                                 older_than=text, apply=True)
+    assert _control(control.purge_context_packs, scope_id=scope, older_than="30d", apply=False)["days"] == 30
+    for reason in ("短", "  四个字  "):  # 先于表上的 CHECK 拒，两条命令都是
+        assert "--reason" in _refused("INVALID_REQUEST", control.purge_context_packs, scope_id=scope,
+                                      older_than="90d", apply=True, reason=reason)
+        assert "--reason" in _refused("INVALID_REQUEST", control.backfill_context_pack_index, scope_id=scope,
+                                      reason=reason)
+    assert _state(scope) == before
 
     _control(control.backfill_context_pack_index, scope_id=scope)
     plan = _control(control.purge_context_packs, scope_id=scope, older_than="90d", apply=False)
@@ -289,7 +302,26 @@ def test_purge_plans_without_writing_refuses_unindexed_packs_and_deletes_whole_e
     assert again["status"] == "nothing_to_purge" and again["packs"]["rows"] == 0
 
 
-def test_purge_aborts_the_whole_transaction_when_a_pack_no_longer_matches_its_index_row(world):
+def test_a_purge_row_only_authorizes_the_transaction_that_wrote_it_whatever_txid_it_was_given(world):
+    scope = world.scope
+    old = _copy(world, days=200)
+    _control(control.backfill_context_pack_index, scope_id=scope)
+    ahead = 50
+    with _owner(scope) as conn:  # 属主预填以后 50 个事务号的清理行
+        own = conn.execute("SELECT txid_current() AS t").fetchone()["t"]
+        stored = {conn.execute(
+            """INSERT INTO gov_world_context_pack_purges (scope_id, older_than, row_count, txid, actor_label, reason)
+               VALUES (%s, clock_timestamp(), 1, %s, 'test', %s) RETURNING txid""",
+            (scope, own + n, REASON)).fetchone()["txid"] for n in range(1, ahead + 1)}
+    assert stored == {own}
+    with _owner(scope) as conn:  # 下一个事务的号落在预填的范围里，也放行不了
+        later = conn.execute("SELECT txid_current() AS t").fetchone()["t"]
+        _gate_refuses(conn, "DELETE FROM gov_world_context_packs WHERE scope_id=%s AND context_pack_id=%s", (scope, old))
+    assert own < later <= own + ahead
+    assert old in _packs(scope)
+
+
+def test_purge_skips_packs_that_no_longer_match_their_index_row_and_exits_non_zero(world, capsys, monkeypatch):
     scope = world.scope
     good = _copy(world, days=150)
     _control(control.backfill_context_pack_index, scope_id=scope)
@@ -301,8 +333,32 @@ def test_purge_aborts_the_whole_transaction_when_a_pack_no_longer_matches_its_in
                SELECT context_pack_id, scope_id, principal_id, object_id, created_at, '{}'::jsonb, 0, %s,
                       ARRAY[pack->>'start']
                  FROM gov_world_context_packs WHERE context_pack_id=%s""", ("0" * 64, bad))
+    skipped = {"count": 1, "context_pack_ids": [bad]}
     before = _state(scope)
-    message = _refused("CONTEXT_PACK_DIGEST_MISMATCH", control.purge_context_packs, scope_id=scope, older_than="90d",
-                       apply=True)
-    assert bad in message
-    assert _state(scope) == before and {good, bad} <= _packs(scope)
+    plan = _control(control.purge_context_packs, scope_id=scope, older_than="90d", apply=False)
+    assert _state(scope) == before
+    assert plan["status"] == "plan" and plan["digest_mismatch"] == skipped and plan["packs"]["rows"] >= 1
+
+    monkeypatch.setattr(sys, "argv", ["tkos-governed-control", "purge-context-packs", "--scope", scope,
+                                      "--older-than", "90d", "--reason", REASON, "--apply"])
+    with pytest.raises(SystemExit) as exited:
+        control.main()
+    assert exited.value.code == 3
+    done = json.loads(capsys.readouterr().out)
+    assert done["ok"] and done["status"] == "partial" and done["digest_mismatch"] == skipped
+    assert done["packs"]["rows"] == plan["packs"]["rows"]
+    left = _packs(scope)
+    assert bad in left and good not in left
+    with _owner(scope) as conn:
+        purge = conn.execute("SELECT * FROM gov_world_context_pack_purges WHERE purge_id=%s",
+                             (done["purge_id"],)).fetchone()
+        event = conn.execute("""SELECT detail FROM gov_protocol_control_events
+                                 WHERE scope_id=%s AND event_type='context_packs_purged' AND detail->>'purge_id'=%s""",
+                             (scope, done["purge_id"])).fetchone()
+    assert purge["row_count"] == done["packs"]["rows"] and event["detail"]["digest_mismatch"] == skipped
+
+    # 只剩对不上的：什么都不删、不记清理行，状态仍是 partial
+    after = _state(scope)
+    again = _control(control.purge_context_packs, scope_id=scope, older_than="90d", apply=True)
+    assert again["status"] == "partial" and again["packs"]["rows"] == 0 and again["digest_mismatch"] == skipped
+    assert "purge_id" not in again and _state(scope) == after

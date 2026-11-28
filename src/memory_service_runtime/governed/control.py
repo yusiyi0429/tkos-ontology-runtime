@@ -989,6 +989,7 @@ def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]
 # 栅栏：两者只碰已经提交的包，拿栅栏会让这段时间里这家公司的治理动作全部排队。
 
 RETENTION_DAYS = 90
+RETENTION_MIN_DAYS = 30  # 规则分的 later_read 读 30 天内的包（scripts/rule_scores/，ADR-0030 决定 1）
 RETENTION_DAYS_TEXT = re.compile(r"([1-9][0-9]{0,4})d")
 _PACK_BATCH = 200
 
@@ -997,19 +998,18 @@ def _retention_lock(conn: psycopg.Connection, scope_id: str) -> None:
     conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s)::bigint)", (f"context-pack-retention:{scope_id}",))
 
 
-def _pack_batches(conn: psycopg.Connection, scope_id: str,
-                  ids: list[Any]) -> Iterator[tuple[list[Any], list[dict[str, Any]]]]:
-    """按批取整包：每批 _PACK_BATCH 个 id 与它们的整行。"""
+def _pack_batches(conn: psycopg.Connection, scope_id: str, ids: list[Any]) -> Iterator[list[dict[str, Any]]]:
+    """按批取整包：每批 _PACK_BATCH 个 id 的整行。"""
     for offset in range(0, len(ids), _PACK_BATCH):
-        chunk = ids[offset:offset + _PACK_BATCH]
-        yield chunk, conn.execute(
+        yield conn.execute(
             "SELECT * FROM gov_world_context_packs WHERE scope_id=%s AND context_pack_id = ANY(%s::uuid[])",
-            (scope_id, chunk)).fetchall()
+            (scope_id, ids[offset:offset + _PACK_BATCH])).fetchall()
 
 
 def backfill_context_pack_index(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     """给还没有索引行的上下文包补上索引行：迁移 0070 之前落的包，以及 0.1、0.2 的取上下文落的包（冻结的模块
     不写索引）。只补缺的，已有的不动，重跑收敛；算法与取上下文时写的同一份（world_context_pack_index）。"""
+    _read_terms(args)
     _begin(conn, args.scope_id)
     _require_scope(conn, args.scope_id)
     _retention_lock(conn, args.scope_id)
@@ -1018,7 +1018,7 @@ def backfill_context_pack_index(conn: psycopg.Connection, args: argparse.Namespa
             WHERE p.scope_id=%s AND NOT EXISTS (SELECT 1 FROM gov_world_context_pack_index i
                                                  WHERE i.scope_id=p.scope_id AND i.context_pack_id=p.context_pack_id)
             ORDER BY p.created_at, p.context_pack_id""", (args.scope_id,)).fetchall()]
-    for _, rows in _pack_batches(conn, args.scope_id, ids):
+    for rows in _pack_batches(conn, args.scope_id, ids):
         for row in rows:
             world_context_pack_index.write(
                 conn, scope_id=row["scope_id"], context_pack_id=row["context_pack_id"],
@@ -1034,13 +1034,17 @@ def backfill_context_pack_index(conn: psycopg.Connection, args: argparse.Namespa
 
 def purge_context_packs(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     """删掉早于 --older-than 的整个上下文包，索引行留下（ADR-0030）。默认只出计划，在只读事务里：要删的包数、
-    占用与最早最晚的时刻，以及早于阈值却还没有索引行的包数。加 --apply 才删：还有没索引的过期包就拒绝（先跑
-    backfill-context-pack-index）；先记一行清理（包表的闸门只认本事务记的这一行），再逐包按索引行核 content_digest，
-    有一个对不上就整个事务放弃，什么都不删。"""
+    占用与最早最晚的时刻，早于阈值却还没有索引行的包数，以及摘要与索引行对不上的包。加 --apply 才删：还有没索引的过期包
+    就拒绝（先跑 backfill-context-pack-index）；先记一行清理（包表的闸门只认本事务记的这一行），再删摘要对得上的包。
+    对不上的包不删，id 与条数列在输出里，状态是 partial，命令以 3 退出（main），好让人看到。"""
     given = RETENTION_DAYS_TEXT.fullmatch(args.older_than)
     if given is None:
         _fail("INVALID_REQUEST", "--older-than must be a whole number of days, such as 90d.")
     days = int(given.group(1))
+    if days < RETENTION_MIN_DAYS:
+        _fail("RETENTION_BELOW_MINIMUM", f"--older-than must be at least {RETENTION_MIN_DAYS}d: rule scoring's "
+                                         f"later_read reads the last {RETENTION_MIN_DAYS} days of context packs.")
+    _read_terms(args)
     if not args.apply:
         conn.execute("SET TRANSACTION READ ONLY")
     _begin(conn, args.scope_id)
@@ -1055,38 +1059,39 @@ def purge_context_packs(conn: psycopg.Connection, args: argparse.Namespace) -> d
             WHERE p.scope_id=%s AND p.created_at < %s
             ORDER BY p.created_at, p.context_pack_id""", (args.scope_id, older_than)).fetchall()
     indexed = {row["context_pack_id"]: row for row in expired if row["content_digest"] is not None}
+    # 摘要对不上的包不删也不放弃：索引行不可改，包又只能经清理删，放弃整个事务会让以后每次 --apply 都卡在它上面。
+    mismatched = {row["context_pack_id"] for rows in _pack_batches(conn, args.scope_id, list(indexed)) for row in rows
+                  if world_context_pack_index.content_digest(row["pack"], row["plan"], row["coverage"], row["budget"])
+                  != indexed[row["context_pack_id"]]["content_digest"]}
+    doomed = [row for pack_id, row in indexed.items() if pack_id not in mismatched]
     plan = {"scope_id": args.scope_id, "days": days, "older_than": older_than,
-            "packs": {"rows": len(indexed), "bytes": sum(row["bytes"] for row in indexed.values()),
-                      "oldest": min((row["created_at"] for row in indexed.values()), default=None),
-                      "newest": max((row["created_at"] for row in indexed.values()), default=None)},
-            "unindexed": len(expired) - len(indexed)}
+            "packs": {"rows": len(doomed), "bytes": sum(row["bytes"] for row in doomed),
+                      "oldest": min((row["created_at"] for row in doomed), default=None),
+                      "newest": max((row["created_at"] for row in doomed), default=None)},
+            "unindexed": len(expired) - len(indexed),
+            "digest_mismatch": {"count": len(mismatched), "context_pack_ids": sorted(map(str, mismatched))}}
     if not args.apply:
         return {**plan, "status": "plan"}
     if plan["unindexed"]:
         _fail("INVALID_STATE", f"{plan['unindexed']} expired context packs have no index row yet; "
                                "run backfill-context-pack-index first.")
-    if not indexed:
-        return {**plan, "status": "nothing_to_purge"}
+    if not doomed:
+        return {**plan, "status": "partial" if mismatched else "nothing_to_purge"}
     purge_id = str(conn.execute(
         """INSERT INTO gov_world_context_pack_purges (scope_id, older_than, row_count, actor_label, reason)
            VALUES (%s,%s,%s,%s,%s) RETURNING purge_id""",
-        (args.scope_id, older_than, len(indexed), args.actor, args.reason)).fetchone()["purge_id"])
-    deleted = 0
-    for chunk, rows in _pack_batches(conn, args.scope_id, list(indexed)):
-        for row in rows:
-            digest = world_context_pack_index.content_digest(row["pack"], row["plan"], row["coverage"], row["budget"])
-            if digest != indexed[row["context_pack_id"]]["content_digest"]:
-                _fail("CONTEXT_PACK_DIGEST_MISMATCH", f"Context pack {row['context_pack_id']} no longer matches its "
-                                                      "index row; nothing was deleted.")
-        deleted += conn.execute(
-            "DELETE FROM gov_world_context_packs WHERE scope_id=%s AND context_pack_id = ANY(%s::uuid[])",
-            (args.scope_id, chunk)).rowcount
-    if deleted != len(indexed):
-        _fail("INVALID_STATE", f"Deleted {deleted} context packs, planned {len(indexed)}; nothing was deleted.")
+        (args.scope_id, older_than, len(doomed), args.actor, args.reason)).fetchone()["purge_id"])
+    ids = [row["context_pack_id"] for row in doomed]
+    deleted = sum(conn.execute(
+        "DELETE FROM gov_world_context_packs WHERE scope_id=%s AND context_pack_id = ANY(%s::uuid[])",
+        (args.scope_id, ids[offset:offset + _PACK_BATCH])).rowcount for offset in range(0, len(ids), _PACK_BATCH))
+    if deleted != len(doomed):
+        _fail("INVALID_STATE", f"Deleted {deleted} context packs, planned {len(doomed)}; nothing was deleted.")
     _audit(conn, args.scope_id, "context_packs_purged", jsonable({
         "purge_id": purge_id, "days": days, "older_than": older_than, "rows": deleted,
-        "bytes": plan["packs"]["bytes"], "reason": args.reason}), args.actor)
-    return {**plan, "status": "purged", "purge_id": purge_id}
+        "bytes": plan["packs"]["bytes"], "digest_mismatch": plan["digest_mismatch"], "reason": args.reason}),
+        args.actor)
+    return {**plan, "status": "partial" if mismatched else "purged", "purge_id": purge_id}
 
 
 # ------------------------------------------------------------ credentials
@@ -1933,6 +1938,8 @@ def main() -> None:
             report = handler(conn, args)
         report = {"ok": True, "command": args.command, **jsonable(report)}
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
+        if report.get("status") == "partial":  # 已提交，但有一部分没做（purge-context-packs 跳过的包）：以 3 退出
+            raise SystemExit(3)
     except ControlError as exc:
         print(json.dumps({"ok": False, "command": args.command,
                           "error": {"code": exc.code, "message": exc.message}},

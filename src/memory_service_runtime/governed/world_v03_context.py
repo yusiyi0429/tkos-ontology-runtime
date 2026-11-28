@@ -928,12 +928,13 @@ def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest) -> 
     coverage = cover(packed, carried, cut_events(result["trimmed"]))
     row = conn.execute(
         """INSERT INTO gov_world_context_packs (scope_id, principal_id, object_id, question, pack, plan, coverage, budget)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING context_pack_id, created_at""",
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING context_pack_id, created_at, pack, plan, coverage, budget""",
         (ctx.scope_id, ctx.principal_id, object_id, request.question, Jsonb(context_pack), Jsonb(plan), Jsonb(coverage),
          Jsonb(usage))).fetchone()
+    # 索引按存进库的四列算：jsonb 会改写一部分浮点数（如 1e16 读回是整数），按内存里的对象算，清理时就对不上。
     world_context_pack_index.write(conn, scope_id=ctx.scope_id, context_pack_id=row["context_pack_id"],
                                    principal_id=ctx.principal_id, object_id=object_id, created_at=row["created_at"],
-                                   pack=context_pack, plan=plan, coverage=coverage, budget=usage)
+                                   pack=row["pack"], plan=row["plan"], coverage=row["coverage"], budget=row["budget"])
     return {"contract_version": CONTRACT_VERSION, "context_pack_id": str(row["context_pack_id"]),
             "created_at": utc_text(row["created_at"].isoformat()), "object_id": object_id, "question": request.question,
             "context_pack": context_pack, "plan": plan, "coverage": coverage, "budget": usage}

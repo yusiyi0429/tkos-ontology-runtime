@@ -35,6 +35,11 @@ def ref(n: int) -> str:
     return f"event:{event(n)['event_id']}"
 
 
+def stored(params: tuple) -> dict:
+    """落包的 INSERT 读回存进去的四列（RETURNING），索引按它们算。"""
+    return dict(zip(("pack", "plan", "coverage", "budget"), (value.obj for value in params[4:8])))
+
+
 class Conn:
     def execute(self, sql, params=()):
         sql = " ".join(sql.split())
@@ -44,7 +49,8 @@ class Conn:
             rows = [REVISION]
         elif sql.startswith("INSERT INTO gov_world_context_packs"):
             rows = [{"context_pack_id": "00000000-0000-4000-8000-000000000099",
-                     "created_at": datetime(2026, 11, 5, tzinfo=timezone.utc)}]
+                     "created_at": datetime(2026, 11, 5, tzinfo=timezone.utc),
+                     **stored(params)}]
         elif sql.startswith("INSERT INTO gov_world_context_pack_index"):  # 索引行（迁移 0070）
             rows = []
         else:
@@ -142,7 +148,8 @@ class Chain:
             rows = [{"revision_id": params[1], "object_id": object_id, "object_version": 1,
                      "payload": {"title": object_type, "external_refs": [], "blocks": {}, **pinned}}]
         elif sql.startswith("INSERT INTO gov_world_context_packs"):
-            rows = [{"context_pack_id": uid(99), "created_at": datetime(2026, 11, 20, tzinfo=timezone.utc)}]
+            rows = [{"context_pack_id": uid(99), "created_at": datetime(2026, 11, 20, tzinfo=timezone.utc),
+                     **stored(params)}]
         elif sql.startswith("INSERT INTO gov_world_context_pack_index"):  # 索引行（迁移 0070）
             rows = []
         else:

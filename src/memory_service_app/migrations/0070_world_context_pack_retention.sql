@@ -13,14 +13,15 @@
 --     留下的比它替代的整包还大（ADR-0030 的实测）。取上下文在落包的同一事务里写（world_v03_context），本迁移之前的包
 --     和 0.1、0.2 的取上下文落的包由控制面 backfill-context-pack-index 补（摘要要按 canon 算，SQL 算不了）。
 --     与包同权：scope 内可读可写，同 0036 对包表的做法。
---   * gov_world_context_pack_purges：控制面 purge-context-packs --apply 每次一行，txid 记下写它的事务。scope 内可读，
+--   * gov_world_context_pack_purges：控制面 purge-context-packs --apply 每次一行，txid 记下写它的事务。txid 由插入触发器
+--     定成 txid_current()，插入时给的值不算：否则属主预先写一行、填一个以后的事务号，就能给那个事务放行。scope 内可读，
 --     只有控制面能写（同 0063 的结构策略表）。
 --
 -- 包表的 UPDATE、DELETE 触发器从 gov_reject_mutation() 换成 gov_world_context_pack_gate()：UPDATE 一律拒绝；DELETE
 -- 只在放行理由成立时放行，现在只有一个理由，即到期清理（gov_world_context_pack_purge_allows）：控制面身份，本事务给这个
 -- scope 记了一行清理，包早于那一行的 older_than，且它的索引行在。以后的擦除迁移在闸门里加第二个理由，不另换触发器。
 -- 拒绝时的报错与 SQLSTATE 同 gov_reject_mutation()（55000），已有的「连属主也改不了」验收照样成立。
--- 索引里的 content_digest 与整包一致由清理命令在删之前逐包核（SQL 算不了 canon），对不上整个事务放弃。
+-- 索引里的 content_digest 与整包一致由清理命令在删之前逐包核（SQL 算不了 canon），对不上的包跳过不删。
 --
 -- 授权：迁移里只补到「与包同权」，同 0061 的做法：能读包的角色能读索引，能写包的角色能写它（取上下文以应用角色的
 -- 身份写）；清理表不在迁移里授权。之后按 db_admin.expected_privileges：清理表是控制面表（只 SELECT），索引表是 gov_
@@ -46,7 +47,7 @@ CREATE TABLE gov_world_context_pack_purges (
     scope_id     uuid NOT NULL REFERENCES gov_scopes (scope_id),
     older_than   timestamptz NOT NULL,
     row_count    integer NOT NULL CHECK (row_count >= 0),
-    txid         bigint NOT NULL DEFAULT txid_current(),
+    txid         bigint NOT NULL,
     actor_label  text NOT NULL CHECK (length(btrim(actor_label)) BETWEEN 1 AND 200),
     reason       text NOT NULL CHECK (length(btrim(reason)) BETWEEN 5 AND 2000),
     recorded_at  timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -71,6 +72,17 @@ CREATE POLICY gov_world_context_pack_purges_scope ON gov_world_context_pack_purg
     WITH CHECK (gov_control_plane_on());
 CREATE TRIGGER trg_gov_world_context_pack_purges_append_only BEFORE UPDATE OR DELETE ON gov_world_context_pack_purges
     FOR EACH ROW EXECUTE FUNCTION gov_reject_mutation();
+
+-- 清理行只给写它的事务放行：txid 一律取本事务的，插入时给的值不算。
+CREATE FUNCTION gov_world_context_pack_purge_txid() RETURNS trigger
+LANGUAGE plpgsql AS $purge_txid$
+BEGIN
+    NEW.txid := txid_current();
+    RETURN NEW;
+END
+$purge_txid$;
+CREATE TRIGGER trg_gov_world_context_pack_purges_txid BEFORE INSERT ON gov_world_context_pack_purges
+    FOR EACH ROW EXECUTE FUNCTION gov_world_context_pack_purge_txid();
 
 DO $grants$
 DECLARE grantee_name text;

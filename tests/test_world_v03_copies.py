@@ -111,6 +111,7 @@ COPIES = {
         "WorldExecution.pin",  # 更正、撤销委托、事件引用都认升级前的 0.2 事件（第 1.4 节）
         # 不是契约改动：按 id 找到的引用对象记下来，看不见的按不存在答（ADR-0029）
         "WorldExecution.authorize", "WorldExecution.authorize_refresh_state",
+        "WorldExecution.check_versions", "WorldExecution.check_external_refs",  # 期望版本、外部引用冲突同上
     }),
 }
 

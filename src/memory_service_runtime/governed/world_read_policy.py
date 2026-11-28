@@ -512,9 +512,10 @@ class Reading:
         return self.output(_event_views(self, views), views)
 
     def unseen(self, head: Mapping[str, Any]) -> bool:
-        """写路径点名或引用的对象调用者看不见（none），按不存在答（refusals_as_not_found、WorldExecution.pin）。状态快照的
-        主体调用者能 full 读时不算：快照随主体给（取对象的最新状态与问题），问题的承接人凭 R4a 读主受影响对象，记承接、处置
-        时引用的正是问题所在的快照。"""
+        """写路径点名或引用的对象调用者看不见（none），按不存在答（refusals_as_not_found、WorldExecution.pin、check_versions）。
+        状态快照有一个例外：主体调用者能 full 读、而它正是主体读投影里给出的那几条（最新状态快照，或还没处置的问题所在的
+        快照）时不算看不见：问题的承接人凭 R4a 读主受影响对象，记承接、处置时引用的正是问题所在的快照。主体更早的快照仍按
+        看不见答。"""
         if self.judge(head).level is not Access.NONE:
             return False
         if head["object_type"] not in OWN_DOMAIN_ONLY:
@@ -523,8 +524,13 @@ class Reading:
             """SELECT r.payload->'subject_ref'->>'object_id' AS subject FROM gov_objects o JOIN gov_object_revisions r
                  ON r.scope_id=o.scope_id AND r.revision_id=o.latest_revision_id
                 WHERE o.scope_id=%s AND o.object_id=%s""", (self.ctx.scope_id, head["object_id"])).fetchone()
-        return row is None or row["subject"] is None or self.judge_ids([row["subject"]])[
-            row["subject"]].level is not Access.FULL
+        if row is None or row["subject"] is None or self.judge_ids([row["subject"]])[
+                row["subject"]].level is not Access.FULL:
+            return True
+        latest = readers.latest_snapshot(self.conn, self.ctx, row["subject"])
+        shown = {latest and latest["object_id"]} | {
+            issue["issue_ref"]["object_id"] for issue in readers.open_issues(self.conn, self.ctx, row["subject"])}
+        return str(head["object_id"]) not in shown
 
     def unseen_event(self, event_id: str) -> bool:
         """写路径引用的事件调用者看不见（没有一个主体对象能 full 读）。"""
@@ -555,12 +561,13 @@ class Reading:
 
     def _formal_heads(self, object_ids: Iterable[str], *, effective_only: bool = False) -> dict[str, dict[str, Any]]:
         """低于 full 的读者看到的表头取哪一修订：正式内容指针那一修订（没有时最新修订，effective_only 时不给）的修订序号、
-        修订 id 与标题。"""
+        修订 id、标题与 parent_ref。"""
         ids = sorted(set(object_ids))
         pointer = "o.effective_revision_id" if effective_only else "COALESCE(o.effective_revision_id, o.latest_revision_id)"
         return {str(row["object_id"]): {"version": row["version"], "revision_id": str(row["revision_id"]),
-                                        "title": row["title"]} for row in self.conn.execute(
-            f"""SELECT o.object_id, r.object_version AS version, r.revision_id, r.payload->>'title' AS title
+                                        "title": row["title"], "parent_ref": row["parent_ref"]} for row in self.conn.execute(
+            f"""SELECT o.object_id, r.object_version AS version, r.revision_id, r.payload->>'title' AS title,
+                       r.payload->'parent_ref' AS parent_ref
                   FROM gov_objects o JOIN gov_object_revisions r ON r.scope_id=o.scope_id AND r.revision_id={pointer}
                  WHERE o.scope_id=%s AND o.object_id = ANY(%s::uuid[])""", (self.ctx.scope_id, ids)).fetchall()} \
             if ids else {}
@@ -856,10 +863,22 @@ def _formal(head: Mapping[str, Any], business: dict[str, Any]) -> tuple[dict[str
 
 
 def _shape_children(reading: Reading, target: Target, view: dict[str, Any]) -> dict[str, Any]:
-    """取子对象：只列 full 与 formal 的子对象，不计条数（同列对象）。"""
+    """取子对象：只列 full 与 formal 的子对象，不计条数（同列对象）。只到 formal 的子对象按它正式内容指针那一修订给标题、
+    修订序号、id 与 parent_ref，那一修订的 parent_ref 不指向这个对象的不列。"""
     levels = reading.judge_ids(child["object_id"] for child in view["children"])
-    kept = [child for child in view["children"] if _listable(child, levels[child["object_id"]])]
-    reading._hide("children", [child["object_id"] for child in view["children"] if child not in kept])
+    listed = [child for child in view["children"] if _listable(child, levels[child["object_id"]])]
+    heads = reading._formal_heads(child["object_id"] for child in listed
+                                  if levels[child["object_id"]].level is not Access.FULL)
+    kept = []
+    for child in listed:
+        head = heads.get(child["object_id"])
+        if head is None:
+            kept.append(child)
+        elif (head["parent_ref"] or {}).get("object_id") == view["object_id"]:
+            kept.append({**child, "title": head["title"], "version": head["version"], "revision_id": head["revision_id"],
+                         "ref": f"{child['object_id']}@{head['version']}", "parent_ref": readers.cited(head["parent_ref"])})
+    kept_ids = {child["object_id"] for child in kept}
+    reading._hide("children", [child["object_id"] for child in view["children"] if child["object_id"] not in kept_ids])
     return {**view, "children": kept}
 
 

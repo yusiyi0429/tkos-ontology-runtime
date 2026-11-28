@@ -296,15 +296,18 @@ class WorldExecution(ActionExecution):
         查找走迁移 0039 的 external_refs 索引。"""
         for ref in self.payload.get("external_refs") or []:
             row = self.conn.execute(
-                """SELECT o.object_id FROM gov_objects o JOIN gov_object_revisions r
+                """SELECT o.object_id, o.object_type, o.domain_id FROM gov_objects o JOIN gov_object_revisions r
                      ON r.scope_id=o.scope_id AND r.revision_id=o.latest_revision_id
                     WHERE o.scope_id=%s AND r.payload ? 'external_refs' AND r.payload->'external_refs' @> %s
                       AND o.object_id IS DISTINCT FROM %s::uuid
                     LIMIT 1""",
                 (self.ctx.scope_id, Jsonb([{"system": ref["system"], "id": ref["id"]}]), object_id)).fetchone()
             if row is not None:
+                # 装了 enforce 读策略、占着它的对象调用者看不见：只说有冲突，不写是哪个对象（ADR-0029）。
+                reads = self.reads()
+                holder = "another object" if reads is not None and reads.unseen(row) else f"object {row['object_id']}"
                 _fail("INVALID_STATE", f"The external reference ({ref['system']}, {ref['id']}) already points to "
-                                       f"object {row['object_id']} in this scope.")
+                                       f"{holder} in this scope.")
 
     def require_declaration(self, object_type: str | None = None) -> None:
         """写入声明只对 Agent 强制（契约第 9.3 节）；Agent 的修订触及正式块、正式属性时必须要求人工验收，
@@ -1073,8 +1076,8 @@ class WorldExecution(ActionExecution):
 
     def reads(self) -> world_read_policy.Reading | None:
         """装了 enforce 读策略的 scope 上调用者的读判级（ADR-0029），一次动作装一次；没装或 shadow 是 None。钉引用（pin）与
-        按 id 找引用对象（referenced_head）时，调用者看不见的按不存在答：引用看不见的对象不能写成功，也试不出它在不在、
-        是第几版。"""
+        按 id 找引用对象（referenced_head）、核期望版本（check_versions）时，调用者看不见的按不存在答：引用看不见的对象
+        写不成功，答复（状态码与消息）与不存在时相同；耗时等侧信道不在保证之内。"""
         if not hasattr(self, "_reads"):
             self._reads = world_read_policy.enforcing(self.conn, self.ctx)
         return self._reads
@@ -1249,12 +1252,16 @@ class WorldExecution(ActionExecution):
         return None
 
     def check_versions(self) -> None:
-        """锁定并核对期望版本。world 读按 scope（契约第 15.1 节），不走内核 object_row 的域级读策略。"""
+        """锁定并核对期望版本。world 读按 scope（契约第 15.1 节），不走内核 object_row 的域级读策略；装了 enforce 读策略的
+        scope 上，期望版本里调用者看不见的对象在比版本之前就按不存在答（同 head_and_binding 的 404）。"""
         expected = {item.object_id: item.expected_version for item in self.request.expected_versions}
         if self.request.target:
             expected[self.request.target.object_id] = self.request.target.expected_version
+        reads = self.reads()
         for object_id in sorted(expected):
-            head_and_binding(self.conn, self.ctx, object_id)
+            head = head_and_binding(self.conn, self.ctx, object_id)[0]
+            if reads is not None and reads.unseen(head):  # 看不见的按不存在答，先于比版本，答复不随版本对错而变（ADR-0029）
+                raise GovernedError("NOT_FOUND")
             self.heads[object_id] = db.jsonable(self.conn.execute(
                 "SELECT * FROM gov_objects WHERE scope_id=%s AND object_id=%s FOR UPDATE",
                 (self.ctx.scope_id, object_id)).fetchone())

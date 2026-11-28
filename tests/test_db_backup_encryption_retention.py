@@ -98,8 +98,9 @@ def test_each_dump_gets_a_different_key(box, tmp_path) -> None:
     assert first["sha256"] != second["sha256"] and first["plain_sha256"] == second["plain_sha256"]
 
 
-def test_a_failed_dump_leaves_no_plaintext_and_no_key(box) -> None:
-    (Path(box["env"]["PATH"].split(":")[0]) / "pg_dump").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+@pytest.mark.parametrize("failing", ["pg_dump", "pg_restore"])
+def test_a_failed_dump_leaves_no_plaintext_and_no_key(box, failing) -> None:
+    (Path(box["env"]["PATH"].split(":")[0]) / failing).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
     done = run(box, "dump")
     assert done.returncode != 0
     assert list(box["backups"].iterdir()) == [] and list(box["keys"].iterdir()) == []
@@ -159,6 +160,25 @@ def test_retention_plans_by_default_and_deletes_only_expired_dumps_and_their_key
     assert _tree(box["backups"], box["keys"]) == set(kept) | {stray}
     again = json.loads(run(box, "prune", "--apply").stdout.strip().splitlines()[-1])
     assert (again["dumps"], again["keys"]) == (0, 0)  # 再跑一遍无事可做
+
+
+def test_retention_deletes_what_an_interrupted_dump_left_behind_by_the_time_in_its_name(box) -> None:
+    """导出被 kill -9 时 trap 不跑：明文、半截密文和钥匙的 .partial 留在盘上，到期一样删，没到期的不碰。"""
+    def leave(days_ago: float, subdir: str = "world-ontology-run") -> list[Path]:
+        base = f"{DB}-{_stamp(days_ago)}"
+        (box["backups"] / subdir).mkdir(exist_ok=True)
+        (box["keys"] / subdir).mkdir(exist_ok=True)
+        files = [box["backups"] / subdir / f"{base}.dump.partial", box["backups"] / subdir / f"{base}.dump.enc.partial",
+                 box["keys"] / subdir / f"{base}.key.partial", box["backups"] / f"{base}.dump.partial"]
+        for path in files:
+            path.write_text("synthetic\n", encoding="utf-8")
+        return files
+    expired, kept = leave(31), leave(1)
+    applied = run(box, "prune", "--apply")
+    assert applied.returncode == 0, applied.stdout + applied.stderr
+    summary = json.loads(applied.stdout.strip().splitlines()[-1])
+    assert summary["partials"] == len(expired) and (summary["dumps"], summary["keys"]) == (0, 0)
+    assert _tree(box["backups"], box["keys"]) == set(kept)
 
 
 def test_retention_needs_no_database_and_takes_its_days_from_the_environment(box) -> None:

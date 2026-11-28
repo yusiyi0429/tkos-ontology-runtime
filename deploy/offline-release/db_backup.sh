@@ -8,7 +8,8 @@
 #                               （换版套件 h2 先建好这一趟的备份目录）。每份一把随机钥匙：/backup-keys[/子目录]/<库名>-<UTC 时间>.key，
 #                               0400，不打印
 #   db_backup.sh prune [--apply]  保留期：列出文件名里的 UTC 时间早于「现在减 BACKUP_RETENTION_DAYS 天」（默认 30）的导出与钥匙；
-#                               不带 --apply 只出计划，带了才删导出（连同 .sha256、.toc）并销毁钥匙。不要连接串，不连库
+#                               不带 --apply 只出计划，带了才删导出（连同 .sha256、.toc）并销毁钥匙；导出被打断留下的 .partial
+#                               （明文、半截密文、钥匙）同样按名字里的时间删。不要连接串，不连库
 #   db_backup.sh psql <参数…>   以备份身份跑 psql（强制只读事务），供换版套件取快照和指纹用
 #
 # 加密（遗忘第一期，2026-11-28 定：每日一份、滚动保留 30 天、加密、到期销毁钥匙）：pg_dump 照旧先写成普通文件（管道写出的
@@ -42,16 +43,16 @@ CIPHER='-aes-256-cbc -md sha256 -pbkdf2 -iter 10000'
 
 # 文件名里的 UTC 时间（YYYYMMDDTHHMMSSZ，去掉 T、Z 是 14 位数）早于 cutoff 就过期；名字不合规的文件不碰。
 expired() {
-  stamp=$(printf '%s' "${1##*/}" | sed -nE 's/^[a-z][a-z0-9_]*-([0-9]{8})T([0-9]{6})Z\.(dump|dump\.enc|key)$/\1\2/p')
+  stamp=$(printf '%s' "${1##*/}" | sed -nE 's/^[a-z][a-z0-9_]*-([0-9]{8})T([0-9]{6})Z\.(dump|dump\.enc|key)(\.partial)?$/\1\2/p')
   [ -n "$stamp" ] && [ "$stamp" -lt "$cutoff" ]
 }
 
-# 列出（--apply 时删掉）$1 目录里名字以 $2 结尾的过期文件，$3 是类别（dump 或 key）；过期的个数记在 count。
+# 列出（--apply 时删掉）$1 目录里名字以 $2 结尾的过期文件，$3 是类别（dump、key，或只删它自己的 partial）；过期的个数记在 count。
 # 只看目录本身和下面一层子目录（h2 每趟一个子目录），路径形状不对的不碰。
 sweep() {
   count=0
   list=$(cd "$1" && find . -maxdepth 2 -type f -name "*$2" \
-    | grep -E "^\./([A-Za-z0-9][A-Za-z0-9._-]*/)?[a-z][a-z0-9_]*-[0-9]{8}T[0-9]{6}Z\.(dump|dump\.enc|key)\$" | sort) || true
+    | grep -E "^\./([A-Za-z0-9][A-Za-z0-9._-]*/)?[a-z][a-z0-9_]*-[0-9]{8}T[0-9]{6}Z\.(dump|dump\.enc|key)(\.partial)?\$" | sort) || true
   while IFS= read -r rel; do
     [ -n "$rel" ] && expired "$rel" || continue
     count=$((count + 1))
@@ -83,9 +84,14 @@ prune() {
   sweep "$BACKUP_DIR" .dump.enc dump
   dumps=$((dumps + count))
   sweep "$BACKUP_KEY_DIR" .key key
+  keys=$count
+  sweep "$BACKUP_DIR" .partial partial
+  partials=$count
+  sweep "$BACKUP_KEY_DIR" .partial partial
+  partials=$((partials + count))
   applied=false
   [ "$apply" = no ] || applied=true
-  echo "{\"ok\":true,\"operation\":\"prune\",\"applied\":$applied,\"retention_days\":$days,\"cutoff\":\"$limit\",\"dumps\":$dumps,\"keys\":$count}"
+  echo "{\"ok\":true,\"operation\":\"prune\",\"applied\":$applied,\"retention_days\":$days,\"cutoff\":\"$limit\",\"dumps\":$dumps,\"keys\":$keys,\"partials\":$partials}"
 }
 
 # 保留期只动文件：不要连接串，也不连库
@@ -182,8 +188,9 @@ case $OPERATION in
     for path in "$out" "$out.partial" "$plain" "$toc" "$key" "$key.partial"; do
       [ ! -e "$path" ] || fail dump_exists
     done
-    # 中途失败不留明文和半成品。钥匙先于密文改名：最坏留下一把没有导出的钥匙，到期照样删
-    trap 'rm -f "$plain" "$out.partial" "$key.partial"' EXIT
+    # 中途失败不留明文、半成品和目录。钥匙先于密文改名：最坏留下一把没有导出的钥匙，到期照样删。被 kill -9 时 trap 不跑，
+    # 留下的 .partial 由 prune 按名字里的时间删
+    trap 'rm -f "$plain" "$out.partial" "$key.partial" "$toc"' EXIT
     openssl rand -hex 32 > "$key.partial"
     pg_dump --format=custom --compress=9 --no-password --file="$plain"
     [ -s "$plain" ] || fail dump_empty
@@ -198,6 +205,7 @@ case $OPERATION in
     chmod 0400 "$key.partial"
     mv "$key.partial" "$key"
     mv "$out.partial" "$out"
+    trap - EXIT
     (cd "$target" && sha256sum "$name" > "$name.sha256")
     chmod 0400 "$out" "$toc" "$out.sha256"
     bytes=$(wc -c < "$out" | tr -d ' ')

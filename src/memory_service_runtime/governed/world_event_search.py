@@ -5,7 +5,9 @@
 信息、产生它的动作都一样。
 
 - 读的是本 scope 里按 0.2、0.3 记下的事件（``ERAS``，0.3 读侧解释的两段）；0.1 的事件行不在其内。读权限同取事件：scope
-  内有任一生效指派即可读，没有是 403（#163 做了以后跟着收窄）。
+  内有任一生效指派即可读，没有是 403。装了读策略的 scope（ADR-0029）按路由开的 ``Reading``（world_read_policy）收窄：
+  enforce 时只列任一主体对象是 full 的事件，``subject`` 要 full、``cites`` 要可见，否则 404，``q`` 只在可见事件里匹配，
+  不给总数；引用它的事件（cited_by）只留可见的。
 - 筛选都可以不给、可以组合：
   - ``category``：外部事件的类别，取登记里的六类；
   - ``occurred_from``、``occurred_to``：发生时刻的起止，带时区，两端都含；
@@ -26,11 +28,11 @@ from __future__ import annotations
 from typing import Any
 import uuid
 
-from . import db, list_query
+from . import db, list_query, world_read_policy
 from . import world_v03_registry as world_registry
 from .errors import GovernedError
 from .world_common import utc_text
-from .world_v03_readers import ERAS, event_rows, event_views, head_and_binding, mentions
+from .world_v03_readers import ERAS, event_rows, event_views, mentions
 
 ENDPOINT = "world_events"
 # 查询参数的白名单：不认识的与重复的参数一律 INVALID_REQUEST，不静默忽略（同列对象）。
@@ -82,14 +84,16 @@ def _cursor_key(ctx: Any, given: dict[str, Any], cursor: str | None) -> list[Any
     return [list_query.key_timestamp(raw[0]), list_query.key_timestamp(raw[1]), list_query.key_uuid(raw[2])]
 
 
-def find_events(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor: str | None) -> dict[str, Any]:
+def find_events(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor: str | None, *,
+                reading: world_read_policy.Reading) -> dict[str, Any]:
     db._assignments(conn, ctx)  # scope 内没有任何生效指派的调用者是 403（同取事件）
     if given["subject"] is not None:
-        head_and_binding(conn, ctx, given["subject"])  # 不是本 scope 的 world 对象是 404（同取事件）
-    if given["cites"] is not None and conn.execute(
-            "SELECT 1 FROM gov_world_events WHERE scope_id=%s AND event_id=%s",
-            (ctx.scope_id, given["cites"])).fetchone() is None:
-        raise GovernedError("NOT_FOUND")
+        reading.require_full(given["subject"])  # 不是本 scope 的 world 对象、看不见的是 404（同取事件）
+    if given["cites"] is not None:
+        if conn.execute("SELECT 1 FROM gov_world_events WHERE scope_id=%s AND event_id=%s",
+                        (ctx.scope_id, given["cites"])).fetchone() is None:
+            raise GovernedError("NOT_FOUND")
+        reading.require_event(given["cites"])
     key = _cursor_key(ctx, given, cursor)
     where, params = ["e.contract_version = ANY(%s)"], [ERAS]
     for clause, value in (("e.category = %s", given["category"]),
@@ -113,9 +117,13 @@ def find_events(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor: 
     if key is not None:
         where.append("(e.occurred_at, e.recorded_at, e.event_id) > (%s::timestamptz, %s::timestamptz, %s::uuid)")
         params.extend(key)
+    visible = reading.events_condition("e")
+    if visible is not None:
+        where.append(visible[0])
+        params.extend(visible[1])
     rows = event_rows(conn, ctx, " AND ".join(where), params, about=given["subject"], limit=limit + 1)
-    more, rows = len(rows) > limit, rows[:limit]
+    more, rows = len(rows) > limit, reading.searched(rows[:limit])
     last = rows[-1] if rows else None
-    return {"items": event_views(conn, ctx, rows),
+    return {"items": reading.event_views(event_views(conn, ctx, rows)),
             "next_cursor": list_query.encode_cursor(ENDPOINT, ctx, given, [
                 last["occurred_at"], last["recorded_at"], last["event_id"]]) if more and last else None}

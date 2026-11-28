@@ -10,7 +10,7 @@ from uuid import UUID
 import psycopg
 from pydantic import ValidationError
 
-from . import canon, db, readers, service, world_v03_models, world_v03_readers
+from . import canon, db, readers, service, world_read_policy, world_v03_models, world_v03_readers
 from .errors import GovernedError
 from .models import ActionRequest
 from .task_writeback import prepare_change
@@ -125,8 +125,12 @@ def _freshness(view, events):
 
 
 def task_read(task_id: UUID, token: str, max_age_hours: int | None = None):
-    with db.transaction(token) as (conn, ctx):
+    """取 Task（GET /v1/task-writeback/tasks/{task_id}）：装了读策略的 scope 上要对这个 Task full（ADR-0029），读投影与事件
+    同取对象、取事件整形。"""
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "task_writeback_task") as reading:
+        target = reading.require_full(str(task_id))
         view, events, baseline = _task_context(conn, ctx, str(task_id))
+        view, events = reading.object_view(target, view), reading.event_views(events)
         freshness = _freshness(view, events)
         return {"interface_version": INTERFACE_VERSION, "task": view, "baseline": baseline, "freshness": freshness,
                 "quality": inspect_task(view, freshness, events, observed_at=datetime.now(timezone.utc), max_age_hours=max_age_hours)}

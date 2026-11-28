@@ -32,7 +32,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from memory_service_runtime.governed import control, db, world_v03_gates
+from memory_service_runtime.governed import control, db, world_read_policy, world_v03_gates
 from memory_service_runtime.governed import world_v03_registry as registry
 from memory_service_runtime.governed.world_v03_models import GATE_ACTIONS
 from tests.test_world_v03_lifecycle_db import World, _install, _run, provision
@@ -371,7 +371,7 @@ def test_reading_writes_nothing_and_judges_in_a_read_only_transaction(world):
     _read(world, "", "ceo", world.reader)
     assert counts() == before
     with world.session() as (conn, ctx):
-        result = world_v03_gates.pending(conn, ctx, None)
+        result = world_v03_gates.pending(conn, ctx, None, reading=world_read_policy.Reading(conn, ctx, None, "test"))
         assert result["gates"] and conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"] == "on"
         with pytest.raises(psycopg.errors.ReadOnlySqlTransaction), conn.transaction():
             conn.execute("UPDATE gov_scopes SET auth_epoch=auth_epoch WHERE scope_id=%s", (ctx.scope_id,))

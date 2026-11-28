@@ -195,8 +195,9 @@ READS = {"read_object": ("get", ""), "state": ("get", "/state"), "events": ("get
 
 @pytest.fixture
 def api(monkeypatch):
-    """路由挂在假事务上；对象 uid(3) 绑定在 0.3。0.3 的入口记下被谁调用，0.1、0.2 的入口一被调用就失败。"""
-    from memory_service_runtime.governed import db, world_v01_context, world_v02_context, world_v02_legacy
+    """路由挂在假事务上；对象 uid(3) 绑定在 0.3，scope 没有读策略。0.3 的入口记下被谁调用，0.1、0.2 的入口一被调用就失败。"""
+    from memory_service_runtime.governed import (db, world_read_policy, world_v01_context, world_v02_context,
+                                                 world_v02_legacy)
     seen = []
 
     @contextmanager
@@ -212,12 +213,15 @@ def api(monkeypatch):
     def wrong(*args, **kwargs):
         raise AssertionError("a 0.3 object went to the 0.1 or 0.2 read side")
 
-    def listed(conn, ctx, given, limit, cursor):
+    def listed(conn, ctx, given, limit, cursor, *, reading):
         seen.append(("list", limit))
         return {"items": [], "next_cursor": None}
 
     monkeypatch.setattr(db, "transaction", transaction)
-    monkeypatch.setattr(world_v02_readers, "bound_contract", lambda conn, ctx, object_id: V03)
+    monkeypatch.setattr(world_v02_readers, "bound_contract", lambda conn, ctx, object_id: V03)  # 取上下文仍按它分派
+    monkeypatch.setattr(world_v03_readers, "head_and_binding",
+                        lambda conn, ctx, object_id: ({"object_id": object_id}, {"contract_version": V03}))
+    monkeypatch.setattr(world_read_policy, "load", lambda conn, ctx: None)
     for name in READS:
         monkeypatch.setattr(world_v03_readers, name, entry(name))
     for module in (world_v01_readers, world_v02_readers, world_v02_legacy):

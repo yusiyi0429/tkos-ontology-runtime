@@ -198,8 +198,9 @@ export function ageRounds(s, minutes) {
 }
 
 // 会话文件：每条 [角色, 原文]，时刻从 2026-11-17 09:00（UTC+8）起每分钟一条。
-export function transcript(s, agent, messages) {
-  const at = n => new Date(Date.parse('2026-11-17T01:00:00Z') + n * 60000).toISOString();
+// start 缺省是固定时刻；要和「现在往前 N 天」的窗口比较的用例传一个相对现在的时刻，免得日子一过就失效。
+export function transcript(s, agent, messages, start = '2026-11-17T01:00:00Z') {
+  const at = n => new Date(Date.parse(start) + n * 60000).toISOString();
   const lines = agent === 'claude'
     ? messages.map(([role, text], n) => role === 'user' ? rows.cu(`u${n}`, at(n), text) : rows.ca(`a${n}`, `m${n}`, at(n), text))
     : [rows.meta('syn-codex-round'), ...messages.map(([role, text], n) => role === 'user' ? rows.um(at(n), text) : rows.tc(at(n), `turn-${n}`, text))];

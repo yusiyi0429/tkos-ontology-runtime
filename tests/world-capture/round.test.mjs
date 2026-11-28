@@ -1419,7 +1419,10 @@ test('复核离上一次完成满 7 天才跑：看 audits/ 里最新的那份�
   const recent = new Date(Date.now() - 7 * DAY + 3600000);
   audited(s, 'claude', recent);
   const messages = [['user', '第 0 条'], ['assistant', '第 1 条']];
-  transcript(s, 'claude', messages);
+  // 会话时刻取两小时前：静默已满 30 分钟，候选的 since 又晚于复核窗口起点往前 24 小时，放宽才看得出来。
+  // 写死成固定日期的话，日子一过 8 天 since 就被候选拉得更早，widened 必然失败（2026-11-24 起 CI 红过）。
+  const start = new Date(Date.now() - 2 * 3600000).toISOString();
+  transcript(s, 'claude', messages, start);
   hook(s);
   assert.deepEqual(calls(s).map(c => c.kind), ['prepare', 'judge', 'report'], '最新的那份 6 天 23 小时前做完：不跑（更早那份满了也不算）');
   assert.equal(rounds(s)[0].audit, null);
@@ -1429,7 +1432,7 @@ test('复核离上一次完成满 7 天才跑：看 audits/ 里最新的那份�
   for (const n of [2, 3]) {
     clearCalls(s);
     messages.push(['user', `第 ${n} 轮的问`], ['assistant', `第 ${n} 轮的答`]);
-    transcript(s, 'claude', messages);
+    transcript(s, 'claude', messages, start);
     ageRounds(s, 31);
     hook(s);
     const ran = n === 2;

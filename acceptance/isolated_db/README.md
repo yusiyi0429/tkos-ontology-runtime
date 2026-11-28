@@ -23,7 +23,7 @@ STAMP=$(date +%Y%m%d-%H%M%S)
   --output artifacts/runtime-acceptance/isolated-db-$STAMP-upgrade
 ```
 
-`create` 在隔离容器内新建 `tkos_a1_method_*` 库，从接受基线 `1b8cec9` 迁移到 0020（重复迁移为空），私有 env 写入 `--private` 目录（0600）。`upgrade` 必须恰好应用给定源码中 0020 之后的全部迁移，重复迁移为空，再按发布规则（`deploy/offline-release/db_admin.py`）授予应用角色运行时表权限，并以应用角色核对。两者都不打印凭据，不改动已有数据库；失败时保留新建的库与私有 env 供核查。
+`create` 在隔离容器内新建 `tkos_a1_method_*` 库，从接受基线 `083a3b3`（历史改写前记作 `1b8cec9`）迁移到 0020（重复迁移为空），私有 env 写入 `--private` 目录（0600）。`upgrade` 必须恰好应用给定源码中 0020 之后的全部迁移，重复迁移为空，再按发布规则（`deploy/offline-release/db_admin.py`）授予应用角色运行时表权限，并以应用角色核对。两者都不打印凭据，不改动已有数据库；失败时保留新建的库与私有 env 供核查。
 
 库名前缀 `tkos_a1_method_` 是历史沿用的，库里没有 Method 专属内容；各验收脚本用 `DATABASE` 这个正则认库，改名会让它们认不出旧库。
 

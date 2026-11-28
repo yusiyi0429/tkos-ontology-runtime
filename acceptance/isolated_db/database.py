@@ -32,7 +32,8 @@ from acceptance.protocol_a1_independent.support import Environment, private_json
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = 'tkos-ontology-runtime-acceptance'
 CONTAINER = 'tkos-ontology-runtime-acceptance-postgres-1'
-BASE_COMMIT = '1b8cec9cc30e561e3570bc5dd010a09126f283c2'
+# 接受基线：#2（A3 执行交接）合并后、Method 起步前的 main，迁移到 0020。历史改写前记作 1b8cec9。
+BASE_COMMIT = '083a3b3d68716bf29b786e84be0304d2f7997815'
 BASELINE = '0020_execution_handover.sql'
 DATABASE = re.compile(r'tkos_a1_method_[a-f0-9]{16}')
 

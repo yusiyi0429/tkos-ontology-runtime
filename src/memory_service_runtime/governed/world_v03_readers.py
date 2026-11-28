@@ -771,24 +771,26 @@ def event_view(row: dict[str, Any], *, corrected_by: list[str], withdrawn_by: li
 
 
 def event_rows(conn: Any, ctx: Any, where: str, params: list[Any], *, about: str | None,
-               limit: int | None = None) -> list[dict[str, Any]]:
+               limit: int | None = None, late_among: tuple[str, list[Any]] | None = None) -> list[dict[str, Any]]:
     """事件读回要的行，取事件与事件检索共用（#201，ADR-0012）：本 scope 里满足 where 的事件，带产生它的动作、记录者与
     被代记的人，按发生时刻、记录时刻、事件 id 升序；给了 limit 只取前这么多条。迟记（契约第 11 节）：这条事件记下时，
     同一主体已有发生时刻晚于它的事件；「同一主体」只比对象 id（含其组件）。about 给了就按这个对象比（取事件按所取的
-    对象，检索给了 subject 时同取事件），没给就按这条事件自己挂的任一对象比。"""
+    对象，检索给了 subject 时同取事件），没给就按这条事件自己挂的任一对象比。late_among 是比的事件 x 另要满足的 SQL 条件
+    与参数（读策略的可见事件，world_read_policy.Reading.events_condition("x")），None 是不加。"""
+    among, among_params = (f" AND {late_among[0]}", list(late_among[1])) if late_among else ("", [])
     if about is not None:
-        late = """EXISTS (SELECT 1 FROM gov_world_event_subjects s
+        late = f"""EXISTS (SELECT 1 FROM gov_world_event_subjects s
                            JOIN gov_world_events x ON x.scope_id=s.scope_id AND x.event_id=s.event_id
                            WHERE s.scope_id=e.scope_id AND s.object_id=%s
-                             AND x.recorded_at < e.recorded_at AND x.occurred_at > e.occurred_at)"""
-        params = [about, ctx.scope_id, *params]
+                             AND x.recorded_at < e.recorded_at AND x.occurred_at > e.occurred_at{among})"""
+        params = [about, *among_params, ctx.scope_id, *params]
     else:
-        late = """EXISTS (SELECT 1 FROM gov_world_event_subjects s
+        late = f"""EXISTS (SELECT 1 FROM gov_world_event_subjects s
                            JOIN gov_world_event_subjects t ON t.scope_id=s.scope_id AND t.object_id=s.object_id
                            JOIN gov_world_events x ON x.scope_id=t.scope_id AND x.event_id=t.event_id
                            WHERE s.scope_id=e.scope_id AND s.event_id=e.event_id
-                             AND x.recorded_at < e.recorded_at AND x.occurred_at > e.occurred_at)"""
-        params = [ctx.scope_id, *params]
+                             AND x.recorded_at < e.recorded_at AND x.occurred_at > e.occurred_at{among})"""
+        params = [*among_params, ctx.scope_id, *params]
     sql = f"""SELECT e.*, r.action_type AS action, p.principal_type, p.display_name AS principal_name,
                   b.display_name AS on_behalf_of_name, {late} AS late
              FROM gov_world_events e
@@ -903,7 +905,8 @@ def refuse_replay_if_revoked_after_upgrade(conn: Any, ctx: Any, row: dict[str, A
         raise GovernedError("FORBIDDEN", "The delegation this command relied on is no longer in force.")
 
 
-def context(conn: Any, ctx: Any, object_id: str, body: Any) -> dict[str, Any]:
-    """取上下文（契约第 15.3 节）：路由按对象绑定的版本分派到这里，组装在 world_v03_context（它导入本模块）。"""
+def context(conn: Any, ctx: Any, object_id: str, body: Any, *, reading: Any = None) -> dict[str, Any]:
+    """取上下文（契约第 15.3 节）：路由按对象绑定的版本分派到这里，组装在 world_v03_context（它导入本模块）；reading 是路由
+    开的那次读（world_read_policy.Reading）。"""
     from . import world_v03_context
-    return world_v03_context.build(conn, ctx, object_id, body)
+    return world_v03_context.build(conn, ctx, object_id, body, reading=reading)

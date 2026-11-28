@@ -27,11 +27,18 @@ LEGACY_STATE_TITLE = "Task state from a meeting conclusion"
 ADAPTER_STATE_TITLES = frozenset({STATE_TITLE, LEGACY_STATE_TITLE})
 
 
-def _task_context(conn, ctx, subject_id):
+def _task_context(conn, ctx, subject_id, reading=None):
+    """Task 的读投影、事件与基线。reading（world_read_policy.Reading）给了，就先要调用者对这个 Task full（装了读策略的
+    scope 上否则 404，同取对象，ADR-0029），事件的 cited_by 只留可见的；读投影不整形：基线与回读比对用原投影，回显的只是
+    这个 Task 自己的内容。"""
+    if reading is not None:
+        reading.require_full(subject_id)
     view = world_v03_readers.read_object(conn, ctx, subject_id)
     if view.get("business", {}).get("object_type") != "Task":
         raise GovernedError("INVALID_REQUEST", "This application adapter targets a Task.")
     events = world_v03_readers.events(conn, ctx, subject_id)["events"]
+    if reading is not None:
+        events = reading.event_views(events)
     state = view["records"]["latest_state"]
     business = view["business"]
     baseline = {"subject_ref": f"{subject_id}@{business['version']}",
@@ -137,8 +144,8 @@ def task_read(task_id: UUID, token: str, max_age_hours: int | None = None):
 
 
 def _prepare_task_change(body: PrepareChange, token: str, *, append_fact=False, replace_fragment=None):
-    with db.transaction(token) as (conn, ctx):
-        view, events, baseline = _task_context(conn, ctx, str(body.task_id))
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "task_writeback_prepare") as reading:
+        view, events, baseline = _task_context(conn, ctx, str(body.task_id), reading)
         event = _source(events, body.source)
         source_binding = _current_service_source(conn, body.source)
         if body.change.kind == "state":
@@ -303,11 +310,11 @@ def _bound_action(body):
 
 def verify_change(body: VerifyTaskChange, token: str, authorize: Callable[[db.AuthContext], None] | None = None,
                   expected_actor_id: str | None = None, *, composed_action: ActionRequest | None = None):
-    with db.transaction(token) as (conn, ctx):
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "task_writeback_verify") as reading:
         if authorize:
             authorize(ctx)
         subject_id = world_v03_models.parse_ref(body.command.baseline.subject_ref)["object_id"]
-        _view, events, baseline = _task_context(conn, ctx, subject_id)
+        _view, events, baseline = _task_context(conn, ctx, subject_id, reading)
         action = composed_action or _bound_action(body.command)
         if composed_action is None and action.action_type == "world_refresh_state":
             action = _state_action(conn, ctx, body.command.baseline, action)
@@ -321,7 +328,7 @@ def verify_change(body: VerifyTaskChange, token: str, authorize: Callable[[db.Au
                 stale = baseline != body.command.baseline.model_dump(mode="json") or bool(source["corrected_by"] or source["withdrawn_by"])
                 return {"interface_version": INTERFACE_VERSION, "recorded": False, "stale_baseline": stale}
             receipt_id = matched["receipt_id"]
-        receipt = readers.action_receipt(conn, ctx, str(receipt_id))["receipt"]
+        receipt = readers.action_receipt(conn, ctx, str(receipt_id), reading=reading)["receipt"]
         if expected_actor_id is not None and receipt["actor_id"] != expected_actor_id:
             raise GovernedError("RECEIPT_MISMATCH", "This application request belongs to its original person.", status=409)
         row = conn.execute("SELECT request_hash FROM gov_action_receipts WHERE scope_id=%s AND receipt_id=%s",
@@ -330,7 +337,7 @@ def verify_change(body: VerifyTaskChange, token: str, authorize: Callable[[db.Au
             raise GovernedError("RECEIPT_MISMATCH", "The receipt does not belong to this exact reviewed command.", status=409)
         if body.expected_command is not None:
             _match_expected_change(conn, ctx, receipt_id, body.command, body.expected_command)
-        return {"recorded": True, **_readback(conn, ctx, action, body.command.source, receipt, subject_id)}
+        return {"recorded": True, **_readback(conn, ctx, action, body.command.source, receipt, subject_id, reading)}
 
 
 def _match_expected_change(conn, ctx, receipt_id, command, expected):
@@ -363,16 +370,18 @@ def _match_expected_change(conn, ctx, receipt_id, command, expected):
 
 def _after_commit(token, action, source, receipt, subject_id):
     try:
-        with db.transaction(token) as (conn, ctx):
-            return _readback(conn, ctx, action, source, receipt, subject_id)
+        with db.transaction(token) as (conn, ctx), \
+                world_read_policy.reading(conn, ctx, "task_writeback_readback") as reading:
+            return _readback(conn, ctx, action, source, receipt, subject_id, reading)
     except (GovernedError, psycopg.Error):
         return _result(receipt, "unavailable", None, None)
 
 
-def _readback(conn, ctx, action, source, receipt, subject_id):
-    view, events, _baseline = _task_context(conn, ctx, subject_id)
+def _readback(conn, ctx, action, source, receipt, subject_id, reading):
+    view, events, _baseline = _task_context(conn, ctx, subject_id, reading)
     source_event = _source(events, source)
     if action.action_type == "world_refresh_state":
+        reading.require_full(str(receipt["result"]["object_id"]))
         written = world_v03_readers.read_object(conn, ctx, str(receipt["result"]["object_id"]))
         matches = world_v03_models.validate_snapshot(action.params.payload) == world_v03_models.validate_snapshot(_snapshot_payload(written))
         readback = "verified" if matches else "mismatch"

@@ -1,4 +1,9 @@
-"""Bounded company-wide meeting materials using the existing world read projections."""
+"""Bounded company-wide meeting materials using the existing world read projections.
+
+装了读策略的 scope（ADR-0029，设计稿 A5、A6）：继承列对象与取对象的判级与整形（world_read_policy）。只列、只排调用者看得见的
+对象；formal 级的对象给 formal 视图，不带事件，gaps 记一条 access_withheld 与扣下的条数（withheld_count）。enforce 时
+inventory_complete 的意思是「调用者看得见的范围内完整」，retrieval 另写 inventory_range: visible。
+"""
 from datetime import datetime, timedelta, timezone
 import json
 import re
@@ -6,7 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import canon, list_query, world_v03_list, world_v03_readers as readers
+from . import canon, list_query, world_read_policy, world_v03_list, world_v03_readers as readers
 from .errors import GovernedError
 
 
@@ -46,7 +51,8 @@ def _events(conn, ctx, object_id, since, until, limit):
 
 def _material(header, view, events):
     business, records = view["business"], view["records"]
-    return {
+    access = {key: business[key] for key in ("access", "withheld") if key in business}  # 读策略整形过的才有
+    return {**access,
         "ref": f"{business['object_id']}@{business['version']}",
         "object_id": business["object_id"], "version": business["version"], "revision_id": business["revision_id"],
         "object_type": business["object_type"], "title": business["title"], "domain_id": header["domain_id"],
@@ -79,12 +85,15 @@ def _rank(materials, question):
     return sorted(materials, key=lambda item: (-scores[item["ref"]], -related(item), item["ref"]))
 
 
-def build(conn: Any, ctx: Any, request: CompanyContextRequest) -> dict[str, Any]:
+def build(conn: Any, ctx: Any, request: CompanyContextRequest, *,
+          reading: world_read_policy.Reading | None = None) -> dict[str, Any]:
+    reading = reading or world_read_policy.Reading(conn, ctx, None, _ENDPOINT)
     filters = {**request.model_dump(exclude={"cursor", "question"}), "question_hash": canon.digest(request.question)}
     key = list_query.decode_cursor(request.cursor, _ENDPOINT, ctx, filters)
     if key is not None and (len(key) != 1 or not isinstance(key[0], str)):
         raise GovernedError("INVALID_REQUEST", "The company context cursor is invalid.", status=422)
-    page = world_v03_list.list_objects(conn, ctx, _FILTERS, request.object_limit, key[0] if key else None)
+    page = world_v03_list.list_objects(conn, ctx, _FILTERS, request.object_limit, key[0] if key else None,
+                                       reading=reading)
     observed = datetime.now(timezone.utc)
     since = observed - timedelta(days=request.recent_days)
     materials, gaps = [], []
@@ -95,12 +104,25 @@ def build(conn: Any, ctx: Any, request: CompanyContextRequest) -> dict[str, Any]
         if header["contract_version"] != readers.CONTRACT_VERSION:
             gaps.append({"ref": ref, "reason": "unsupported_contract", "contract_version": header["contract_version"]})
             continue
-        view = readers.read_object(conn, ctx, header["object_id"])
+        target = reading.target(header["object_id"]) if reading.scope is not None else None
+        if target is not None and not reading.listable(target):
+            target = None  # 只有 shadow 走到这里：列对象已记下本应不列（enforce 时 SQL 就筛掉了），材料照旧
+        view = (readers.read_object(conn, ctx, header["object_id"]) if target is None
+                else reading.read("object", target, lambda: readers.read_object(
+                    conn, ctx, header["object_id"], reading.formal_version(target, None))))
         events, capped = _events(conn, ctx, header["object_id"], since, observed, request.max_events_per_object)
-        materials.append(_material(header, view, events))
+        full = target is None or target.judgment.level is world_read_policy.Access.FULL
+        if not full:  # formal 级不带事件（快照、问题已由取对象的整形扣下）
+            reading._withhold("events", len(events))
+            if reading.enforce:
+                held = sum(entry["count"] for entry in view["business"]["withheld"]) + len(events)
+                gaps.append({"ref": ref, "reason": "access_withheld", "access": view["business"]["access"],
+                             "withheld_count": held})
+            events, capped = reading.output(([], False), (events, capped))
+        materials.append(_material(header, view, reading.event_views(events)))
         if capped:
             gaps.append({"ref": ref, "reason": "event_limit", "retrieve": "world_get_events"})
-        if view["records"]["latest_state"] is None:
+        if view["records"]["latest_state"] is None and (full or not reading.enforce):
             gaps.append({"ref": ref, "reason": "no_recorded_state"})
         if not view["identity"]["responsible"]["principals"]:
             gaps.append({"ref": ref, "reason": "responsible_unknown"})
@@ -138,6 +160,7 @@ def build(conn: Any, ctx: Any, request: CompanyContextRequest) -> dict[str, Any]
                       "included_refs": included, "next_cursor": next_cursor,
                       "events_occurred_from": since.isoformat(), "events_occurred_to": observed.isoformat(),
                       "max_events_per_object": request.max_events_per_object,
-                      "external_materials": "not_read_by_this_endpoint"},
+                      "external_materials": "not_read_by_this_endpoint",
+                      **({"inventory_range": "visible"} if reading.enforce else {})},
         "gaps": gaps,
     }

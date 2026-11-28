@@ -205,7 +205,7 @@ def api(monkeypatch):
         yield "conn", SimpleNamespace(scope_id=uid(0), principal_id=uid(9))
 
     def entry(name):
-        def fake(conn, ctx, object_id, *rest):
+        def fake(conn, ctx, object_id, *rest, **options):
             seen.append((name, object_id))
             return {"read_by": "0.3", "entry": name}
         return fake
@@ -218,7 +218,6 @@ def api(monkeypatch):
         return {"items": [], "next_cursor": None}
 
     monkeypatch.setattr(db, "transaction", transaction)
-    monkeypatch.setattr(world_v02_readers, "bound_contract", lambda conn, ctx, object_id: V03)  # 取上下文仍按它分派
     monkeypatch.setattr(world_v03_readers, "head_and_binding",
                         lambda conn, ctx, object_id: ({"object_id": object_id}, {"contract_version": V03}))
     monkeypatch.setattr(world_read_policy, "load", lambda conn, ctx: None)

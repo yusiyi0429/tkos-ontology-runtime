@@ -171,8 +171,8 @@ def world_object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)
         target = reading.target(str(object_id))
         contract = target.contract
         if contract == world_v03_readers.CONTRACT_VERSION:
-            return reading.read("object", target,
-                                lambda: world_v03_readers.read_object(conn, ctx, str(object_id), version))
+            return reading.read("object", target, lambda: world_v03_readers.read_object(
+                conn, ctx, str(object_id), reading.formal_version(target, version)))
         if contract == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.read_object(conn, ctx, str(object_id), version)
         if view is not None:
@@ -237,12 +237,13 @@ def world_events_find(request: Request, response: Response, token: Annotated[str
 @router.post("/world/objects/{object_id}/context")
 def world_object_context(object_id: uuid.UUID, body: WorldContextRequest, response: Response,
                          token: Annotated[str, Depends(bearer)]):
-    """取上下文（票 #25、#56）：按对象绑定的契约版本分派，0.1 对象的输出不变；每次调用在同一事务里落一行上下文包。"""
-    from . import world_v01_context, world_v02_context, world_v02_readers, world_v03_readers
-    with db.transaction(token) as (conn, ctx):
-        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+    """取上下文（票 #25、#56）：按对象绑定的契约版本分派，0.1 对象的输出不变；每次调用在同一事务里落一行上下文包。
+    判级与整形见 world_read_policy 与 world_v03_context（装了读策略的 scope）。"""
+    from . import world_read_policy, world_v01_context, world_v02_context, world_v02_readers, world_v03_readers
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "world_object_context") as reading:
+        contract = reading.target(str(object_id)).contract
         if contract == world_v03_readers.CONTRACT_VERSION:
-            result = world_v03_readers.context(conn, ctx, str(object_id), body)
+            result = world_v03_readers.context(conn, ctx, str(object_id), body, reading=reading)
         elif contract == world_v02_readers.CONTRACT_VERSION:
             result = world_v02_context.build(conn, ctx, str(object_id), body)
         else:
@@ -528,6 +529,38 @@ def evidence_download(object_id: uuid.UUID, revision_id: uuid.UUID, token: Annot
                     headers={"ETag": f'"{payload["sha256"]}"',
                              "Content-Disposition": f'attachment; filename="{object_id}"',
                              "Cache-Control": "no-store"})
+
+
+class ReadAsHeader:
+    """代读头 X-TKOS-Reader（ADR-0029 的 R6）：只在经读策略的读面（world_read_policy.WIRED）上收，值是被代的人的 principal id，
+    交给那次读的 Reading（world_read_policy.READER，判权在 world_read_policy.read_as）。别的路由——写入口，与不经读策略的
+    读——带了它一律 422：代读不是代人写入的通道，代记仍走契约第 14 节的委托。"""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        raw = dict(scope.get("headers") or []).get(b"x-tkos-reader") if scope["type"] == "http" else None
+        if raw is None:
+            await self.app(scope, receive, send)
+            return
+        from memory_service_runtime import observability
+        from . import world_read_policy
+        try:
+            reader = str(uuid.UUID(raw.decode("latin-1")))
+        except ValueError:
+            reader = None
+        if reader is None or (scope["method"], observability.route_path(scope)) not in world_read_policy.WIRED:
+            refused = GovernedError("INVALID_REQUEST", "X-TKOS-Reader is accepted only on world reads, as the id of the "
+                                    "person read for.", status=422)
+            await JSONResponse(status_code=422, content=refused.body(), headers={"Cache-Control": "no-store"})(
+                scope, receive, send)
+            return
+        token = world_read_policy.READER.set(reader)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            world_read_policy.READER.reset(token)
 
 
 def install_errors(app):

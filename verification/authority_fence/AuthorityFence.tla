@@ -6,6 +6,8 @@
 (* 尝试次数有上限、succeeded 一定送达过、任务最终会落到终态。                      *)
 (* 还核控制面停写：freeze-writes（以及 set-registry、install-policy）提交之后，没   *)
 (* 有治理动作再凭停写前读到的登记提交（ADR-0008 的窗口第 1 步靠它）。             *)
+(* 以及读授权：revoke-read 一提交，之后没有 world 读再凭它给出内容（ADR-0029），  *)
+(* 同撤指派。那个动作可以是一次读（act.kind = "read"），撤权可以是撤读授权。     *)
 (*                                                                         *)
 (* 一个动作、一次撤权、一次停写、若干 worker、一条 governance.dispatch 任务。每个动作上方注 *)
 (* 释写着它对应的代码。用法、覆盖清单与同步提交见                                 *)
@@ -28,8 +30,9 @@ CONSTANTS
     AckChecked,                \* effects.governance_dispatch：2xx 且回执里 effect_key 相符才算成功
     WorkerRecovers,            \* worker.run_once：每轮先跑 recover_expired_tasks
     GateUnderFence,            \* 协议门（gate_target_action、resolve_creation、gate_world_action）在取栅栏之后读登记与策略
-    FreezeWaitsForFence        \* 停写的 INSERT 等栅栏：外键 scope_id -> gov_scopes 的检查取 FOR KEY SHARE，
+    FreezeWaitsForFence,       \* 停写的 INSERT 等栅栏：外键 scope_id -> gov_scopes 的检查取 FOR KEY SHARE，
                                \* 与栅栏的 FOR UPDATE 冲突。代码里没有写明的一道防线，靠外键与锁模式两样
+    ReadScopeUnderFence        \* world_read_policy.reading：读策略与读授权（load）在取栅栏之后、同一事务里读，不跨事务留
 
 None == "none"
 Terminal == {"succeeded", "failed"}
@@ -39,9 +42,11 @@ VARIABLES
     lock,        \* 谁持有 gov_scopes 这家公司那一行的行锁：None、"act"、"rev"、"frz" 或某个 worker
     credActive,  \* 已提交的：动作用的凭证没被吊销
     roleActive,  \* 已提交的：主体有效，且有当前策略允许的有效角色分配
+    grantActive, \* 已提交的：读要凭的那条读授权（gov_read_grants）没到期、没撤销
     writable,    \* 已提交的：动作那个协议版本的当前支持登记 can_create/can_write 为真（没被停写）
-    act,         \* 治理动作 [pc, cred, role, gate]；cred、role、gate 是它取栅栏之前读到的值
-    rev,         \* 撤权 [pc, kind]，kind 是吊销凭证还是撤角色
+    act,         \* 治理动作或一次 world 读 [pc, kind, cred, role, gate, grant]；cred、role、gate、grant 是它取栅栏之前
+                 \* 读到的值，读过了 ActRecheck 之后 grant 是这次读凭不凭授权给内容
+    rev,         \* 撤权 [pc, kind]，kind 是吊销凭证、撤角色还是撤读授权
     frz,         \* 停写 control.freeze_writes 的进度："start"、"inserted"、"done"
     task,        \* 这次动作的 governance.dispatch 任务行 runtime_tasks
     wk,          \* 每个 worker 手里的 [pc, token, outcome]；token 是认领时的 attempt
@@ -51,21 +56,24 @@ VARIABLES
     badPost,     \* 记账：有 POST 在撤角色提交之后发出
     staleFinal,  \* 记账：不持有当前租约的 worker 写了任务状态
     postAfterFailed, \* 记账：任务已记为 failed 之后还有 POST 发出（已知缺口，不是承诺）
-    writeAfterFreeze \* 记账：有动作在停写提交之后提交了
+    writeAfterFreeze, \* 记账：有动作在停写提交之后提交了
+    badRead      \* 记账：有读在撤读授权提交之后凭那条授权给出了内容
 
-auth  == <<credActive, roleActive>>
+auth  == <<credActive, roleActive, grantActive>>
 ctl   == <<writable, frz>>
 recv  == <<delivered, posts>>
-ghost == <<badCommit, badPost, staleFinal, postAfterFailed, writeAfterFreeze>>
+ghost == <<badCommit, badPost, staleFinal, postAfterFailed, writeAfterFreeze, badRead>>
 vars  == <<lock, auth, ctl, act, rev, task, wk, recv, ghost>>
 
 Init ==
     /\ lock = None
     /\ credActive = TRUE
     /\ roleActive = TRUE
+    /\ grantActive = TRUE
     /\ writable = TRUE
-    /\ act = [pc |-> "lookup", cred |-> FALSE, role |-> FALSE, gate |-> FALSE]
-    /\ rev \in [pc : {"start"}, kind : {"credential", "role"}]
+    /\ act \in {[pc |-> "lookup", kind |-> k, cred |-> FALSE, role |-> FALSE, gate |-> FALSE, grant |-> FALSE]
+                : k \in {"write", "read"}}
+    /\ rev \in [pc : {"start"}, kind : {"credential", "role", "grant"}]
     /\ frz = "start"
     /\ task = [state |-> "none", attempt |-> 0, owner |-> None, token |-> 0, live |-> FALSE]
     /\ wk = [w \in Workers |-> Idle]
@@ -76,17 +84,22 @@ Init ==
     /\ staleFinal = FALSE
     /\ postAfterFailed = FALSE
     /\ writeAfterFreeze = FALSE
+    /\ badRead = FALSE
 
 -----------------------------------------------------------------------------
 (* 治理动作：routes.action -> db.transaction -> db.authenticate ->           *)
 (* service.execute_action -> finish -> 提交。全程一个事务、一个连接。         *)
+(* 一次 world 读（kind = "read"）同样是一个事务：db.transaction ->           *)
+(* db.authenticate（取栅栏）-> world_read_policy.reading（load 读策略与读授权）*)
+(* -> 读面判级、出投影 -> 提交，提交后才把答复交出去。这里的读只凭一条读授权  *)
+(* 看得见它读的内容（调用者在那个域没有指派）。                               *)
 
 \* db.authenticate：按令牌摘要查 gov_credentials，此时还没取栅栏。gate 只给 GateUnderFence 的
 \* 变体用：代码在取栅栏之前不读登记。
 ActLookup ==
     /\ act.pc = "lookup"
-    /\ act' = [pc |-> IF credActive THEN "fence" ELSE "rejected",
-               cred |-> credActive, role |-> roleActive, gate |-> writable]
+    /\ act' = [act EXCEPT !.pc = IF credActive THEN "fence" ELSE "rejected",
+                         !.cred = credActive, !.role = roleActive, !.gate = writable, !.grant = grantActive]
     /\ UNCHANGED <<lock, auth, ctl, rev, task, wk, recv, ghost>>
 
 \* db.acquire_fence：SELECT * FROM gov_scopes ... FOR UPDATE，持有到事务结束。
@@ -108,23 +121,28 @@ ActBusy ==
 \* 协议门（gate_target_action、gate_dependency、resolve_creation、gate_world_action，在 execute_action
 \* 的各步里调，authorize 里排在判权之后）读对象绑定、创建策略与支持登记，service.recheck_final_barrier 在返回前再读一次权限（不再读登记）；
 \* 都在栅栏内，合成一步。读不到权限就 401/403，登记关了写就 PROTOCOL_WRITE_DISABLED，事务回滚、放栅栏。
+\* 读不经协议门；它在这一步装 ReadScope（world_read_policy.load 读 gov_read_grants 与撤销），授权已撤就 404、
+\* 什么都不给。
 ActRecheck ==
     /\ act.pc = "recheck"
     /\ LET authOk == IF RecheckUnderFence THEN credActive /\ roleActive
                                           ELSE act.cred /\ act.role
-           gateOk == IF GateUnderFence THEN writable ELSE act.gate
-       IN IF authOk /\ gateOk THEN act' = [act EXCEPT !.pc = "commit"] /\ lock' = lock
-                              ELSE act' = [act EXCEPT !.pc = "rejected"] /\ lock' = None
+           gateOk == act.kind = "read" \/ IF GateUnderFence THEN writable ELSE act.gate
+           grantOk == act.kind = "write" \/ IF ReadScopeUnderFence THEN grantActive ELSE act.grant
+       IN IF authOk /\ gateOk /\ grantOk
+          THEN act' = [act EXCEPT !.pc = "commit", !.grant = (act.kind = "read")] /\ lock' = lock
+          ELSE act' = [act EXCEPT !.pc = "rejected"] /\ lock' = None
     /\ UNCHANGED <<auth, ctl, rev, task, wk, recv, ghost>>
 
-\* service.finish：写回执，_enqueue_effects 在同一事务里 enqueue_task；提交后放栅栏。
+\* service.finish：写回执，_enqueue_effects 在同一事务里 enqueue_task；提交后放栅栏。读：提交、放栅栏，交出答复。
 ActCommit ==
     /\ act.pc = "commit"
     /\ act' = [act EXCEPT !.pc = "done"]
     /\ lock' = None
-    /\ task' = [task EXCEPT !.state = "queued"]
+    /\ task' = IF act.kind = "write" THEN [task EXCEPT !.state = "queued"] ELSE task
     /\ badCommit' = (badCommit \/ ~(credActive /\ roleActive))
-    /\ writeAfterFreeze' = (writeAfterFreeze \/ ~writable)
+    /\ writeAfterFreeze' = (writeAfterFreeze \/ (act.kind = "write" /\ ~writable))
+    /\ badRead' = (badRead \/ (act.grant /\ ~grantActive))
     /\ UNCHANGED <<auth, ctl, rev, wk, recv, badPost, staleFinal, postAfterFailed>>
 
 -----------------------------------------------------------------------------
@@ -133,8 +151,8 @@ ActCommit ==
 (* SQL 函数 gov_claim_credential（0043）、gov_oauth_exchange 与              *)
 (* gov_oauth_revoke（0056），world_structure.commit（结构接口与             *)
 (* structure-apply），deploy/world-02/change_roles.py，以及动作              *)
-(* revoke_assignment（service.py，跑在动作自己的栅栏里）。它们都先锁 scope  *)
-(* 行，再改权限，一起提交。                                                 *)
+(* revoke_assignment（service.py，跑在动作自己的栅栏里），以及撤读授权       *)
+(* control.revoke_read（ADR-0029）。它们都先锁 scope 行，再改权限，一起提交。 *)
 
 \* control._advance_epoch / UPDATE gov_scopes SET auth_epoch=auth_epoch+1，或 FOR UPDATE。
 RevFence ==
@@ -153,6 +171,7 @@ RevCommit ==
     /\ lock' = IF lock = "rev" THEN None ELSE lock
     /\ credActive' = (credActive /\ rev.kind # "credential")
     /\ roleActive' = (roleActive /\ rev.kind # "role")
+    /\ grantActive' = (grantActive /\ rev.kind # "grant")
     /\ UNCHANGED <<ctl, act, task, wk, recv, ghost>>
 
 -----------------------------------------------------------------------------
@@ -258,7 +277,7 @@ Post(w) ==
     /\ posts' = posts + 1
     /\ badPost' = (badPost \/ ~roleActive)
     /\ postAfterFailed' = (postAfterFailed \/ task.state = "failed")
-    /\ UNCHANGED <<ctl, lock, auth, act, rev, task, badCommit, staleFinal, writeAfterFreeze>>
+    /\ UNCHANGED <<ctl, lock, auth, act, rev, task, badCommit, staleFinal, writeAfterFreeze, badRead>>
 
 Holds(w) ==
     /\ task.state = "in_progress"
@@ -279,7 +298,7 @@ Finalize(w) ==
                             ELSE task
           /\ staleFinal' = (staleFinal \/ (cas /\ ~Holds(w)))
     /\ wk' = [wk EXCEPT ![w] = Idle]
-    /\ UNCHANGED <<ctl, lock, auth, act, rev, recv, badCommit, badPost, postAfterFailed, writeAfterFreeze>>
+    /\ UNCHANGED <<ctl, lock, auth, act, rev, recv, badCommit, badPost, postAfterFailed, writeAfterFreeze, badRead>>
 
 \* 进程退出或连接断开：数据库回滚它没提交的事务，放掉它持有的栅栏。
 Crash(w) ==
@@ -336,9 +355,10 @@ TypeOK ==
     /\ credActive \in BOOLEAN
     /\ roleActive \in BOOLEAN
     /\ writable \in BOOLEAN
-    /\ act \in [pc : {"lookup", "fence", "recheck", "commit", "done", "rejected"},
-                cred : BOOLEAN, role : BOOLEAN, gate : BOOLEAN]
-    /\ rev \in [pc : {"start", "locked", "done"}, kind : {"credential", "role"}]
+    /\ grantActive \in BOOLEAN
+    /\ act \in [pc : {"lookup", "fence", "recheck", "commit", "done", "rejected"}, kind : {"write", "read"},
+                cred : BOOLEAN, role : BOOLEAN, gate : BOOLEAN, grant : BOOLEAN]
+    /\ rev \in [pc : {"start", "locked", "done"}, kind : {"credential", "role", "grant"}]
     /\ frz \in {"start", "inserted", "done"}
     /\ task \in [state : {"none", "queued", "in_progress", "retryable", "succeeded", "failed"},
                  attempt : Nat, owner : {None} \cup Workers, token : Nat, live : BOOLEAN]
@@ -355,6 +375,9 @@ NoEffectAfterRevoke == ~badPost
 
 \* 停写提交之后，没有治理动作凭停写之前读到的登记提交：freeze-writes 一返回，写门就关死了。
 NoWriteAfterFreeze == ~writeAfterFreeze
+
+\* 撤读授权提交之后，没有读再凭它给出内容（同撤指派）：撤销提交前已取到栅栏的在途读按旧授权读完，先于撤销提交。
+NoReadAfterRevoke == ~badRead
 
 \* 只有持有当前租约（owner、token 相符且未过期）的 worker 能写任务状态。
 OnlyLeaseHolderFinalizes == ~staleFinal

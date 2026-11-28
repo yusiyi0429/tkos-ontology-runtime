@@ -74,7 +74,12 @@ COPIES = {
         "_CUT_REASONS", "cut_events", "_cut_text",  # 取上下文裁掉事件时写明条数与原因（A12 缺口 2）
         # 锁版后改第 15.3 节已定义的每对象事件上限，契约正文不动、不重钉（ADR-0027）
         "_refreshes", "stale_refreshes",  # 状态刷新事件每个对象只留最新一条
+        # 不是契约改动：装了读策略的 scope 按调用者的级别整形（ADR-0029，设计稿 A6），没装的照旧
+        "Access", "_shaped", "_formal_blocks", "_formal_layer", "_shaped_refs", "_shaped_hop", "_shaped_carried",
+        "_held", "_relations",
     }, set(), {
+        # 读策略：formal 级读正式内容指针那一修订，跨链对端带 R4c 的标题，公司复盘因权限未取到写明（ADR-0029）
+        "_latest", "_layer", "_codes", "_review_text",
         "uncapped_events",  # 上限另不计当前对象的门事件与最新的状态刷新事件（ADR-0027）
         IMPORTS, "_object", "_now_text",  # 表头的生命周期带 upgraded_from，「现在怎样」写出升级前的状态
         "_pending_issues", "_carried_issue",  # 问题按两段推导；处置与之后的门事件可能分在升级前后
@@ -89,6 +94,8 @@ COPIES = {
         "WorldExecution.checkpoint",  # 确认治理点变更的治理点与守卫 checkpoint_authority（#171，第 9.2、10.5 节）
         "WorldExecution.judged_above",  # 判断人在 Task 之上的治理点由 Mission DRI 记（#171，第 10.5 节）
         "WorldExecution.check_revision_guards",  # 修订守卫（#171，第 10.5、12 节）
+        # 不是契约改动：装了 enforce 读策略的 scope 上，看不见的引用按不存在拒（ADR-0029）
+        "WorldExecution.reads", "WorldExecution.referenced_head",
     }, set(), {
         "WorldExecution.check_components",  # 结构化字段：组件 id 与要求证据的组件（#172，第 4 节）
         "WorldExecution.authorize_on_behalf",  # 代记建对象：目标所在域是新对象要放的域（#173，第 14 节）
@@ -102,6 +109,9 @@ COPIES = {
         "WorldExecution.reviser", "WorldExecution.check_revisable",  # DRI 维护块成立后只由 Mission DRI 直接修订（#170，第 12 节）
         "WorldExecution.authorize_record_event", "WorldExecution.check_revocation",
         "WorldExecution.pin",  # 更正、撤销委托、事件引用都认升级前的 0.2 事件（第 1.4 节）
+        # 不是契约改动：按 id 找到的引用对象记下来，看不见的按不存在答（ADR-0029）
+        "WorldExecution.authorize", "WorldExecution.authorize_refresh_state",
+        "WorldExecution.check_versions", "WorldExecution.check_external_refs",  # 期望版本、外部引用冲突同上
     }),
 }
 

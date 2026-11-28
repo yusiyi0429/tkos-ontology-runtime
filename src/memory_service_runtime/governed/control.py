@@ -750,16 +750,20 @@ def install_read_policy(conn: psycopg.Connection, args: argparse.Namespace) -> d
 
     只追加，policy_seq 为上一版加一；先推进 auth_epoch，与在途的已授权事务串行，之后才核前提。只接受已是 tkos.world/0.3 的
     scope：有 0.3 的支持登记，绑在 world 上的对象当前都绑在 0.3，否则 PROTOCOL_NOT_SUPPORTED（先 upgrade-world）。
-    回退不换镜像、不迁移：再装一版 mode 为 shadow 的。
+    enforce 另要本进程的每个读面都已接上读策略（world_read_policy.UNWIRED 为空），否则 READ_SURFACES_UNWIRED：还有读面
+    按 scope 全读时开 enforce，那些读面照样越界。回退不换镜像、不迁移：再装一版 mode 为 shadow 的。
     """
     from pydantic import ValidationError
 
-    from .world_read_policy import ReadPolicy
+    from .world_read_policy import UNWIRED, ReadPolicy
 
     try:
         content = ReadPolicy.model_validate(_load_strict_json(args.content_json))
     except ValidationError as exc:
         _fail("INVALID_REQUEST", f"read policy: {_invalid(exc)}")
+    if content.mode == "enforce" and UNWIRED:
+        _fail("READ_SURFACES_UNWIRED", "enforce needs every read surface wired through the read policy; still unwired: "
+              + ", ".join(f"{method} {path}" for method, path in sorted(UNWIRED)))
     _read_terms(args)
     scope_id, v03 = args.scope_id, "tkos.world/0.3"
     _begin(conn, scope_id)
@@ -863,7 +867,8 @@ def revoke_read(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str,
 
 def list_read_grants(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     """列出本 scope 的读授权，生效、到期、撤销的都在，每条带 status（in_force、expired、revoked）；可按 --principal-id 筛。
-    不能按「多少天没用过」筛：读面还没接读授权，库里没有使用记录。"""
+    不能按「多少天没用过」筛：凭授权与代读的读记在运行日志（governed_read，ADR-0029），不进库，控制面读不到；要筛得另立
+    使用记录（同凭证的 last_used_at 要一列与迁移），等有真实需求再做。"""
     principal_id = None if args.principal_id is None else _uuid_arg(args.principal_id, "--principal-id")
     _begin(conn, args.scope_id)
     _require_scope(conn, args.scope_id)

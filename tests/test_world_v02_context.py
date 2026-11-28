@@ -1212,8 +1212,9 @@ def test_a_mission_projects_its_tasks_expected_results_and_a_unit_its_missions_w
 
 # ------------------------------------------------------------ HTTP：按对象绑定的契约版本分派
 def test_the_context_endpoint_serves_each_object_under_the_contract_it_is_bound_to(monkeypatch):
-    """0.2 对象交给 0.2 的组装，0.1 对象仍交给 0.1 的组装（输出不变）；找不到（含 scope 外）是 404。"""
-    from memory_service_runtime.governed import db, routes
+    """0.2 对象交给 0.2 的组装，0.1 对象仍交给 0.1 的组装（输出不变）；找不到（含 scope 外）是 404。路由按读策略的
+    target 分派（scope 没有读策略）。"""
+    from memory_service_runtime.governed import db, routes, world_read_policy, world_v03_readers
     v01, v02, elsewhere = uid(101), uid(102), uid(103)
     bound = {v01: "tkos.world/0.1", v02: V02}
 
@@ -1221,10 +1222,10 @@ def test_the_context_endpoint_serves_each_object_under_the_contract_it_is_bound_
     def transaction(token):
         yield "conn", SimpleNamespace(scope_id=uid(0), principal_id=AGENT)
 
-    def bound_contract(conn, ctx, object_id):
+    def head_and_binding(conn, ctx, object_id):
         if object_id not in bound:
             raise GovernedError("NOT_FOUND")
-        return bound[object_id]
+        return {"object_id": object_id}, {"contract_version": bound[object_id]}
 
     def built_by(version):
         def fake(conn, ctx, object_id, request):
@@ -1232,7 +1233,8 @@ def test_the_context_endpoint_serves_each_object_under_the_contract_it_is_bound_
         return fake
 
     monkeypatch.setattr(db, "transaction", transaction)
-    monkeypatch.setattr(readers, "bound_contract", bound_contract)
+    monkeypatch.setattr(world_read_policy, "load", lambda conn, ctx: None)
+    monkeypatch.setattr(world_v03_readers, "head_and_binding", head_and_binding)
     monkeypatch.setattr(world_v01_context, "build", built_by("0.1"))
     monkeypatch.setattr(context, "build", built_by("0.2"))
     app = FastAPI()

@@ -40,7 +40,7 @@ def company(monkeypatch):
     views = {a["object_id"]: av, b["object_id"]: bv}
     listed = []
 
-    def list_objects(conn, actual_ctx, filters, limit, cursor):
+    def list_objects(conn, actual_ctx, filters, limit, cursor, reading=None):
         assert actual_ctx is ctx and all(value is None for value in filters.values())
         listed.append((limit, cursor))
         return {"items": [a, b], "next_cursor": None}
@@ -78,7 +78,7 @@ def test_budget_omissions_remain_visible_and_do_not_claim_complete_materials(com
 
 
 def test_continuations_bind_question_company_and_person_and_keep_partial_coverage(company, monkeypatch):
-    def paged(conn, ctx, filters, limit, cursor):
+    def paged(conn, ctx, filters, limit, cursor, reading=None):
         if cursor is None:
             return {"items": [company.a], "next_cursor": "opaque-world-object-cursor"}
         assert cursor == "opaque-world-object-cursor"

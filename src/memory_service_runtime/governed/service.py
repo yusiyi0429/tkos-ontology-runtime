@@ -15,7 +15,7 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from memory_service_runtime.repository import enqueue_task
-from . import canon, checkpoints, db, delivery, protocol
+from . import canon, checkpoints, db, delivery, protocol, world_read_policy
 from .errors import GovernedError
 from .models import (
     ActionRequest,
@@ -1021,8 +1021,9 @@ def prepare_action(conn: Any, ctx: Any, request: ActionRequest) -> dict[str, Any
     db.record_intent(request.action_type, request.target, request.expected_versions)
     db.require_write(ctx)
     execution = _execution_factory(conn, ctx, request)
-    execution.authorize()
-    execution.collect_dependencies()
+    with world_read_policy.refusals_as_not_found(conn, ctx, request, lambda: getattr(execution, "resolved_refs", ())):
+        execution.authorize()
+        execution.collect_dependencies()
     return {
         "action_type": request.action_type, "auth_epoch": ctx.auth_epoch,
         "target": ({"object_id": execution.target["object_id"],
@@ -1047,9 +1048,11 @@ def execute_action(conn: Any, ctx: Any, request: ActionRequest, *,
     if replay is not None:
         return db.record_action(replay, replayed=True)
     execution = _execution_factory(conn, ctx, request)
-    execution.authorize()
-    execution.collect_dependencies()
-    execution.check_versions()
+    # 装了 enforce 读策略的 scope：点名了看不见的对象而被拒的，答成对象不存在（ADR-0029），不放宽写权。
+    with world_read_policy.refusals_as_not_found(conn, ctx, request, lambda: getattr(execution, "resolved_refs", ())):
+        execution.authorize()
+        execution.collect_dependencies()
+        execution.check_versions()
     if before_write is not None:
         before_write()
     result = execution.run_action()

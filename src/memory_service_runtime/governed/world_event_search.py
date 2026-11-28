@@ -17,7 +17,8 @@
     这条事件本身；content.refs 引用了它的事件；supersedes_event_id 指向它的事件，也就是更正它的外部事件，以及撤回它的
     门事件、生命周期事件。其余筛选对这几条照样生效；
   - ``q``：content.text 里的子串，原样匹配（区分大小写，中文不分词）。
-- 迟记按 ``event_rows``：给了 subject 按它算，与取事件逐条相同；没给按这条事件自己挂的任一对象算。
+- 迟记按 ``event_rows``：给了 subject 按它算，与取事件逐条相同；没给按这条事件自己挂的任一对象算。enforce 时只比调用者
+  看得见的事件（``late_among``），看不见的事件不让迟记变真。
 - 分页同列对象：``limit``（1 至 100，默认 50）与不透明的 ``cursor``（上一页的 next_cursor，绑定端点、scope、调用者与
   筛选）；按发生时刻、记录时刻、事件 id 升序。返回 ``{"items": [...], "next_cursor"}``。
 - 子串与类别是扫本 scope 的事件行；按 ``subject`` 找走 gov_world_event_subjects 的索引（迁移 0061），按 ``cites`` 找引用
@@ -121,7 +122,8 @@ def find_events(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor: 
     if visible is not None:
         where.append(visible[0])
         params.extend(visible[1])
-    rows = event_rows(conn, ctx, " AND ".join(where), params, about=given["subject"], limit=limit + 1)
+    rows = event_rows(conn, ctx, " AND ".join(where), params, about=given["subject"], limit=limit + 1,
+                      late_among=reading.events_condition("x"))
     more, rows = len(rows) > limit, reading.searched(rows[:limit])
     last = rows[-1] if rows else None
     return {"items": reading.event_views(event_views(conn, ctx, rows)),

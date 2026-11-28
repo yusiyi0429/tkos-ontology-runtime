@@ -7,5 +7,6 @@ src/memory_service_runtime/governed/effects.py
 src/memory_service_runtime/repository.py
 src/memory_service_runtime/worker.py
 src/memory_service_runtime/governed/world_structure.py
+src/memory_service_runtime/governed/world_read_policy.py
 deploy/world-02/change_roles.py
 src/memory_service_app/migrations

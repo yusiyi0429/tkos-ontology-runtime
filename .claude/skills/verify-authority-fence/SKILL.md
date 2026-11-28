@@ -1,6 +1,6 @@
 ---
 name: verify-authority-fence
-description: 用 TLA+ 模型核撤权栅栏、控制面停写和效果任务的租约：撤权一旦提交，治理动作不能再凭旧权限提交，外部效果也不能再凭旧权限发出；freeze-writes 一旦提交，在途的治理动作不能再凭停写前读到的支持登记落库；租约过期的 worker 写不了任务状态。改了以下任一处时用：db.authenticate / acquire_fence 或栅栏的锁模式、任何撤权或改权限的路径（control.py、迁移 0043/0056 的 SQL 函数、revoke_assignment）、freeze_writes / set_registry / install_policy、protocol.py 的协议门或它在动作里的位置、登记表与策略表的外键、effects.governance_dispatch、repository.py 的认领/恢复/收尾、worker.run_once。评估把效果派发挪到栅栏外、加续租、跑多个 worker、读取改 FOR SHARE 时也用。
+description: 用 TLA+ 模型核撤权栅栏、控制面停写和效果任务的租约：撤权一旦提交，治理动作不能再凭旧权限提交，外部效果也不能再凭旧权限发出；freeze-writes 一旦提交，在途的治理动作不能再凭停写前读到的支持登记落库；撤读授权一旦提交，之后的 world 读不能再凭它给出内容；租约过期的 worker 写不了任务状态。改了以下任一处时用：db.authenticate / acquire_fence 或栅栏的锁模式、任何撤权或改权限的路径（control.py、迁移 0043/0056 的 SQL 函数、revoke_assignment、revoke_read）、world_read_policy 的 load 或 reading（读策略与读授权在哪里读）、freeze_writes / set_registry / install_policy、protocol.py 的协议门或它在动作里的位置、登记表与策略表的外键、effects.governance_dispatch、repository.py 的认领/恢复/收尾、worker.run_once。评估把效果派发挪到栅栏外、加续租、跑多个 worker、读取改 FOR SHARE 时也用。
 ---
 
 # 核撤权栅栏
@@ -14,6 +14,8 @@ description: 用 TLA+ 模型核撤权栅栏、控制面停写和效果任务的�
 
 ADR-0006 的承诺是「撤权提交之后开始的事务，一律按新权限判定」「效果要按当前权限派发」。代码的做法是：每个治理事务和每次效果派发都先锁 `gov_scopes` 里这家公司那一行，锁住之后再读权限；每条撤权路径也先锁这一行，再改权限。
 
+读授权规则（ADR-0029）：撤读授权（`revoke-read`）一提交，之后开始的读就不再凭它给出内容，与撤指派是同一保证。代码的做法同上：`world_read_policy.reading` 在 `db.authenticate` 取了栅栏之后、同一事务里 `load` 读策略与读授权，不跨事务留；`revoke_read` 先 `_advance_epoch` 锁 scope 行，再写撤销行。撤销提交前已取到栅栏的读按旧授权读完，它先于撤销提交。
+
 停写规则：`freeze-writes`（以及用 `set-registry` 关写、用 `install-policy` 关建）提交之后，没有治理动作再凭停写之前读到的登记或策略提交。ADR-0008 的转正窗口先对每个 scope 停写、紧接着备份，靠的就是它：停写一返回，经协议门的写入就不会再落库。
 这道防线代码里没有写明。三个命令都只调 `_require_scope`，不加锁，也不推进 `auth_epoch`。实际起作用的是迁移 0018 里登记表、策略表的 `scope_id REFERENCES gov_scopes`：命令 INSERT 时，外键检查对 `gov_scopes` 那一行取 `FOR KEY SHARE`，而栅栏是 `FOR UPDATE`，两者冲突。于是停写的 INSERT 要等在途的动作提交；INSERT 之后，新来取栅栏的动作要等停写提交，取到栅栏后读到的已是关掉的登记。栅栏改成 `FOR NO KEY UPDATE` 或 `FOR SHARE`，或者这两张表去掉外键，窗口就悄悄打开。
 
@@ -25,6 +27,8 @@ ADR-0006 的承诺是「撤权提交之后开始的事务，一律按新权限�
 | | | 撤权路径先锁 scope 行（`_advance_epoch`，或 `FOR UPDATE`） | `RevokeTakesFence` |
 | `NoEffectAfterRevoke` | 撤角色提交之后，没有 POST 凭被撤的角色发出 | `governance_dispatch` 在栅栏内重查主体与 `required_assignment_ids` | `DispatchRechecksAuthority` |
 | | | `client.post` 在派发连接的 `with` 块里，栅栏还没放 | `PostUnderFence` |
+| `NoReadAfterRevoke` | 撤读授权提交之后，没有读凭它给出内容 | `world_read_policy.reading` 在取栅栏之后、同一事务里 `load` 读授权 | `ReadScopeUnderFence` |
+| | | `control.revoke_read` 先 `_advance_epoch` | `RevokeReadTakesFence` |
 | `NoWriteAfterFreeze` | 停写提交之后，没有动作凭停写之前读到的登记或策略提交 | 停写的 INSERT 等栅栏：登记表、策略表的 `scope_id` 外键（迁移 0018），加上栅栏用 `FOR UPDATE` | `FreezeWaitsForFence` |
 | | | 协议门在取栅栏之后读登记与策略：都在 `execute_action` 里调，`db.authenticate` 已取了栅栏；证据上传第二段在新取的栅栏内重查 | `GateUnderFence` |
 | `OnlyLeaseHolderFinalizes` | 只有持有当前租约的 worker 能写任务状态 | `succeed_task`/`fail_task` 按 owner、token、未过期做 CAS | `FinalizeChecksLease` |
@@ -38,7 +42,7 @@ ADR-0006 的承诺是「撤权提交之后开始的事务，一律按新权限�
 ## 1. 先看改动碰没碰覆盖的代码
 
 ```bash
-git diff --stat 45a22d8d4907e55e4a2494198f3fbd41282cd10c -- src/memory_service_runtime/governed/db.py src/memory_service_runtime/governed/service.py src/memory_service_runtime/governed/control.py src/memory_service_runtime/governed/protocol.py src/memory_service_runtime/governed/routes.py src/memory_service_runtime/governed/effects.py src/memory_service_runtime/repository.py src/memory_service_runtime/worker.py src/memory_service_runtime/governed/world_structure.py deploy/world-02/change_roles.py src/memory_service_app/migrations
+git diff --stat 45a22d8d4907e55e4a2494198f3fbd41282cd10c -- src/memory_service_runtime/governed/db.py src/memory_service_runtime/governed/service.py src/memory_service_runtime/governed/control.py src/memory_service_runtime/governed/protocol.py src/memory_service_runtime/governed/routes.py src/memory_service_runtime/governed/effects.py src/memory_service_runtime/repository.py src/memory_service_runtime/worker.py src/memory_service_runtime/governed/world_structure.py src/memory_service_runtime/governed/world_read_policy.py deploy/world-02/change_roles.py src/memory_service_app/migrations
 ```
 
 命令里的路径就是 `verification/authority_fence/covered-paths.txt` 那一份（命令里写全，是为了能原样粘贴运行）。覆盖清单加减文件时三处一起改：那份文件、这条命令、CI 的触发路径（`.github/workflows/authority-fence.yml`）；`tests/test_authority_fence_ci.py` 守着三处一致。
@@ -104,9 +108,9 @@ uv run python verification/authority_fence/check.py
 | --- | --- |
 | `ActLookup` | `db.authenticate` 取栅栏之前，按摘要查 `gov_credentials` |
 | `ActFence` / `ActBusy` | `db.acquire_fence`；超过 `GOVERNED_LOCK_TIMEOUT_MS` 答 `SERVICE_BUSY` |
-| `ActRecheck` | 取栅栏后：`authenticate` 重读凭证与主体，`_assignments`、`authorize_domain`；`execute_action` 的各步（`authorize` 判权之后、`add_dependency`、建对象）调协议门（`gate_target_action`、`gate_dependency`、`resolve_creation`、`gate_world_action`），读对象绑定、创建策略、支持登记；`service.recheck_final_barrier`（只重查权限，不再读登记） |
-| `ActCommit` | `service.finish` 写回执，`_enqueue_effects` → `enqueue_task`，同一事务提交 |
-| `RevFence` / `RevCommit` | `control._advance_epoch` 或 `FOR UPDATE gov_scopes`，然后写 `revoked_at`、`active=false` 或新策略版本，提交 |
+| `ActRecheck` | 读（`act.kind = "read"`）：`world_read_policy.reading` 的 `load` 读读策略、读授权与撤销，不经协议门。取栅栏后：`authenticate` 重读凭证与主体，`_assignments`、`authorize_domain`；`execute_action` 的各步（`authorize` 判权之后、`add_dependency`、建对象）调协议门（`gate_target_action`、`gate_dependency`、`resolve_creation`、`gate_world_action`），读对象绑定、创建策略、支持登记；`service.recheck_final_barrier`（只重查权限，不再读登记） |
+| `ActCommit` | `service.finish` 写回执，`_enqueue_effects` → `enqueue_task`，同一事务提交；读：读面出完投影，事务提交后交出答复 |
+| `RevFence` / `RevCommit` | `control._advance_epoch` 或 `FOR UPDATE gov_scopes`，然后写 `revoked_at`、`active=false`、新策略版本或读授权的撤销行（`revoke_read`），提交 |
 | `FrzInsert` | `control.freeze_writes` / `set_registry` / `install_policy` 的第一条 INSERT（`gov_protocol_support_registry` 或 `gov_protocol_policies`）：外键检查对 `gov_scopes` 那一行取 `FOR KEY SHARE`，等在途的栅栏持有者提交；之前的 `_require_scope`、读当前登记都不加锁 |
 | `FrzCommit` | 记 `gov_protocol_control_events`，提交，放掉 `FOR KEY SHARE`；CLI 这时才返回 |
 | `Recover` | `repository.recover_expired_tasks` |
@@ -129,7 +133,7 @@ uv run python verification/authority_fence/check.py
 
 ## 范围与假设
 
-核过的：现有代码的配置是 3 个 worker、`MaxAttempts = 3`、一个治理动作（带一条 `governance.dispatch` 效果）、一次撤权（凭证或角色，两种都穷举）、一次停写（`freeze-writes`；`set-registry` 关写、`install-policy` 关建的步骤相同）。在这个范围内，所有交错都查过，包括崩溃、等锁超时、任意时刻的租约过期，以及接收端的各种答复（应用了但响应丢失、5xx、4xx、回执不对）。一次通过只说明这个模型在这个范围内成立，不代表整个系统都对。
+核过的：现有代码的配置是 3 个 worker、`MaxAttempts = 3`、一个治理动作或一次凭读授权的读（两种都穷举；动作带一条 `governance.dispatch` 效果）、一次撤权（凭证、角色或读授权，三种都穷举）、一次停写（`freeze-writes`；`set-registry` 关写、`install-policy` 关建的步骤相同）。在这个范围内，所有交错都查过，包括崩溃、等锁超时、任意时刻的租约过期，以及接收端的各种答复（应用了但响应丢失、5xx、4xx、回执不对）。一次通过只说明这个模型在这个范围内成立，不代表整个系统都对。
 
 假设：
 
@@ -147,7 +151,7 @@ uv run python verification/authority_fence/check.py
 - 不读支持登记的写入。停写本来就拦不住它们，冻结之前之后都照写。按代码搜索（没逐条跑过）：本人应用的工作项与草稿（`gov_world_app_work_items`）、来源导入与选择、来源运行记录、来源通知的绑定与订阅、workspace 的事件与回执、取上下文的留痕（`gov_context_snapshots`、`gov_world_context_packs`）、凭证使用记录、登录与 OAuth 的 SQL 函数。它们落成治理记录的那一步才走协议门。所以 ADR-0008 窗口里的「全实例只停写」对这些行不成立：窗口内若靠整库恢复回退，窗口里写进来的这些行会一起丢。
 - 时间：租约秒数、重试间隔、超时上限都不计，任何时刻都可能过期或超时。
 - 一个动作带多条效果、多次撤权、跨公司的连接池争用。
-- 读接口、证据两段上传（ADR-0006 第 3 条）、source notification 等别的任务类型。
+- 读接口里读授权以外的权限变化（读策略换版、指派到期）与读面怎么判级；证据两段上传（ADR-0006 第 3 条）、source notification 等别的任务类型。
 - 吊销凭证拦不下已经入队的效果：派发时复查的是回执里主体的角色，不查提交动作用的那枚凭证（代码如此，`CLAUDE.md` 也这样写），模型照此建模。
 
 ## 已知缺口（不是代码的承诺）
@@ -168,14 +172,17 @@ uv run python verification/authority_fence/check.py
 
 同步提交：`45a22d8d4907e55e4a2494198f3fbd41282cd10c`。2026-11-28 公开版改写历史后原同步提交不存在，换成它在改写后历史里的对应提交（同为 #408 的压缩合并），被覆盖文件与原提交只差公开版重钉的契约哈希，和迁移 0065、`control.py` 里企业邮箱域名换成 `example.com` 的脱敏（登录账号匹配，不碰栅栏、登记表与策略表），没有挪同步点。上次在这个提交上确认过：模型描述的就是下列代码。2026-11-17 从 `62935a1` 挪过来，模型不用改：#245 退役 world 0.1 写入、Method、A2、A3，协议门删掉这几家的分支，开头加了只查编译期常量的 `refuse_retired`，留下的路径照旧在栅栏内读登记与策略；`acquire_fence`、`_governed` 只改了计时与追踪的记法；Worker 的新连接先核库名与身份（`db.check_identity`），`run_once` 没动；控制面新增的 `add-login-account`、`link-feishu`、`unlink-feishu` 先锁 scope 行，不改权限；迁移 0064、0065 不碰登记表、策略表和下表的 SQL 函数。
 
+2026-11-29 读授权进模型（ADR-0029 读隔离 2b）：动作可以是一次凭读授权的读，撤权可以是撤读授权，加了 `NoReadAfterRevoke` 与两份变体。对照代码核过：`world_read_policy.reading` 在 `db.transaction` 的 `db.authenticate` 取栅栏之后调 `load`（与代读的 `read_as`），读授权不跨事务留；`control.revoke_read` 先 `_advance_epoch` 再写撤销行；迁移 0069 起读授权三张表没有改。#5、#7 加的命令与读面在同步提交之后，同步提交没有挪：要挪到合进 main 之后的那个提交，届时再对一遍。
+
 | 文件 | 函数 |
 | --- | --- |
 | `src/memory_service_runtime/governed/db.py` | `authenticate`、`acquire_fence`（栅栏的锁模式 `FOR UPDATE`）、`_assignments`、`authorize_domain`、`set_timeouts`、`_governed` |
 | `src/memory_service_runtime/governed/service.py` | `ActionExecution.authorize`（协议门在判权之后）、`finish`、`_enqueue_effects`、`recheck_final_barrier`、`revoke_assignment`、`execute_action` |
 | `src/memory_service_runtime/governed/protocol.py` | `current_registry`、`creation_policy`、`_check_registry`、`gate_target_action`、`gate_world_action`、`gate_dependency`、`resolve_creation`、`evidence_protocol_fields`；`service.py`、`world_v02.py`、`world_v03.py` 的执行类在 `execute_action` 的各步里调这些门 |
 | `src/memory_service_runtime/governed/routes.py` | `evidence_create`（第二段在新取的栅栏内重查登记） |
-| `src/memory_service_runtime/governed/control.py` | `_require_scope`、`_advance_epoch`、`revoke_credential`、`rotate_credential`、`install_activation_policy`、`upgrade_world`、`configure_source_service`、`disable_source_service`、`freeze_writes`、`set_registry`、`install_policy`（`_append_policy`、`_append_registry`）、`install_structure_policy`、`structure_apply` |
+| `src/memory_service_runtime/governed/control.py` | `_require_scope`、`_advance_epoch`、`revoke_credential`、`rotate_credential`、`install_activation_policy`、`upgrade_world`、`configure_source_service`、`disable_source_service`、`freeze_writes`、`set_registry`、`install_policy`（`_append_policy`、`_append_registry`）、`install_structure_policy`、`structure_apply`、`revoke_read` |
 | `src/memory_service_runtime/governed/world_structure.py` | `_lock_scope`、`commit`、`_write`、`apply_as_control_plane` |
+| `src/memory_service_runtime/governed/world_read_policy.py` | `reading`、`load`、`read_as`（读策略与读授权在取栅栏之后、同一事务里读） |
 | `deploy/world-02/change_roles.py` | 停用指派之前推进 `auth_epoch`（只用在没交给结构核心的 scope） |
 | `src/memory_service_app/migrations/0018_method_protocol.sql` | `gov_protocol_support_registry`、`gov_protocol_policies` 的 `scope_id REFERENCES gov_scopes` |
 | `src/memory_service_app/migrations/0043_credential_invites.sql` | `gov_claim_credential` |

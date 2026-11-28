@@ -788,7 +788,7 @@ def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]
 
 
 # ------------------------------------------------------------ 上下文包的保留期（ADR-0030）
-# 整包到期整行删除，索引行与引用行留下（迁移 0070）。补齐与清理在同一 scope 上互斥（事务级 advisory 锁），不拿 scope
+# 整包到期整行删除，索引行和它的引用清单留下（迁移 0070）。补齐与清理在同一 scope 上互斥（事务级 advisory 锁），不拿 scope
 # 栅栏：两者只碰已经提交的包，拿栅栏会让这段时间里这家公司的治理动作全部排队。
 
 RETENTION_DAYS = 90
@@ -811,7 +811,7 @@ def _pack_batches(conn: psycopg.Connection, scope_id: str,
 
 
 def backfill_context_pack_index(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
-    """给还没有索引行的上下文包补上索引行与引用行：迁移 0070 之前落的包，以及 0.1、0.2 的取上下文落的包（冻结的模块
+    """给还没有索引行的上下文包补上索引行：迁移 0070 之前落的包，以及 0.1、0.2 的取上下文落的包（冻结的模块
     不写索引）。只补缺的，已有的不动，重跑收敛；算法与取上下文时写的同一份（world_context_pack_index）。"""
     _begin(conn, args.scope_id)
     _require_scope(conn, args.scope_id)
@@ -826,8 +826,7 @@ def backfill_context_pack_index(conn: psycopg.Connection, args: argparse.Namespa
             world_context_pack_index.write(
                 conn, scope_id=row["scope_id"], context_pack_id=row["context_pack_id"],
                 principal_id=row["principal_id"], object_id=row["object_id"], created_at=row["created_at"],
-                question=row["question"], pack=row["pack"], plan=row["plan"], coverage=row["coverage"],
-                budget=row["budget"])
+                pack=row["pack"], plan=row["plan"], coverage=row["coverage"], budget=row["budget"])
     if ids:
         _audit(conn, args.scope_id, "context_pack_index_backfilled", {"indexed": len(ids), "reason": args.reason},
                args.actor)
@@ -837,7 +836,7 @@ def backfill_context_pack_index(conn: psycopg.Connection, args: argparse.Namespa
 
 
 def purge_context_packs(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
-    """删掉早于 --older-than 的整个上下文包，索引行与引用行留下（ADR-0030）。默认只出计划，在只读事务里：要删的包数、
+    """删掉早于 --older-than 的整个上下文包，索引行留下（ADR-0030）。默认只出计划，在只读事务里：要删的包数、
     占用与最早最晚的时刻，以及早于阈值却还没有索引行的包数。加 --apply 才删：还有没索引的过期包就拒绝（先跑
     backfill-context-pack-index）；先记一行清理（包表的闸门只认本事务记的这一行），再逐包按索引行核 content_digest，
     有一个对不上就整个事务放弃，什么都不删。"""
@@ -1541,12 +1540,12 @@ def main() -> None:
     p = base("status")
     p.add_argument("--scope-id", required=True)
 
-    text = "给还没有索引行的上下文包补上索引行与引用行（迁移 0070 之前落的、0.1 与 0.2 落的）；只补缺的，重跑收敛"
+    text = "给还没有索引行的上下文包补上索引行（迁移 0070 之前落的、0.1 与 0.2 落的）；只补缺的，重跑收敛"
     p = base("backfill-context-pack-index", help=text, description=text)
     p.add_argument("--scope-id", "--scope", dest="scope_id", required=True)
     p.add_argument("--reason", required=True)
 
-    text = "删掉早于 --older-than 的整个上下文包，索引行与引用行留下（ADR-0030）。默认只出计划，加 --apply 才删"
+    text = "删掉早于 --older-than 的整个上下文包，索引行留下（ADR-0030）。默认只出计划，加 --apply 才删"
     p = base("purge-context-packs", help=text, description=text, allow_abbrev=False)
     p.add_argument("--scope-id", "--scope", dest="scope_id", required=True)
     p.add_argument("--older-than", default=f"{RETENTION_DAYS}d",

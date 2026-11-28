@@ -155,7 +155,6 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "gov_structure_changes",
             "gov_roster_history",
             "gov_world_context_pack_index",
-            "gov_world_context_pack_refs",
             "gov_world_context_pack_purges",
         } <= tables
     finally:

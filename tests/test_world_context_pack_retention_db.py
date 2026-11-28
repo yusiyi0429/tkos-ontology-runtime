@@ -4,13 +4,13 @@
 Activity 各取一次上下文。迁移 0070 之前落的包没有索引行：测试用库属主照一个真包的四列另插几行，created_at 往前拨，当作
 存量的、过期的包。断言：
 
-- 取一次上下文恰好写一行索引，引用行的集合等于包里给 Agent 看过的引用（规则照 ADR-0030 在这里另写一遍）；索引不存提问
-  原文；两个摘要按 ADR-0030 的定义算得出来。
+- 取一次上下文恰好写一行索引，它的 refs 是包里给 Agent 看过的引用排好序、去重（规则照 ADR-0030 在这里另写一遍）；
+  索引里没有提问原文，也没有它的摘要；content_digest 按 ADR-0030 的定义算得出来。
 - 补齐只补没有索引行的包，已有的不动；重跑什么都不加。
 - 包表的闸门：没开控制面、本事务没记清理、清理记在别的事务、清理记在别的 scope、包不早于 older_than、没有索引行，DELETE
-  都被拒（55000）；UPDATE 怎样都被拒。条件都满足时删得掉，索引与引用照样按引用查得到。
+  都被拒（55000）；UPDATE 怎样都被拒。条件都满足时删得掉，索引行的 refs 不变，按引用照样查得到。
 - 清理命令：只出计划时什么都不改；还有没索引的过期包就拒绝 --apply；--apply 只删早于阈值的整包，记一行清理与一条控制面
-  事件，索引与引用留下；摘要对不上整个事务放弃，什么都不删。最后一条留下一个摘要对不上的过期包，所以放在最后。
+  事件，索引行和它的 refs 留下；摘要对不上整个事务放弃，什么都不删。最后一条留下一个摘要对不上的过期包，所以放在最后。
 """
 from __future__ import annotations
 
@@ -87,12 +87,11 @@ def _copy(world, *, days: int) -> str:
 
 
 def _state(scope: str) -> dict[str, set]:
-    """这个 scope 的包、索引行、引用行与清理行（整行），对比前后有没有变。"""
+    """这个 scope 的包、索引行与清理行（整行），对比前后有没有变。"""
     with _owner(scope) as conn:
         return {table: {json.dumps(row, default=str, sort_keys=True) for row in conn.execute(
                     f"SELECT * FROM {table} t WHERE scope_id=%s", (scope,)).fetchall()}
-                for table in ("gov_world_context_packs", "gov_world_context_pack_index", "gov_world_context_pack_refs",
-                              "gov_world_context_pack_purges")}
+                for table in ("gov_world_context_packs", "gov_world_context_pack_index", "gov_world_context_pack_purges")}
 
 
 def _packs(scope: str) -> set[str]:
@@ -101,17 +100,18 @@ def _packs(scope: str) -> set[str]:
             "SELECT context_pack_id FROM gov_world_context_packs WHERE scope_id=%s", (scope,)).fetchall()}
 
 
-def _refs(scope: str, pack: str) -> set[str]:
+def _refs(scope: str, pack: str) -> list[str]:
+    """索引行里存的引用清单，原样读回（顺序也是存的顺序）。"""
     with _owner(scope) as conn:
-        return {row["ref"] for row in conn.execute(
-            "SELECT ref FROM gov_world_context_pack_refs WHERE scope_id=%s AND context_pack_id=%s",
-            (scope, pack)).fetchall()}
+        return conn.execute("SELECT refs FROM gov_world_context_pack_index WHERE scope_id=%s AND context_pack_id=%s",
+                            (scope, pack)).fetchone()["refs"]
 
 
 def _citing(scope: str, ref: str) -> set[str]:
+    """引用了 ref 的包：扫这个 scope 的索引行（refs 上没有索引，ADR-0030）。"""
     with _owner(scope) as conn:
         return {str(row["context_pack_id"]) for row in conn.execute(
-            "SELECT context_pack_id FROM gov_world_context_pack_refs WHERE scope_id=%s AND ref=%s",
+            "SELECT context_pack_id FROM gov_world_context_pack_index WHERE scope_id=%s AND %s = ANY(refs)",
             (scope, ref)).fetchall()}
 
 
@@ -153,17 +153,17 @@ def test_each_context_call_writes_one_index_row_with_the_citations_it_showed(wor
                                 (pack_id,)).fetchall()
         assert len(rows) == 1
         [row] = rows
-        assert _refs(world.scope, pack_id) == _shown(result["context_pack"])
+        assert row["refs"] == sorted(_shown(result["context_pack"]))
         assert row["content_digest"] == canon.digest({"pack": result["context_pack"], "plan": result["plan"],
                                                       "coverage": result["coverage"], "budget": result["budget"]})
-        assert row["question_digest"] == canon.digest(result["question"])
         assert row["coverage"] == {name: item["answered"] for name, item in result["coverage"].items()}
         assert row["used_chars"] == result["budget"]["used_chars"]
         assert str(row["object_id"]) == result["object_id"]
-        assert result["question"] not in json.dumps(row, default=str, ensure_ascii=False)
-    # 从 Activity 出发的包钉着 Activity 与它的组件；按引用找得到这个包，找的是 text 等值
+        stored = json.dumps(row, default=str, ensure_ascii=False)
+        assert result["question"] not in stored and canon.digest(result["question"]) not in stored
+    # 从 Activity 出发的包钉着 Activity 与它的组件；按引用找得到这个包
     first = world.built[0]["context_pack_id"]
-    assert {world.w.ref(activity), f"{world.w.ref(activity)}#instruction/in-1"} <= _refs(world.scope, first)
+    assert {world.w.ref(activity), f"{world.w.ref(activity)}#instruction/in-1"} <= set(_refs(world.scope, first))
     assert first in _citing(world.scope, f"{world.w.ref(activity)}#instruction/in-1")
 
 
@@ -176,10 +176,9 @@ def test_backfill_indexes_only_packs_without_an_index_row_and_a_rerun_adds_nothi
     after = _state(world.scope)
     assert report["indexed"] == 2 and report["index_rows"] == len(after["gov_world_context_pack_index"])
     assert before["gov_world_context_pack_index"] <= after["gov_world_context_pack_index"]
-    assert before["gov_world_context_pack_refs"] <= after["gov_world_context_pack_refs"]
     assert after["gov_world_context_packs"] == before["gov_world_context_packs"]
     assert len(after["gov_world_context_pack_index"]) == len(after["gov_world_context_packs"])  # 每个包都有索引了
-    shown = _shown(world.built[0]["context_pack"])  # 照它插的，看过的引用相同
+    shown = sorted(_shown(world.built[0]["context_pack"]))  # 照它插的，看过的引用相同
     assert all(_refs(world.scope, pack) == shown for pack in legacy)
     with _owner(world.scope) as conn:
         digests = {str(row["context_pack_id"]): row["content_digest"] for row in conn.execute(
@@ -243,7 +242,7 @@ def test_the_gate_refuses_every_delete_that_is_not_an_expiry_purge_and_every_upd
         _purge_row(conn, scope)
         assert conn.execute(delete, (scope, old)).rowcount == 1
     assert old not in _packs(scope)
-    assert _refs(scope, old) == _shown(world.built[0]["context_pack"])
+    assert _refs(scope, old) == sorted(_shown(world.built[0]["context_pack"]))
     assert old in _citing(scope, world.built[0]["context_pack"]["start"])
 
 
@@ -276,7 +275,7 @@ def test_purge_plans_without_writing_refuses_unindexed_packs_and_deletes_whole_e
     assert not (expired | {blocking}) & left
     assert {kept} | {result["context_pack_id"] for result in world.built} <= left
     for pack in expired | {blocking}:
-        assert _refs(scope, pack) == _shown(world.built[0]["context_pack"])
+        assert _refs(scope, pack) == sorted(_shown(world.built[0]["context_pack"]))
         assert pack in _citing(scope, world.built[0]["context_pack"]["start"])
     with _owner(scope) as conn:
         purge = conn.execute("SELECT * FROM gov_world_context_pack_purges WHERE purge_id=%s",
@@ -298,9 +297,10 @@ def test_purge_aborts_the_whole_transaction_when_a_pack_no_longer_matches_its_in
     with _owner(scope) as conn:  # 索引行的摘要与包对不上
         conn.execute(
             """INSERT INTO gov_world_context_pack_index (context_pack_id, scope_id, principal_id, object_id, created_at,
-                                                         coverage, used_chars, content_digest, question_digest)
-               SELECT context_pack_id, scope_id, principal_id, object_id, created_at, '{}'::jsonb, 0, %s, %s
-                 FROM gov_world_context_packs WHERE context_pack_id=%s""", ("0" * 64, "0" * 64, bad))
+                                                         coverage, used_chars, content_digest, refs)
+               SELECT context_pack_id, scope_id, principal_id, object_id, created_at, '{}'::jsonb, 0, %s,
+                      ARRAY[pack->>'start']
+                 FROM gov_world_context_packs WHERE context_pack_id=%s""", ("0" * 64, bad))
     before = _state(scope)
     message = _refused("CONTEXT_PACK_DIGEST_MISMATCH", control.purge_context_packs, scope_id=scope, older_than="90d",
                        apply=True)

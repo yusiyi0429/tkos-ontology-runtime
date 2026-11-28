@@ -7,6 +7,8 @@
 #   做什么：先导出 API 日志（有容器时；换版会重建容器，旧日志随之删除）；导出前后各取一次指纹，不一致即作废；
 #     pg_dump 自定义格式，每份用自己的随机钥匙加密（db_backup.sh dump，2026-11-28 起）；逐表行数与摘要；旁证（RLS、策略、
 #     scope 清单、迁移、库信息）；证据桶的版本清单；manifest.json、SHA256SUMS。
+#     导出经 compose 跑的是固定目录里现行的 db_backup.sh（新的部署文件到 h6 才装）：从加密之前的部署换版时，这一趟的导出
+#     还是明文 .dump，manifest 记 encrypted=false，换版之后的备份才加密；明文到期照样由 prune 按名字里的时间删。
 #   会改什么：只在新建的 $APP/backups/world-ontology-<UTC 时间>/ 里写文件（700 目录、0400 文件），这份导出的钥匙放在
 #     $APP/backup-keys/ 的同名子目录（0400，不进备份目录、不打印）；不删、不覆盖，不改库。30 天后由 db_backup.sh prune 删导出、销毁钥匙。
 #   成功标记：最后一行 BACKUP_DONE <备份目录>。守卫不过打印「停下：…」退出 2；导出期间有写入（指纹前后不同）打印 INCONSISTENT
@@ -63,6 +65,7 @@ echo "== 3 pg_dump（备份身份；自定义格式；加密成 .dump.enc，先�
 dc run --rm --no-deps -T --user "$(id -u):$(id -g)" db-backup dump "$NAME" 2>/dev/null > dump.json || die "导出失败：$(cat dump.json)"
 cat dump.json
 DUMP=$(python3 -c 'import json, sys; print(json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])["dump"])' dump.json)
+case $DUMP in *.dump.enc) ;; *) echo "固定目录里的 db_backup.sh 还是加密之前的：这份导出是明文 ${DUMP}，manifest 记 encrypted=false；换版之后的备份才加密" ;; esac
 if [ ! -s "$DUMP" ] || [ -e "$DUMP.partial" ] || ! sha256sum -c --quiet "$DUMP.sha256"; then die "导出文件为空、没改名成功或哈希不对：$BK/$DUMP"; fi
 echo "== 4 指纹（导出后），比对"
 fp > fingerprint-after.json || die "db-fingerprint 失败（导出后）"
@@ -133,6 +136,8 @@ containers = subprocess.run(
     capture_output=True, text=True, check=True).stdout.splitlines()
 info = rows("db-info.tsv")[0]
 dump_report = json.loads(open(os.path.join(bk, "dump.json"), encoding="utf-8").read().strip().splitlines()[-1])
+# 加密之前的 db_backup.sh（换版前固定目录里现行的那份）只报 dump、bytes、sha256：明文导出的 sha256 就是明文的摘要
+encrypted = "key" in dump_report
 versions = None
 if os.path.exists(os.path.join(bk, "objects/versions.jsonl")):
     versions = json.loads(open(os.path.join(bk, "objects/versions.jsonl"), encoding="utf-8").read().strip().splitlines()[-1])
@@ -140,9 +145,11 @@ print(json.dumps({
     "schema": "world-ontology-backup/1", "stamp_utc": stamp, "host": socket.gethostname(),
     "compose_project": project, "deploy_dir": app, "release": release, "containers": containers,
     "database": {"dump": dump, "bytes": os.path.getsize(os.path.join(bk, dump)),
-                 "format": "pg_dump --format=custom --compress=9，备份身份经 db-backup 一次性容器写出，"
-                           "openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 10000 加密",
-                 "key": "backup-keys/" + dump_report["key"], "plain_sha256": dump_report["plain_sha256"],
+                 "format": "pg_dump --format=custom --compress=9，备份身份经 db-backup 一次性容器写出" + (
+                     "，openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 10000 加密" if encrypted
+                     else "；没加密（固定目录里的 db_backup.sh 还是加密之前的）"),
+                 "encrypted": encrypted, "key": "backup-keys/" + dump_report["key"] if encrypted else None,
+                 "plain_sha256": dump_report["plain_sha256"] if encrypted else dump_report["sha256"],
                  "dumped_as": "备份身份（BYPASSRLS、pg_read_all_data、默认只读；不是超级用户）",
                  "server_version": info[0], "bytes_live": int(info[1]), "timezone": info[2],
                  "encoding": info[3], "collate": info[4], "pgvector": info[5]},
@@ -153,8 +160,9 @@ print(json.dumps({
     "migrations": count_lines("schema-migrations.tsv"),
     "objects": versions or {"listed": False},
     "restore_notes": [
-        "先解密：sha256sum -c <导出>.sha256 核密文，再 openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 10000 "
-        "-pass file:<部署目录>/<key> -in <导出> -out <名>.dump，解出来的 sha256 应等于 plain_sha256；钥匙到期销毁后解不开",
+        *(["先解密：sha256sum -c <导出>.sha256 核密文，再 openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 10000 "
+           "-pass file:<部署目录>/<key> -in <导出> -out <名>.dump，解出来的 sha256 应等于 plain_sha256；钥匙到期销毁后解不开"]
+          if encrypted else []),
         "导出不含角色：恢复目标由数据库负责人先建库和三个身份（属主是迁移身份），再以超级用户 pg_restore --single-transaction 进空库",
         "表开了 FORCE RLS：用迁移身份恢复，COPY 会被拒",
         "恢复后用备份身份跑 db-fingerprint，应等于 fingerprint.sha256；逐表对不上时用 fingerprint-tables.sql 生成同格式的 tables.tsv 再 diff",

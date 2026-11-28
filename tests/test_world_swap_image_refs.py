@@ -453,6 +453,13 @@ PREV_IDS = ("sha256:" + "c" * 64, "sha256:" + "d" * 64)
 PREV_BY_DIGEST = (f"tkos/world-ontology-runtime@{PREV_IDS[0]}", f"tkos/world-ontology-worker@{PREV_IDS[1]}")
 
 
+def seal(backup: Path) -> None:
+    """照 h2 第 7 步写 SHA256SUMS：目录里每个文件一行 <摘要>  ./<名>。"""
+    (backup / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  ./{p.name}\n"
+                                               for p in sorted(backup.iterdir()) if p.name != "SHA256SUMS"),
+                                       encoding="utf-8")
+
+
 def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool = False, *,
               prev: tuple[str, str] = (PREV_RUNTIME, PREV_WORKER), prev_mcp: str | None = None,
               images_extra: dict | None = None) -> tuple[Path, Path, dict]:
@@ -500,8 +507,10 @@ def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool
                                               for p in sorted(build.iterdir())), encoding="utf-8")
     backup = app / "backups" / "20261112T0900"
     backup.mkdir(parents=True)
-    for name, text in (("SHA256SUMS", ""), ("manifest.json", "{}"), ("schema-migrations.tsv", "0001_x.sql\n")):
+    for name, text in (("tkos_example-20261112T090000Z.dump.enc", "synthetic"), ("manifest.json", "{}"),
+                       ("schema-migrations.tsv", "0001_x.sql\n")):
         (backup / name).write_text(text, encoding="utf-8")
+    seal(backup)
     an_hour_ago = time.time() - 3600
     os.utime(host / "h6-swap.sh", (an_hour_ago, an_hour_ago))  # h6 要一份比它新的备份
     values = {"MODE": "swap", "APP": app, "PROJECT": "tkos-prod-world-ontology", "RELEASE": release,
@@ -554,13 +563,141 @@ def test_h6_stopped_after_installing_deploy_files_prints_a_rollback_of_env_and_d
 
 
 def test_h6_takes_the_newest_h2_backup_even_when_a_daily_dump_is_newer(tmp_path):
-    """每日备份写进 backups/daily/（遗忘第一期）：它比 h2 那趟新，h6 照样认带 manifest.json 的 h2 目录，走到预检。"""
+    """每日备份写进 backups/daily/（遗忘第一期）：它比 h2 那趟新，h6 跳过 daily/、照样认 h2 那趟，走到预检。"""
     host, app, env = swap_host(tmp_path, OLD_DEPLOY)
     daily = app / "backups" / "daily"
     daily.mkdir()
     (daily / "tkos_example-20261128T010000Z.dump.enc").write_text("synthetic", encoding="utf-8")
     output, _ = stop_at_preflight(host, env)
     assert "最新备份：20261112T0900" in output
+
+
+def refused_for_backup(host: Path, env: dict) -> str:
+    done = subprocess.run(["bash", str(host / "h6-swap.sh")], capture_output=True, text=True, check=False, env=env)
+    assert done.returncode == 2 and "停下：" in done.stdout and "db-preflight" not in done.stdout, done.stdout + done.stderr
+    return done.stdout
+
+
+@pytest.mark.parametrize("left", [[], ["fingerprint-before.json", "tkos_example-20261128T010000Z.dump.enc"]],
+                         ids=["stopped-early", "inconsistent"])
+def test_h6_refuses_when_the_newest_h2_run_did_not_finish(tmp_path, left):
+    """最新的那趟 h2 停下或 INCONSISTENT（没写 manifest.json）：h6 不退回去用更早的那份。"""
+    host, app, env = swap_host(tmp_path, OLD_DEPLOY)
+    later = app / "backups" / "world-ontology-20261128T010000Z"
+    later.mkdir()
+    for name in left:
+        (later / name).write_text("synthetic", encoding="utf-8")
+    future = time.time() + 5
+    os.utime(later, (future, future))
+    assert "没有比本脚本新的完整备份" in refused_for_backup(host, env)
+
+
+def test_h6_refuses_an_old_h2_backup_whose_dump_the_retention_deleted(tmp_path):
+    """40 天前的 h2 目录，导出被 prune --apply 删了：删文件会刷新目录的修改时间，h6 不能因此当它是新备份。"""
+    host, app, env = swap_host(tmp_path, OLD_DEPLOY)
+    backup = app / "backups" / "20261112T0900"
+    (backup / "tkos_example-20261001T000000Z.dump.enc").write_text("synthetic", encoding="utf-8")
+    seal(backup)
+    (app / "backup-keys").mkdir()
+    old = time.time() - 40 * 86400
+    for path in [*backup.iterdir(), backup]:
+        os.utime(path, (old, old))
+    pruned = subprocess.run(["/bin/sh", str(ROOT / "deploy" / "offline-release" / "db_backup.sh"), "prune", "--apply"],
+                            capture_output=True, text=True, check=False,
+                            env={**env, "BACKUP_DIR": str(app / "backups"), "BACKUP_KEY_DIR": str(app / "backup-keys")})
+    assert pruned.returncode == 0 and not (backup / "tkos_example-20261001T000000Z.dump.enc").exists(), pruned.stdout
+    refused_for_backup(host, env)
+
+
+def test_h6_refuses_a_fresh_h2_backup_whose_dump_is_gone(tmp_path):
+    host, app, env = swap_host(tmp_path, OLD_DEPLOY)
+    (app / "backups" / "20261112T0900" / "tkos_example-20261112T090000Z.dump.enc").unlink()
+    refused_for_backup(host, env)
+
+
+# h2 第 0–7 步用到的 docker 子命令。h2 是新套件，却经 compose 跑固定目录里现行的部署文件：$DEPLOYED=old 是加密之前的
+# db_backup.sh（11/28 以前，dump 只写明文 .dump，输出没有 key、plain_sha256），new 是本仓库的 db_backup.sh（垫片当 PG 客户端）。
+FAKE_DOCKER_FOR_H2 = """#!/usr/bin/env python3
+import hashlib, json, os, subprocess, sys
+args = sys.argv[1:]
+if args[:1] == ["ps"]:
+    sys.exit(0)                                   # 没有 runtime-api 容器：不导日志；manifest 的容器清单为空
+if args[:1] != ["compose"]:
+    sys.exit(9)
+service = next(a for a in args if a in ("db-backup", "db-fingerprint"))
+sub = args[args.index(service) + 1:]
+tables = "gov_x\\t1\\tabc\\n"
+if service == "db-fingerprint":
+    print(json.dumps({"ok": True, "tables": 1, "sha256": hashlib.sha256(tables.encode()).hexdigest(), "excluded": []}))
+elif sub[:1] == ["check"]:
+    print('{"ok":true,"operation":"check"}')
+elif sub[:1] == ["psql"]:
+    sql = sub[sub.index("-c") + 1] if "-c" in sub else sys.stdin.read()
+    if "count(*), max(name)" in sql:
+        print("1 0001_x.sql")
+    elif "gexec" in sql:
+        sys.stdout.write(tables)
+    elif "gov_tables" in sql:
+        print("gov_tables\\t1\\ngov_tables_rls_enabled_and_forced\\t1\\npolicies_public\\t1")
+    elif "name, sha256 FROM schema_migrations" in sql:
+        print("0001_x.sql\\tabc")
+    elif "version()" in sql:
+        print("PostgreSQL 17\\t100\\tUTC\\tUTF8\\tC.UTF-8\\t0.8.0")
+elif sub[:1] == ["dump"] and os.environ["DEPLOYED"] == "old":
+    target = os.path.join(os.environ["APP"], "backups", sub[1])
+    name = "tkos_example-20261128T000000Z.dump"
+    with open(os.path.join(target, name), "wb") as f:
+        f.write(b"plain dump")
+    with open(os.path.join(target, name + ".toc"), "w") as f:
+        f.write("; toc\\n")
+    digest = hashlib.sha256(b"plain dump").hexdigest()
+    with open(os.path.join(target, name + ".sha256"), "w") as f:
+        f.write(f"{digest}  {name}\\n")
+    print(json.dumps({"ok": True, "operation": "dump", "dump": name, "bytes": 10, "sha256": digest}))
+elif sub[:1] == ["dump"]:
+    app = os.environ["APP"]
+    sys.exit(subprocess.run(["/bin/sh", os.environ["DB_BACKUP_SH"], *sub], env={
+        **os.environ, "PATH": os.environ["SHIMS"] + ":/usr/bin:/bin:/usr/sbin:/sbin",
+        "BACKUP_DIR": app + "/backups", "BACKUP_KEY_DIR": app + "/backup-keys",
+        "POSTGRES_EXPECTED_HOST": "db.example", "POSTGRES_EXPECTED_PORT": "5432", "POSTGRES_EXPECTED_DB": "tkos_example",
+        "POSTGRES_EXPECTED_ROLE_BACKUP": "tkos_example_backup",
+        "POSTGRES_BACKUP_URL": "postgresql://tkos_example_backup:Synthetic123@db.example:5432/tkos_example"}).returncode)
+else:
+    sys.exit(9)
+"""
+PG_SHIMS = {"pg_dump": '#!/bin/sh\nfor a in "$@"; do case $a in --file=*) printf "plain dump" > "${a#--file=}" ;; esac; done\n',
+            "pg_restore": '#!/bin/sh\necho "; toc"\n', "psql": "#!/bin/sh\ncat > /dev/null\necho ok\n"}
+
+
+@pytest.mark.skipif(shutil.which("openssl") is None or shutil.which("sha256sum") is None, reason="需要 openssl 与 sha256sum")
+@pytest.mark.parametrize("deployed", ["old", "new"])
+def test_h2_then_h6_with_the_db_backup_sh_deployed_before_or_after_encryption(tmp_path, deployed):
+    """换版前一刻固定目录里还是旧部署文件（新的到 h6 才装）：h2 照样写完 manifest，记下这份导出加没加密，h6 认它、走到预检。"""
+    host, app, env = swap_host(tmp_path, OLD_DEPLOY)
+    shutil.copy2(KIT / "h2-backup.sh", host / "h2-backup.sh")
+    half_an_hour_ago = time.time() - 1800
+    os.utime(app / "backups" / "20261112T0900", (half_an_hour_ago, half_an_hour_ago))
+    bin_dir, shims = tmp_path / "h2-bin", tmp_path / "h2-shims"
+    for folder, files in ((bin_dir, {"docker": FAKE_DOCKER_FOR_H2}), (shims, PG_SHIMS)):
+        folder.mkdir()
+        for name, text in files.items():
+            (folder / name).write_text(text, encoding="utf-8")
+            (folder / name).chmod(0o755)
+    h2_env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "APP": str(app), "DEPLOYED": deployed,
+              "SHIMS": str(shims), "DB_BACKUP_SH": str(ROOT / "deploy" / "offline-release" / "db_backup.sh")}
+    done = subprocess.run(["bash", str(host / "h2-backup.sh")], capture_output=True, text=True, check=False, env=h2_env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    backup = Path(done.stdout.strip().splitlines()[-1].removeprefix("BACKUP_DONE "))
+    database = json.loads((backup / "manifest.json").read_text(encoding="utf-8"))["database"]
+    plain_sha256 = hashlib.sha256(b"plain dump").hexdigest()
+    if deployed == "old":
+        assert database["dump"].endswith(".dump") and database["encrypted"] is False and database["key"] is None
+    else:
+        assert database["dump"].endswith(".dump.enc") and database["encrypted"] is True
+        assert (app / database["key"]).is_file()
+    assert database["plain_sha256"] == plain_sha256
+    output, _ = stop_at_preflight(host, env)
+    assert f"最新备份：{backup.name}" in output
 
 
 def leave_a_stale_snapshot(app: Path) -> None:

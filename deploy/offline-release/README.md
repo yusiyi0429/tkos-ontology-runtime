@@ -32,7 +32,7 @@ mkdir -p $D && cd deploy/offline-release
 cp compose.external.yaml $D/compose.yaml
 cp db_admin.py db_backup.sh fill_env_passwords.py start-external.sh $D/
 cp external.env.example $D/.env && chmod 600 $D/.env
-mkdir -m 700 $D/secrets $D/backups
+mkdir -m 700 $D/secrets $D/backups $D/backup-keys
 ```
 
 - `.env`：替换全部 `CHANGE_ME`，`COMPOSE_PROJECT_NAME` 写目录名。三个数据库密码放 `secrets/postgres-{app,migration,backup}.password`（400，部署用户），再用 `python3 $D/fill_env_passwords.py $D` 填进连接串，不要手打进命令行。密码只用字母和数字。
@@ -49,3 +49,51 @@ $D/start-external.sh $D
 脚本按顺序做 预检（三个身份、证据桶）→ 迁移（迁移身份）→ 授权 → 核对 → 起 API、Worker → 本机探活，任何一步不对就停。它不起任何数据服务。库里已有数据时不要用它换版：换版先整库导出（`db-backup`，用 API 镜像里的 PG 17 客户端）、核前后快照，做法见 `deploy/world-02/external-swap/`。
 
 本包不会创建企业正式 scope、人员身份、角色分配或 Method Profile 激活记录。启动健康只证明进程就绪；业务使用前，仍需通过控制 CLI 导入经确认的身份与授权，并在目标环境完成备份恢复、业务回归及 Nginx 切换验收。
+
+## 4. 备份：加密与 30 天保留期
+
+2026-11-28 定：每日一份，滚动保留 30 天，加密，到期销毁钥匙（遗忘第一期）。30 天也是被擦除的内容在备份里最长的残留时间。
+`db-backup` 的 `dump` 与 `prune` 两步都在 `db_backup.sh` 里，用 API 镜像，不另装东西。
+
+| 文件 | 在哪 | 是什么 |
+| --- | --- | --- |
+| `<库名>-<UTC 时间>.dump.enc` | `backups/[子目录/]` | pg_dump 自定义格式，用这份自己的钥匙加密（0400） |
+| `<同名>.dump.enc.sha256` | 同上 | 密文的 SHA-256，解密前先核 |
+| `<库名>-<UTC 时间>.dump.toc` | 同上 | `pg_restore --list` 的目录，只有对象名，不加密 |
+| `<库名>-<UTC 时间>.key` | `backup-keys/[子目录/]` | 64 位十六进制的随机钥匙（0400），不打印、不进备份目录 |
+
+- 加密用 `openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 10000`：API 镜像的底包（python slim bookworm）本来就带 OpenSSL 3
+  （`ca-certificates` 依赖它），恢复的机器上也都有，不加新组件。这个子命令没有带认证的模式，完整性靠密文的 `.sha256`。
+- pg_dump 先照旧写成普通文件（管道写出的自定义格式没有数据偏移），取完目录再加密，明文随即删掉，再把密文解开核一遍和明文
+  同摘要，`dump` 的输出里有两个摘要（`sha256` 是密文的，`plain_sha256` 是明文的）和钥匙的相对路径。明文只在导出到加密这一段
+  留在备份卷上；删的是目录项，不覆写磁盘块。
+- 钥匙删了，这份导出连同拷到别处的副本都解不开。拷备份去别处时只拷 `backups/`，钥匙另放；钥匙怎么异地留存见下面「没定的」。
+
+每日一份（以部署用户跑，写进 `backups/daily/`；h6 只认带 `manifest.json` 的 h2 目录，每日备份不影响换版）：
+
+```bash
+cd $D && mkdir -p -m 700 backups/daily
+docker compose run --rm --no-deps -T --user "$(id -u):$(id -g)" db-backup dump daily
+```
+
+保留期：默认只出计划，`--apply` 才删。看的是文件名里的 UTC 时间，早于「现在减 30 天」的导出（连同 `.sha256`、`.toc`）删掉、
+钥匙销毁；`backups/` 本身和下面一层子目录（h2 每趟一个、`daily/`）都看，名字不合规的文件不碰；加密之前的明文 `.dump`
+同样按名字里的时间删。h2 目录里别的文件（指纹、旁证、API 日志）不在这一步里删。不连库，也不要连接串。
+
+```bash
+docker compose run --rm --no-deps -T --user "$(id -u):$(id -g)" db-backup prune           # 计划：每项一行，最后一行汇总
+docker compose run --rm --no-deps -T --user "$(id -u):$(id -g)" db-backup prune --apply   # 删，输出同格式
+```
+
+天数可用 `-e BACKUP_RETENTION_DAYS=<1–9999>` 改，不合规退出码 2、什么都不删。删过的再跑一遍无事可做。定时任务不在仓库里装：
+第一次 `--apply` 之前先看一遍计划（存量的明文导出会一起列出来），再由本人定时刻装 crontab。
+
+恢复前先解密，再照原来的 pg_restore 做法（h2 的 `manifest.json` 的 `restore_notes`）：
+
+```bash
+sha256sum -c <名>.dump.enc.sha256
+openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 10000 -pass file:<钥匙目录>/<名>.key -in <名>.dump.enc -out <名>.dump
+sha256sum <名>.dump        # 应等于 dump 输出（或 h2 manifest）里的 plain_sha256
+```
+
+没定的：钥匙的异地留存（主机整盘丢了，只有 `backups/` 的异地副本也解不开）；h2 目录里导出以外的文件要不要跟着删。

@@ -30,7 +30,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import artifacts, canon, profile, protocol
+from . import artifacts, canon, profile, protocol, world_context_pack_index
 from .db import jsonable, set_write_capability
 
 
@@ -773,7 +773,7 @@ def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]
            FROM gov_protocol_control_events
            WHERE scope_id=%s ORDER BY recorded_at DESC, event_id DESC LIMIT 20""", (scope_id,),
     ).fetchall()
-    # 取上下文的留痕只增不删（ADR-0007）：报出行数与占用，供运维按量监控。
+    # 取上下文的留痕：报出行数与占用，供运维按量监控；到期整包清理见 purge-context-packs（ADR-0030）。
     packs = conn.execute(
         """SELECT count(*) AS rows, COALESCE(sum(pg_column_size(p.*)), 0) AS bytes,
                   min(created_at) AS oldest, max(created_at) AS newest
@@ -785,6 +785,112 @@ def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]
         "unbound_object_count": unbound["n"], "recent_control_events": events,
         "context_packs": dict(packs),
     })
+
+
+# ------------------------------------------------------------ 上下文包的保留期（ADR-0030）
+# 整包到期整行删除，索引行与引用行留下（迁移 0070）。补齐与清理在同一 scope 上互斥（事务级 advisory 锁），不拿 scope
+# 栅栏：两者只碰已经提交的包，拿栅栏会让这段时间里这家公司的治理动作全部排队。
+
+RETENTION_DAYS = 90
+RETENTION_DAYS_TEXT = re.compile(r"([1-9][0-9]{0,4})d")
+_PACK_BATCH = 200
+
+
+def _retention_lock(conn: psycopg.Connection, scope_id: str) -> None:
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s)::bigint)", (f"context-pack-retention:{scope_id}",))
+
+
+def _pack_batches(conn: psycopg.Connection, scope_id: str,
+                  ids: list[Any]) -> Iterator[tuple[list[Any], list[dict[str, Any]]]]:
+    """按批取整包：每批 _PACK_BATCH 个 id 与它们的整行。"""
+    for offset in range(0, len(ids), _PACK_BATCH):
+        chunk = ids[offset:offset + _PACK_BATCH]
+        yield chunk, conn.execute(
+            "SELECT * FROM gov_world_context_packs WHERE scope_id=%s AND context_pack_id = ANY(%s::uuid[])",
+            (scope_id, chunk)).fetchall()
+
+
+def backfill_context_pack_index(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """给还没有索引行的上下文包补上索引行与引用行：迁移 0070 之前落的包，以及 0.1、0.2 的取上下文落的包（冻结的模块
+    不写索引）。只补缺的，已有的不动，重跑收敛；算法与取上下文时写的同一份（world_context_pack_index）。"""
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id)
+    _retention_lock(conn, args.scope_id)
+    ids = [row["context_pack_id"] for row in conn.execute(
+        """SELECT p.context_pack_id FROM gov_world_context_packs p
+            WHERE p.scope_id=%s AND NOT EXISTS (SELECT 1 FROM gov_world_context_pack_index i
+                                                 WHERE i.scope_id=p.scope_id AND i.context_pack_id=p.context_pack_id)
+            ORDER BY p.created_at, p.context_pack_id""", (args.scope_id,)).fetchall()]
+    for _, rows in _pack_batches(conn, args.scope_id, ids):
+        for row in rows:
+            world_context_pack_index.write(
+                conn, scope_id=row["scope_id"], context_pack_id=row["context_pack_id"],
+                principal_id=row["principal_id"], object_id=row["object_id"], created_at=row["created_at"],
+                question=row["question"], pack=row["pack"], plan=row["plan"], coverage=row["coverage"],
+                budget=row["budget"])
+    if ids:
+        _audit(conn, args.scope_id, "context_pack_index_backfilled", {"indexed": len(ids), "reason": args.reason},
+               args.actor)
+    total = conn.execute("SELECT count(*) AS n FROM gov_world_context_pack_index WHERE scope_id=%s",
+                         (args.scope_id,)).fetchone()["n"]
+    return {"scope_id": args.scope_id, "indexed": len(ids), "index_rows": total}
+
+
+def purge_context_packs(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """删掉早于 --older-than 的整个上下文包，索引行与引用行留下（ADR-0030）。默认只出计划，在只读事务里：要删的包数、
+    占用与最早最晚的时刻，以及早于阈值却还没有索引行的包数。加 --apply 才删：还有没索引的过期包就拒绝（先跑
+    backfill-context-pack-index）；先记一行清理（包表的闸门只认本事务记的这一行），再逐包按索引行核 content_digest，
+    有一个对不上就整个事务放弃，什么都不删。"""
+    given = RETENTION_DAYS_TEXT.fullmatch(args.older_than)
+    if given is None:
+        _fail("INVALID_REQUEST", "--older-than must be a whole number of days, such as 90d.")
+    days = int(given.group(1))
+    if not args.apply:
+        conn.execute("SET TRANSACTION READ ONLY")
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id)
+    _retention_lock(conn, args.scope_id)
+    older_than = conn.execute("SELECT clock_timestamp() - make_interval(days => %s) AS t", (days,)).fetchone()["t"]
+    expired = conn.execute(
+        """SELECT p.context_pack_id, p.created_at, pg_column_size(p.*) AS bytes, i.content_digest
+             FROM gov_world_context_packs p
+             LEFT JOIN gov_world_context_pack_index i
+                    ON i.scope_id=p.scope_id AND i.context_pack_id=p.context_pack_id
+            WHERE p.scope_id=%s AND p.created_at < %s
+            ORDER BY p.created_at, p.context_pack_id""", (args.scope_id, older_than)).fetchall()
+    indexed = {row["context_pack_id"]: row for row in expired if row["content_digest"] is not None}
+    plan = {"scope_id": args.scope_id, "days": days, "older_than": older_than,
+            "packs": {"rows": len(indexed), "bytes": sum(row["bytes"] for row in indexed.values()),
+                      "oldest": min((row["created_at"] for row in indexed.values()), default=None),
+                      "newest": max((row["created_at"] for row in indexed.values()), default=None)},
+            "unindexed": len(expired) - len(indexed)}
+    if not args.apply:
+        return {**plan, "status": "plan"}
+    if plan["unindexed"]:
+        _fail("INVALID_STATE", f"{plan['unindexed']} expired context packs have no index row yet; "
+                               "run backfill-context-pack-index first.")
+    if not indexed:
+        return {**plan, "status": "nothing_to_purge"}
+    purge_id = str(conn.execute(
+        """INSERT INTO gov_world_context_pack_purges (scope_id, older_than, row_count, actor_label, reason)
+           VALUES (%s,%s,%s,%s,%s) RETURNING purge_id""",
+        (args.scope_id, older_than, len(indexed), args.actor, args.reason)).fetchone()["purge_id"])
+    deleted = 0
+    for chunk, rows in _pack_batches(conn, args.scope_id, list(indexed)):
+        for row in rows:
+            digest = world_context_pack_index.content_digest(row["pack"], row["plan"], row["coverage"], row["budget"])
+            if digest != indexed[row["context_pack_id"]]["content_digest"]:
+                _fail("CONTEXT_PACK_DIGEST_MISMATCH", f"Context pack {row['context_pack_id']} no longer matches its "
+                                                      "index row; nothing was deleted.")
+        deleted += conn.execute(
+            "DELETE FROM gov_world_context_packs WHERE scope_id=%s AND context_pack_id = ANY(%s::uuid[])",
+            (args.scope_id, chunk)).rowcount
+    if deleted != len(indexed):
+        _fail("INVALID_STATE", f"Deleted {deleted} context packs, planned {len(indexed)}; nothing was deleted.")
+    _audit(conn, args.scope_id, "context_packs_purged", jsonable({
+        "purge_id": purge_id, "days": days, "older_than": older_than, "rows": deleted,
+        "bytes": plan["packs"]["bytes"], "reason": args.reason}), args.actor)
+    return {**plan, "status": "purged", "purge_id": purge_id}
 
 
 # ------------------------------------------------------------ credentials
@@ -1435,6 +1541,19 @@ def main() -> None:
     p = base("status")
     p.add_argument("--scope-id", required=True)
 
+    text = "给还没有索引行的上下文包补上索引行与引用行（迁移 0070 之前落的、0.1 与 0.2 落的）；只补缺的，重跑收敛"
+    p = base("backfill-context-pack-index", help=text, description=text)
+    p.add_argument("--scope-id", "--scope", dest="scope_id", required=True)
+    p.add_argument("--reason", required=True)
+
+    text = "删掉早于 --older-than 的整个上下文包，索引行与引用行留下（ADR-0030）。默认只出计划，加 --apply 才删"
+    p = base("purge-context-packs", help=text, description=text, allow_abbrev=False)
+    p.add_argument("--scope-id", "--scope", dest="scope_id", required=True)
+    p.add_argument("--older-than", default=f"{RETENTION_DAYS}d",
+                   help=f"天数，例如 {RETENTION_DAYS}d（默认）；每次给，各 scope 可以不同")
+    p.add_argument("--apply", action="store_true", help="真删；不带只出计划，不写库")
+    p.add_argument("--reason", required=True)
+
     p = base("evidence-orphans", help="只读列出对象存储里没有修订引用的证据版本，以及被引用却缺失的版本")
     p.add_argument("--scope-id", required=True)
 
@@ -1557,6 +1676,8 @@ def main() -> None:
         "install-structure-policy": install_structure_policy,
         "structure-apply": structure_apply,
         "status": status,
+        "backfill-context-pack-index": backfill_context_pack_index,
+        "purge-context-packs": purge_context_packs,
         "evidence-orphans": evidence_orphans,
         "issue-credential": issue_credential,
         "issue-invite": issue_invite,

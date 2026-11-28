@@ -1,23 +1,28 @@
-"""读隔离的判级（world_read_policy，ADR-0029）：静态规则 R1、R2、R5 各条与取最高级，以及读策略内容的严格校验。无库。
+"""读隔离的判级（world_read_policy，ADR-0029）：静态规则 R1、R2、R5 各条与取最高级，参与（R3、R4）与它们的先后，
+一次读（Reading）在没有读策略、shadow、enforce 下怎样拦与不拦，formal 级的整形，以及读策略内容的严格校验。无库。
 
-期望级别照 ADR-0029 与设计稿 A3 的规则表写，不从被测函数推。
+期望级别照 ADR-0029 与设计稿 A3 的规则表写，不从被测函数推。库里的全部读面见 tests/test_read_isolation_db.py。
 """
 from __future__ import annotations
+
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
+from memory_service_runtime.governed import world_read_policy as policy
+from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.world_read_policy import (
-    POLICY_SCHEMA, Access, ReadPolicy, ReadScope, access, domain_access,
+    POLICY_SCHEMA, Access, Judgment, ReadPolicy, ReadScope, Reading, Target, access, domain_access, judge,
 )
 
 COMPANY, UNIT_A, UNIT_B = "company-domain", "unit-a", "unit-b"
 
 
 def _scope(*, members=(), company=COMPANY, upstream="formal", scope_level=Access.NONE, domains=None,
-           objects=None) -> ReadScope:
-    policy = ReadPolicy.model_validate({"schema_version": POLICY_SCHEMA, "mode": "enforce", "upstream_level": upstream})
-    return ReadScope(policy_seq=1, policy=policy, company_domain=company, member_domains=frozenset(members),
+           objects=None, mode="enforce") -> ReadScope:
+    content = ReadPolicy.model_validate({"schema_version": POLICY_SCHEMA, "mode": mode, "upstream_level": upstream})
+    return ReadScope(policy_seq=1, policy=content, company_domain=company, member_domains=frozenset(members),
                      scope_level=scope_level, domain_levels=domains or {}, object_levels=objects or {})
 
 
@@ -157,3 +162,143 @@ def test_a_policy_must_name_its_mode():
 def test_a_policy_rejects_values_outside_the_adr(key, value):
     with pytest.raises(ValidationError):
         ReadPolicy.model_validate({**DESIGN_EXAMPLE, key: value})
+
+
+# ------------------------------------------------------------------ 参与（R3、R4a、R4b）与规则的先后
+def test_participation_opens_full_where_the_static_rules_stop_and_names_its_rule():
+    b_member = _scope(members=[UNIT_B])
+    assert judge(b_member, _head(UNIT_A, object_id="mission-a"), {"mission-a": "issue_holder"}) == Judgment(
+        Access.FULL, "issue_holder")
+    # 公司域按 R2 只到 formal；本轮被指定的人对 Strategy 是 full。
+    assert judge(b_member, _head(COMPANY, "Strategy", "strategy"), {"strategy": "round_designee"}) == Judgment(
+        Access.FULL, "round_designee")
+    assert judge(b_member, _head(COMPANY, "Strategy", "strategy")) == Judgment(Access.FORMAL, "upstream")
+    # 快照不经 R2，公司复盘只凭 R3。
+    assert judge(b_member, _head(COMPANY, "StateSnapshot", "review"), {"review": "company_review"}).level is Access.FULL
+    assert judge(b_member, _head(COMPANY, "StateSnapshot", "review")) == policy.NOT_VISIBLE
+
+
+def test_member_and_full_grants_come_before_participation_and_a_formal_tie_goes_to_the_grant():
+    assert judge(_scope(members=[UNIT_A]), _head(UNIT_A, object_id="x"), {"x": "issue_holder"}).rule == "member"
+    assert judge(_scope(objects={"x": Access.FULL}), _head(UNIT_A, object_id="x"), {"x": "issue_holder"}).rule == "grant"
+    assert judge(_scope(domains={COMPANY: Access.FORMAL}), _head(COMPANY, "Strategy")) == Judgment(Access.FORMAL, "grant")
+
+
+# ------------------------------------------------------------------ 一次读
+class _Conn:
+    """不该被用到的连接：没有读策略时 Reading 什么都不查；下面有策略的用例也不走到库。"""
+
+    def execute(self, *args, **kwargs):
+        raise AssertionError("the reading queried the database")
+
+
+CTX = SimpleNamespace(scope_id="scope", principal_id="me")
+
+
+def _target(object_type="Mission", judged=None) -> Target:
+    head = {"object_id": "object-1", "domain_id": UNIT_B, "object_type": object_type, "effective_revision_id": None}
+    return Target(head, "tkos.world/0.3", judged)
+
+
+def test_without_a_policy_a_reading_queries_nothing_and_passes_everything_through(monkeypatch):
+    logged = []
+    monkeypatch.setattr(policy.observability, "log", lambda *args, **kwargs: logged.append(args))
+    monkeypatch.setattr(policy.readers, "head_and_binding",
+                        lambda conn, ctx, object_id: ({"object_id": object_id}, {"contract_version": "tkos.world/0.2"}))
+    open_read = Reading(_Conn(), CTX, None, "test")
+    target = open_read.target("object-1")
+    assert (target.contract, target.judgment) == ("tkos.world/0.2", None)
+    view = {"events": [{"cited_by": [{"event_id": "e"}]}]}
+    assert open_read.read("events", target, lambda: view) is view
+    assert open_read.event_views(view["events"]) is view["events"]
+    assert open_read.objects_condition() is None and open_read.events_condition() is None
+    gates = {"gates": [], "optional": []}
+    assert open_read.pending_gates(gates) is gates
+    open_read.require_receipt({"principal_id": "someone else", "object_versions": [], "result": {},
+                               "target_object_id": None, "receipt_id": "r"})
+    open_read.finish()
+    assert logged == []
+
+
+def test_an_object_bound_to_an_older_contract_needs_full(monkeypatch):
+    monkeypatch.setattr(policy, "participation", lambda conn, ctx, scope: {})  # 静态给不到 full，才查参与
+    monkeypatch.setattr(policy.readers, "head_and_binding", lambda conn, ctx, object_id: (
+        {"object_id": object_id, "domain_id": COMPANY, "object_type": "Strategy"}, {"contract_version": "tkos.world/0.2"}))
+    with pytest.raises(GovernedError) as refused:
+        Reading(_Conn(), CTX, _scope(members=[UNIT_A]), "test").target("strategy")
+    assert (refused.value.code, refused.value.message) == ("NOT_FOUND", GovernedError("NOT_FOUND").message)
+    shadow = Reading(_Conn(), CTX, _scope(members=[UNIT_A], mode="shadow"), "test")
+    assert shadow.target("strategy").judgment == Judgment(Access.FORMAL, "upstream") and shadow.denied == ["strategy"]
+
+
+def test_a_read_below_the_projection_minimum_is_a_not_found_before_anything_is_produced():
+    produced = []
+    enforce = Reading(_Conn(), CTX, _scope(members=[UNIT_A]), "test")
+    formal_snapshot = _target("StateSnapshot", Judgment(Access.FORMAL, "grant"))
+    with pytest.raises(GovernedError) as refused:
+        enforce.read("object", formal_snapshot, lambda: produced.append("view"))
+    assert refused.value.code == "NOT_FOUND" and produced == [] and enforce.denied == ["object-1"]
+    # shadow 照样产出、原样返回，只记下本应拒绝。
+    shadow = Reading(_Conn(), CTX, _scope(members=[UNIT_A], mode="shadow"), "test")
+    assert shadow.read("state", formal_snapshot, lambda: {"snapshot": "view"}) == {"snapshot": "view"}
+    assert shadow.denied == ["object-1"]
+
+
+def test_the_log_line_has_ids_and_counts_only_and_only_when_something_was_cut(monkeypatch):
+    logged = []
+    monkeypatch.setattr(policy.observability, "log", lambda event, **fields: logged.append((event, fields)))
+    reading = Reading(_Conn(), CTX, _scope(members=[UNIT_A], mode="shadow"), "world_object_get")
+    reading.finish()
+    assert logged == []
+    reading.denied.append("object-1")
+    reading.finish()
+    assert logged == [("governed_read_policy", {
+        "surface": "world_object_get", "mode": "shadow", "scope_id": "scope", "principal_id": "me", "policy_seq": 1,
+        "denied": ["object-1"], "hidden": {}, "downgraded": [], "withheld": {}})]
+
+
+def test_the_listing_condition_lists_full_and_formal_and_snapshots_only_in_full(monkeypatch):
+    monkeypatch.setattr(policy, "participation", lambda conn, ctx, scope: {"mission-a": "issue_holder"})
+    reading = Reading(_Conn(), CTX, _scope(members=[UNIT_B], domains={UNIT_A: Access.FORMAL}), "test")
+    sql, params = reading.objects_condition("o")
+    assert "o.object_type <> 'StateSnapshot'" in sql
+    assert params == [[UNIT_B], ["mission-a"], sorted([UNIT_A, COMPANY]), []]
+    assert reading.events_condition("e")[1] == [[UNIT_B], ["mission-a"]]
+    wide = Reading(_Conn(), CTX, _scope(members=[UNIT_B], scope_level=Access.FORMAL), "test")
+    assert wide.objects_condition("o")[0].endswith("AND TRUE))")
+    assert Reading(_Conn(), CTX, _scope(scope_level=Access.FULL), "test").objects_condition() is None
+    assert Reading(_Conn(), CTX, _scope(members=[UNIT_B], mode="shadow"), "test").objects_condition() is None
+
+
+# ------------------------------------------------------------------ formal 级的整形
+def _business(revision_id: str, object_type: str = "LongTermGoal") -> dict:
+    return {"object_type": object_type, "revision_id": revision_id, "component_ledger": [{"id": "c"}],
+            "blocks": [{"id": "alignment"}, {"id": "target"}], "projection": None, "round": {"stage": "x"},
+            "baseline": None, "plan_confirmation": None, "pending_change": None}
+
+
+def test_formal_gives_the_formal_definition_blocks_of_the_formal_revision_only():
+    confirmed = {"effective_revision_id": "rev-2"}
+    shaped, withheld = policy._formal(confirmed, _business("rev-2"))
+    assert [block["id"] for block in shaped["blocks"]] == ["alignment", "target"] and withheld == []
+    assert (shaped["round"], shaped["component_ledger"]) == (None, [])
+    assert policy._formal({"effective_revision_id": None}, _business("rev-1"))[1] == [
+        {"kind": "blocks", "count": 2, "reason": "not_formal_yet"}]
+    older, withheld = policy._formal(confirmed, _business("rev-1"))  # 取的是正式内容指针之外的修订
+    assert older["blocks"] == [] and withheld == [{"kind": "blocks", "count": 2, "reason": "not_formal"}]
+
+
+def test_formal_of_a_mission_keeps_its_definition_and_cuts_the_plans():
+    business = {**_business("rev-1", "Mission"),
+                "blocks": [{"id": "definition"}, {"id": "mission_plan"}, {"id": "execution_plan"}]}
+    shaped, withheld = policy._formal({"effective_revision_id": "rev-1"}, business)
+    assert [block["id"] for block in shaped["blocks"]] == ["definition"]
+    assert withheld == [{"kind": "blocks", "count": 2, "reason": "formal_only"}]
+
+
+def test_relation_values_keep_only_the_counterparts_in_sight():
+    def keep(object_id):
+        return object_id != "hidden"
+    assert policy._keep_pins(None, keep) == (None, 0)
+    assert policy._keep_pins({"object_id": "hidden"}, keep) == (None, 1)
+    assert policy._keep_pins([{"object_id": "a"}, {"object_id": "hidden"}], keep) == ([{"object_id": "a"}], 1)

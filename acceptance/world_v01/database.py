@@ -1,6 +1,6 @@
 """为 world 独立验收新建隔离库：先迁移到含 0.5 的基线，再单独应用 world 迁移。
 
-- create：在隔离验收容器里新建 tkos_a1_world_* 库，用基线提交（origin/main ef31b02，含 0.5）
+- create：在隔离验收容器里新建 tkos_a1_world_* 库，用基线提交（origin/main 556f4a7，即 #15 的压缩合并，含 0.5；历史改写前记作 ef31b02）
   的源码迁移到 0029，重复迁移为空；
 - upgrade：用给定源码迁移（--commit 时用该提交 git archive 出的源码），必须恰好应用 0029 之后的
   全部迁移（world 迁移与其后的契约重钉迁移），重复迁移为空；记下每个迁移文件的 SHA256 供验收
@@ -30,7 +30,7 @@ from acceptance.protocol_a1_independent.database import source_migrate
 from acceptance.protocol_a1_independent.support import Environment, private_json, public_json
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE_COMMIT = 'ef31b02'
+BASE_COMMIT = '556f4a7fc3537513fdb5680de4d5819c061e79e8'
 BASELINE = '0029_method_v05.sql'
 DATABASE = re.compile(r'tkos_a1_world_[a-f0-9]{16}')
 

@@ -159,7 +159,8 @@ services:
     mem_limit: 256m
 
   # 用 API 镜像里的 PG 17 客户端（Dockerfile 的 pgclient 段，2026-11-12 起）跑 pg_dump、psql、pg_restore，不起数据库服务。
-  # 默认以镜像里的 uid 10001 跑；写 ./backups 时由调用方给 --user 部署用户。
+  # 默认以镜像里的 uid 10001 跑；写 ./backups 时由调用方给 --user 部署用户。导出加密，每份的钥匙写进 ./backup-keys
+  # （和导出分开放）；prune 按 30 天保留期删导出、销毁钥匙，见 README「备份」。
   db-backup:
     <<: *ops-security
     image: ${RUNTIME_API_IMAGE}
@@ -173,6 +174,7 @@ services:
     volumes:
       - ./db_backup.sh:/ops/db_backup.sh:ro
       - ./backups:/backups
+      - ./backup-keys:/backup-keys
     secrets: [postgres-ca]
     cpus: 1
     mem_limit: 512m

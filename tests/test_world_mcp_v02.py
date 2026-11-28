@@ -196,9 +196,10 @@ def text(result) -> str:
 
 
 def log_lines(log_dir: Path) -> list[dict]:
-    files = list(log_dir.iterdir())
-    assert len(files) == 1 and TOKEN not in files[0].read_text()
-    return [json.loads(line) for line in files[0].read_text().splitlines()]
+    # 按 UTC 日一个文件：跨过 UTC 零点的一次运行分在两个文件里
+    text = "".join(path.read_text() for path in sorted(log_dir.iterdir()))
+    assert text and TOKEN not in text
+    return [json.loads(line) for line in text.splitlines()]
 
 
 def test_the_0_2_server_offers_exactly_the_implemented_agent_face(api, tmp_path):

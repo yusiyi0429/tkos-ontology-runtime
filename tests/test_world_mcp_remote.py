@@ -36,7 +36,8 @@ from starlette.requests import Request  # noqa: E402
 
 from memory_service_runtime.governed.errors import RETRY, GovernedError  # noqa: E402
 from tkos_world_mcp import source_notifications, tracing  # noqa: E402
-from tkos_world_mcp.remote import FACE_SECONDS, KEEP_SECONDS, RemoteTools, create_app  # noqa: E402
+from tkos_world_mcp.remote import FACE_SECONDS, RemoteTools, create_app  # noqa: E402
+from tkos_world_mcp.server import LOG_RETENTION_DAYS  # noqa: E402
 
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 SCOPE = "7c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -650,6 +651,16 @@ def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -
     assert all(FULL not in json.dumps(line) and READ not in json.dumps(line) for line in lines)
 
 
+def _by_session(texts) -> list[list[dict]]:
+    """运行日志的行按 session 分组，组内保持写入顺序。"""
+    grouped: dict[str, list[dict]] = {}
+    for text in texts:
+        for line in text.splitlines():
+            row = json.loads(line)
+            grouped.setdefault(row["session"], []).append(row)
+    return list(grouped.values())
+
+
 def test_the_first_tools_list_of_each_session_is_logged_once_as_the_client_received_it(world) -> None:
     """A20：同事的客户端看不到某些工具时，按运行日志查服务端交出去的是什么。每个会话第一次列工具记一行：主体、客户端、
     凭证的访问级别、契约版本和它实际拿到的工具名单；再列不记，不占调用序号，凭证不进日志。"""
@@ -668,8 +679,8 @@ def test_the_first_tools_list_of_each_session_is_logged_once_as_the_client_recei
 
     received = {FULL: anyio.run(listing, FULL), READ: anyio.run(listing, READ)}
     texts = [path.read_text() for path in (logs / "application").glob("*.jsonl")]
-    sessions = [[json.loads(line) for line in text.splitlines()] for text in texts]
-    assert len(sessions) == 2  # 每个会话一个文件：列工具那一行和调用记在一起
+    sessions = _by_session(texts)
+    assert len(sessions) == 2  # 同一天的会话追加同一个文件，按 session 分开：列工具那一行和调用记在一起
     for token, level in ((FULL, "full"), (READ, "read")):
         listed, called = next(lines for lines in sessions if lines[0]["principal"] == f"{SCOPE}/{PEOPLE[token][2]}")
         assert listed["event"] == "tools/list" and "tool" not in listed
@@ -708,8 +719,7 @@ def test_without_a_feishu_adapter_the_notification_tools_are_neither_listed_nor_
     assert refused.is_error and json.loads(refused.content[0].text)["error"]["code"] == "INVALID_ARGUMENTS"
     # 两枚凭证选面时各问一次连接，那次调用没有转到 HTTP 面
     assert [path for path, _, _ in api.seen if path.startswith("/v1/world-app/source-notifications/")] == [CONNECTION] * 2
-    sessions = [[json.loads(line) for line in path.read_text().splitlines()]
-                for path in (logs / "application").glob("*.jsonl")]
+    sessions = _by_session(path.read_text() for path in (logs / "application").glob("*.jsonl"))
     listed = next(lines[0] for lines in sessions if any(line.get("tool") == hidden for line in lines))
     assert listed["event"] == "tools/list"
     assert listed["tools"] == sorted(received) and listed["tool_count"] == len(received)
@@ -996,6 +1006,9 @@ def test_when_the_notification_connection_does_not_say_not_configured_every_tool
     names, seen = _probed(tmp_path / "unknown", "full", answer)
     assert NOTIFICATIONS <= configured and names == configured
     assert [path for path, _ in seen].count(CONNECTION) == 1
+
+
+KEEP_SECONDS = LOG_RETENTION_DAYS * 86400
 
 
 def test_run_logs_older_than_30_days_are_removed_at_most_hourly(tmp_path: Path) -> None:

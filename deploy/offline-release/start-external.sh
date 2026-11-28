@@ -33,6 +33,7 @@ for file in db_admin.py db_backup.sh; do
   [[ $(( 8#$(stat -c %a "${file}" 2>/dev/null || stat -f %Lp "${file}") & 4 )) != 0 ]] || die "${file} 容器读不了，要 644"
 done
 [[ -d backups ]] || mkdir -m 700 backups
+[[ -d backup-keys ]] || mkdir -m 700 backup-keys   # 每份导出的钥匙，和导出分开放
 
 "${compose[@]}" config --quiet
 echo "== 预检（三个身份、证据桶）"

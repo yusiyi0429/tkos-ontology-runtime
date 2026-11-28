@@ -126,12 +126,16 @@ sys.exit(0 if (m.get("commit"), m.get("tag"), m.get("architecture")) == (sys.arg
 PY
   then die "构建清单不是 ${COMMIT} / $RELEASE-amd64 / amd64"; fi
 fi
-NEWEST=$(ls -1t "$APP/backups/" 2>/dev/null | head -n 1 || true)
+# 最新的那趟 h2 本身要完整：停下或 INCONSISTENT 的那趟没有 manifest.json，不退回去用更早的。每日备份（backups/daily/）不算。
+# 挑「最新的那项」按 backups/ 下各项的修改时间；新鲜度（比本脚本新、不超过 BACKUP_MAX_AGE_MIN）看 manifest.json 的修改时间，
+# 不看目录的：prune --apply 删掉过期导出会刷新目录的修改时间。导出还在、没改过，按 SHA256SUMS 核。
+NEWEST=$(ls -1t "$APP/backups/" 2>/dev/null | grep -vx daily | head -n 1 || true)
 NB=$APP/backups/$NEWEST
-if [ -z "$NEWEST" ] || [ ! "$NB" -nt "$HERE/h6-swap.sh" ] || [ ! -f "$NB/SHA256SUMS" ] || [ ! -f "$NB/manifest.json" ]; then
+if [ -z "$NEWEST" ] || [ ! -f "$NB/manifest.json" ] || [ ! -f "$NB/SHA256SUMS" ] || [ ! "$NB/manifest.json" -nt "$HERE/h6-swap.sh" ]; then
   die "没有比本脚本新的完整备份：先跑 h2-backup.sh"
 fi
-if [ -z "$(find "$NB" -maxdepth 0 -mmin "-${BACKUP_MAX_AGE_MIN:-240}")" ]; then die "最新备份 $NEWEST 已超过 ${BACKUP_MAX_AGE_MIN:-240} 分钟：重跑 h2，再紧接着换版"; fi
+if [ -z "$(find "$NB/manifest.json" -maxdepth 0 -mmin "-${BACKUP_MAX_AGE_MIN:-240}")" ]; then die "最新备份 $NEWEST 已超过 ${BACKUP_MAX_AGE_MIN:-240} 分钟：重跑 h2，再紧接着换版"; fi
+if ! (cd "$NB" && sha256sum -c --quiet SHA256SUMS); then die "最新备份 $NEWEST 的文件和它的 SHA256SUMS 对不上（导出被删或改过）：重跑 h2"; fi
 if [ "$(grep -c '' "$NB/schema-migrations.tsv")" != "$ROWS_BEFORE" ]; then die "最新备份里的迁移不是 $ROWS_BEFORE 行"; fi
 echo "最新备份：$NEWEST"
 m=$(ro -tA -F ' ' -c "SELECT count(*), max(name) FROM schema_migrations")

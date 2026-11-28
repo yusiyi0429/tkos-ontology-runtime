@@ -201,8 +201,8 @@ def mcp_end_to_end(book, h, f, flow, trunk, url, source):
     check('tools_outside_the_0_2_face_and_on_behalf_writes_are_refused_before_any_http_call_and_change_nothing',
           unchanged and all(failed and body['error']['code'] == 'INVALID_ARGUMENTS' for failed, body in outside))
 
-    files = sorted(log_dir.iterdir())
-    text = files[0].read_text() if len(files) == 1 else ''
+    # 按 UTC 日一个文件：跨过 UTC 零点的一次运行分在两个文件里
+    text = ''.join(path.read_text() for path in sorted(log_dir.iterdir()))
     lines = [json.loads(line) for line in text.splitlines()]
     by_tool = {}
     for line in lines:

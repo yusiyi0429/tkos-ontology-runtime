@@ -77,7 +77,44 @@ enforce。
 
 与设计稿不同的几处：formal 视图里的门事件只给 `records.lifecycle` 里推出当前状态的那条事件，没另给「让它成为正式的那条门事件」
 的时刻与记录者；关系与 referenced_by 的对端仍是钉定引用，不另内联 stub 的标题与责任人，`cross_unit_reference.show_title` 暂时
-不起作用；状态快照按 id 取、列对象里都只认 full（formal 不带快照）。
+不起作用（第三个 PR 起作用，见下）；状态快照按 id 取、列对象里都只认 full（formal 不带快照）。
+
+## 第三个 PR（2b）合什么
+
+做完这一步，第一步的读面就全接上了，代码上不再挡 enforce。在试用 scope 上切 enforce（上线顺序第 4 步）之前仍要先跑 shadow，
+并等本人确认开头一段的三项建议值。
+
+- **取上下文**（设计稿 A6，`world_v03_context._shaped`）：出发对象要 full，从快照出发时它的主体也要 full，否则 404。同单元的
+  上层照旧；公司域的上层与多取的一跳按 formal 给：读正式内容指针那一修订，只给已成为正式内容的定义类块，尚未正式的只给表头
+  （表头本来就写「正式内容：尚未确认」）；看不见的上层连同它以上的各层只计层数。跨链关系的对端按 R4c，投影项只留 full 的，
+  事件的 cited_by 只留可见的。形成时带入的公司复盘只给能 full 读它的人（R3），其余记缺口并写明因权限未取到。扣下的条目写进
+  检索计划的 `withheld`（`{kind, level, count, reason}`，块另带 `ref`，形成时带入另带 `item`），六问缺口补「另有 N 处因权限
+  未取到」。包里只有调用者看过的内容，所以 ADR-0030 的索引行与引用清单也只有这些。
+- **公司取材**：继承列对象与取对象的判级与整形；formal 级的对象不带事件，`gaps` 记 `access_withheld` 与 `withheld_count`；
+  enforce 时 `inventory_complete` 是「调用者看得见的范围内完整」，`retrieval.inventory_range` 写 `visible`。
+- **读式 POST**：Task 回写的准备与核对、应用入口的 Task 修改准备与核对、本人动作的核对，要调用者对 Task 或目标 full，否则 404；
+  事件的 cited_by 只留可见的；本人动作核对回读的其余对象只给能 full 读的，另计条数。
+- **#7 核验发现的四处**：formal 级只读正式内容指针那一修订（`?version=N` 不是它就 404），属性只给正式与服务端写的，还没正式
+  的只给标题与责任人；等我记的门在等的上游，调用者列不出来的去掉、只计条数；事件检索的迟记只比调用者看得见的事件；0.3 的写
+  入口被拒（403、409、422）而请求点名了调用者看不见的对象时，答成对象不存在（`refusals_as_not_found`，不放宽写权）。
+- **代读（R6）**：经读策略的读面（`world_read_policy.WIRED`）收请求头 `X-TKOS-Reader: <人的 principal id>`。调用者要持生效的
+  scope 级 read_as 授权，被代的要是本 scope 有生效指派的人，否则 403；级别取两者中低的。别的路由（写入口与不经读策略的读）
+  带了这个头一律 422（`routes.ReadAsHeader`）。取上下文在检索计划里另记 `read_as`，包仍按调用者落表。
+- **运行日志 `governed_read`**：调用者持生效读授权的读、与代读，每次一行：授权 id、两个主体、判过级且看得见的对象与事件
+  条数，不记正文。「凭授权的读」按调用者持不持生效授权算，不逐条看哪条判级用到了授权：宁多记，不漏记。
+- **`list-read-grants` 仍不能按多少天没用过筛**：使用只记在运行日志，不进库，控制面读不到；要筛得另立使用记录（同凭证的
+  `last_used_at`，要一列与迁移），等有真实需求再做。
+- **enforce 的硬门**：`world_read_policy.UNWIRED` 记还没接读策略的读面，现在为空；不为空时 `install-read-policy` 拒绝 enforce
+  （`READ_SURFACES_UNWIRED`），只能装 shadow。路由归类测试把它当作「后接」清单，并核对 `WIRED` 与泄漏矩阵覆盖的路由相同：新加
+  一个读面，要么接上并进泄漏矩阵，要么登记进 `UNWIRED`、挡住 enforce，要么写明不变的原因，三样都不做测试就失败。
+- **stub 给标题**（决定 5）：只凭 R4c 看见的对端（取对象的关系与 referenced_by、取上下文的跨链关系）另带它最新修订的标题；
+  `show_title` 为假时只给钉定引用。
+- **读授权进撤权栅栏模型**（`verification/authority_fence/`）：动作可以是一次凭读授权的读，撤权可以是撤读授权；
+  `NoReadAfterRevoke` 在现有代码的配置上成立，读策略在栅栏前读（`ReadScopeUnderFence`）或撤读授权不锁 scope 行
+  （`RevokeReadTakesFence`）各一份变体，都会失败。
+
+还没做：A7 写的「开了追踪时这类请求全记，不按 2% 抽样」没改追踪的抽样；`X-TKOS-Reader` 只收读面，等我记的门不给 principal
+时仍算调用者本人（代读时要写明 `principal`）。
 
 ## 上线顺序
 

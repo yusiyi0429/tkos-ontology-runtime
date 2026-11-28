@@ -233,10 +233,11 @@ def run_db_backup(tmp_path: Path, operation: str, clients: tuple[str, ...]) -> s
     # 新部署文件配了不带 PG 客户端的旧 API 镜像：说缺哪个，不报成连不上
     ("check", (), {"problem": "backup_client_missing", "missing": "psql"}),
     ("psql", (), {"problem": "backup_client_missing", "missing": "psql"}),
-    ("dump", ("psql",), {"problem": "backup_client_missing", "missing": "pg_dump pg_restore"}),
+    ("dump", ("psql",), {"problem": "backup_client_missing", "missing": "pg_dump pg_restore openssl"}),
     # 客户端都在、库连不上，照旧是 backup_connect
     ("check", ("psql",), {"problem": "backup_connect"}),
-    ("dump", ("psql", "pg_dump", "pg_restore"), {"problem": "backup_connect"}),
+    ("dump", ("psql", "pg_dump", "pg_restore"), {"problem": "backup_client_missing", "missing": "openssl"}),  # 加密要它
+    ("dump", ("psql", "pg_dump", "pg_restore", "openssl"), {"problem": "backup_connect"}),
 ])
 def test_db_backup_says_which_pg_client_is_missing_before_connecting(tmp_path, operation, clients, problem):
     done = run_db_backup(tmp_path, operation, clients)

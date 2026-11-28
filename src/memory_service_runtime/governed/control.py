@@ -1633,7 +1633,7 @@ def main() -> None:
             "scope；回退是再装一版 mode 为 shadow 的")
     p = base("install-read-policy", help=text, description=text)
     p.add_argument("--scope-id", required=True)
-    p.add_argument("--content-json", required=True, help="读策略内容；mode 必填（shadow 或 enforce），其余不写取默认")
+    p.add_argument("--content-json", required=True, help="读策略内容；schema_version（tkos.read-policy/0.1）与 mode（shadow 或 enforce）必填，其余不写取默认")
     p.add_argument("--reason", required=True)
 
     text = "给一个主体发一条读授权：整个 scope、一个域或一个对象，到期时刻必填"

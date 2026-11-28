@@ -726,6 +726,203 @@ def structure_apply(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
     return result
 
 
+# ------------------------------------------------------------ read isolation (ADR-0029)
+# 读策略与读授权只经这几条命令写，命令只碰迁移 0069 的三张控制面表与控制事件；读面怎么用它们见 world_read_policy。
+
+
+def _read_terms(args: argparse.Namespace) -> None:
+    """三张表的 CHECK：操作人 1–200 字，理由去首尾空白 5–2000 字。先在这里拒，答 INVALID_REQUEST。"""
+    if not 1 <= len(args.actor.strip()) <= 200:
+        _fail("INVALID_REQUEST", "--actor must be 1-200 characters besides surrounding whitespace.")
+    if not 5 <= len(args.reason.strip()) <= 2000:
+        _fail("INVALID_REQUEST", "--reason must be 5-2000 characters besides surrounding whitespace.")
+
+
+def _uuid_arg(value: str, flag: str) -> str:
+    try:
+        return str(UUID(value))
+    except ValueError:
+        _fail("INVALID_REQUEST", f"{flag} must be a UUID.")
+
+
+def install_read_policy(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """给本 scope 装一版读策略（ADR-0029）：第一次装就是这个 scope 开了读隔离，mode 定 shadow（只算不拦）还是 enforce。
+
+    只追加，policy_seq 为上一版加一；先推进 auth_epoch，与在途的已授权事务串行，之后才核前提。只接受已是 tkos.world/0.3 的
+    scope：有 0.3 的支持登记，绑在 world 上的对象当前都绑在 0.3，否则 PROTOCOL_NOT_SUPPORTED（先 upgrade-world）。
+    回退不换镜像、不迁移：再装一版 mode 为 shadow 的。
+    """
+    from pydantic import ValidationError
+
+    from .world_read_policy import ReadPolicy
+
+    try:
+        content = ReadPolicy.model_validate(_load_strict_json(args.content_json))
+    except ValidationError as exc:
+        _fail("INVALID_REQUEST", f"read policy: {_invalid(exc)}")
+    _read_terms(args)
+    scope_id, v03 = args.scope_id, "tkos.world/0.3"
+    _begin(conn, scope_id)
+    _require_scope(conn, scope_id)
+    epoch = _advance_epoch(conn, scope_id)
+    if protocol.current_registry(conn, scope_id, "tkos.world", v03) is None:
+        _fail("PROTOCOL_NOT_SUPPORTED", f"Read isolation needs a {v03} scope; this scope has no {v03} support registry.")
+    stale = conn.execute(
+        """SELECT contract_version, count(*) AS objects FROM (
+               SELECT DISTINCT ON (object_id) protocol_id, contract_version FROM gov_object_protocol_bindings
+                WHERE scope_id=%s ORDER BY object_id, binding_version DESC, recorded_at DESC, binding_id DESC) b
+            WHERE protocol_id='tkos.world' AND contract_version <> %s
+            GROUP BY contract_version ORDER BY contract_version""", (scope_id, v03)).fetchall()
+    if stale:
+        found = ", ".join(f"{row['objects']} at {row['contract_version']}" for row in stale)
+        _fail("PROTOCOL_NOT_SUPPORTED", f"Every world object must be bound to {v03} first (upgrade-world); found {found}.")
+    seq = conn.execute("SELECT coalesce(max(policy_seq), 0) + 1 AS seq FROM gov_read_policies WHERE scope_id=%s",
+                       (scope_id,)).fetchone()["seq"]
+    stored = content.model_dump(mode="json")
+    conn.execute("INSERT INTO gov_read_policies (scope_id, policy_seq, content, recorded_by, reason)"
+                 " VALUES (%s,%s,%s,%s,%s)", (scope_id, seq, Jsonb(stored), args.actor, args.reason))
+    digest = canon.digest(stored)
+    event = _audit(conn, scope_id, "install_read_policy", {
+        "policy_seq": seq, "mode": content.mode, "content_sha256": digest, "auth_epoch": epoch, "reason": args.reason},
+        args.actor)
+    return {"installed": True, "scope_id": scope_id, "policy_seq": seq, "first": seq == 1, "content": stored,
+            "content_sha256": digest, "auth_epoch": epoch, "control_event_id": event}
+
+
+def grant_read(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """给一个主体发一条读授权（R5）：范围是整个 scope、一个域或一个对象，级别 stub、formal 或 full，到期时刻必填。
+
+    --read-as（代读，R6）只给 scope 级授权、只给 Agent。只放宽，不推进 auth_epoch。授权到期或被 revoke-read 撤销后失效；
+    没装读策略的 scope 也能发，在那里它不起作用。
+    """
+    _read_terms(args)
+    principal_id = _uuid_arg(args.principal_id, "--principal-id")
+    domain_id = None if args.domain_id is None else _uuid_arg(args.domain_id, "--domain-id")
+    object_id = None if args.object_id is None else _uuid_arg(args.object_id, "--object-id")
+    target_kind = "scope" if args.scope_wide else "domain" if domain_id else "object"
+    if args.read_as and target_kind != "scope":
+        _fail("INVALID_REQUEST", "--read-as is only for a scope-wide grant.")
+    try:
+        valid_until = datetime.fromisoformat(args.valid_until)
+    except ValueError:
+        valid_until = None
+    scope_id = args.scope_id
+    _begin(conn, scope_id)
+    _require_scope(conn, scope_id)
+    if valid_until is None or valid_until.utcoffset() is None or not conn.execute(
+            "SELECT %s::timestamptz > clock_timestamp() AS future", (valid_until,)).fetchone()["future"]:
+        _fail("INVALID_REQUEST", "--valid-until must be a future ISO 8601 time with a time zone.")
+    principal = conn.execute("SELECT principal_type, active FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
+                             (scope_id, principal_id)).fetchone()
+    if principal is None or not principal["active"]:
+        _fail("PRINCIPAL_NOT_FOUND", "No active principal with this id exists in the scope.")
+    if args.read_as and principal["principal_type"] != "agent":
+        _fail("INVALID_REQUEST", "--read-as is for a service agent reading on behalf of a person.")
+    if domain_id and conn.execute("SELECT 1 FROM gov_domains WHERE scope_id=%s AND domain_id=%s",
+                                  (scope_id, domain_id)).fetchone() is None:
+        _fail("DOMAIN_NOT_FOUND", "No domain with this id exists in the scope.")
+    if object_id and conn.execute("SELECT 1 FROM gov_objects WHERE scope_id=%s AND object_id=%s",
+                                  (scope_id, object_id)).fetchone() is None:
+        _fail("OBJECT_NOT_FOUND", "No object with this id exists in the scope.")
+    row = conn.execute(
+        """INSERT INTO gov_read_grants (scope_id, grantee_id, target_kind, domain_id, object_id, level, read_as,
+                                        valid_until, actor_label, reason)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+           RETURNING grant_id, grantee_id, target_kind, domain_id, object_id, level, read_as, valid_from, valid_until""",
+        (scope_id, principal_id, target_kind, domain_id, object_id, args.level, args.read_as, valid_until, args.actor,
+         args.reason)).fetchone()
+    grant = jsonable(dict(row))
+    event = _audit(conn, scope_id, "read_grant_issued", {**grant, "reason": args.reason}, args.actor)
+    return {"scope_id": scope_id, **grant, "control_event_id": event}
+
+
+def revoke_read(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """撤销一条还在生效的读授权。先推进 auth_epoch：已过栅栏的在途读按旧授权读完，之后开始的读就没有它了。
+    已撤销、已到期或不在本 scope 的是 GRANT_NOT_FOUND。"""
+    _read_terms(args)
+    grant_id = _uuid_arg(args.grant_id, "--grant-id")
+    scope_id = args.scope_id
+    _begin(conn, scope_id)
+    _require_scope(conn, scope_id)
+    epoch = _advance_epoch(conn, scope_id)
+    grant = conn.execute(
+        """SELECT grant_id, grantee_id FROM gov_read_grants g
+            WHERE scope_id=%s AND grant_id=%s AND valid_until > clock_timestamp()
+              AND NOT EXISTS (SELECT 1 FROM gov_read_grant_revocations r
+                               WHERE r.scope_id=g.scope_id AND r.grant_id=g.grant_id)""",
+        (scope_id, grant_id)).fetchone()
+    if grant is None:
+        _fail("GRANT_NOT_FOUND", "No grant in force with this id exists in the scope.")
+    revoked_at = conn.execute(
+        "INSERT INTO gov_read_grant_revocations (scope_id, grant_id, actor_label, reason) VALUES (%s,%s,%s,%s)"
+        " RETURNING recorded_at", (scope_id, grant_id, args.actor, args.reason)).fetchone()["recorded_at"]
+    detail = jsonable({"grant_id": grant["grant_id"], "grantee_id": grant["grantee_id"], "auth_epoch": epoch})
+    event = _audit(conn, scope_id, "read_grant_revoked", {**detail, "reason": args.reason}, args.actor)
+    return {"scope_id": scope_id, **detail, "revoked_at": jsonable(revoked_at), "control_event_id": event}
+
+
+def list_read_grants(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """列出本 scope 的读授权，生效、到期、撤销的都在，每条带 status（in_force、expired、revoked）；可按 --principal-id 筛。
+    不能按「多少天没用过」筛：读面还没接读授权，库里没有使用记录。"""
+    principal_id = None if args.principal_id is None else _uuid_arg(args.principal_id, "--principal-id")
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id)
+    rows = conn.execute(
+        """SELECT g.grant_id, g.grantee_id, g.target_kind, g.domain_id, g.object_id, g.level, g.read_as,
+                  g.valid_from, g.valid_until, g.actor_label, g.reason, g.recorded_at,
+                  CASE WHEN r.grant_id IS NOT NULL THEN 'revoked'
+                       WHEN g.valid_until <= clock_timestamp() THEN 'expired' ELSE 'in_force' END AS status,
+                  r.recorded_at AS revoked_at, r.actor_label AS revoked_by, r.reason AS revoke_reason
+             FROM gov_read_grants g
+             LEFT JOIN gov_read_grant_revocations r ON r.scope_id=g.scope_id AND r.grant_id=g.grant_id
+            WHERE g.scope_id=%s AND (%s::uuid IS NULL OR g.grantee_id=%s::uuid)
+            ORDER BY g.recorded_at, g.grant_id""", (args.scope_id, principal_id, principal_id)).fetchall()
+    return {"scope_id": args.scope_id, "grants": jsonable([dict(row) for row in rows])}
+
+
+def read_policy_report(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """只读预演（ADR-0029）：按本 scope 当前的读策略，每个主体在各域的级别，以及 enforce 时会失去读权限的主体。
+
+    只列今天能读的主体：在职、scope 内有生效指派（没有的今天就是 403，开不开都一样）。他们今天读 scope 内的全部
+    （0.3 契约第 15.1 节），所以「会失去」就是有域低于 full，列出这些域与那时的级别。级别与读面同用 world_read_policy 的
+    load、domain_access，只含静态规则 R1、R2、R5；R3、R4 要看事件，不在预演里，所以给的是下限。对象级授权另列。
+    没装读策略的 scope 是 READ_POLICY_NOT_INSTALLED：先装一版 shadow 再看。
+    """
+    from types import SimpleNamespace
+
+    from . import world_read_policy as policy
+    from .errors import GovernedError
+
+    scope_id = args.scope_id
+    _begin(conn, scope_id)
+    _require_scope(conn, scope_id)
+    installed = conn.execute("SELECT policy_seq, content FROM gov_read_policies WHERE scope_id=%s"
+                             " ORDER BY policy_seq DESC LIMIT 1", (scope_id,)).fetchone()
+    if installed is None:
+        _fail("READ_POLICY_NOT_INSTALLED", "The scope has no read policy; install one with mode shadow first.")
+    domains = conn.execute("SELECT domain_id::text AS domain_id, name FROM gov_domains WHERE scope_id=%s"
+                           " ORDER BY name, domain_id", (scope_id,)).fetchall()
+    people = conn.execute("SELECT principal_id::text AS principal_id, principal_type, display_name FROM gov_principals"
+                          " WHERE scope_id=%s AND active ORDER BY display_name, principal_id", (scope_id,)).fetchall()
+    principals, would_lose = [], []
+    for person in people:
+        try:
+            scope = policy.load(conn, SimpleNamespace(scope_id=scope_id, principal_id=person["principal_id"]))
+        except GovernedError as exc:
+            if exc.code != "FORBIDDEN":
+                raise
+            continue
+        levels = {domain["domain_id"]: policy.domain_access(scope, domain["domain_id"]) for domain in domains}
+        principals.append({**person, "levels": {key: value.name.lower() for key, value in levels.items()},
+                           "object_grants": {key: value.name.lower() for key, value in scope.object_levels.items()}})
+        lost = [{**domain, "level": levels[domain["domain_id"]].name.lower()} for domain in domains
+                if levels[domain["domain_id"]] < policy.Access.FULL]
+        if lost:
+            would_lose.append({**person, "domains": lost})
+    return {"scope_id": scope_id, "policy_seq": installed["policy_seq"], "policy": installed["content"],
+            "domains": domains, "principals": principals, "would_lose": would_lose}
+
+
 def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     scope_id = args.scope_id
     _begin(conn, scope_id)
@@ -1432,6 +1629,38 @@ def main() -> None:
     p.add_argument("--reason", help="与 --change-json 一起给：为什么改，5–2000 字")
     p.add_argument("--dry-run", action="store_true", help="只准备：输出请求与这一片改之前、改之后的名册，不写库")
 
+    text = ("装一版 scope 的读策略（tkos.read-policy/0.1）；第一次装就是开了读隔离。只接受对象全部绑在 tkos.world/0.3 的 "
+            "scope；回退是再装一版 mode 为 shadow 的")
+    p = base("install-read-policy", help=text, description=text)
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--content-json", required=True, help="读策略内容；schema_version（tkos.read-policy/0.1）与 mode（shadow 或 enforce）必填，其余不写取默认")
+    p.add_argument("--reason", required=True)
+
+    text = "给一个主体发一条读授权：整个 scope、一个域或一个对象，到期时刻必填"
+    p = base("grant-read", help=text, description=text)
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--principal-id", required=True, help="拿到授权的主体")
+    target = p.add_mutually_exclusive_group(required=True)
+    target.add_argument("--scope-wide", action="store_true", help="范围是整个 scope")
+    target.add_argument("--domain-id", help="范围是这个域")
+    target.add_argument("--object-id", help="范围是这个对象")
+    p.add_argument("--level", required=True, choices=["stub", "formal", "full"])
+    p.add_argument("--read-as", action="store_true", help="代读授权（R6）：只给 scope 级授权、只给 Agent")
+    p.add_argument("--valid-until", required=True, help="到期时刻：带时区的 ISO 8601，须晚于现在")
+    p.add_argument("--reason", required=True)
+
+    p = base("revoke-read", help="撤销一条还在生效的读授权")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--grant-id", required=True)
+    p.add_argument("--reason", required=True)
+
+    p = base("list-read-grants", help="列出读授权，生效、到期、撤销的都在，每条带 status")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--principal-id", default=None)
+
+    p = base("read-policy-report", help="只读预演：每个主体在各域的读级别，以及 enforce 时会失去读权限的主体")
+    p.add_argument("--scope-id", required=True)
+
     p = base("status")
     p.add_argument("--scope-id", required=True)
 
@@ -1556,6 +1785,11 @@ def main() -> None:
         "upgrade-world": upgrade_world,
         "install-structure-policy": install_structure_policy,
         "structure-apply": structure_apply,
+        "install-read-policy": install_read_policy,
+        "grant-read": grant_read,
+        "revoke-read": revoke_read,
+        "list-read-grants": list_read_grants,
+        "read-policy-report": read_policy_report,
         "status": status,
         "evidence-orphans": evidence_orphans,
         "issue-credential": issue_credential,

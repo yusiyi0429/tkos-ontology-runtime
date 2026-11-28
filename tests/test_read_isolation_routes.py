@@ -1,8 +1,9 @@
 """读隔离防漏改的两道测试（ADR-0029 代价一节，设计稿 A5）。不连数据库。
 
-- 路由归类：按 OpenAPI 列出全部读操作（GET，加只读凭证也放行的读式 POST），每一个要么在泄漏矩阵里
-  （tests/test_read_isolation_db.py 的 ``COVERED``），要么写明是 2b 才接、还是不变以及为什么；MCP 的每个读工具都要落在
-  归过类的路由上。新加一个读接口而不归类，这里就失败。
+- 路由归类：按 OpenAPI 列出全部读操作（GET，加只读凭证也放行的读式 POST），每一个要么经读策略（world_read_policy.WIRED，
+  也就是泄漏矩阵 tests/test_read_isolation_db.py 的 ``COVERED``），要么写明还没接（world_read_policy.UNWIRED：不为空时
+  install-read-policy 拒绝 enforce）、还是不变以及为什么；MCP 的每个读工具都要落在归过类的路由上。新加一个读接口而不归类，
+  这里就失败。
 - 静态检查：读模块里直接查 gov_objects、gov_object_revisions、gov_world_events 的语句按函数计数，要与 ``QUERIES`` 的
   清单对上，每处写明原因。新加一处读查询，要么经 world_read_policy 判级或整形，要么在清单里写明为什么不用。
 """
@@ -12,21 +13,14 @@ import ast
 from pathlib import Path
 import re
 
+from memory_service_runtime.governed.world_read_policy import UNWIRED, WIRED
 from tests.test_read_isolation_db import COVERED
 from tests.test_read_only_credential import ALLOWED
 
 GOVERNED = Path(__file__).resolve().parents[1] / "src" / "memory_service_runtime" / "governed"
 
-# 2b 才接读策略的读面（取上下文、公司取材、代读头随它们一起做），与写入口旁回显 world 内容的准备与核对。
-LATER = {
-    ("POST", "/v1/world/objects/{object_id}/context"): "取上下文：出发对象要 full、上溯各层按级整形（设计稿 A6），2b",
-    ("POST", "/v1/world/company-context"): "公司取材：继承列对象与取对象，gaps 加 withheld_count（A5），2b",
-    ("POST", "/v1/task-writeback/prepare"): "Task 回写的准备：在判写权之前回显 Task 当前的块（before），不在 A5 表里，开 enforce 之前要接",
-    ("POST", "/v1/task-writeback/verify"): "Task 回写的核对：回读回执与 Task，不在 A5 表里，同上",
-    ("POST", "/v1/world-app/task-changes/prepare"): "应用入口的 Task 修改准备：同 Task 回写的准备",
-    ("POST", "/v1/world-app/task-changes/verify"): "应用入口的 Task 修改核对：同 Task 回写的核对",
-    ("POST", "/v1/world-app/personal-actions/verify"): "本人动作的核对：按 binding 认本人，回读回执与目标对象，不在 A5 表里",
-}
+# 还没接读策略的读面（2b 之后为空）：留在这里的读面让 install-read-policy 拒绝 enforce。
+LATER = UNWIRED
 _LEGACY = "legacy 与 Contract-A：db.object_row 按域的激活策略判读，越界 404（A5：不变）"
 _SOURCES = "来源选择、导入、运行与提醒：按凭证摘要做属主 RLS（迁移 0045、0047 起），只是本人的（A5：不变）"
 _WORK = "工作项：按凭证摘要做属主 RLS（迁移 0045、0046），只是本人的（A5：不变）"
@@ -77,6 +71,7 @@ def mcp_reads() -> dict[str, tuple[str, str, tuple[str, ...]]]:
 
 
 def test_every_read_operation_is_in_the_leak_matrix_or_listed_with_a_reason():
+    assert set(COVERED) == WIRED, "a read surface wired through the read policy is in the leak matrix, and only those"
     reads = _read_operations()
     classified = [set(COVERED), set(LATER), set(UNCHANGED)]
     assert sum(len(part) for part in classified) == len(set().union(*classified)), "a route is classified twice"
@@ -100,7 +95,7 @@ def test_every_mcp_read_tool_forwards_to_a_classified_route():
 
 
 # ------------------------------------------------------------------ 静态检查
-# 读模块：服务直接读面的（与 2b 要接的取上下文、公司取材）。冻结的 0.1、0.2 读侧不在其中：那里的对象在路由分派时只认 full。
+# 读模块：服务直接读面的，与取上下文、公司取材。冻结的 0.1、0.2 读侧不在其中：那里的对象在路由分派时只认 full。
 READ_MODULES = ("world_read_policy", "world_v03_readers", "world_v03_list", "world_event_search", "world_v03_gates",
                 "world_v03_strategy", "world_v03_context", "world_company_context")
 TABLES = re.compile(r"\b(?:FROM|JOIN)\s+(?:gov_objects|gov_object_revisions|gov_world_events)\b")
@@ -108,13 +103,17 @@ POLICY = "判级本身：读策略、授权、参与与对象、事件的级别�
 SAME = "只取读面已判过级的对象本身，或与它同域的快照、以它为主体的事件（契约第 7 节）"
 CROSS = "跨对象：结果经 world_read_policy 按对端的级别整形（关系、referenced_by、投影项、子对象、cited_by）"
 WRITE = "写路径与重放复核用，不出读投影；读回执另由 Reading.require_receipt 判"
-GATES = "等我记的门：清单算完后由 Reading.pending_gates 去掉调用者不能 full 读的对象；简头只有 id、标题与生命周期"
-LATER_2B = "取上下文、公司取材的查询，2b 接读策略"
+GATES = ("等我记的门：清单算完后由 Reading.pending_gates 去掉调用者不能 full 读的对象，门在等的上游（简头只有 id、标题与"
+         "生命周期）调用者列不出来的也去掉")
+CONTEXT = ("取上下文：出发对象由 Reading.require_full 判过；各层、多取的一跳与形成时带入（公司复盘、长期目标、问题）由 "
+           "world_v03_context._shaped 按各自的级别整形；正式内容指针那一修订按 formal 级读")
 # (模块, 函数或模块级常量) -> (出现次数, 为什么可以)
 QUERIES = {
     ("world_read_policy", "load"): (1, POLICY),
     ("world_read_policy", "participation"): (4, POLICY),
-    ("world_read_policy", "Reading.judge_ids"): (1, POLICY),
+    ("world_read_policy", "Reading._heads"): (1, POLICY),
+    ("world_read_policy", "Reading.formal_version"): (1, "formal 级读哪一修订：正式内容指针（没有时最新）的修订序号"),
+    ("world_read_policy", "Reading._titles"): (2, "只凭 R4c 看见的跨链对端的标题（show_title），只给标题"),
     ("world_read_policy", "Reading.visible_events"): (1, POLICY),
     ("world_read_policy", "Reading.events_condition"): (1, POLICY),
     ("world_v03_readers", "head_and_binding"): (1, "对象行本身：读面拿它判级（Reading.target），写路径拿它取目标"),
@@ -153,10 +152,11 @@ QUERIES = {
     ("world_v03_gates", "_event_time"): (1, GATES),
     ("world_v03_strategy", "events"): (1, SAME),
     ("world_v03_strategy", "round_view"): (2, SAME),
-    ("world_v03_context", "_latest"): (1, LATER_2B),
-    ("world_v03_context", "_carried_in"): (1, LATER_2B),
-    ("world_v03_context", "_carried_issue"): (6, LATER_2B),
-    ("world_company_context", "_events"): (1, LATER_2B),
+    ("world_v03_context", "_latest"): (1, CONTEXT),
+    ("world_v03_context", "_carried_in"): (1, CONTEXT),
+    ("world_v03_context", "_carried_issue"): (6, CONTEXT),
+    ("world_company_context", "_events"): (1, "公司取材：只取 full 的对象的事件（formal 级扣下），cited_by 经 "
+                                              "Reading.event_views；对象经列对象与取对象的判级"),
 }
 
 

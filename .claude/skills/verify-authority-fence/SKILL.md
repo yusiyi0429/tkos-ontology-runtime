@@ -38,7 +38,7 @@ ADR-0006 的承诺是「撤权提交之后开始的事务，一律按新权限�
 ## 1. 先看改动碰没碰覆盖的代码
 
 ```bash
-git diff --stat 9825faadf48edd3a9129f2722c7d405e3b7ed926 -- src/memory_service_runtime/governed/db.py src/memory_service_runtime/governed/service.py src/memory_service_runtime/governed/control.py src/memory_service_runtime/governed/protocol.py src/memory_service_runtime/governed/routes.py src/memory_service_runtime/governed/effects.py src/memory_service_runtime/repository.py src/memory_service_runtime/worker.py src/memory_service_runtime/governed/world_structure.py deploy/world-02/change_roles.py src/memory_service_app/migrations
+git diff --stat 45a22d8d4907e55e4a2494198f3fbd41282cd10c -- src/memory_service_runtime/governed/db.py src/memory_service_runtime/governed/service.py src/memory_service_runtime/governed/control.py src/memory_service_runtime/governed/protocol.py src/memory_service_runtime/governed/routes.py src/memory_service_runtime/governed/effects.py src/memory_service_runtime/repository.py src/memory_service_runtime/worker.py src/memory_service_runtime/governed/world_structure.py deploy/world-02/change_roles.py src/memory_service_app/migrations
 ```
 
 命令里的路径就是 `verification/authority_fence/covered-paths.txt` 那一份（命令里写全，是为了能原样粘贴运行）。覆盖清单加减文件时三处一起改：那份文件、这条命令、CI 的触发路径（`.github/workflows/authority-fence.yml`）；`tests/test_authority_fence_ci.py` 守着三处一致。
@@ -166,7 +166,7 @@ uv run python verification/authority_fence/check.py
 
 ## 覆盖清单与同步提交
 
-同步提交：`9825faadf48edd3a9129f2722c7d405e3b7ed926`。上次在这个提交上确认过：模型描述的就是下列代码。2026-11-17 从 `62935a1` 挪过来，模型不用改：#245 退役 world 0.1 写入、Method、A2、A3，协议门删掉这几家的分支，开头加了只查编译期常量的 `refuse_retired`，留下的路径照旧在栅栏内读登记与策略；`acquire_fence`、`_governed` 只改了计时与追踪的记法；Worker 的新连接先核库名与身份（`db.check_identity`），`run_once` 没动；控制面新增的 `add-login-account`、`link-feishu`、`unlink-feishu` 先锁 scope 行，不改权限；迁移 0064、0065 不碰登记表、策略表和下表的 SQL 函数。
+同步提交：`45a22d8d4907e55e4a2494198f3fbd41282cd10c`。2026-11-28 公开版改写历史后原同步提交不存在，换成它在改写后历史里的对应提交（同为 #408 的压缩合并），被覆盖文件与原提交只差公开版重钉的契约哈希，和迁移 0065、`control.py` 里企业邮箱域名换成 `example.com` 的脱敏（登录账号匹配，不碰栅栏、登记表与策略表），没有挪同步点。上次在这个提交上确认过：模型描述的就是下列代码。2026-11-17 从 `62935a1` 挪过来，模型不用改：#245 退役 world 0.1 写入、Method、A2、A3，协议门删掉这几家的分支，开头加了只查编译期常量的 `refuse_retired`，留下的路径照旧在栅栏内读登记与策略；`acquire_fence`、`_governed` 只改了计时与追踪的记法；Worker 的新连接先核库名与身份（`db.check_identity`），`run_once` 没动；控制面新增的 `add-login-account`、`link-feishu`、`unlink-feishu` 先锁 scope 行，不改权限；迁移 0064、0065 不碰登记表、策略表和下表的 SQL 函数。
 
 | 文件 | 函数 |
 | --- | --- |

@@ -40,6 +40,7 @@ CONTROL_PLANE_TABLES = {
     "gov_oauth_clients", "gov_oauth_codes", "gov_login_secrets",
     "gov_login_feishu_links", "gov_login_feishu_states",
     "gov_structure_policies",
+    "gov_read_policies", "gov_read_grants", "gov_read_grant_revocations",
     "gov_world_context_pack_purges",
 }
 # SECURITY DEFINER entry points the API role may execute (0043 invite claim; 0044 login, ADR-0017;

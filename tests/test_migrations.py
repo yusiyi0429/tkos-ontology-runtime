@@ -99,6 +99,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0066_scope_company_name.sql",
             "0067_worker_any_scope_task.sql",
             "0068_credentials_no_expiry.sql",
+            "0069_world_read_isolation.sql",
             "0070_world_context_pack_retention.sql",
         ]
         assert migrate(test_url) == expected
@@ -154,6 +155,9 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "gov_structure_policies",
             "gov_structure_changes",
             "gov_roster_history",
+            "gov_read_policies",
+            "gov_read_grants",
+            "gov_read_grant_revocations",
             "gov_world_context_pack_index",
             "gov_world_context_pack_purges",
         } <= tables

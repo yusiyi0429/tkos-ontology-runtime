@@ -8,6 +8,10 @@
 筛选、分页、游标与对象头同 0.2；筛选参数由路由按 0.2 的白名单与 ``world_v02_list.filters`` 先校验（两版登记的对象
 类型相同，测试核对）。生命周期与类型名按每个对象绑定的契约版本取：0.3 对象按跨版本的推导（world_v03_readers），
 0.2、0.1 对象各按自己的版本；类别按 0.3 登记的三层。
+
+装了读策略的 scope（ADR-0029）：调用者看得见什么由路由开的 ``Reading``（world_read_policy）判，enforce 时在 SQL 里只列
+full 与 formal 的行（状态快照只列 full 的），不计条数；按单元筛的单元要至少 formal，否则 404。没给 ``reading``（公司取材
+等组合读面）时照旧。
 """
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-from . import db, list_query
+from . import db, list_query, world_read_policy
 from . import world_v01_readers as v01
 from . import world_v01_registry as v01_registry
 from . import world_v02_readers as v02
@@ -75,10 +79,12 @@ def _cursor_key(ctx: Any, given: dict[str, Any], cursor: str | None) -> list[str
         raise _invalid("The supplied cursor is not valid for this read.") from None
 
 
-def _domain(conn: Any, ctx: Any, given: dict[str, Any]) -> str | None:
-    """按单元筛即按它所在的域：单元须是本 scope 的 world 对象（否则 404），且是责任单元；域须是本 scope 的域。"""
+def _domain(conn: Any, ctx: Any, given: dict[str, Any], reading: world_read_policy.Reading) -> str | None:
+    """按单元筛即按它所在的域：单元须是本 scope 的 world 对象（否则 404，看不见的同样），且是责任单元；域须是本 scope 的域。"""
     if given["unit_id"] is not None:
-        unit = v03.head_and_binding(conn, ctx, given["unit_id"])[0]
+        target = reading.target(given["unit_id"])
+        reading.require(target, world_read_policy.Access.FORMAL)
+        unit = target.head
         if unit["object_type"] != "ResponsibilityUnit":
             raise _invalid("unit_id names a responsibility unit.")
         return unit["domain_id"]
@@ -89,9 +95,11 @@ def _domain(conn: Any, ctx: Any, given: dict[str, Any]) -> str | None:
     return given["domain_id"]
 
 
-def list_objects(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor: str | None) -> dict[str, Any]:
+def list_objects(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor: str | None, *,
+                 reading: world_read_policy.Reading | None = None) -> dict[str, Any]:
     db._assignments(conn, ctx)  # scope 内没有任何生效指派的调用者是 403（同取对象）
-    domain = _domain(conn, ctx, given)
+    reading = reading or world_read_policy.Reading(conn, ctx, None, ENDPOINT)
+    domain = _domain(conn, ctx, given, reading)
     key = _cursor_key(ctx, given, cursor)
     sql = """SELECT o.object_id, o.object_type, o.domain_id, o.created_at, o.object_version,
                     r.object_version AS version, r.revision_id, r.payload->>'title' AS title,
@@ -121,9 +129,13 @@ def list_objects(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor:
     if key is not None:
         sql += " AND (o.created_at, o.object_id) > (%s::timestamptz, %s::uuid)"
         params.extend(key)
+    visible = reading.objects_condition("o")
+    if visible is not None:
+        sql += " AND " + visible[0]
+        params.extend(visible[1])
     sql += " ORDER BY o.created_at, o.object_id LIMIT %s"
     params.append(limit + 1)
-    rows = [db.jsonable(row) for row in conn.execute(sql, params).fetchall()]
+    rows = reading.listed([db.jsonable(row) for row in conn.execute(sql, params).fetchall()])
     more, rows = len(rows) > limit, rows[:limit]
     derived = {row["object_id"]: _LIFECYCLE[row["contract_version"]](conn, ctx, row) for row in rows}
     last = rows[-1] if rows else None

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from memory_service_runtime.governed import db, world_event_search
+from memory_service_runtime.governed import db, world_event_search, world_read_policy
 from memory_service_runtime.governed import world_v03_readers as readers
 from tests.test_world_event_search_db import _all, _events, world  # noqa: F401  复用同一个场景
 from tests.test_world_event_subjects_db import _conditions, _Explained, _nodes
@@ -68,7 +68,8 @@ def _filters_events_by_refs(plans: list) -> bool:
 def test_under_rls_cited_by_and_cites_read_the_citation_table(noted):
     with db.transaction(noted.tokens["ceo"]) as (conn, ctx):
         for call in (lambda c: readers.events(c, ctx, noted.made["strategy"]),
-                     lambda c: world_event_search.find_events(c, ctx, world_event_search.filters(cites=noted.ev["M"]), 50, None)):
+                     lambda c: world_event_search.find_events(c, ctx, world_event_search.filters(cites=noted.ev["M"]), 50, None,
+                                                              reading=world_read_policy.Reading(c, ctx, None, "test"))):
             spy = _Explained(conn)
             call(spy)
             assert _reads_citations_by_cited_event(spy.plans) and not _filters_events_by_refs(spy.plans)

@@ -5,6 +5,8 @@
 - 每个治理事务一行 ``governed_transaction``：取连接与等 scope 锁的耗时、持有时长、结果；
   经 /v1/actions 或工作台提交的动作、证据上传，另带回执 id、动作类型与效果任务 id。
   Worker 的任务日志按 task_id 对上。
+- 装了读策略的 scope 上，有本应拒绝、降级或扣下内容的读一行 ``governed_read_policy``：读面、模式（shadow 或 enforce）、
+  主体与对象、事件的 id 与条数（world_read_policy，ADR-0029）。
 
 日志只写标识符、路由模板与耗时，不写请求体、查询串、凭证、SQL 或业务内容。
 """

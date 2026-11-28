@@ -62,9 +62,10 @@ class Calls:
 
 @pytest.fixture
 def api(monkeypatch):
-    """路由挂在假事务上：进入事务就记一次；列对象、取对象、取状态的实现换成记下参数的假函数。"""
-    from memory_service_runtime.governed import (db, routes, world_v01_readers, world_v02_legacy, world_v02_list,
-                                                 world_v02_readers, world_v03_list)
+    """路由挂在假事务上：进入事务就记一次；列对象、取对象、取状态的实现换成记下参数的假函数。这个 scope 没有读策略；
+    读端点按 world_v03_readers.head_and_binding 给的绑定分派（world_read_policy.Reading.target）。"""
+    from memory_service_runtime.governed import (db, routes, world_read_policy, world_v01_readers, world_v02_legacy,
+                                                 world_v02_list, world_v02_readers, world_v03_list, world_v03_readers)
     calls = Calls()
     bound = {uid(1): V01, uid(2): V02}
 
@@ -73,10 +74,10 @@ def api(monkeypatch):
         calls.transactions += 1
         yield "conn", SimpleNamespace(scope_id=uid(0), principal_id=uid(9))
 
-    def bound_contract(conn, ctx, object_id):
+    def head_and_binding(conn, ctx, object_id):
         if object_id not in bound:
             raise GovernedError("NOT_FOUND")
-        return bound[object_id]
+        return {"object_id": object_id}, {"contract_version": bound[object_id]}
 
     def listed(conn, ctx, given, limit, cursor):
         calls.listed.append((given, limit, cursor))
@@ -88,7 +89,8 @@ def api(monkeypatch):
         return fake
 
     monkeypatch.setattr(db, "transaction", transaction)
-    monkeypatch.setattr(world_v02_readers, "bound_contract", bound_contract)
+    monkeypatch.setattr(world_v03_readers, "head_and_binding", head_and_binding)
+    monkeypatch.setattr(world_read_policy, "load", lambda conn, ctx: None)
     monkeypatch.setattr(world_v02_list, "list_objects", listed)
     monkeypatch.setattr(world_v03_list, "applies", lambda conn, ctx: False)  # 这个 scope 没有绑定在 0.3 的对象
     for module, name in ((world_v01_readers, "0.1"), (world_v02_readers, "0.2"), (world_v02_legacy, "0.2 view of 0.1")):

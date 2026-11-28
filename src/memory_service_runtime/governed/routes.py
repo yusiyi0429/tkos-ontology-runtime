@@ -142,14 +142,17 @@ def world_object_list(request: Request, response: Response, token: Annotated[str
                       limit: Annotated[int, Query(ge=1, le=100)] = 50,
                       cursor: Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)] = None):
     """列对象与按外部引用查找（票 #63，契约第 15.2 节）：筛选与分页见 world_v02_list；有对象绑定在 0.3 的 scope
-    按 world_v03_list 列（ADR-0011 决定 1），筛选照 0.2 校验。"""
-    from . import world_v02_list, world_v03_list
+    按 world_v03_list 列（ADR-0011 决定 1），筛选照 0.2 校验。装了读策略的 scope 按 world_read_policy 只列看得见的
+    （那里的 world 对象都绑在 0.3，走不到 0.2 的模块）。"""
+    from . import world_read_policy, world_v02_list, world_v03_list
     list_query.strict_query(request.query_params, world_v02_list.QUERY)
     given = world_v02_list.filters(unit_id=unit_id, domain_id=domain_id, object_type=object_type, period=period,
                                    external_system=external_system, external_id=external_id)
-    with db.transaction(token) as (conn, ctx):
-        lister = world_v03_list if world_v03_list.applies(conn, ctx) else world_v02_list
-        result = lister.list_objects(conn, ctx, given, limit, cursor)
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "world_objects_list") as reading:
+        if world_v03_list.applies(conn, ctx):
+            result = world_v03_list.list_objects(conn, ctx, given, limit, cursor, reading=reading)
+        else:
+            result = world_v02_list.list_objects(conn, ctx, given, limit, cursor)
     response.headers["Cache-Control"] = "no-store"
     return result
 
@@ -161,12 +164,15 @@ WorldView = Annotated[Literal["tkos.world/0.2"] | None, Query()]
 @router.get("/world/objects/{object_id}")
 def world_object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)],
                      version: Annotated[int | None, Query(ge=1)] = None, view: WorldView = None):
-    """取对象：按对象绑定的契约版本出形状，0.1 对象仍是 0.1 形状；带 view=tkos.world/0.2 时 0.1 对象按 0.2 的三组读。"""
-    from . import world_v01_readers, world_v02_legacy, world_v02_readers, world_v03_readers
-    with db.transaction(token) as (conn, ctx):
-        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+    """取对象：按对象绑定的契约版本出形状，0.1 对象仍是 0.1 形状；带 view=tkos.world/0.2 时 0.1 对象按 0.2 的三组读。
+    判级与整形见 world_read_policy（装了读策略的 scope）。"""
+    from . import world_read_policy, world_v01_readers, world_v02_legacy, world_v02_readers, world_v03_readers
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "world_object_get") as reading:
+        target = reading.target(str(object_id))
+        contract = target.contract
         if contract == world_v03_readers.CONTRACT_VERSION:
-            return world_v03_readers.read_object(conn, ctx, str(object_id), version)
+            return reading.read("object", target,
+                                lambda: world_v03_readers.read_object(conn, ctx, str(object_id), version))
         if contract == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.read_object(conn, ctx, str(object_id), version)
         if view is not None:
@@ -177,11 +183,12 @@ def world_object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)
 @router.get("/world/objects/{object_id}/state")
 def world_object_state(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)],
                        as_of: Annotated[AwareDatetime | None, Query()] = None, view: WorldView = None):
-    from . import world_v01_readers, world_v02_legacy, world_v02_readers, world_v03_readers
-    with db.transaction(token) as (conn, ctx):
-        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+    from . import world_read_policy, world_v01_readers, world_v02_legacy, world_v02_readers, world_v03_readers
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "world_object_state") as reading:
+        target = reading.target(str(object_id))
+        contract = target.contract
         if contract == world_v03_readers.CONTRACT_VERSION:
-            return world_v03_readers.state(conn, ctx, str(object_id), as_of)
+            return reading.read("state", target, lambda: world_v03_readers.state(conn, ctx, str(object_id), as_of))
         if contract == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.state(conn, ctx, str(object_id), as_of)
         if view is not None:
@@ -192,11 +199,12 @@ def world_object_state(object_id: uuid.UUID, token: Annotated[str, Depends(beare
 @router.get("/world/objects/{object_id}/events")
 def world_object_events(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)],
                         since: Annotated[AwareDatetime | None, Query()] = None):
-    from . import world_v01_readers, world_v02_readers, world_v03_readers
-    with db.transaction(token) as (conn, ctx):
-        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+    from . import world_read_policy, world_v01_readers, world_v02_readers, world_v03_readers
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "world_object_events") as reading:
+        target = reading.target(str(object_id))
+        contract = target.contract
         if contract == world_v03_readers.CONTRACT_VERSION:
-            return world_v03_readers.events(conn, ctx, str(object_id), since)
+            return reading.read("events", target, lambda: world_v03_readers.events(conn, ctx, str(object_id), since))
         if contract == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.events(conn, ctx, str(object_id), since)
         return world_v01_readers.events(conn, ctx, str(object_id), since)
@@ -216,12 +224,12 @@ def world_events_find(request: Request, response: Response, token: Annotated[str
                       cursor: Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)] = None):
     """事件检索（#201，锁版契约之外，ADR-0012）：跨对象按类别、发生时刻、对象、记录者、被代记的人、引用与正文子串查事件，
     分页；每条事件同取事件。筛选、读权限与分页见 world_event_search；不认识的参数 422，不学取事件静默忽略。"""
-    from . import world_event_search
+    from . import world_event_search, world_read_policy
     list_query.strict_query(request.query_params, world_event_search.QUERY)
     given = world_event_search.filters(category=category, occurred_from=occurred_from, occurred_to=occurred_to,
                                        subject=subject, principal=principal, on_behalf_of=on_behalf_of, cites=cites, q=q)
-    with db.transaction(token) as (conn, ctx):
-        result = world_event_search.find_events(conn, ctx, given, limit, cursor)
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "world_events_find") as reading:
+        result = world_event_search.find_events(conn, ctx, given, limit, cursor, reading=reading)
     response.headers["Cache-Control"] = "no-store"
     return result
 
@@ -246,11 +254,12 @@ def world_object_context(object_id: uuid.UUID, body: WorldContextRequest, respon
 @router.get("/world/objects/{object_id}/children")
 def world_object_children(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     """取子对象：按对象绑定的契约版本分派（0.2 契约第 15.1 节「同 0.1」，票 #93），0.1 对象的输出不变。"""
-    from . import world_v01_readers, world_v02_readers, world_v03_readers
-    with db.transaction(token) as (conn, ctx):
-        contract = world_v02_readers.bound_contract(conn, ctx, str(object_id))
+    from . import world_read_policy, world_v01_readers, world_v02_readers, world_v03_readers
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "world_object_children") as reading:
+        target = reading.target(str(object_id))
+        contract = target.contract
         if contract == world_v03_readers.CONTRACT_VERSION:
-            return world_v03_readers.children(conn, ctx, str(object_id))
+            return reading.read("children", target, lambda: world_v03_readers.children(conn, ctx, str(object_id)))
         if contract == world_v02_readers.CONTRACT_VERSION:
             return world_v02_readers.children(conn, ctx, str(object_id))
         return world_v01_readers.children(conn, ctx, str(object_id))
@@ -284,10 +293,10 @@ def world_pending_gates(request: Request, response: Response, token: Annotated[s
                         principal: Annotated[uuid.UUID | None, Query()] = None):
     """等我记的门（#204，锁版契约之外，ADR-0013）：这个人（不给 principal 时是调用者本人，要是人）现在能记的门与被守卫
     拦着的门，另列再确认与关注标记；判定走 0.3 执行类真实的判权，只读、不提交，见 world_v03_gates。不认识的参数 422。"""
-    from . import world_v03_gates
+    from . import world_read_policy, world_v03_gates
     list_query.strict_query(request.query_params, {"principal"})
-    with db.transaction(token) as (conn, ctx):
-        result = world_v03_gates.pending(conn, ctx, str(principal) if principal else None)
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "world_pending_gates") as reading:
+        result = world_v03_gates.pending(conn, ctx, str(principal) if principal else None, reading=reading)
     response.headers["Cache-Control"] = "no-store"
     return result
 
@@ -321,8 +330,9 @@ def revision_get(object_id: uuid.UUID, revision_id: uuid.UUID, token: Annotated[
 
 @router.get("/action-receipts/{receipt_id}")
 def receipt_get(receipt_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
-    with db.transaction(token) as (conn, ctx):
-        return readers.action_receipt(conn, ctx, str(receipt_id))
+    from . import world_read_policy
+    with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "action_receipt_get") as reading:
+        return readers.action_receipt(conn, ctx, str(receipt_id), reading=reading)
 
 
 @router.post("/context-packs")

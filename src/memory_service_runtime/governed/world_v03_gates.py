@@ -3,7 +3,8 @@
 GET /v1/world/gates/pending?principal=<人主体 id>：这个人在本 scope 里现在等他记的门——能记的，和被守卫拦着的
 （哪条守卫、等谁的哪道门）——另列可记但不改状态的再确认与关注标记。不给 principal 时算调用者本人，调用者要是人；给了
 就算那个人（scope 内有效的人）。world 读按 scope 全读、不另开权限，Agent 与只读凭证也能读任何人的清单（#204 triage，
-本人 2026-10-20 定）。
+本人 2026-10-20 定）。装了读策略的 scope（ADR-0029）：清单算完后去掉调用者（不是被算的人）不能 full 读的对象上的门，
+enforce 时只给去掉的条数（world_read_policy）。
 
 判定与提交一致（ADR-0013，#204 的做法乙）：对每道候选门，以那个人的身份走一遍 0.3 执行类真实的判权——prepare 里的
 authorize（world_v03.WorldExecution），不经 require_write、不核期望版本、不写——收它的结果：
@@ -37,7 +38,7 @@ from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
-from . import db, world_v03
+from . import db, world_read_policy, world_v03
 from . import world_v03_registry as world_registry
 from . import world_v03_strategy as world_strategy
 from .errors import GovernedError
@@ -79,7 +80,7 @@ class _Probe(world_v03.WorldExecution):
         return _Held(facts) if self.forced else facts
 
 
-def pending(conn: Any, ctx: Any, principal_id: str | None) -> dict[str, Any]:
+def pending(conn: Any, ctx: Any, principal_id: str | None, *, reading: world_read_policy.Reading) -> dict[str, Any]:
     """这个人（不给是调用者）现在等他记的门。调用者在 scope 内没有生效指派是 403；算谁不是 scope 内有效的人是 422。"""
     db._assignments(conn, ctx)
     person = _person(conn, ctx, principal_id)
@@ -97,8 +98,8 @@ def pending(conn: Any, ctx: Any, principal_id: str | None) -> dict[str, Any]:
         moment = datetime.fromisoformat(item["waiting_since"]["recorded_at"].replace("Z", "+00:00"))
         return moment, item["object"]["object_id"], item["gate"]["action"]
 
-    return {"contract_version": CONTRACT_VERSION, "principal": principal(conn, ctx, person),
-            "gates": sorted(gates, key=order), "optional": sorted(optional, key=order)}
+    return reading.pending_gates({"contract_version": CONTRACT_VERSION, "principal": principal(conn, ctx, person),
+                                  "gates": sorted(gates, key=order), "optional": sorted(optional, key=order)})
 
 
 def _person(conn: Any, ctx: Any, principal_id: str | None) -> str:

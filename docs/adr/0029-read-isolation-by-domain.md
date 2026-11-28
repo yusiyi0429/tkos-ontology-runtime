@@ -64,6 +64,21 @@ world 读侧现在只有一道判断：调用者在 scope 内有任一生效指�
 
 不合：任何读面的改动。合入后所有 scope 都没有策略行，行为与现在相同。R3、R4、R6、按级整形、`X-TKOS-Reader`、`governed_read` 运行日志与授权的 TLA+ 模型随接读面的下一步。`read-policy-report` 因此只算 R1、R2、R5，给的是下限。`list-read-grants` 暂时不能按「多少天没用过」筛，因为读面还没接读授权，库里没有使用记录。
 
+## 第二个 PR（直接读面）合什么、不合什么
+
+合：R3、R4a、R4b（`participation`，静态规则给不到 full 时才查，一个事务一次）、R4c、按级整形与运行日志 `governed_read_policy`，
+以及接上的直接读面：取对象、取状态、取事件、取子对象、列对象、事件检索、等我记的门、取回执、Task 回写的取 Task。一次读开一个
+`Reading`（`world_read_policy.reading`），读面只调它，判级与整形都在 `world_read_policy`。防漏改的两道测试与泄漏矩阵见
+`tests/test_read_isolation_routes.py`、`tests/test_read_isolation_db.py`。
+
+不合：取上下文、公司全局会议取材、代读（R6、`X-TKOS-Reader`）、凭授权读的审计行、读授权的 TLA+ 模型，与写入口旁回显 world 内容的准备与核对
+（Task 回写与应用入口 Task 修改的 prepare、verify，本人动作的 verify，归类测试里列为「后接」）：这些做完之前不在任何 scope 上切
+enforce。
+
+与设计稿不同的几处：formal 视图里的门事件只给 `records.lifecycle` 里推出当前状态的那条事件，没另给「让它成为正式的那条门事件」
+的时刻与记录者；关系与 referenced_by 的对端仍是钉定引用，不另内联 stub 的标题与责任人，`cross_unit_reference.show_title` 暂时
+不起作用；状态快照按 id 取、列对象里都只认 full（formal 不带快照）。
+
 ## 上线顺序
 
 1. 合入代码与迁移 0069。所有 scope 没有策略行，行为与现在相同。

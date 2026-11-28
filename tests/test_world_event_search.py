@@ -27,8 +27,8 @@ def uid(n: int) -> str:
 
 @pytest.fixture
 def api(monkeypatch):
-    """路由挂在假事务上：进入事务就记一次；检索换成记下参数的假函数。"""
-    from memory_service_runtime.governed import db, routes
+    """路由挂在假事务上：进入事务就记一次；检索换成记下参数的假函数。这个 scope 没有读策略（world_read_policy.load 为 None）。"""
+    from memory_service_runtime.governed import db, routes, world_read_policy
     calls = SimpleNamespace(transactions=0, found=[])
 
     @contextmanager
@@ -36,11 +36,13 @@ def api(monkeypatch):
         calls.transactions += 1
         yield "conn", SimpleNamespace(scope_id=uid(0), principal_id=uid(9))
 
-    def found(conn, ctx, given, limit, cursor):
+    def found(conn, ctx, given, limit, cursor, *, reading):
+        assert reading.scope is None
         calls.found.append((given, limit, cursor))
         return {"items": [], "next_cursor": None}
 
     monkeypatch.setattr(db, "transaction", transaction)
+    monkeypatch.setattr(world_read_policy, "load", lambda conn, ctx: None)
     monkeypatch.setattr(world_event_search, "find_events", found)
     app = FastAPI()
     app.include_router(routes.router)

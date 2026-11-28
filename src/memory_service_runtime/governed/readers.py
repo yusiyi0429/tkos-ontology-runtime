@@ -194,12 +194,21 @@ def frozen_receipt(row: dict) -> dict:
                         "recorded_at": row["recorded_at"]})
 
 
-def action_receipt(conn, ctx, receipt_id: str) -> dict:
+def world_receipt(receipt: dict) -> bool:
+    """world 各版本（0.3、0.2、0.1）的回执。"""
+    from . import world_v01_readers, world_v02_readers, world_v03_readers
+    return any(module.is_receipt(receipt) for module in (world_v03_readers, world_v02_readers, world_v01_readers))
+
+
+def action_receipt(conn, ctx, receipt_id: str, reading=None) -> dict:
+    """取回执。reading 是路由开的 world_read_policy.Reading：装了读策略的 scope 上，world 回执另按读策略判（ADR-0029）。"""
     receipt = conn.execute("SELECT * FROM gov_action_receipts WHERE scope_id=%s AND receipt_id=%s",
                            (ctx.scope_id, receipt_id)).fetchone()
     if receipt is None:
         raise GovernedError("NOT_FOUND", "Receipt was not found", status=404)
     authorize_receipt(conn, ctx, receipt)
+    if reading is not None and world_receipt(receipt):
+        reading.require_receipt(db.jsonable(receipt))
     tasks = []
     if receipt["effect_task_ids"]:
         tasks = conn.execute(

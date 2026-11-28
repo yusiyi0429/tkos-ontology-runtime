@@ -126,7 +126,8 @@ sys.exit(0 if (m.get("commit"), m.get("tag"), m.get("architecture")) == (sys.arg
 PY
   then die "构建清单不是 ${COMMIT} / $RELEASE-amd64 / amd64"; fi
 fi
-NEWEST=$(ls -1t "$APP/backups/" 2>/dev/null | head -n 1 || true)
+# 只认 h2 的备份目录（有 manifest.json 的那层子目录）：每日备份（backups/daily/）不算
+NEWEST=$(cd "$APP/backups" 2>/dev/null && ls -1td -- */manifest.json 2>/dev/null | head -n 1 | cut -d/ -f1 || true)
 NB=$APP/backups/$NEWEST
 if [ -z "$NEWEST" ] || [ ! "$NB" -nt "$HERE/h6-swap.sh" ] || [ ! -f "$NB/SHA256SUMS" ] || [ ! -f "$NB/manifest.json" ]; then
   die "没有比本脚本新的完整备份：先跑 h2-backup.sh"

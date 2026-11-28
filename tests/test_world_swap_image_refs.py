@@ -553,6 +553,16 @@ def test_h6_stopped_after_installing_deploy_files_prints_a_rollback_of_env_and_d
     assert {name: (app / name).read_text(encoding="utf-8") for name in OLD_DEPLOY} == OLD_DEPLOY
 
 
+def test_h6_takes_the_newest_h2_backup_even_when_a_daily_dump_is_newer(tmp_path):
+    """每日备份写进 backups/daily/（遗忘第一期）：它比 h2 那趟新，h6 照样认带 manifest.json 的 h2 目录，走到预检。"""
+    host, app, env = swap_host(tmp_path, OLD_DEPLOY)
+    daily = app / "backups" / "daily"
+    daily.mkdir()
+    (daily / "tkos_example-20261128T010000Z.dump.enc").write_text("synthetic", encoding="utf-8")
+    output, _ = stop_at_preflight(host, env)
+    assert "最新备份：20261112T0900" in output
+
+
 def leave_a_stale_snapshot(app: Path) -> None:
     """上一趟 h6 留下的留底；这一趟部署文件和套件相同、没留底，回退不该去拷它。"""
     stale = app / "releases" / "world-02-20261111.2" / "deployed"

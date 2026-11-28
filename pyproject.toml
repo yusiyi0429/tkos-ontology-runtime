@@ -85,7 +85,7 @@ layers = [
     : world_v01_readers : world_v02_readers : world_v03_readers \
     : world_v01_lifecycle : world_v02_lifecycle : world_v03_lifecycle \
     : world_v01_context : world_v02_context : world_v03_context : world_v02_list : world_v03_list : task_writeback : task_quality \
-    : world_roster \
+    : world_roster : world_read_policy \
     : world_v02_legacy : world_v03_strategy : world_v03_upgrade \
     : bootstrap : delivery : narrative_facts : world_company_context : world_event_search \
     : world_app_source_fields : world_app_source_reviews : world_source_notice_reads \

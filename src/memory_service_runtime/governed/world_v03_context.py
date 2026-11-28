@@ -339,7 +339,7 @@ def guide(layers: list[dict[str, Any]], carried: dict[str, Any] | None = None,
            + ("、".join(person["display_name"] for person in layer["object"]["responsible"]["principals"]) or "未指派")
            for layer in executing]
     assigned = next((event for event in current["events"] if event["kind"] == "assign"), None)  # 事件新的在前
-    if assigned:
+    if assigned and assigned["assignee"]:
         who[0] += (f"，指派事件 `{assigned['ref']}`（{assigned['occurred_at']}，{_recorder(assigned)} 指派给 "
                    f"{assigned['assignee']['display_name']}）")
     stage = current["object"]["lifecycle"]
@@ -456,9 +456,10 @@ def _layer(conn: Any, ctx: Any, head: dict[str, Any], revision: dict[str, Any], 
         for event in reversed(readers.events(conn, ctx, object_id, window)["events"]):  # 新的在前
             if event["event_id"] not in seen_events:  # 一条事件以多层对象为主体时，只放在离当前对象最近的那一层
                 seen_events.add(event["event_id"])
-                # 指派事件另带被指派者（detail 里的主体），事件行写出他的名字。
+                # 指派事件另带被指派者（detail 里的主体），事件行写出他的名字。指定 Strategy 本轮的人也是 assign，detail
+                # 里是一组 principal_ids，不另带。
                 assignee = (readers.principal(conn, ctx, event["detail"]["principal_id"])
-                            if event["kind"] == "assign" else None)
+                            if event["kind"] == "assign" and "principal_id" in event["detail"] else None)
                 layer["events"].append({**event, "ref": f"event:{event['event_id']}", "assignee": assignee})
     return layer
 

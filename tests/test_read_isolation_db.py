@@ -945,3 +945,71 @@ def test_the_late_flag_of_a_searched_event_counts_only_events_the_caller_can_see
         return {item["content"]["text"].removeprefix(probe + " "): item["late"] for item in items}
     assert late("ceo") == {"只在单元乙": False, "两个单元": True}  # 晚记：单元乙那条先记、发生在后
     assert late("a_ic") == {"两个单元": False}  # 让它晚记的那条他看不见
+
+
+def test_a_write_that_references_an_object_or_event_the_caller_cannot_see_is_refused_like_a_missing_one(world, runs):
+    w, made = world.w, world.made
+
+    def record(refs: list[str], cites: list[str] = ()):
+        return w.attempt("b_ic", "world_record_event", params={
+            "category": "meeting", "subject_refs": refs, "occurred_at": _moment(),
+            "content": {"text": "引用看不见的对象（合成数据）", "refs": list(cites)}})
+    own = w.ref(made["ub.task"])
+    missing = record([own, f"{uuid4()}@1"])
+    assert missing.status_code == 422, missing.text
+    hidden = record([own, w.ref(made["ua.task"])])  # 单元甲的 Task：b_ic 看不见，答复同不存在
+    assert (hidden.status_code, hidden.text) == (422, missing.text)
+    no_event = record([own], [f"event:{uuid4()}"])
+    assert no_event.status_code == 422, no_event.text
+    hidden_event = record([own], [f"event:{world.events['ua.task.meeting']}"])
+    assert (hidden_event.status_code, hidden_event.text) == (422, no_event.text)
+    relate = w.attempt("b_dri", "world_relate", made["ub.mission"], {"field": "depends_on",
+                                                                     "refs": [w.ref(made["ua.mission"])]})
+    assert (relate.status_code, relate.text) == (422, missing.text)
+    # 正文里写着看不见的对象 id 不算引用：照常记得上。
+    assert record([own], []).status_code in (200, 201)
+    seen = w.attempt("b_ic", "world_record_event", params={
+        "category": "meeting", "subject_refs": [own], "occurred_at": _moment(),
+        "content": {"text": f"提到 {made['ua.task']}（合成数据）"}})
+    assert seen.status_code in (200, 201), seen.text
+
+
+def test_below_full_every_read_surface_shows_the_formal_revision_not_a_later_activity_revision(world, runs):
+    w, made, client = world.w, world.made, world.w.clients["a_ic"]
+    canary = f"CANARY-company.ltg-external-{uuid4().hex[:8]}"
+    w.act("ceo", "world_revise_object", made["company.ltg"], {"payload": {"external_refs": [
+        {"system": "canary-system", "id": canary}]}})
+    formal = client.get(f"/v1/world/objects/{made['company.ltg']}").json()["business"]  # formal 视图：读正式内容指针那一修订
+    assert formal["access"] == "formal" and formal["attributes"]["external_refs"] is None
+    listed = client.get("/v1/world/objects?limit=100")
+    item = next(item for item in listed.json()["items"] if item["object_id"] == made["company.ltg"])
+    assert (item["version"], item["revision_id"], item["external_refs"]) == (
+        formal["version"], formal["revision_id"], []) and canary not in listed.text
+    by_ref = client.get("/v1/world/objects?limit=100&external_system=canary-system").json()["items"]
+    assert by_ref == []  # 活动属性 formal 级看不到，也不能拿来筛
+    assert [entry["object_id"] for entry in world.w.clients["ceo"].get(
+        "/v1/world/objects?limit=100&external_system=canary-system").json()["items"]] == [made["company.ltg"]]
+    company = client.post("/v1/world/company-context", json={"question": "合成 进展", "object_limit": 100,
+                                                            "max_chars": 200000})
+    material = next(item for item in company.json()["context_pack"]["materials"]
+                    if item["object_id"] == made["company.ltg"])
+    assert material["version"] == formal["version"] and canary not in company.text
+    context = client.post(f"/v1/world/objects/{made['ua.ltg']}/context", json={"question": "为什么做"})
+    hop = next(layer["hop"] for layer in context.json()["context_pack"]["layers"] if layer["hop"])
+    assert hop["object"]["version"] == formal["version"] and canary not in context.text
+    assert canary not in client.get(f"/v1/world/objects/{made['company.ltg']}").text
+
+
+def test_a_cross_unit_counterpart_carries_only_the_title_of_its_formal_revision(world, runs):
+    w, made = world.w, world.made
+    draft = w.act("b_dri", "world_create_object", params={
+        "domain_id": world.domain["ub"], "object_type": "Mission", "payload": {
+            "blocks": {}, "title": "单元乙的草稿 Mission（合成）", "goal_ref": w.ref(made["ub.pg"])}})["object_id"]
+    w.act("ceo", "world_relate", made["ua.mission"], {"field": "depends_on", "refs": [
+        w.ref(made["ub.mission"]), w.ref(draft)]})
+    mission = w.clients["a_ic"].get(f"/v1/world/objects/{made['ua.mission']}").json()["business"]
+    depends = next(item for item in mission["relations"] if item["field"] == "depends_on")["value"]
+    assert [(pin["object_id"], pin.get("title")) for pin in depends] == [
+        (made["ub.mission"], "合成 Mission ub"), (draft, None)]  # 没有正式内容的对端不给标题
+    context = w.clients["a_ic"].post(f"/v1/world/objects/{made['ua.mission']}/context", json={"question": "依赖谁"})
+    assert "单元乙的草稿 Mission" not in context.text

@@ -357,6 +357,7 @@ def test_pending_gates_also_drop_the_upstream_a_kept_gate_waits_on_when_the_call
     levels = {"pg-a": Access.FULL, "pg-b": Access.NONE, "ltg": Access.FORMAL, "review": Access.NONE}
     monkeypatch.setattr(Reading, "judge_ids", lambda self, ids: {
         key: Judgment(levels[key], "grant") for key in ids})
+    monkeypatch.setattr(Reading, "_formal_heads", lambda self, ids, **options: {})
     result = {"gates": [_gate("pg-a", ("ltg", "LongTermGoal"), ("review", "StateSnapshot")), _gate("pg-b")],
               "optional": []}
     shaped = Reading(_Conn(), CTX, _scope(members=[UNIT_A]), "test").pending_gates(result)
@@ -366,6 +367,20 @@ def test_pending_gates_also_drop_the_upstream_a_kept_gate_waits_on_when_the_call
                                   {"kind": "waiting_on", "count": 1, "reason": "not_visible"}]
     shadow = Reading(_Conn(), CTX, _scope(members=[UNIT_A], mode="shadow"), "test")
     assert shadow.pending_gates(result) is result and shadow.withheld == {"waiting_on": 1}
+
+
+def test_an_upstream_seen_only_in_formal_shows_the_title_and_version_of_its_formal_revision(monkeypatch):
+    levels = {"pg-a": Access.FULL, "ltg": Access.FORMAL, "unit-ltg": Access.FULL}
+    monkeypatch.setattr(Reading, "judge_ids", lambda self, ids: {key: Judgment(levels[key], "grant") for key in ids})
+    monkeypatch.setattr(Reading, "_formal_heads", lambda self, ids, **options: {
+        key: {"version": 1, "revision_id": "rev-1", "title": "正式的标题"} for key in ids})
+    gate = _gate("pg-a", ("ltg", "LongTermGoal"), ("unit-ltg", "LongTermGoal"))
+    for entry in gate["outcomes"][0]["blocked_by"][0]["waiting_on"]:
+        entry["object"].update(version=2, title="最新修订的标题")
+    shaped = Reading(_Conn(), CTX, _scope(members=[UNIT_A]), "test").pending_gates({"gates": [gate], "optional": []})
+    shown = {entry["object"]["object_id"]: (entry["object"]["version"], entry["object"]["title"])
+             for entry in shaped["gates"][0]["outcomes"][0]["blocked_by"][0]["waiting_on"]}
+    assert shown == {"ltg": (1, "正式的标题"), "unit-ltg": (2, "最新修订的标题")}  # full 的照旧
 
 
 def test_full_only_keeps_the_objects_read_in_full_and_counts_the_rest(monkeypatch):
@@ -439,8 +454,41 @@ def test_a_refused_write_that_names_an_invisible_object_becomes_a_not_found(monk
     with pytest.raises(GovernedError) as raised, policy.refusals_as_not_found(None, CTX, visible):
         raise GovernedError("FORBIDDEN")
     assert raised.value.code == "FORBIDDEN"  # 看得见（或不是对象）的照答原来的拒绝
+    # 参数里（例如正文）提到看不见的对象 id 不算点名：可见目标上的冲突照答冲突，不另造「它存在」的信号；引用到看不见的
+    # 对象由 0.3 执行类解析引用时按不存在拒（WorldExecution.pin）。
+    mentioned = visible.model_copy(update={"params": type(request.params).model_validate(
+        {"payload": {"title": f"见 {hidden}"}})})
+    with pytest.raises(GovernedError) as raised, policy.refusals_as_not_found(None, CTX, mentioned):
+        raise GovernedError("VERSION_CONFLICT")
+    assert raised.value.code == "VERSION_CONFLICT"
     monkeypatch.setattr(policy, "load", lambda conn, ctx: _scope(members=[UNIT_A], mode="shadow"))
     assert refused(GovernedError("FORBIDDEN")) == "FORBIDDEN"  # shadow 不改答复
+
+
+class _Grants:
+    """只答 read_as 的查询：调用者生效的 read_as 授权（grants）与被代的人（person）。"""
+
+    def __init__(self, grants: list[str], person: dict | None) -> None:
+        self.grants, self.person = grants, person
+
+    def execute(self, sql, params):
+        if "gov_read_grants" in sql:
+            return SimpleNamespace(fetchall=lambda: [{"grant_id": grant} for grant in self.grants])
+        return SimpleNamespace(fetchone=lambda: self.person)
+
+
+def test_a_refused_read_as_still_logs_one_governed_read_line_with_ids_only(monkeypatch):
+    logged = []
+    monkeypatch.setattr(policy.observability, "log", lambda event, **fields: logged.append((event, fields)))
+    for conn, reason in ((_Grants([], {"principal_type": "human"}), "no_read_as_grant"),
+                         (_Grants(["g-1"], {"principal_type": "agent"}), "not_a_person"),
+                         (_Grants(["g-1"], None), "not_a_person")):
+        logged.clear()
+        with pytest.raises(GovernedError) as refused:
+            policy.read_as(conn, CTX, "person-1", "world_object_get")
+        assert refused.value.code == "FORBIDDEN"
+        assert logged == [("governed_read", {"surface": "world_object_get", "scope_id": "scope", "principal_id": "me",
+                                             "reader": "person-1", "refused": reason})]
 
 
 def test_enforce_is_refused_while_a_read_surface_is_still_unwired(monkeypatch, tmp_path):

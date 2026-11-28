@@ -108,7 +108,8 @@ def build(conn: Any, ctx: Any, request: CompanyContextRequest, *,
         if target is not None and not reading.listable(target):
             target = None  # 只有 shadow 走到这里：列对象已记下本应不列（enforce 时 SQL 就筛掉了），材料照旧
         view = (readers.read_object(conn, ctx, header["object_id"]) if target is None
-                else reading.read("object", target, lambda: readers.read_object(conn, ctx, header["object_id"])))
+                else reading.read("object", target, lambda: readers.read_object(
+                    conn, ctx, header["object_id"], reading.formal_version(target, None))))
         events, capped = _events(conn, ctx, header["object_id"], since, observed, request.max_events_per_object)
         full = target is None or target.judgment.level is world_read_policy.Access.FULL
         if not full:  # formal 级不带事件（快照、问题已由取对象的整形扣下）

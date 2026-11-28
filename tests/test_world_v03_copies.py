@@ -94,6 +94,8 @@ COPIES = {
         "WorldExecution.checkpoint",  # 确认治理点变更的治理点与守卫 checkpoint_authority（#171，第 9.2、10.5 节）
         "WorldExecution.judged_above",  # 判断人在 Task 之上的治理点由 Mission DRI 记（#171，第 10.5 节）
         "WorldExecution.check_revision_guards",  # 修订守卫（#171，第 10.5、12 节）
+        # 不是契约改动：装了 enforce 读策略的 scope 上，看不见的引用按不存在拒（ADR-0029）
+        "WorldExecution.reads", "WorldExecution.referenced_head",
     }, set(), {
         "WorldExecution.check_components",  # 结构化字段：组件 id 与要求证据的组件（#172，第 4 节）
         "WorldExecution.authorize_on_behalf",  # 代记建对象：目标所在域是新对象要放的域（#173，第 14 节）
@@ -107,6 +109,8 @@ COPIES = {
         "WorldExecution.reviser", "WorldExecution.check_revisable",  # DRI 维护块成立后只由 Mission DRI 直接修订（#170，第 12 节）
         "WorldExecution.authorize_record_event", "WorldExecution.check_revocation",
         "WorldExecution.pin",  # 更正、撤销委托、事件引用都认升级前的 0.2 事件（第 1.4 节）
+        # 不是契约改动：按 id 找到的引用对象记下来，看不见的按不存在答（ADR-0029）
+        "WorldExecution.authorize", "WorldExecution.authorize_refresh_state",
     }),
 }
 

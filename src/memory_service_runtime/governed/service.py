@@ -1021,7 +1021,7 @@ def prepare_action(conn: Any, ctx: Any, request: ActionRequest) -> dict[str, Any
     db.record_intent(request.action_type, request.target, request.expected_versions)
     db.require_write(ctx)
     execution = _execution_factory(conn, ctx, request)
-    with world_read_policy.refusals_as_not_found(conn, ctx, request):
+    with world_read_policy.refusals_as_not_found(conn, ctx, request, lambda: getattr(execution, "resolved_refs", ())):
         execution.authorize()
         execution.collect_dependencies()
     return {
@@ -1049,7 +1049,7 @@ def execute_action(conn: Any, ctx: Any, request: ActionRequest, *,
         return db.record_action(replay, replayed=True)
     execution = _execution_factory(conn, ctx, request)
     # 装了 enforce 读策略的 scope：点名了看不见的对象而被拒的，答成对象不存在（ADR-0029），不放宽写权。
-    with world_read_policy.refusals_as_not_found(conn, ctx, request):
+    with world_read_policy.refusals_as_not_found(conn, ctx, request, lambda: getattr(execution, "resolved_refs", ())):
         execution.authorize()
         execution.collect_dependencies()
         execution.check_versions()

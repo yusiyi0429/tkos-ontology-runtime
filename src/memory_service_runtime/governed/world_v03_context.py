@@ -1058,22 +1058,28 @@ def build(conn: Any, ctx: Any, object_id: str, request: WorldContextRequest, *,
     while True:
         revision = _latest(conn, ctx, head)
         layer = _layer(conn, ctx, head, revision, len(layers), window, seen_events, None if layers else state)
+        # 往上走用哪一修订的引用字段：enforce 时低于 full 的层用正式内容指针那一修订（同它在包里的样子，_shaped），
+        # 不按它最新的草稿走；shadow 与没有读策略照最新修订。
+        walk = revision
+        if (reading.enforce and reading.access(head) is not Access.FULL and head["effective_revision_id"]
+                and head["effective_revision_id"] != head["latest_revision_id"]):
+            walk = _latest(conn, ctx, head, head["effective_revision_id"])
         hop_field, hop_label = _HOPS.get(head["object_type"], (None, None))
-        if hop_field and revision["payload"].get(hop_field):
+        if hop_field and walk["payload"].get(hop_field):
             # 同主干一样读对方的最新修订，引用字段钉定的版本只作出处。
-            target, _ = readers.readable(conn, ctx, revision["payload"][hop_field]["object_id"])
+            target, _ = readers.readable(conn, ctx, walk["payload"][hop_field]["object_id"])
             hop_heads[len(layers)] = target
             layer["hop"] = _hop(conn, ctx, target, _latest(conn, ctx, target), hop_field, hop_label)
             hops.append({"from": layer["object"]["ref"], "field": hop_field,
-                         "pinned": readers.cited(revision["payload"][hop_field])["ref"],
+                         "pinned": readers.cited(walk["payload"][hop_field])["ref"],
                          "read": layer["hop"]["object"]["ref"]})
         layers.append(layer)
         heads.append(head)
         parent_field = world_registry.object_spec(head["object_type"])["spine_parent_field"]
         if parent_field is None:
             break
-        walked.append((parent_field, revision["payload"][parent_field]))
-        head, _ = readers.readable(conn, ctx, revision["payload"][parent_field]["object_id"])
+        walked.append((parent_field, walk["payload"][parent_field]))
+        head, _ = readers.readable(conn, ctx, walk["payload"][parent_field]["object_id"])
     start = start or layers[0]["object"]["ref"]
     # 形成时带入：周期目标 goal_ref 指的长期目标就是主干的上一层。
     carried = _carried_in(conn, ctx, current, layers[1]["object"]["object_id"] if len(layers) > 1 else None)

@@ -10,7 +10,8 @@
 0.2、0.1 对象各按自己的版本；类别按 0.3 登记的三层。
 
 装了读策略的 scope（ADR-0029）：调用者看得见什么由路由开的 ``Reading``（world_read_policy）判，enforce 时在 SQL 里只列
-full 与 formal 的行（状态快照只列 full 的），不计条数；按单元筛的单元要至少 formal，否则 404。没给 ``reading``（公司取材
+full 与 formal 的行（状态快照只列 full 的），不计条数；formal 的行表头取正式内容指针那一修订、不给活动属性
+external_refs，所以按外部引用查找只找能 full 读的；按单元筛的单元要至少 formal，否则 404。没给 ``reading``（公司取材
 等组合读面）时照旧。
 """
 from __future__ import annotations
@@ -129,13 +130,14 @@ def list_objects(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor:
     if key is not None:
         sql += " AND (o.created_at, o.object_id) > (%s::timestamptz, %s::uuid)"
         params.extend(key)
-    visible = reading.objects_condition("o")
+    by_external = given["external_system"] is not None  # 外部引用是活动属性：formal 级看不到，也不能拿来筛
+    visible = reading.objects_condition("o", full_only=by_external)
     if visible is not None:
         sql += " AND " + visible[0]
         params.extend(visible[1])
     sql += " ORDER BY o.created_at, o.object_id LIMIT %s"
     params.append(limit + 1)
-    rows = reading.listed([db.jsonable(row) for row in conn.execute(sql, params).fetchall()])
+    rows = reading.listed([db.jsonable(row) for row in conn.execute(sql, params).fetchall()], full_only=by_external)
     more, rows = len(rows) > limit, rows[:limit]
     derived = {row["object_id"]: _LIFECYCLE[row["contract_version"]](conn, ctx, row) for row in rows}
     last = rows[-1] if rows else None

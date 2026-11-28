@@ -36,7 +36,9 @@ scope 没有读策略行时 ``Reading`` 什么都不查也不改，读面照旧�
 - R4b 本轮被指定的人：调用者在 Strategy 当前一轮的指定名单里，这个 Strategy full。
 - R4c 跨链关系：调用者 full 读的对象里，关系与 referenced_by 的对端至少是策略的 ``cross_unit_reference.level``；只作用于
   投影里内联的关系，不能凭 id 直接取 stub。对端仍是 none 的不列，只计条数；只凭这一条看见的对端，``show_title`` 为真时
-  另带它最新修订的标题。
+  另带它正式内容指针那一修订的标题（还没有正式内容的不带）。
+低于 full 的读者看到的表头（列对象、门的上游、公司取材、取上下文的 formal 层）都取正式内容指针那一修订（``_formal_heads``），
+不按最新的草稿或活动修订。写路径引用看不见的对象与事件按不存在答（``unseen``、``refusals_as_not_found``，WorldExecution.pin）。
 - R5 显式授权：gov_read_grants 里发给调用者、还没到期也没撤销的授权，范围是整个 scope、一个域或一个对象。
 - R6 代读：持生效的 scope 级 read_as 授权的调用者带请求头 X-TKOS-Reader（routes.ReadAsHeader 交到 ``READER``），按那个人
   与调用者两者中低的一级判。
@@ -52,7 +54,6 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
-import re
 from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, Field, StrictBool
@@ -277,23 +278,38 @@ class ReadAs:
     grant_ids: tuple[str, ...]
 
 
-def read_as(conn: Any, ctx: Any, reader: str | None) -> ReadAs | None:
+def read_as(conn: Any, ctx: Any, reader: str | None, surface: str) -> ReadAs | None:
     """X-TKOS-Reader（R6）：调用者要持生效的 scope 级 read_as 授权，被代的要是本 scope 有生效指派的人，否则 403。没装读
-    策略的 scope 也这样核（对接方开启前后行为一致），那里判级照旧全读，只记 governed_read。"""
+    策略的 scope 也这样核（对接方开启前后行为一致），那里判级照旧全读，只记 governed_read。被拒的代读也记一行
+    governed_read（refused 写原因，只有 id）：审计要看得到谁试过代谁读。"""
     if reader is None:
         return None
+
+    def refuse(reason: str, message: str) -> GovernedError:
+        observability.log("governed_read", surface=surface, scope_id=ctx.scope_id, principal_id=ctx.principal_id,
+                          reader=reader, refused=reason)
+        return GovernedError("FORBIDDEN", message)
     grants = [str(row["grant_id"]) for row in conn.execute(
         "SELECT g.grant_id FROM gov_read_grants g WHERE " + _IN_FORCE + " AND g.read_as AND g.target_kind='scope'"
         " ORDER BY g.grant_id", (ctx.scope_id, ctx.principal_id)).fetchall()]
     if not grants:
-        raise GovernedError("FORBIDDEN", "X-TKOS-Reader needs a scope-wide read_as grant in force.")
+        raise refuse("no_read_as_grant", "X-TKOS-Reader needs a scope-wide read_as grant in force.")
     person = conn.execute("SELECT principal_type FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
                           (ctx.scope_id, reader)).fetchone()
     if person is None or person["principal_type"] != "human":
-        raise GovernedError("FORBIDDEN", "X-TKOS-Reader names a person of this scope.")
+        raise refuse("not_a_person", "X-TKOS-Reader names a person of this scope.")
     judged = readers.judged_context(ctx, reader)
-    db._assignments(conn, judged)  # 没有生效指派、已停用的人：403
+    try:
+        db._assignments(conn, judged)  # 没有生效指派、已停用的人：403
+    except GovernedError:
+        raise refuse("no_assignment", "X-TKOS-Reader names a person of this scope.") from None
     return ReadAs(ctx=judged, scope=load(conn, judged), grant_ids=tuple(grants))
+
+
+def enforcing(conn: Any, ctx: Any) -> Reading | None:
+    """写路径要按读策略判引用时用（WorldExecution.pin）：scope 装的是 enforce 读策略时给一次 Reading，否则 None。"""
+    scope = load(conn, ctx)
+    return Reading(conn, ctx, scope, "write_refs") if scope is not None and scope.policy.mode == "enforce" else None
 
 
 @dataclass(frozen=True)
@@ -495,6 +511,25 @@ class Reading:
             return views
         return self.output(_event_views(self, views), views)
 
+    def unseen(self, head: Mapping[str, Any]) -> bool:
+        """写路径点名或引用的对象调用者看不见（none），按不存在答（refusals_as_not_found、WorldExecution.pin）。状态快照的
+        主体调用者能 full 读时不算：快照随主体给（取对象的最新状态与问题），问题的承接人凭 R4a 读主受影响对象，记承接、处置
+        时引用的正是问题所在的快照。"""
+        if self.judge(head).level is not Access.NONE:
+            return False
+        if head["object_type"] not in OWN_DOMAIN_ONLY:
+            return True
+        row = self.conn.execute(
+            """SELECT r.payload->'subject_ref'->>'object_id' AS subject FROM gov_objects o JOIN gov_object_revisions r
+                 ON r.scope_id=o.scope_id AND r.revision_id=o.latest_revision_id
+                WHERE o.scope_id=%s AND o.object_id=%s""", (self.ctx.scope_id, head["object_id"])).fetchone()
+        return row is None or row["subject"] is None or self.judge_ids([row["subject"]])[
+            row["subject"]].level is not Access.FULL
+
+    def unseen_event(self, event_id: str) -> bool:
+        """写路径引用的事件调用者看不见（没有一个主体对象能 full 读）。"""
+        return event_id not in self.visible_events([event_id])
+
     def full_only(self, kind: str, object_ids: Iterable[str]) -> set[str]:
         """这些对象里调用者能 full 读的（enforce）；shadow 与没有读策略时原样给，扣下的照记条数（kind）。"""
         ids = set(object_ids)
@@ -512,17 +547,27 @@ class Reading:
         return (lambda object_id: max(levels[object_id].level, floor) >= Access.STUB), self._titles(stubbed)
 
     def _titles(self, object_ids: list[str]) -> dict[str, str]:
-        """只凭 R4c 看见的对端的标题（策略 cross_unit_reference.show_title），取各自最新修订的标题。"""
+        """只凭 R4c 看见的对端的标题（策略 cross_unit_reference.show_title）：正式内容指针那一修订的标题，还没有正式内容的
+        不给（它最新的修订是草稿）。"""
         if not object_ids or not self.scope.policy.cross_unit_reference.show_title:
             return {}
-        return {str(row["object_id"]): row["title"] for row in self.conn.execute(
-            """SELECT o.object_id, r.payload->>'title' AS title FROM gov_objects o JOIN gov_object_revisions r
-                 ON r.scope_id=o.scope_id AND r.revision_id=o.latest_revision_id
-                WHERE o.scope_id=%s AND o.object_id = ANY(%s::uuid[])""", (self.ctx.scope_id, object_ids)).fetchall()}
+        return {key: head["title"] for key, head in self._formal_heads(object_ids, effective_only=True).items()}
 
-    def objects_condition(self, alias: str = "o") -> tuple[str, list[Any]] | None:
-        """列对象在 enforce 下加的可见条件（SQL 片段与参数）：只列 full 与 formal 的行，状态快照只列 full 的；None 是不加。
-        代读时调用者与被代的人的条件都要满足。"""
+    def _formal_heads(self, object_ids: Iterable[str], *, effective_only: bool = False) -> dict[str, dict[str, Any]]:
+        """低于 full 的读者看到的表头取哪一修订：正式内容指针那一修订（没有时最新修订，effective_only 时不给）的修订序号、
+        修订 id 与标题。"""
+        ids = sorted(set(object_ids))
+        pointer = "o.effective_revision_id" if effective_only else "COALESCE(o.effective_revision_id, o.latest_revision_id)"
+        return {str(row["object_id"]): {"version": row["version"], "revision_id": str(row["revision_id"]),
+                                        "title": row["title"]} for row in self.conn.execute(
+            f"""SELECT o.object_id, r.object_version AS version, r.revision_id, r.payload->>'title' AS title
+                  FROM gov_objects o JOIN gov_object_revisions r ON r.scope_id=o.scope_id AND r.revision_id={pointer}
+                 WHERE o.scope_id=%s AND o.object_id = ANY(%s::uuid[])""", (self.ctx.scope_id, ids)).fetchall()} \
+            if ids else {}
+
+    def objects_condition(self, alias: str = "o", *, full_only: bool = False) -> tuple[str, list[Any]] | None:
+        """列对象在 enforce 下加的可见条件（SQL 片段与参数）：只列 full 与 formal 的行，状态快照只列 full 的；full_only 时
+        只列 full 的（按活动属性筛，formal 级看不到那些属性）。None 是不加。代读时调用者与被代的人的条件都要满足。"""
         if not self.enforce:
             return None
         parts, params = [], []
@@ -531,6 +576,9 @@ class Reading:
                 continue
             full_domains, full_objects, formal_domains, formal_objects = self._reach(viewer)
             params += [full_domains, full_objects]
+            if full_only:
+                parts.append(f"({alias}.domain_id = ANY(%s::uuid[]) OR {alias}.object_id = ANY(%s::uuid[]))")
+                continue
             if viewer.scope.scope_level >= Access.FORMAL:
                 formal = "TRUE"
             else:
@@ -556,15 +604,24 @@ class Reading:
             params += [full_domains, full_objects]
         return (" AND ".join(parts), params) if parts else None
 
-    def listed(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """列对象的一页行（带 object_id、domain_id、object_type）：shadow 下记下本应不列的；enforce 下 SQL 已经筛过。"""
+    def listed(self, rows: list[dict[str, Any]], *, full_only: bool = False) -> list[dict[str, Any]]:
+        """列对象的一页行（带 object_id、domain_id、object_type 与表头的 version、revision_id、title、external_refs）：
+        shadow 下记下本应不列的（full_only 时 formal 的也算）；enforce 下 SQL 已经筛过，formal 的行表头换成正式内容指针那
+        一修订的，活动属性 external_refs 不给（同取对象的 formal 视图）。"""
         if self.scope is None:
             return rows
-        if self.enforce:
-            self.seen_objects.update(str(row["object_id"]) for row in rows)
-        else:
-            self._hide("objects", [row["object_id"] for row in rows if not _listable(row, self.judge(row))])
-        return rows
+        judged = {str(row["object_id"]): self.judge(row) for row in rows}
+
+        def listable(row: dict[str, Any]) -> bool:
+            found = judged[str(row["object_id"])]
+            return found.level is Access.FULL if full_only else _listable(row, found)
+        if not self.enforce:
+            self._hide("objects", [row["object_id"] for row in rows if not listable(row)])
+            return rows
+        formal = [key for key, found in judged.items() if found.level is not Access.FULL]
+        heads = self._formal_heads(formal)
+        return [{**row, **heads.get(str(row["object_id"]), {}), "external_refs": None}
+                if str(row["object_id"]) in heads else row for row in rows]
 
     def searched(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """事件检索的一页行：shadow 下记下本应不列的；enforce 下 SQL 已经筛过。"""
@@ -593,10 +650,18 @@ class Reading:
 
         def shown(entry: dict[str, Any]) -> bool:
             return _listable(entry["object"], levels[entry["object"]["object_id"]])
+        # 只给到 formal 的上游，简头的标题与修订序号取正式内容指针那一修订（同列对象）。
+        formal = self._formal_heads(entry["object"]["object_id"] for item in items for entry in upstream(item)
+                                    if shown(entry) and levels[entry["object"]["object_id"]].level is not Access.FULL)
+
+        def brief(entry: dict[str, Any]) -> dict[str, Any]:
+            head = formal.get(entry["object"]["object_id"])
+            return {**entry, "object": {**entry["object"], "version": head["version"], "title": head["title"]}} \
+                if head else entry
 
         def kept(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
             return [{**item, "outcomes": [
-                {**outcome, "blocked_by": [{**blocked, "waiting_on": [entry for entry in blocked["waiting_on"]
+                {**outcome, "blocked_by": [{**blocked, "waiting_on": [brief(entry) for entry in blocked["waiting_on"]
                                                                        if shown(entry)]}
                                            for blocked in outcome["blocked_by"]]} for outcome in item["outcomes"]]}
                     for item in entries if levels[item["object"]["object_id"]].level is Access.FULL]
@@ -646,7 +711,7 @@ class Reading:
 def reading(conn: Any, ctx: Any, surface: str) -> Iterator[Reading]:
     """一次读：在调用者的事务里、栅栏之后装出 ReadScope（没有读策略时只查这一次），带了代读头的另核 read_as 授权、装被代的
     人的 ReadScope；读完记运行日志。surface 是读面的名字。"""
-    current = Reading(conn, ctx, load(conn, ctx), surface, read_as(conn, ctx, READER.get()))
+    current = Reading(conn, ctx, load(conn, ctx), surface, read_as(conn, ctx, READER.get(), surface))
     try:
         yield current
     finally:
@@ -654,36 +719,34 @@ def reading(conn: Any, ctx: Any, surface: str) -> Iterator[Reading]:
 
 
 # ------------------------------------------------------------ 写入口的拒绝
-_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-
-
 @contextmanager
-def refusals_as_not_found(conn: Any, ctx: Any, request: Any) -> Iterator[None]:
-    """写入口的判权与依赖核对（0.3 的动作）：装了 enforce 读策略的 scope 上，拒绝（403、409、422）的请求点名了调用者看不见
-    （none）的对象时，一律答成对象不存在（404），不让拒绝的种类透露它在不在。只改答复，不放宽写权：被拒的照样被拒。点名的
-    对象：目标、期望版本，与参数里出现的每个对象 id（别的 id，如主体 id，不是对象，不算）。"""
+def refusals_as_not_found(conn: Any, ctx: Any, request: Any,
+                          resolved: Callable[[], Iterable[str]] = tuple) -> Iterator[None]:
+    """写入口的判权与依赖核对（0.3 的动作）：装了 enforce 读策略的 scope 上，拒绝（403、409、422）的请求以调用者看不见的
+    对象（Reading.unseen）为目标、期望版本，或执行类按 id 找到的引用对象（resolved() 给出：快照的主体、问题所在的快照，
+    执行类在判权时记下）时，一律答成对象不存在（404），与它们不存在时找不到的答复相同。只改答复，不放宽写权：被拒的照样被拒。
+    钉定引用不在这里判：执行类钉引用时（WorldExecution.pin）把看不见的对象、事件按不存在拒，答复与引用不存在的相同；参数里
+    别处（例如正文）出现的 id 不是引用，不算点名，否则可见目标上的冲突会因正文提到某个 id 而变成 404，反倒透露那个 id 在。"""
     try:
         yield
     except GovernedError as exc:
         if exc.status in {403, 409, 422} and request.contract_version == readers.CONTRACT_VERSION \
-                and _names_invisible(conn, ctx, request):
+                and _names_invisible(conn, ctx, request, resolved()):
             raise GovernedError("NOT_FOUND") from None
         raise
 
 
-def _names_invisible(conn: Any, ctx: Any, request: Any) -> bool:
+def _names_invisible(conn: Any, ctx: Any, request: Any, resolved: Iterable[str]) -> bool:
     try:
-        scope = load(conn, ctx)
+        check = enforcing(conn, ctx)
     except GovernedError:  # 调用者没有生效指派：原来的拒绝照答
         return False
-    if scope is None or scope.policy.mode != "enforce":
+    if check is None:
         return False
-    named = set(_UUID.findall(request.params.model_dump_json()))
-    named.update(str(item.object_id) for item in request.expected_versions)
+    named = {str(item.object_id) for item in request.expected_versions} | {str(key) for key in resolved}
     if request.target:
         named.add(str(request.target.object_id))
-    check = Reading(conn, ctx, scope, "write_refusal")
-    return any(check.judge(row).level is Access.NONE for row in check._heads(named))
+    return any(check.unseen(row) for row in check._heads(named))
 
 
 # ------------------------------------------------------------ 整形

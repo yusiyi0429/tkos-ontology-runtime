@@ -71,7 +71,7 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from . import db, protocol
+from . import db, protocol, world_read_policy
 from . import world_v02_registry
 from . import world_v03_models as models
 from . import world_v03_profile as world_profile
@@ -114,6 +114,8 @@ class WorldExecution(ActionExecution):
 
     def authorize(self) -> None:
         self.pins: dict[str, dict[str, Any]] = {}
+        # 按 id 找到的引用对象（快照的主体、问题所在的快照）：被拒时看不见的按不存在答（world_read_policy.refusals_as_not_found）。
+        self.resolved_refs: set[str] = set()
         self.referenced: dict[str, dict[str, Any]] = {}
         # 调用者经哪个对象的 responsible 属性成为责任人；重放时复核该属性仍指向他（契约第 3.3 节）。
         self.responsible_through: str | None = None
@@ -373,7 +375,7 @@ class WorldExecution(ActionExecution):
             subject_id = models.parse_ref(payload.get("subject_ref"))["object_id"]
         except (ValueError, TypeError):
             _invalid("A state snapshot names its subject as <object id>@<version>.")
-        subject = head_and_binding(self.conn, self.ctx, subject_id)[0]
+        subject = self.referenced_head(subject_id)
         self.domain_id = subject["domain_id"]
         self.action_assignments = db.authorize_domain(self.conn, self.ctx, self.domain_id, self.kind)
         self.open_world_v03(self.object_type)
@@ -514,7 +516,8 @@ class WorldExecution(ActionExecution):
         else:
             object_id = (models.parse_ref(self.params["issue_ref"])["object_id"] if self.kind in models.ISSUE_ACTIONS
                          else self.request.target.object_id)
-            domain_id = head_and_binding(self.conn, self.ctx, object_id)[0]["domain_id"]
+            domain_id = (self.referenced_head(object_id) if self.kind in models.ISSUE_ACTIONS
+                         else head_and_binding(self.conn, self.ctx, object_id)[0])["domain_id"]
         if self.ctx.principal_type != "agent":
             _fail("FORBIDDEN", "Only an Agent service principal of this scope records on behalf of a person.")
         self.delegation = self.delegation_in_force(domain_id)
@@ -554,7 +557,7 @@ class WorldExecution(ActionExecution):
         Agent 的写入声明、issue_ref 钉到某条状态快照 issues 块里现存的问题组件、内容里的引用、路由的承接人。最后按登记
         issue.lifecycle 的状态表判：状态不允许是 INVALID_STATE（正在处理与已处置的问题不再提出），记录者不符是
         FORBIDDEN。"""
-        carrier = head_and_binding(self.conn, self.ctx, models.parse_ref(self.params["issue_ref"])["object_id"])[0]
+        carrier = self.referenced_head(models.parse_ref(self.params["issue_ref"])["object_id"])
         self.domain_id = carrier["domain_id"]
         if world_registry.action_spec(self.kind)["authorization"] == "scope":
             self.action_assignments = db._assignments(self.conn, self.ctx)  # scope 内没有生效指派的调用者是 403
@@ -1033,10 +1036,12 @@ class WorldExecution(ActionExecution):
         if text in self.pins:
             return self.pins[text]
         ref = models.parse_ref(text)
+        reads = self.reads()
         if ref["form"] == "event":
             if self.conn.execute(
                     "SELECT 1 FROM gov_world_events WHERE scope_id=%s AND event_id=%s AND contract_version = ANY(%s)",
-                    (self.ctx.scope_id, ref["event_id"], ERAS)).fetchone() is None:
+                    (self.ctx.scope_id, ref["event_id"], ERAS)).fetchone() is None \
+                    or (reads is not None and reads.unseen_event(ref["event_id"])):
                 _invalid("An event reference does not resolve to a world 0.2 or 0.3 event in this scope.")
             self.pins[text] = {"event_id": ref["event_id"]}
             return self.pins[text]
@@ -1046,7 +1051,8 @@ class WorldExecution(ActionExecution):
                 WHERE o.scope_id=%s AND o.object_id=%s AND r.object_version=%s""",
             (self.ctx.scope_id, ref["object_id"], ref["object_version"])).fetchone()
         binding = protocol.current_binding(self.conn, self.ctx.scope_id, ref["object_id"]) if row else None
-        if row is None or binding is None or binding["contract_version"] != models.CONTRACT_VERSION:
+        if row is None or binding is None or binding["contract_version"] != models.CONTRACT_VERSION \
+                or (reads is not None and reads.unseen(row)):
             _invalid("A reference does not resolve to a version of a world 0.3 object in this scope.")
         target = db.jsonable(row)
         if ref["block"] is not None:
@@ -1064,6 +1070,21 @@ class WorldExecution(ActionExecution):
         self.pins[text] = {"object_id": target["object_id"], "object_version": ref["object_version"],
                            "revision_id": target["revision_id"], "block": ref["block"], "component": ref["component"]}
         return self.pins[text]
+
+    def reads(self) -> world_read_policy.Reading | None:
+        """装了 enforce 读策略的 scope 上调用者的读判级（ADR-0029），一次动作装一次；没装或 shadow 是 None。钉引用（pin）与
+        按 id 找引用对象（referenced_head）时，调用者看不见的按不存在答：引用看不见的对象不能写成功，也试不出它在不在、
+        是第几版。"""
+        if not hasattr(self, "_reads"):
+            self._reads = world_read_policy.enforcing(self.conn, self.ctx)
+        return self._reads
+
+    def referenced_head(self, object_id: str) -> dict[str, Any]:
+        """参数里按 id 指向的对象（快照的主体、问题所在的快照）：同 head_and_binding（不存在是 404），另记进 resolved_refs，
+        被拒时看不见的按不存在答。"""
+        head = head_and_binding(self.conn, self.ctx, object_id)[0]
+        self.resolved_refs.add(str(head["object_id"]))
+        return head
 
     @staticmethod
     def blocks_of(target: dict[str, Any]) -> list[dict[str, Any]]:

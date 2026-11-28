@@ -12,7 +12,7 @@ from adapter.routes_entities import router as clark_entities_router
 from adapter.routes_health import router as clark_health_router
 from adapter.routes_static import router as clark_static_router
 from memory_service_app.routes_native import router as native_router
-from memory_service_runtime.governed.routes import install_errors, router as governed_router
+from memory_service_runtime.governed.routes import ReadAsHeader, install_errors, router as governed_router
 from memory_service_runtime.governed.task_writeback_routes import router as task_writeback_router
 from memory_service_runtime.governed.world_app_routes import router as world_app_router
 from memory_service_runtime.governed.world_app_personal_routes import router as world_app_personal_router
@@ -66,6 +66,8 @@ if _PUBLIC_URL:
 install_errors(app)
 observability.ensure_handler()
 app.add_middleware(BodyLimitMiddleware)
+# 代读头 X-TKOS-Reader（ADR-0029）：只在经读策略的读面上收，别处 422。
+app.add_middleware(ReadAsHeader)
 # runtime-api 的追踪（A23，默认关）：开了才装，装在 RequestIdMiddleware 里面一层，请求编号已经定了。
 tracing.install(app)
 app.add_middleware(observability.RequestIdMiddleware)

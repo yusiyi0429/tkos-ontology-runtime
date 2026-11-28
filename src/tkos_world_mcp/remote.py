@@ -25,10 +25,11 @@
   就看 x-codex-turn-metadata.thread_id）的，取 sha256(<scope>/<主体>、threadId) 的前 16 位，原始 threadId 不往外写；
   都没有的（Claude Code），同一主体、同一客户端，距上一次调用不超过 15 分钟（SESSION_GAP_SECONDS）沿用上一个，
   超过了另开一个随机的。这张表在进程里，有条数上限，重启从头记。
-- 运行日志同本机入口，每个 Connection 一个文件（老协议是一个会话，2026-07-28 是一个请求），另记调用的主体。
-  每个 Connection 第一次列工具时另记一行 tools/list：主体、客户端、凭证的访问级别、契约版本和交给客户端的工具个数
+- 运行日志同本机入口，按 UTC 日一个文件，各个 Connection（老协议是一个会话，2026-07-28 是一个请求）追加同一个，
+  按 session 分得开，另记调用的主体。每个 Connection 第一次列工具时另记一行 tools/list：主体、客户端、凭证的访问级别、契约版本和交给客户端的工具个数
   与名单（排序），不占调用序号，再列不记。
-  只留 30 天（ADR-0017 决定六）：开新会话时顺手删掉 30 天前的文件，至多一小时查一次。
+  只留 30 天（ADR-0017 决定六；TKOS_WORLD_MCP_LOG_RETENTION_DAYS 可改）：开新会话时顺手删掉最后写入早于这个天数的
+  文件，至多一小时查一次。
 - 转发时 User-Agent 是 tkos-world-mcp-remote/<包版本>，后面带握手时客户端报的名字与版本，凭证使用采样分得出客户端。
 
 环境变量：
@@ -36,6 +37,7 @@
 - TKOS_WORLD_PUBLIC_URL：对外地址，例如 https://world.example.com。受保护资源是 <对外地址>/app/mcp，授权服务是对外地址本身；
 - TKOS_WORLD_CONTRACT_VERSION：tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto；
 - TKOS_WORLD_MCP_LOG_DIR：运行日志目录，默认 artifacts/world-mcp-runs；
+- TKOS_WORLD_MCP_LOG_RETENTION_DAYS：运行日志留几天，默认 30；
 - TKOS_WORLD_MCP_HOST、TKOS_WORLD_MCP_PORT：监听地址，默认 127.0.0.1:8020；
 - 追踪（发到 Langfuse，默认关）：TKOS_WORLD_MCP_TRACING 与 TKOS_LANGFUSE_*，见 tracing 模块。trace 的入口
   记作 app；开了的，工具调用转给 HTTP 面的请求带 X-Request-ID（就是这次的 trace id）。
@@ -75,13 +77,14 @@ from tkos_world_cli import user_agent
 from tkos_world_cli.cli import AUTO, listed_contract
 
 from . import tracing
-from .server import CONTRACT_VERSIONS, Face, WorldTools, _error, face_for, narrowed
+from .server import (CONTRACT_VERSIONS, LOG_RETENTION_DAYS, Face, WorldTools, _error, face_for, log_retention_days,
+                     narrowed, prune_run_logs)
 from .application import (NOTIFICATION_CONNECTION, ApplicationRunLog, ApplicationTools, face as application_face,
                           without_notifications)
 from .tracing import Tracer
 
 TOOL = "tkos-world-mcp-remote"
-KEEP_SECONDS, RECHECK_SECONDS = 30 * 86400, 3600
+RECHECK_SECONDS = 3600
 # 没有对话标识时按「同一主体、同一客户端，相邻调用间隔」分段。O4 生产实测：对话类相邻调用落在 10–30 分钟的只有 2.9%，
 # 这一段里怎么取都差不多；采集后台约每 30–37 分钟一轮，取 15 分钟有一倍余量，不会把相邻两轮并成一段。
 SESSION_GAP_SECONDS = 15 * 60
@@ -223,8 +226,9 @@ class RemoteTools:
     选面结果按凭证、追踪的 sessionId 按主体加客户端，各记在进程级的表里（clock 给这两张表计时，测试换成假的）。"""
 
     def __init__(self, http: httpx.AsyncClient, log_dir: Path, version: str, tokens: WorldTokens | None = None,
-                 tracer: Tracer | None = None, clock: Callable[[], float] = time.monotonic) -> None:
-        self.http, self.log_dir, self.version, self.tokens = http, log_dir, version, tokens
+                 tracer: Tracer | None = None, clock: Callable[[], float] = time.monotonic,
+                 keep_days: int = LOG_RETENTION_DAYS) -> None:
+        self.http, self.log_dir, self.version, self.tokens, self.keep_days = http, log_dir, version, tokens, keep_days
         self.tracer = tracer or Tracer()
         self.connections: weakref.WeakKeyDictionary[Connection, WorldTools | None] = weakref.WeakKeyDictionary()
         self.sessions = _Recent(SESSION_GAP_SECONDS, REMEMBERED, clock)  # (主体, 客户端名) → sessionId
@@ -232,17 +236,12 @@ class RemoteTools:
         self.pruned_at = 0.0
 
     def prune(self, now: float | None = None) -> None:
-        """删掉 30 天前的运行日志；至多一小时查一次。删不掉只提示，不影响调用。"""
+        """删掉 keep_days 天前的运行日志；至多一小时查一次。"""
         now = time.time() if now is None else now
         if now - self.pruned_at < RECHECK_SECONDS:
             return
         self.pruned_at = now
-        try:
-            for path in self.log_dir.glob("*.jsonl"):
-                if path.stat().st_mtime < now - KEEP_SECONDS:
-                    path.unlink()
-        except OSError as exc:
-            print(f"{TOOL}: old run logs not removed ({exc.__class__.__name__})", file=sys.stderr)
+        prune_run_logs(self.log_dir, self.keep_days, now)
 
     async def tools_for(self, ctx: ServerRequestContext) -> WorldTools | None:
         # mcp 2.2 的 ServerSession 每个请求新建一个，按它记永远认不出同一会话；跨请求不变的是它背后的 Connection。
@@ -342,11 +341,12 @@ async def _unavailable(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"error": {"code": "INTERNAL", "message": "internal error"}}, status_code=500)
 
 
-def _channel(api_url: str, public_url: str, log_dir: Path, version: str, tracer: Tracer | None = None) -> Starlette:
+def _channel(api_url: str, public_url: str, log_dir: Path, version: str, tracer: Tracer | None = None,
+             keep_days: int = LOG_RETENTION_DAYS) -> Starlette:
     public = public_url.rstrip("/")
     http = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=60, event_hooks=tracing.REQUEST_HOOKS)
     tokens = WorldTokens(http)
-    tools = RemoteTools(http, log_dir, version, tokens, tracer)
+    tools = RemoteTools(http, log_dir, version, tokens, tracer, keep_days=keep_days)
     # /app/mcp 不带 instructions：Codex 把它摊进插件每个工具的字节预算，545 字节就让 62 个工具只剩 43 个（openai/codex#44308）。
     # 准备、确认、提交与读回的做法和服务忙怎么办，world 插件的技能里都有。
     server = Server("tkos-world-app", instructions=None, on_list_tools=tools.list_tools,
@@ -380,11 +380,11 @@ def _channel(api_url: str, public_url: str, log_dir: Path, version: str, tracer:
 
 
 def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO,
-               tracer: Tracer | None = None) -> Starlette:
+               tracer: Tracer | None = None, keep_days: int = LOG_RETENTION_DAYS) -> Starlette:
     """/app/mcp 与它的受保护资源元数据，别的路径一律 404（/mcp 已下线）。追踪在进程退出时收尾。
     运行日志照旧写在 log_dir/application（/mcp 在时 log_dir 本身归它），换版前后同一处。"""
     tracer = tracer or Tracer()
-    application = _channel(api_url, public_url, log_dir / "application", version, tracer=tracer)
+    application = _channel(api_url, public_url, log_dir / "application", version, tracer=tracer, keep_days=keep_days)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -411,9 +411,10 @@ def main() -> None:
               file=sys.stderr)
         raise SystemExit(2)
     log_dir = Path(os.environ.get("TKOS_WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
+    keep_days = log_retention_days()
     import uvicorn
 
-    uvicorn.run(create_app(api_url, public_url, log_dir, version, tracing.from_env()),
+    uvicorn.run(create_app(api_url, public_url, log_dir, version, tracing.from_env(), keep_days=keep_days),
                 host=os.environ.get("TKOS_WORLD_MCP_HOST", "127.0.0.1"),
                 port=int(os.environ.get("TKOS_WORLD_MCP_PORT", "8020")), access_log=False)
 

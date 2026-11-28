@@ -154,7 +154,7 @@ def call(tmp_path, tracer, name, arguments, response, *, version="tkos.world/0.3
             remote = RemoteTools(http, tmp_path, version, tracer=tracer)
             result = await remote.call_tool(ctx, types.CallToolRequestParams(name=name, arguments=arguments, _meta=meta))
             tools = await remote.tools_for(ctx)
-            return result, requests, json.loads(tools.log.path.read_text()), tools.log.session
+            return result, requests, json.loads(tools.log.path.read_text().splitlines()[-1]), tools.log.session
 
     return anyio.run(run)
 

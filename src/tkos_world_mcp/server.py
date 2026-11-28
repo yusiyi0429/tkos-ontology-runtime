@@ -14,7 +14,7 @@ HTTP 的拒绝原样返回。schema 类型里没有 string 的参数传成了 JS
 取上下文成功时只把上下文包 id、渲染后的 Markdown、六问覆盖与预算裁剪摘要交给调用方（实验报告建议 1）；
 分层 JSON、检索计划与钉定信息留在 HTTP 面与上下文包表里。其余返回原样交出。
 
-每次工具调用在运行日志（JSONL，每个进程一个文件）里记一行：时间、会话、序号、工具、参数、HTTP 状态
+每次工具调用在运行日志（JSONL，按 UTC 日一个文件，几个进程追加同一个）里记一行：时间、会话、序号、工具、参数、HTTP 状态
 与错误码、返回里的引用与事件 id、交给调用方的字符数；读工具另记带着内容回来的引用与事件 id（read_refs、
 read_event_ids，只以引用形式出现的不算）；写入另记幂等键，取上下文另记上下文包 id 与渲染后 Markdown 的
 字符数，且引用与读到的内容按 HTTP 面返回的上下文包本身算：交出去的 Markdown 就是这个包渲染的，检索计划里
@@ -35,7 +35,8 @@ tkos-world update，较新说不用处理。服务端没提供客户端、拒绝
 
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（凭证；没有就取 TKOS_WORLD_TOKEN）、
 TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）、
-TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）。追踪（发到 Langfuse，默认关）的开关与凭证见
+TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）、TKOS_WORLD_MCP_LOG_RETENTION_DAYS（运行日志留几天，
+默认 30，与 Langfuse 一致；启动时删掉最后写入早于这个天数的文件）。追踪（发到 Langfuse，默认关）的开关与凭证见
 tracing 模块；开了的，运行日志那一行另记 trace_id，转给 HTTP 面的请求带 X-Request-ID（就是这个 trace id）。
 """
 from __future__ import annotations
@@ -48,6 +49,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 from typing import Any, NoReturn
 from uuid import uuid4
 
@@ -73,6 +75,8 @@ REASON = "Agent write through tkos-world-mcp"
 PREPARE, COMMIT = "/v1/actions/prepare", "/v1/actions"
 # 引用的业务形式 `<对象 id>@<版本号>#<块路径>`（契约第 5 节）：运行日志按它从返回里取引用集合。
 _REF = re.compile(_UUID + r"@[1-9][0-9]*(?:#[a-z][a-z0-9_]*)?")
+# 运行日志留几天（遗忘第一期：与 Langfuse 的 30 天一致），TKOS_WORLD_MCP_LOG_RETENTION_DAYS 可改。
+LOG_RETENTION_DAYS = 30
 
 # 对象 id 只校验到能安全地拼进路径（HTTP 面按 UUID 解析，大小写都收）；长度上限挡住结尾的换行。
 _OBJECT_ID = {"type": "string", "pattern": f"^(?i:{_UUID})$", "maxLength": 36, "description": "world 对象 id"}
@@ -253,16 +257,48 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def log_retention_days() -> int:
+    """TKOS_WORLD_MCP_LOG_RETENTION_DAYS：不设或为空取 LOG_RETENTION_DAYS，否则要 1–9999 的整数，不然启动即退出（退出码 2）。"""
+    raw = os.environ.get("TKOS_WORLD_MCP_LOG_RETENTION_DAYS", "").strip()
+    if not raw:
+        return LOG_RETENTION_DAYS
+    if re.fullmatch(r"[1-9][0-9]{0,3}", raw) is None:
+        print(f"TKOS_WORLD_MCP_LOG_RETENTION_DAYS must be a whole number of days from 1 to 9999, not {raw[:40]!r}.",
+              file=sys.stderr)
+        raise SystemExit(2)
+    return int(raw)
+
+
+def prune_run_logs(directory: Path, keep_days: int, now: float) -> None:
+    """删掉目录里最后写入早于 now 减 keep_days 天的运行日志（按天的文件和改名之前每个进程一个的旧文件都算）。
+    删不掉只提示，不影响调用。"""
+    try:
+        for path in directory.glob("*.jsonl"):
+            if path.stat().st_mtime < now - keep_days * 86400:
+                path.unlink()
+    except OSError as exc:
+        print(f"tkos-world-mcp: old run logs not removed ({exc.__class__.__name__})", file=sys.stderr)
+
+
 class RunLog:
-    """运行日志：每个进程一个 JSONL 文件，每次工具调用一行。"""
+    """运行日志：按 UTC 日一个 JSONL 文件（<YYYY-MM-DD>.jsonl，日期取这一行的 at），每次工具调用一行；
+    同一天的几个进程（远程入口的各个 Connection、本机的几个会话）追加同一个文件，按 session 分得开。"""
 
     def __init__(self, directory: Path, face: Face = FACE, principal: str | None = None) -> None:
         self.face = face
         self.principal = principal  # 远程入口记调用的主体（<scope>/<主体>）；本机入口只有一个主体，不记
         self.session = str(uuid4())
-        self.path = directory / f"{_utc_now()[:19].replace(':', '')}-{self.session[:8]}.jsonl"
+        self.directory = directory
         self.seq = 0
         self.tools_listed = False
+
+    @property
+    def path(self) -> Path:
+        """今天（UTC）的日志文件。"""
+        return self._day_file(_utc_now())
+
+    def _day_file(self, at: str) -> Path:
+        return self.directory / f"{at[:10]}.jsonl"
 
     def listed(self, tools: list[str], client: dict[str, str] | None, access_level: Any) -> None:
         """记第一次列工具时交出去的工具（A20），再列不记，不占调用序号。远程入口每个 Connection 一个 RunLog（老协议是一个
@@ -308,10 +344,17 @@ class RunLog:
         return line
 
     def _append(self, line: dict[str, Any]) -> None:
+        # 一行一次 write(2)，文件以 O_APPEND 打开：每次 write 原子地落在文件末尾，几个进程写同一天的文件时行不会交错
+        # （本机文件系统上成立，NFS 不保证）。不经带缓冲的文本流，免得一行过长时被拆成几次 write。
+        data = (json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8")
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps(line, ensure_ascii=False) + "\n")
+            self.directory.mkdir(parents=True, exist_ok=True)
+            fd = os.open(self._day_file(line["at"]), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o666)
+            try:
+                if os.write(fd, data) != len(data):
+                    raise OSError("short write")
+            finally:
+                os.close(fd)
         except OSError as exc:  # 日志写不进去不能把已完成的调用（尤其已提交的写入）变成失败
             print(f"tkos-world-mcp: run log not written ({exc.__class__.__name__})", file=sys.stderr)
 
@@ -573,6 +616,7 @@ def main() -> None:
         print(f"tkos-world-mcp: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "
               f"not {version[:40]!r}.", file=sys.stderr)
         raise SystemExit(2)
+    keep_days = log_retention_days()
     with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}",
                       "User-Agent": user_agent("tkos-world-mcp")}, timeout=30) as http:
         level, name = access_level(http)  # 先认凭证，再比客户端版本；auto 再认 scope 的版本；最后按访问级别收窄
@@ -583,6 +627,7 @@ def main() -> None:
         log_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:  # 启动时就提示；之后每次调用仍照常，只是不记日志
         print(f"tkos-world-mcp: run log directory unavailable ({exc.__class__.__name__})", file=sys.stderr)
+    prune_run_logs(log_dir, keep_days, time.time())
     tracer = tracing.from_env()
     try:
         anyio.run(_serve, url.rstrip("/"), token, log_dir, selected, note, tracer, name)

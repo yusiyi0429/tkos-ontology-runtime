@@ -29,6 +29,7 @@ pip install 'tkos-memory-service[mcp]'     # 从 wheel 安装
 | `TKOS_WORLD_AGENT_TOKEN` | 是 | Agent 身份的 Bearer 凭证；该身份须在 scope 内有生效的角色指派，写快照还须在主体所在域持 AGENT 角色。启动时会核对它是谁的，见[启动自检](#启动自检) |
 | `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，启动时跟随 scope，见 [auto](#auto跟随-scope)）、`tkos.world/0.3`、`tkos.world/0.2`，或 `tkos.world/0.1`（写入已退役，#245），只认这几个写法；其余取值启动即退出（退出码 2） |
 | `TKOS_WORLD_MCP_LOG_DIR` | 否 | 运行日志目录，默认 `artifacts/world-mcp-runs`（相对启动目录，本地产物，不入库） |
+| `TKOS_WORLD_MCP_LOG_RETENTION_DAYS` | 否 | 运行日志留几天，默认 `30`。日志按 UTC 日一个文件（`YYYY-MM-DD.jsonl`），启动时删掉最后写入早于这个天数的文件；只认 1–9999 的整数，其余取值启动即退出（退出码 2） |
 
 ## 启动自检
 

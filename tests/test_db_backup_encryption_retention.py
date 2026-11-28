@@ -170,15 +170,16 @@ def test_retention_deletes_what_an_interrupted_dump_left_behind_by_the_time_in_i
         (box["keys"] / subdir).mkdir(exist_ok=True)
         files = [box["backups"] / subdir / f"{base}.dump.partial", box["backups"] / subdir / f"{base}.dump.enc.partial",
                  box["keys"] / subdir / f"{base}.key.partial", box["backups"] / f"{base}.dump.partial"]
-        for path in files:
+        toc = box["backups"] / subdir / f"{base}.dump.toc"  # pg_restore --list 已写完、还没加密时被杀
+        for path in [*files, toc]:
             path.write_text("synthetic\n", encoding="utf-8")
-        return files
-    expired, kept = leave(31), leave(1)
+        return files, toc
+    (expired, _), (kept, kept_toc) = leave(31), leave(1)
     applied = run(box, "prune", "--apply")
     assert applied.returncode == 0, applied.stdout + applied.stderr
     summary = json.loads(applied.stdout.strip().splitlines()[-1])
     assert summary["partials"] == len(expired) and (summary["dumps"], summary["keys"]) == (0, 0)
-    assert _tree(box["backups"], box["keys"]) == set(kept)
+    assert _tree(box["backups"], box["keys"]) == {*kept, kept_toc}
 
 
 def test_retention_needs_no_database_and_takes_its_days_from_the_environment(box) -> None:

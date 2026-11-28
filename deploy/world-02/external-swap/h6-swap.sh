@@ -127,7 +127,8 @@ PY
   then die "构建清单不是 ${COMMIT} / $RELEASE-amd64 / amd64"; fi
 fi
 # 最新的那趟 h2 本身要完整：停下或 INCONSISTENT 的那趟没有 manifest.json，不退回去用更早的。每日备份（backups/daily/）不算。
-# 新旧看 manifest.json 的修改时间，不看目录的：prune --apply 删掉过期导出会刷新目录的修改时间。导出还在、没改过，按 SHA256SUMS 核。
+# 挑「最新的那项」按 backups/ 下各项的修改时间；新鲜度（比本脚本新、不超过 BACKUP_MAX_AGE_MIN）看 manifest.json 的修改时间，
+# 不看目录的：prune --apply 删掉过期导出会刷新目录的修改时间。导出还在、没改过，按 SHA256SUMS 核。
 NEWEST=$(ls -1t "$APP/backups/" 2>/dev/null | grep -vx daily | head -n 1 || true)
 NB=$APP/backups/$NEWEST
 if [ -z "$NEWEST" ] || [ ! -f "$NB/manifest.json" ] || [ ! -f "$NB/SHA256SUMS" ] || [ ! "$NB/manifest.json" -nt "$HERE/h6-swap.sh" ]; then

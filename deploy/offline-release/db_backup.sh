@@ -58,7 +58,12 @@ sweep() {
     count=$((count + 1))
     rel=${rel#./}
     if [ "$apply" = yes ]; then
-      if [ "$3" = dump ]; then rm -f "$1/$rel" "$1/$rel.sha256" "$1/${rel%.enc}.toc"; else rm -f "$1/$rel"; fi
+      case $3:$rel in
+        dump:*) rm -f "$1/$rel" "$1/$rel.sha256" "$1/${rel%.enc}.toc" ;;
+        # 中途被杀的导出：明文半成品旁边可能已写了 .dump.toc（只有对象名），一起删
+        partial:*.dump.partial) rm -f "$1/$rel" "$1/${rel%.partial}.toc" ;;
+        *) rm -f "$1/$rel" ;;
+      esac
       echo "{\"deleted\":\"$3\",\"path\":\"$rel\"}"
     else
       echo "{\"plan\":\"delete\",\"kind\":\"$3\",\"path\":\"$rel\"}"

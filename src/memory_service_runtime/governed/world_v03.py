@@ -1057,7 +1057,7 @@ class WorldExecution(ActionExecution):
             (self.ctx.scope_id, ref["object_id"], ref["object_version"])).fetchone()
         binding = protocol.current_binding(self.conn, self.ctx.scope_id, ref["object_id"]) if row else None
         if row is None or binding is None or binding["contract_version"] != models.CONTRACT_VERSION \
-                or (reads is not None and reads.unseen(row)):
+                or (reads is not None and not reads.referable(row, ref["block"], ref["component"])):
             _invalid("A reference does not resolve to a version of a world 0.3 object in this scope.")
         target = db.jsonable(row)
         if ref["block"] is not None:

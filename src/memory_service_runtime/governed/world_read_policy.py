@@ -513,24 +513,26 @@ class Reading:
 
     def unseen(self, head: Mapping[str, Any]) -> bool:
         """写路径点名或引用的对象调用者看不见（none），按不存在答（refusals_as_not_found、WorldExecution.pin、check_versions）。
-        状态快照有一个例外：主体调用者能 full 读、而它正是主体读投影里给出的那几条（最新状态快照，或还没处置的问题所在的
-        快照）时不算看不见：问题的承接人凭 R4a 读主受影响对象，记承接、处置时引用的正是问题所在的快照。主体更早的快照仍按
-        看不见答。"""
+        状态快照有一个例外：主体调用者能 full 读，而这条快照是主体的最新状态快照，或带着一个还没处置的问题组件（按组件 id
+        认，不只认 open_issues 给的最新一条）时，不算看不见：问题的承接人凭 R4a 读主受影响对象，承接、处置时引用的是路由
+        当时钉的那条快照，问题组件之后可能已被更新的快照带下去。不带还没处置的问题的历史快照仍按看不见答。"""
         if self.judge(head).level is not Access.NONE:
             return False
         if head["object_type"] not in OWN_DOMAIN_ONLY:
             return True
         row = self.conn.execute(
-            """SELECT r.payload->'subject_ref'->>'object_id' AS subject FROM gov_objects o JOIN gov_object_revisions r
-                 ON r.scope_id=o.scope_id AND r.revision_id=o.latest_revision_id
+            """SELECT r.payload->'subject_ref'->>'object_id' AS subject, r.payload->'blocks'->'issues' AS issues
+                 FROM gov_objects o JOIN gov_object_revisions r
+                   ON r.scope_id=o.scope_id AND r.revision_id=o.latest_revision_id
                 WHERE o.scope_id=%s AND o.object_id=%s""", (self.ctx.scope_id, head["object_id"])).fetchone()
         if row is None or row["subject"] is None or self.judge_ids([row["subject"]])[
                 row["subject"]].level is not Access.FULL:
             return True
         latest = readers.latest_snapshot(self.conn, self.ctx, row["subject"])
-        shown = {latest and latest["object_id"]} | {
-            issue["issue_ref"]["object_id"] for issue in readers.open_issues(self.conn, self.ctx, row["subject"])}
-        return str(head["object_id"]) not in shown
+        if latest is not None and latest["object_id"] == str(head["object_id"]):
+            return False
+        carried = {item["id"] for item in ((row["issues"] or {}).get("components") or [])}
+        return not carried & {issue["component_id"] for issue in readers.open_issues(self.conn, self.ctx, row["subject"])}
 
     def unseen_event(self, event_id: str) -> bool:
         """写路径引用的事件调用者看不见（没有一个主体对象能 full 读）。"""

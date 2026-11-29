@@ -13,7 +13,7 @@ from importlib.resources import files
 from . import profile
 
 PROFILE_CORE_FILE = "profile-core.json"
-PROFILE_CORE_SHA256 = "7150dec776786493b6a272a6c28f49f4296937de24e1e953d7bae809386becfb"
+PROFILE_CORE_SHA256 = "166f390707ab687c72554f515440877a724aecdf28fea4b0cc72236a833966df"
 CONTRACT_FILE = "contract-a-0.1.md"
 
 

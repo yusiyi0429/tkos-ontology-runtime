@@ -13,8 +13,8 @@
 | legacy Profile | `urn:world:legacy:governed-v0.2` rev `0.2.0`，canonical hash `93c5278a…182598` |
 | legacy schema_version | `world.legacy-interpretation-record/0.2` |
 | ProfileCore schema_version | `world.profile-core/0.1` |
-| 主契约字节 SHA256 | `b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89` |
-| 冻结 profile-core.json 文件 SHA256 | `7150dec776786493b6a272a6c28f49f4296937de24e1e953d7bae809386becfb` |
+| 主契约字节 SHA256 | `7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2` |
+| 冻结 profile-core.json 文件 SHA256 | `166f390707ab687c72554f515440877a724aecdf28fea4b0cc72236a833966df` |
 | 写能力 GUC | `app.runtime_write_capability='world-runtime-a1'` |
 | 控制面 GUC | `app.gov_control_plane='on'`（且 session_user 必须真是数据库 owner/成员） |
 

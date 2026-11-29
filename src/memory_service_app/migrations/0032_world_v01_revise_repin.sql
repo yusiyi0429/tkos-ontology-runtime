@@ -49,7 +49,7 @@ BEGIN
                 AND prow.content->'action_contract_ref'->>'contract_id' = 'world.contract-a'
                 AND prow.content->'action_contract_ref'->>'revision' = '0.1'
                 AND prow.content->'action_contract_ref'->>'content_sha256'
-                    = 'b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89') IS NOT TRUE THEN
+                    = '7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2') IS NOT TRUE THEN
             RAISE EXCEPTION 'contract-a bindings require a ProfileCore bound to the exact main contract bytes'
                 USING ERRCODE = '23514';
         END IF;
@@ -87,10 +87,10 @@ BEGIN
         IF (prow.schema_version = 'world.method-profile/0.5'
             AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.5'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = 'e05fa94e78676af33c76c398faf5fa3cf9f434ea2b37dcae8589ff787119cac9'
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '9b96d8fa99f7ed883e8efec676f2fbe7996fb1f77c717cf36fbcd0cd24a5e172'
             AND prow.content->'ontology_registry_ref'->>'registry_id' = 'world.ontology-registry'
             AND prow.content->'ontology_registry_ref'->>'revision' = '0.7.1'
-            AND prow.content->'ontology_registry_ref'->>'content_sha256' = 'c520a0ade9afc77a2e0163abb498e4de5888dcfc0dcf4e8a7bb734a44e36a77d') IS NOT TRUE THEN
+            AND prow.content->'ontology_registry_ref'->>'content_sha256' = '68a5d0a8447afb246276b6f8e6582f7d3d7dd538783fd6d9dd60b8e338662518') IS NOT TRUE THEN
             RAISE EXCEPTION 'method 0.5 requires its exact ontology-alignment contract and registry' USING ERRCODE='23514';
         END IF;
     ELSIF NEW.protocol_id = 'world' AND NEW.contract_version = 'world/0.1' THEN

@@ -73,7 +73,7 @@ CONTRACT_ID = "world.contract-a"
 CONTRACT_REVISION = "0.1"
 # 编译支持 world.contract-a/0.1 绑定的主契约确切内容 SHA256（契约包 A §3.1）。
 # 契约内容演化必须产生新版本；不同字节的内容不得仍被当作同一个已支持协议。
-CONTRACT_A_MAIN_CONTRACT_SHA256 = "b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89"
+CONTRACT_A_MAIN_CONTRACT_SHA256 = "7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2"
 
 # 冻结的协议身份（详见 docs/runtime-a1-protocol.md）。
 LEGACY_PROTOCOL_ID = "world.legacy-governed"

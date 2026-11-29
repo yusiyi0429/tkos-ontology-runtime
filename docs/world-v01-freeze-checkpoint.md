@@ -8,17 +8,17 @@
 
 | 文件 | SHA256 |
 |---|---|
-| `docs/contracts/world-0.1.md` | `75b4fa00528423b9dfbbaf9ae33daa691b35684c469bde4f7ddf1904d1e4e8fc` |
-| `docs/contracts/world-profile-0.1.json` | `c6e72a8266c50eec8bb5760bd39f236b1b32ca2da2106f0af5e7617adfadb970` |
+| `docs/contracts/world-0.1.md` | `77253edc3af7bd3b09679792d7e56a4c8640c3c0ec94343232eb7ced25ac7bd4` |
+| `docs/contracts/world-profile-0.1.json` | `428d880cb5ffa97cc1573a6a28c3ce58e725a9848b311448b6ace1ed9c5a79a7` |
 | `docs/contracts/world-registry-0.1.json` | `7838b195dce252fcf812253462fb9087d91b90b508284b16694b5615412b7cd2` |
 | `docs/runtime-world-support-0.1.json` | `b656d553b05d3344b392abc87cf7df27ef059b3d34b46169a254c4ddc2917e47` |
 | `src/memory_service/__init__.py` | `daebe3cee0580f07074f3ada8e8bed13bc095f8e345f280e0c18a596ba1f3c9d` |
-| `src/memory_service_app/migrations/0030_world_v01.sql` | `cd3913b8e64c8f481eb9fb7748275c5591be7a21d94eed7d287b9c2da233f6c6` |
-| `src/memory_service_app/migrations/0031_world_v01_contract_repin.sql` | `c5445f6aee480dba09feb091b049faba55dfb4a4d14cb56310bfc6720f376338` |
-| `src/memory_service_app/migrations/0032_world_v01_revise_repin.sql` | `26aec7a4f1eb759aaba24539300e9aa03276086254444be5a744d21721bcb03b` |
-| `src/memory_service_app/migrations/0033_world_v01_state_events_repin.sql` | `153bfa7c9c92964ddd60202ffd13226e2c3c762871fb69dea968ae42f1c89719` |
-| `src/memory_service_app/migrations/0034_world_v01_assign_owner.sql` | `c38961e11e6536ef4f47146d1899ac65af93656826f300573d556cedfbb030fe` |
-| `src/memory_service_app/migrations/0035_world_v01_gates_repin.sql` | `b21e1c9ecdeb0641d62e02b56e8015ef8a8dcc54bac2673dd2e03c234aa71688` |
+| `src/memory_service_app/migrations/0030_world_v01.sql` | `b1401a9faf24e4c481bff169af4cc0406430dfed14a6b8b22dbaa71df651c144` |
+| `src/memory_service_app/migrations/0031_world_v01_contract_repin.sql` | `716eec2180f4bb1cd95ed6f55c6369c3051432b3c0e28d55a82b06238a1fd3a7` |
+| `src/memory_service_app/migrations/0032_world_v01_revise_repin.sql` | `a204622eea494a6fff134d9135bb55f912b2a9d673ab2974ebc9c47ef53d721b` |
+| `src/memory_service_app/migrations/0033_world_v01_state_events_repin.sql` | `e1b5ab0986b8fb34af6bdf7c22841276e55191ac328be5b749f3683774c34ed0` |
+| `src/memory_service_app/migrations/0034_world_v01_assign_owner.sql` | `6c259082b44d12f9377dec8525e89ff03b42b8b5b9530bd924eacb338e01bd8b` |
+| `src/memory_service_app/migrations/0035_world_v01_gates_repin.sql` | `a9a60a48f953df1f671d697899844fbab6dfd9c30113cce4483ee6a1cc47a9ff` |
 | `src/memory_service_app/migrations/0036_world_v01_context_packs.sql` | `988cf60e54d210446742f02e27c9d3f2bf55604867d0043a1f3d4a4b140f5434` |
 | `src/memory_service_runtime/governed/control.py` | `961915bca39bb41d15f5ddc825d13c80d4fe088840fedd53b9760cfa5a78880f` |
 | `src/memory_service_runtime/governed/models.py` | `d4d571d5303e0d7905d4cb1e748125492a44ff865e9a9fb2c32dac869ab27562` |
@@ -32,7 +32,7 @@
 | `src/memory_service_runtime/governed/world_v01_context.py` | `1135821fc9bf10070acbf9f572e5f14e9a84a6a5b5c3d0ccfba31a365e8ca393` |
 | `src/memory_service_runtime/governed/world_v01_lifecycle.py` | `ec9d555f30333f34d1f457e9b301f5ab61045448e343d9cc433f352c6e3e8cbd` |
 | `src/memory_service_runtime/governed/world_v01_models.py` | `c089b2ad5ab1266c0e4bb0e3790000d47794ebedf426ba2bdbda4862b4a8b0c8` |
-| `src/memory_service_runtime/governed/world_v01_profile.py` | `0a47c59cd90b6f62e2f62574f5372cdf59da4bc0de739e48f1f3a3dcb06ea788` |
+| `src/memory_service_runtime/governed/world_v01_profile.py` | `c5a93d3c3bfe417144db79cd5a361f514c69dfca56ffdc9e74c285c3d9fd8e9e` |
 | `src/memory_service_runtime/governed/world_v01_readers.py` | `3c5be31f25a96abda7983c06ab6fc2d06058e74ccdd18a99f33c8166aeb3aa9e` |
 | `src/memory_service_runtime/governed/world_v01_registry.py` | `c1bb404ae7cea16f8a04091100186a094fbed3b8b4d43ec16122af15b9277512` |
 | `src/world_mcp/__init__.py` | `0442f09becb18c325c998425e4d905ca728d15df39c183f2046f943a438ec640` |

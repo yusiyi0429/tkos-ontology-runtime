@@ -332,7 +332,7 @@
     "method_profile_ref": {
       "profile_id": "urn:world",
       "revision": "0.2.0",
-      "canonical_hash": "66bd6ddde5310d938b382d09aeb1df10aa4ec69e701801c2c4838a281c82010c"
+      "canonical_hash": "ab01d74547b60c61651b2c66b622675457b45453768b40e2abbeae11104be583"
     },
     "binding_version": 1,
     "record_origin": "synthetic",

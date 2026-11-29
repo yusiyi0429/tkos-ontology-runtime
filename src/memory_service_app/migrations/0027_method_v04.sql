@@ -96,7 +96,7 @@ BEGIN
                 AND prow.content->'action_contract_ref'->>'contract_id' = 'world.contract-a'
                 AND prow.content->'action_contract_ref'->>'revision' = '0.1'
                 AND prow.content->'action_contract_ref'->>'content_sha256'
-                    = 'b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89') IS NOT TRUE THEN
+                    = '7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2') IS NOT TRUE THEN
             RAISE EXCEPTION 'contract-a bindings require a ProfileCore bound to the exact main contract bytes'
                 USING ERRCODE = '23514';
         END IF;

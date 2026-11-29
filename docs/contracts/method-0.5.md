@@ -1,6 +1,6 @@
 # world.method/0.5 — 本体 v0.7 对齐增量契约（Constraint / 审视结论 / 复盘确认 / DRI 承诺 / 无人确认状态）
 
-状态：**契约文字按《TKOS 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》定稿；Mission 最终确认人待 CEO 裁决，本版按 DRI；Runtime 启用由 0.5 实施增量交付**。0.5 只有在协议注册表显式登记、且支持状态为本进程编译支持后才可调用；未启用前任何 0.5 请求返回 `PROTOCOL_NOT_SUPPORTED`，不产生业务成功。0.1／0.2／0.3／0.4 的解释、绑定、历史回执与回归保持不变；不自动迁移旧对象，不做跨版本放宽。
+状态：**契约文字按《World 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》定稿；Mission 最终确认人待 CEO 裁决，本版按 DRI；Runtime 启用由 0.5 实施增量交付**。0.5 只有在协议注册表显式登记、且支持状态为本进程编译支持后才可调用；未启用前任何 0.5 请求返回 `PROTOCOL_NOT_SUPPORTED`，不产生业务成功。0.1／0.2／0.3／0.4 的解释、绑定、历史回执与回归保持不变；不自动迁移旧对象，不做跨版本放宽。
 
 来源与校准：本体结构 v0.7（飞书 docx `KuU8d7rq6oozKDxtZqkcHI0nnJa`）、本体登记 `world.ontology-registry` 0.7.1（`docs/contracts/ontology-registry-0.7.json`）、总表 v0.8（即 v0.8.1）、M1-B v5.1、2026-09-22 内部对齐会（妙记 `obcn_example_minutes_id`）、`docs/contracts/method-0.4.md`。本契约只写与 0.4 的差异，其余条款逐字沿用 0.4。
 

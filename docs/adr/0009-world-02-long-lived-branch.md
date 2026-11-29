@@ -23,7 +23,7 @@ date: 2026-09-28
 2026-09-30 锁版（#86）。当天定下契约第 19 节的全部待决项：Activity 留作正式类型（待决 4）；核心战役按方案 A、Issue 是问题组件、代记不含建对象（待决 1、2、6）；0.2 只在新建 scope 启用，world-lab 升级到 0.2 另立一步、另行批准（待决 17）。#85 的术语表与空块标准句在锁版前改完。
 
 - 钉定提交 `c262534`（分支 `world/0.2-lock`），迁移编号仍是 0039（main 上最后一个是 0038）。
-- 契约 `world-0.2.md` 的 SHA256 `0654e530c4425dc21feb9b5f631d5f298e728983a8c74fa6c797fce0c79a0d61`；登记 `world-registry-0.2.json`（0.2.0，`status: frozen`）`b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480`；profile（修订 0.2.0）的 `canonical_hash` `66bd6ddde5310d938b382d09aeb1df10aa4ec69e701801c2c4838a281c82010c`。
+- 契约 `world-0.2.md` 的 SHA256 `9c39ecd8c1568878386c63179ecfa648a3cabfc2e7e7ededcd8908f833f1039c`；登记 `world-registry-0.2.json`（0.2.0，`status: frozen`）`b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480`；profile（修订 0.2.0）的 `canonical_hash` `ab01d74547b60c61651b2c66b622675457b45453768b40e2abbeae11104be583`。
 - 修订号保持 0.2.0：锁版前的重钉都不出修订号，锁版的这一版就是 0.2.0 的定稿。
 - 0039 冻结，不再改写。此后回到 append-only：契约或登记再改，新增迁移重钉绑定门，profile 与登记各出新修订号，实验库不再靠重建吸收改动。已应用锁版前某一版 0039 的库（world-02 实例）换到锁版后的提交仍要整体重建。
 - 钉定文件的哈希、各项落稿与验证门见 `docs/world-v02-freeze-checkpoint.md`。

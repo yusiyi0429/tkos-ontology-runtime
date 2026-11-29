@@ -25,7 +25,7 @@ description: 用 TLA+ 模型核 World Capture 后台轮的队列、批量判断�
 ## 1. 先看改动碰没碰覆盖的代码
 
 ```bash
-git diff --stat 5b87a09395d38dc279143f44d1f7c6bb621e3aee -- plugins/world-capture/launcher/round.go plugins/world-capture/launcher/rules.go plugins/world-capture/launcher/capture.go plugins/world-capture/launcher/main.go
+git diff --stat 630e1d49c9f37c79fb958477d690cba40fd5547f -- plugins/world-capture/launcher/round.go plugins/world-capture/launcher/rules.go plugins/world-capture/launcher/capture.go plugins/world-capture/launcher/main.go
 ```
 
 命令里的路径就是 `verification/capture_queue/covered-paths.txt` 那一份（写全是为了能原样粘贴运行）。覆盖清单加减文件时三处一起改：那份文件、这条命令、CI 的触发路径（`.github/workflows/capture-queue.yml`）；`tests/test_capture_queue_ci.py` 守着三处一致。命令里的提交就是下面「覆盖清单」记的同步提交。它拿工作区和同步提交比，看不到还没 `git add` 的新文件。
@@ -115,7 +115,7 @@ uv run python verification/capture_queue/check.py
 
 ## 覆盖清单与同步提交
 
-同步提交：`5b87a09395d38dc279143f44d1f7c6bb621e3aee`。2026-11-23 在这个提交上确认过：模型描述的就是下列代码（步骤表引用的行逐行对过；判断调用失败的处理是 `CallFailureCounts`、`JudgeProbe` 两道，模型当时假设跟着内容走的判断失败都归别的类）。之后只有一处改动：判断调用失败不论报成哪一类都先发探针（`judgeBatch`、`probe`），`classify` 的限流、额度、`/login` 几个字样加词边界（模型里是 `ProbeAnyClass`、`CallClasses`）。模型在同一次改动里跟上了，步骤表的行号已按改后的代码。这次改动合并以后，把同步提交挪到合并出的那个提交。
+同步提交：`630e1d49c9f37c79fb958477d690cba40fd5547f`。2026-11-23 在这个提交上确认过：模型描述的就是下列代码（步骤表引用的行逐行对过；判断调用失败的处理是 `CallFailureCounts`、`JudgeProbe` 两道，模型当时假设跟着内容走的判断失败都归别的类）。之后只有一处改动：判断调用失败不论报成哪一类都先发探针（`judgeBatch`、`probe`），`classify` 的限流、额度、`/login` 几个字样加词边界（模型里是 `ProbeAnyClass`、`CallClasses`）。模型在同一次改动里跟上了，步骤表的行号已按改后的代码。这次改动合并以后，把同步提交挪到合并出的那个提交。
 
 | 文件 | 函数 |
 | --- | --- |

@@ -12,8 +12,8 @@ import json
 from pathlib import Path
 
 
-P1_HASH = "233185151b4f46ebc99962c915faa982c91eeb104744ac1f910757a92511bda8"
-CONTRACT_HASH = "b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89"
+P1_HASH = "d1551c9a1788ea2d75fb18c4b871095c22b27abb6dd268bf06a35d85eb026435"
+CONTRACT_HASH = "7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2"
 
 
 def canonical_hash(core: dict) -> str:

@@ -27,10 +27,10 @@ PARAMS = "scrypt:17:8:1"
 MIN_LENGTH, MAX_LENGTH = 8, 256
 _COMMON = {"12345678", "123456789", "1234567890", "87654321", "password", "password1", "password123", "passw0rd",
            "qwertyui", "qwerty123", "qwertyuiop", "1q2w3e4r", "1qaz2wsx", "iloveyou", "abcd1234", "abc12345",
-           "11111111", "88888888", "66666666", "aaaaaaaa", "abcdefgh", "admin123", "welcome1", "examplecorp", "tkosworld",
+           "11111111", "88888888", "66666666", "aaaaaaaa", "abcdefgh", "admin123", "welcome1", "examplecorp", "worldontology",
            "woaini1314", "a1234567", "zxcvbnm1", "123456789012345", "1234567890123456", "qwertyuiopasdfg", "qwertyuiopasdfgh", "passwordpassword",
            "password1234567", "iloveyouiloveyou", "aaaaaaaaaaaaaaa", "abcdefghijklmno", "abcdefghijklmnop",
-           "qwertyuiop12345", "1q2w3e4r5t6y7u8", "examplecorpexamplecorp", "tkosworldtkosworld"}
+           "qwertyuiop12345", "1q2w3e4r5t6y7u8", "examplecorpexamplecorp", "worldontologyworldontology"}
 
 
 def password_problem(password: str, email: str = "") -> str | None:

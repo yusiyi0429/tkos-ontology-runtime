@@ -148,7 +148,7 @@ def test_start_keeps_the_pending_request_in_the_database_and_sets_a_lax_cookie_n
     assert f"{target.scheme}://{target.netloc}{target.path}" == feishu_login.AUTHORIZE_URL
     assert parse_qs(target.query)["state"] == ["synthetic-feishu-state"]
     cookie = answer.headers["set-cookie"]
-    name = "tkos_feishu_" + hashlib.sha256(b"synthetic-feishu-state").hexdigest()[:16]
+    name = "world_feishu_" + hashlib.sha256(b"synthetic-feishu-state").hexdigest()[:16]
     assert cookie.startswith(f"{name}=synthetic-feishu-state;")
     for part in ("HttpOnly", "Max-Age=600", "Path=/oauth/feishu", "SameSite=lax", "Secure"):
         assert part in cookie, part
@@ -162,7 +162,7 @@ def test_a_callback_without_the_matching_cookie_never_reaches_the_database(monke
     monkeypatch.setattr(login_accounts, "feishu_login", unexpected)
     client = _client()
     assert client.get("/oauth/feishu/callback", params={"code": "c", "state": "s"}).status_code == 400
-    client.cookies.set("tkos_feishu_" + hashlib.sha256(b"s").hexdigest()[:16], "other", path="/oauth/feishu")
+    client.cookies.set("world_feishu_" + hashlib.sha256(b"s").hexdigest()[:16], "other", path="/oauth/feishu")
     answer = client.get("/oauth/feishu/callback", params={"code": "c", "state": "s"})
     assert answer.status_code == 400 and "页面过期了" in answer.text
 
@@ -182,11 +182,11 @@ def test_the_callback_query_is_taken_off_the_request_before_anything_logs_it(mon
         if scope["type"] == "http":
             seen["logged_query"] = scope["query_string"]
     client = TestClient(outer, base_url=PUBLIC, follow_redirects=False)
-    client.cookies.set("tkos_feishu_" + hashlib.sha256(b"s").hexdigest()[:16], "s", path="/oauth/feishu")
+    client.cookies.set("world_feishu_" + hashlib.sha256(b"s").hexdigest()[:16], "s", path="/oauth/feishu")
     answer = client.get("/oauth/feishu/callback", params={"error": "access_denied", "state": "s"})
     assert answer.status_code == 400
     assert seen == {"state": "s", "failure": "FEISHU_REFUSED", "logged_query": b""}
-    assert "tkos_feishu_" in answer.headers["set-cookie"] and "Max-Age=0" in answer.headers["set-cookie"]
+    assert "world_feishu_" in answer.headers["set-cookie"] and "Max-Age=0" in answer.headers["set-cookie"]
 
 
 def test_feishu_is_not_asked_when_the_database_says_the_state_is_gone(monkeypatch, configured):
@@ -195,7 +195,7 @@ def test_feishu_is_not_asked_when_the_database_says_the_state_is_gone(monkeypatc
     _fake(monkeypatch, unexpected)
     monkeypatch.setattr(login_accounts, "feishu_open", lambda state, host: {"error": "LOGIN_RATE_LIMITED"})
     client = _client()
-    client.cookies.set("tkos_feishu_" + hashlib.sha256(b"s").hexdigest()[:16], "s", path="/oauth/feishu")
+    client.cookies.set("world_feishu_" + hashlib.sha256(b"s").hexdigest()[:16], "s", path="/oauth/feishu")
     answer = client.get("/oauth/feishu/callback", params={"code": "c", "state": "s"})
     assert answer.status_code == 400 and "尝试太频繁" in answer.text
 

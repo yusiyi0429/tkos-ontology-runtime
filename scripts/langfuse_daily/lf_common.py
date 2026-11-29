@@ -16,7 +16,7 @@ from typing import Any
 
 HOST = "https://langfuse.example.com"
 PRODUCTION = "world-ontology-prod"
-KEYS = Path.home() / ".tkos" / "langfuse"
+KEYS = Path.home() / ".world" / "langfuse"
 # 一天是新加坡的自然日。新加坡没有夏令时，固定偏移就够，不依赖镜像里有没有 tzdata。
 TZ = timezone(timedelta(hours=8), "UTC+08:00")
 # 生产 trace 留 30 天（11/19 本人定）：取上下文的整包在 world 库 gov_world_context_packs 里留保留期（默认 90 天，

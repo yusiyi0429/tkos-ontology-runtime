@@ -1,4 +1,4 @@
-"""Standalone HTTP process for the governed TKOS Memory Service."""
+"""Standalone HTTP process for the governed World Memory Service."""
 from __future__ import annotations
 
 import os
@@ -35,7 +35,7 @@ except PackageNotFoundError:
     _VERSION = "0+unknown"
 
 app = FastAPI(
-    title="TKOS Memory Service",
+    title="World Memory Service",
     version=_VERSION,
     description=(
         "Standalone governed Memory Service with a native API and a temporary "

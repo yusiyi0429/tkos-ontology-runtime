@@ -98,7 +98,7 @@ def run(env_file: Path, identity_file: Path, actor: str, output: Path) -> dict[s
     with db.transaction(token) as (conn, ctx):
         before = _counts(dsn, ctx.scope_id)
         overview = dashboard.overview(conn, ctx)
-        check("overview_is_tkos_dashboard_0_1", overview["schema_version"] == dashboard.SCHEMA_VERSION)
+        check("overview_is_world_dashboard_0_1", overview["schema_version"] == dashboard.SCHEMA_VERSION)
         check("overview_has_an_explicit_strategy_selection",
               bool(overview["selected_strategy_id"]) or overview["selection_required"])
         check("overview_group_availability_has_no_totals",

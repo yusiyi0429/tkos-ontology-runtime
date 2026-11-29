@@ -32,7 +32,7 @@ FROM python:3.12-slim-bookworm@sha256:782412e85d0f0984994c290652577d4018aff08145
 ARG VERSION
 ARG VCS_REF=unknown
 ARG BUILD_DATE
-LABEL org.opencontainers.image.title="TKOS Ontology Runtime" \
+LABEL org.opencontainers.image.title="World Ontology Runtime" \
     org.opencontainers.image.source="https://github.com/example-org/world-ontology" \
     org.opencontainers.image.version="${VERSION}" \
     org.opencontainers.image.revision="${VCS_REF}" \

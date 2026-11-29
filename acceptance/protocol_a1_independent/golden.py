@@ -17,7 +17,7 @@ from uuid import UUID
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-DEFAULT_OLD_SRC = Path("/tmp/tkos-a1-legacy-3cd9109d/src")
+DEFAULT_OLD_SRC = Path("/tmp/world-a1-legacy-3cd9109d/src")
 GOLDEN = HERE / "legacy-request-golden.json"
 
 

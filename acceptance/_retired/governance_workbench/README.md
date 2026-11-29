@@ -46,11 +46,11 @@ HTTP 验收生成另一个合法窗口，不消费最初的浏览器窗口。`ap
 docker build --target runtime \
   --build-context wheelhouse=.runtime-acceptance/governance/wheelhouse \
   --build-arg VERSION=0.3.0 --build-arg VCS_REF=acea4d4-governance-working-tree \
-  -t tkos-runtime:governance-local .
+  -t world-runtime:governance-local .
 uv run python -m acceptance.governance_workbench.container \
   --env-file .runtime-acceptance/governance/db/env.json \
   --private .runtime-acceptance/governance/scenario \
-  --image tkos-runtime:governance-local
+  --image world-runtime:governance-local
 ```
 
 本机映射 `127.0.0.1:58804`。容器以当前非 root 用户运行以读取私有挂载文件，只挂载三个人的凭据和命令日志，不挂载 Agent 或数据库 owner 凭据。复用现有隔离 PG/MinIO，不启动重复基础组件。源码进程与容器二选一作为日常入口；启用新入口后应停止本轮临时源码进程。记录实际源码 wheel 哈希和镜像 ID；这不是正式发布。

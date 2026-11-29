@@ -17,7 +17,7 @@ PRINCIPALS = {'owner': '33333333-3333-4333-8333-333333333333'}
 
 def minimal_seed():
     return {
-        'format': 'tkos-world-seed/0.1',
+        'format': 'world-seed/0.1',
         'scopes': {'main': {'domains': {'company': '公司', 'eo': 'E&O'}}},
         'identities': {'ceo': {'scope': 'main', 'type': 'human', 'display_name': 'CEO',
                                'roles': {'company': ['CEO'], 'eo': ['CEO']}},

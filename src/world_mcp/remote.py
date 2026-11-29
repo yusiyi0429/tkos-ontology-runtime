@@ -349,7 +349,7 @@ def _channel(api_url: str, public_url: str, log_dir: Path, version: str, tracer:
     tools = RemoteTools(http, log_dir, version, tokens, tracer, keep_days=keep_days)
     # /app/mcp 不带 instructions：Codex 把它摊进插件每个工具的字节预算，545 字节就让 62 个工具只剩 43 个（openai/codex#44308）。
     # 准备、确认、提交与读回的做法和服务忙怎么办，world 插件的技能里都有。
-    server = Server("tkos-world-app", instructions=None, on_list_tools=tools.list_tools,
+    server = Server("world-app", instructions=None, on_list_tools=tools.list_tools,
                     on_call_tool=tools.call_tool)
     host = urlsplit(public).netloc
     path = "/app/mcp"

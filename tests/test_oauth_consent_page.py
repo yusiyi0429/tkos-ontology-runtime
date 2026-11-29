@@ -206,7 +206,7 @@ def test_a_remote_redirect_needs_allow_and_deny_does_not_redirect(fake):
     _framing(denied)
     assert fake[-1] == ("deny", ("C",))
     # Anything but an explicit allow is a refusal.
-    other = client.post("/oauth/login/consent", data={**fields, "csrf": client.cookies.get("tkos_login_csrf")})
+    other = client.post("/oauth/login/consent", data={**fields, "csrf": client.cookies.get("world_login_csrf")})
     assert other.status_code == 200 and "location" not in other.headers and fake[-1][0] == "deny"
 
     page = client.get("/oauth/login", params=pending)

@@ -206,7 +206,7 @@ def check(args: argparse.Namespace) -> None:
         for ref in args.host_ref:
             directory = checkout(ref, ["packages/world-capture", "packages/world-capture-host/connection.mjs"],
                                  scratch / f"host-{ref}")
-            (directory / "node_modules/@tkos").mkdir(parents=True)
+            (directory / "node_modules/@world-ontology").mkdir(parents=True)
             (directory / "node_modules/@world-ontology/world-capture").symlink_to(directory / "packages/world-capture")
             hosts[ref] = directory
         report = {"baseline_ref": baseline_ref, "mcp_ref": args.mcp_ref, "host_refs": args.host_ref, "runs": {}}

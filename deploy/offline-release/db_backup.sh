@@ -138,7 +138,7 @@ done
 [ "$PGDATABASE" = "$POSTGRES_EXPECTED_DB" ] || fail backup_url_dbname
 [ "$PGUSER" = "$POSTGRES_EXPECTED_ROLE_BACKUP" ] || fail backup_url_user
 PGCONNECT_TIMEOUT=${DB_CONNECT_TIMEOUT:-5}
-PGAPPNAME=tkos-db-backup
+PGAPPNAME=world-db-backup
 export PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD PGCONNECT_TIMEOUT PGAPPNAME
 # 每个会话都强制只读：备份身份本来就设了默认只读，这里再加一层。
 PGOPTIONS='-c default_transaction_read_only=on'

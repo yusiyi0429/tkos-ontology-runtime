@@ -52,6 +52,6 @@ def test_a_lone_surrogate_in_free_json_terms_is_an_invalid_request_not_a_server_
 
 
 @pytest.mark.parametrize("value", [{"text": "坏 \ud800"}, {"n": float("nan")}])
-def test_the_digest_rejects_values_outside_tkos_json_v1(value):
+def test_the_digest_rejects_values_outside_world_json_v1(value):
     with pytest.raises(canon.CanonError):
         canon.digest(value)

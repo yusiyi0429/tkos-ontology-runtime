@@ -92,7 +92,7 @@
 另外三项：world 0.1 的 Company 与事件用升级前的凭证可读，事件行都读作 `world/0.1`；用升级前的凭证再跑一遍冒烟，9 项全过（Company 已存在，建对象那一步按脚本改为取已有的）；新镜像里 `/opt/world-ontology/docs` 的 0.2 契约、登记、profile 与支持登记的 SHA256 与本页钉定的一致。第 6 项第一次核对失败，是测试脚本把回执响应（`{receipt, effects}`）当成了回执本身，改正后重跑通过，不是产品问题。临时栈、数据卷与目录已清理。只在 arm64 上做了，amd64 没做。
 
 **A1、A2、A3 没有完整重跑的原因（读代码判断，未实跑）。**
-- A1：完整 runner 要 2026-09-10 那一轮的输入：导出的旧源码（`/tmp/tkos-a1-legacy-3cd9109d` 已不在）、迁移到 0017 的旧历史库与 preupgrade 证据、worker-r2 切换报告、带 P1 的最终 wheel、仓外的契约包文件；README 说明它由 root 按轮次执行、是那一轮的执行记录。只跑了不访问数据库的三项。
+- A1：完整 runner 要 2026-09-10 那一轮的输入：导出的旧源码（`/tmp/world-a1-legacy-3cd9109d` 已不在）、迁移到 0017 的旧历史库与 preupgrade 证据、worker-r2 切换报告、带 P1 的最终 wheel、仓外的契约包文件；README 说明它由 root 按轮次执行、是那一轮的执行记录。只跑了不访问数据库的三项。
 - A2、A3：建库工具 `composition_a2_independent/database.py`、`execution_a3_independent/database.py` 把端口写死为 54350，现在那是 Clark 联动栈，按规定不连；两个跑器只接受 `world_a1_a2_*`、`world_a1_a2_a3_*` 库，method_v05 建的库用不了。即使建得出库，`composition_a2_independent/storage.py` 的 `catalog` 要求应用角色恰好只在 2026-09-10 那份表清单上有 UPDATE，而现在的发布授权还给 Method 等后来的表 UPDATE，会失败。这两套矩阵实际固定在各自 9/10、9/11 的运行上，要在 HEAD 上重跑，得先把建库改成 `method_v05` 那样按隔离栈端口核对、并更新表清单，这是另一张票的事。
 - `method_independent`：README 写明固定在 2026-09-11 那次运行、HEAD 上不能原样复跑，照它跳过。
 

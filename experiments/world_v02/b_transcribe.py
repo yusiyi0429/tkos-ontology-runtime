@@ -11,7 +11,7 @@
 对照表（--principals，私有、不进仓库）：真实 scope 的 ids.json 的 principals 照抄，每个主体另加 role——人是 b_spec.json
 的角色键（ceo、eo-dri、eo-owner、eo-ic），Agent 写 agent（按写入转写）或钉成 exec-agent、eo-coagent。
 
-    {"format": "tkos-world-02-experiment-b-principals/0.1",
+    {"format": "world-02-experiment-b-principals/0.1",
      "principals": {"<任意键>": {"principal_id": "…", "display_name": "…", "role": "eo-dri"}, …}}
 
 输出（--output）只有角色键：b-lines.json（lines 0.2：b_lines.json 的主干，加转写出的门与建 Task、Task 的责任人与段）、
@@ -51,8 +51,8 @@ import urllib.request
 from . import b_drive, b_seed
 from .b_http import TransportError, utc_text
 
-BUNDLE_FORMAT = "tkos-world-02-experiment-b-bundle/0.1"
-TABLE_FORMAT = "tkos-world-02-experiment-b-principals/0.1"
+BUNDLE_FORMAT = "world-02-experiment-b-bundle/0.1"
+TABLE_FORMAT = "world-02-experiment-b-principals/0.1"
 HUMAN_ROLES = ("ceo", "eo-dri", "eo-owner", "eo-ic")
 AGENT_ROLES = ("agent", "exec-agent", "eo-coagent")  # agent：按写入转写
 COAGENT_KINDS = ("issue.raised", "issue.routed", "issue.returned")  # Agent 自己记这几种是 Co-Agent 的事，其余是执行

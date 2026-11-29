@@ -81,4 +81,4 @@ date: 2026-10-20
 - 以后 `world_v03.py` 的判权改了，清单自动跟着变。覆盖的 `guard_facts` 签名变了，这里要跟着改，测试会先失败。
 - MCP 的 0.3 面多一个读工具 `world_pending_gates`：不在登记的 `agent_face` 里，只读凭证也有。命令行 0.3 与 `auto` 多一个 `gates`。0.2 的面不变。
 - 钉住工具清单的地方随之改成「契约里的 Agent 面加契约之外的读」：MCP 测试、world-02 冒烟（`deploy/world-02/smoke.py` 的 `MCP_TOOLS_V03`）、0.3 独立验收的 `agent_face` 场景。
-- 不在本 ADR：每日提示（`tkos-world-daily`、`/tkos-world`）、服务主体按委托覆盖的人、候选到期（#203）、工作台与飞书 OIDC（#197 第 2 步）。
+- 不在本 ADR：每日提示（`world-daily`、`/world`）、服务主体按委托覆盖的人、候选到期（#203）、工作台与飞书 OIDC（#197 第 2 步）。

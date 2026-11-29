@@ -11,7 +11,7 @@ pick 与 local（正文、标题）留在本机。
 
 默认只读：读数据集现有的项，写出计划（DIR/sync-plan.json，600），stdout 只出各动作的条数与题目 id，不出题目原文。
 加 --apply 才写：数据集不在就建，两个分数配置 cold_hit、cold_covered（BOOLEAN）不在就建，再逐项 upsert。
-钥匙只从 ~/.tkos/langfuse/ 的文件读，不打印。
+钥匙只从 ~/.world/langfuse/ 的文件读，不打印。
 
 用法（仓库根目录）：
 

@@ -17,7 +17,7 @@ CALENDAR = json.loads((ROOT / "tests/fixtures/holiday-cn-2026.json").read_text(e
 
 @pytest.fixture(params=SKILLS.values(), ids=SKILLS.keys())
 def selector(request, monkeypatch):
-    spec = importlib.util.spec_from_file_location("tkos_daily_select_dates", request.param / "scripts/select_dates.py")
+    spec = importlib.util.spec_from_file_location("world_daily_select_dates", request.param / "scripts/select_dates.py")
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setattr(sys, "dont_write_bytecode", True)  # 插件目录整个打进包，不能留下 __pycache__
     spec.loader.exec_module(module)
@@ -154,7 +154,7 @@ def _run(selector, tmp_path, capsys, config, *args):
     return code, captured
 
 
-@pytest.mark.parametrize("config", [{}, {"work_calendar": "weekdays"}, {"person": {"name": "张三"}, "session_dirs": ["~/TKOS"]}])
+@pytest.mark.parametrize("config", [{}, {"work_calendar": "weekdays"}, {"person": {"name": "张三"}, "session_dirs": ["~/World"]}])
 def test_without_a_capture_switch_the_run_writes_as_before(selector, tmp_path, capsys, config):
     code, captured = _run(selector, tmp_path, capsys, config, "--date", "2026-10-01")
     assert code == 0

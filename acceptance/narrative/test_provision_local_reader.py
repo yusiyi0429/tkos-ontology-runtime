@@ -17,7 +17,7 @@ def candidate(tmp_path):
     folder = tmp_path / ".runtime-acceptance" / "convergence-unit"
     folder.mkdir(parents=True)
     primary = {"tenant_id": "test-tenant", "organization_id": "test-company"}
-    dsn = "postgresql://local_user:test-only@127.0.0.1:55432/tkos_convergence_unit"
+    dsn = "postgresql://local_user:test-only@127.0.0.1:55432/world_convergence_unit"
     state = {"run_id": folder.name, "private_directory": str(folder), "output_directory": str(folder),
         "primary_scope": primary, "scopes": [primary], "legacy_scopes": [primary],
         "scope_requires_selection": False, "selected_admin_url": dsn, "selected_source": "memory_plus_aw_history",
@@ -87,15 +87,15 @@ def test_merge_requires_all_three_union_gates(candidate):
 
 
 @pytest.mark.parametrize("dsn", [
-    "postgresql://u:p@remote.invalid:5432/tkos_convergence_unit",
+    "postgresql://u:p@remote.invalid:5432/world_convergence_unit",
     "postgresql://u:p@127.0.0.1:5432/production",
-    "host=127.0.0.1,example.org port=5432 user=u password=p dbname=tkos_convergence_unit",
-    "host=127.0.0.1 hostaddr=203.0.113.1 port=5432 user=u password=p dbname=tkos_convergence_unit",
-    "host=/tmp port=5432 user=u password=p dbname=tkos_convergence_unit",
-    "host=127.0.0.1 port=5432 user=u password=p dbname=tkos_convergence_unit service=production",
-    "host=127.0.0.1 port=5432 user=u password=p dbname=tkos_convergence_unit options='-c role=other'",
-    "host=localhost user=u password=p dbname=tkos_convergence_unit",
-    "host=localhost port=5432 user=u dbname=tkos_convergence_unit",
+    "host=127.0.0.1,example.org port=5432 user=u password=p dbname=world_convergence_unit",
+    "host=127.0.0.1 hostaddr=203.0.113.1 port=5432 user=u password=p dbname=world_convergence_unit",
+    "host=/tmp port=5432 user=u password=p dbname=world_convergence_unit",
+    "host=127.0.0.1 port=5432 user=u password=p dbname=world_convergence_unit service=production",
+    "host=127.0.0.1 port=5432 user=u password=p dbname=world_convergence_unit options='-c role=other'",
+    "host=localhost user=u password=p dbname=world_convergence_unit",
+    "host=localhost port=5432 user=u dbname=world_convergence_unit",
 ])
 def test_dsn_boundaries(dsn):
     with pytest.raises(reader.Refused): reader.local_dsn(dsn)
@@ -103,7 +103,7 @@ def test_dsn_boundaries(dsn):
 
 def test_dsns_must_point_to_same_restore(candidate):
     root, file, state, _, save = candidate
-    state["APP_DATABASE_URL"] = state["APP_DATABASE_URL"].replace("tkos_convergence_unit", "tkos_convergence_other")
+    state["APP_DATABASE_URL"] = state["APP_DATABASE_URL"].replace("world_convergence_unit", "world_convergence_other")
     save()
     with pytest.raises(reader.Refused, match="DATABASE_TARGET_MISMATCH"): reader.load_state(file, root=root)
 

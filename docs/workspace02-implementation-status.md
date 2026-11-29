@@ -23,7 +23,7 @@
 | `workspace_v02_readers.py` | `4e357b08f67111905973b7ff081e646fa6e607482f2f2bc2d114b7fbadec0b03` |
 | `workspace_v02_service.py` | `93b4375688353a8effd4f3e37c6bcde751ab7fc7ae6ab0cd8f633706576e4d71` |
 | `acceptance/workspace_v02/run.py` | `47b1640e609b336e1b3c2bbd2602a5d9ab9f6d2a40e49a80e70693ab41dd21e2` |
-| `docs/runtime-workspace-v02-openapi.json` | `acff5d4389281ed57da4518deebad9a15bb5595f6035dd0cbddca47c3adc9e0a` |
+| `docs/runtime-workspace-v02-openapi.json` | `7a305ca9d1ae073008722a74579e11772b9288c73ed92447adff39860913d72a` |
 
 ## method_access.py 最小集成补丁（共享文件，已报告 root）
 

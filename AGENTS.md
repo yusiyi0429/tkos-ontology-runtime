@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This repository owns the TKOS governance Runtime; Clark is maintained separately.
+This repository owns the World governance Runtime; Clark is maintained separately.
 
 - `src/memory_service_runtime/governed/`: ontology models, actions, authorization, evidence, and receipts.
 - `src/memory_service_runtime/`: persistent task queue and Worker.

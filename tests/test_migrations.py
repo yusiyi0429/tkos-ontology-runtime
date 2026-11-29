@@ -195,8 +195,8 @@ def test_append_only_tables_grant_insert_only_to_writers_of_the_source(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     database = f"world_test_{uuid.uuid4().hex[:12]}"
-    reader = f"tkos_test_reader_{uuid.uuid4().hex[:8]}"
-    writer = f"tkos_test_writer_{uuid.uuid4().hex[:8]}"
+    reader = f"world_test_reader_{uuid.uuid4().hex[:8]}"
+    writer = f"world_test_writer_{uuid.uuid4().hex[:8]}"
     admin_url = make_conninfo(
         os.environ.get("TEST_ADMIN_DATABASE_URL", DATABASE_URL), dbname="postgres"
     )
@@ -721,7 +721,7 @@ def test_0063_grants_history_to_writers_of_the_identity_tables_and_records_their
     for path in held:
         path.unlink()
     migrate(url)
-    reader, writer = (f"tkos_test_{kind}_{uuid.uuid4().hex[:8]}" for kind in ("reader", "writer"))
+    reader, writer = (f"world_test_{kind}_{uuid.uuid4().hex[:8]}" for kind in ("reader", "writer"))
     admin_url = make_conninfo(os.environ.get("TEST_ADMIN_DATABASE_URL", DATABASE_URL), dbname="postgres")
     with psycopg.connect(DATABASE_URL) as source:
         owner = source.execute("SELECT current_user").fetchone()[0]

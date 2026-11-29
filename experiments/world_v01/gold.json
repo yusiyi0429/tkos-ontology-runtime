@@ -1,5 +1,5 @@
 {
-  "format": "tkos-world-gold/0.1",
+  "format": "world-gold/0.1",
   "seed": "seed.json",
   "approver": "E&O DRI",
   "start": "activity_rework",
@@ -18,7 +18,7 @@
     {
       "id": "what",
       "question": "这条 Activity 要做成什么，怎样算做完？",
-      "answer": "按 9/23 会的结论改建模材料：给背景、目的与质量标准，先改一版，读后再调第二版。它所属的 Task「TKOS 业务建模方案设计」现行定义是节前完成业务建模与数据架构重构的整体方案并对齐（9 类一级对象、内容块、状态快照与事件；四块：语义模型、数据承载、Context Runtime、质量验证），验收是 9/24 给 CEO 对一版计划方案、节前再对齐。",
+      "answer": "按 9/23 会的结论改建模材料：给背景、目的与质量标准，先改一版，读后再调第二版。它所属的 Task「World 业务建模方案设计」现行定义是节前完成业务建模与数据架构重构的整体方案并对齐（9 类一级对象、内容块、状态快照与事件；四块：语义模型、数据承载、Context Runtime、质量验证），验收是 9/24 给 CEO 对一版计划方案、节前再对齐。",
       "expected": [
         "@activity_rework#instruction",
         "@task_design#definition",
@@ -146,6 +146,6 @@
   "approval": {
     "approved_by": "E&O DRI",
     "approved_at": "2026-09-24T11:09:58.229681+00:00",
-    "content_sha256": "2b0d21a68fc2b34198f513e6bf05d7140ec21e81b7cf953879606351e07f1661"
+    "content_sha256": "814af2a924bcd49f801df4bca89b380870faf905cfb3c28e53bd72dd2112f04f"
   }
 }

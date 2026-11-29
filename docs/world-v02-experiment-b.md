@@ -12,7 +12,7 @@
 
 **冒烟**用的仍是 9 月 29 日最初选定的「天枢 × 本体 0.2 试用」：`experiments/world_v02/b_source-2026-10.json`（E&O 十月起点换任务卡之前的原计划，正文与顺序原样另存，#73）里的 `mission_trial`，下面三个 Task：`task_trial_integration`（联调与委托登记）、`task_trial_week`（试用周每周快照与问题流转）、`task_trial_acceptance`（联调验收）。冒烟内容是合成的，只证明代码与口径跑得通。
 
-播什么由 lines 文件定（格式 `tkos-world-02-experiment-b-lines`），`b_seed` 按 `--lines` 选：
+播什么由 lines 文件定（格式 `world-02-experiment-b-lines`），`b_seed` 按 `--lines` 选：
 
 | | 冒烟 | 试用回放 |
 |-|-|-|
@@ -49,7 +49,7 @@ Task 之上的对象在两条线上同形（验收逐块核对）；两条线只
 
 ## 2. 执行脚本
 
-执行脚本（`format` 为 `tkos-world-02-experiment-b-script/0.1` 或 `0.2`，例子是冒烟的 `b_smoke.json`）是与线无关的一串步骤，按出现顺序从 1 编号。每步：
+执行脚本（`format` 为 `world-02-experiment-b-script/0.1` 或 `0.2`，例子是冒烟的 `b_smoke.json`）是与线无关的一串步骤，按出现顺序从 1 编号。每步：
 
 - `do`：`plan`（划出一段并定责任人）、`assign`（指派）、`start`、`deliver`、`accept`、`reject`、`reopen`（生命周期）、`progress`（在某一段上写进展）、`refresh`（状态刷新）、`raise_issue`、`route_issue`、`own_issue`、`dispose_issue`（问题流转）。脚本 0.2 另有 `cancel`（取消，生命周期）与 `return_issue`（退回形成，问题流转，可带 `text`），是转写真实记录要的（#75）；冒烟脚本仍是 0.1。
 - `by`：行动者的主体键。
@@ -81,7 +81,7 @@ Task 之上的对象在两条线上同形（验收逐块核对）；两条线只
 
 ## 4. 运行日志
 
-每条线一个运行日志 `<目录>/b-run.json`（`format` 为 `tkos-world-02-experiment-b-run/0.1`），播种、划段、脚本的每一步都记在里面，是统计的唯一输入；不含凭证与显示名：
+每条线一个运行日志 `<目录>/b-run.json`（`format` 为 `world-02-experiment-b-run/0.1`），播种、划段、脚本的每一步都记在里面，是统计的唯一输入；不含凭证与显示名：
 
 - `line`、`scope_id`、`lines_sha256`（lines 文件与原计划合在一起的哈希）、`script`（脚本 id 与哈希）；`principals`：主体 id → 角色键与类型。
 - `objects`：播种建出的对象与 Task+Activity 线的 Activity（`segment:<段>`）；`seed`：共同播种每一步的回执、事件与对象。
@@ -163,7 +163,7 @@ Task 之上的对象在两条线上同形（验收逐块核对）；两条线只
 
 ### 8.4 执行脚本
 
-按记录顺序（事件的记录时刻），格式 `tkos-world-02-experiment-b-script/0.2`，每步的 `note` 是它所转写的真实事件。
+按记录顺序（事件的记录时刻），格式 `world-02-experiment-b-script/0.2`，每步的 `note` 是它所转写的真实事件。
 
 - **生命周期**：Mission、Task 与段（Activity）的开始、交付、验收通过、退回、重开、取消，写同名步骤。退回没写理由时写「（真实记录没有写理由）」，审阅稿提醒。生命周期与指派不能补记，回放时按原顺序在回放时刻记下：保留顺序、不保留时间。
 - **快照**：进展条目（`progress_item`）按组件 id 对上段（计划条目 id、Activity 的外部引用）或 Task（Task 的外部引用，天枢写 `todo:<uuid>`）的，写成那一处的 `progress`；对不上的与块里的文字（进展块的文字、阻碍、没提出的问题）合成快照主体上的一步（有对不上的进展条目为 `progress`，否则 `refresh`）。时点取快照真实的 `as_of`（补记的快照读侧会标迟记）；同一张快照拆出的第 i 步加 i 微秒，因为同一主体同一时点只能有一条快照，拆出的几步在 Task-only 线上可能落到同一个 Task。只带问题、问题都提出了的快照并入提出；快照的来源外部事件并入这一步（驱动器另记一条）。
@@ -210,7 +210,7 @@ RUN=$(date +%Y%m%d-%H%M%S)
 
 ### 实例 scope
 
-变量同 `deploy/world-02/README.md`：`SRC`（主机上的源码，构建提交要含 `experiments/world_v02/`）、`LAB`（env 与输出）；`U` 是实例地址，`B` 是本机放两条线凭证与运行日志的目录（例如 tkos-secrets 克隆里的一个目录）。
+变量同 `deploy/world-02/README.md`：`SRC`（主机上的源码，构建提交要含 `experiments/world_v02/`）、`LAB`（env 与输出）；`U` 是实例地址，`B` 是本机放两条线凭证与运行日志的目录（例如 world-secrets 克隆里的一个目录）。
 
 在主机上各供给一个 scope（第 4–5 节的脚本，每条线一遍，输出目录先 `chown` 给 10001，跑完收回）：
 
@@ -234,7 +234,7 @@ python3 -m experiments.world_v02.b_drive status $B/task-only           # 只看�
 
 ### 试用回放（10/16 联调验收之后）
 
-在本机仓库检出里经域名跑，只用标准库；`R` 是真实 scope（world-02 实验 scope）的清单与凭证目录，即 tkos-secrets 克隆里的 `ontology-runtime/world-02/`（`deploy/world-02/README.md` 第 10、11 节，`ids.json`、`<键>.token` 与 `seed-eo-state.json` 都在这里），`B` 同上。
+在本机仓库检出里经域名跑，只用标准库；`R` 是真实 scope（world-02 实验 scope）的清单与凭证目录，即 world-secrets 克隆里的 `ontology-runtime/world-02/`（`deploy/world-02/README.md` 第 10、11 节，`ids.json`、`<键>.token` 与 `seed-eo-state.json` 都在这里），`B` 同上。
 
 1. 对照表（私有，放 `$B`）：照抄 `$R/ids.json` 的 principals，每个主体加 `role`（第 8.2 节）。
 2. 转写：凭证用在 scope 里有生效角色的任一主体的（转写只发 GET）；`--mission` 是 `mission_context` 在实例上的 object_id（`$R/seed-eo-state.json` 的 `steps.mission_context.object_id`）。
@@ -268,8 +268,8 @@ python3 -m experiments.world_v02.b_drive status $B/task-only           # 只看�
   - 按上面「实例 scope」的命令，在主机上各供给一个 scope：Task-only 线 `885495de`，Task+Activity 线 `1816d844`，tenant `example-world-02-experiment-b`。
   - 在本机经域名跑完 seed、drive、collect、observe、status，全部退出码 0，两条线的 Mission 都读回已关闭。
   - 结果与隔离库上录的一致：Task+Activity 线 49 步全部原生；Task-only 线原生 20、粗粒度 21、被拒 8；结论为 Activity 留作对象（执行、管理）。
-  - 两条线的清单、凭证、运行日志与观测曾归档在 tkos-secrets 1c24e00 的 `ontology-runtime/world-02/experiment-b-smoke/`，运行日志与观测可从那个提交取回。
-  - 同日按 55c46d3 重建（#70）后，这两个 scope 连同凭证作废，归档目录在 tkos-secrets 7bb3023 删除；试用回放要另开两个新 scope。
+  - 两条线的清单、凭证、运行日志与观测曾归档在 world-secrets 1c24e00 的 `ontology-runtime/world-02/experiment-b-smoke/`，运行日志与观测可从那个提交取回。
+  - 同日按 55c46d3 重建（#70）后，这两个 scope 连同凭证作废，归档目录在 world-secrets 7bb3023 删除；试用回放要另开两个新 scope。
 - 试用回放的转写（#75）：
   - 无库测试 `tests/test_world_v02_transcribe.py`：读取原样 fixture（`tests/fixtures/world_v02_transcribe/`，隔离库上 `b_rehearse` 仿真实 scope 造的试用记录经 `b_transcribe` 只读取回；2026-09-30 按新块在新库 `world_a1_method_f8bb68e5e02b46a8` 上重录，#83）核对读取只有 GET、按 parent_ref 筛出这场 Mission、凭证不进读取原样；逐步的脚本（行动者与目标）、门与 Task 的共同播种（Task 的任务定义块与 Task 计划块，指回 `@mission_context#definition/ac-3`）、段带的可选属性（执行主体是显示名的换成角色键，夹着显示名的被拦下）、Activity 组件对应段的正文与属性、属性改动与 Activity 其余组件列进审阅稿、代记还原、快照的真实时点与拆分、问题流转（含代记的承接、退回形成与处置）、未转写清单、撤回一起略去、Owner 与主干不一致报错、对照表缺主体或角色不合报错、显示名拦截（对照表的与真实 scope 给的，报出位置、不写文件）；转写产物能被 `b_seed.derive` 与 `b_drive.check_script` 直接用。`tests/test_world_v02_experiment_b.py` 另核对回放的主干就是十月起点里 `mission_context` 到 Company 的 10 步、lines 0.2 的门与 Task、播种后 Mission 的生命周期、脚本 0.2 的取消与退回形成。
   - 隔离库预演（2026-09-29，本票分支）：`b_rehearse` 全过：转写出执行脚本 38 步、Task 3 个（初始段 2 段，脚本里划段 2 步）、未转写 4 条；Task+Activity 线 40 步全部原生；Task-only 线原生 33、粗粒度 6、被拒 1（执行 Agent 交付自己那一段，`FORBIDDEN`）；两条线的 Mission、Task、Activity 的生命周期与仿真实 scope 一致。这是预演的合成记录，不是实验结论。

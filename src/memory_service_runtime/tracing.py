@@ -223,7 +223,7 @@ Counts = dict[int, tuple[str, int, int, int, int]]  # {relid: (表名, 扫描, �
 
 # 本请求的运行记录：TraceMiddleware 在请求开始时放一个空列表，db._governed 每个事务结束时、db.transaction 没拿到连接时
 # 经 note 放进来；没开追踪（没装中间件）时为 None，note 什么都不做。列表跨线程共享（同步路由在线程池里跑，拿到的是同一个对象）。
-NOTED: ContextVar[list[dict[str, Any]] | None] = ContextVar("tkos_traced_transactions", default=None)
+NOTED: ContextVar[list[dict[str, Any]] | None] = ContextVar("world_traced_transactions", default=None)
 
 
 @dataclass(frozen=True)

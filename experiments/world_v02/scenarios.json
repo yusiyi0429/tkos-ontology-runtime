@@ -1,5 +1,5 @@
 {
-  "format": "tkos-world-scenarios/0.2",
+  "format": "world-scenarios/0.2",
   "title": "实验 E：E&O 十月的五个场景",
   "contract_version": "world/0.2",
   "notes": "五个场景共用 E&O 十月主干（base），各场景只建、只改自己的对象（owns 列出它要改的主干对象）。主干取自换任务卡之前的十月计划 experiments/world_v02/b_source-2026-10.json（公司层正文取自 0.1 审过的 experiments/world_v01/seed.json；Company 与 Strategy 的正文 2026-09-30 换成公司知识库《总体战略定位与阶段路径》（2026-07）的原句，#67，逐条原句与页码见 experiments/world_v02/strategy_material.json），只改两处：Strategy 的责任结构块加 Agents 的责任单元条目组件；十月周期目标多走一轮重走（版本变化场景要的上层新修订）。2026-09-30 按方法侧 Content Pact 换成新块（#82，映射表 docs/world-v02-content-pact-mapping.md）：主干与 b_source 一起改，旧块的正文按意思放进新块的组件，只在分号、冒号处拆开，不改写字句；约束不再单独成块，成了带约束角色的组件（责任单元的关键约束、Mission 的关键约束与依赖、Task 的执行上下文与约束等），公司、长期目标与周期目标没有约束。不播委托与天枢主体。外部事件与状态快照的时刻写 now：取播种那一步的数据库时刻，按记录顺序即发生顺序。2026-10-08 补回 0.1 的诱饵（#99）：主干末尾在 E&O 单元上记一条与五个场景的 Task 都无关的外部事件；跨责任单元场景加 M1-B 的状态快照与一条无关事件；验收失败重启场景交付后那条快照补上问题块与材料块。",
@@ -90,12 +90,12 @@
       {"key": "company_goal", "do": "create", "by": "ceo", "type": "LongTermGoal", "domain": "company",
        "payload": {"title": "春节前核心业务第一次被真实证明", "scope": "company", "horizon": "2027 年春节前", "parent_ref": "@company", "blocks": {
          "target": {"components": [
-           {"id": "outcome", "type": "outcome", "text": "跑通「Re-architecture 进入客户 → TKOS 持续经营」这条主线，形成可复制的产品、交付与商业模式；同时跑通 ModelHub / TokenOps 的商业闭环。"}]}}},
+           {"id": "outcome", "type": "outcome", "text": "跑通「Re-architecture 进入客户 → World 持续经营」这条主线，形成可复制的产品、交付与商业模式；同时跑通 ModelHub / TokenOps 的商业闭环。"}]}}},
        "note": "正文照搬十月起点（取自 0.1 seed.json，已审），是目标结果；成功标准、实现逻辑与定位与承接块留空。"},
       {"key": "eo_goal", "do": "create", "by": "eo_dri", "type": "LongTermGoal", "domain": "eo",
        "payload": {"title": "E&O 六个月目标", "scope": "unit", "horizon": "六个月", "parent_ref": "@unit_eo", "goal_ref": "@company_goal", "blocks": {
          "target": {"components": [
-           {"id": "outcome", "type": "outcome", "text": "建立支撑 TKOS 长期运行的 Enterprise Context 与 Agent Infrastructure，让真实经营数据能持续进入、调用、回写和复用。"}]}}},
+           {"id": "outcome", "type": "outcome", "text": "建立支撑 World 长期运行的 Enterprise Context 与 Agent Infrastructure，让真实经营数据能持续进入、调用、回写和复用。"}]}}},
        "note": "正文照搬十月起点（取自 0.1 seed.json，已审），是目标结果；成功标准、实现逻辑与定位与承接块留空。"},
       {"key": "confirm_company_goal", "do": "gate", "by": "ceo", "target": "company_goal", "action": "world_confirm_long_term_goal",
        "params": {"outcome": "accepted"}},

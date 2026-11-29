@@ -45,8 +45,8 @@ LINES_FILE = FOLDER / "b_lines.json"  # 试用回放的主干（转写产物照�
 SMOKE_LINES_FILE = FOLDER / "b_smoke_lines.json"  # 冒烟：mission_trial 与预设的段
 SPEC_FILE = FOLDER / "b_spec.json"
 SMOKE_FILE = FOLDER / "b_smoke.json"
-LINES_FORMAT = "tkos-world-02-experiment-b-lines/0.1"
-LINES_FORMAT_02 = "tkos-world-02-experiment-b-lines/0.2"  # 加 steps：主干之后的门与建 Task（转写产物）
+LINES_FORMAT = "world-02-experiment-b-lines/0.1"
+LINES_FORMAT_02 = "world-02-experiment-b-lines/0.2"  # 加 steps：主干之后的门与建 Task（转写产物）
 ACTIONS = {"create": "world_create_object", "assign": "world_assign", "revise": "world_revise_object"}
 
 

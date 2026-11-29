@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify an extracted or compressed TKOS offline bundle; optionally load images.
+"""Verify an extracted or compressed World offline bundle; optionally load images.
 
 2026-11-12 起的包只有 Runtime API、Worker 两个镜像和外接版部署文件（compose.external.yaml、external.env.example）。
 2026-11-17 起 API 镜像还带 world-mcp 用的另一个名字（组件的 aliases）：包里的名字是各组件的标签加别名。
@@ -148,7 +148,7 @@ def verify(root: Path, load: bool) -> dict:
         deploy = root / "deploy" / "offline-release"
         # 模板里的项目名还是占位（大写不合法），这里用 -p 给一个只为渲染的名字
         compose_images = run([
-            "docker", "compose", "-p", "tkos-offline-verify", "--profile", "ops", "--profile", "remote-mcp",
+            "docker", "compose", "-p", "world-offline-verify", "--profile", "ops", "--profile", "remote-mcp",
             "--env-file", str(deploy / "external.env.example"), "-f", str(deploy / "compose.external.yaml"),
             "config", "--images",
         ], cwd=deploy).splitlines()

@@ -53,7 +53,7 @@ from starlette.routing import Route, request_response
 from . import feishu_login, login_accounts
 from .errors import GovernedError
 
-CSRF = "tkos_login_csrf"
+CSRF = "world_login_csrf"
 METADATA_PATH = "/.well-known/oauth-authorization-server"
 PENDING = ("client_id", "redirect_uri", "redirect_uri_provided_explicitly", "code_challenge", "state", "resource")
 _HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
@@ -579,7 +579,7 @@ FEISHU_COOKIE_PATH = "/oauth/feishu"
 
 def _feishu_cookie(state: str) -> str:
     """每次飞书登录一个 cookie，名字带 state 摘要：两个 Agent 同时登录互不覆盖。"""
-    return "tkos_feishu_" + hashlib.sha256(state.encode("utf-8")).hexdigest()[:16]
+    return "world_feishu_" + hashlib.sha256(state.encode("utf-8")).hexdigest()[:16]
 
 
 async def feishu_start(request: Request) -> Response:

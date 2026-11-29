@@ -31,7 +31,7 @@
    trace 只放题目、命中的键、没命中的原因、字数、耗时，不放返回的正文。
 
 --items FILE 改用本机挑定的题（sync.py 的同一份文件），只跑、只写本机结果，不连 Langfuse：先在隔离栈或只读试跑用。
-数据集里只跑 ACTIVE 且稳的题；--all 连不稳的也跑。钥匙只从 ~/.tkos/langfuse/ 的文件读，凭证只从 --token-file 读，都不打印。
+数据集里只跑 ACTIVE 且稳的题；--all 连不稳的也跑。钥匙只从 ~/.world/langfuse/ 的文件读，凭证只从 --token-file 读，都不打印。
 
 用法（仓库根目录）：
 
@@ -194,7 +194,7 @@ async def ask_world(world: str, token: str, questions: list[dict[str, Any]]) -> 
     from mcp.client.streamable_http import streamable_http_client
 
     rows = []
-    client = types.Implementation(name="tkos-cold-questions", version="1")
+    client = types.Implementation(name="world-cold-questions", version="1")
     async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=120) as http, \
             streamable_http_client(f"{world.rstrip('/')}/app/mcp", http_client=http) as (read, write), \
             ClientSession(read, write, client_info=client) as session:

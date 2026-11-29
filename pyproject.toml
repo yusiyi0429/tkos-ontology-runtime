@@ -1,7 +1,7 @@
 [project]
 name = "world-ontology"
 version = "0.12.6"
-description = "Standalone governed Memory Service for TKOS clients"
+description = "Standalone governed Memory Service for World clients"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

@@ -44,7 +44,7 @@ from .retrieval import moment
 TRIGGERED, NOT_TRIGGERED, NO_DATA = 'triggered', 'not_triggered', 'no_data'
 STATUS_NAMES = {TRIGGERED: '触发', NOT_TRIGGERED: '未触发', NO_DATA: '无数据'}
 REFERENCE = 'fixed'  # 参照组：固定路径，即服务自己的取上下文
-OBSERVATIONS_FORMAT = 'tkos-world-02-experiment-b-observations/0.1'
+OBSERVATIONS_FORMAT = 'world-02-experiment-b-observations/0.1'
 SMOKE_SCRIPT = json.loads((Path(__file__).with_name('b_smoke.json')).read_text(encoding='utf-8'))['id']
 STRICT_RULE = ('五项中有独立发生、且 Task-only 线表达不了（被拒）或只能粗粒度表达的，Activity 留作对象；'
                '否则降为组件。')

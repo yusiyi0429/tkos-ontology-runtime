@@ -255,7 +255,7 @@ def prepare(client, manifest: dict, answers: dict, output: Path) -> dict:
     counted: dict[str, int] = {}
     for chunk in found:
         counted[chunk.kind] = counted.get(chunk.kind, 0) + 1
-    return {'format': 'tkos-world-02-retrieval-prepared/0.1', 'content_sha256': manifest['content_sha256'],
+    return {'format': 'world-02-retrieval-prepared/0.1', 'content_sha256': manifest['content_sha256'],
             'corpus': {'objects': sum('business' in view for view in corpus['objects']),
                        'snapshots': sum('business' not in view for view in corpus['objects']),
                        'events': len(corpus['events']), 'chunks': counted},

@@ -1,5 +1,5 @@
 {
-  "format": "tkos-world-gold/0.2",
+  "format": "world-gold/0.2",
   "scenarios": "scenarios.json",
   "approver": "E&O DRI",
   "scenario_answers": [
@@ -654,6 +654,6 @@
   "approval": {
     "approved_by": "E&O DRI",
     "approved_at": "2026-10-15T11:04:39.067061+00:00",
-    "content_sha256": "1a508aeac5ee24afac4f757330eb72919883715fd905457225fe1edc46333594"
+    "content_sha256": "fe40e994adf26694c9097fe6647b436721fbe9038628b482086fdca4e92a38a1"
   }
 }

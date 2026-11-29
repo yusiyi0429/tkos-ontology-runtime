@@ -101,7 +101,7 @@ def produced(seed: dict) -> tuple[dict[str, dict], set[str]]:
 
 def validate(seed: dict) -> None:
     """格式、身份与域、步骤顺序：每一步只引用已经存在的对象与身份，且不跨 scope。"""
-    if seed.get('format') != 'tkos-world-seed/0.1':
+    if seed.get('format') != 'world-seed/0.1':
         raise SeedError('unknown seed format')
     scopes = seed['scopes']
     for name, identity in seed['identities'].items():
@@ -144,7 +144,7 @@ def validate(seed: dict) -> None:
 
 def validate_gold(answers: dict, seed: dict) -> None:
     """标准答案：六问齐全、各有应引用的对象、块或事件；八类反例齐全、各有诱饵；引用的键都在播种里。"""
-    if answers.get('format') != 'tkos-world-gold/0.1':
+    if answers.get('format') != 'world-gold/0.1':
         raise SeedError('unknown gold format')
     objects, events = produced(seed)
     if answers.get('approver') not in {identity['display_name'] for identity in seed['identities'].values()}:

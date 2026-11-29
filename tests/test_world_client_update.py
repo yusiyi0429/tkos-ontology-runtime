@@ -208,14 +208,14 @@ def skill_folders(home: Path) -> tuple[Path, Path]:
 
 def test_update_installs_the_running_version_and_leaves_the_installed_skills_alone(world, capsys):
     claude, codex = skill_folders(world.home)
-    (claude / "tkos-world-daily").mkdir(parents=True)
-    (claude / "tkos-world-daily" / "SKILL.md").write_text("本机装过的旧版", encoding="utf-8")
+    (claude / "world-daily").mkdir(parents=True)
+    (claude / "world-daily" / "SKILL.md").write_text("本机装过的旧版", encoding="utf-8")
     assert main(["update"]) == 0
     extras = "[mcp]" if util.find_spec("mcp") else ""
     [argv] = world.pip
     assert argv[:5] == [sys.executable, "-m", "pip", "install", "--upgrade"] and argv[5].endswith(f"{WHEEL}{extras}")
-    assert [path.name for path in claude.iterdir()] == ["tkos-world-daily"] and not codex.exists()  # 不装新的
-    assert (claude / "tkos-world-daily" / "SKILL.md").read_text(encoding="utf-8") == "本机装过的旧版"  # 已装的不换不删
+    assert [path.name for path in claude.iterdir()] == ["world-daily"] and not codex.exists()  # 不装新的
+    assert (claude / "world-daily" / "SKILL.md").read_text(encoding="utf-8") == "本机装过的旧版"  # 已装的不换不删
     assert world.api.authorizations == ["Bearer agent-token-for-tests-only"] * 2  # 凭证去掉了文件末尾的换行
     out = capsys.readouterr().out
     assert f"0.6.2 → {NEW}" in out and out.rstrip().endswith("重启 Codex / Claude Code 后生效。")

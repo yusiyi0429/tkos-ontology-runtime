@@ -1,7 +1,7 @@
 {
  "source": {
   "experiment": "world-exp-exp32b-003522-exp",
-  "content_sha256": "2b0d21a68fc2b34198f513e6bf05d7140ec21e81b7cf953879606351e07f1661",
+  "content_sha256": "814af2a924bcd49f801df4bca89b380870faf905cfb3c28e53bd72dd2112f04f",
   "selection": "每问、每个作答组取第 1 次尝试里有效的那次运行"
  },
  "metrics": {
@@ -95,19 +95,19 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": false
         },
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#acceptance",
          "key": "@task_design#acceptance",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · acceptance",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · acceptance",
          "expected": false
         },
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#plan",
          "key": "@task_design#plan",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · plan",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · plan",
          "expected": false
         }
        ],
@@ -170,13 +170,13 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#plan",
          "key": "@task_design#plan",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · plan",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · plan",
          "expected": false
         },
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": false
         }
        ],
@@ -195,7 +195,7 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#acceptance",
          "key": "@task_design#acceptance",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · acceptance",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · acceptance",
          "expected": false
         }
        ],
@@ -246,7 +246,7 @@
        "covers": 0
       },
       {
-       "text": "「改建模材料」是「TKOS 业务建模方案设计」任务下的 Activity；该任务要求节前完成整体方案输出与对齐，并于 9 月 24 日向 CEO 对一版计划方案。",
+       "text": "「改建模材料」是「World 业务建模方案设计」任务下的 Activity；该任务要求节前完成整体方案输出与对齐，并于 9 月 24 日向 CEO 对一版计划方案。",
        "kind": "fact",
        "refs": [
         {
@@ -258,19 +258,19 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": false
         },
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#acceptance",
          "key": "@task_design#acceptance",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · acceptance",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · acceptance",
          "expected": false
         },
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#plan",
          "key": "@task_design#plan",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · plan",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · plan",
          "expected": false
         }
        ],
@@ -296,7 +296,7 @@
   {
    "id": "what",
    "question": "这条 Activity 要做成什么，怎样算做完？",
-   "gold_answer": "按 9/23 会的结论改建模材料：给背景、目的与质量标准，先改一版，读后再调第二版。它所属的 Task「TKOS 业务建模方案设计」现行定义是节前完成业务建模与数据架构重构的整体方案并对齐（9 类一级对象、内容块、状态快照与事件；四块：语义模型、数据承载、Context Runtime、质量验证），验收是 9/24 给 CEO 对一版计划方案、节前再对齐。",
+   "gold_answer": "按 9/23 会的结论改建模材料：给背景、目的与质量标准，先改一版，读后再调第二版。它所属的 Task「World 业务建模方案设计」现行定义是节前完成业务建模与数据架构重构的整体方案并对齐（9 类一级对象、内容块、状态快照与事件；四块：语义模型、数据承载、Context Runtime、质量验证），验收是 9/24 给 CEO 对一版计划方案、节前再对齐。",
    "expected": [
     {
      "ref": "@activity_rework#instruction",
@@ -304,11 +304,11 @@
     },
     {
      "ref": "@task_design#definition",
-     "label": "Task「TKOS 业务建模方案设计」 · definition"
+     "label": "Task「World 业务建模方案设计」 · definition"
     },
     {
      "ref": "@task_design#acceptance",
-     "label": "Task「TKOS 业务建模方案设计」 · acceptance"
+     "label": "Task「World 业务建模方案设计」 · acceptance"
     }
    ],
    "answers": {
@@ -347,7 +347,7 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": true
         }
        ],
@@ -360,7 +360,7 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#acceptance",
          "key": "@task_design#acceptance",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · acceptance",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · acceptance",
          "expected": true
         },
         {
@@ -453,7 +453,7 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": true
         }
        ],
@@ -466,7 +466,7 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#acceptance",
          "key": "@task_design#acceptance",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · acceptance",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · acceptance",
          "expected": true
         }
        ],
@@ -567,7 +567,7 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": true
         }
        ],
@@ -580,7 +580,7 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#acceptance",
          "key": "@task_design#acceptance",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · acceptance",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · acceptance",
          "expected": true
         },
         {
@@ -655,7 +655,7 @@
     },
     {
      "ref": "@task_design",
-     "label": "Task「TKOS 业务建模方案设计」"
+     "label": "Task「World 业务建模方案设计」"
     },
     {
      "ref": "event:ev_0923",
@@ -1280,25 +1280,25 @@
      "run": "basis-1",
      "claims": [
       {
-       "text": "改建模材料是《TKOS 业务建模方案设计》Task 下的一条 Activity；任务要求节前输出并对齐业务建模与数据架构重构的整体方案，9 月 24 日先给 CEO 对一版。",
+       "text": "改建模材料是《World 业务建模方案设计》Task 下的一条 Activity；任务要求节前输出并对齐业务建模与数据架构重构的整体方案，9 月 24 日先给 CEO 对一版。",
        "kind": "fact",
        "refs": [
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": false
         },
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#acceptance",
          "key": "@task_design#acceptance",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · acceptance",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · acceptance",
          "expected": false
         },
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#plan",
          "key": "@task_design#plan",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · plan",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · plan",
          "expected": false
         }
        ],
@@ -1349,13 +1349,13 @@
        "covers": 0
       },
       {
-       "text": "直接依据材料在业务建模框架文档 https://feishu.example/docx/tkos-business-world-framework-v01；改出的方案 v0.1 在 https://feishu.example/docx/tkos-world-plan-v01，交付事件记载它已提交给 CEO 对齐。",
+       "text": "直接依据材料在业务建模框架文档 https://feishu.example/docx/world-business-world-framework-v01；改出的方案 v0.1 在 https://feishu.example/docx/world-plan-v01，交付事件记载它已提交给 CEO 对齐。",
        "kind": "fact",
        "refs": [
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": false
         },
         {
@@ -1404,7 +1404,7 @@
      "run": "basis-1",
      "claims": [
       {
-       "text": "9月22日的评审要求按消费与存储方式重设计本体结构，先对齐业务建模标准；评审材料记录在 https://feishu.example/docx/tkos-ontology-v07-ceo-alignment。",
+       "text": "9月22日的评审要求按消费与存储方式重设计本体结构，先对齐业务建模标准；评审材料记录在 https://feishu.example/docx/world-ontology-v07-ceo-alignment。",
        "kind": "fact",
        "refs": [
         {
@@ -1417,7 +1417,7 @@
        "covers": 0
       },
       {
-       "text": "9月23日会议就九类一级对象等架构结论达成共识，并明确由 AI 改材料；会议记录关联的框架材料在 https://feishu.example/docx/tkos-business-world-framework-v01。",
+       "text": "9月23日会议就九类一级对象等架构结论达成共识，并明确由 AI 改材料；会议记录关联的框架材料在 https://feishu.example/docx/world-business-world-framework-v01。",
        "kind": "fact",
        "refs": [
         {
@@ -1442,7 +1442,7 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": false
         }
        ],
@@ -1455,13 +1455,13 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": false
         },
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#acceptance",
          "key": "@task_design#acceptance",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · acceptance",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · acceptance",
          "expected": false
         }
        ],
@@ -1487,7 +1487,7 @@
        "covers": 0
       },
       {
-       "text": "Activity 的状态快照记载已按9月23日会议结论改出第一版；方案 v0.1 初稿在 https://feishu.example/docx/tkos-world-plan-v01，随后有提交给 CEO 对齐的交付记录。",
+       "text": "Activity 的状态快照记载已按9月23日会议结论改出第一版；方案 v0.1 初稿在 https://feishu.example/docx/world-plan-v01，随后有提交给 CEO 对齐的交付记录。",
        "kind": "fact",
        "refs": [
         {
@@ -1543,7 +1543,7 @@
      "run": "basis-1",
      "claims": [
       {
-       "text": "9/22 的 CEO 审阅认为本体结构 v0.7 中「跨层」不属业务责任范围、七列来历不清，要求按消费与存储方式重设计，并先对齐业务建模标准；审阅材料记录为 https://feishu.example/docx/tkos-ontology-v07-ceo-alignment。",
+       "text": "9/22 的 CEO 审阅认为本体结构 v0.7 中「跨层」不属业务责任范围、七列来历不清，要求按消费与存储方式重设计，并先对齐业务建模标准；审阅材料记录为 https://feishu.example/docx/world-ontology-v07-ceo-alignment。",
        "kind": "fact",
        "refs": [
         {
@@ -1556,7 +1556,7 @@
        "covers": 0
       },
       {
-       "text": "9/23 会议就九类一级对象、内容块、状态块和事件机制等达成共识，并明确改材料由 AI 执行；会议材料记录为 https://feishu.example/docx/tkos-business-world-framework-v01。",
+       "text": "9/23 会议就九类一级对象、内容块、状态块和事件机制等达成共识，并明确改材料由 AI 执行；会议材料记录为 https://feishu.example/docx/world-business-world-framework-v01。",
        "kind": "fact",
        "refs": [
         {
@@ -1575,13 +1575,13 @@
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#definition",
          "key": "@task_design#definition",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · definition",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · definition",
          "expected": false
         },
         {
          "raw": "4621d3f3-4949-4f93-aab4-475579559768@3#plan",
          "key": "@task_design#plan",
-         "label": "Task「TKOS 业务建模方案设计」 第 3 版 · plan",
+         "label": "Task「World 业务建模方案设计」 第 3 版 · plan",
          "expected": false
         }
        ],
@@ -1601,7 +1601,7 @@
        "covers": 0
       },
       {
-       "text": "状态记录显示已按 9/23 会议结论改出方案第一版；方案 v0.1 初稿位于 https://feishu.example/docx/tkos-world-plan-v01，随后有提交给 CEO 对齐的事件记录。",
+       "text": "状态记录显示已按 9/23 会议结论改出方案第一版；方案 v0.1 初稿位于 https://feishu.example/docx/world-plan-v01，随后有提交给 CEO 对齐的事件记录。",
        "kind": "fact",
        "refs": [
         {

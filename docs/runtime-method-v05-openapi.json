@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "TKOS Memory Service",
+    "title": "World Memory Service",
     "description": "Standalone governed Memory Service with a native API and a temporary Clark GraphKnowledge compatibility façade.",
     "version": "0.4.0"
   },

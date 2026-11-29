@@ -40,8 +40,8 @@ RELEASE = load("release_db_admin_external", DEPLOY / "offline-release" / "db_adm
 def external():
     """建三个身份与库（照清单），迁移到最新；产出连接串与期望值。"""
     suffix = uuid.uuid4().hex[:10]
-    database = f"tkos_ext_{suffix}"
-    roles = {kind: f"tkos_ext_{suffix}_{kind}" for kind in ("migration", "app", "backup")}
+    database = f"world_ext_{suffix}"
+    roles = {kind: f"world_ext_{suffix}_{kind}" for kind in ("migration", "app", "backup")}
     passwords = {kind: secrets.token_hex(16) for kind in roles}
     admin_url = make_conninfo(os.environ.get("TEST_ADMIN_DATABASE_URL", DATABASE_URL), dbname="postgres")
     params = conninfo_to_dict(admin_url)
@@ -162,7 +162,7 @@ def test_preflight_names_a_backup_role_that_is_not_read_only(deploy_env, externa
 
 
 def test_preflight_refuses_an_expected_database_the_urls_do_not_name(deploy_env, monkeypatch):
-    monkeypatch.setenv("POSTGRES_EXPECTED_DB", "tkos_some_other_database")
+    monkeypatch.setenv("POSTGRES_EXPECTED_DB", "world_some_other_database")
     problems = _preflight_problems(monkeypatch)
     assert {"app_url_dbname", "migration_url_dbname", "backup_url_dbname"} <= set(problems)
 

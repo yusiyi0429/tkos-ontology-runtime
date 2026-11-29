@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "TKOS Memory Service — world.workspace/0.2 partner surface",
+    "title": "World Memory Service — world.workspace/0.2 partner surface",
     "description": "Standalone governed Memory Service with a native API and a temporary Clark GraphKnowledge compatibility façade.",
     "version": "0.3.0"
   },

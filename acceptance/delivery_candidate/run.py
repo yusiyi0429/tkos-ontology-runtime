@@ -224,7 +224,7 @@ class Candidate:
         self.output.mkdir(parents=True, exist_ok=False)
         self.src = self.private / "src"
         self.stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-        self.project = f"tkos-candidate-{self.stamp}"
+        self.project = f"world-candidate-{self.stamp}"
         self.tag = f"v{self.version}-candidate-{ARCH}"
         self.secrets: set[str] = set()
         self.manifest: dict = {"schema_version": "world.delivery-candidate/1", "commit": self.commit,
@@ -292,7 +292,7 @@ class Candidate:
                    images={k: {"tag": v["tag"], "id": v["id"]} for k, v in built.items()})
         vendor = {}
         for name in ("offline-postgres-pgvector", "offline-minio", "offline-minio-mc"):
-            tag = f"tkos/{name}:{VENDOR_TAG}-{ARCH}"
+            tag = f"world-ontology/{name}:{VENDOR_TAG}-{ARCH}"
             vendor[name] = {"tag": tag, "id": json.loads(run(["docker", "image", "inspect", tag]))[0]["Id"]}
         self.manifest["vendor_images"] = vendor
 
@@ -345,7 +345,7 @@ class Candidate:
         finally:
             env_file.unlink()
 
-    def owner_env(self, database: str = "tkos_runtime") -> dict[str, str]:
+    def owner_env(self, database: str = "world_runtime") -> dict[str, str]:
         owner = (f"host=postgres port=5432 dbname={database} user=world_runtime_owner "
                  f"password={self.values['POSTGRES_OWNER_PASSWORD']}")
         return {"DATABASE_URL": owner, "MIGRATION_DATABASE_URL": owner}
@@ -386,22 +386,22 @@ class Candidate:
         differing = sorted(name for name, digest in released_files.items() if candidate_files.get(name) != digest)
         self.check("the_released_v0_4_0_migration_files_are_unchanged_in_the_candidate", not differing,
                    released_files=len(released_files), differing=differing)
-        admin = (f"host=postgres port=5432 dbname=tkos_runtime user=world_runtime_admin "
+        admin = (f"host=postgres port=5432 dbname=world_runtime user=world_runtime_admin "
                  f"password={self.values['POSTGRES_ADMIN_PASSWORD']}")
         self.container_python("import os,psycopg\n"
                               "with psycopg.connect(os.environ['ADMIN'],autocommit=True) as c:\n"
-                              "    c.execute('CREATE DATABASE tkos_upgrade OWNER world_runtime_owner')\n"
-                              "with psycopg.connect(os.environ['ADMIN'].replace('dbname=tkos_runtime','dbname=tkos_upgrade'),"
+                              "    c.execute('CREATE DATABASE world_upgrade OWNER world_runtime_owner')\n"
+                              "with psycopg.connect(os.environ['ADMIN'].replace('dbname=world_runtime','dbname=world_upgrade'),"
                               "autocommit=True) as c:\n"
                               "    c.execute('CREATE EXTENSION IF NOT EXISTS vector')\n", {"ADMIN": admin})
         migrate = ("import json,os\nfrom memory_service_app.migrate import migrate\n"
                    "print(json.dumps(migrate(os.environ['DATABASE_URL'])))")
-        released = json.loads(self.container_python(migrate, self.owner_env("tkos_upgrade"), image=RELEASED))
-        upgraded = json.loads(self.container_python(migrate, self.owner_env("tkos_upgrade")))
+        released = json.loads(self.container_python(migrate, self.owner_env("world_upgrade"), image=RELEASED))
+        upgraded = json.loads(self.container_python(migrate, self.owner_env("world_upgrade")))
         recorded = dict(json.loads(self.container_python(
             "import json,os,psycopg\nwith psycopg.connect(os.environ['DATABASE_URL']) as c:\n"
             "    print(json.dumps(c.execute('SELECT name, sha256 FROM schema_migrations').fetchall()))",
-            self.owner_env("tkos_upgrade"))))
+            self.owner_env("world_upgrade"))))
         released_id = json.loads(run(["docker", "image", "inspect", RELEASED]))[0]["Id"]
         self.manifest["upgrade"] = {"released_image": {"tag": RELEASED, "id": released_id},
                                     "applied_by_released": released, "applied_by_candidate": upgraded,

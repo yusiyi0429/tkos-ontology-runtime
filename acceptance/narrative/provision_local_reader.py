@@ -58,7 +58,7 @@ def local_dsn(value):
             "sslmode", "connect_timeout", "application_name"}, "DSN_OPTIONS_NOT_ALLOWED")
     require(parts.get("host") in {"localhost", "127.0.0.1", "::1"}, "LOOPBACK_REQUIRED")
     require(not parts.get("hostaddr") or parts["hostaddr"] in {"127.0.0.1", "::1"}, "LOOPBACK_REQUIRED")
-    require(re.fullmatch(r"tkos_convergence_[a-z0-9_]+", parts.get("dbname", "")), "CONVERGENCE_DATABASE_REQUIRED")
+    require(re.fullmatch(r"world_convergence_[a-z0-9_]+", parts.get("dbname", "")), "CONVERGENCE_DATABASE_REQUIRED")
     require(parts.get("user") and parts.get("password"), "EXPLICIT_DATABASE_IDENTITY_REQUIRED")
     require(parts.get("port", "").isdigit() and 1 <= int(parts["port"]) <= 65535, "EXPLICIT_PORT_REQUIRED")
     # Pin localhost without DNS; never follow libpq service, socket or host lists.

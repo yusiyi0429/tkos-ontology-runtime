@@ -8,7 +8,7 @@
 <目录> 是一条线的 scope（ids.json、每个主体的 <键>.token，先经 b_seed 播种）；凭证只从文件读，不打印。重跑从运行日志
 接着做：记过的步骤不再做，中途断掉的那一步用同样的幂等键原样重发。
 
-执行脚本（format tkos-world-02-experiment-b-script/0.1 或 0.2）的步骤按出现顺序从 1 编号，每步：
+执行脚本（format world-02-experiment-b-script/0.1 或 0.2）的步骤按出现顺序从 1 编号，每步：
 - do：plan（划出一段并定责任人）、assign（指派）、start、deliver、accept、reject、reopen（生命周期）、progress（在某一段
   上写进展）、refresh（状态刷新）、raise_issue、route_issue、own_issue、dispose_issue（问题流转）；0.2 另有 cancel（取消，
   生命周期）与 return_issue（退回形成，问题流转），供试用回放的转写用；
@@ -44,10 +44,10 @@ import sys
 from .b_http import Line, TransportError, submit, utc_text
 
 FOLDER = Path(__file__).resolve().parent
-SCRIPT_FORMAT = "tkos-world-02-experiment-b-script/0.1"
-SCRIPT_FORMAT_02 = "tkos-world-02-experiment-b-script/0.2"  # 加 cancel 与 return_issue（转写试用记录用）
+SCRIPT_FORMAT = "world-02-experiment-b-script/0.1"
+SCRIPT_FORMAT_02 = "world-02-experiment-b-script/0.2"  # 加 cancel 与 return_issue（转写试用记录用）
 VERBS_02 = ("cancel", "return_issue")
-RUN_FORMAT = "tkos-world-02-experiment-b-run/0.1"
+RUN_FORMAT = "world-02-experiment-b-run/0.1"
 RUN_FILE = "b-run.json"
 V02 = "world/0.2"
 LINES = ("task_only", "task_activity")

@@ -304,7 +304,7 @@ def summarize(golds: dict[str, dict], runs: dict[str, list[dict]], attempts: int
     """各组（组名 -> 运行）的指标。prepared 是准备结果（每问三组的上下文、裁剪与取到召回），原样带进 summary，
     报告与触发检查都从这里读。"""
     full_chars = prepared['full']['chars']
-    return {'format': 'tkos-world-02-retrieval-summary/0.1',
+    return {'format': 'world-02-retrieval-summary/0.1',
             'groups': {name: group(golds, runs.get(name, []), attempts, full_chars) for name in GROUPS},
             'names': {'groups': GROUPS, 'scenarios': spec.SCENARIOS, 'questions': QUESTION_NAMES,
                       'counterexamples': {key: item['name'] for key, item in spec.COUNTEREXAMPLES.items()},

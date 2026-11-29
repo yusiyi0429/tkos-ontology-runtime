@@ -1,5 +1,5 @@
 {
-  "format": "tkos-world-02-experiment-b-script/0.1",
+  "format": "world-02-experiment-b-script/0.1",
   "id": "smoke",
   "title": "冒烟：两条线按同一份脚本推到 Mission 关闭",
   "notes": "预置的冒烟脚本，内容是合成的：按 b_lines.json 的段把「天枢 × 本体 0.2 试用」走完一遍，覆盖指派某一段、开始、Agent 在某一段上写进展（带写入声明）、交付、退回（带理由）、重开、验收、在某一段上提出/路由/承接/处置问题、状态刷新。试用期间由 E&O 把真实 scope 里这场 Mission 的记录转写成同一格式的脚本回放。",

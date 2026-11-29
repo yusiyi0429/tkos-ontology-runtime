@@ -168,6 +168,7 @@ def derived() -> list[tuple[str, str]] | None:
     """失败返回 None：文件 sha256 还没重钉完时，导入会被随包资源的哈希校验拦下，等下一轮再算。"""
     run = subprocess.run([sys.executable, "-c", DERIVED], cwd=ROOT, capture_output=True, text=True)
     if run.returncode:
+        derived.last_error = run.stderr[-2000:]
         return None
     pairs = [line.split() for line in run.stdout.splitlines() if line.strip()]
     return [(a, b) for a, b in pairs]
@@ -304,7 +305,7 @@ def main(argv: list[str]) -> int:
                 last[p] = now
         if not changed:
             if pairs is None:
-                print("DERIVED 里的值算不出来（子进程失败），钉定值没有收敛", file=sys.stderr)
+                print("DERIVED 里的值算不出来（子进程失败），钉定值没有收敛：\n" + derived.last_error, file=sys.stderr)
                 return 1
             break
     else:

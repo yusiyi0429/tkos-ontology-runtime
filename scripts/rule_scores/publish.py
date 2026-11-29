@@ -10,7 +10,7 @@
 - 幂等：补建的 trace id = sha256("rule-scores:<写入 id>") 的前 16 字节，已经建过的不再建（不然同一个 trace 每跑一次多一个
   span）；分数 id = uuid5(NAMESPACE, "<main|eval>:<写入 id>:<分数名>")，不随挂在哪个 trace 变：重跑覆盖同一个分数，
   之前挂在补建 trace、后来找到生产 trace 的也只是挪过去，不出第二份。分数的 timestamp 是写入时刻。
-- 钥匙只从 ~/.tkos/langfuse/ 的文件读，不打印。
+- 钥匙只从 ~/.world/langfuse/ 的文件读，不打印。
 
 用法（仓库根目录）：
 
@@ -36,7 +36,7 @@ from typing import Any
 
 HOST = "https://langfuse.example.com"
 PROJECT = "world-ontology-prod"
-KEYS = Path.home() / ".tkos" / "langfuse"
+KEYS = Path.home() / ".world" / "langfuse"
 SINCE = "2026-11-10T16:00:00Z"  # 生产追踪 11/11 起才有
 BACKFILL_ENV = "rule-scores-backfill"
 EVAL_ENV = "eval-round1"

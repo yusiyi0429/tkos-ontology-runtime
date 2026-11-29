@@ -34,7 +34,7 @@ from memory_service_runtime.config import RuntimeConfigError, db_connect_timeout
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _NAME = re.compile(r"(\d{4})_[a-z0-9_]+\.sql\Z")
 _HISTORICAL_DUPLICATES = {"0028": 2}
-_LOCK_KEY = 0x746B6F73  # "tkos"：只用于迁移互斥
+_LOCK_KEY = 0x746B6F73  # 只用于迁移互斥
 
 
 class MigrationError(RuntimeError):

@@ -40,7 +40,7 @@ import urllib.request
 
 V02, V03 = "world/0.2", "world/0.3"
 CONTRACTS = (V02, V03)
-FORMAT = "tkos-world-02-seed/0.1"
+FORMAT = "world-02-seed/0.1"
 STATE_FILE = "seed-eo-state.json"
 KEY_PREFIX = "world-02-eo-seed:"
 REASON = "world-02 E&O 十月起点播种"

@@ -51,7 +51,7 @@ if [ -f "$JOB/exclude-readers" ]; then
   echo "exclude-readers: $(grep -cv '^[[:space:]]*\(#\|$\)' "$JOB/exclude-readers" || true) principals"
 fi
 IMAGE=$(docker inspect -f '{{.Config.Image}}' world-ontology-prod-runtime-api-1)
-KEYS=/home/memory-service/.tkos/langfuse
+KEYS=/home/memory-service/.world/langfuse
 echo "image: $IMAGE"
 docker run --rm --entrypoint sh --read-only --tmpfs /tmp --network bridge \
   -v "$JOB/code:/job/code:ro" -v "$RUN/facts.jsonl:/job/facts.jsonl:ro" -v "$JOB/traces.json:/job/traces.json:ro" \

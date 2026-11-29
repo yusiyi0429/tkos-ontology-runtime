@@ -282,7 +282,7 @@ def _check_ref(world: World, ref: str, where: str, *, versions: dict[str, int] |
 
 def validate(scenarios: dict) -> None:
     """格式、身份与域、步骤顺序与引用、场景归属：每一步只引用已经存在的对象、事件与身份，场景只改自己的对象。"""
-    if scenarios.get('format') != 'tkos-world-scenarios/0.2' or scenarios.get('contract_version') != 'world/0.2':
+    if scenarios.get('format') != 'world-scenarios/0.2' or scenarios.get('contract_version') != 'world/0.2':
         raise SeedError('unknown scenarios format')
     domains = scenarios['domains']
     for name, identity in scenarios['identities'].items():
@@ -371,7 +371,7 @@ def validate_gold(gold: dict, scenarios: dict) -> None:
     """标准答案：五个场景齐全、起点与场景文件一致；六问齐全、各有应引用的对象、块、组件或事件，Why 追到 Strategy 与
     Company 的块或组件；应引项旁可列可接受的其他引用（alternatives，只用于回答覆盖），键是这一问的应引项、值是别的引用；
     每个场景有它该判的反例类别，各有规则与诱饵；引用的键、块与组件都在播种里。"""
-    if gold.get('format') != 'tkos-world-gold/0.2' or gold.get('scenarios') != 'scenarios.json':
+    if gold.get('format') != 'world-gold/0.2' or gold.get('scenarios') != 'scenarios.json':
         raise SeedError('unknown gold format')
     if gold.get('approver') != APPROVER or APPROVER not in {item['display_name'] for item in scenarios['identities'].values()}:
         raise SeedError('the gold answers are approved by the E&O DRI role, one of the seeded identities')

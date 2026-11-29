@@ -60,7 +60,7 @@ def trusted_state(path):
     dsn = conninfo_to_dict(state["APP_DATABASE_URL"])
     assert dsn.get("host") in {"127.0.0.1", "localhost", "::1"}
     assert not dsn.get("hostaddr") or dsn["hostaddr"] in {"127.0.0.1", "::1"}
-    assert dsn.get("dbname", "").startswith("tkos_convergence_")
+    assert dsn.get("dbname", "").startswith("world_convergence_")
     for key in ("tenant_id", "company_id", "scope_id", "domain_id", "reader_token"):
         assert isinstance(state[key], str) and state[key]
     return state

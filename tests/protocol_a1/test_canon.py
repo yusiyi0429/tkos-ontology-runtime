@@ -31,7 +31,7 @@ def test_the_vector_set_has_unique_names_and_at_least_forty_cases():
 
 
 @pytest.mark.parametrize("vector", VECTORS["vectors"], ids=lambda vector: vector["name"])
-def test_tkos_json_v1_vectors(vector, default_integer_digit_limit):
+def test_world_json_v1_vectors(vector, default_integer_digit_limit):
     assert ("input" in vector) != ("input_hex" in vector)
     raw = vector["input"].encode("utf-8") if "input" in vector else bytes.fromhex(vector["input_hex"])
     if "reject" in vector:

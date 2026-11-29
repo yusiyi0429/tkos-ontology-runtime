@@ -76,7 +76,7 @@ def _hidden(answer):
 
 
 def _csrf(client):
-    return client.cookies.get("tkos_login_csrf")
+    return client.cookies.get("world_login_csrf")
 
 
 def _consent_page(seeded, pending):

@@ -1,5 +1,5 @@
 {
-  "format": "tkos-world-02-seed/0.1",
+  "format": "world-02-seed/0.1",
   "title": "E&O 十月起点",
   "contract_version": "world/0.2",
   "event_text": "E&O 十月起点播种",
@@ -70,12 +70,12 @@
     {"key": "company_goal", "by": "ceo", "do": "create", "after": ["company"], "type": "LongTermGoal", "domain": "company",
      "payload": {"title": "春节前核心业务第一次被真实证明", "scope": "company", "horizon": "2027 年春节前", "parent_ref": "@company", "blocks": {
        "target": {"components": [
-         {"id": "outcome", "type": "outcome", "text": "跑通「Re-architecture 进入客户 → TKOS 持续经营」这条主线，形成可复制的产品、交付与商业模式；同时跑通 ModelHub / TokenOps 的商业闭环。"}]}}},
+         {"id": "outcome", "type": "outcome", "text": "跑通「Re-architecture 进入客户 → World 持续经营」这条主线，形成可复制的产品、交付与商业模式；同时跑通 ModelHub / TokenOps 的商业闭环。"}]}}},
      "note": "正文照搬 seed.json 的 company_goal，放进目标定义块的目标结果；成功标准、实现逻辑与定位与承接块材料里没有，留空。"},
     {"key": "eo_goal", "by": "eo-dri", "do": "create", "after": ["unit_eo", "company_goal"], "type": "LongTermGoal", "domain": "eo",
      "payload": {"title": "E&O 六个月目标", "scope": "unit", "horizon": "六个月", "parent_ref": "@unit_eo", "goal_ref": "@company_goal", "blocks": {
        "target": {"components": [
-         {"id": "outcome", "type": "outcome", "text": "建立支撑 TKOS 长期运行的 Enterprise Context 与 Agent Infrastructure，让真实经营数据能持续进入、调用、回写和复用。"}]}}},
+         {"id": "outcome", "type": "outcome", "text": "建立支撑 World 长期运行的 Enterprise Context 与 Agent Infrastructure，让真实经营数据能持续进入、调用、回写和复用。"}]}}},
      "note": "正文照搬 seed.json 的 eo_goal，放进目标定义块的目标结果；成功标准、实现逻辑与定位与承接块材料里没有，留空。"},
     {"key": "confirm_company_goal", "by": "ceo", "do": "gate", "after": ["eo_goal"],
      "action": "world_confirm_long_term_goal", "target": "company_goal", "outcome": "accepted",

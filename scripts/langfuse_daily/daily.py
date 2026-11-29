@@ -27,7 +27,7 @@
 拒绝还没收齐的日子（次日 0 点 + 1 小时晚于现在），也拒绝已经进了删除范围的日子（当天 0 点早于现在减 30 天）：
 那天的 trace 可能已被删了一部分，重算会拿残缺的数据盖掉原来那一行。
 
-用法（仓库根目录；钥匙在 ~/.tkos/langfuse/world-ontology-prod.{public,secret}-key）：
+用法（仓库根目录；钥匙在 ~/.world/langfuse/world-ontology-prod.{public,secret}-key）：
 
     uv run python scripts/langfuse_daily/daily.py --data DIR                                    # 昨天
     uv run python scripts/langfuse_daily/daily.py --data DIR --from 2026-11-11 --to 2026-11-18  # 补跑，含两端

@@ -2,7 +2,7 @@
 
 本目录由 Codex 编写，Kimi 不修改。2026-09-10，root 已在冻结的 100 个源文件上完成 `independent-r3`：A1-01～14 全部通过，92 个必需子检查完整，0 failed / 0 not_complete。见 [最终验收记录](../../docs/acceptance/runtime-a1-20260910.md) 与 [同轮机器报告](../../artifacts/a1-acceptance/independent-r3/report.json)。A2/A3 尚未实现，未提交、推送、发布或部署。
 
-注意：完整 runner 固定在 2026-09-10 的 `independent-r3` 那次运行，HEAD 上不能原样重跑。它的 history 阶段要回读当轮保留的 preupgrade 一次性库，那个库建在当时的 54350 实例上，现在 54350 是 Clark 联动栈，不能连接；在隔离栈上重建这段历史之后也走不下去，`database.py upgrade` 断言只应用 `0018_method_protocol.sql`，而 HEAD 源码会一次应用 0018 之后的全部迁移。其余输入也是那一轮的产物：导出的旧源码 `/tmp/tkos-a1-legacy-3cd9109d`（已不在）、root worker-r2 切换报告、带 P1 的 0.2.0 wheel，以及仓外契约包里的 `--profile`/`--contract-file`。下文的 preupgrade、upgrade、history 与完整 runner 命令保留为当时的执行记录。
+注意：完整 runner 固定在 2026-09-10 的 `independent-r3` 那次运行，HEAD 上不能原样重跑。它的 history 阶段要回读当轮保留的 preupgrade 一次性库，那个库建在当时的 54350 实例上，现在 54350 是 Clark 联动栈，不能连接；在隔离栈上重建这段历史之后也走不下去，`database.py upgrade` 断言只应用 `0018_method_protocol.sql`，而 HEAD 源码会一次应用 0018 之后的全部迁移。其余输入也是那一轮的产物：导出的旧源码 `/tmp/world-a1-legacy-3cd9109d`（已不在）、root worker-r2 切换报告、带 P1 的 0.2.0 wheel，以及仓外契约包里的 `--profile`/`--contract-file`。下文的 preupgrade、upgrade、history 与完整 runner 命令保留为当时的执行记录。
 
 之后在 HEAD 上验证 A1，用这几项能原样跑的部分（2026-10-10 在 `0f3be03` 上分别为 35/35、34/34、12/12、71 passed）：
 
@@ -32,7 +32,7 @@
 前置：专用 PG/MinIO 健康、父环境已确认。此命令由 root 执行；不能与其他操作同一验收 DB/存储的完整 runner 并行。
 
 ```sh
-python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -B -m acceptance.protocol_a1_independent.preupgrade --env-file /Users/<user>/ysy/world-ontology/.runtime-acceptance/env.json --old-source /tmp/tkos-a1-legacy-3cd9109d/src --output /Users/<user>/ysy/world-ontology/artifacts/a1-acceptance/preupgrade-r1 --private /Users/<user>/ysy/world-ontology/.runtime-acceptance/a1-independent-preupgrade-r1
+python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -B -m acceptance.protocol_a1_independent.preupgrade --env-file /Users/<user>/ysy/world-ontology/.runtime-acceptance/env.json --old-source /tmp/world-a1-legacy-3cd9109d/src --output /Users/<user>/ysy/world-ontology/artifacts/a1-acceptance/preupgrade-r1 --private /Users/<user>/ysy/world-ontology/.runtime-acceptance/a1-independent-preupgrade-r1
 ```
 
 它只新建随机 `world_a1_*` 一次性 DB、用旧迁移到 0017、旧 bootstrap 初始化合成身份/权限/起始事实、真实旧 HTTP 完成旧承诺/DRI v1→退回→v2→验收、保存旧所有请求/回执/版本/SQL/S3/Context Pack，再停止自己的 API。不会应用 A1、删除库、运行 Worker 或创建新 A2/A3 成功状态。失败保留现场；新的 run 必须用空私有目录。
@@ -76,7 +76,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -B -m ac
 以下为实际成功轮次的命令记录。再次执行必须使用新 fixture 和新的输出/私有目录，不能复用已写入状态的 scope 或覆盖旧证据：
 
 ```sh
-.venv/bin/python -B -m acceptance.protocol_a1_independent.runner --execute --stages all --env-file .runtime-acceptance/a1-independent-preupgrade-r1/env.json --source src --old-source /tmp/tkos-a1-legacy-3cd9109d/src --history artifacts/a1-acceptance/preupgrade-r1/pre-upgrade/pre-a1-history.json --history-fixture .runtime-acceptance/a1-independent-preupgrade-r1/pre-upgrade/legacy-fixture.json --fixture .runtime-acceptance/a1-independent-current-r3/fixture.json --profile /Users/<user>/ysy/semantica/outputs/tkos-contract-a-20260910/profile-core.json --contract-file /Users/<user>/ysy/semantica/outputs/tkos-contract-a-20260910/契约包A.md --control-contract acceptance/protocol_a1_independent/control-contract.json --migration-report artifacts/a1-acceptance/upgrade-r1/migration-replay.json --worker-preparation artifacts/a1-acceptance/worker-r2/preparation.json --worker-cutover-report artifacts/a1-acceptance/worker-r2/worker-cutover-report.json --wheel artifacts/a1-acceptance/final-package/world_ontology-0.2.0-py3-none-any.whl --output artifacts/a1-acceptance/independent-r3 --private .runtime-acceptance/a1-independent-run-r3
+.venv/bin/python -B -m acceptance.protocol_a1_independent.runner --execute --stages all --env-file .runtime-acceptance/a1-independent-preupgrade-r1/env.json --source src --old-source /tmp/world-a1-legacy-3cd9109d/src --history artifacts/a1-acceptance/preupgrade-r1/pre-upgrade/pre-a1-history.json --history-fixture .runtime-acceptance/a1-independent-preupgrade-r1/pre-upgrade/legacy-fixture.json --fixture .runtime-acceptance/a1-independent-current-r3/fixture.json --profile /Users/<user>/ysy/semantica/outputs/world-contract-a-20260910/profile-core.json --contract-file /Users/<user>/ysy/semantica/outputs/world-contract-a-20260910/契约包A.md --control-contract acceptance/protocol_a1_independent/control-contract.json --migration-report artifacts/a1-acceptance/upgrade-r1/migration-replay.json --worker-preparation artifacts/a1-acceptance/worker-r2/preparation.json --worker-cutover-report artifacts/a1-acceptance/worker-r2/worker-cutover-report.json --wheel artifacts/a1-acceptance/final-package/world_ontology-0.2.0-py3-none-any.whl --output artifacts/a1-acceptance/independent-r3 --private .runtime-acceptance/a1-independent-run-r3
 ```
 
 输出目录必须新建，不覆盖旧报告。`--bundle` 可替换为 `--wheel 实际工件路径`，前提是该 wheel 自带 P1。归档模式读取真实 wheel＋P1 sidecar，不能用本机源码/Profile 文件补缺。

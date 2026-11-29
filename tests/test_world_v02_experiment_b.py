@@ -205,7 +205,7 @@ def test_the_smoke_script_is_valid_and_splits_the_tasks_as_planned():
     assert b_drive.segment_counts(table) == {"task_trial_integration": 2, "task_trial_week": 2,
                                              "task_trial_acceptance": 1}
     dos = {step["do"] for step in SMOKE["steps"]}
-    assert SMOKE["format"] == "tkos-world-02-experiment-b-script/0.1"
+    assert SMOKE["format"] == "world-02-experiment-b-script/0.1"
     assert dos == set(b_drive.TARGETS) - {"plan"} - {"cancel", "return_issue"}  # 后两个是脚本 0.2 才有的动词
     assert SMOKE["steps"][-1] == {"do": "accept", "by": "eo-dri", "mission": True}
     assert any(step["by"] == "exec-agent" and step["do"] == "progress" for step in SMOKE["steps"])
@@ -230,7 +230,7 @@ def test_a_broken_script_step_is_named(step, message):
         b_drive.check_script(script, DERIVED["segments"], DERIVED["tasks"], set(SPEC["principals"]))
 
 
-SCRIPT_02 = "tkos-world-02-experiment-b-script/0.2"
+SCRIPT_02 = "world-02-experiment-b-script/0.2"
 RAISE = {"do": "raise_issue", "by": "eo-coagent", "segment": "issue_flow", "issue": "scope", "question": "覆盖公司域？"}
 NEW_VERBS = [{"do": "cancel", "by": "eo-owner", "task": "task_trial_week", "text": "不做了"},
              {"do": "cancel", "by": "eo-ic", "segment": "integration"},

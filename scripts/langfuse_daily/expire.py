@@ -28,7 +28,7 @@ DELETE /api/public/traces 删的是整条 trace：它的全部节点和全部分
   deleted-YYYY-MM.jsonl（运行时刻所在的月）追加一行：时刻、阈值、条数、各环境条数与时刻范围、每批的状态码和答复体。
   删除由 Langfuse 的 worker 异步做；还没删掉的下次照样列出来，再删一次无害。
 
-用法（仓库根目录；钥匙在 ~/.tkos/langfuse/world-ontology-prod.{public,secret}-key）：
+用法（仓库根目录；钥匙在 ~/.world/langfuse/world-ontology-prod.{public,secret}-key）：
 
     uv run python scripts/langfuse_daily/expire.py --data DIR            # 只出计划
     uv run python scripts/langfuse_daily/expire.py --data DIR --apply    # 删（第一次删之前经本人同意）

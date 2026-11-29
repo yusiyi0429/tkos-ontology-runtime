@@ -228,7 +228,7 @@ def observe(task_only: dict, task_activity: dict) -> dict:
     observations = {name: summarize(name, found[name], by_key) for name in OBSERVATIONS}
     keeps = [name for name, item in observations.items() if item["keeps_activity"]]
     return {
-        "format": "tkos-world-02-experiment-b-observations/0.1",
+        "format": "world-02-experiment-b-observations/0.1",
         "scopes": {"task_only": task_only["scope_id"], "task_activity": task_activity["scope_id"]},
         "script": task_activity["script"], "lines_sha256": task_activity["lines_sha256"],
         "expressions": {"task_only": expression_counts(task_only), "task_activity": expression_counts(task_activity)},

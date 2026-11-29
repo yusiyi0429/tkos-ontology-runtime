@@ -27,7 +27,7 @@ world 的 Langfuse 生产项目 `world-ontology-prod` 只留 30 天（11/19 本�
 
 ## 跑一遍
 
-钥匙从 `~/.tkos/langfuse/world-ontology-prod.{public,secret}-key` 读，不打印。
+钥匙从 `~/.world/langfuse/world-ontology-prod.{public,secret}-key` 读，不打印。
 
 ```bash
 uv run python scripts/langfuse_daily/daily.py --data DIR                                    # 昨天

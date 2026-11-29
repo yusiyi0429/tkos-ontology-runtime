@@ -1,5 +1,5 @@
 {
-  "format": "tkos-world-02-experiment-b-lines/0.1",
+  "format": "world-02-experiment-b-lines/0.1",
   "title": "对照实验 B：天枢 × 本体 0.2 试用",
   "source": {
     "plan": "experiments/world_v02/b_source-2026-10.json",

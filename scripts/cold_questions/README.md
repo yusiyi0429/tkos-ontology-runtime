@@ -146,7 +146,7 @@ uv run python scripts/cold_questions/compare.py artifacts/cold-questions-runs/20
 
 ## 要的文件
 
-- Langfuse 钥匙：`~/.tkos/langfuse/<项目>.public-key`、`<项目>.secret-key`（默认项目 `world-ontology-prod`，
+- Langfuse 钥匙：`~/.world/langfuse/<项目>.public-key`、`<项目>.secret-key`（默认项目 `world-ontology-prod`，
   `--project world-ontology-test` 换测试项目）。
 - world 凭证：只读运维主体 `ops-verify` 的凭证文件（换版套件各读取目录里的 `ops-verify.token`，见
   `deploy/world-02/external-swap/README.md`「读取用的凭证」），经 `--token-file` 给，不拷进仓库。

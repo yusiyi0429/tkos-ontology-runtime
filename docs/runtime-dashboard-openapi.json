@@ -14230,7 +14230,7 @@
   },
   "info": {
     "description": "GET-only business reads over the governed runtime.  Requires the current Bearer identity on /v1/dashboard.",
-    "title": "TKOS Runtime dashboard read contract",
+    "title": "World Runtime dashboard read contract",
     "version": "world.dashboard/0.1"
   },
   "openapi": "3.1.0",

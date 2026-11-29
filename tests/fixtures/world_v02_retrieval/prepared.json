@@ -1,5 +1,5 @@
 {
- "format": "tkos-world-02-retrieval-prepared/0.1",
+ "format": "world-02-retrieval-prepared/0.1",
  "note": "#82：由 9/29 在 Content Pact 之前的旧块上的一次真实准备（id 换成假播种清单的）按新块改写，没有在新库上重跑。应引项、标签与召回的分母按新标准答案；各问的字符数、预算、裁剪与 RAG 装入块数沿用那次运行；固定路径与全量的召回照那次记为全部取到，RAG 缺的项由旧应引项映射到新组件（旧标准答案里没有对应项的新应引项记为取到）；分块计数按新场景文件推演，全量字符数沿用那次运行；扫描里的引用换成新块。只作无库测试的 fixture，不是实验结果。",
  "content_sha256": "e3bf5ab1bec7ebb54785bd8a4a6158ee3be1d1dbb91300b336824fde76a225a5",
  "corpus": {

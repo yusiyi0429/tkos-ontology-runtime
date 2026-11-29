@@ -16,7 +16,7 @@ import subprocess
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "deploy" / "offline-release" / "db_backup.sh"
-DB = "tkos_example"
+DB = "world_example"
 DECRYPT = ["openssl", "enc", "-d", "-aes-256-cbc", "-md", "sha256", "-pbkdf2", "-iter", "10000"]  # 与脚本头注释同一条
 SHIMS = {
     "pg_dump": '#!/bin/sh\nfor a in "$@"; do case $a in --file=*) cat "$FAKE_DUMP" > "${a#--file=}" ;; esac; done\n',
@@ -43,8 +43,8 @@ def box(tmp_path: Path) -> dict:
     env = {"PATH": f"{shims}:/usr/bin:/bin:/usr/sbin:/sbin", "FAKE_DUMP": str(dump),
            "BACKUP_DIR": str(backups), "BACKUP_KEY_DIR": str(keys),
            "POSTGRES_EXPECTED_HOST": "db.example", "POSTGRES_EXPECTED_PORT": "5432", "POSTGRES_EXPECTED_DB": DB,
-           "POSTGRES_EXPECTED_ROLE_BACKUP": "tkos_example_backup",
-           "POSTGRES_BACKUP_URL": f"postgresql://tkos_example_backup:Synthetic123@db.example:5432/{DB}"}
+           "POSTGRES_EXPECTED_ROLE_BACKUP": "world_example_backup",
+           "POSTGRES_BACKUP_URL": f"postgresql://world_example_backup:Synthetic123@db.example:5432/{DB}"}
     return {"env": env, "dump": dump, "backups": backups, "keys": keys}
 
 

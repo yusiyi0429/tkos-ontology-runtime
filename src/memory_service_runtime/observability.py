@@ -24,9 +24,9 @@ from typing import Any
 import uuid
 
 LOGGER = logging.getLogger("world.runtime")
-REQUEST_ID: ContextVar[str | None] = ContextVar("tkos_request_id", default=None)
+REQUEST_ID: ContextVar[str | None] = ContextVar("world_request_id", default=None)
 # 给凭证使用采样与追踪（直调请求节点的 client，tracing.CLIENT_CHARS），不进运行日志，也不参与身份与权限判断。
-USER_AGENT: ContextVar[str | None] = ContextVar("tkos_user_agent", default=None)
+USER_AGENT: ContextVar[str | None] = ContextVar("world_user_agent", default=None)
 _ACCEPTED = re.compile(r"[A-Za-z0-9._:-]{1,128}\Z")
 # 设了 WORLD_RUNTIME_LOG_DIR 时另写一份到卷里，换版重建容器也留得下；最多 10 个文件、各 50 MiB。
 # 轮转只在单进程里安全：只给 runtime-api 设，不给 Worker。

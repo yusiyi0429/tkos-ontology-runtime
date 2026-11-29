@@ -137,7 +137,7 @@ F 的召回与 B 相同，逐问都是满分。
 
 ## 人工核验材料
 
-- **文件**：[world-v01-round2-review-material.json](experiments/world-v01-round2-review-material.json)，SHA256 `f19a1e1d522f023aa94a6db4cbea50750e8a0f0203118490c18a5ed99e4c5009`。由 `python -m experiments.world_v01.review` 从这次的实验输出生成。
+- **文件**：[world-v01-round2-review-material.json](experiments/world-v01-round2-review-material.json)，SHA256 `86f46b0eaa15d04b57f4a7f1944b64a290be9fee13a9ea81cf288e3f190b58e6`。由 `python -m experiments.world_v01.review` 从这次的实验输出生成。
 - **挑选**：每问、每个作答组（F、A、A0）取第 1 次尝试里有效的那次运行，共 18 份。这次每组的第 1 次尝试都有效。
 - **内容**：
   - 标准答案、期望引用，以及每份回答的断言与引用；

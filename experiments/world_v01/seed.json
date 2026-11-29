@@ -1,5 +1,5 @@
 {
-  "format": "tkos-world-seed/0.1",
+  "format": "world-seed/0.1",
   "title": "E&O 九月回放",
   "scopes": {
     "main": {
@@ -216,7 +216,7 @@
           "boundary": {
             "text": "业务建模不归 E&O：由 CEO 与 Method 锁定业务语义，E&O 忠实翻译成语义模型、数据承载与运行时。Activity 要不要成为对象由 E&O 自己定。",
             "artifacts": [
-              "https://feishu.example/docx/tkos-business-world-framework-v01"
+              "https://feishu.example/docx/world-business-world-framework-v01"
             ]
           },
           "constraint": {
@@ -272,7 +272,7 @@
         "parent_ref": "@company",
         "blocks": {
           "outcome": {
-            "text": "跑通「Re-architecture 进入客户 → TKOS 持续经营」这条主线，形成可复制的产品、交付与商业模式；同时跑通 ModelHub / TokenOps 的商业闭环。",
+            "text": "跑通「Re-architecture 进入客户 → World 持续经营」这条主线，形成可复制的产品、交付与商业模式；同时跑通 ModelHub / TokenOps 的商业闭环。",
             "artifacts": [
               "https://feishu.example/docx/battlefield-map-v1"
             ]
@@ -295,7 +295,7 @@
         "goal_ref": "@company_goal",
         "blocks": {
           "outcome": {
-            "text": "建立支撑 TKOS 长期运行的 Enterprise Context 与 Agent Infrastructure，让真实经营数据能持续进入、调用、回写和复用。",
+            "text": "建立支撑 World 长期运行的 Enterprise Context 与 Agent Infrastructure，让真实经营数据能持续进入、调用、回写和复用。",
             "artifacts": [
               "https://feishu.example/docx/battlefield-map-v1"
             ]
@@ -381,7 +381,7 @@
           "play": {
             "text": "本体建模分几步走：业务建模 → 数据建模与数据环境准备（两者可并行，责任人不同）→ 执行方案；9/23 之后分成语义模型、数据承载、Context Runtime、质量验证四块。打法只写路径、里程碑与质量标准。",
             "artifacts": [
-              "https://feishu.example/docx/tkos-business-world-framework-v01"
+              "https://feishu.example/docx/world-business-world-framework-v01"
             ]
           },
           "constraint": {
@@ -428,13 +428,13 @@
       "type": "Task",
       "domain": "eo",
       "payload": {
-        "title": "TKOS 业务建模方案设计",
+        "title": "World 业务建模方案设计",
         "parent_ref": "@mission",
         "blocks": {
           "definition": {
             "text": "按 CEO 对齐稿的口径设计本体：4 个责任范围 × 7 类经营语义、约 20 个一级对象。",
             "artifacts": [
-              "https://feishu.example/docx/tkos-ontology-v07-ceo-alignment"
+              "https://feishu.example/docx/world-ontology-v07-ceo-alignment"
             ]
           },
           "acceptance": {
@@ -442,7 +442,7 @@
           }
         }
       },
-      "note": "第 1 版是 9/22 的口径（旧版本诱饵），见下面的修订。名称原话是「TKOS 业务实验建模方案设计」（确 9/23 会 01:06）。"
+      "note": "第 1 版是 9/22 的口径（旧版本诱饵），见下面的修订。名称原话是「World 业务实验建模方案设计」（确 9/23 会 01:06）。"
     },
     {
       "key": "task_data",
@@ -457,7 +457,7 @@
           "definition": {
             "text": "与业务建模并行，准备并搭建数据环境：数据库随一二级分类重构，出计划；对应方案里的「数据承载」。",
             "artifacts": [
-              "https://feishu.example/docx/tkos-world-plan-v01"
+              "https://feishu.example/docx/world-plan-v01"
             ]
           },
           "constraint": {
@@ -494,7 +494,7 @@
           "definition": {
             "text": "节前完成业务建模与数据架构重构的整体方案输出与对齐：9 类一级对象、内容块、所有对象共有的状态快照与事件机制；四块分别是语义模型、数据承载、Context Runtime、质量验证。",
             "artifacts": [
-              "https://feishu.example/docx/tkos-business-world-framework-v01"
+              "https://feishu.example/docx/world-business-world-framework-v01"
             ]
           },
           "plan": {
@@ -691,7 +691,7 @@
           "artifacts": {
             "text": "CEO 对齐稿 v0.7",
             "artifacts": [
-              "https://feishu.example/docx/tkos-ontology-v07-ceo-alignment"
+              "https://feishu.example/docx/world-ontology-v07-ceo-alignment"
             ]
           }
         }
@@ -716,7 +716,7 @@
           "artifacts": {
             "text": "CEO 对齐稿 v0.8 草稿（此后停止迭代）",
             "artifacts": [
-              "https://feishu.example/docx/tkos-ontology-v08-draft"
+              "https://feishu.example/docx/world-ontology-v08-draft"
             ]
           }
         }
@@ -738,7 +738,7 @@
           "artifacts": {
             "text": "方案 v0.1 初稿",
             "artifacts": [
-              "https://feishu.example/docx/tkos-world-plan-v01"
+              "https://feishu.example/docx/world-plan-v01"
             ]
           }
         }
@@ -802,7 +802,7 @@
         "content": {
           "text": "CEO 首次看本体结构 v0.7：「跨层」不是业务责任范围，七列的来历没讲清，要求按消费与存储方式重新设计；决定拆回公司、责任域、Mission 三层，业务建模只关心表头，现有框架暂缓，先对齐业务建模的标准。本次没有指派。",
           "artifacts": [
-            "https://feishu.example/docx/tkos-ontology-v07-ceo-alignment"
+            "https://feishu.example/docx/world-ontology-v07-ceo-alignment"
           ]
         }
       },
@@ -823,7 +823,7 @@
         "content": {
           "text": "业务对象架构与落地规划：一级对象 9 类；constraint 作为块、不继承；issue 放在状态块里；事件是唯一触发源；空块用标准句；目标改为长期目标与周期目标；Activity 成为对象。分工：Method DRI 定内容块标准并与 CEO 对；Method DRI 与 Agents DRI 做 Agent 分解测试；方案 Task 责任人 9/24 交计划方案；改材料由 AI 执行；数据库重构与 MCP 由 E&O 推进。会尾确认达成共识。",
           "artifacts": [
-            "https://feishu.example/docx/tkos-business-world-framework-v01"
+            "https://feishu.example/docx/world-business-world-framework-v01"
           ]
         }
       },
@@ -843,7 +843,7 @@
         "content": {
           "text": "方案 v0.1 提交给 CEO 对齐。",
           "artifacts": [
-            "https://feishu.example/docx/tkos-world-plan-v01"
+            "https://feishu.example/docx/world-plan-v01"
           ]
         }
       },
@@ -941,7 +941,7 @@
           "artifacts": {
             "text": "方案 v0.1；world 0.1 契约；验收报告",
             "artifacts": [
-              "https://feishu.example/docx/tkos-world-plan-v01",
+              "https://feishu.example/docx/world-plan-v01",
               "https://repo.example/world-ontology/blob/d5b158e/docs/contracts/world-0.1.md",
               "https://repo.example/world-ontology/blob/d5b158e/docs/world-v01-acceptance-report.md"
             ]
@@ -968,7 +968,7 @@
           "artifacts": {
             "text": "方案 v0.1",
             "artifacts": [
-              "https://feishu.example/docx/tkos-world-plan-v01"
+              "https://feishu.example/docx/world-plan-v01"
             ]
           }
         }

@@ -408,7 +408,7 @@ def test_expire_logs_and_stops_when_a_delete_raises(tmp_path, capsys):
 def test_expire_fetches_and_deletes_nothing_when_the_key_belongs_to_another_project(tmp_path):
     nodes = [root("old-1", at(D11, 20))]
     summarized(tmp_path, nodes, D11)
-    for projects in (["world-ontology-test"], [], [lf_common.PRODUCTION, "tkos-agent"]):
+    for projects in (["world-ontology-test"], [], [lf_common.PRODUCTION, "world-agent"]):
         fake = FakeLangfuse(nodes, projects=projects)
         for argv in ([], ["--apply"]):
             assert expire.main(["--data", str(tmp_path), *argv], client=fake, now=EXPIRE_NOW) == expire.WRONG_PROJECT
@@ -417,7 +417,7 @@ def test_expire_fetches_and_deletes_nothing_when_the_key_belongs_to_another_proj
 
 
 def test_daily_fetches_and_writes_nothing_when_the_key_belongs_to_another_project(tmp_path):
-    for projects in (["world-ontology-test"], [], [lf_common.PRODUCTION, "tkos-agent"]):
+    for projects in (["world-ontology-test"], [], [lf_common.PRODUCTION, "world-agent"]):
         fake = FakeLangfuse([], projects=projects)
         assert daily.main(["--data", str(tmp_path / "data")], client=fake, now=NOW) == lf_common.WRONG_PROJECT
         assert fake.queries == []

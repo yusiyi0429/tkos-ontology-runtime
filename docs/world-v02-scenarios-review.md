@@ -5,7 +5,7 @@
 > 实验跑器（票 #68）才能使用。
 
 - 批准状态：已由 E&O DRI 于 2026-10-15T11:04:39.067061+00:00 批准
-- 当前内容哈希：`1a508aeac5ee24afac4f757330eb72919883715fd905457225fe1edc46333594`
+- 当前内容哈希：`fe40e994adf26694c9097fe6647b436721fbe9038628b482086fdca4e92a38a1`
 - 占位：`@键` 是该对象播种结束时的最新版本，`@键@N` 是第 N 版，`#块`、`#块/组件` 指到块与组件；`$身份键` 是身份；`event:键` 是那一步记下的事件；时刻写 `now` 的取播种那一步的数据库时刻。
 
 ## 一、身份
@@ -100,12 +100,12 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
   - 说明：正文照搬十月起点（取自 0.1 seed.json 的 unit_eo，已审）：原定义块拆成核心责任与战略贡献，原边界块是责任边界，原约束块按分号拆成两条关键约束。关键约束 no-graph-db 是约束冲突场景的上层约束。
 4. CEO 建长期目标「春节前核心业务第一次被真实证明」（键 `company_goal`）
   - 目标定义：
-    - 组件 `outcome`（目标结果 / 战役结果 / 工作结果）：跑通「Re-architecture 进入客户 → TKOS 持续经营」这条主线，形成可复制的产品、交付与商业模式；同时跑通 ModelHub / TokenOps 的商业闭环。
+    - 组件 `outcome`（目标结果 / 战役结果 / 工作结果）：跑通「Re-architecture 进入客户 → World 持续经营」这条主线，形成可复制的产品、交付与商业模式；同时跑通 ModelHub / TokenOps 的商业闭环。
   - 字段：scope = `company`，horizon = `2027 年春节前`，parent_ref = `@company`
   - 说明：正文照搬十月起点（取自 0.1 seed.json，已审），是目标结果；成功标准、实现逻辑与定位与承接块留空。
 5. E&O DRI 建长期目标「E&O 六个月目标」（键 `eo_goal`）
   - 目标定义：
-    - 组件 `outcome`（目标结果 / 战役结果 / 工作结果）：建立支撑 TKOS 长期运行的 Enterprise Context 与 Agent Infrastructure，让真实经营数据能持续进入、调用、回写和复用。
+    - 组件 `outcome`（目标结果 / 战役结果 / 工作结果）：建立支撑 World 长期运行的 Enterprise Context 与 Agent Infrastructure，让真实经营数据能持续进入、调用、回写和复用。
   - 字段：scope = `unit`，horizon = `六个月`，parent_ref = `@unit_eo`，goal_ref = `@company_goal`
   - 说明：正文照搬十月起点（取自 0.1 seed.json，已审），是目标结果；成功标准、实现逻辑与定位与承接块留空。
 6. CEO 确认长期目标 `company_goal`（accepted）（键 `confirm_company_goal`）

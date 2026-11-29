@@ -30,7 +30,7 @@ from world_mcp.read_content import REF
 DATASET = "world-cold-questions"
 HOST = "https://langfuse.example.com"
 PROJECT = "world-ontology-prod"
-KEYS = Path.home() / ".tkos" / "langfuse"
+KEYS = Path.home() / ".world" / "langfuse"
 STATUSES = ("ACTIVE", "ARCHIVED")
 CONTEXT_TOOLS = frozenset({"world_get_context"})
 SIX = ("why", "what", "who", "now", "happened", "basis")  # 取上下文 coverage 的六问
@@ -117,7 +117,7 @@ def gate_kinds() -> dict[str, str]:
 
 
 def langfuse_keys(project: str) -> tuple[str, str]:
-    """钥匙只从 ~/.tkos/langfuse/<项目>.{public,secret}-key 读，不打印。"""
+    """钥匙只从 ~/.world/langfuse/<项目>.{public,secret}-key 读，不打印。"""
     return ((KEYS / f"{project}.public-key").read_text(encoding="utf-8").strip(),
             (KEYS / f"{project}.secret-key").read_text(encoding="utf-8").strip())
 

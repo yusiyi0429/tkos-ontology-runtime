@@ -32,7 +32,7 @@ ADR-0017 定了远程 MCP 的登录用邮箱加密码，「飞书登录」留作
 - 在 0065 的库上把 `gov_login_check` 换回 0044 的写法做过对照：没有密码的账号凭全零的键拿到了票据。新写法答 `LOGIN_FAILED`。
 
 **决定五：飞书那两步的写法。**
-- start 把 Agent 的待办授权请求存进库（10 分钟、一次性，表 `gov_login_feishu_states`，只存飞书 state 的摘要），同时种一个单独的 cookie：`SameSite=Lax`、`HttpOnly`、对外地址是 https 时 `Secure`，路径 `/oauth/feishu`，名字带 state 摘要，两个 Agent 同时登录互不覆盖。不复用 `tkos_login_csrf`：它是 Strict，从飞书跳回来时浏览器不带。
+- start 把 Agent 的待办授权请求存进库（10 分钟、一次性，表 `gov_login_feishu_states`，只存飞书 state 的摘要），同时种一个单独的 cookie：`SameSite=Lax`、`HttpOnly`、对外地址是 https 时 `Secure`，路径 `/oauth/feishu`，名字带 state 摘要，两个 Agent 同时登录互不覆盖。不复用 `world_login_csrf`：它是 Strict，从飞书跳回来时浏览器不带。
 - callback 先核 cookie 与查询串里的 state 一致，不一致不碰库；再经 `gov_login_feishu_open` 限流、核 state 在库里还有效，过了才去问飞书：自己造一对 cookie 和 state，让服务器替他调飞书，做不到。查询串里的 `state` 是飞书的，和 Agent 的 `state` 同名；Agent 的授权请求只从库里取。
 - start 是匿名写库，按来源限流（每分钟 10 次，和登录页同一张表、不同的桶），每次调用顺手删掉过期和用过的待办。callback 在问飞书之前过自己的桶。
 - 飞书的令牌用完就丢，不落库、不进日志、不进 trace；飞书的出错正文不往外带。超时 5 秒，不重试，飞书不可用就照实说，不降级。

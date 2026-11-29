@@ -31,7 +31,7 @@ def run() -> dict:
     checks = []
     observations = []
     test = TestCase()
-    with TemporaryDirectory(prefix="tkos-a1-cli-selfcheck-") as temp, ExitStack() as stack:
+    with TemporaryDirectory(prefix="world-a1-cli-selfcheck-") as temp, ExitStack() as stack:
         guards = [stack.enter_context(patch(name, side_effect=AssertionError(
             "offline selfcheck attempted database or process access"))) for name in (
                 "psycopg.connect", "psycopg.Connection.connect",

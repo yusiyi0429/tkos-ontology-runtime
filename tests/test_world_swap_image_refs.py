@@ -507,7 +507,7 @@ def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool
                                               for p in sorted(build.iterdir())), encoding="utf-8")
     backup = app / "backups" / "20261112T0900"
     backup.mkdir(parents=True)
-    for name, text in (("tkos_example-20261112T090000Z.dump.enc", "synthetic"), ("manifest.json", "{}"),
+    for name, text in (("world_example-20261112T090000Z.dump.enc", "synthetic"), ("manifest.json", "{}"),
                        ("schema-migrations.tsv", "0001_x.sql\n")):
         (backup / name).write_text(text, encoding="utf-8")
     seal(backup)
@@ -567,7 +567,7 @@ def test_h6_takes_the_newest_h2_backup_even_when_a_daily_dump_is_newer(tmp_path)
     host, app, env = swap_host(tmp_path, OLD_DEPLOY)
     daily = app / "backups" / "daily"
     daily.mkdir()
-    (daily / "tkos_example-20261128T010000Z.dump.enc").write_text("synthetic", encoding="utf-8")
+    (daily / "world_example-20261128T010000Z.dump.enc").write_text("synthetic", encoding="utf-8")
     output, _ = stop_at_preflight(host, env)
     assert "最新备份：20261112T0900" in output
 
@@ -578,7 +578,7 @@ def refused_for_backup(host: Path, env: dict) -> str:
     return done.stdout
 
 
-@pytest.mark.parametrize("left", [[], ["fingerprint-before.json", "tkos_example-20261128T010000Z.dump.enc"]],
+@pytest.mark.parametrize("left", [[], ["fingerprint-before.json", "world_example-20261128T010000Z.dump.enc"]],
                          ids=["stopped-early", "inconsistent"])
 def test_h6_refuses_when_the_newest_h2_run_did_not_finish(tmp_path, left):
     """最新的那趟 h2 停下或 INCONSISTENT（没写 manifest.json）：h6 不退回去用更早的那份。"""
@@ -596,7 +596,7 @@ def test_h6_refuses_an_old_h2_backup_whose_dump_the_retention_deleted(tmp_path):
     """40 天前的 h2 目录，导出被 prune --apply 删了：删文件会刷新目录的修改时间，h6 不能因此当它是新备份。"""
     host, app, env = swap_host(tmp_path, OLD_DEPLOY)
     backup = app / "backups" / "20261112T0900"
-    (backup / "tkos_example-20261001T000000Z.dump.enc").write_text("synthetic", encoding="utf-8")
+    (backup / "world_example-20261001T000000Z.dump.enc").write_text("synthetic", encoding="utf-8")
     seal(backup)
     (app / "backup-keys").mkdir()
     old = time.time() - 40 * 86400
@@ -605,13 +605,13 @@ def test_h6_refuses_an_old_h2_backup_whose_dump_the_retention_deleted(tmp_path):
     pruned = subprocess.run(["/bin/sh", str(ROOT / "deploy" / "offline-release" / "db_backup.sh"), "prune", "--apply"],
                             capture_output=True, text=True, check=False,
                             env={**env, "BACKUP_DIR": str(app / "backups"), "BACKUP_KEY_DIR": str(app / "backup-keys")})
-    assert pruned.returncode == 0 and not (backup / "tkos_example-20261001T000000Z.dump.enc").exists(), pruned.stdout
+    assert pruned.returncode == 0 and not (backup / "world_example-20261001T000000Z.dump.enc").exists(), pruned.stdout
     refused_for_backup(host, env)
 
 
 def test_h6_refuses_a_fresh_h2_backup_whose_dump_is_gone(tmp_path):
     host, app, env = swap_host(tmp_path, OLD_DEPLOY)
-    (app / "backups" / "20261112T0900" / "tkos_example-20261112T090000Z.dump.enc").unlink()
+    (app / "backups" / "20261112T0900" / "world_example-20261112T090000Z.dump.enc").unlink()
     refused_for_backup(host, env)
 
 
@@ -645,7 +645,7 @@ elif sub[:1] == ["psql"]:
         print("PostgreSQL 17\\t100\\tUTC\\tUTF8\\tC.UTF-8\\t0.8.0")
 elif sub[:1] == ["dump"] and os.environ["DEPLOYED"] == "old":
     target = os.path.join(os.environ["APP"], "backups", sub[1])
-    name = "tkos_example-20261128T000000Z.dump"
+    name = "world_example-20261128T000000Z.dump"
     with open(os.path.join(target, name), "wb") as f:
         f.write(b"plain dump")
     with open(os.path.join(target, name + ".toc"), "w") as f:
@@ -659,9 +659,9 @@ elif sub[:1] == ["dump"]:
     sys.exit(subprocess.run(["/bin/sh", os.environ["DB_BACKUP_SH"], *sub], env={
         **os.environ, "PATH": os.environ["SHIMS"] + ":/usr/bin:/bin:/usr/sbin:/sbin",
         "BACKUP_DIR": app + "/backups", "BACKUP_KEY_DIR": app + "/backup-keys",
-        "POSTGRES_EXPECTED_HOST": "db.example", "POSTGRES_EXPECTED_PORT": "5432", "POSTGRES_EXPECTED_DB": "tkos_example",
-        "POSTGRES_EXPECTED_ROLE_BACKUP": "tkos_example_backup",
-        "POSTGRES_BACKUP_URL": "postgresql://tkos_example_backup:Synthetic123@db.example:5432/tkos_example"}).returncode)
+        "POSTGRES_EXPECTED_HOST": "db.example", "POSTGRES_EXPECTED_PORT": "5432", "POSTGRES_EXPECTED_DB": "world_example",
+        "POSTGRES_EXPECTED_ROLE_BACKUP": "world_example_backup",
+        "POSTGRES_BACKUP_URL": "postgresql://world_example_backup:Synthetic123@db.example:5432/world_example"}).returncode)
 else:
     sys.exit(9)
 """
@@ -784,7 +784,7 @@ def run_h1(tmp_path: Path, new_version: str | None, live_openapi: str, openapi_v
 
 
 def openapi(version) -> str:
-    return json.dumps({"openapi": "3.1.0", "info": {"title": "TKOS Memory Service", "version": version}})
+    return json.dumps({"openapi": "3.1.0", "info": {"title": "World Memory Service", "version": version}})
 
 
 def test_h1_stops_when_the_new_package_has_the_live_service_version(tmp_path):

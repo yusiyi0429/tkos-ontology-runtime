@@ -37,7 +37,7 @@ types:
     rationale_required: false
   ManagementMethod:
     label_zh: 管理方法
-    definition: TKOS 等可复用经营方法
+    definition: World 等可复用经营方法
     required_content: [method_family, core_practice]
     rationale_required: true
   Outcome:

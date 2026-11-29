@@ -1,6 +1,6 @@
 # 独立 Runtime 验收
 
-本目录只管理 `world-ontology-acceptance` 项目的 PostgreSQL/pgvector 与 MinIO。不会读取现有 `.env`，不会复用、停止或修改 `tkos-target-local` 的容器、网络和卷。API/Worker 由验收程序作为本机 Python 子进程运行；这是独立本地验收配置。
+本目录只管理 `world-ontology-acceptance` 项目的 PostgreSQL/pgvector 与 MinIO。不会读取现有 `.env`，不会复用、停止或修改 `world-target-local` 的容器、网络和卷。API/Worker 由验收程序作为本机 Python 子进程运行；这是独立本地验收配置。
 
 ## 一次完整验收
 

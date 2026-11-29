@@ -1,4 +1,4 @@
-"""Infrastructure-only durable task runtime for TKOS Memory Service.
+"""Infrastructure-only durable task runtime for World Memory Service.
 
 This package intentionally does not expose Ontology or Working Memory writes.
 Business Actions remain governed by their own future authority kernel.

@@ -22,7 +22,7 @@
 # 首次装：先手动补跑 11/11 起的汇总，再 run.sh --dry-run 看计划，第一次真删之前经本人同意。11/11 那天要在
 # 12/11 0 点（新加坡）之前补完，过了它就进了删除范围，daily.py 不再算。补跑（--to 不给就是到昨天；套着 flock，
 # 别和定时任务同时写同一个月的文件）：
-#   APP=/srv/app/apps/world-ontology-prod; JOB=$APP/ops/langfuse-daily; KEYS=/home/memory-service/.tkos/langfuse
+#   APP=/srv/app/apps/world-ontology-prod; JOB=$APP/ops/langfuse-daily; KEYS=/home/memory-service/.world/langfuse
 #   install -d -m 0770 "$JOB/data"
 #   flock "$JOB/.lock" docker run --rm --entrypoint python --read-only --tmpfs /tmp --network bridge --user "memory-service:$(id -g)" \
 #     -v "$JOB/code:/job/code:ro" -v "$JOB/data:/job/data" \
@@ -51,7 +51,7 @@ echo "== $(date -Is) start ${APPLY:-dry-run}"
 [ -f "$JOB/langfuse-secret-key" ] || { echo "$(date -Is) 没有 $JOB/langfuse-secret-key（定时任务自己的私钥），没跑"; exit 1; }
 
 IMAGE=$(docker inspect -f '{{.Config.Image}}' world-ontology-prod-runtime-api-1)
-KEYS=/home/memory-service/.tkos/langfuse
+KEYS=/home/memory-service/.world/langfuse
 FROM=$(TZ=Asia/Singapore date -d '7 days ago' +%F)  # 最近 7 天：新加坡的今天往前 7 天到昨天
 echo "image: $IMAGE summary-from: $FROM"
 docker run --rm --entrypoint sh --read-only --tmpfs /tmp --network bridge --user "memory-service:$(id -g)" \

@@ -103,7 +103,7 @@ P7 禁止的是一枚凭证被两个人共用；本人的几个工具各用一�
   - 按 ADR-0016，在 Codex 里是 Agent 替本人跑 `world-gate --confirmed`。这条命令走 Codex 的命令沙箱，默认不开网络，可能要本人多批一次网络许可（推断，没在同事机器上核过）。远程 MCP 管不到这一处。
 - **两个 skill**：
   - `world` 里通用的用法说明，可以搬进远程 MCP 初始化时返回的说明（instructions）。Codex 文档写明会读它，Claude Code 是否读未核实。
-  - `tkos-world-daily` 要读本机的会话记录，只能留在本机。
+  - `world-daily` 要读本机的会话记录，只能留在本机。
 - **命令行**：`world`、`world-task-writeback` 留在本机。
 
 ## 决定五：资源边界

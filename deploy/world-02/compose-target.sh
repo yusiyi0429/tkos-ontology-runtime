@@ -6,7 +6,7 @@
 #                      control（MIGRATION_DATABASE_URL ← POSTGRES_MIGRATION_URL），Python 脚本走 migrate
 #                      （DATABASE_URL ← POSTGRES_MIGRATION_URL）：都是迁移身份。连接串只在 compose 的 environment 里，
 #                      不经 -e、不进命令行，这里也不读 .env。
-#   LAB=<实例目录>      自带库（compose.yaml 自带 postgres，tkos-world-02 时期），写法照旧：OUT 默认 $LAB/out，控制面的
+#   LAB=<实例目录>      自带库（compose.yaml 自带 postgres，world-02 时期），写法照旧：OUT 默认 $LAB/out，控制面的
 #                      owner 连接串由 $LAB/.env 拼出、经 -e 传进 migrate 容器。这套自带库的 postgres 没在跑（例如外接
 #                      切换以后的旧项目）就停下，不去连一个已经不在的库。
 # 两种写法下 Python 脚本都是 dcrun --rm --no-deps -v … --entrypoint python migrate /ops/<脚本>.py …，脚本、清单与输出目录

@@ -90,10 +90,10 @@ def test_the_bundle_env_template_covers_the_external_compose_with_standard_names
                                                     "OBJECT_STORE_ENDPOINT", "OBJECT_STORE_BUCKET"))
     admin = load("db_admin")
     for kind in ("app", "migration", "backup"):
-        expected = {"host": "db.example", "port": "5432", "dbname": "tkos_example", "user": f"tkos_example_{kind}"}
+        expected = {"host": "db.example", "port": "5432", "dbname": "world_example", "user": f"world_example_{kind}"}
         url = env[f"POSTGRES_{kind.upper()}_URL"].replace(f"CHANGE_ME_{kind.upper()}_ROLE", expected["user"]).replace(
             f"CHANGE_ME_{kind.upper()}_PASSWORD", "Synthetic123").replace("CHANGE_ME_DB_HOST", "db.example").replace(
-            "CHANGE_ME_DB_NAME", "tkos_example")
+            "CHANGE_ME_DB_NAME", "world_example")
         assert admin.url_problems(kind, url, expected) == []
 
 
@@ -223,8 +223,8 @@ def run_db_backup(tmp_path: Path, operation: str, clients: tuple[str, ...]) -> s
         (bin_dir / program).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         (bin_dir / program).chmod(0o755)
     env = {"PATH": str(bin_dir), "POSTGRES_EXPECTED_HOST": "db.example", "POSTGRES_EXPECTED_PORT": "5432",
-           "POSTGRES_EXPECTED_DB": "tkos_example", "POSTGRES_EXPECTED_ROLE_BACKUP": "tkos_example_backup",
-           "POSTGRES_BACKUP_URL": "postgresql://tkos_example_backup:Synthetic123@db.example:5432/tkos_example"}
+           "POSTGRES_EXPECTED_DB": "world_example", "POSTGRES_EXPECTED_ROLE_BACKUP": "world_example_backup",
+           "POSTGRES_BACKUP_URL": "postgresql://world_example_backup:Synthetic123@db.example:5432/world_example"}
     return subprocess.run(["/bin/sh", str(RELEASE / "db_backup.sh"), operation], capture_output=True, text=True,
                           check=False, env=env)
 

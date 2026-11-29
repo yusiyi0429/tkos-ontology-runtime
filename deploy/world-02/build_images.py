@@ -28,7 +28,7 @@ deploy/offline-release/prepare_wheelhouse.py 同一个镜像与平台标签）�
 
 用法：
   python3 deploy/world-02/build_images.py --commit origin/main --release 20261110.1 --arch amd64 \\
-      --output-dir ~/tkos-world-02-build [--wheel-cache <已有 wheelhouse 目录>]
+      --output-dir ~/world-02-build [--wheel-cache <已有 wheelhouse 目录>]
 产物在 <输出目录>/world-ontology-<发布号>-<架构>/：
   world-ontology-<发布号>-src.tar.gz            提交源码，主机上解到 releases/<发布号>/src
   world-ontology-<发布号>-<架构>-images.tar.gz   两个镜像（runtime 带 mcp 那个名字）的 docker save（gzip）

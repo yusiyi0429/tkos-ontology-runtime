@@ -51,7 +51,7 @@
 .venv/bin/python -m pytest -q acceptance/narrative/test_provision_local_reader.py
 ```
 
-该工具只接受本仓库 `convergence-*/state.json`，state 与同目录报告须为当前用户所有的 `0600` 普通文件。报告必须 `status=passed`，明确启用两源保全合并且插入后、重放后、迁移后的三个 53 表联合保全检查全部通过；state 必须选择 `memory_plus_aw_history`，并且仅有一个 `primary_scope`。三个 DSN 必须是同一 loopback 上的 `tkos_convergence_*` 库。工具使用该私有 state 中的本地管理员连接，在事务内锁定并检查全部 `gov_*` 表为空，避免 RLS 把既有权限隐藏成空库。
+该工具只接受本仓库 `convergence-*/state.json`，state 与同目录报告须为当前用户所有的 `0600` 普通文件。报告必须 `status=passed`，明确启用两源保全合并且插入后、重放后、迁移后的三个 53 表联合保全检查全部通过；state 必须选择 `memory_plus_aw_history`，并且仅有一个 `primary_scope`。三个 DSN 必须是同一 loopback 上的 `world_convergence_*` 库。工具使用该私有 state 中的本地管理员连接，在事务内锁定并检查全部 `gov_*` 表为空，避免 RLS 把既有权限隐藏成空库。
 
 它仅创建 scope、domain、agent principal、AGENT assignment、credential digest、读取 policy 各一行。assignment 严格 24 小时，policy 仅含 `read` 和 `read_legacy_context`；不会调用 `seed_scope`，不会生成治理对象或权威业务事实。Bearer 只保存回原私有 state，不打印到命令行。再次调用明确拒绝已有 reader；工具不会续期、扩权或覆盖凭据。若数据库提交后保存 state 失败，会拒绝后续重建身份，需要新的隔离恢复运行。
 
@@ -62,7 +62,7 @@
   .runtime-acceptance/convergence-<run-id>/state.json
 ```
 
-脚本要求 state 位于本仓库 `.runtime-acceptance/convergence-*/`，权限不向 group/other 开放，且 `local_only=true`；DSN 必须指向 loopback、数据库名称必须以 `tkos_convergence_` 开头。必要字段为 `APP_DATABASE_URL`、`tenant_id`、`company_id`、`scope_id`、`domain_id` 和 `reader_token`；可提供 `reader_principal_id` 以核对实际身份。脚本不会使用 `seed_scope`、创建业务对象、授予角色、访问远程服务或重启共享数据库。
+脚本要求 state 位于本仓库 `.runtime-acceptance/convergence-*/`，权限不向 group/other 开放，且 `local_only=true`；DSN 必须指向 loopback、数据库名称必须以 `world_convergence_` 开头。必要字段为 `APP_DATABASE_URL`、`tenant_id`、`company_id`、`scope_id`、`domain_id` 和 `reader_token`；可提供 `reader_principal_id` 以核对实际身份。脚本不会使用 `seed_scope`、创建业务对象、授予角色、访问远程服务或重启共享数据库。
 
 它从已恢复数据当前代的 confirmed 叶节点中选择至少 10 个带已有向量的对象；不足时准确记录实际数量。节点名称及用于区分同名对象的内部标识只作为私有 query 留在进程内。该节点已有 embedding 作为固定向量，一路交给真实旧 `query → ContextPack → render_narrative`，另一路由 loopback HTTP 回放给新 Narrative 接口。比较项包括完整 Pack SHA-256、每个来源引用及解析状态、主路径/旁支数量、根陈述与原始背景正文。新增治理事实不混入旧背景的等价判断。
 

@@ -66,7 +66,7 @@ def compare(off: dict[str, dict], enforce: dict[str, dict]) -> dict:
         rows.append({'question': key, 'recall': {'off': before['recall'], 'enforce': after['recall']},
                      'chars': {'off': before['chars'], 'enforce': after['chars']}, 'differs': differs,
                      'cross_unit_decoys': after['cross_unit_decoys'], 'withheld': after['withheld']})
-    return {'format': 'tkos-world-02-read-isolation-why/0.1', 'totals': totals, 'questions': rows}
+    return {'format': 'world-02-read-isolation-why/0.1', 'totals': totals, 'questions': rows}
 
 
 def run(env_file: Path, seeded_private: Path, seeded_output: Path, private: Path, output: Path) -> dict:

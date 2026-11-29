@@ -22,7 +22,7 @@ def test_the_work_item_migration_does_not_promote_existing_reporting_readers(scr
     for path in paths:
         path.unlink()
     migrate(url)
-    reader, writer = "tkos_workflow_reader_" + uuid4().hex[:8], "tkos_workflow_writer_" + uuid4().hex[:8]
+    reader, writer = "world_workflow_reader_" + uuid4().hex[:8], "world_workflow_writer_" + uuid4().hex[:8]
     admin_url = make_conninfo(os.environ.get("TEST_ADMIN_DATABASE_URL", DATABASE_URL), dbname="postgres")
     with psycopg.connect(admin_url, autocommit=True) as admin:
         for role in (reader, writer):

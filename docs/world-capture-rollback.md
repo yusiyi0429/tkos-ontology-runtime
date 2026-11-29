@@ -96,7 +96,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 
 ## 4. 本人在组件里的操作
 
-1. **装回组件。** 用下线前另存的 `World Capture Internal Trial.app`（`~/tkos-backups/world-capture-component-20261118/`），放回 `~/Applications/`，按完整路径打开。按名字打开，可能会开到工作树里的测试构建。手上没有、`packages/world-capture-host/` 也已经删了的话，照组件 README 的构建办法，在提交 `646aec6` 上重新构建。构建要 `WORLD_CAPTURE_ORIGIN`（`trial.config.cjs`），产物落在构建所在检出的 `artifacts/world-capture-internal/` 下。
+1. **装回组件。** 用下线前另存的 `World Capture Internal Trial.app`（`~/world-backups/world-capture-component-20261118/`），放回 `~/Applications/`，按完整路径打开。按名字打开，可能会开到工作树里的测试构建。手上没有、`packages/world-capture-host/` 也已经删了的话，照组件 README 的构建办法，在提交 `646aec6` 上重新构建。构建要 `WORLD_CAPTURE_ORIGIN`（`trial.config.cjs`），产物落在构建所在检出的 `artifacts/world-capture-internal/` 下。
 2. **重新登录。** 在组件里点「连接 world」，在浏览器里登录。组件领的是它自己的新凭证，存进钥匙串，和插件那边的 world 登录无关。`account.json` 还在的话，复用原来注册的 client（组件 README「登录与凭据」）。
 3. **沿用 `7fc5a7be…`。** 登录后，窗口应当直接显示原来的来源：Claude Code、原开始日期、所选任务，状态是「采集已停止」。
    - **只点这一栏的「开始采集」**（`renderer.mjs:78` → `main.mjs:193` → `host.enable`）。
@@ -144,7 +144,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
   - `settings.json` 一没，组件会起一个新的设备 id（`host.mjs:178`）。来源标识就和 `7fc5a7be…` 对不上，只能新建选择，已送出的会再进一次 world。
   - 检查点一没，组件就从历史起点全部重读、重判，撞冲突，整个来源停住。
   - 下线时「删钥匙串条目」照做：凭证要吊销，删的是钥匙串，不是这个目录。
-- **留一份最后的组件构建。** 下线把 `~/Applications/World Capture Internal Trial.app` 移走之前，先复制一份到别处。11/18 下线时已另存 0.1.8 到 `~/tkos-backups/world-capture-component-20261118/World Capture Internal Trial.app`。
+- **留一份最后的组件构建。** 下线把 `~/Applications/World Capture Internal Trial.app` 移走之前，先复制一份到别处。11/18 下线时已另存 0.1.8 到 `~/world-backups/world-capture-component-20261118/World Capture Internal Trial.app`。
 
 ## 8. 本人定的
 

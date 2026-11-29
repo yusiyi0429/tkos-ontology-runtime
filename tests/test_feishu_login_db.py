@@ -270,7 +270,7 @@ def test_feishu_unavailable_says_so_and_spends_the_state(seeded):
     seeded["feishu"].codes[code] = None
     answer = _callback(client, state, code)
     assert answer.status_code == 400 and "飞书登录暂时不可用" in answer.text and "用飞书登录" in answer.text
-    client.cookies.set(f"tkos_feishu_{hashlib.sha256(state.encode()).hexdigest()[:16]}", state, path="/oauth/feishu")
+    client.cookies.set(f"world_feishu_{hashlib.sha256(state.encode()).hexdigest()[:16]}", state, path="/oauth/feishu")
     again = _callback(client, state, seeded["feishu"].code_for(seeded["union"], seeded["email"]))
     assert again.status_code == 400 and "登录超时了" in again.text
 
@@ -281,7 +281,7 @@ def test_the_state_is_one_use_bound_to_its_cookie_and_expires(seeded):
     client_id = _register(client)
     _, login_url = _authorize(client, client_id)
     state = _start(client, login_url)
-    cookie = f"tkos_feishu_{hashlib.sha256(state.encode()).hexdigest()[:16]}"
+    cookie = f"world_feishu_{hashlib.sha256(state.encode()).hexdigest()[:16]}"
     stranger = _client()  # 没有这个 cookie 的浏览器
     assert _callback(stranger, state, seeded["feishu"].code_for(seeded["union"], seeded["email"])).status_code == 400
     swapped = _client()  # 换了 state：cookie 名对得上、值不对
@@ -380,7 +380,7 @@ def test_start_is_rate_limited_per_requester_and_clears_spent_states(seeded):
 def test_a_forged_state_never_reaches_feishu_and_the_callback_is_rate_limited(seeded):
     client = _client()
     forged = "synthetic-forged-" + uuid4().hex
-    client.cookies.set(f"tkos_feishu_{hashlib.sha256(forged.encode()).hexdigest()[:16]}", forged, path="/oauth/feishu")
+    client.cookies.set(f"world_feishu_{hashlib.sha256(forged.encode()).hexdigest()[:16]}", forged, path="/oauth/feishu")
     answers = [_callback(client, forged, "synthetic-unknown-code") for _ in range(11)]
     assert all(answer.status_code == 400 for answer in answers)
     assert "登录超时了" in answers[0].text and "尝试太频繁" in answers[-1].text

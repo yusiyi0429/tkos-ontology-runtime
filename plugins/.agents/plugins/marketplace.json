@@ -1,5 +1,5 @@
 {
-  "name": "tkos-world",
+  "name": "world",
   "interface": { "displayName": "ExampleOrg world" },
   "plugins": [
     {

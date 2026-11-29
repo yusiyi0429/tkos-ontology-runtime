@@ -4,7 +4,7 @@ r"""已切换到本机采集的人，日终查本机采集的漏。只读 world-
 
     python collect_sessions.py --capture-check --date 2026-11-17
 
-状态目录是 ~/.tkos-world/capture（Windows 是 %USERPROFILE%\.tkos-world\capture），和钩子一样认 TKOS_CAPTURE_HOME。
+状态目录是 ~/.world/capture（Windows 是 %USERPROFILE%\.world\capture），和钩子一样认 WORLD_CAPTURE_HOME。
 check() 交回：
 - selections：要在 world 里核的来源选择。本机 config.json 里每种 Agent 合用的一项；一项都没有时（还在用 World Capture
   组件，或这台机器不采集），退回 daily.json 的 capture_switch.selection_id。

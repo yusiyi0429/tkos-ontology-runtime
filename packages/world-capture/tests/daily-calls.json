@@ -6,17 +6,12 @@
     "/world-daily补上周五",
     "<command-name>/world:world-daily</command-name>",
     "<command-name>/world-daily</command-name>",
-    "$tkos-world-daily 定时运行",
-    "/tkos-world-daily",
-    "<command-name>/tkos-world-daily</command-name>",
-    "/skill:world-daily",
-    "/skill:tkos-world-daily 定时运行"
+    "/skill:world-daily"
   ],
   "not_daily": [
     "/world-daily-notes 整理",
     "$my-world-daily 整理",
     "/world:world-daily-notes",
-    "$tkos-world-daily-notes 整理",
     "<command-name>/world:world-daily-notes</command-name>",
     "/skill:world-daily-notes"
   ]

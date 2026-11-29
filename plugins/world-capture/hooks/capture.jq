@@ -93,10 +93,10 @@ def skill_directory($name):
   contains("Base directory for this skill: ")
   and test("(?<![^" + eol + "])Base directory for this skill: [^" + eol + "]*[\\\\/]" + $name + "[" + ws + "]*(?![^" + eol + "])");
 def daily_request:
-  (ltrim_js | test("\\A[$/](?:tkos-|world:|skill:(?:tkos-)?)?world-daily(?![A-Za-z0-9_-])"))
-  or (contains("<command-name>/") and test("<command-name>/(?:tkos-|world:)?world-daily</command-name>"))
-  or skill_directory("(?:tkos-)?world-daily")
-  or (ltrim_js | test("\\A<skill name=\"(?:tkos-)?world-daily\""));
+  (ltrim_js | test("\\A[$/](?:world:|skill:)?world-daily(?![A-Za-z0-9_-])"))
+  or (contains("<command-name>/") and test("<command-name>/(?:world:)?world-daily</command-name>"))
+  or skill_directory("world-daily")
+  or (ltrim_js | test("\\A<skill name=\"world-daily\""));
 def extract_request:
   (ltrim_js | test("\\A[$/](?:world:|skill:)?world-source-extract(?![A-Za-z0-9_])"))
   or (contains("<command-name>/") and test("<command-name>/(?:world:)?world-source-extract</command-name>"))

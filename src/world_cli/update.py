@@ -8,7 +8,7 @@
   MCP 启动时也用这里的 server_version 与 version_note 比一次版本，不同就提示（见 world_mcp.server）。
 - 版本相同不下载 wheel，也不调 pip。
 
-- 凭证依次取 WORLD_TOKEN、WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，只用来认证这两次读，不打印。
+- 凭证依次取 WORLD_TOKEN、WORLD_AGENT_TOKEN、~/.world/agent.token，只用来认证这两次读，不打印。
   碰到 401 换下一枚（例如 shell 里的 WORLD_TOKEN 还是吊销了的旧凭证），并说出哪一处被拒：命令行与 world-gate
   还会读到它，得把被拒的那一处改掉。
 - Windows：正在运行的 exe 换不掉（pip 自己在 Windows 上也要 `python -m pip` 才能升级），pip 换到一半失败会在
@@ -40,8 +40,8 @@ def credentials() -> list[tuple[str, str]]:
     """(来处, 凭证)：三处里不空的，按顺序；同一枚只留最先的来处。"""
     found = [(name, os.environ.get(name, "").strip()) for name in ("WORLD_TOKEN", "WORLD_AGENT_TOKEN")]
     try:
-        found.append(("~/.tkos-world/agent.token",
-                      (Path.home() / ".tkos-world" / "agent.token").read_text(encoding="utf-8").strip()))
+        found.append(("~/.world/agent.token",
+                      (Path.home() / ".world" / "agent.token").read_text(encoding="utf-8").strip()))
     except OSError:
         pass
     unique: list[tuple[str, str]] = []
@@ -135,7 +135,7 @@ def run(url: str, candidates: list[tuple[str, str]], allow_downgrade: bool = Fal
                 rejected.append(source)
             if response.status_code == 401:
                 print(f"world update：HTTP 401，{'、'.join(rejected)} 里的凭证都被拒。换成维护方新发的那一枚，"
-                      "存进 ~/.tkos-world/agent.token，开新终端再跑。", file=sys.stderr)
+                      "存进 ~/.world/agent.token，开新终端再跑。", file=sys.stderr)
                 return 1
             if rejected:
                 print(f"world update：{'、'.join(rejected)} 里的凭证被拒（HTTP 401），这次改用 {source} 里的。"

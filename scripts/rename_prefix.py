@@ -90,6 +90,19 @@ GROUPS: dict[str, list[Rule]] = {
         (r"tkos-runtime-a1", "world-runtime-a1"),
         (r"(?<![\w-])tkos-(world|method|workspace|contract-a)-(?=\d+\.\d|\$|\{)", r"\1-"),
     ],
+    # 插件、本机来源增量库与客户端目录；插件目录只在本组整体改
+    "plugin": [
+        (r"@tkos-world-local(?![-\w])", "@world-local"),
+        (r"@tkos-world(?![-\w])", "@world"),
+        (r"(?<=cache[/\\])tkos-world(?=[/\\])", "world"),
+        (r"tkos-world(?=[/\\]world)", "world"),
+        (r"tkos-ontology-runtime", "world-ontology"),
+        (r"\.tkos-world", ".world"),
+        (r"@tkos/world-capture", "@world-ontology/world-capture"),
+        (r"tkos-world-marketplace", "world-marketplace"),
+        (r"tkos-daily", "world-daily"),
+        (r"tkos-capture\.json", "world-capture.json"),
+    ],
 }
 
 # 归某一组整体改的路径：只在开了那一组时处理，并且一次套上全部各组的规则。
@@ -106,7 +119,8 @@ OWNED: dict[str, tuple[str, ...]] = {
     "plugin": ("plugins/", "packages/world-capture/", "tests/world-capture/",
                "scripts/publish_world_marketplace.py", "tests/test_world_marketplace_publish.py",
                "tests/test_world_plugin_manifest.py", "tests/test_world_daily_capture_check.py",
-               "tests/test_world_capture_sources_db.py", "tests/test_world_source_runs_db.py"),
+               "tests/test_world_capture_sources_db.py", "tests/test_world_source_runs_db.py",
+               "tests/test_world_daily_skill.py"),
 }
 SKIP = {"README.md", "scripts/rename_prefix.py"}
 # 别的应用读的名字，不归本仓库改：Clark（acceptance/clark_v02 拉起的 Next 应用）读的环境变量与会话 cookie。

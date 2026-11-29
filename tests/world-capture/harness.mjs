@@ -34,7 +34,7 @@ const KEEP = windows ? ['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHE
 export function environment(s, extra = {}) {
   const env = {};
   for (const name of KEEP) if (process.env[name] !== undefined) env[name] = process.env[name];
-  Object.assign(env, { HOME: s.profile, USERPROFILE: s.profile, TKOS_CAPTURE_HOME: s.home, TKOS_CAPTURE_FOREGROUND: '1',
+  Object.assign(env, { HOME: s.profile, USERPROFILE: s.profile, WORLD_CAPTURE_HOME: s.home, WORLD_CAPTURE_FOREGROUND: '1',
     PATH: [s.bin, ...SYSTEM_PATH].join(delimiter) }, windows ? { APPDATA: join(s.profile, 'AppData', 'Roaming') } : {}, extra);
   for (const [key, value] of Object.entries(extra)) if (value === undefined) delete env[key];
   return env;
@@ -49,7 +49,7 @@ export function invocationOf(...args) {
 }
 
 // 让这台 Mac 显得不受支持：报一个低于 15 的系统版本。
-export const UNSUPPORTED = { env: { TKOS_CAPTURE_OS_VERSION: '14.7.1' }, reason: 'macos_too_old' };
+export const UNSUPPORTED = { env: { WORLD_CAPTURE_OS_VERSION: '14.7.1' }, reason: 'macos_too_old' };
 
 // real 为假时路径保留系统临时目录本来的写法（Mac 上 /var 是指向 /private/var 的符号链接，读取测试要经过它）。
 export function sandboxRoot(prefix, { real = true } = {}) {
@@ -84,16 +84,16 @@ export function sandbox(t, { agents = ['claude', 'codex'], skill = SKILL, config
   const root = sandboxRoot('world-capture-round-');
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const s = { root, profile: join(root, 'profile'), sessions: join(root, 'sessions'), bin: join(root, 'bin'), stub: join(root, 'stub') };
-  s.home = join(s.profile, '.tkos-world', 'capture');
+  s.home = join(s.profile, '.world', 'capture');
   s.transcript = { claude: join(s.sessions, 'claude.jsonl'), codex: join(s.sessions, 'codex.jsonl') };
   for (const dir of [s.profile, s.sessions, s.bin, s.stub, s.home]) mkdirSync(dir, { recursive: true });
-  const claudeWorld = join(s.profile, '.claude', 'plugins', 'cache', 'tkos-world', 'world', '0.12.4');
+  const claudeWorld = join(s.profile, '.claude', 'plugins', 'cache', 'world', 'world', '0.12.4');
   install(claudeWorld, skill);
   writeFileSync(join(s.profile, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: {
-    'world@tkos-world': [{ scope: 'user', installPath: claudeWorld, version: '0.12.4' }] } }));
+    'world@world': [{ scope: 'user', installPath: claudeWorld, version: '0.12.4' }] } }));
   s.claudeWorld = claudeWorld;
-  install(join(s.profile, '.codex', 'plugins', 'cache', 'tkos-world', 'world', '0.9.0'), skill);
-  install(join(s.profile, '.codex', 'plugins', 'cache', 'tkos-world', 'world', '0.12.4'), skill);
+  install(join(s.profile, '.codex', 'plugins', 'cache', 'world', 'world', '0.9.0'), skill);
+  install(join(s.profile, '.codex', 'plugins', 'cache', 'world', 'world', '0.12.4'), skill);
   if (config) writeFileSync(join(s.home, 'config.json'), JSON.stringify({ device_id: device, agents: Object.fromEntries(agents.map(agent => [agent, {
     selection_id: SELECTION[agent], selection_version: 1, source_id: `local-capture-${agent}-${device}`, format: FORMAT[agent],
     history_from: FROM, confirmed_at: FROM, folder: s.sessions }])) }));

@@ -2,7 +2,7 @@
 
 只读本机文件、只用标准库，不联网。每个会话列出工作目录、时间段、你的请求与每轮最后的答复；
 每条截断，疑似密钥与凭证隐去。子 Agent 会话、Claude Code 的旁支对话不列。日进展任务自己的运行
-（以 $world-daily、/world:world-daily 或老技能的 $tkos-world-daily、/tkos-world-daily 调起、载入了这个 skill，
+（以 $world-daily、/world:world-daily 调起、载入了这个 skill，
 或写了「【日进展」开头的外部事件）从那一刻起到下一条你的请求为止都不列，免得把写过的内容再当进展；
 同一会话里在它之前、之后的工作照列。
 
@@ -14,7 +14,7 @@
 Codex 读 ~/.codex/sessions/<年>/<月>/<日>/*.jsonl（当天与前一天的目录，前一天开的会话可能延续到今天）
 与 ~/.codex/archived_sessions；Claude Code 读 ~/.claude/projects/*/*.jsonl。按每行的 timestamp 过滤到这一天。
 
-~/.tkos-world/daily.json 里写了 session_dirs 的，只列工作目录在这些目录（含子目录）下的会话，条目可以用 * ? 通配；
+~/.world/daily.json 里写了 session_dirs 的，只列工作目录在这些目录（含子目录）下的会话，条目可以用 * ? 通配；
 不写就全列。写在 daily.json 里，插件更新换 skill 时不会冲掉。
 """
 from __future__ import annotations
@@ -31,13 +31,13 @@ import runpy
 import sys
 from typing import Any, Iterator, Optional
 
-# 技能目录名；老技能 tkos-world-daily 在 11/20 下线前还会跑，它的运行也要略去
-SKILL_NAMES = ("world-daily", "tkos-world-daily")
+# 技能目录名
+SKILL_NAMES = ("world-daily",)
 # 调起时写的名字：Claude Code 里插件技能带插件名前缀
 CALL_NAMES = (*SKILL_NAMES, "world:world-daily")
 DAILY_EVENT = "【日进展"
 # 同 packages/world-capture/adapters.mjs 的 dailyRequest；两边跑同一份 packages/world-capture/tests/daily-calls.json
-_CALL = re.compile(r"[$/](?:tkos-|world:|skill:(?:tkos-)?)?world-daily(?![\w-])", re.ASCII)
+_CALL = re.compile(r"[$/](?:world:|skill:)?world-daily(?![\w-])", re.ASCII)
 # Claude Code 载入 skill 时注入的目录行；别的 skill 正文提到本 skill 名字不算
 _SKILL_DIRECTORY = re.compile(rf"^Base directory for this skill: .*[\\/](?:{'|'.join(map(re.escape, SKILL_NAMES))})[\\/]?\s*$",
                               re.M)
@@ -300,7 +300,7 @@ def session_dirs(config: Path) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value):
-        raise ValueError(f"{config} 里的 session_dirs 要写成目录的列表，例如 [\"~/TKOS\"]")
+        raise ValueError(f"{config} 里的 session_dirs 要写成目录的列表，例如 [\"~/company\"]")
     return [_norm(item) for item in value]
 
 
@@ -369,8 +369,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--capture-check", action="store_true",
                         help="只输出本机采集查漏的 JSON（已切换到本机采集的人日终用），只读本机采集状态目录")
     parser.add_argument("--capture-home", type=Path,
-                        default=Path(os.environ.get("TKOS_CAPTURE_HOME") or Path.home() / ".tkos-world" / "capture"),
-                        help="本机采集状态目录；默认同 world-capture 的钩子（TKOS_CAPTURE_HOME，否则 ~/.tkos-world/capture）")
+                        default=Path(os.environ.get("WORLD_CAPTURE_HOME") or Path.home() / ".world" / "capture"),
+                        help="本机采集状态目录；默认同 world-capture 的钩子（WORLD_CAPTURE_HOME，否则 ~/.world/capture）")
     parser.add_argument("--date", type=date.fromisoformat, help="哪一天，YYYY-MM-DD；默认今天")
     parser.add_argument("--tz", type=parse_offset, help="时区，例如 +08:00；默认本机时区")
     parser.add_argument("--codex-home", type=Path, default=Path.home() / ".codex")
@@ -378,7 +378,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--max-chars", type=int, default=300, help="每条最多保留的字数")
     parser.add_argument("--max-messages", type=int, default=12, help="每个会话的请求与答复各最多列几条（取最后几条）")
     parser.add_argument("--out", type=Path, help="写进这个文件（UTF-8）而不是标准输出；Windows 控制台中文乱码时用")
-    parser.add_argument("--config", type=Path, default=Path.home() / ".tkos-world" / "daily.json",
+    parser.add_argument("--config", type=Path, default=Path.home() / ".world" / "daily.json",
                         help="日进展配置，读其中的 session_dirs（只列这些目录下的会话）")
     args = parser.parse_args(argv)
     if args.select_dates:

@@ -1,4 +1,4 @@
-name: ${COMPOSE_PROJECT_NAME:-tkos-ontology-runtime}
+name: ${COMPOSE_PROJECT_NAME:-world-ontology}
 
 x-runtime-environment: &runtime-environment
   DATABASE_URL: host=postgres port=5432 dbname=${POSTGRES_DB} user=${POSTGRES_APP_USER} password=${POSTGRES_APP_PASSWORD}

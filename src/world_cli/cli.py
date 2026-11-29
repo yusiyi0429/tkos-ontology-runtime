@@ -186,7 +186,7 @@ def _parser(version: str = AUTO) -> argparse.ArgumentParser:
     claiming = commands.add_parser("claim", help="用一次性邀请码领取本人凭证，私密保存并自检；不需要旧凭证")
     claiming.add_argument("--api", help="服务地址；默认 WORLD_API_URL")
     claiming.add_argument("--invite-file", type=Path, help="私有邀请码文件；不给则在终端隐藏输入")
-    claiming.add_argument("--token-file", type=Path, help="凭证保存位置；默认 ~/.tkos-world/agent.token")
+    claiming.add_argument("--token-file", type=Path, help="凭证保存位置；默认 ~/.world/agent.token")
     return parser
 
 
@@ -249,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
         url, candidates = os.environ.get("WORLD_API_URL", "").strip(), update.credentials()
         if not url or not candidates:
             print("world update：要有 WORLD_API_URL 与凭证（WORLD_TOKEN、WORLD_AGENT_TOKEN "
-                  "或 ~/.tkos-world/agent.token）。", file=sys.stderr)
+                  "或 ~/.world/agent.token）。", file=sys.stderr)
             return 2
         return update.run(url, candidates, allow_downgrade=args.allow_downgrade)
     # 代记只走 HTTP、不属于 Agent 面（契约第 9.3、14 节）：0.2、0.3 的开始、交付虽可代记，这里也不发请求。

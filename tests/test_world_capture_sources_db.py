@@ -93,8 +93,8 @@ def _node(runtime, client, payload):
         pytest.fail("Node 22+ is required for the capture integration.", pytrace=False)
     environment = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG") if key in os.environ}
     # This is a newly provisioned synthetic actor, never an installed Agent's secret.
-    environment["TKOS_CAPTURE_TEST_TOKEN"] = client.headers["authorization"].removeprefix("Bearer ")
-    environment["TKOS_CAPTURE_TEST_URL"] = runtime.url
+    environment["WORLD_CAPTURE_TEST_TOKEN"] = client.headers["authorization"].removeprefix("Bearer ")
+    environment["WORLD_CAPTURE_TEST_URL"] = runtime.url
     try:
         result = subprocess.run([node, "--stack-trace-limit=2", str(DRIVER)], input=json.dumps(payload), env=environment,
                                 text=True, capture_output=True, timeout=45, cwd=ROOT)

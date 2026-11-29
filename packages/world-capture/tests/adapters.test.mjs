@@ -149,8 +149,8 @@ test('pi另一会话碰巧用了同一个短条目id，仍是不同条目', asyn
 test('pi里显式调用待提炼或日进展技能的那一轮不交提炼，相近名字和别的技能照常', async t => {
   const answer = [{ type: 'text', text: '合成答复：已处理。' }];
   const skill = name => `<skill name="${name}" location="/synthetic/skills/${name}/SKILL.md">\nReferences are relative to /synthetic/skills/${name}.\n\n# 合成技能正文\n</skill>`;
-  for (const text of ['/skill:world-source-extract', '/skill:world-daily', '/skill:tkos-world-daily', skill('world-source-extract'),
-    skill('world-daily'), skill('tkos-world-daily'), `${skill('world-daily')}\n\n今天的合成参数`]) {
+  for (const text of ['/skill:world-source-extract', '/skill:world-daily', skill('world-source-extract'),
+    skill('world-daily'), `${skill('world-daily')}\n\n今天的合成参数`]) {
     for (const content of [text, [{ type: 'text', text }]]) {
       const { result, local } = await piCapture(t, piFile([piRow('u1', null, '10', 'user', content), piRow('a1', 'u1', '11', 'assistant', answer)]));
       assert.equal(result.coverage.code, 'no_new_content', text);

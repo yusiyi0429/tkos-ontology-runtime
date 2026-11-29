@@ -1508,9 +1508,9 @@ func roundConfig(config Value, agent, format string) (Value, bool) {
 	return Obj("selection_id", get(e, "selection_id"), "selection_version", get(e, "selection_version"), "source_id", get(e, "source_id")), true
 }
 
-// installedWorld：Claude Code 的 installed_plugins.json 里 world@tkos-world 当前装在哪（用户级优先，取第一个绝对路径）。
+// installedWorld：Claude Code 的 installed_plugins.json 里 world@world 当前装在哪（用户级优先，取第一个绝对路径）。
 func installedWorld(data Value) string {
-	entries := alt(get(get(data, "plugins"), "world@tkos-world"), Arr())
+	entries := alt(get(get(data, "plugins"), "world@world"), Arr())
 	if entries.k != kArray {
 		entries = Arr()
 	}

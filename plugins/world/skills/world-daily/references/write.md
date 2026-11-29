@@ -6,7 +6,7 @@
 
 - 本机会话（必做）：用第 0 步找到的 `<python>` 运行本 skill 目录下的 `scripts/collect_sessions.py`：
   - macOS：`<python> <skill 目录>/scripts/collect_sessions.py`
-  - Windows（PowerShell）：`& <python> <skill 目录>\scripts\collect_sessions.py --out "$env:TEMP\tkos-daily.md"`，再读这个文件（直接打印中文可能乱码）。
+  - Windows（PowerShell）：`& <python> <skill 目录>\scripts\collect_sessions.py --out "$env:TEMP\world-daily.md"`，再读这个文件（直接打印中文可能乱码）。
 
   `<skill 目录>` 是本 skill 所在的文件夹。输出是这一天（本机时区）每个 Codex、Claude Code 会话的工作目录、你的请求与每轮最后的答复，已截断、疑似密钥已隐去；日进展任务自己的运行（包括这一次）已略去，同一会话里前后的工作照列。读到的会话按「收集范围」判，和公司任务无关的整段不用。配置里没有 `session_dirs`、读到的会话里有个人项目或其他公司的项目的，汇报里提醒本人一句：不想让日进展读到这些，可以在配置里加 `session_dirs`。
 - 配置里的 `extra_sources`。

@@ -50,8 +50,8 @@ pip install 'world-ontology[mcp]'     # 从 wheel 安装
 
 ```toml
 [mcp_servers.world]
-command = "/path/to/tkos-ontology-runtime/.venv/bin/world-mcp"
-cwd = "/path/to/tkos-ontology-runtime"
+command = "/path/to/world-ontology/.venv/bin/world-mcp"
+cwd = "/path/to/world-ontology"
 env_vars = ["WORLD_AGENT_TOKEN"]
 tool_timeout_sec = 150   # 写入是 prepare 加 commit 两次请求，每次最长 60 秒
 

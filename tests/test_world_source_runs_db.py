@@ -251,8 +251,8 @@ def test_source_correction_remains_visible_after_original_work_completed(world, 
 
 def _node(runtime, api, data, *, expected_exit=0):
     environment = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG") if key in os.environ}
-    environment["TKOS_CAPTURE_TEST_TOKEN"] = api.headers["authorization"].removeprefix("Bearer ")
-    environment["TKOS_CAPTURE_TEST_URL"] = runtime.url
+    environment["WORLD_CAPTURE_TEST_TOKEN"] = api.headers["authorization"].removeprefix("Bearer ")
+    environment["WORLD_CAPTURE_TEST_URL"] = runtime.url
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(["node", "--stack-trace-limit=2", str(root / "packages/world-capture/tests/run-driver.mjs")],
         input=json.dumps(data), env=environment, text=True, capture_output=True, timeout=45, cwd=root)

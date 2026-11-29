@@ -1,5 +1,5 @@
 {
-  "name": "tkos-world",
+  "name": "world",
   "owner": { "name": "ExampleOrg" },
   "metadata": { "description": "ExampleOrg 成员接入 world 的插件。" },
   "plugins": [

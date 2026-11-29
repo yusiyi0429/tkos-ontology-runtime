@@ -17,8 +17,8 @@ v0.10.0 及以前的包带五个镜像、用自带库的 `compose.yaml` 和 `sta
 选择与目标机器一致的 `linux-amd64` 或 `linux-arm64` 包。先校验下载目录中的 `SHA256SUMS`，再执行：
 
 ```bash
-tar -xzf tkos-ontology-runtime-<版本>-linux-ARCH.tar.gz
-cd tkos-ontology-runtime-<版本>-linux-ARCH
+tar -xzf world-ontology-<版本>-linux-ARCH.tar.gz
+cd world-ontology-<版本>-linux-ARCH
 python3 deploy/offline-release/verify_bundle.py . --load
 ```
 

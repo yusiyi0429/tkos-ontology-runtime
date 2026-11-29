@@ -166,7 +166,7 @@ def test_each_breakage_is_refused_and_names_where(tree, break_it, mentioned):
 
 @pytest.mark.parametrize("where", [SKILL, CAPTURE_README])
 @pytest.mark.parametrize("text,marker", [
-    ("tkos-ontology-runtime", "tkos-ontology-runtime"),
+    ("world-ontology", "world-ontology"),
     ("负责人于斯一", "于斯一"),
     ("见 ADR-0018", "ADR-0018"),
     ("见 #346 的讨论", "#346"),
@@ -180,7 +180,7 @@ def test_private_markers_anywhere_in_the_tree_are_refused(tree, text, marker, wh
     assert marker in reasons
 
 
-@pytest.mark.parametrize("harmless", ["color: #00ff00", "&#8203;", "tkos-world", "#标题"])
+@pytest.mark.parametrize("harmless", ["color: #00ff00", "&#8203;", "world", "#标题"])
 def test_text_that_only_looks_like_a_private_marker_is_not_refused(tree, harmless):
     path = tree / SKILL
     path.write_text(path.read_text(encoding="utf-8") + f"\n{harmless}\n", encoding="utf-8")
@@ -188,7 +188,7 @@ def test_text_that_only_looks_like_a_private_marker_is_not_refused(tree, harmles
 
 
 def test_binary_files_are_not_scanned_for_markers(tree):
-    (tree / "world/skills/blob.bin").write_bytes(b"\xff\xfe tkos-ontology-runtime \x00")
+    (tree / "world/skills/blob.bin").write_bytes(b"\xff\xfe world-ontology \x00")
     publish.check_public_tree(tree)
 
 
@@ -197,7 +197,7 @@ def test_every_problem_is_reported_in_one_refusal(tree):
     edit_json(tree / "world-capture/plugin.json", lambda d: d.update(version="9.9.9"))
     (tree / "NOTES.md").write_text("草稿", encoding="utf-8")
     path = tree / SKILL
-    path.write_text(path.read_text(encoding="utf-8") + "\ntkos-ontology-runtime\n", encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8") + "\nworld-ontology\n", encoding="utf-8")
     reasons = refusal(tree)
     for mentioned in ("world/.codex-plugin/plugin.json", "world-capture/plugin.json", "NOTES.md", SKILL):
         assert mentioned in reasons
@@ -596,7 +596,7 @@ def test_changes_outside_the_server_paths_do_not_block_a_release_after_deploymen
 def test_every_private_side_problem_is_reported_together_and_the_public_clone_is_untouched(world):
     world.append("src/service.py", "changed\n")
     world.write("plugins/NOTES.md", "草稿\n")
-    world.append(PRIVATE_SKILL, "\ntkos-ontology-runtime\n")
+    world.append(PRIVATE_SKILL, "\nworld-ontology\n")
     world.commit("feat: 一次带多个问题的提交")
     reasons = world.refused()
     for mentioned in ("src/service.py", "NOTES.md", SKILL):
@@ -682,7 +682,7 @@ def test_the_cli_prints_the_push_command_and_a_stat_and_exits_zero_in_every_succ
 
 def test_the_cli_lists_every_refusal_reason_and_exits_one(world, capsys):
     world.write("plugins/NOTES.md", "草稿\n")
-    world.append(PRIVATE_SKILL, "\ntkos-ontology-runtime\n")
+    world.append(PRIVATE_SKILL, "\nworld-ontology\n")
     world.commit("feat: 带问题的提交")
     code = publish.main(["--public", str(world.public), "--deployed", world.deployed], private=world.private, validate=accept)
     captured = capsys.readouterr()

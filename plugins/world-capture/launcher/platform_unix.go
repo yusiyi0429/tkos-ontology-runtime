@@ -19,13 +19,13 @@ import (
 )
 
 // supportReason：这台机器上采集能不能工作，不能时 reason 是原因。只支持 macOS 15 以上（本人 11/17 定的）。
-// TKOS_CAPTURE_OS_VERSION 换掉系统版本，只给测试用。
+// WORLD_CAPTURE_OS_VERSION 换掉系统版本，只给测试用。
 func supportReason() (reason, system, version string) {
 	if runtime.GOOS != "darwin" {
 		return "not_macos", runtime.GOOS, ""
 	}
 	system = "Darwin"
-	raw := os.Getenv("TKOS_CAPTURE_OS_VERSION")
+	raw := os.Getenv("WORLD_CAPTURE_OS_VERSION")
 	if raw == "" {
 		out, _ := exec.Command("/usr/bin/sw_vers", "-productVersion").Output()
 		raw = string(out)
@@ -51,11 +51,11 @@ func keepChars(s, allowed string) string {
 }
 
 func stateHome() (string, bool) {
-	if h := os.Getenv("TKOS_CAPTURE_HOME"); h != "" {
+	if h := os.Getenv("WORLD_CAPTURE_HOME"); h != "" {
 		return h, true
 	}
 	if h := os.Getenv("HOME"); h != "" {
-		return h + "/.tkos-world/capture", true
+		return h + "/.world/capture", true
 	}
 	return "", false
 }
@@ -141,11 +141,11 @@ func executable(path string) bool {
 	return path != "" && isFile(path) && syscall.Access(path, 0x1) == nil
 }
 
-// locateProgram：TKOS_CAPTURE_CLAUDE / TKOS_CAPTURE_CODEX 指定的；否则钩子环境里的 PATH（command -v）；再找常见的安装位置。
+// locateProgram：WORLD_CAPTURE_CLAUDE / WORLD_CAPTURE_CODEX 指定的；否则钩子环境里的 PATH（command -v）；再找常见的安装位置。
 func locateProgram(agent string) string {
-	override := os.Getenv("TKOS_CAPTURE_CLAUDE")
+	override := os.Getenv("WORLD_CAPTURE_CLAUDE")
 	if agent == "codex" {
-		override = os.Getenv("TKOS_CAPTURE_CODEX")
+		override = os.Getenv("WORLD_CAPTURE_CODEX")
 	}
 	if override != "" {
 		if executable(override) {
@@ -179,9 +179,9 @@ func locateProgram(agent string) string {
 	return ""
 }
 
-// agentPath：钩子环境里的 PATH（经 TKOS_CAPTURE_AGENT_PATH 传给脱离的进程）。
+// agentPath：钩子环境里的 PATH（经 WORLD_CAPTURE_AGENT_PATH 传给脱离的进程）。
 func agentPath() string {
-	if p := os.Getenv("TKOS_CAPTURE_AGENT_PATH"); p != "" {
+	if p := os.Getenv("WORLD_CAPTURE_AGENT_PATH"); p != "" {
 		return p
 	}
 	return os.Getenv("PATH")
@@ -202,7 +202,7 @@ func codexHome() string {
 }
 
 // worldSkill：已装的 world 插件和它的提炼技能。Claude Code 从 installed_plugins.json 取 installPath（用户级优先，版本升级后目录会变）；
-// Codex 取插件缓存里 tkos-world/world 下版本号最大的目录。
+// Codex 取插件缓存里 world/world 下版本号最大的目录。
 func worldSkill(agent string) (plugin, skill string) {
 	const relative = "/skills/world-source-extract/SKILL.md"
 	if agent == "claude" {
@@ -220,7 +220,7 @@ func worldSkill(agent string) (plugin, skill string) {
 		}
 		return plugin, plugin + relative
 	}
-	cache := codexHome() + "/plugins/cache/tkos-world/world"
+	cache := codexHome() + "/plugins/cache/world/world"
 	version := newestVersion(sortedNames(cache))
 	if version == "" || !isFile(cache+"/"+version+relative) {
 		return "", ""
@@ -378,7 +378,7 @@ func detach(agent, event, path string) {
 	}
 	defer null.Close()
 	cmd := exec.Command(exe, "__worker", agent, event)
-	cmd.Env = append(os.Environ(), "TKOS_CAPTURE_TRANSCRIPT="+path, "TKOS_CAPTURE_AGENT_PATH="+agentPath())
+	cmd.Env = append(os.Environ(), "WORLD_CAPTURE_TRANSCRIPT="+path, "WORLD_CAPTURE_AGENT_PATH="+agentPath())
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, null, null
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if cmd.Start() == nil {

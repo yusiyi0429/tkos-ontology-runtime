@@ -5,7 +5,7 @@
   多余查询参数 422、清单与下载的内容；镜像的 runtime 段留着 wheel，wheel 不再带两个老 skill（A13，11/20 下线）。
 - 客户端：打一个假的 HTTP 面。版本不同才下载并调 pip（没有 pip 就什么都不换），带上已装的 [mcp]；wheel 与清单
   对不上、pip 没装成、服务端没提供客户端时什么都不换；凭证依次取 WORLD_TOKEN、WORLD_AGENT_TOKEN、
-  ~/.tkos-world/agent.token，碰到 401 换下一枚并说出哪一处被拒（同一枚只试一次），都被拒就什么都不换；凭证本身不打印。
+  ~/.world/agent.token，碰到 401 换下一枚并说出哪一处被拒（同一枚只试一次），都被拒就什么都不换；凭证本身不打印。
 - 不碰 ~/.claude/skills 与 ~/.agents/skills：不装、本机已装的老 skill 不动不删；输出里也不再提它们。
 - Windows（假装的）：要换版本而这个包的 exe 正在运行时什么都不装、退出码 2，是 world.exe 自己就给出
   `python -m world_cli.cli update`，是 world-mcp 就请人关掉 Codex 与 Claude Code；版本相同用不到 pip，照常成功。
@@ -182,9 +182,9 @@ class FakeApi:
 def world(tmp_path, monkeypatch):
     """一个装了 Claude Code 与 Codex、凭证只在 agent.token 里的家目录，本机是 0.6.2；pip 只记下命令。"""
     home = tmp_path / "home"
-    for folder in (".claude", ".codex", ".tkos-world"):
+    for folder in (".claude", ".codex", ".world"):
         (home / folder).mkdir(parents=True)
-    (home / ".tkos-world" / "agent.token").write_text("agent-token-for-tests-only\n", encoding="utf-8")
+    (home / ".world" / "agent.token").write_text("agent-token-for-tests-only\n", encoding="utf-8")
     api = FakeApi(wheel_bytes(tmp_path, FILES))
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("WORLD_API_URL", api.url)
@@ -259,8 +259,8 @@ def test_when_every_token_is_rejected_update_names_them_and_changes_nothing(worl
     assert world.api.authorizations == ["Bearer revoked-token", "Bearer agent-token-for-tests-only"]
     assert world.pip == []
     err = capsys.readouterr().err
-    assert "HTTP 401，WORLD_TOKEN、~/.tkos-world/agent.token 里的凭证都被拒" in err
-    assert "存进 ~/.tkos-world/agent.token" in err
+    assert "HTTP 401，WORLD_TOKEN、~/.world/agent.token 里的凭证都被拒" in err
+    assert "存进 ~/.world/agent.token" in err
     assert "revoked-token" not in err and "agent-token-for-tests-only" not in err
 
 
@@ -291,7 +291,7 @@ def test_update_needs_an_address_and_a_token(world, monkeypatch):
     monkeypatch.delenv("WORLD_API_URL")
     assert main(["update"]) == 2
     monkeypatch.setenv("WORLD_API_URL", world.api.url)
-    (world.home / ".tkos-world" / "agent.token").unlink()
+    (world.home / ".world" / "agent.token").unlink()
     assert main(["update"]) == 2
     assert world.api.authorizations == [] and world.pip == []
 

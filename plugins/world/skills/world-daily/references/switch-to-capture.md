@@ -2,7 +2,7 @@
 
 下面核前提用到的 `world_app_sources_*` 同样来自插件的 world 连接；连接不可用时，前提核不了，不写 `capture_switch`。
 
-切换是一项显式配置：`~/.tkos-world/daily.json` 里有 `capture_switch`，第 0 步的脚本就给出 `check_only`；没有就是 `write`。Agent 不得自己判断已切换，也不因为本人启用了持续来源就当作已切换。
+切换是一项显式配置：`~/.world/daily.json` 里有 `capture_switch`，第 0 步的脚本就给出 `check_only`；没有就是 `write`。Agent 不得自己判断已切换，也不因为本人启用了持续来源就当作已切换。
 
 ```json
 "capture_switch": {"confirmed_at": "<本人同意切换的时刻，带时区>", "selection_id": "<本人在 world 确认的本机采集来源选择 id>"}

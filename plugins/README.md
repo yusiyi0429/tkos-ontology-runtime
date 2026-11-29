@@ -6,13 +6,13 @@
 
 ## 在 Claude Code 里安装
 
-1. 安装插件。这条命令会同时登记名为 `tkos-world` 的插件市场。
+1. 安装插件。这条命令会同时登记名为 `world` 的插件市场。
 
    ```sh
    claude plugin install world --marketplace example-org/world-plugin
    ```
 
-2. 打开自动更新。对你的 Agent 说「给 tkos-world 插件市场打开自动更新」。它会在 `~/.claude/settings.json` 的 `extraKnownMarketplaces` 下，给 `tkos-world` 加上 `"autoUpdate": true`，改之前会先问你。不打开的话，第三方市场不会自动更新。
+2. 打开自动更新。对你的 Agent 说「给 world 插件市场打开自动更新」。它会在 `~/.claude/settings.json` 的 `extraKnownMarketplaces` 下，给 `world` 加上 `"autoUpdate": true`，改之前会先问你。不打开的话，第三方市场不会自动更新。
 3. 重启 Claude Code。
 4. 登录 world，只需登录一次：运行 `claude mcp login plugin:world:world`，会打开浏览器。也可以在 MCP 管理界面登录。登录页上点「用飞书登录」，在飞书里确认就行；也可以填邮箱和密码。
 5. 登录后对 Agent 说「核对 world 的身份和可用能力」，看显示的是不是你本人和正确的公司。刚登录的那个对话里 Agent 可能还看不到 world 的工具，再问一次；不行就新开一个对话。
@@ -25,7 +25,7 @@
 
    ```sh
    codex plugin marketplace add example-org/world-plugin
-   codex plugin add world@tkos-world
+   codex plugin add world@world
    ```
 
 2. 重启 Codex。
@@ -43,8 +43,8 @@ Codex 每次启动都会更新市场和已装的插件，不用另外设置。
 `world-capture` 是第二个插件：会话每轮结束时读这个会话新增的记录，攒够了在后台起一轮只带 world 工具的 Agent，判断后经 `world` 插件的连接送进 world。先按上面装好 `world` 并登录，再装它：
 
 ```sh
-claude plugin install world-capture@tkos-world   # Claude Code
-codex plugin add world-capture@tkos-world        # Codex
+claude plugin install world-capture@world   # Claude Code
+codex plugin add world-capture@world        # Codex
 ```
 
 Codex 装好后第一次开会话会弹「Hooks need review」，选信任；之后 `world-capture` 每次更新也会弹一次，不信任就不采集。

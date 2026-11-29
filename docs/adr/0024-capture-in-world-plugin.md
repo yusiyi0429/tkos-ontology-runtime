@@ -11,7 +11,7 @@ date: 2026-11-17
 
 现在 Agent 会话进 world 要两样东西：world 插件（提炼技能 `world-source-extract`、钩子 `plugins/world/hooks/`）和独立程序 World Capture（`packages/world-capture/` 读会话文件、`packages/world-capture-host/` 管登录、凭证、本机通道和送出）。同事要另装一个程序、另登录一次，升级靠手动替换。本人这台 Mac 上还有几处实测到的问题：
 
-- Codex 的 `~/.codex/config.toml` 里 `world@tkos-world` 已启用，但 `[hooks.state]` 里没有它的任何一条信任记录。按 Codex 0.167 的规则，没信任的插件钩子不运行（核查 2），所以 world 的 Codex 钩子在这台机器上不会跑。这一句是推断：`~/.codex/.hook-trust/` 下另有一个 10/24 的文件，早于插件带钩子的版本，没查它的用途。
+- Codex 的 `~/.codex/config.toml` 里 `world@world` 已启用，但 `[hooks.state]` 里没有它的任何一条信任记录。按 Codex 0.167 的规则，没信任的插件钩子不运行（核查 2），所以 world 的 Codex 钩子在这台机器上不会跑。这一句是推断：`~/.codex/.hook-trust/` 下另有一个 10/24 的文件，早于插件带钩子的版本，没查它的用途。
 - `plugins/world/hooks/codex.json` 的 `commandWindows` 是 `cmd.exe /d /c exit 0`，Windows 上什么都不做。
 - 组件的后台轮记录（`auto-rounds.json`，时间是 UTC）里，11/13 10:01 和 11/16 02:16 两轮退出码 1、收下 0 条，同期命令行 `claude` 报账号暂停。11/16 06:17 起各轮退出码 0，每轮收下 18 到 120 条（超过 20 条一批、5 批一轮的 100 条，推断是被拒后在同一批里重交的也计入了收下数，没核），待提炼从 2584 条降到 1709 条，最后一轮（16:07）开始时是 1849 条。
 - 11/17 00:5x（UTC+8）只看结构读到：组件当前选择 `7fc5a7be-1e6a-4623-8242-5a33ee1f7561` 的格式是 `claude-session-jsonl/1`，`capture_enabled` 为 false，也就是组件现在没在采集；待提炼 1783 条（首见于 11/13 的 1249 条、11/16 的 534 条）；检查点里已处理 1125 条（含判为无增量的），记了 251 个文件。另有两份旧选择的检查点（`b9bdd743…`、`bea195f8…`）。开发主体 11/17 用 `world_app_sources_list` 只读查了本人的来源选择，共 4 条：`7fc5a7be…` 生效；`b9bdd743…`、`bea195f8…` 已撤销，都是 Claude Code 格式（`local-capture-claude-<设备 id>`），就是本机那两份旧检查点；`3663574a-9a31-45fc-928a-c352dfd8f479` 生效，见决定八「Codex 这边」。没有 Grok 的选择。
@@ -49,7 +49,7 @@ date: 2026-11-17
 
 启动脚本在读到新条目时就把条目连同最小原文（用户这一句、这一轮最后的答复，不含工具输出和思考）放进本机待提炼队列，之后的后台轮只从队列取，不回原文件重读。这样 Codex 文件后来被压缩或挪走，也不丢待提炼的条目。这改了组件「待提炼只存定位、不存原文」的做法，见「要本人定的」第 2 条。
 
-本机状态放在 `~/.tkos-world/capture/`（Windows 是 `%USERPROFILE%\.tkos-world\capture\`，和 `daily.json` 同一个目录），目录 0700、文件 0600，Windows 照组件的做法用 `icacls` 收到当前用户和 SYSTEM。按写入方分文件，多个会话同时触发也不写同一份文件：
+本机状态放在 `~/.world/capture/`（Windows 是 `%USERPROFILE%\.world\capture\`，和 `daily.json` 同一个目录），目录 0700、文件 0600，Windows 照组件的做法用 `icacls` 收到当前用户和 SYSTEM。按写入方分文件，多个会话同时触发也不写同一份文件：
 
 | 文件 | 内容 | 谁写 |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ date: 2026-11-17
 
 **令牌这一关已过（11/17，核查 9）。** 做法是在隔离 Runtime 上先核两种 CLI 能否用上登录后存下的令牌，再在本人真实账号上各做一次只读调用。核出来的写法要求：
 
-- Claude Code：`--plugin-dir` 指向已安装的 world 插件目录，服务名就仍是 `plugin:world:world`，令牌按这个名字和地址找到。插件目录带版本号（例如 `~/.claude/plugins/cache/tkos-world/world/0.12.4`），升级后会变，启动脚本每次从 `~/.claude/plugins/installed_plugins.json` 的 `installPath` 取当前的。
+- Claude Code：`--plugin-dir` 指向已安装的 world 插件目录，服务名就仍是 `plugin:world:world`，令牌按这个名字和地址找到。插件目录带版本号（例如 `~/.claude/plugins/cache/world/world/0.12.4`），升级后会变，启动脚本每次从 `~/.claude/plugins/installed_plugins.json` 的 `installPath` 取当前的。
 - Codex：`-c mcp_servers.world.url="https://world.example.com/app/mcp"` 的名字 `world` 和地址要与插件里的逐字一致，令牌键是 `<服务名>|sha(url)`。`--ignore-user-config` 会丢掉本人配置里的 `mcp_oauth_credentials_store`；默认的 `auto` 读不到钥匙串时会再去 `CODEX_HOME/.credentials.json` 找（隔离上实测），所以不用另传。MCP 工具要 `default_tools_approval_mode="approve"`，否则被 `approval_policy="never"` 拒掉（核查 8）。
 - 两边真实那一次都没留会话文件；Claude Code 在 `~/.claude/projects` 下留了一个空目录（里面只有空的 `memory/`），`~/.claude.json` 没有新增项目条目。启动脚本每轮结束后删掉这个空目录。
 
@@ -279,4 +279,4 @@ Codex 不在下线条件里：本人没有组件建的 Codex 选择，组件下�
 
 「别的同事有没有装组件、有没有用它采 pi」原列在这里，本人 11/17 说明组件只在本人这台 Mac 上装过，已从清单拿掉（组件下线点第四条随之满足）。
 
-验收（硬要求 1）：在一个与仓库无关的新目录分别新开 Claude Code、Codex 会话，结束后本机 `~/.tkos-world/capture/` 里能看到这轮的待提炼或已送出记录。Mac 和 Windows 各做一遍；Windows 没在真机上做过之前，不说两边一致。
+验收（硬要求 1）：在一个与仓库无关的新目录分别新开 Claude Code、Codex 会话，结束后本机 `~/.world/capture/` 里能看到这轮的待提炼或已送出记录。Mac 和 Windows 各做一遍；Windows 没在真机上做过之前，不说两边一致。

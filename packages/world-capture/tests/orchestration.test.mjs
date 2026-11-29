@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { leased } from '@tkos/world-capture';
-import { runSource, watchSource } from '@tkos/world-capture/orchestration';
+import { leased } from '@world-ontology/world-capture';
+import { runSource, watchSource } from '@world-ontology/world-capture/orchestration';
 
 const at = '2026-10-28T12:00:00Z';
 async function changeUntilObserved(file, observed) {

@@ -35,7 +35,7 @@ def setup(tmp_path, monkeypatch):
         return httpx.Response(reply[0], json=reply[1])
 
     monkeypatch.setattr(claim.httpx, "Client", lambda **kwargs: client(transport=httpx.MockTransport(respond), **kwargs))
-    return path, tmp_path / ".tkos-world" / "agent.token", requests, replies
+    return path, tmp_path / ".world" / "agent.token", requests, replies
 
 
 def test_first_use_needs_no_bearer_saves_private_file_then_checks_identity(setup, capsys):

@@ -329,9 +329,9 @@ def hidden_tools($kind): [tool_names[] | select(IN(TOOLS[$kind][]) | not)] | uni
 def round_config($agent; $format):
   if ([config_entry($agent; $format)] | length) == 1 then .agents[$agent] | {selection_id, selection_version, source_id} else empty end;
 
-# Claude Code 的 ~/.claude/plugins/installed_plugins.json：world@tkos-world 当前装在哪（用户级优先）。
+# Claude Code 的 ~/.claude/plugins/installed_plugins.json：world@world 当前装在哪（用户级优先）。
 def installed_world:
-  (.plugins["world@tkos-world"] // []) | if type == "array" then . else [] end
+  (.plugins["world@world"] // []) | if type == "array" then . else [] end
   | (map(select(.scope == "user")) + .) | map(.installPath | select(type == "string" and startswith("/"))) | first // empty;
 
 # Codex 的插件缓存目录里 world 的各个版本目录名，取版本号最大的。

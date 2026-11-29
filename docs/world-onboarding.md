@@ -24,18 +24,18 @@
 下面由你本人的 Agent（Codex 或 Claude Code）在你的电脑上做，改动前你在对话里确认。维护方不代改你的配置。从公开仓库装，不再收压缩包：
 
 - Claude Code：`claude plugin install world --marketplace example-org/world-plugin`。然后让你的 Agent 在 `~/.claude/settings.json` 的 `extraKnownMarketplaces` 下，给 `world` 加上 `"autoUpdate": true`，改之前它会先问你。重启，运行 `claude mcp login plugin:world:world` 登录一次（会打开浏览器）。
-- Codex：`codex plugin marketplace add example-org/world-plugin`，再 `codex plugin add world@tkos-world`（也可以在 `/plugins` 里装）。重启 Codex，运行 `codex mcp login world` 登录一次（会打开浏览器）。
-- 之前用压缩包装过 world 插件的，先删本地来源：`claude plugin uninstall world@tkos-world-local`，再 `claude plugin marketplace remove tkos-world-local`。
+- Codex：`codex plugin marketplace add example-org/world-plugin`，再 `codex plugin add world@world`（也可以在 `/plugins` 里装）。重启 Codex，运行 `codex mcp login world` 登录一次（会打开浏览器）。
+- 之前用压缩包装过 world 插件的，先删本地来源：`claude plugin uninstall world@world-local`，再 `claude plugin marketplace remove tkos-world-local`。
 - 登录填邮箱、密码，选公司。没设过密码的，按上文先向管理员要邀请码。然后问一句「核对 world 的身份和可用能力」，确认显示的是你本人。连不上时先看浏览器能不能打开 `https://world.example.com/v1/health`。
 
 ## 写日报和日终查漏要 Python
 
-`world-daily` 写日报和日终查漏都要本机有 Python：第 0 步先跑脚本选日、定走哪条路。`world-daily` 的脚本先用 `~/.tkos-world/venv` 里的 Python，所以这个目录留着，别删。本机没有可用的 Python 时跑不了 `world-daily`，这是已接受的缺口。这时先用 `world-record` 在对话里记。问事、记事、办门不需要 Python。上文说的「日常成员无需安装 Python」不包括 `world-daily`。
+`world-daily` 写日报和日终查漏都要本机有 Python：第 0 步先跑脚本选日、定走哪条路。`world-daily` 的脚本先用 `~/.world/venv` 里的 Python，所以这个目录留着，别删。本机没有可用的 Python 时跑不了 `world-daily`，这是已接受的缺口。这时先用 `world-record` 在对话里记。问事、记事、办门不需要 Python。上文说的「日常成员无需安装 Python」不包括 `world-daily`。
 
 ## 老入口已下线
 
 远程 `/mcp` 连接 2026-11-18 19:22（UTC+8）起已下线、答 410；本机 MCP（`world-mcp`）和两个老技能 `world`、`tkos-world-daily` 2026-11-20（周五）18:00 起下线，本机老 MCP 用的旧凭证由维护方吊销，你不用自己吊销。
 
-本机还留着老入口的，可以删掉（Windows 上 `~` 是 `%USERPROFILE%`）：Codex `~/.codex/config.toml` 里的 `[mcp_servers.world]` 段（连同 `[mcp_servers.world.env]`），Claude Code 的 `world` 连接（`claude mcp remove world -s user` 或 `-s local`），手工加过的 `/app/mcp` 连接（插件自带一个，留两个会重复），老技能 `~/.claude/skills/tkos-world*`、`~/.agents/skills/tkos-world*`。日进展定时任务的提示词还写着 `tkos-world-daily` 的，换成 `world-daily`（Claude Code 里是 `/world:world-daily`），`~/.tkos-world/daily.json` 原样沿用。`~/.tkos-world/agent.token` 和 shell 配置里的 `WORLD_*` 不用你动，凭证吊销后它们自然用不了。
+本机还留着老入口的，可以删掉（Windows 上 `~` 是 `%USERPROFILE%`）：Codex `~/.codex/config.toml` 里的 `[mcp_servers.world]` 段（连同 `[mcp_servers.world.env]`），Claude Code 的 `world` 连接（`claude mcp remove world -s user` 或 `-s local`），手工加过的 `/app/mcp` 连接（插件自带一个，留两个会重复），老技能 `~/.claude/skills/tkos-world*`、`~/.agents/skills/tkos-world*`。日进展定时任务的提示词还写着 `tkos-world-daily` 的，换成 `world-daily`（Claude Code 里是 `/world:world-daily`），`~/.world/daily.json` 原样沿用。`~/.world/agent.token` 和 shell 配置里的 `WORLD_*` 不用你动，凭证吊销后它们自然用不了。
 
 `world` 命令行和 `world-gate` 不再是成员的入口，本页不介绍。它们只留在维护方的机器上，给维护方的工具用，何时下线另定。

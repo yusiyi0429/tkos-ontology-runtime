@@ -106,7 +106,7 @@ func run(args []string) (code int) {
 	case "export":
 		s.export(arg(1), arg(2))
 	case "worker":
-		worker(agent, event, format, home, os.Getenv("TKOS_CAPTURE_TRANSCRIPT"))
+		worker(agent, event, format, home, os.Getenv("WORLD_CAPTURE_TRANSCRIPT"))
 	default:
 		hook(agent, event, format, home)
 	}
@@ -169,7 +169,7 @@ func hook(agent, event, format, home string) {
 	if path == "" {
 		return
 	}
-	if os.Getenv("TKOS_CAPTURE_FOREGROUND") == "1" {
+	if os.Getenv("WORLD_CAPTURE_FOREGROUND") == "1" {
 		worker(agent, event, format, home, path)
 		return
 	}

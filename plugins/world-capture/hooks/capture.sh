@@ -18,18 +18,18 @@ case "$(uname -s 2>/dev/null)" in MINGW* | MSYS* | CYGWIN*)
   exit 0 ;;
 esac
 # 钩子环境里的 PATH 只用来找 claude、codex（经环境变量传给脱离的进程）；脚本自己只用系统目录。
-AGENT_PATH=${TKOS_CAPTURE_AGENT_PATH:-${PATH:-}}
-TKOS_CAPTURE_AGENT_PATH=$AGENT_PATH
+AGENT_PATH=${WORLD_CAPTURE_AGENT_PATH:-${PATH:-}}
+WORLD_CAPTURE_AGENT_PATH=$AGENT_PATH
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 LC_ALL=C
-export PATH LC_ALL TKOS_CAPTURE_AGENT_PATH
+export PATH LC_ALL WORLD_CAPTURE_AGENT_PATH
 umask 077
 
-JQ=${TKOS_CAPTURE_JQ:-/usr/bin/jq}
+JQ=${WORLD_CAPTURE_JQ:-/usr/bin/jq}
 # 后台轮的 world 连接：服务名 world 和地址要与 world 插件的 mcp.json 逐字一致，令牌按这两样找。
 WORLD_URL=https://world.example.com/app/mcp
 # 一轮的硬时限（秒）。判断、送出、回执各次调用的时限按它的比例算，锁比它再老 LOCK_MARGIN 秒就当持锁的进程已不在。
-ROUND_LIMIT=${TKOS_CAPTURE_ROUND_LIMIT:-1200}
+ROUND_LIMIT=${WORLD_CAPTURE_ROUND_LIMIT:-1200}
 case "$ROUND_LIMIT" in "" | *[!0-9]*) ROUND_LIMIT=1200 ;; esac
 LOCK_MARGIN=600
 OPENSSL=/usr/bin/openssl
@@ -47,8 +47,8 @@ case "$agent" in
   *) [ -n "$command" ] && refuse unknown_agent; exit 0 ;;
 esac
 [ -n "$command" ] || case "$event" in '' | *[!A-Za-z]*) exit 0 ;; esac
-if [ -n "${TKOS_CAPTURE_HOME:-}" ]; then home=$TKOS_CAPTURE_HOME
-elif [ -n "${HOME:-}" ]; then home="$HOME/.tkos-world/capture"
+if [ -n "${WORLD_CAPTURE_HOME:-}" ]; then home=$WORLD_CAPTURE_HOME
+elif [ -n "${HOME:-}" ]; then home="$HOME/.world/capture"
 else [ -n "$command" ] && refuse no_home; exit 0
 fi
 # World Capture 组件的私有目录（Electron 的 userData 下的 capture/）。迁移只读它；它在采集时这里有 agent-channel.json。
@@ -235,7 +235,7 @@ paused() {
     && mv -f "$work/paused" "$home/paused.json"
 }
 
-# 起轮决定：队列规则（最早一条等了 30 分钟或会话结束）加上组件、间隔与锁。设了 TKOS_CAPTURE_DECISION_FILE 时把决定写出来供测试核对。
+# 起轮决定：队列规则（最早一条等了 30 分钟或会话结束）加上组件、间隔与锁。设了 WORLD_CAPTURE_DECISION_FILE 时把决定写出来供测试核对。
 decide() {
   find "$queue" -type f -name 'entry-*.json' -exec grep -h -o '"first_seen_at":"[^"]*"' {} + 2>/dev/null \
     | jqc -n -R -c --arg agent "$agent" --arg event "$event" --arg format "$format" --arg now "$(now)" \
@@ -249,8 +249,8 @@ decide() {
   fi
   jqc -c --slurpfile rounds "$work/rounds.json" --arg now "$(now)" --argjson locked "$locked" --argjson component "$capturing" \
     'include "round"; with_gate($rounds[0] | gate($now); $locked; $component)' "$work/decision" >"$work/decision.gated" || return 0
-  if [ -n "${TKOS_CAPTURE_DECISION_FILE:-}" ]; then
-    cp "$work/decision.gated" "$work/decision.out" && mv -f "$work/decision.out" "$TKOS_CAPTURE_DECISION_FILE"
+  if [ -n "${WORLD_CAPTURE_DECISION_FILE:-}" ]; then
+    cp "$work/decision.gated" "$work/decision.out" && mv -f "$work/decision.out" "$WORLD_CAPTURE_DECISION_FILE"
   fi
   [ "$(jqc -r '.run' "$work/decision.gated")" = true ] || return 0
   round "$(jqc -r '.reason' "$work/decision.gated")"
@@ -282,9 +282,9 @@ note() {
 }
 fail() { note '.failure = (.failure // {class: $c, detail: $d})' --arg c "$1" --arg d "$2"; }
 
-# 程序位置：TKOS_CAPTURE_CLAUDE / TKOS_CAPTURE_CODEX 指定的；否则钩子环境里的 PATH；再找常见的安装位置。
+# 程序位置：WORLD_CAPTURE_CLAUDE / WORLD_CAPTURE_CODEX 指定的；否则钩子环境里的 PATH；再找常见的安装位置。
 locate_program() {
-  if [ "$agent" = claude ]; then override=${TKOS_CAPTURE_CLAUDE:-}; else override=${TKOS_CAPTURE_CODEX:-}; fi
+  if [ "$agent" = claude ]; then override=${WORLD_CAPTURE_CLAUDE:-}; else override=${WORLD_CAPTURE_CODEX:-}; fi
   if [ -n "$override" ]; then
     [ -f "$override" ] && [ -x "$override" ] && printf '%s' "$override"
     return 0
@@ -300,7 +300,7 @@ locate_program() {
 }
 
 # 已装的 world 插件里的提炼技能。Claude Code 从 installed_plugins.json 取 installPath（版本升级后目录会变）；
-# Codex 没有这样的索引，取插件缓存里 tkos-world/world 下版本号最大的目录。
+# Codex 没有这样的索引，取插件缓存里 world/world 下版本号最大的目录。
 world_skill() {
   if [ "$agent" = claude ]; then
     installed="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
@@ -309,7 +309,7 @@ world_skill() {
     [ -n "$plugin" ] && [ -f "$plugin/skills/world-source-extract/SKILL.md" ] || return 1
     printf '%s' "$plugin/skills/world-source-extract/SKILL.md"
   else
-    cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache/tkos-world/world"
+    cache="${CODEX_HOME:-$HOME/.codex}/plugins/cache/world/world"
     version=$(ls "$cache" 2>/dev/null | jqc -R -s -r 'include "round"; newest_version')
     [ -n "$version" ] && [ -f "$cache/$version/skills/world-source-extract/SKILL.md" ] || return 1
     printf '%s' "$cache/$version/skills/world-source-extract/SKILL.md"
@@ -399,7 +399,7 @@ call() {
     set -- "$@" "$program" -p --no-session-persistence --setting-sources "" --plugin-dir "${skill%/skills/*}" --tools "" \
       --allowedTools "$tools"
     [ -n "$hidden" ] && set -- "$@" --disallowedTools "$hidden"
-    set -- "$@" --permission-mode dontAsk --output-format stream-json --verbose --model "${TKOS_CAPTURE_CLAUDE_MODEL:-sonnet}"
+    set -- "$@" --permission-mode dontAsk --output-format stream-json --verbose --model "${WORLD_CAPTURE_CLAUDE_MODEL:-sonnet}"
   else
     [ -n "${CODEX_HOME:-}" ] && set -- "$@" CODEX_HOME="$CODEX_HOME"
     tools=$(jqc -n -c --arg kind "$kind" 'include "round"; TOOLS[$kind]')
@@ -806,7 +806,7 @@ rm -f "$home/unsupported.json"
 path=$(jqc -r --arg agent "$agent" --arg format "$format" --slurpfile config "$home/config.json" \
   'include "capture"; hook_transcript($config; $agent; $format)') || exit 0
 [ -n "$path" ] || exit 0
-if [ "${TKOS_CAPTURE_FOREGROUND:-}" = 1 ]; then
+if [ "${WORLD_CAPTURE_FOREGROUND:-}" = 1 ]; then
   worker "$path"
 else
   nohup /bin/sh "$script" __worker "$agent" "$event" "$path" </dev/null >/dev/null 2>&1 &

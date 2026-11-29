@@ -1,6 +1,6 @@
 # world-capture 插件
 
-工程包版本：0.2.0。0.2.0 起钩子、后台轮和子命令由 `bin/` 下的启动程序跑，代替两份脚本，不再用 jq，0.2.0 时行为与 0.1.7 相同，之后有意改的行为列在 `tests/world-capture/README.md`。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮：先经 world 插件的连接读所选目标，再不带任何工具按会话判断，最后经同一个连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
+工程包版本：0.2.0。待填 起去掉旧前缀：本机目录改为 `~/.world/capture`、环境变量改为 `WORLD_CAPTURE_*`、只认 `world-daily` 这个日进展技能名，二进制随之重编。0.2.0 起钩子、后台轮和子命令由 `bin/` 下的启动程序跑，代替两份脚本，不再用 jq，0.2.0 时行为与 0.1.7 相同，之后有意改的行为列在 `tests/world-capture/README.md`。本机采集：Claude Code、Codex 的会话每轮结束时，钩子只读这个会话新增的记录，把条目放进本机队列；攒够了在后台起一轮：先经 world 插件的连接读所选目标，再不带任何工具按会话判断，最后经同一个连接送进 world。要和 `world` 插件一起装：后台那一轮用它的连接（和它的登录），判断规则取它的 `world-source-extract` 技能。
 
 拆成单独的插件，是因为 Codex 在插件里任何一个文件变了以后都要本人重新信任一次钩子；`world` 经常发版，采集逻辑很少变。
 
@@ -12,11 +12,11 @@
 
 ## 安装
 
-两个插件来自同一个市场 `tkos-world`，先按市场的 README 装好 `world` 并登录，再装这一个：
+两个插件来自同一个市场 `world`，先按市场的 README 装好 `world` 并登录，再装这一个：
 
 ```sh
-claude plugin install world-capture@tkos-world   # Claude Code
-codex plugin add world-capture@tkos-world        # Codex
+claude plugin install world-capture@world   # Claude Code
+codex plugin add world-capture@world        # Codex
 ```
 
 Codex 装好以后第一次开会话会弹「Hooks need review」，选信任；之后 `world-capture` 每次更新也会弹一次。不信任，Codex 的会话就不采集。装好以后在对话里说「开始采集 world 进展」，Agent 按 `world` 插件的 `world-capture-start` 技能核对本机、准备来源选择，本人在对话里确认后它调下面的 `enable` 写本机 `config.json`；没有它，钩子什么都不做。每种 Agent、每台设备一项选择，在哪种 Agent 里确认就是哪种的。
@@ -43,19 +43,19 @@ bin/run.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 - `transcript_path` 不是绝对路径、不以 `.jsonl` 结尾、不是普通文件，或是符号链接（Windows 上是重解析点）。
 - `transcript_path` 不在这一项的 `folder`（「开始采集」时确认过的文件夹）下面。Mac 上按实际所在的目录比（同 `cd -P`），用 `..` 或文件夹里的符号链接绕到外面的不算；Windows 上把路径规范化后比前缀（不区分大小写），并要求从文件夹往下到文件所在目录的每一层都不是重解析点。
 
-钩子拉起脱离的进程（同一个程序的 `__worker` 模式）后马上返回，会话文件路径经环境变量 `TKOS_CAPTURE_TRANSCRIPT` 传给新进程。Mac 上新进程另起一个会话、不理会 HUP（同 `nohup`）；Windows 上是没有控制台的 `DETACHED_PROCESS`，先试着脱离钩子所在的作业对象，作业不许时退回不脱离作业。
+钩子拉起脱离的进程（同一个程序的 `__worker` 模式）后马上返回，会话文件路径经环境变量 `WORLD_CAPTURE_TRANSCRIPT` 传给新进程。Mac 上新进程另起一个会话、不理会 HUP（同 `nohup`）；Windows 上是没有控制台的 `DETACHED_PROCESS`，先试着脱离钩子所在的作业对象，作业不许时退回不脱离作业。
 
 ## 环境变量
 
 | 变量 | 作用 |
 | --- | --- |
-| `TKOS_CAPTURE_HOME` | 本机状态目录。不设时是 `$HOME/.tkos-world/capture`（Windows 是 `%USERPROFILE%\.tkos-world\capture`）。 |
-| `TKOS_CAPTURE_FOREGROUND` | 为 `1` 时在钩子进程里直接读，不脱离。测试用。 |
-| `TKOS_CAPTURE_DECISION_FILE` | 设了才把起轮决定写到这个路径。测试用。 |
-| `TKOS_CAPTURE_OS_VERSION` | 只在 Mac 上：换掉系统版本（`sw_vers -productVersion` 的结果）。测试用它模拟低于 15 的机器。 |
-| `TKOS_CAPTURE_CLAUDE`、`TKOS_CAPTURE_CODEX` | 后台轮用的程序。不设时在钩子环境的 `PATH` 里找，再找常见的安装位置（Mac 上 `~/.local/bin/claude`、`$CLAUDE_CODE_EXECPATH`、`/Applications/Codex.app`、`/Applications/ChatGPT.app` 里的 codex；Windows 上 `%USERPROFILE%\\.local\\bin\\claude.exe`、`%APPDATA%\\npm\\codex.cmd`）。设了但文件不在，就记「找不到程序」。 |
-| `TKOS_CAPTURE_CLAUDE_MODEL` | Claude Code 后台轮的模型，默认 `sonnet`（与原来的自动整理相同）。 |
-| `TKOS_CAPTURE_ROUND_LIMIT` | 一轮的硬时限（秒），默认 1200。测试用它把时限调短。 |
+| `WORLD_CAPTURE_HOME` | 本机状态目录。不设时是 `$HOME/.world/capture`（Windows 是 `%USERPROFILE%\.world\capture`）。 |
+| `WORLD_CAPTURE_FOREGROUND` | 为 `1` 时在钩子进程里直接读，不脱离。测试用。 |
+| `WORLD_CAPTURE_DECISION_FILE` | 设了才把起轮决定写到这个路径。测试用。 |
+| `WORLD_CAPTURE_OS_VERSION` | 只在 Mac 上：换掉系统版本（`sw_vers -productVersion` 的结果）。测试用它模拟低于 15 的机器。 |
+| `WORLD_CAPTURE_CLAUDE`、`WORLD_CAPTURE_CODEX` | 后台轮用的程序。不设时在钩子环境的 `PATH` 里找，再找常见的安装位置（Mac 上 `~/.local/bin/claude`、`$CLAUDE_CODE_EXECPATH`、`/Applications/Codex.app`、`/Applications/ChatGPT.app` 里的 codex；Windows 上 `%USERPROFILE%\\.local\\bin\\claude.exe`、`%APPDATA%\\npm\\codex.cmd`）。设了但文件不在，就记「找不到程序」。 |
+| `WORLD_CAPTURE_CLAUDE_MODEL` | Claude Code 后台轮的模型，默认 `sonnet`（与原来的自动整理相同）。 |
+| `WORLD_CAPTURE_ROUND_LIMIT` | 一轮的硬时限（秒），默认 1200。测试用它把时限调短。 |
 
 ## 本机状态目录
 
@@ -146,7 +146,7 @@ bin/run.ps1 export <claude|codex> [选择记录文件 读回记录文件]
 - 间隔：这种格式的上一轮开始后至少隔 30 分钟；最近连续失败了几轮，间隔就翻几倍，最长 4 小时（`blocked` 为 `too_soon`）。有一批进了 `failed_batches` 的轮在这里也算失败：那一批留在队列，不该每 30 分钟就重判一次。登录类失败（`login_invalid`、`world_unavailable`）不翻倍（本人 2026-11-19 定）：最近一轮是登录类的，下一轮照旧隔 30 分钟，本人登录好以后最多半小时自动恢复；数连续失败的轮数时跳过登录类的轮，它们不算数也不打断，别的失败照旧翻倍（例如 `network`、`login_invalid`、`network` 之后隔 2 小时）。`failures` 报的是连续失败的总轮数，登录类的也算在内。答坏、漏判或判断调用失败的候选单独判满 3 次就按 null 落盘（见「后台轮」第 5 步），间隔不会一直停在 4 小时。
 - 锁：`round.lock/` 在、而且不比硬时限再老 10 分钟以上，说明另一轮正在跑（`blocked` 为 `round_running`）。两种格式共用这一把锁，同一时间只跑一轮。
 
-设了 `TKOS_CAPTURE_DECISION_FILE` 时把决定写出来：`agent`、`event`、`format`、`due`、`reason`、`queued`（队列里的条数）、`judgeable`（其中可判的候选条数；排不了时是 null）、`oldest_first_seen_at`（队列里最早入队的那一条）、`decided_at`、`run`、`blocked`、`failures`、`next_round_at`。
+设了 `WORLD_CAPTURE_DECISION_FILE` 时把决定写出来：`agent`、`event`、`format`、`due`、`reason`、`queued`（队列里的条数）、`judgeable`（其中可判的候选条数；排不了时是 null）、`oldest_first_seen_at`（队列里最早入队的那一条）、`decided_at`、`run`、`blocked`、`failures`、`next_round_at`。
 
 起轮决定之前，先扫一遍这种格式的前文存放：队列里没有这个会话的条目了，并且它的位置文件有了 `ended_at`、或这一份 24 小时没改过（Claude 被杀、Codex 的 `SessionEnd` 没拉起程序时，`ended_at` 一直记不上），删掉它那一份。
 
@@ -195,7 +195,7 @@ claude -p --no-session-persistence --setting-sources "" --tools "" --strict-mcp-
 
 `--allowedTools` 只管免确认：world 连接上的六十来个工具（schema 约 70 KB）照样每次请求都带给模型。`--disallowedTools` 才把工具从模型看到的里拿掉（CLI 说明）。world 有哪些工具从各次调用 `init` 事件的 `tools` 学来，并进状态目录的 `world-tools.json`；第一次调用还没学到，全带着；world 以后新加的工具在被学到之前也照样带着，只是多花一点。
 
-`installPath` 每次从 `~/.claude/plugins/installed_plugins.json` 的 `world@tkos-world` 取（用户级优先），升级后目录会变。工具全名是 `mcp__plugin_world_world__<工具>`。`claude -p` 每次在 `~/.claude/projects` 下按 `work/` 留一个目录：里面是空的 `memory/`，工具返回超过约 50 KB 时还有 `<会话 id>/tool-results/` 下存的完整返回（`--no-session-persistence` 也存）。这个目录只属于后台轮，每次调用后删掉存下的工具返回，再删空目录，别的文件不动。返回超过约 50 KB 时模型只看到一句「已存到文件」，启动脚本照样从事件流的 `tool_use_result` 读完整的回执。
+`installPath` 每次从 `~/.claude/plugins/installed_plugins.json` 的 `world@world` 取（用户级优先），升级后目录会变。工具全名是 `mcp__plugin_world_world__<工具>`。`claude -p` 每次在 `~/.claude/projects` 下按 `work/` 留一个目录：里面是空的 `memory/`，工具返回超过约 50 KB 时还有 `<会话 id>/tool-results/` 下存的完整返回（`--no-session-persistence` 也存）。这个目录只属于后台轮，每次调用后删掉存下的工具返回，再删空目录，别的文件不动。返回超过约 50 KB 时模型只看到一句「已存到文件」，启动脚本照样从事件流的 `tool_use_result` 读完整的回执。
 
 Codex，准备、送出、回执：
 
@@ -212,7 +212,7 @@ codex exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read
 
 判断：前面那些开关照旧，不配 `mcp_servers.world`，另加 `-c features.plugins=false`，再接 `--json -`。codex 0.167 即使不读本人配置，也会连上远程的官方插件（各带 MCP 工具；本机调试日志实测连上了三个），关掉插件以后一个 MCP 都没有。
 
-服务名 `world` 和地址与 world 插件的 `mcp.json` 逐字一致，Codex 按这两样找到本人登录时存下的令牌。`required=true` 让 world 连不上时 codex 直接退出，不白花一次模型调用。判断规则从 `$CODEX_HOME/plugins/cache/tkos-world/world/<版本>/skills/world-source-extract/SKILL.md` 取版本号最大的那份。上面这些开关关掉以后，模型还看得到的只有：选定的 world 工具；codex 0.167 自带模型目录里大多数模型固定开着的 code mode（`exec`、`wait`，在不能访问文件和网络的 JS 环境里组合工具调用），其中嵌着 `apply_patch`（只读沙箱加不批准，写文件会被拒）、MCP 资源的列出与读取、当前时刻。
+服务名 `world` 和地址与 world 插件的 `mcp.json` 逐字一致，Codex 按这两样找到本人登录时存下的令牌。`required=true` 让 world 连不上时 codex 直接退出，不白花一次模型调用。判断规则从 `$CODEX_HOME/plugins/cache/world/world/<版本>/skills/world-source-extract/SKILL.md` 取版本号最大的那份。上面这些开关关掉以后，模型还看得到的只有：选定的 world 工具；codex 0.167 自带模型目录里大多数模型固定开着的 code mode（`exec`、`wait`，在不能访问文件和网络的 JS 环境里组合工具调用），其中嵌着 `apply_patch`（只读沙箱加不批准，写文件会被拒）、MCP 资源的列出与读取、当前时刻。
 
 一轮的步骤，每一步都按已有状态推，中途断了重跑结果相同：
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { runStoredSource } from '@tkos/world-capture/checkpoint';
+import { runStoredSource } from '@world-ontology/world-capture/checkpoint';
 import { AdapterRegistry } from '../index.mjs';
 
 test('a new caller replays only the original lost run report then checks current source with committed progress', async t => {
@@ -106,7 +106,7 @@ test('when the replayed report shows its delivery failed, the same call sends th
 
 test('replacing a file waits out a brief Windows-style refusal, but not other errors or one that lasts', async t => {
   const { createRequire, syncBuiltinESMExports } = await import('node:module');
-  const { renameOver } = await import('@tkos/world-capture/checkpoint');
+  const { renameOver } = await import('@world-ontology/world-capture/checkpoint');
   const fs = createRequire(import.meta.url)('node:fs/promises');
   const real = fs.rename;
   t.after(() => { fs.rename = real; syncBuiltinESMExports(); });

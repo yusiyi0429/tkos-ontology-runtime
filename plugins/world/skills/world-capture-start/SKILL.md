@@ -3,14 +3,14 @@ name: world-capture-start
 description: 本人在对话里说「开始采集 world 进展」、要让本机 Claude Code 或 Codex 的会话持续进 world，或要把 World Capture 组件的采集迁到插件时使用。核对本机、准备来源选择、本人在对话里确认后写本机配置；迁移另要本人明确同意。
 ---
 
-本机采集由 world-capture 插件的钩子做：每轮结束读这个会话新增的记录，在后台起一轮只带 world 工具的判断，经本插件的连接送出。本技能只做开头那一步：在对话里确认读哪个文件夹、从何时起、送到哪、记到哪，确认后把选择写进本机 `~/.tkos-world/capture/config.json`（Windows 是 `%USERPROFILE%\.tkos-world\capture\config.json`）。没有它，钩子什么都不做。每种 Agent、每台设备一项选择：在 Claude Code 里办的是 Claude Code 的，在 Codex 里办的是 Codex 的，不替另一种 Agent 建。
+本机采集由 world-capture 插件的钩子做：每轮结束读这个会话新增的记录，在后台起一轮只带 world 工具的判断，经本插件的连接送出。本技能只做开头那一步：在对话里确认读哪个文件夹、从何时起、送到哪、记到哪，确认后把选择写进本机 `~/.world/capture/config.json`（Windows 是 `%USERPROFILE%\.world\capture\config.json`）。没有它，钩子什么都不做。每种 Agent、每台设备一项选择：在 Claude Code 里办的是 Claude Code 的，在 Codex 里办的是 Codex 的，不替另一种 Agent 建。
 
 ## 调用 world-capture 的启动程序
 
 先找到已装的 world-capture 插件目录：
 
-- Claude Code：读 `$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json`（没设这个变量就是 `~/.claude/plugins/installed_plugins.json`），取 `world-capture@tkos-world` 的 `installPath`，有用户级（`scope` 为 `user`）的取它。
-- Codex：`$CODEX_HOME/plugins/cache/tkos-world/world-capture/` 下（没设就是 `~/.codex/...`）版本号最大的那个目录。
+- Claude Code：读 `$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json`（没设这个变量就是 `~/.claude/plugins/installed_plugins.json`），取 `world-capture@world` 的 `installPath`，有用户级（`scope` 为 `user`）的取它。
+- Codex：`$CODEX_HOME/plugins/cache/world/world-capture/` 下（没设就是 `~/.codex/...`）版本号最大的那个目录。
 
 找不到就告诉本人先装 world-capture 插件（市场 README 里的「本机采集」一节），然后停下。启动程序经插件目录 `bin/` 里的包装调，`<Agent>` 是 `claude` 或 `codex`，按你自己是哪种 Agent 填：
 
@@ -23,7 +23,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<插件目录>\bin\run.
 
 每次在标准输出上交回一行 JSON。`enable`、`import` 拒绝时退出码是 1，交回 `{"ok":false,"reason":"…"}`。Codex 的沙箱可能不让写主目录，按 Codex 的提示批准这一条命令。
 
-要交给脚本的选择记录写成临时文件，放在 `~/.tkos-world/capture/tmp/` 下（Windows 是 `%USERPROFILE%\.tkos-world\capture\tmp\`，没有就先建），不要写进当前项目目录，免得被提交；用完删掉。
+要交给脚本的选择记录写成临时文件，放在 `~/.world/capture/tmp/` 下（Windows 是 `%USERPROFILE%\.world\capture\tmp\`，没有就先建），不要写进当前项目目录，免得被提交；用完删掉。
 
 ## 一、核对本机
 

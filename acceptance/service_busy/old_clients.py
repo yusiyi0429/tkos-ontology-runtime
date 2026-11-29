@@ -162,8 +162,8 @@ def digest(text: str) -> dict:
 async def mcp_session(src: Path, server: Server, token: str, log_dir: Path, kind: str) -> dict:
     """旧版本机 MCP 经 stdio：不忙时起（启动自检要过），过载里读一次、写一次，过载过去后再读一次。"""
     params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(log_dir), env={
-        "PYTHONPATH": str(src), "WORLD_API_URL": server.url, "WORLD_AGENT_TOKEN": token,
-        "WORLD_MCP_LOG_DIR": str(log_dir)})
+        "PYTHONPATH": str(src), "TKOS_WORLD_API_URL": server.url, "TKOS_WORLD_AGENT_TOKEN": token,
+        "TKOS_WORLD_MCP_LOG_DIR": str(log_dir)})
     out: dict = {}
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()

@@ -10,7 +10,7 @@ from memory_service_runtime.service_info import service_info
 
 
 def test_the_version_is_the_package_version_and_the_build_is_null_outside_a_world_image(monkeypatch):
-    monkeypatch.delenv("WORLD_BUILD", raising=False)
+    monkeypatch.delenv("TKOS_WORLD_BUILD", raising=False)
     assert service_info() == {"version": version("world-ontology"), "build": None}
 
 

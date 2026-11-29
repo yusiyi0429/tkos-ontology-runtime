@@ -328,8 +328,8 @@ def test_the_0_3_mcp_reads_the_roster_through_the_real_api_also_with_a_read_only
 
     async def session_run(key: str):
         params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT), env={
-            "PYTHONPATH": str(ROOT / "src"), "WORLD_API_URL": world.url, "WORLD_AGENT_TOKEN": world.tokens[key],
-            "WORLD_MCP_LOG_DIR": str(tmp_path / key), "WORLD_CONTRACT_VERSION": V03})
+            "PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": world.url, "TKOS_WORLD_AGENT_TOKEN": world.tokens[key],
+            "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path / key), "TKOS_WORLD_CONTRACT_VERSION": V03})
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             names = {tool.name for tool in (await session.list_tools()).tools}

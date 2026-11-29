@@ -565,7 +565,7 @@ def test_the_full_smoke_stops_on_a_version_it_cannot_follow(tmp_path, items, giv
         run.follow_scope(given)
 
 
-# 假的 world 与 world-mcp：记下自己被告知的 WORLD_CONTRACT_VERSION；auto 时跟随 scope（FAKE_SCOPE_VERSION），
+# 假的 world 与 world-mcp：记下自己被告知的 TKOS_WORLD_CONTRACT_VERSION；auto 时跟随 scope（FAKE_SCOPE_VERSION），
 # 否则照告知的版本答，与真客户端一样。
 FAKE_FOLLOW = """import json, os
 told = os.environ.get("WORLD_CONTRACT_VERSION")

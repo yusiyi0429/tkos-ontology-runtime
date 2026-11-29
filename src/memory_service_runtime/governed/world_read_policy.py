@@ -70,7 +70,7 @@ from .world_structure_models import Role
 POLICY_SCHEMA = "tkos.read-policy/0.1"
 # 只按 R1、R3 与授权判的对象类型：R2 不给它们级别。
 OWN_DOMAIN_ONLY = frozenset({"StateSnapshot"})
-# 代读：routes.ReadAsHeader 在 WIRED 的路由上把 X-World-Reader 的值（被代的人的 principal id）放在这里，reading() 取用。
+# 代读：routes.ReadAsHeader 在 WIRED 的路由上把 X-TKOS-Reader 的值（被代的人的 principal id）放在这里，reading() 取用。
 READER: ContextVar[str | None] = ContextVar("world_reader", default=None)
 
 # 经读策略判级与整形的读面（方法, 路由模板）。代读头只在这些路由上收，别的路由带了它答 422；泄漏矩阵

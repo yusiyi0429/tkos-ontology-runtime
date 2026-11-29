@@ -1,4 +1,4 @@
-"""world（HTTP 面的命令行薄封装）：WORLD_CONTRACT_VERSION 显式选 tkos.world/0.1 时（默认是 auto，见
+"""world（HTTP 面的命令行薄封装）：TKOS_WORLD_CONTRACT_VERSION 显式选 tkos.world/0.1 时（默认是 auto，见
 test_world_cli_v03.py）打一个假的 HTTP 面，断言读投影与取上下文的转发（路径、查询、请求体、
 凭证）、动作先 prepare 再 commit 同一条命令、--prepare-only、拒绝原样打出且不提交、对象 id 不是 UUID 时不发请求、
 Agent 面之外的动作在发请求之前就拒绝、缺环境变量与不可达时的退出码，以及 commit 断连时交回幂等键。不连数据库，

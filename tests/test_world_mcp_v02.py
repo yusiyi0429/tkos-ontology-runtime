@@ -1,4 +1,4 @@
-"""world-mcp 的 0.2 Agent 面（票 #57、#63）：WORLD_CONTRACT_VERSION 选 tkos.world/0.2 时，用 mcp 客户端经
+"""world-mcp 的 0.2 Agent 面（票 #57、#63）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.2 时，用 mcp 客户端经
 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单等于契约第 9.3 节的 Agent 面（登记 agent_face：五读八写，Issue 的提出、路由、退回形成随 #61 加入），
@@ -177,8 +177,8 @@ def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], vers
                 client: types.Implementation | None = None, errlog: TextIO | None = None) -> tuple[dict, list]:
     """经命令入口拉起 server 子进程（version 为 None 时不设 WORLD_CONTRACT_VERSION），列工具、依次调用。client 是握手
     时报的 clientInfo（不给用 mcp 客户端的默认值），errlog 收 server 的 stderr（不给照常打到测试的 stderr）。"""
-    env = {"PYTHONPATH": str(ROOT / "src"), "WORLD_API_URL": api.url, "WORLD_AGENT_TOKEN": TOKEN,
-           "WORLD_MCP_LOG_DIR": str(log_dir), **({"WORLD_CONTRACT_VERSION": version} if version is not None else {})}
+    env = {"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": api.url, "TKOS_WORLD_AGENT_TOKEN": TOKEN,
+           "TKOS_WORLD_MCP_LOG_DIR": str(log_dir), **({"TKOS_WORLD_CONTRACT_VERSION": version} if version is not None else {})}
     params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT), env=env)
 
     async def main():

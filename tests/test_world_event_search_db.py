@@ -383,8 +383,8 @@ def test_the_0_3_mcp_finds_events_through_the_real_api_with_limit_sent_as_a_stri
 
     ev, ceo = world.ev, world.w.clients["ceo"]
     params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT), env={
-        "PYTHONPATH": str(ROOT / "src"), "WORLD_API_URL": world.url, "WORLD_AGENT_TOKEN": world.tokens["agent"],
-        "WORLD_MCP_LOG_DIR": str(tmp_path), "WORLD_CONTRACT_VERSION": V03})
+        "PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": world.url, "TKOS_WORLD_AGENT_TOKEN": world.tokens["agent"],
+        "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path), "TKOS_WORLD_CONTRACT_VERSION": V03})
 
     async def session_run():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:

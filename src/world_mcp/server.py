@@ -229,7 +229,7 @@ def narrowed(face: Face, level: Any) -> Face:
 
 
 def follow(http: httpx.Client) -> Face:
-    """WORLD_CONTRACT_VERSION=auto：按这个 scope 的契约版本选面（world_cli.cli.scope_contract：列一个对象，
+    """TKOS_WORLD_CONTRACT_VERSION=auto：按这个 scope 的契约版本选面（world_cli.cli.scope_contract：列一个对象，
     只解析成 0.2 或 0.3；原地升级一个事务切换整个 scope，契约 0.3 第 1.1、1.6 节）。认不出——列对象被拒（早于 0.2 的
     服务端没有这个端点）、scope 里还没有对象、对象是 0.1 的——就退出（退出码 2），不猜、不回退；选定的版本在 stderr
     打一行。"""
@@ -242,7 +242,7 @@ def follow(http: httpx.Client) -> Face:
                else "no object bound to tkos.world/0.2 or tkos.world/0.3 was listed")
         _refuse(f"WORLD_CONTRACT_VERSION=auto could not tell this scope's contract version ({why}); "
                 "set it to tkos.world/0.2 or tkos.world/0.3.")
-    print(f"world-mcp: WORLD_CONTRACT_VERSION=auto: this scope is on {version}.", file=sys.stderr)
+    print(f"world-mcp: TKOS_WORLD_CONTRACT_VERSION=auto: this scope is on {version}.", file=sys.stderr)
     return face_for(version)
 
 
@@ -608,12 +608,12 @@ def main() -> None:
     url = os.environ.get("WORLD_API_URL", "").strip()
     token = (os.environ.get("WORLD_AGENT_TOKEN", "").strip() or os.environ.get("WORLD_TOKEN", "").strip())
     if not url or not token:
-        print("world-mcp needs WORLD_API_URL and WORLD_AGENT_TOKEN (or WORLD_TOKEN).", file=sys.stderr)
+        print("world-mcp needs TKOS_WORLD_API_URL and TKOS_WORLD_AGENT_TOKEN (or TKOS_WORLD_TOKEN).", file=sys.stderr)
         raise SystemExit(2)
     version = os.environ.get("WORLD_CONTRACT_VERSION", "").strip() or AUTO
     selected = face_for(version)
     if selected is None and version != AUTO:
-        print(f"world-mcp: WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "
+        print(f"world-mcp: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "
               f"not {version[:40]!r}.", file=sys.stderr)
         raise SystemExit(2)
     keep_days = log_retention_days()

@@ -38,8 +38,8 @@ def mcp_session(w, actor, version, steps, label):
 
     log_dir = w.h.output / f'world-mcp-v03-{label}'
     params = StdioServerParameters(command=str(Path(sys.executable).with_name('world-mcp')), cwd=str(ROOT), env={
-        'PYTHONPATH': str(w.source), 'WORLD_API_URL': w.url, 'WORLD_AGENT_TOKEN': w.f['actors'][actor]['token'],
-        'WORLD_MCP_LOG_DIR': str(log_dir), 'WORLD_CONTRACT_VERSION': version})
+        'PYTHONPATH': str(w.source), 'TKOS_WORLD_API_URL': w.url, 'TKOS_WORLD_AGENT_TOKEN': w.f['actors'][actor]['token'],
+        'TKOS_WORLD_MCP_LOG_DIR': str(log_dir), 'TKOS_WORLD_CONTRACT_VERSION': version})
 
     async def run():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
@@ -58,8 +58,8 @@ def mcp_session(w, actor, version, steps, label):
 def cli(w, actor, version, *arguments):
     """经安装后的命令入口跑 world（凭证在环境变量里），返回 (退出码, 标准输出的 JSON)。"""
     env = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'HOME') if key in os.environ}
-    env.update({'PYTHONPATH': str(w.source), 'WORLD_API_URL': w.url, 'WORLD_TOKEN': w.f['actors'][actor]['token'],
-                'WORLD_CONTRACT_VERSION': version})
+    env.update({'PYTHONPATH': str(w.source), 'TKOS_WORLD_API_URL': w.url, 'TKOS_WORLD_TOKEN': w.f['actors'][actor]['token'],
+                'TKOS_WORLD_CONTRACT_VERSION': version})
     done = subprocess.run([str(Path(sys.executable).with_name('world')), *arguments], cwd=ROOT, env=env, text=True,
                           capture_output=True, timeout=60)
     return done.returncode, json.loads(done.stdout)

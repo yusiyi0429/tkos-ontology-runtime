@@ -1,4 +1,4 @@
-"""world 的 0.2 Agent 面（票 #57、#63）：WORLD_CONTRACT_VERSION 选 tkos.world/0.2 时打一个假的 HTTP 面。
+"""world 的 0.2 Agent 面（票 #57、#63）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.2 时打一个假的 HTTP 面。
 
 断言子命令与 act 的动作清单等于契约第 9.3 节的 Agent 面（登记 agent_face：Issue 的提出、路由、退回形成随 #61 加入），
 面外的动作、取子对象与代记（--params 带 on_behalf_of）在发请求之前就以用法错误拒绝；每个读与写的请求形状、契约

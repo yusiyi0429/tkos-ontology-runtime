@@ -188,7 +188,7 @@ def test_plugin_skill_hands_gates_to_world_personal_and_says_the_two_param_diffe
 def test_plugin_skill_drops_the_local_client_paragraphs():
     """凭证、world-gate、契约版本配置和拿 daily.json 定身份，插件上都用不着；本人是谁用 world_get_connection。"""
     text = PLUGIN_SKILL.read_text(encoding="utf-8")
-    for stale in ("world-gate", "--confirmed", "WORLD_CONTRACT_VERSION", "daily.json", "agent.token",
+    for stale in ("world-gate", "--confirmed", "TKOS_WORLD_CONTRACT_VERSION", "daily.json", "agent.token",
                   "world MCP", "world_gate"):
         assert stale not in text, stale
     assert "`world_get_connection`" in _section(text, "找到对象")

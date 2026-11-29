@@ -671,7 +671,7 @@ def test_the_skill_intro_and_scheduling_say_what_the_switched_route_does_now():
 
 
 def test_the_plugin_skill_needs_no_local_mcp_config_and_restarts_on_a_contract_mismatch():
-    """插件连接按 scope 自己认契约版本（world_mcp/remote.py 选面），没有 WORLD_CONTRACT_VERSION 可配；
+    """插件连接按 scope 自己认契约版本（world_mcp/remote.py 选面），没有 TKOS_WORLD_CONTRACT_VERSION 可配；
     版本对不上时照旧停下、不重试，改为请本人重启。本机 MCP、agent.token 启动、world update 都不再出现。"""
     docs = _plugin_docs()
     line, = [line for line in docs["SKILL.md"].splitlines() if "PROTOCOL_WRITE_DISABLED" in line]
@@ -679,8 +679,8 @@ def test_the_plugin_skill_needs_no_local_mcp_config_and_restarts_on_a_contract_m
     assert "不要重试" in line and "重启" in line and "scheduling.md" in line and "`auto`" not in line
     assert "## 契约版本与插件更新" in docs["scheduling.md"]
     for name, text in docs.items():
-        for stale in ("WORLD_CONTRACT_VERSION", "world update", "world-mcp", "claude mcp add -s user",
-                      "WORLD_AGENT_TOKEN"):
+        for stale in ("TKOS_WORLD_CONTRACT_VERSION", "world update", "world-mcp", "claude mcp add -s user",
+                      "TKOS_WORLD_AGENT_TOKEN"):
             assert stale not in text, (name, stale)
     for name in docs.keys() - {"payloads.md"}:  # payloads.md 的样例正文里讲的是 10 月的旧事，不算
         assert "world MCP" not in docs[name] and "接入说明" not in docs[name], name

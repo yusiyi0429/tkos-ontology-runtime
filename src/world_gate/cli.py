@@ -6,7 +6,7 @@
 - 本人模式（ADR-0014）：在终端里由本人运行；凭证在运行时粘贴（不回显）；粘贴后先查 whoami，必须是人、完整权限；
   写入先 prepare、列出摘要，本人输入 y 才提交。
 - 对话里确认（ADR-0016，一人一枚人凭证）：本人已在这一轮对话里明说「确认」，由 Agent 加 --confirmed <本人的原话>
-  运行。不要终端、不问 y；凭证从存好的地方读（WORLD_TOKEN、WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，
+  运行。不要终端、不问 y；凭证从存好的地方读（TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，
   依次取，同 world update），whoami 必须是人、完整权限。门事件的内容里写上本人的原话。
 - 代记模式（ADR-0015）：用 Agent 自己凭证的（例如天枢那样的服务主体）加 --for <本人主体 id> --record <在哪里
   确认的> 运行；whoami 必须是 Agent、完整权限；请求带 on_behalf_of（被代记的人、外部记录 id、外部确认时刻＝运行
@@ -14,7 +14,7 @@
 不在终端里、也没带 --confirmed 或 --for：list、show 用存好的凭证只读，写入的命令停下。都钉内容版本，最后打印
 事件 id 与回执 id。
 
-用法（地址取 --api，不给就取环境变量 WORLD_API_URL）：
+用法（地址取 --api，不给就取环境变量 TKOS_WORLD_API_URL）：
   world-gate list                                      等我记的门（服务端要有 GET /v1/world/gates/pending）
   world-gate show <对象 id>                             对象的当前内容、进行中的一轮与最新快照里的候选
   world-gate commit <对象 id>@<版本> [--from-snapshot | --candidate-file <文件>] [--note <文字>]
@@ -117,7 +117,7 @@ PROXY_HINTS = {403: "没有能用的委托：本人要先在终端里用本人�
                     "其余请把这几行发给维护方。"}
 RECORD_LIMIT = 256
 CHAT_PREFIX = "world-gate-chat:"
-CHAT_HINTS = {401: "存好的凭证不对或已过期：换成维护方发给你的那一枚（WORLD_TOKEN 或 ~/.tkos-world/agent.token）。",
+CHAT_HINTS = {401: "存好的凭证不对或已过期：换成维护方发给你的那一枚（TKOS_WORLD_TOKEN 或 ~/.tkos-world/agent.token）。",
               403: "这枚凭证不能做这一项：谁能做由服务端按本人的角色判（例如 Mission 的 Owner 只有所属周期目标的 DRI 能指派）。"}
 CONFIRMED_LIMIT = 500
 NOT_ON_A_TERMINAL = ("不在终端里：Agent 运行写入的命令要带 --confirmed \"<本人在这一轮里说的原话>\"。先把要记的内容讲给本人、"
@@ -843,9 +843,9 @@ def chat_option(command: argparse.ArgumentParser) -> None:
 
 
 def stored_token() -> str:
-    """一人一枚人凭证（ADR-0016）：依次取 WORLD_TOKEN、WORLD_AGENT_TOKEN、~/.tkos-world/agent.token
+    """一人一枚人凭证（ADR-0016）：依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token
     （同 world update）；不打印。"""
-    for name in ("WORLD_TOKEN", "WORLD_AGENT_TOKEN"):
+    for name in ("TKOS_WORLD_TOKEN", "TKOS_WORLD_AGENT_TOKEN"):
         token = os.environ.get(name, "").strip()
         if token:
             return token

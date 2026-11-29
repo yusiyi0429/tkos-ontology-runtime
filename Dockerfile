@@ -85,8 +85,8 @@ RUN for b in pg_dump pg_restore psql; do \
 # world update 从这里取客户端：镜像自己装的那个 wheel（命令行、MCP 与两个 skill），经 /v1/world/client 发出。
 # ARG 不随 FROM 带进来，这一段要再声明一次。
 ARG VERSION
-COPY --from=wheelhouse /world_ontology-${VERSION}-py3-none-any.whl /opt/tkos-world-client/
-ENV TKOS_WORLD_CLIENT_DIR=/opt/tkos-world-client
+COPY --from=wheelhouse /world_ontology-${VERSION}-py3-none-any.whl /opt/world-client/
+ENV WORLD_CLIENT_DIR=/opt/world-client
 EXPOSE 8010
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=4 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/v1/health', timeout=4)"]

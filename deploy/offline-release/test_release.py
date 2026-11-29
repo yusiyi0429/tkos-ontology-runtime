@@ -90,7 +90,7 @@ def test_remote_mcp_runs_from_the_api_image_only_when_a_public_url_is_given() ->
     assert compose["services"]["runtime-api"]["environment"]["WORLD_PUBLIC_URL"] == "${WORLD_PUBLIC_URL:-}"
     start = (RELEASE / "start-offline.sh").read_text()
     assert 'if [[ -n "${public_url}" ]]; then\n  "${compose[@]}" up -d --no-build --pull never --wait world-mcp' in start
-    assert "TKOS_WORLD_PUBLIC_URL=\n" in (RELEASE / ".env.example").read_text()
+    assert "WORLD_PUBLIC_URL=\n" in (RELEASE / ".env.example").read_text()
     assert '"world-ontology[s3,mcp,tracing]==$VERSION"' in (RELEASE.parents[1] / "Dockerfile").read_text()
 
 

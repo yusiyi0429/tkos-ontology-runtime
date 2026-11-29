@@ -59,9 +59,9 @@ def mcp_end_to_end(book, h, f, flow, trunk, url, source):
     log_dir = h.output / 'world-mcp-v02-runs'
     token = f['actors']['agent_a']['token']
     params = StdioServerParameters(command=str(Path(sys.executable).with_name('world-mcp')), cwd=str(ROOT),
-                                   env={'PYTHONPATH': str(source), 'TKOS_WORLD_API_URL': url,
-                                        'TKOS_WORLD_AGENT_TOKEN': token, 'TKOS_WORLD_MCP_LOG_DIR': str(log_dir),
-                                        'TKOS_WORLD_CONTRACT_VERSION': V02})
+                                   env={'PYTHONPATH': str(source), 'WORLD_API_URL': url,
+                                        'WORLD_AGENT_TOKEN': token, 'WORLD_MCP_LOG_DIR': str(log_dir),
+                                        'WORLD_CONTRACT_VERSION': V02})
     # 场景可以是任一业务对象（契约第 9.3 节）：这里是周期目标。修订 Activity 的执行指令触及正式块，要人工验收。
     declared = {'scene': goal['ref'], 'trigger': 'MCP 端到端（0.2）', 'human_acceptance': {'required': False}}
     accepted = {**declared, 'human_acceptance': {'required': True, 'acceptor': actor_id['ic_a']}}

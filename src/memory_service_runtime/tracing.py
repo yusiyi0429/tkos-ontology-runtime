@@ -165,8 +165,8 @@ from world_mcp.read_content import COMPONENT, REF, _content
 from world_mcp.source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 from world_mcp.tracing import CONTEXT_LIMIT_BYTES, LIMIT_BYTES, capped, query_of, receipt, redacted, tracer_provider
 
-MODE, CALLERS = "TKOS_RUNTIME_API_TRACING", "TKOS_RUNTIME_API_TRACING_CALLERS"
-READ_SAMPLE_RATE, DEFAULT_READ_SAMPLE_RATE = "TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE", 0.02
+MODE, CALLERS = "WORLD_RUNTIME_API_TRACING", "WORLD_RUNTIME_API_TRACING_CALLERS"
+READ_SAMPLE_RATE, DEFAULT_READ_SAMPLE_RATE = "WORLD_RUNTIME_API_TRACING_READ_SAMPLE_RATE", 0.02
 # 慢读的阈值（毫秒），同 world-mcp 的 latency_ok 预算（world_mcp.tracing.BUDGET_MS 的 context、read）；
 # 取上下文是 world-mcp 的 CONTEXT_TOOLS 转发到的两条路由。
 READ_BUDGET_MS = {"context": 8000, "read": 3000}

@@ -46,7 +46,7 @@ def client_dir(tmp_path, monkeypatch) -> Path:
     folder.mkdir()
     (folder / f"world_ontology-{RUNNING}-py3-none-any.whl").write_bytes(b"the running wheel")
     (folder / "world_ontology-0.0.1-py3-none-any.whl").write_bytes(b"some other version")
-    monkeypatch.setenv("TKOS_WORLD_CLIENT_DIR", str(folder))
+    monkeypatch.setenv("WORLD_CLIENT_DIR", str(folder))
     return folder
 
 
@@ -120,8 +120,8 @@ def test_the_routes_refuse_before_touching_the_wheel(api, monkeypatch):
 def test_the_api_image_keeps_its_own_wheel_and_the_wheel_no_longer_carries_the_old_skills():
     runtime = (ROOT / "Dockerfile").read_text(encoding="utf-8").split("AS runtime\n", 1)[1]
     assert "ARG VERSION" in runtime  # ARG 不随 FROM 带进 runtime 段
-    assert "COPY --from=wheelhouse /world_ontology-${VERSION}-py3-none-any.whl /opt/tkos-world-client/" in runtime
-    assert "ENV TKOS_WORLD_CLIENT_DIR=/opt/tkos-world-client" in runtime
+    assert "COPY --from=wheelhouse /world_ontology-${VERSION}-py3-none-any.whl /opt/world-client/" in runtime
+    assert "ENV WORLD_CLIENT_DIR=/opt/world-client" in runtime
     targets = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]["targets"]
     assert "skills" not in targets["wheel"].get("force-include", {}) and "skills" not in targets["sdist"]["include"]
     assert not (ROOT / "skills").exists()

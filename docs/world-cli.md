@@ -1,6 +1,6 @@
 # world：在命令行里读写业务世界
 
-`world` 是 tkos.world 的命令行，HTTP 面的薄封装，默认 `auto` 跟随 scope（同远程 MCP），`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一枚凭证，把子命令转发到现有 HTTP 面，返回的 JSON 原样打到标准输出；不连数据库、不判权、不补目标、不重试。它在基础安装里，只依赖 httpx：仓库内 `uv sync --frozen --extra s3` 之后即有 `.venv/bin/world`，从 wheel 安装 `world-ontology` 也带它。
+`world` 是 tkos.world 的命令行，HTTP 面的薄封装，默认 `auto` 跟随 scope（同远程 MCP），`WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一枚凭证，把子命令转发到现有 HTTP 面，返回的 JSON 原样打到标准输出；不连数据库、不判权、不补目标、不重试。它在基础安装里，只依赖 httpx：仓库内 `uv sync --frozen --extra s3` 之后即有 `.venv/bin/world`，从 wheel 安装 `world-ontology` 也带它。
 
 只做 Agent 面，与选同一版本的 [`world-mcp`](world-mcp-codex.md) 暴露同样的操作。0.1 是七个：四读（取对象、取上下文、取事件、取状态，另有取子对象）加三写（记外部事件、写状态快照、修订无门对象）。门动作、指派、建关系与建对象不暴露：0.1 的 `act` 只接受 `world_record_event`、`world_refresh_state`、`world_revise_object`，其余动作名在发请求之前就以用法错误拒绝；人记门与指派只走 HTTP：本人用自己的凭证记，0.2 另可经委托代记；本机治理工作台目前不办理 world 的动作。允许的动作之内能做什么仍由凭证的身份决定，由 HTTP 面判权。与 MCP 的差别：CLI 给人和脚本用，不记运行日志，取上下文返回 HTTP 面的完整响应。
 
@@ -8,9 +8,9 @@
 
 | 变量 | 必填 | 含义 |
 |-|-|-|
-| `TKOS_WORLD_API_URL` | 是 | HTTP 面的地址，例如 `https://world-lab.example.com` |
-| `TKOS_WORLD_TOKEN` | 是 | Bearer 凭证：一人一枚的本人凭证，和 MCP、`world-gate` 用同一枚（ADR-0016）。只从环境变量读，不作命令行参数，免得留在 shell 历史与进程列表里 |
-| `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，写入时跟随 scope，见 [auto](#auto跟随-scope)）、`tkos.world/0.3`、`tkos.world/0.2`，或 `tkos.world/0.1`（写入已退役，#245），只认这几个写法；其余取值退出码 2，什么都不发 |
+| `WORLD_API_URL` | 是 | HTTP 面的地址，例如 `https://world-lab.example.com` |
+| `WORLD_TOKEN` | 是 | Bearer 凭证：一人一枚的本人凭证，和 MCP、`world-gate` 用同一枚（ADR-0016）。只从环境变量读，不作命令行参数，免得留在 shell 历史与进程列表里 |
+| `WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，写入时跟随 scope，见 [auto](#auto跟随-scope)）、`tkos.world/0.3`、`tkos.world/0.2`，或 `tkos.world/0.1`（写入已退役，#245），只认这几个写法；其余取值退出码 2，什么都不发 |
 
 ## 命令
 
@@ -64,7 +64,7 @@ HTTP 面的返回（包括拒绝）原样打到标准输出，JSON 缩进打印�
 - 门、指派、建关系、建对象、关注标记、问题的承接与处置不在 `act` 的动作里；代记只走 HTTP，`--params` 带 `on_behalf_of` 在发请求之前以用法错误拒绝。
 
 ```sh
-export TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2
+export WORLD_CONTRACT_VERSION=tkos.world/0.2
 world list --unit-id <责任单元 id> --type Mission --period 2026-10
 world list --external-system tianshu --external-id card:123 | jq -r '.items[0].object_id'
 TARGET=$(world get <activity id> | jq -c '.business | {object_id, revision_id, expected_version: .object_version}')
@@ -131,7 +131,7 @@ world find-events --cites <会议事件 id> --cursor "<上一页的 next_cursor>
 - 门只由人记：Agent 读到也记不了，只能提醒那个人、告诉他被谁拦着。
 
 ```sh
-export TKOS_WORLD_CONTRACT_VERSION=auto
+export WORLD_CONTRACT_VERSION=auto
 world gates --principal <人主体 id> | jq '.gates[] | {title: .object.title, gate: .gate.display_name, recordable}'
 ```
 
@@ -172,7 +172,7 @@ Agent 记的另带 `declaration`（写入声明三项），同上文的写入。
 - 先取清单（`version`、`wheel` 文件名、`sha256`、`size`），本机版本不同才下载并按 sha256 核对，再用当前 Python 的 pip 装上（已装 `mcp` 的带上 `[mcp]`）；相同就不下载，也不调 pip。
 - 不降级（#233，0.8.4 起）：清单的版本比本机低时不下载 wheel，什么都不换，给出带 `--allow-downgrade` 的命令（Windows 上是 `python -m world_cli.cli update --allow-downgrade`）；带上它才装。版本按整数段比。
 - 两个老 skill（`world`、`tkos-world-daily`）2026-11-20 18:00（UTC+8）下线，已从仓库和 wheel 里删掉；`update` 不碰 `~/.claude/skills/` 与 `~/.agents/skills/`，本机已装的不动不删，输出里也不再提它们。
-- 服务端只发与自己同版本的 wheel：镜像在 `/opt/tkos-world-client/` 留着构建时装的那个，`TKOS_WORLD_CLIENT_DIR` 指向它。
+- 服务端只发与自己同版本的 wheel：镜像在 `/opt/world-client/` 留着构建时装的那个，`WORLD_CLIENT_DIR` 指向它。
 - 退出码同上：1 是 HTTP 面拒绝、不可达、wheel 与清单对不上或 pip 没装成；2 是缺地址或凭证，要换版本时当前 Python 里没有 pip，或清单的版本比本机低而没带 `--allow-downgrade`。
 - `update` 不改契约版本。装上支持 0.3 的版本以后，scope 升级之前就把 `WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里一处，MCP 配置里一处，见 [MCP 说明](world-mcp-codex.md#auto跟随-scope)），重启 Codex 与 Claude Code；升级那天就不用改配置了，开着的会话重启一次即可。写死 `tkos.world/0.2` 的，升级那天要改成 `auto` 或 `tkos.world/0.3`，否则写入被拒。旧版本不认 `auto`，要先 `update`。
 

@@ -2,7 +2,7 @@
 
 > 远程 `/mcp` 已于 2026-11-18 19:22（UTC+8）下线，本机 MCP 的旧凭证 2026-11-20 18:00 吊销，成员改用 world 插件（`/app/mcp`），接法见[接入说明](world-onboarding.md)。本页留作维护参考。
 
-`world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope，`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
+`world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope，`WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
 
 ## 远程 MCP（0.9.0 起，`/mcp` 2026-11-18 下线）
 
@@ -56,11 +56,11 @@ env_vars = ["WORLD_AGENT_TOKEN"]
 tool_timeout_sec = 150   # 写入是 prepare 加 commit 两次请求，每次最长 60 秒
 
 [mcp_servers.world.env]
-TKOS_WORLD_API_URL = "http://127.0.0.1:8010"
-TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
+WORLD_API_URL = "http://127.0.0.1:8010"
+WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 ```
 
-直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export TKOS_WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.world.env]` 里另加 `TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"`（0.3 写 `"tkos.world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 `auto`。
+直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.world.env]` 里另加 `WORLD_CONTRACT_VERSION = "tkos.world/0.2"`（0.3 写 `"tkos.world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 `auto`。
 
 ## 工具
 
@@ -176,7 +176,7 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 scope 升级到 0.3 时同事要做的：
 
-1. 升级之前：`world update` 装上支持 0.3 的版本（旧版本不认 `auto`，MCP 会起不来），把 MCP 配置里的 `TKOS_WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里也设了的一起改），彻底重启 Codex 与 Claude Code。这时 scope 还在 0.2，`auto` 选的是 0.2 的面。
+1. 升级之前：`world update` 装上支持 0.3 的版本（旧版本不认 `auto`，MCP 会起不来），把 MCP 配置里的 `WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里也设了的一起改），彻底重启 Codex 与 Claude Code。这时 scope 还在 0.2，`auto` 选的是 0.2 的面。
 2. 升级那天：不改配置；升级前就开着的会话重启一次。
 3. 没改成 `auto`、还写死 `tkos.world/0.2` 的：升级之后每次写入都被拒，改成 `auto`（或 `tkos.world/0.3`）再重启。
 

@@ -8,8 +8,8 @@
   MCP 启动时也用这里的 server_version 与 version_note 比一次版本，不同就提示（见 world_mcp.server）。
 - 版本相同不下载 wheel，也不调 pip。
 
-- 凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，只用来认证这两次读，不打印。
-  碰到 401 换下一枚（例如 shell 里的 TKOS_WORLD_TOKEN 还是吊销了的旧凭证），并说出哪一处被拒：命令行与 world-gate
+- 凭证依次取 WORLD_TOKEN、WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，只用来认证这两次读，不打印。
+  碰到 401 换下一枚（例如 shell 里的 WORLD_TOKEN 还是吊销了的旧凭证），并说出哪一处被拒：命令行与 world-gate
   还会读到它，得把被拒的那一处改掉。
 - Windows：正在运行的 exe 换不掉（pip 自己在 Windows 上也要 `python -m pip` 才能升级），pip 换到一半失败会在
   site-packages 留下「~」开头的旧目录、包也导入不了。所以要换版本时先查这个包在 Scripts 目录里的 .exe 有没有正在运行的：
@@ -139,8 +139,8 @@ def run(url: str, candidates: list[tuple[str, str]], allow_downgrade: bool = Fal
                 return 1
             if rejected:
                 print(f"world update：{'、'.join(rejected)} 里的凭证被拒（HTTP 401），这次改用 {source} 里的。"
-                      "失效的那枚别的命令还会读到（命令行与 world-gate 先读 TKOS_WORLD_TOKEN，MCP 先读 "
-                      "TKOS_WORLD_AGENT_TOKEN），请改掉被拒的那一处，开新终端。", file=sys.stderr)
+                      "失效的那枚别的命令还会读到（命令行与 world-gate 先读 WORLD_TOKEN，MCP 先读 "
+                      "WORLD_AGENT_TOKEN），请改掉被拒的那一处，开新终端。", file=sys.stderr)
             if response.status_code != 200:
                 reason = "这个服务还没提供客户端更新" if response.status_code == 404 else response.text[:300]
                 print(f"world update：HTTP {response.status_code}，{reason}", file=sys.stderr)

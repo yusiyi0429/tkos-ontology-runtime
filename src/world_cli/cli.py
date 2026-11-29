@@ -118,8 +118,8 @@ def _parser(version: str = AUTO) -> argparse.ArgumentParser:
     title = "tkos.world（写入跟随 scope 的契约版本）" if version == AUTO else version
     parser = argparse.ArgumentParser(
         prog="world", description=f"{title} 业务世界的命令行（HTTP 面的薄封装）。"
-        "环境变量 TKOS_WORLD_API_URL 给 HTTP 面的地址，TKOS_WORLD_TOKEN 给凭证，"
-        "TKOS_WORLD_CONTRACT_VERSION 选契约版本（tkos.world/0.1、tkos.world/0.2、tkos.world/0.3，"
+        "环境变量 WORLD_API_URL 给 HTTP 面的地址，WORLD_TOKEN 给凭证，"
+        "WORLD_CONTRACT_VERSION 选契约版本（tkos.world/0.1、tkos.world/0.2、tkos.world/0.3，"
         "或 auto 跟随 scope；默认 auto）。")
     commands = parser.add_subparsers(dest="command", required=True, metavar="<command>")
     get = commands.add_parser("get", help="取对象：块、属性、关系引用、生命周期、最新状态快照")
@@ -225,9 +225,9 @@ def _undetermined(response: httpx.Response) -> int:
     if response.status_code != 200:
         _print(response)
         print(f"world: HTTP {response.status_code} while telling this scope's contract version for "
-              "TKOS_WORLD_CONTRACT_VERSION=auto; nothing written.", file=sys.stderr)
+              "WORLD_CONTRACT_VERSION=auto; nothing written.", file=sys.stderr)
         return 1
-    print("world: TKOS_WORLD_CONTRACT_VERSION=auto found no object bound to tkos.world/0.2 or tkos.world/0.3 "
+    print("world: WORLD_CONTRACT_VERSION=auto found no object bound to tkos.world/0.2 or tkos.world/0.3 "
           "in this scope; set the version explicitly. Nothing written.", file=sys.stderr)
     return 2
 
@@ -235,7 +235,7 @@ def _undetermined(response: httpx.Response) -> int:
 def main(argv: list[str] | None = None) -> int:
     version = os.environ.get("WORLD_CONTRACT_VERSION", "").strip() or AUTO
     if version not in FACES:
-        print(f"world: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join(FACES)}, not {version[:40]!r}.",
+        print(f"world: WORLD_CONTRACT_VERSION must be {' or '.join(FACES)}, not {version[:40]!r}.",
               file=sys.stderr)
         return 2
     parser = _parser(version)
@@ -248,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
         from . import update
         url, candidates = os.environ.get("WORLD_API_URL", "").strip(), update.credentials()
         if not url or not candidates:
-            print("world update：要有 TKOS_WORLD_API_URL 与凭证（TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN "
+            print("world update：要有 WORLD_API_URL 与凭证（WORLD_TOKEN、WORLD_AGENT_TOKEN "
                   "或 ~/.tkos-world/agent.token）。", file=sys.stderr)
             return 2
         return update.run(url, candidates, allow_downgrade=args.allow_downgrade)
@@ -258,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("on_behalf_of: recording on someone's behalf goes through the HTTP API only, not the Agent face")
     url, token = os.environ.get("WORLD_API_URL", "").strip(), os.environ.get("WORLD_TOKEN", "").strip()
     if not url or not token:
-        print("world needs TKOS_WORLD_API_URL and TKOS_WORLD_TOKEN.", file=sys.stderr)
+        print("world needs WORLD_API_URL and WORLD_TOKEN.", file=sys.stderr)
         return 2
     committing = None  # 已发出 commit 时的幂等键：此后不可达，写入可能已经提交
     try:

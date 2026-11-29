@@ -290,11 +290,11 @@ services:
     profiles: [remote-mcp]
     command: [world-mcp-remote]
     environment:
-      TKOS_WORLD_API_URL: http://runtime-api:8010
-      TKOS_WORLD_PUBLIC_URL: ${TKOS_WORLD_PUBLIC_URL:-}
-      TKOS_WORLD_MCP_HOST: 0.0.0.0
-      TKOS_WORLD_MCP_PORT: "8020"
-      TKOS_WORLD_MCP_LOG_DIR: /var/lib/world-mcp
+      WORLD_API_URL: http://runtime-api:8010
+      WORLD_PUBLIC_URL: ${WORLD_PUBLIC_URL:-}
+      WORLD_MCP_HOST: 0.0.0.0
+      WORLD_MCP_PORT: "8020"
+      WORLD_MCP_LOG_DIR: /var/lib/world-mcp
       # 追踪：每次工具调用发一个 trace 到 Langfuse（world_mcp.tracing，service.name 是 world-mcp，设了 OTEL_SERVICE_NAME
       # 照它的），默认关，WORLD_MCP_TRACING=langfuse 才开。钥匙用自己的一对（WORLD_MCP_LANGFUSE_PUBLIC_KEY、
       # WORLD_MCP_LANGFUSE_SECRET_KEY_FILE），空着退回共用的 LANGFUSE_PUBLIC_KEY、LANGFUSE_SECRET_KEY_FILE。

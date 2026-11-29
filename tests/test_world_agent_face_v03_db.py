@@ -101,8 +101,8 @@ def test_the_mcp_with_auto_reads_and_writes_the_upgraded_scope_under_0_3(world, 
 
     activity = world.made["A_adj"]  # 升级前被退回在改（调整中），责任人是 Agent；升级后按对照表是进行中
     params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT), env={
-        "PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": world.url, "TKOS_WORLD_AGENT_TOKEN": world.tokens["agent"],
-        "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path), "TKOS_WORLD_CONTRACT_VERSION": AUTO})
+        "PYTHONPATH": str(ROOT / "src"), "WORLD_API_URL": world.url, "WORLD_AGENT_TOKEN": world.tokens["agent"],
+        "WORLD_MCP_LOG_DIR": str(tmp_path), "WORLD_CONTRACT_VERSION": AUTO})
 
     async def session_run():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:

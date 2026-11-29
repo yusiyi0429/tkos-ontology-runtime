@@ -19,7 +19,7 @@ DISTRIBUTION = "world-ontology"
 
 def wheel_path() -> Path:
     """本进程同版本的 wheel；没有就 404。"""
-    folder = os.environ.get("TKOS_WORLD_CLIENT_DIR", "").strip()
+    folder = os.environ.get("WORLD_CLIENT_DIR", "").strip()
     path = Path(folder) / f"world_ontology-{metadata.version(DISTRIBUTION)}-py3-none-any.whl"
     if not folder or not path.is_file():
         raise GovernedError("NOT_FOUND", "This deployment offers no world client.", status=404)

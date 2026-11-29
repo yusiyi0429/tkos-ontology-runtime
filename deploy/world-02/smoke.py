@@ -25,7 +25,7 @@ CEO 确认）→ Mission（指派 Owner、Owner 承诺、DRI 确认、Owner 开�
 IC 引用 Activity 的交付事件确认完成。Mission 的承诺要带 Task 全景（写明 Task 名称与 Task DRI 的计划条目），两版的
 Mission 建时都带着。每步断言回执、生命周期与读回；任一步不成立即 FAIL 并以 1 退出。
 
---mcp-cli：链跑完后再以执行 Agent 的凭证、TKOS_WORLD_CONTRACT_VERSION=auto（跟随 scope）走命令行与 MCP：world
+--mcp-cli：链跑完后再以执行 Agent 的凭证、WORLD_CONTRACT_VERSION=auto（跟随 scope）走命令行与 MCP：world
 读 Activity、取上下文、写一条外部事件；经 stdio 起 world-mcp，工具清单是 Agent 面的十三个（两版相同，0.3 另有契约
 之外的两读：事件检索 world_find_events 与等我记的门 world_pending_gates），读 Activity、写一条外部事件；回执与上下文的
 版本都是 scope 的版本，两条事件经 HTTP 读回。world、world-mcp 与
@@ -529,7 +529,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--probe-only", action="store_true", help="只查健康、路由与凭证，不写库（实验 scope 用这个）")
     mode.add_argument("--mcp-cli", action="store_true",
-                      help="链跑完后另用 world 与 world-mcp（TKOS_WORLD_CONTRACT_VERSION=auto）冒烟")
+                      help="链跑完后另用 world 与 world-mcp（WORLD_CONTRACT_VERSION=auto）冒烟")
     parser.add_argument("--contract-version", choices=CONTRACTS,
                         help="scope 里还没有对象时按哪一版写；有对象时要与它们绑定的版本一致（默认跟随 scope）")
     args = parser.parse_args()

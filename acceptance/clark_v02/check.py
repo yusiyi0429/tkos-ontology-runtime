@@ -150,11 +150,11 @@ class Checks:
             session = client.json("GET", "/api/runtime/session")
             assert session["actor"]["id"] == name
         # Even an explicitly forwarded Runtime cookie cannot approve a Clark brief.
-        personal_cookie = self.clients["ceo"].http.cookies.get("tkos_runtime_session")
+        personal_cookie = self.clients["ceo"].http.cookies.get("world_runtime_session")
         assert personal_cookie
         with httpx.Client(base_url=self.url, headers={"Origin": self.url}, trust_env=False) as rpc:
             for method in ("enterActionStaging", "approveCommandBrief", "listDecisionOrders"):
-                response = rpc.post("/api/data", headers={"Cookie": f"tkos_runtime_session={personal_cookie}"},
+                response = rpc.post("/api/data", headers={"Cookie": f"world_runtime_session={personal_cookie}"},
                                     json={"method": method, "args": ["ISS-TEST"]})
                 assert response.status_code == 401
         denied = self.clients["ceo"].json("POST", "/v1/actions", {

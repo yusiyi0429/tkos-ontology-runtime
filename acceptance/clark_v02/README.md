@@ -10,7 +10,7 @@ If another validation server already uses `.next-clark-v02`, select a separate b
 
 The command owns one API, receiver, Worker and loopback-only Next dev server. It prints only public URLs and a private `state.json` path. Keep the command running while browser and HTTP acceptance use these services. `state.json` points to per-identity login codes and the server-side identity mapping; those files have mode 0600 and must never be printed, committed or placed in browser bundles.
 
-Next uses `.next-clark-v02` as its separate build directory and sets `TKOS_RUNTIME_CLARK_ORIGIN` to the actual loopback URL. This keeps strict Origin/Host checks independent of Next's internal request URL normalization.
+Next uses `.next-clark-v02` as its separate build directory and sets `WORLD_RUNTIME_CLARK_ORIGIN` to the actual loopback URL. This keeps strict Origin/Host checks independent of Next's internal request URL normalization.
 
 To stop exactly this run:
 

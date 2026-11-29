@@ -70,7 +70,7 @@ Runtime 提供 Clark 已消费的 `POST /v1/context-graph/narrative`。它把保
 
 模型与 embedding 凭据支持同名 `_FILE` 私有文件（不能与内联值同时配置）。上游地址固定在服务端，只允许 HTTPS 或本机 HTTP，不接收客户端 URL，不跟随携带凭据的重定向。无需新增生产依赖。
 
-Clark 仍读取 `TKOS_MEMORY_API_BASE_URL`、`TKOS_MEMORY_API_KEY`；将其指向新服务并设置合适的只读服务凭据即可保持原 NarrativeClient 协议。已有个人 `/delivery` 身份映射继续独立，不把服务凭据提升为人类验收权。
+Clark 仍读取 `WORLD_MEMORY_API_BASE_URL`、`WORLD_MEMORY_API_KEY`；将其指向新服务并设置合适的只读服务凭据即可保持原 NarrativeClient 协议。已有个人 `/delivery` 身份映射继续独立，不把服务凭据提升为人类验收权。
 
 启用叙述后，无 Authorization 的 `GET /healthz` 返回最小匿名 `{ok, service, narrative}`，不泄漏业务计数、组织或凭据；带 Authorization 的旧兼容探针保持既有 Basic 行为。健康探针只证明进程能访问数据库，不证明图谱、模型或业务闭环通过验收。
 

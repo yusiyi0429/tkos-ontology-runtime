@@ -1,5 +1,7 @@
 # Clark / Runtime v0.2 local joint acceptance
 
+> 2026-11 rename (ADR-0031): the environment variables and session cookie this harness hands to Clark were renamed to `WORLD_*` / `world_runtime_session`. Clark still reads the old names, so this joint run no longer works; the files are kept as a record.
+
 This harness creates an isolated `runtime-acceptance-clark-*` scope using the existing private PostgreSQL/MinIO acceptance environment. It does not alter the original Runtime acceptance runner or production modules.
 
 ```sh
@@ -10,7 +12,7 @@ If another validation server already uses `.next-clark-v02`, select a separate b
 
 The command owns one API, receiver, Worker and loopback-only Next dev server. It prints only public URLs and a private `state.json` path. Keep the command running while browser and HTTP acceptance use these services. `state.json` points to per-identity login codes and the server-side identity mapping; those files have mode 0600 and must never be printed, committed or placed in browser bundles.
 
-Next uses `.next-clark-v02` as its separate build directory and sets `TKOS_RUNTIME_CLARK_ORIGIN` to the actual loopback URL. This keeps strict Origin/Host checks independent of Next's internal request URL normalization.
+Next uses `.next-clark-v02` as its separate build directory and sets `WORLD_RUNTIME_CLARK_ORIGIN` to the actual loopback URL. This keeps strict Origin/Host checks independent of Next's internal request URL normalization.
 
 To stop exactly this run:
 

@@ -92,9 +92,15 @@ OWNED: dict[str, tuple[str, ...]] = {
     ),
     "plugin": ("plugins/", "packages/world-capture/", "tests/world-capture/",
                "scripts/publish_world_marketplace.py", "tests/test_world_marketplace_publish.py",
-               "tests/test_world_plugin_manifest.py", "tests/test_world_daily_capture_check.py"),
+               "tests/test_world_plugin_manifest.py", "tests/test_world_daily_capture_check.py",
+               "tests/test_world_capture_sources_db.py", "tests/test_world_source_runs_db.py"),
 }
 SKIP = {"README.md", "scripts/rename_prefix.py"}
+# 别的应用读的名字，不归本仓库改：Clark（acceptance/clark_v02 拉起的 Next 应用）读的环境变量与会话 cookie。
+PROTECT = re.compile(
+    r"\bTKOS_(?:MEMORY_API_KEY|MEMORY_API_BASE_URL|GRAPHKNOWLEDGE_AUTH|GRAPHKNOWLEDGE_BASE_URL|GRAPHKNOWLEDGE_MOCK"
+    r"|DEV_PIN|MODE|MODEL_MOCK|SEARCH_PROVIDER|PERSIST|DATA_DIR|RUNTIME_ENABLED|RUNTIME_BASE_URL"
+    r"|RUNTIME_CLARK_ORIGIN|RUNTIME_IDENTITIES_FILE|ACCESS_PASSWORD|ACCESS_SECRET)\b|\btkos_runtime_session\b")
 HEX64 = re.compile(r"\b[0-9a-f]{64}\b")
 
 
@@ -118,9 +124,16 @@ def compile_rules(groups: list[str]) -> list[tuple[re.Pattern[str], str]]:
 
 
 def apply(rules, text: str) -> str:
+    kept: list[str] = []
+
+    def hide(match: re.Match[str]) -> str:
+        kept.append(match.group(0))
+        return f"\0{len(kept) - 1}\0"
+
+    text = PROTECT.sub(hide, text)
     for pat, rep in rules:
         text = pat.sub(rep, text)
-    return text
+    return re.sub(r"\0(\d+)\0", lambda m: kept[int(m.group(1))], text)
 
 
 def sha(path: str) -> str:

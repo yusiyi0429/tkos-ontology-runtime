@@ -157,9 +157,9 @@ def test_whoami_tells_whose_credential_this_is_and_never_returns_the_credential(
     assert body["assignments"] == [{"domain_id": seeded["domain_id"], "domain_name": "Synthetic acceptance domain",
                                     "role": "CEO", "valid_to": None}]
     # 服务的版本与内部构建号（A18）：版本取包元数据；不在 world 镜像里（没有 TKOS_WORLD_BUILD）构建号是 null
-    assert body["service"] == {"version": version("tkos-memory-service"), "build": None}
+    assert body["service"] == {"version": version("world-ontology"), "build": None}
     monkeypatch.setenv("TKOS_WORLD_BUILD", "20261113.1")
-    assert _client(token).get("/v1/whoami").json()["service"] == {"version": version("tkos-memory-service"),
+    assert _client(token).get("/v1/whoami").json()["service"] == {"version": version("world-ontology"),
                                                                     "build": "20261113.1"}
     agent_token = seeded["actors"]["agent"]["token"]
     agent = _client(agent_token).get("/v1/whoami")

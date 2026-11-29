@@ -28,7 +28,7 @@
 
 无需 0048。来源更正关系和复核关联追加在 0047 imports payload，工作项沿 0045 append。只保存关系、准确请求身份、必要处理原因和既有引用；事实及不可变回执仍由原 world 表持有。
 
-新增路由为 `world_app_source_corrections_routes.router`，已挂入 main；MCP 定义为 `tkos_world_mcp.world_app_source_corrections` 的 TOOLS/READS/POSTS，已挂入应用 face，包含 `world_app_sources_impact` 和 `world_app_sources_reconcile`。连接查询单列 `source_corrections` 能力；0.7.0 接入包包含对应技能。GET impact 为当前合法读；POST reconcile 分类为 REFUSED。原 Agent face 保持冻结。
+新增路由为 `world_app_source_corrections_routes.router`，已挂入 main；MCP 定义为 `world_mcp.world_app_source_corrections` 的 TOOLS/READS/POSTS，已挂入应用 face，包含 `world_app_sources_impact` 和 `world_app_sources_reconcile`。连接查询单列 `source_corrections` 能力；0.7.0 接入包包含对应技能。GET impact 为当前合法读；POST reconcile 分类为 REFUSED。原 Agent face 保持冻结。
 
 本票最小修改既有 Source：result 追加 `source_evidence_status`；版本检查纳入持久事件意图和已更正历史；普通 record/Task 实际事务阻止失效或未知版本。公开 `SourceIncrement`、选择同意与 Task/Record 请求 DTO 保持原契约。
 

@@ -7,7 +7,7 @@
 1. `src/` 下相对基准改过的每个 `.py`（迁移除外）去掉 docstring 后，AST 与基准相同；删 docstring 后补的 `pass`
    或 `...` 不算改动。新增、删除文件，或改了迁移、非 `.py` 文件，都算越界。
 2. 用跑本脚本的同一个 Python，分别在基准（`git archive` 解到临时目录）与工作树上导出成员看得到的运行时输出：
-   OpenAPI、各 MCP 工具面（名字、说明、入参 schema）、`tkos-governed-control --help`、workbench 类型目录，
+   OpenAPI、各 MCP 工具面（名字、说明、入参 schema）、`world-control --help`、workbench 类型目录，
    以及 `src/` 下全部 Pydantic 模型的 JSON schema（模型 docstring 会成为 schema 的 description）。
    要求逐字节一致。argparse 帮助的换行随 Python 版本与终端宽度变，所以两边同一个解释器、固定 COLUMNS。
 
@@ -30,7 +30,7 @@ import tempfile
 from pathlib import Path
 
 PACKAGES = ("adapter", "memory_service", "memory_service_app", "memory_service_runtime",
-            "tkos_world_cli", "tkos_world_gate", "tkos_world_mcp")
+            "world_cli", "world_gate", "world_mcp")
 
 
 def _git(*args: str) -> str:
@@ -79,7 +79,7 @@ def export(out: Path) -> None:
 
     from memory_service_app import main as app_module
     from memory_service_runtime.governed import control, workbench
-    from tkos_world_mcp import application, server, tools_v02, tools_v03
+    from world_mcp import application, server, tools_v02, tools_v03
 
     source = Path(os.environ["PYTHONPATH"]).resolve()
     if not Path(app_module.__file__).resolve().is_relative_to(source):
@@ -101,7 +101,7 @@ def export(out: Path) -> None:
                                    if isinstance(value, type) and issubclass(value, BaseModel)
                                    and value.__module__ == module.__name__})
     help_text = io.StringIO()
-    sys.argv = ["tkos-governed-control", "--help"]
+    sys.argv = ["world-control", "--help"]
     with contextlib.redirect_stdout(help_text), contextlib.suppress(SystemExit):
         control.main()
     (out / "control_help.txt").write_text(help_text.getvalue())

@@ -268,7 +268,7 @@ def world_object_children(object_id: uuid.UUID, token: Annotated[str, Depends(be
 
 @router.get("/world/client")
 def world_client_manifest(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
-    """tkos-world 客户端的版本、wheel 文件名与 sha256（world_client）：scope 内有生效指派的主体可取。"""
+    """world 客户端的版本、wheel 文件名与 sha256（world_client）：scope 内有生效指派的主体可取。"""
     from . import world_client
     list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):

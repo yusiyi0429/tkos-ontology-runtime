@@ -161,7 +161,7 @@ def digest(text: str) -> dict:
 
 async def mcp_session(src: Path, server: Server, token: str, log_dir: Path, kind: str) -> dict:
     """旧版本机 MCP 经 stdio：不忙时起（启动自检要过），过载里读一次、写一次，过载过去后再读一次。"""
-    params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(log_dir), env={
+    params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(log_dir), env={
         "PYTHONPATH": str(src), "TKOS_WORLD_API_URL": server.url, "TKOS_WORLD_AGENT_TOKEN": token,
         "TKOS_WORLD_MCP_LOG_DIR": str(log_dir)})
     out: dict = {}
@@ -201,7 +201,7 @@ def check(args: argparse.Namespace) -> None:
     with tempfile.TemporaryDirectory() as scratch_name:
         scratch = Path(scratch_name)
         baseline = checkout(baseline_ref, ["src"], scratch / "baseline") / "src"
-        mcp_src = checkout(args.mcp_ref, ["src/tkos_world_mcp", "src/tkos_world_cli"], scratch / "mcp") / "src"
+        mcp_src = checkout(args.mcp_ref, ["src/world_mcp", "src/world_cli"], scratch / "mcp") / "src"
         hosts = {}
         for ref in args.host_ref:
             directory = checkout(ref, ["packages/world-capture", "packages/world-capture-host/connection.mjs"],

@@ -5,7 +5,7 @@ from importlib.metadata import PackageNotFoundError, version as package_version
 import os
 
 try:
-    _VERSION: str | None = package_version("tkos-memory-service")  # 与 openapi 的 info.version 同一个来源
+    _VERSION: str | None = package_version("world-ontology")  # 与 openapi 的 info.version 同一个来源
 except PackageNotFoundError:
     _VERSION = None
 

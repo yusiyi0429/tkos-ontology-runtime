@@ -18,8 +18,8 @@ from uuid import UUID, uuid4
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from tkos_world_cli import user_agent
-from tkos_world_gate.cli import GateError, stored_token
+from world_cli import user_agent
+from world_gate.cli import GateError, stored_token
 
 
 class HandoffCommand(BaseModel):
@@ -35,7 +35,7 @@ class HandoffCard(BaseModel):
 
 class TaskHandoff(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    format: Literal["tkos-task-writeback-handoff/0.1"]
+    format: Literal["world-task-writeback-handoff/0.1"]
     scope_id: UUID
     input: dict[str, Any]
     card: HandoffCard
@@ -56,7 +56,7 @@ def _save(path, value):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="tkos-task-writeback", description="逐项审阅、提交并读回 Task 修改；不记业务门。")
+    parser = argparse.ArgumentParser(prog="world-task-writeback", description="逐项审阅、提交并读回 Task 修改；不记业务门。")
     commands = parser.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser("prepare", help="从已关联 Task 的来源事件与单条字段差异生成变更卡，只读")
     prepare.add_argument("input", help="单项 JSON 文件")
@@ -78,7 +78,7 @@ def main(argv=None):
         if not base:
             raise ValueError("需要 TKOS_WORLD_API_URL；沿用本人的 world 凭证。")
         with httpx.Client(base_url=base, headers={"Authorization": f"Bearer {stored_token()}",
-                                               "User-Agent": user_agent("tkos-task-writeback")}, timeout=30) as http:
+                                               "User-Agent": user_agent("world-task-writeback")}, timeout=30) as http:
             if args.command == "read":
                 response = http.get(f"/v1/task-writeback/tasks/{args.task_id}")
                 response.raise_for_status()

@@ -8,7 +8,7 @@ This repository owns the TKOS governance Runtime; Clark is maintained separately
 - `src/memory_service_runtime/`: persistent task queue and Worker.
 - `src/memory_service_app/`: FastAPI entry point, configuration, and append-only SQL migrations in `migrations/`.
 - `src/memory_service/` and `src/adapter/`: memory core and Clark compatibility interfaces.
-- `src/tkos_world_mcp/` and `src/tkos_world_cli/`: the `tkos-world-mcp` server and the `tkos-world` CLI for tkos.world clients.
+- `src/world_mcp/` and `src/world_cli/`: the `world-mcp` server and the `world` CLI for tkos.world clients.
 - `tests/`: Python regressions; `acceptance/`: independent HTTP/database/storage scenarios.
 - `experiments/`: world 0.1 and 0.2 seeding and experiment runners.
 - `docs/`, `contracts/`, and `deploy/`: specifications, API snapshots, and environment-specific deployment tools.
@@ -20,7 +20,7 @@ Use Python 3.12+ and uv. Configure an isolated PostgreSQL/MinIO environment firs
 
 - `uv sync --frozen --extra s3`: install locked dependencies and development tools.
 - `uv run uvicorn memory_service_app.main:app --host 127.0.0.1 --port 8010`: start the configured API locally.
-- `uv run tkos-memory-worker`: start the configured Worker.
+- `uv run world-worker`: start the configured Worker.
 - `uv run pytest tests -q -m "not db"`: run all database-free regressions; `uv run pytest tests/test_world_v03_dispatch.py -q` runs one file.
 - `uv run lint-imports`: check `governed/` import layering and cross-version imports; rules and exceptions are in `pyproject.toml` under `[tool.importlinter]`.
 - `uv build`: build the source distribution and wheel.

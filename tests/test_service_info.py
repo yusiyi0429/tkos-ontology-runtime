@@ -11,7 +11,7 @@ from memory_service_runtime.service_info import service_info
 
 def test_the_version_is_the_package_version_and_the_build_is_null_outside_a_world_image(monkeypatch):
     monkeypatch.delenv("TKOS_WORLD_BUILD", raising=False)
-    assert service_info() == {"version": version("tkos-memory-service"), "build": None}
+    assert service_info() == {"version": version("world-ontology"), "build": None}
 
 
 @pytest.mark.parametrize(("value", "build"), [

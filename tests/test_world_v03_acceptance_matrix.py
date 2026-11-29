@@ -406,4 +406,4 @@ def test_the_acceptance_does_not_import_the_implementation():
         tree = ast.parse(path.read_text())
         modules = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
         modules |= {node.module or '' for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
-        assert not {name for name in modules if name.startswith(('memory_service', 'tkos_world'))}, path
+        assert not {name for name in modules if name.startswith(('memory_service', 'world'))}, path

@@ -1,4 +1,4 @@
-"""MCP 与命令行的 0.3 Agent 面（票 #176，#175 合入后补）：tkos-world-mcp 与 tkos-world 都经安装后的命令入口启动，源码与 API
+"""MCP 与命令行的 0.3 Agent 面（票 #176，#175 合入后补）：world-mcp 与 world 都经安装后的命令入口启动，源码与 API
 进程同一份，以执行 Agent 的凭证打本次起的真 API，凭证只在子进程的环境变量里。
 
 契约版本设 auto 的客户端跟着 scope：演练 scope 升级前（播种的最后一步）起一个 MCP，写入声明 0.2；升级后再起一个，工具清单是
@@ -31,13 +31,13 @@ def tools(registry):
 
 
 def mcp_session(w, actor, version, steps, label):
-    """起一个 tkos-world-mcp 子进程（契约版本 version、actor 的凭证），跑 steps(call, names)，返回它的结果。"""
+    """起一个 world-mcp 子进程（契约版本 version、actor 的凭证），跑 steps(call, names)，返回它的结果。"""
     import anyio
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
     log_dir = w.h.output / f'world-mcp-v03-{label}'
-    params = StdioServerParameters(command=str(Path(sys.executable).with_name('tkos-world-mcp')), cwd=str(ROOT), env={
+    params = StdioServerParameters(command=str(Path(sys.executable).with_name('world-mcp')), cwd=str(ROOT), env={
         'PYTHONPATH': str(w.source), 'TKOS_WORLD_API_URL': w.url, 'TKOS_WORLD_AGENT_TOKEN': w.f['actors'][actor]['token'],
         'TKOS_WORLD_MCP_LOG_DIR': str(log_dir), 'TKOS_WORLD_CONTRACT_VERSION': version})
 
@@ -56,11 +56,11 @@ def mcp_session(w, actor, version, steps, label):
 
 
 def cli(w, actor, version, *arguments):
-    """经安装后的命令入口跑 tkos-world（凭证在环境变量里），返回 (退出码, 标准输出的 JSON)。"""
+    """经安装后的命令入口跑 world（凭证在环境变量里），返回 (退出码, 标准输出的 JSON)。"""
     env = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'HOME') if key in os.environ}
     env.update({'PYTHONPATH': str(w.source), 'TKOS_WORLD_API_URL': w.url, 'TKOS_WORLD_TOKEN': w.f['actors'][actor]['token'],
                 'TKOS_WORLD_CONTRACT_VERSION': version})
-    done = subprocess.run([str(Path(sys.executable).with_name('tkos-world')), *arguments], cwd=ROOT, env=env, text=True,
+    done = subprocess.run([str(Path(sys.executable).with_name('world')), *arguments], cwd=ROOT, env=env, text=True,
                           capture_output=True, timeout=60)
     return done.returncode, json.loads(done.stdout)
 

@@ -382,7 +382,7 @@ def test_the_0_3_mcp_finds_events_through_the_real_api_with_limit_sent_as_a_stri
     from mcp.client.stdio import stdio_client
 
     ev, ceo = world.ev, world.w.clients["ceo"]
-    params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT), env={
+    params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT), env={
         "PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": world.url, "TKOS_WORLD_AGENT_TOKEN": world.tokens["agent"],
         "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path), "TKOS_WORLD_CONTRACT_VERSION": V03})
 
@@ -409,7 +409,7 @@ def test_the_0_3_mcp_finds_events_through_the_real_api_with_limit_sent_as_a_stri
 
 
 def test_the_cli_finds_events_through_the_real_api(world, monkeypatch, capsys):
-    from tkos_world_cli.cli import main
+    from world_cli.cli import main
 
     ev, ceo = world.ev, world.w.clients["ceo"]
     monkeypatch.setenv("TKOS_WORLD_API_URL", world.url)

@@ -2,7 +2,7 @@
 默认关。请求节点记 HTTP 上来回的正文（插件那一路成功的只记字节数与指纹，11/19 定），事务节点记它要做什么、结局与
 读写了哪些表（11/18 定）。
 
-插件那一路由 world-mcp 记 trace（tkos_world_mcp.tracing）；Nexus、天枢直接调 HTTP 面，只能在这里记。几方靠请求编号对上：
+插件那一路由 world-mcp 记 trace（world_mcp.tracing）；Nexus、天枢直接调 HTTP 面，只能在这里记。几方靠请求编号对上：
 调用方把自己的 trace id 当 X-Request-ID 带来，这里的树就落在同一个 trace id 下，不另起一条。world-mcp 另带 W3C traceparent
 （父节点是它那条 tool observation，trace id 与 X-Request-ID 相同），这里的树挂在它下面当子节点，trace 名还是工具名。
 traceparent 只该来自把 span 发进同一个 Langfuse 项目的调用方：父节点不在这个项目里的话，这条就成了没有根的子节点，
@@ -59,7 +59,7 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
   的前 16 位十六进制（TraceMiddleware 逐片算，留没留正文都算），对得上工具节点上的那一份就够。正文在 world-mcp 的工具节点上
   已有一份（参数与交给 Agent 的返回），这里再记就是一条 trace 两三份（11/18 生产：取对象工具输出 50,828 B、下面的请求节点
   50,826 B）。none 照旧；失败的（≥400）、直调的照上面三档记全文。metadata、事务节点、阶段节点不变。
-- 都先抹凭证（tkos_world_mcp.tracing.redacted，同 world-mcp 一份规则），再按 LIMIT_BYTES 截断（capped，input、output 各算
+- 都先抹凭证（world_mcp.tracing.redacted，同 world-mcp 一份规则），再按 LIMIT_BYTES 截断（capped，input、output 各算
   一次，上限按 SDK 发出的 JSON（汉字转义）算；取上下文两条路由的 output 按 CONTEXT_LIMIT_BYTES，11/19 定），
   SDK 的 mask 再抹一遍（表汇总除外，见 _mask）。metadata 不记 message、detail。
 
@@ -99,7 +99,7 @@ traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发�
   - 返回条数（returned）：2xx 的 JSON 答复（不超过 1 MiB），顶层的 items（各列表端点）、events（取事件）、children
     （取子对象）是数组就取它的长度；顶层有 snapshot 的（取状态）有快照为 1、null 为 0。别的（取对象、取上下文、名册等）
     为 null，不算空。0 就是返回为空。
-  - 慢：请求耗时超过阈值，阈值同 world-mcp 的 latency_ok（tkos_world_mcp.tracing.BUDGET_MS）：取上下文（READ_BUDGET_MS
+  - 慢：请求耗时超过阈值，阈值同 world-mcp 的 latency_ok（world_mcp.tracing.BUDGET_MS）：取上下文（READ_BUDGET_MS
     里 CONTEXT_ROUTES 那两条路由）8 秒，其余读 3 秒。
   - 抽样：请求编号的 SHA-256 前 8 字节折成 [0, 1) 里的数，小于比例就抽中；同一个编号的读要么都抽中要么都不（调用方一次
     流程的几次读用同一个编号，就整条 trace 一起留）。空的、慢的不管抽没抽中都记，metadata 的 sampled 照实写：按
@@ -136,7 +136,7 @@ install 装的）调 SDK 的 shutdown 发完缓冲：不能靠 SDK 自己登记�
 进程按信号退出，atexit 不跑，关进程前几秒的 span 就丢了（A23 验收 11/13 实测）。Langfuse 挂住时发完缓冲可能超过
 docker stop 的 10 秒，被强杀的只丢 span。用自己的 TracerProvider，不接管进程全局的那个；它的 resource 里 service.name 是
 runtime-api（11/19 定；以前没设，节点上是 unknown_service:python），部署里显式给了 OTEL_SERVICE_NAME 的照它的
-（tkos_world_mcp.tracing.tracer_provider，同 world-mcp 一份）。
+（world_mcp.tracing.tracer_provider，同 world-mcp 一份）。
 """
 from __future__ import annotations
 
@@ -161,13 +161,13 @@ from psycopg.rows import tuple_row
 from psycopg.pq import TransactionStatus
 
 from memory_service_runtime import observability
-from tkos_world_mcp.read_content import COMPONENT, REF, _content
-from tkos_world_mcp.source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
-from tkos_world_mcp.tracing import CONTEXT_LIMIT_BYTES, LIMIT_BYTES, capped, query_of, receipt, redacted, tracer_provider
+from world_mcp.read_content import COMPONENT, REF, _content
+from world_mcp.source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
+from world_mcp.tracing import CONTEXT_LIMIT_BYTES, LIMIT_BYTES, capped, query_of, receipt, redacted, tracer_provider
 
 MODE, CALLERS = "TKOS_RUNTIME_API_TRACING", "TKOS_RUNTIME_API_TRACING_CALLERS"
 READ_SAMPLE_RATE, DEFAULT_READ_SAMPLE_RATE = "TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE", 0.02
-# 慢读的阈值（毫秒），同 world-mcp 的 latency_ok 预算（tkos_world_mcp.tracing.BUDGET_MS 的 context、read）；
+# 慢读的阈值（毫秒），同 world-mcp 的 latency_ok 预算（world_mcp.tracing.BUDGET_MS 的 context、read）；
 # 取上下文是 world-mcp 的 CONTEXT_TOOLS 转发到的两条路由。
 READ_BUDGET_MS = {"context": 8000, "read": 3000}
 OBJECT_CONTEXT, COMPANY_CONTEXT = "/v1/world/objects/{object_id}/context", "/v1/world/company-context"
@@ -954,7 +954,7 @@ def _off(reason: str) -> None:
 
 def _release() -> str | None:
     try:
-        return package_metadata.version("tkos-memory-service")
+        return package_metadata.version("world-ontology")
     except package_metadata.PackageNotFoundError:
         return None
 

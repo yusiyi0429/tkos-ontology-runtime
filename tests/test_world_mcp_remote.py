@@ -1,4 +1,4 @@
-"""远程 MCP（ADR-0017 决定一，#262）：进程内起 tkos-world-mcp-remote 的 ASGI 应用，让它打一个假的 HTTP 面。
+"""远程 MCP（ADR-0017 决定一，#262）：进程内起 world-mcp-remote 的 ASGI 应用，让它打一个假的 HTTP 面。
 
 只挂本人应用 /app/mcp（ADR-0018）：老入口 /mcp 与它的受保护资源元数据 2026-11-18 下线（A13），进程答 404。
 断言：不带凭证或凭证不对是 401，WWW-Authenticate 指向受保护资源元数据；元数据给出受保护资源与授权服务；每个会话用
@@ -35,9 +35,9 @@ from starlette.applications import Starlette  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 
 from memory_service_runtime.governed.errors import RETRY, GovernedError  # noqa: E402
-from tkos_world_mcp import source_notifications, tracing  # noqa: E402
-from tkos_world_mcp.remote import FACE_SECONDS, RemoteTools, create_app  # noqa: E402
-from tkos_world_mcp.server import LOG_RETENTION_DAYS  # noqa: E402
+from world_mcp import source_notifications, tracing  # noqa: E402
+from world_mcp.remote import FACE_SECONDS, RemoteTools, create_app  # noqa: E402
+from world_mcp.server import LOG_RETENTION_DAYS  # noqa: E402
 
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 SCOPE = "7c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -639,10 +639,10 @@ def test_each_session_forwards_its_own_credential_and_gets_its_own_face(world) -
     assert full_read["seen_by"] == PEOPLE[FULL][2] and read_read["seen_by"] == PEOPLE[READ][2]
     forwarded = [(auth, agent) for path, auth, agent in api.seen if path == f"/v1/world/objects/{OBJ}"]
     assert [auth for auth, _ in forwarded] == [f"Bearer {FULL}", f"Bearer {READ}"]
-    assert all(agent.startswith("tkos-world-mcp-remote/") and "(mcp " in agent for _, agent in forwarded)
+    assert all(agent.startswith("world-mcp-remote/") and "(mcp " in agent for _, agent in forwarded)
     # 认凭证的 whoami 也报客户端：会话建起来以后带上握手时的客户端名，使用采样分得出是哪个客户端
     checks = [(auth, agent) for path, auth, agent in api.seen if path == "/v1/whoami"]
-    assert all(agent.startswith("tkos-world-mcp-remote/") for _, agent in checks)
+    assert all(agent.startswith("world-mcp-remote/") for _, agent in checks)
     assert {auth for auth, agent in checks if "(mcp " in agent} == {f"Bearer {FULL}", f"Bearer {READ}"}
     lines = [json.loads(line) for path in sorted((logs / "application").glob("*.jsonl"))
              for line in path.read_text().splitlines()]

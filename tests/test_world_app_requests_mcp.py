@@ -11,9 +11,9 @@ from mcp import ClientSession  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 from mcp.server import Server  # noqa: E402
 
-from tkos_world_mcp.work_items import POSTS, READS, TOOLS  # noqa: E402
-from tkos_world_mcp.server import Face, RunLog, WorldTools  # noqa: E402
-from tkos_world_mcp.tools_v03 import FACE  # noqa: E402
+from world_mcp.work_items import POSTS, READS, TOOLS  # noqa: E402
+from world_mcp.server import Face, RunLog, WorldTools  # noqa: E402
+from world_mcp.tools_v03 import FACE  # noqa: E402
 
 
 ITEM = "10000000-0000-4000-8000-000000000001"

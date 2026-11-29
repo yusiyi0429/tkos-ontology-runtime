@@ -13,8 +13,8 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser  # noqa: E4
 from mcp.server.auth.provider import AccessToken  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 
-from tkos_world_mcp.application import NOTIFICATION_CONNECTION  # noqa: E402
-from tkos_world_mcp.remote import RemoteTools  # noqa: E402
+from world_mcp.application import NOTIFICATION_CONNECTION  # noqa: E402
+from world_mcp.remote import RemoteTools  # noqa: E402
 
 
 SELECTION, OBJECT, EVENT = (str(uuid4()) for _ in range(3))

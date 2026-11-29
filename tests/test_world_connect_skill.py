@@ -31,8 +31,8 @@ def test_the_progress_reading_matches_what_capture_and_the_daily_skill_write():
 
 def test_the_tools_and_parameters_it_names_are_on_the_plugin_connection():
     pytest.importorskip("mcp")
-    from tkos_world_mcp import application
-    from tkos_world_mcp.tools_v03 import FACE
+    from world_mcp import application
+    from world_mcp.tools_v03 import FACE
 
     tools = application.face(FACE).tools
     named = set(re.findall(r"`(world_\w+)`", SECTION))

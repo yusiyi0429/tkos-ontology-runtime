@@ -15,13 +15,13 @@ def events(name: str) -> list[dict]:
     return [json.loads(line) for line in (FIXTURE / name).read_text().splitlines()]
 
 
-def test_a_run_that_only_read_through_tkos_world_is_clean():
+def test_a_run_that_only_read_through_world_is_clean():
     assert experiment.contamination(events('clean.jsonl')) == []
 
 
 def test_commands_other_mcp_servers_writes_and_web_search_are_contamination():
     assert experiment.contamination(events('polluted.jsonl')) == [
-        'command_execution', 'mcp_tool_call:pencil/open_document', 'mcp_tool_call:tkos_world/world_revise_object', 'web_search']
+        'command_execution', 'mcp_tool_call:pencil/open_document', 'mcp_tool_call:world/world_revise_object', 'web_search']
 
 
 def test_each_codex_run_is_isolated_and_carries_no_credential(tmp_path):
@@ -33,9 +33,9 @@ def test_each_codex_run_is_isolated_and_carries_no_credential(tmp_path):
     disabled = {command[i + 1] for i, arg in enumerate(command) if arg == '--disable'}
     assert {'shell_tool', 'unified_exec', 'memories', 'apps', 'plugins', 'multi_agent'} <= disabled
     assert 'web_search="disabled"' in command
-    assert ('mcp_servers.tkos_world.enabled_tools=["world_get_object", "world_get_context", "world_get_events", '
+    assert ('mcp_servers.world.enabled_tools=["world_get_object", "world_get_context", "world_get_events", '
             '"world_get_state"]') in command
-    assert 'mcp_servers.tkos_world.env_vars=["TKOS_WORLD_AGENT_TOKEN"]' in command and 'TOKEN=' not in joined
+    assert 'mcp_servers.world.env_vars=["TKOS_WORLD_AGENT_TOKEN"]' in command and 'TOKEN=' not in joined
     assert command[-1] == '问题'
 
 
@@ -61,16 +61,16 @@ def test_a_fixed_context_run_offers_no_tools_and_answers_only_from_the_context_i
     assert text.split('回答要求：')[1] == a_rules.replace('工具返回', '上面的返回')
 
 
-def test_any_tkos_world_call_in_a_fixed_context_run_is_contamination():
+def test_any_world_call_in_a_fixed_context_run_is_contamination():
     found = experiment.contamination(events('clean.jsonl'), experiment.GROUPS['f'])
-    assert found and all(item.startswith('mcp_tool_call:tkos_world/') for item in found)
+    assert found and all(item.startswith('mcp_tool_call:world/') for item in found)
 
 
 def test_a_pure_traversal_run_offers_three_read_tools_and_its_prompt_does_not_mention_get_context(tmp_path):
     tools = experiment.GROUPS['a0']
     command = experiment.codex_command('gpt-6-sol', 'medium', tmp_path, tmp_path / 's.json', tmp_path / 'a.json',
                                        'http://127.0.0.1:8010', tmp_path / 'mcp', '问题', tools)
-    assert 'mcp_servers.tkos_world.enabled_tools=["world_get_object", "world_get_events", "world_get_state"]' in command
+    assert 'mcp_servers.world.enabled_tools=["world_get_object", "world_get_events", "world_get_state"]' in command
     assert '取对象、取事件、取状态' in experiment.prompt(tools, 'x', '为什么？') and '取上下文' not in experiment.prompt(tools, 'x', '为什么？')
     # A 组的提示词与上一轮实验逐字相同。
     assert '（取对象、取上下文、取事件、取状态）' in experiment.prompt(experiment.GROUPS['a'], 'x', '为什么？')
@@ -78,7 +78,7 @@ def test_a_pure_traversal_run_offers_three_read_tools_and_its_prompt_does_not_me
 
 def test_a_get_context_call_in_a_pure_traversal_run_is_contamination():
     assert experiment.contamination(events('clean.jsonl'), experiment.GROUPS['a0']) == [
-        'mcp_tool_call:tkos_world/world_get_context']
+        'mcp_tool_call:world/world_get_context']
     assert experiment.contamination(events('clean.jsonl'), experiment.GROUPS['a']) == []
 
 

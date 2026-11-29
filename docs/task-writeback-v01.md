@@ -152,7 +152,7 @@ source material is returned. The original CLI path needs no mapping proof.
 
 ## Personal-client use
 
-`tkos-task-writeback` is packaged separately from the `tkos-world` Agent face.
+`world-task-writeback` is packaged separately from the `world` Agent face.
 It reads the person's existing credential at runtime. One private file retains
 one candidate, exact operation, confirmation text, submission state and receipt,
 including after a lost response. No credential is included in that file.
@@ -197,19 +197,19 @@ Supported deltas:
   `value` containing text, references, materials and/or explicit component IDs.
 
 ```sh
-tkos-task-writeback prepare conclusion.json --save private-change.json
-tkos-task-writeback apply private-change.json --approve <full-approval_digest> --confirmed "the person's exact confirmation"
-tkos-task-writeback read <task-id>
+world-task-writeback prepare conclusion.json --save private-change.json
+world-task-writeback apply private-change.json --approve <full-approval_digest> --confirmed "the person's exact confirmation"
+world-task-writeback read <task-id>
 ```
 
 For a Chat/Tianshu handoff package:
 
 ```sh
-tkos-task-writeback import handoff.json --save private-change.json
-tkos-task-writeback apply private-change.json --approve <full-approval_digest> --confirmed "the person's exact confirmation"
+world-task-writeback import handoff.json --save private-change.json
+world-task-writeback apply private-change.json --approve <full-approval_digest> --confirmed "the person's exact confirmation"
 ```
 
-Import accepts `tkos-task-writeback-handoff/0.1`, checks the current personal
+Import accepts `world-task-writeback-handoff/0.1`, checks the current personal
 scope and uses the person's configured API and credential. It does not trust
 an API URL from the file, execute the card, or overwrite another saved request.
 An existing identical file retains its receipts. Source recording remains a

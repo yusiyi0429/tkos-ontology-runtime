@@ -48,7 +48,7 @@ def service(environment, *, application=False):
         env = {**environment}
         if application:
             env["TKOS_WORLD_PUBLIC_URL"] = base
-            code = ("import os,sys,uvicorn;from pathlib import Path;from tkos_world_mcp.remote import create_app;"
+            code = ("import os,sys,uvicorn;from pathlib import Path;from world_mcp.remote import create_app;"
                     "uvicorn.run(create_app(os.environ['TKOS_WORLD_API_URL'],os.environ['TKOS_WORLD_PUBLIC_URL'],"
                     "Path(os.environ['TKOS_WORLD_MCP_LOG_DIR']),'tkos.world/0.3'),fd=int(sys.argv[1]),log_level='error')")
             args = [sys.executable, "-c", code, str(listener.fileno())]

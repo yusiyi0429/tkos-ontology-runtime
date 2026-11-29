@@ -30,7 +30,7 @@ from memory_service_app.limits import BodyLimitMiddleware
 from memory_service_runtime import observability, tracing
 
 try:
-    _VERSION = package_version("tkos-memory-service")  # 与 pyproject 同一个版本号，不再各写一份
+    _VERSION = package_version("world-ontology")  # 与 pyproject 同一个版本号，不再各写一份
 except PackageNotFoundError:
     _VERSION = "0+unknown"
 

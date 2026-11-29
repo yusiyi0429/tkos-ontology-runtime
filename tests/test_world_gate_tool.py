@@ -1,4 +1,4 @@
-"""tkos-gate（#217，ADR-0014）：人用的门命令。用假服务，不连库、不起服务；经真 API 的一遍见 test_world_gate_tool_db.py。
+"""world-gate（#217，ADR-0014）：人用的门命令。用假服务，不连库、不起服务；经真 API 的一遍见 test_world_gate_tool_db.py。
 
 - 只在终端里由本人运行：标准输入不是终端就拒绝，凭证都不问；参数写错在粘贴之前就停；Agent 与只读凭证说明原因后停下。
 - 钉内容版本：命令写的 `<id>@<版本>` 是 business.version，对象不是这一版就停；expected_version 取现读的对象版本。
@@ -26,8 +26,8 @@ import pytest
 
 from memory_service_runtime.governed.models import ActionRequest
 from memory_service_runtime.governed import world_v03_models as models
-from tkos_world_gate import cli
-from tkos_world_cli import user_agent
+from world_gate import cli
+from world_cli import user_agent
 
 V03 = "tkos.world/0.3"
 TOKEN = "gate-test-credential-0123456789"
@@ -57,7 +57,7 @@ PATCH = {"blocks": {"definition": {"components": [{"id": "ac-1", "type": "accept
 
 def test_gate_http_requests_identify_the_tool_and_version(monkeypatch) -> None:
     def answer(request, timeout):
-        assert request.get_header("User-agent") == user_agent("tkos-gate")
+        assert request.get_header("User-agent") == user_agent("world-gate")
         assert request.get_header("Authorization") == "Bearer " + TOKEN and timeout == 60
         response = BytesIO(b"{}")
         response.status = 200
@@ -411,8 +411,8 @@ def test_the_list_gives_a_command_for_what_can_be_recorded_and_says_what_blocks_
     code, lines, _ = run(service, ["list"], tmp_path)
     text = "\n".join(lines)
     assert code == 0
-    assert f"tkos-gate --api https://world.example confirm {LTG}@1 --accept" in text
-    assert f"tkos-gate --api https://world.example confirm {LTG}@1 --return --note <理由>" in text
+    assert f"world-gate --api https://world.example confirm {LTG}@1 --accept" in text
+    assert f"world-gate --api https://world.example confirm {LTG}@1 --return --note <理由>" in text
     assert "被拦：形成锚定（等「合成长期目标」的确认长期目标）" in text
 
 
@@ -423,7 +423,7 @@ def test_the_list_says_when_the_service_is_older_than_the_pending_gates_read(tmp
 
 def test_the_entry_points_are_declared() -> None:
     text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'tkos-gate = "tkos_world_gate.cli:main"' in text and '"src/tkos_world_gate"' in text
+    assert 'world-gate = "world_gate.cli:main"' in text and '"src/world_gate"' in text
 
 
 def test_a_lingering_request_with_another_outcome_is_not_resent_as_this_one(tmp_path) -> None:
@@ -462,7 +462,7 @@ def test_a_delegated_confirmation_needs_no_terminal_and_records_on_behalf_of_the
     assert behalf["principal_id"] == PERSON and behalf["external_record_id"] == RECORD
     confirmed = datetime.fromisoformat(behalf["external_confirmed_at"])
     assert confirmed.microsecond == 0 and confirmed <= datetime.now(timezone.utc)  # 工具现打，截到整秒
-    assert body["params"]["outcome"] == "accepted" and body["reason"] == "tkos-gate 代记：确认长期目标"
+    assert body["params"]["outcome"] == "accepted" and body["reason"] == "world-gate 代记：确认长期目标"
     assert body["idempotency_key"].startswith(cli.PROXY_PREFIX)
     assert body["idempotency_key"] == cli.gate_key(body["action_type"], body["target"], body["params"], cli.PROXY_PREFIX)
     assert any(f"代 {PERSON} 记" in line for line in lines) and any("事件 event-1" in line for line in lines)
@@ -516,7 +516,7 @@ def test_without_a_delegation_the_refusal_says_how_to_get_one(tmp_path, monkeypa
     code, _, _ = proxy(service, ["confirm", f"{LTG}@1", "--accept", "--for", PERSON, "--record", RECORD],
                        tmp_path, monkeypatch)
     err = capsys.readouterr().err
-    assert code == 1 and "没有能用的委托" in err and "tkos-gate delegate" in err and service.sent() == []
+    assert code == 1 and "没有能用的委托" in err and "world-gate delegate" in err and service.sent() == []
 
 
 def test_a_delegated_write_whose_answer_was_lost_is_resent_with_its_original_confirmation_time(tmp_path, monkeypatch) -> None:
@@ -577,7 +577,7 @@ def test_a_confirmation_said_in_chat_is_recorded_with_the_persons_own_credential
     assert code == 0 and asked == [] and not service.invalid  # 不粘贴凭证、不问 y；请求按 0.3 模型成立
     [body] = service.sent()
     assert body["params"]["content"]["text"] == f"本人在对话里确认：{SAID}" and "on_behalf_of" not in body["params"]
-    assert body["reason"] == "tkos-gate（对话里确认）：确认长期目标"
+    assert body["reason"] == "world-gate（对话里确认）：确认长期目标"
     assert body["idempotency_key"] == cli.gate_key(body["action_type"], body["target"], body["params"], cli.CHAT_PREFIX)
     assert any("你在对话里确认过" in line for line in lines) and service.life[LTG] == "confirmed"
     state = json.loads((tmp_path / "gate-state.json").read_text(encoding="utf-8"))
@@ -660,7 +660,7 @@ def test_an_owner_is_assigned_to_a_pinned_mission_after_a_chat_confirmation(tmp_
     [body] = service.sent()
     assert body["action_type"] == "world_assign" and body["params"] == {"principal_id": PERSON}
     assert (body["target"]["object_id"], body["target"]["expected_version"]) == (MISSION, 4)
-    assert body["reason"] == "tkos-gate（对话里确认）：指派"
+    assert body["reason"] == "world-gate（对话里确认）：指派"
 
 
 def test_a_delegation_can_be_registered_after_a_chat_confirmation(tmp_path, monkeypatch) -> None:
@@ -719,7 +719,7 @@ def test_each_third_batch_command_sends_one_request_the_0_3_models_accept(tmp_pa
     [body] = service.sent()
     assert (body["action_type"], body["target"]["object_id"], body["params"]) == (action, target, params)
     assert body["target"]["expected_version"] == service.object_version[target] - 1  # 现读的对象版本，提交后加一
-    assert body["reason"] == f"tkos-gate：{cli.NAMES[action]}"
+    assert body["reason"] == f"world-gate：{cli.NAMES[action]}"
     assert any(line.startswith(f"将要记：{cli.NAMES[action]}") for line in lines)
 
 
@@ -783,8 +783,8 @@ def test_the_list_gives_whole_commands_for_the_third_batch_gates_and_says_which_
     text = "\n".join(lines)
     assert code == 0
     for line in (f"agree {STRATEGY}@1", f"confirm-plan {TASK}@1", f"mark-core {MISSION}@2"):
-        assert f"tkos-gate --api https://world.example {line}" in text
-    assert "能记：tkos-gate 还没有这道门的命令" in text  # 再确认不在这一批
+        assert f"world-gate --api https://world.example {line}" in text
+    assert "能记：world-gate 还没有这道门的命令" in text  # 再确认不在这一批
 
 
 # ------------------------------------------------------------------ 门回应的请求（#208）

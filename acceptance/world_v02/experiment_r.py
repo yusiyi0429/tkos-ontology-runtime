@@ -18,8 +18,8 @@ from __future__ import annotations
 import json
 
 from experiments.world_v02 import experiment, retrieval, seed, spec
-from tkos_world_mcp.server import _content
-from tkos_world_mcp.tools_v02 import FACE
+from world_mcp.server import _content
+from world_mcp.tools_v02 import FACE
 
 
 def experiment_r(book, h, source, url):

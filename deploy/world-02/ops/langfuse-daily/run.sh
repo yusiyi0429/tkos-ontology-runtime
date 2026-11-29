@@ -3,7 +3,7 @@
 # /srv/app/apps/tkos-prod-world-ontology/ops/langfuse-daily/，由 deploy 的 crontab 跑；crontab 不在这里改。
 #   定时：新加坡时间 01:30（昨天要到今天 01:00 才收齐，早了 daily.py 拒绝），要在规则分 05:20 开始之前跑完：删除落在
 #   规则分取数和 publish.py 查回执之间时，30 天边上刚删掉 trace 的写入会被当成没有 trace，补建进 rule-scores-backfill。
-# 用正在跑的 runtime-api 同一镜像起一次性容器（daily.py 要 memory_service_runtime、tkos_world_mcp 两个包），里面两步：
+# 用正在跑的 runtime-api 同一镜像起一次性容器（daily.py 要 memory_service_runtime、world_mcp 两个包），里面两步：
 #   1. daily.py：只读取最近 7 天（新加坡自然日，到昨天）production 的节点，一天一行只含计数，写到 data/summary-YYYY-MM.jsonl。
 #      重跑覆盖同一天：主机漏跑一两晚、晚到的数据，第二天都补上（expire.py 核汇总时要条数够）；
 #   2. expire.py --apply：整条删满 30 天的 trace（全部节点和分数都在 production、rule-scores-backfill 里），往

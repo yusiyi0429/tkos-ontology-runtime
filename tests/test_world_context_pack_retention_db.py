@@ -339,7 +339,7 @@ def test_purge_skips_packs_that_no_longer_match_their_index_row_and_exits_non_ze
     assert _state(scope) == before
     assert plan["status"] == "plan" and plan["digest_mismatch"] == skipped and plan["packs"]["rows"] >= 1
 
-    monkeypatch.setattr(sys, "argv", ["tkos-governed-control", "purge-context-packs", "--scope", scope,
+    monkeypatch.setattr(sys, "argv", ["world-control", "purge-context-packs", "--scope", scope,
                                       "--older-than", "90d", "--reason", REASON, "--apply"])
     with pytest.raises(SystemExit) as exited:
         control.main()

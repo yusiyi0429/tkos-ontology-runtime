@@ -9,9 +9,9 @@
 #
 # 常驻服务只有 runtime-api、runtime-worker、world-mcp；一次性服务（profile ops）：
 #   db-preflight  三个身份连上核身份与权限、证据桶的版本化与对象锁（db_admin.py preflight）
-#   migrate       迁移身份跑 tkos-memory-migrate
+#   migrate       迁移身份跑 world-migrate
 #   db-grants     迁移身份跑 db_admin.py grants / verify
-#   control       迁移身份跑控制面 CLI tkos-governed-control
+#   control       迁移身份跑控制面 CLI world-control
 #   db-fingerprint、db-backup  备份身份取逐表指纹、整库导出、只读查询
 #   object-inventory  桶的只读备份账号列证据桶的全部版本
 # 不持有数据库超级用户和 MinIO root 凭据。
@@ -97,7 +97,7 @@ services:
     image: ${RUNTIME_API_IMAGE}
     platform: linux/${TARGET_ARCH}
     profiles: [ops]
-    command: [tkos-memory-migrate]
+    command: [world-migrate]
     environment:
       DATABASE_URL: ${POSTGRES_MIGRATION_URL:?POSTGRES_MIGRATION_URL 未设置}       # 兼容层 v1：POSTGRES_MIGRATION_URL → DATABASE_URL
       DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
@@ -123,14 +123,14 @@ services:
     cpus: 0.5
     mem_limit: 256m
 
-  # 控制面 CLI（tkos-governed-control）：迁移身份。凭证、邀请文件要写到哪个目录，由调用方 -v 挂进来（例如 -v "$OUT:/ops/out"），
+  # 控制面 CLI（world-control）：迁移身份。凭证、邀请文件要写到哪个目录，由调用方 -v 挂进来（例如 -v "$OUT:/ops/out"），
   # 和自带库时期 deploy/world-02/*.sh 的写法一样。evidence-orphans 要读证据桶，所以也给对象存储。
   control:
     <<: *ops-security
     image: ${RUNTIME_API_IMAGE}
     platform: linux/${TARGET_ARCH}
     profiles: [ops]
-    entrypoint: [tkos-governed-control]
+    entrypoint: [world-control]
     command: [--help]
     environment:
       <<: *object-store
@@ -270,7 +270,7 @@ services:
       runtime-api: {condition: service_healthy}
     stop_grace_period: 45s
     healthcheck:
-      test: [CMD, tkos-memory-worker-health]
+      test: [CMD, world-worker-health]
       interval: 10s
       timeout: 5s
       retries: 18
@@ -288,14 +288,14 @@ services:
     image: ${WORLD_MCP_IMAGE:-${RUNTIME_API_IMAGE}}
     platform: linux/${TARGET_ARCH}
     profiles: [remote-mcp]
-    command: [tkos-world-mcp-remote]
+    command: [world-mcp-remote]
     environment:
       TKOS_WORLD_API_URL: http://runtime-api:8010
       TKOS_WORLD_PUBLIC_URL: ${TKOS_WORLD_PUBLIC_URL:-}
       TKOS_WORLD_MCP_HOST: 0.0.0.0
       TKOS_WORLD_MCP_PORT: "8020"
-      TKOS_WORLD_MCP_LOG_DIR: /var/lib/tkos-world-mcp
-      # 追踪：每次工具调用发一个 trace 到 Langfuse（tkos_world_mcp.tracing，service.name 是 world-mcp，设了 OTEL_SERVICE_NAME
+      TKOS_WORLD_MCP_LOG_DIR: /var/lib/world-mcp
+      # 追踪：每次工具调用发一个 trace 到 Langfuse（world_mcp.tracing，service.name 是 world-mcp，设了 OTEL_SERVICE_NAME
       # 照它的），默认关，WORLD_MCP_TRACING=langfuse 才开。钥匙用自己的一对（WORLD_MCP_LANGFUSE_PUBLIC_KEY、
       # WORLD_MCP_LANGFUSE_SECRET_KEY_FILE），空着退回共用的 LANGFUSE_PUBLIC_KEY、LANGFUSE_SECRET_KEY_FILE。
       # 私钥只走文件（下面的 secrets）；Langfuse 不可达只丢 trace，不影响工具调用。
@@ -307,7 +307,7 @@ services:
     secrets:
       - {source: world-mcp-langfuse-secret-key, target: langfuse-secret-key}
     volumes:
-      - world-mcp-runs:/var/lib/tkos-world-mcp
+      - world-mcp-runs:/var/lib/world-mcp
     ports:
       - 127.0.0.1:${WORLD_MCP_HTTP_PORT:-8031}:8020
     depends_on:

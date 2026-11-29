@@ -14,7 +14,7 @@ RAG 组按字符二元组 BM25 取前若干块到字符预算为止。纯 Python
 - 事件：每条一块，引用是 ``event:<事件 id>``。否则「发生了什么」这一问按构造就答不了。
 
 状态快照同样按表头、块与组件切。正文里照读投影写出钉着的别处引用（关系、块内引用、事件的主体），它们只是引用，不算
-取到，同 MCP 运行日志的口径。「取到」用 ``tkos_world_mcp.server._content`` 判（与 MCP 运行日志、实验 E 的回放一致）；
+取到，同 MCP 运行日志的口径。「取到」用 ``world_mcp.server._content`` 判（与 MCP 运行日志、实验 E 的回放一致）；
 这是对一个私有函数的依赖，MCP 改了识别口径这里跟着变。每个分块的来源是它在读投影里的那一段，切分时核对
 ``_content(来源)`` 恰好是这个分块的引用，不是就报错。
 
@@ -36,8 +36,8 @@ import re
 from typing import Any
 from urllib.parse import quote
 
-from tkos_world_mcp.server import _content
-from tkos_world_mcp.tools_v02 import FACE
+from world_mcp.server import _content
+from world_mcp.tools_v02 import FACE
 
 from . import spec
 

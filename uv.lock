@@ -1351,7 +1351,7 @@ wheels = [
 ]
 
 [[package]]
-name = "tkos-memory-service"
+name = "world-ontology"
 version = "0.12.6"
 source = { editable = "." }
 dependencies = [

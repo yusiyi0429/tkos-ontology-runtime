@@ -1,4 +1,4 @@
-"""读隔离第一步的控制面（迁移 0069、tkos-governed-control 的五条读隔离命令，ADR-0029），在隔离库上测。
+"""读隔离第一步的控制面（迁移 0069、world-control 的五条读隔离命令，ADR-0029），在隔离库上测。
 
 三个随机 tenant 的 scope，都经 HTTP 播种 Company：
 - A、R 照 0.2 供给后马上原地升级到 0.3（tests/world_v03_fixture.py），公司域、单元甲 eo、单元乙 ops 三个域；CEO 在三个域都

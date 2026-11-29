@@ -1,7 +1,7 @@
-"""tkos-world-mcp-remote：world 自己提供的 MCP，传输是 Streamable HTTP（ADR-0017 决定一，#262）。
+"""world-mcp-remote：world 自己提供的 MCP，传输是 Streamable HTTP（ADR-0017 决定一，#262）。
 
 只挂本人应用 /app/mcp（ADR-0018）与它的受保护资源元数据。远程老入口 /mcp 2026-11-18 19:22（UTC+8）下线（A13），
-它和它的元数据不再挂，进程答 404（经 nginx 是 410）；本机 stdio 入口 tkos-world-mcp 不受影响。
+它和它的元数据不再挂，进程答 404（经 nginx 是 410）；本机 stdio 入口 world-mcp 不受影响。
 
 仍是 HTTP 面的薄壳（ADR-0004）：本进程不持任何凭证，每个会话用调用者自己带来的 Bearer 转到 HTTP 面；工具、参数校验、
 写入的 prepare 再 commit 与运行日志，和本机 stdio 入口是同一份（server.WorldTools）。
@@ -30,7 +30,7 @@
   与名单（排序），不占调用序号，再列不记。
   只留 30 天（ADR-0017 决定六；TKOS_WORLD_MCP_LOG_RETENTION_DAYS 可改）：开新会话时顺手删掉最后写入早于这个天数的
   文件，至多一小时查一次。
-- 转发时 User-Agent 是 tkos-world-mcp-remote/<包版本>，后面带握手时客户端报的名字与版本，凭证使用采样分得出客户端。
+- 转发时 User-Agent 是 world-mcp-remote/<包版本>，后面带握手时客户端报的名字与版本，凭证使用采样分得出客户端。
 
 环境变量：
 - TKOS_WORLD_API_URL：HTTP 面的内部地址；
@@ -73,8 +73,8 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from memory_service_runtime.governed.errors import GovernedError
-from tkos_world_cli import user_agent
-from tkos_world_cli.cli import AUTO, listed_contract
+from world_cli import user_agent
+from world_cli.cli import AUTO, listed_contract
 
 from . import tracing
 from .server import (CONTRACT_VERSIONS, LOG_RETENTION_DAYS, Face, WorldTools, _error, face_for, log_retention_days,
@@ -83,7 +83,7 @@ from .application import (NOTIFICATION_CONNECTION, ApplicationRunLog, Applicatio
                           without_notifications)
 from .tracing import Tracer
 
-TOOL = "tkos-world-mcp-remote"
+TOOL = "world-mcp-remote"
 RECHECK_SECONDS = 3600
 # 没有对话标识时按「同一主体、同一客户端，相邻调用间隔」分段。O4 生产实测：对话类相邻调用落在 10–30 分钟的只有 2.9%，
 # 这一段里怎么取都差不多；采集后台约每 30–37 分钟一轮，取 15 分钟有一倍余量，不会把相邻两轮并成一段。

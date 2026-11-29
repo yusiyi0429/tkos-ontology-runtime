@@ -422,7 +422,7 @@ def commit(conn: Any, scope_id: str, request: StructureRequest, actor: Actor) ->
 def apply_as_control_plane(conn: Any, scope_id: str, *, label: str, change: Intent | None = None,
                            reason: str | None = None, request: StructureRequest | None = None,
                            dry_run: bool = False) -> dict[str, Any]:
-    """tkos-governed-control structure-apply：主机上的人经控制面办一次结构变更，与结构接口同一套检查、同一个 commit、
+    """world-control structure-apply：主机上的人经控制面办一次结构变更，与结构接口同一套检查、同一个 commit、
     同一种记录（入口 control_plane，提交人是自报的 label）。调用者已在控制面事务里。
 
     change 加 reason：在这个事务里先锁 scope 行，现场准备并提交；dry_run 只准备，给出请求与那一片改之前、改之后的

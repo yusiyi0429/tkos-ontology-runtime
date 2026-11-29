@@ -4,7 +4,7 @@
 （tests/world_v03_fixture.py）。API 在本进程的一个线程里由 uvicorn 起在随机端口上，命令行与 MCP 子进程都只经 HTTP
 打它，地址与凭证从环境变量取：
 
-- auto 的探测（tkos_world_cli.cli.scope_contract）在升级前认出 0.2、升级后认出 0.3，看的是真实的绑定行；
+- auto 的探测（world_cli.cli.scope_contract）在升级前认出 0.2、升级后认出 0.3，看的是真实的绑定行；
 - MCP 设 auto、拿 Agent 凭证启动：工具清单是 0.3 的五读八写；取对象读到升级前的状态（upgraded_from 为调整中）；
   记外部事件、交付自己负责的 Activity 都声明 0.3，交付后 Activity 即关闭、upgraded_from 去掉；
 - 命令行设 auto 记外部事件声明 0.3；写死 0.2 的写入被服务端按版本拒绝（PROTOCOL_WRITE_DISABLED），什么都没写进去。
@@ -29,7 +29,7 @@ import pytest
 from memory_service_runtime.governed import db
 from tests.test_world_v03_lifecycle_db import SPEC, World, _install, _seed, provision
 from tests.world_v03_fixture import DOCS, V02, V03, upgrade
-from tkos_world_cli.cli import main, scope_contract
+from world_cli.cli import main, scope_contract
 
 pytestmark = [pytest.mark.db, pytest.mark.owner]
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,10 +97,10 @@ def test_the_mcp_with_auto_reads_and_writes_the_upgraded_scope_under_0_3(world, 
     pytest.importorskip("mcp")
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
-    from tkos_world_mcp import tools_v03
+    from world_mcp import tools_v03
 
     activity = world.made["A_adj"]  # 升级前被退回在改（调整中），责任人是 Agent；升级后按对照表是进行中
-    params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT), env={
+    params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT), env={
         "PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": world.url, "TKOS_WORLD_AGENT_TOKEN": world.tokens["agent"],
         "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path), "TKOS_WORLD_CONTRACT_VERSION": AUTO})
 

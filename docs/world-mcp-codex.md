@@ -1,12 +1,12 @@
-# tkos-world-mcp：在 Codex CLI 里读写业务世界
+# world-mcp：在 Codex CLI 里读写业务世界
 
 > 远程 `/mcp` 已于 2026-11-18 19:22（UTC+8）下线，本机 MCP 的旧凭证 2026-11-20 18:00 吊销，成员改用 world 插件（`/app/mcp`），接法见[接入说明](world-onboarding.md)。本页留作维护参考。
 
-`tkos-world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope，`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
+`world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope，`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
 
 ## 远程 MCP（0.9.0 起，`/mcp` 2026-11-18 下线）
 
-0.9.0 起 world 在 `https://world.example.com/mcp` 用 Streamable HTTP 提供同一套 Agent 工具（`tkos-world-mcp-remote`，ADR-0017）。2026-11-18 19:22（UTC+8）起它经 nginx 答 410；之后的版本里 `tkos-world-mcp-remote` 只挂本人应用 `/app/mcp`（ADR-0018，工具面见 [world 插件](../plugins/world/README.md)），`/mcp` 与 `/.well-known/oauth-protected-resource/mcp` 都不再挂。登录页、OAuth 授权服务与令牌（不过期，ADR-0028；可经 `/revoke` 吊销）照旧，供 `/app/mcp` 用，接法见[接入说明](world-onboarding.md)。
+0.9.0 起 world 在 `https://world.example.com/mcp` 用 Streamable HTTP 提供同一套 Agent 工具（`world-mcp-remote`，ADR-0017）。2026-11-18 19:22（UTC+8）起它经 nginx 答 410；之后的版本里 `world-mcp-remote` 只挂本人应用 `/app/mcp`（ADR-0018，工具面见 [world 插件](../plugins/world/README.md)），`/mcp` 与 `/.well-known/oauth-protected-resource/mcp` 都不再挂。登录页、OAuth 授权服务与令牌（不过期，ADR-0028；可经 `/revoke` 吊销）照旧，供 `/app/mcp` 用，接法见[接入说明](world-onboarding.md)。
 
 ## 安装
 
@@ -14,12 +14,12 @@ MCP SDK 在可选依赖组 `mcp` 里，服务本身的安装不带它：
 
 ```sh
 uv sync --frozen --extra s3 --extra mcp   # 仓库内：在常用的 s3 之外加上 mcp（uv sync 按给出的组精确同步）
-pip install 'tkos-memory-service[mcp]'     # 从 wheel 安装
+pip install 'world-ontology[mcp]'     # 从 wheel 安装
 ```
 
 开发依赖组已含 mcp，所以只跑测试时照常 `uv sync --frozen --extra s3` 即可。
 
-没装这个组时运行 `tkos-world-mcp` 会直接提示缺少可选依赖。
+没装这个组时运行 `world-mcp` 会直接提示缺少可选依赖。
 
 ## 环境变量
 
@@ -42,25 +42,25 @@ pip install 'tkos-memory-service[mcp]'     # 从 wheel 安装
 
 这是防配错的护栏，不是安全边界。以前 HTTP 面连不上时也能启动，到调用时才报错；现在启动时就退出。选 `auto` 时，自检之后再列一个对象认 scope 的契约版本，最后才按凭证的访问级别收窄工具（见 [auto](#auto跟随-scope)）。
 
-自检之后还比一次客户端版本（#233，0.8.4 起）：取 `GET /v1/world/client` 的清单，本机装的包和服务端发的那一版不同，就在 stderr 打一句，并附在第一次工具调用的结果后面（另起一条文字，原来的答复照旧是第一条）。本机较旧时叫人跑 `tkos-world update`（Windows 上给 `python -m` 那一行），较新时说不用处理。服务端没提供客户端、拒绝、不可达或清单不成形都不提示，最多等 5 秒，不影响启动。
+自检之后还比一次客户端版本（#233，0.8.4 起）：取 `GET /v1/world/client` 的清单，本机装的包和服务端发的那一版不同，就在 stderr 打一句，并附在第一次工具调用的结果后面（另起一条文字，原来的答复照旧是第一条）。本机较旧时叫人跑 `world update`（Windows 上给 `python -m` 那一行），较新时说不用处理。服务端没提供客户端、拒绝、不可达或清单不成形都不提示，最多等 5 秒，不影响启动。
 
 ## Codex CLI 配置
 
 在 `~/.codex/config.toml`（或项目的 `.codex/config.toml`）里加一段。Codex 给 stdio server 只传一小组固定的环境变量，其余要在 `env` 里写明或在 `env_vars` 里点名透传；凭证用 `env_vars` 从启动 Codex 的 shell 透传，不要写进配置文件：
 
 ```toml
-[mcp_servers.tkos-world]
-command = "/path/to/tkos-ontology-runtime/.venv/bin/tkos-world-mcp"
+[mcp_servers.world]
+command = "/path/to/tkos-ontology-runtime/.venv/bin/world-mcp"
 cwd = "/path/to/tkos-ontology-runtime"
 env_vars = ["TKOS_WORLD_AGENT_TOKEN"]
 tool_timeout_sec = 150   # 写入是 prepare 加 commit 两次请求，每次最长 60 秒
 
-[mcp_servers.tkos-world.env]
+[mcp_servers.world.env]
 TKOS_WORLD_API_URL = "http://127.0.0.1:8010"
 TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 ```
 
-直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export TKOS_WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.tkos-world.env]` 里另加 `TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"`（0.3 写 `"tkos.world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 `auto`。
+直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export TKOS_WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.world.env]` 里另加 `TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"`（0.3 写 `"tkos.world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 `auto`。
 
 ## 工具
 
@@ -163,7 +163,7 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 - 门只由人记：Agent 只能提醒那个人、告诉他被谁拦着，不能替他记。
 - 运行日志：对象头与上游的简头不带内容，不算读到，`read_refs` 为空；门钉的修订进 `refs`，事件 id 进 `event_ids`。
 
-门的请求（#208）：要某人过一道门，用 `world_record_event` 记一条「请求」外部事件，写法见[命令行说明「门的请求」](world-cli.md#门的请求约定)；他用 `tkos-gate … --request <请求事件 id>` 记门时，门事件引用它，`world_find_events` 的 `cites` 填请求事件就能一并取到。
+门的请求（#208）：要某人过一道门，用 `world_record_event` 记一条「请求」外部事件，写法见[命令行说明「门的请求」](world-cli.md#门的请求约定)；他用 `world-gate … --request <请求事件 id>` 记门时，门事件引用它，`world_find_events` 的 `cites` 填请求事件就能一并取到。
 
 ## auto：跟随 scope
 
@@ -176,13 +176,13 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 scope 升级到 0.3 时同事要做的：
 
-1. 升级之前：`tkos-world update` 装上支持 0.3 的版本（旧版本不认 `auto`，MCP 会起不来），把 MCP 配置里的 `TKOS_WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里也设了的一起改），彻底重启 Codex 与 Claude Code。这时 scope 还在 0.2，`auto` 选的是 0.2 的面。
+1. 升级之前：`world update` 装上支持 0.3 的版本（旧版本不认 `auto`，MCP 会起不来），把 MCP 配置里的 `TKOS_WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里也设了的一起改），彻底重启 Codex 与 Claude Code。这时 scope 还在 0.2，`auto` 选的是 0.2 的面。
 2. 升级那天：不改配置；升级前就开着的会话重启一次。
 3. 没改成 `auto`、还写死 `tkos.world/0.2` 的：升级之后每次写入都被拒，改成 `auto`（或 `tkos.world/0.3`）再重启。
 
 ## 参数传成 JSON 字符串时
 
-新版 Codex 会把不收字符串的参数当 JSON 字符串传，例如 `"declaration": "{\"scene\": …}"`、`"version": "2"`。tkos-world-mcp 在校验参数之前先把它们解析回来，三个契约版本相同：
+新版 Codex 会把不收字符串的参数当 JSON 字符串传，例如 `"declaration": "{\"scene\": …}"`、`"version": "2"`。world-mcp 在校验参数之前先把它们解析回来，三个契约版本相同：
 
 - 只看 schema 类型里没有 `string` 的参数：对象（`target`、`payload`、`content`、`budget`）、数组（`subject_refs`）、整数（`version`、`recent_days`、`limit`），以及对象或 null（`declaration`）。类型里有 `string` 的参数一律不动。
 - 传来的是字符串，就按严格的 JSON 解析（不认 `NaN`、`Infinity`）；解析出的类型是 schema 允许的才换上，例如 `declaration` 收对象或 null，`"null"` 也会换成 null。解析不了、类型不对的（例如 `"[]"` 给 `declaration`、`"1.5"` 给 `version`）原样交给校验，照旧返回 `INVALID_ARGUMENTS`，报错与以前相同。
@@ -193,7 +193,7 @@ scope 升级到 0.3 时同事要做的：
 
 - 运行日志每行记 `client` 与 `coerced`（见[运行日志](#运行日志)）。`coerced` 一直为空、某天出现了某个参数，说明客户端改了传法；`client` 的版本变了，对一下前后的 `coerced` 与报错。
 - `INVALID_ARGUMENTS` 的报错带 `client`，例如 `{"error": {"code": "INVALID_ARGUMENTS", "message": "'x' is not of type 'integer'", "client": {"name": "codex-mcp-client", "version": "…"}}}`。
-- 第一次工具调用时在 stderr 打一行 `tkos-world-mcp: first tool call from <名字> <版本>.`。
+- 第一次工具调用时在 stderr 打一行 `world-mcp: first tool call from <名字> <版本>.`。
 - 客户端是握手时 `clientInfo` 报的名字与版本，Codex 报 `codex-mcp-client` 和它自己的版本；没报（mcp 新协议的请求信封里它是可选的）记 `null`。启动自检在握手之前，那时还不知道客户端，所以自检里没有它。
 
 ## 运行日志

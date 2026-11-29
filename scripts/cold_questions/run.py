@@ -8,7 +8,7 @@
    ops-verify，规则分的 later_read 把它排除（rule_scores.py --exclude-readers）。
 2. 每题判两项，结果先写本机 DIR/<label>.jsonl（600），再写 Langfuse：
    - cold_hit：标准出处的键都在 Agent 收到的返回里。判据和工具节点的 read_refs、read_event_ids 同一份口径
-     （tkos_world_mcp.read_content._content：带着内容回来的才算，只以引用形式出现的不算）。取上下文例外：MCP 只把
+     （world_mcp.read_content._content：带着内容回来的才算，只以引用形式出现的不算）。取上下文例外：MCP 只把
      Markdown、六问覆盖与按原因、按类计的裁剪条数交给 Agent（server._shown），上下文包本身不交，_content 用不上；
      这里按渲染器给每一条内容写的标记认（块、快照、多取一跳的小标题，事件行与带入问题的处置行，组件行，「谁负责」里
      逐层的对象，都锚在行首），
@@ -53,7 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cold
 
 from memory_service_runtime.governed import world_v03_registry
-from tkos_world_mcp.read_content import COMPONENT, REF, _content
+from world_mcp.read_content import COMPONENT, REF, _content
 
 EXPERIMENT = "world-cold-questions"
 # SDK 给实验节点定死的环境（langfuse._client.constants.LANGFUSE_SDK_EXPERIMENT_ENVIRONMENT，测试守着一致）

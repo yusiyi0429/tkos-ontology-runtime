@@ -22,8 +22,8 @@ from experiments.world_v01.experiment import contamination
 from experiments.world_v02 import (b_observe, counterexamples, experiment, gold, metrics, report, retrieval, review, spec,
                                    triggers)
 from memory_service_runtime.governed import world_v02_context as world_context
-from tkos_world_mcp.server import _content as mcp_content
-from tkos_world_mcp.tools_v02 import FACE as V02
+from world_mcp.server import _content as mcp_content
+from world_mcp.tools_v02 import FACE as V02
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / 'experiments/world_v02'
@@ -268,9 +268,9 @@ def test_the_four_groups_answer_with_the_same_schema_and_differ_only_in_how_they
 def test_traversal_runs_the_mcp_server_on_contract_02_and_the_other_groups_get_no_tools(tmp_path):
     traverse = experiment.codex_command('gpt-6-sol', 'medium', tmp_path, tmp_path / 's.json', tmp_path / 'a.json',
                                         'http://127.0.0.1:8010', tmp_path / 'mcp', '问题', experiment.GROUPS['traverse'])
-    env = next(arg for arg in traverse if arg.startswith('mcp_servers.tkos_world.env='))
+    env = next(arg for arg in traverse if arg.startswith('mcp_servers.world.env='))
     assert 'TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"' in env and 'TOKEN' not in env
-    assert ('mcp_servers.tkos_world.enabled_tools=["world_get_object", "world_get_events", "world_get_state", '
+    assert ('mcp_servers.world.enabled_tools=["world_get_object", "world_get_events", "world_get_state", '
             '"world_list_objects"]') in traverse
     assert '--ignore-user-config' in traverse and ['-s', 'read-only'] == traverse[traverse.index('-s'):traverse.index('-s') + 2]
     for name in ('full', 'fixed', 'rag'):
@@ -279,10 +279,10 @@ def test_traversal_runs_the_mcp_server_on_contract_02_and_the_other_groups_get_n
         assert not any(arg.startswith('mcp_servers.') for arg in command) and command[-1] == '问题'
 
 
-def test_any_tkos_world_call_is_contamination_for_the_groups_without_tools_and_get_context_is_for_traversal():
+def test_any_world_call_is_contamination_for_the_groups_without_tools_and_get_context_is_for_traversal():
     events = [json.loads(line) for line in (CODEX / 'clean.jsonl').read_text().splitlines()]
     assert contamination(events, experiment.GROUPS['fixed'])
-    assert contamination(events, experiment.GROUPS['traverse']) == ['mcp_tool_call:tkos_world/world_get_context']
+    assert contamination(events, experiment.GROUPS['traverse']) == ['mcp_tool_call:world/world_get_context']
 
 
 def test_the_fixed_path_text_is_what_the_mcp_server_hands_over_and_its_taken_set_is_the_run_log_one():

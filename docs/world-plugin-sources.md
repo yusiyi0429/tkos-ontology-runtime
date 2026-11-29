@@ -36,7 +36,7 @@ Chat 依据固定提交 `8fa08b4b34dd4b9b9ac531a64d8479b4cd472468` 的 TaskRepai
 
 ## 接线
 
-Source API router 为 `world_app_sources_routes.router`，MCP定义在 `tkos_world_mcp.world_app_sources`。POST prepare/select/revoke/import 都拒只读凭证；GET选择/处理历史/实时结果按当前同人同scope读取。source_logging 纯模块没有服务或数据库依赖；MCP共享DTO仅生成schema，不打开数据库连接。
+Source API router 为 `world_app_sources_routes.router`，MCP定义在 `world_mcp.world_app_sources`。POST prepare/select/revoke/import 都拒只读凭证；GET选择/处理历史/实时结果按当前同人同scope读取。source_logging 纯模块没有服务或数据库依赖；MCP共享DTO仅生成schema，不打开数据库连接。
 
 0047只新增两张append-only私有应用表：source_selections与source_imports；它们记录来源同意、必要增量、准确请求和回执，业务事实仍在原world记录。Task组件/关系/state before_write 接 `assert_managed_task_source`，严格record helper接 `assert_managed_record_source`；unmanaged独立人工请求保持原规则。API/worker应用角色与迁移所有者分离，两表不授UPDATE/DELETE。
 

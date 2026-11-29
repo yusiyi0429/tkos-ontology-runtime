@@ -381,14 +381,14 @@ def test_invalid_issuance_metadata_leaves_no_file_or_credential(seeded, tmp_path
 
 
 def test_control_cli_accepts_issuance_metadata_and_the_unused_filter(seeded, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr("sys.argv", ["tkos-governed-control", "issue-credential", "--scope-id", seeded["scope_id"],
+    monkeypatch.setattr("sys.argv", ["world-control", "issue-credential", "--scope-id", seeded["scope_id"],
         "--principal-id", seeded["actors"]["agent"]["principal_id"], "--issued-to", "E&O 接入维护方",
         "--purpose", "Synthetic read integration", "--read-only", "--no-expiry", "--reason", "Synthetic CLI check",
         "--token-file", str(tmp_path / "cli-issued.token")])
     control.main()
     issued = json.loads(capsys.readouterr().out)
     assert issued["ok"] and issued["issued_to"] == "E&O 接入维护方" and issued["access_level"] == "read"
-    monkeypatch.setattr("sys.argv", ["tkos-governed-control", "list-credentials", "--scope-id", seeded["scope_id"],
+    monkeypatch.setattr("sys.argv", ["world-control", "list-credentials", "--scope-id", seeded["scope_id"],
         "--principal-id", seeded["actors"]["agent"]["principal_id"], "--unused-for-days", "7"])
     control.main()
     listed = json.loads(capsys.readouterr().out)
@@ -502,7 +502,7 @@ def test_no_expiry_again_on_a_credential_that_already_has_none_succeeds_and_is_a
 def test_control_cli_sets_no_expiry_on_two_credentials_in_one_call(seeded, tmp_path, monkeypatch, capsys):
     first = _issue(seeded, tmp_path / "cli-first.token", expires_in_days=30)
     second = _issue(seeded, tmp_path / "cli-second.token", expires_in_days=1)
-    monkeypatch.setattr("sys.argv", ["tkos-governed-control", "set-credential-expiry", "--scope-id", seeded["scope_id"],
+    monkeypatch.setattr("sys.argv", ["world-control", "set-credential-expiry", "--scope-id", seeded["scope_id"],
         "--credential-id", first["credential_id"], "--credential-id", second["credential_id"], "--no-expiry",
         "--reason", "Synthetic CLI check"])
     control.main()

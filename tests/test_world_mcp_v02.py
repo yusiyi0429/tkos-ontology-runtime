@@ -1,4 +1,4 @@
-"""tkos-world-mcp 的 0.2 Agent 面（票 #57、#63）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.2 时，用 mcp 客户端经
+"""world-mcp 的 0.2 Agent 面（票 #57、#63）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.2 时，用 mcp 客户端经
 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单等于契约第 9.3 节的 Agent 面（登记 agent_face：五读八写，Issue 的提出、路由、退回形成随 #61 加入），
@@ -22,13 +22,13 @@ from mcp import ClientSession, StdioServerParameters, types  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 
 from tests.test_world_mcp import LAYERED_WHY, FakeApi as FakeApiV01  # noqa: E402
-from tkos_world_mcp import tools_v02  # noqa: E402
+from world_mcp import tools_v02  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = json.loads((ROOT / "docs/contracts/world-registry-0.2.json").read_text())
 V01, V02 = "tkos.world/0.1", "tkos.world/0.2"
 TOKEN = "fake-agent-token-for-v02-tests-only"
-REASON = "Agent write through tkos-world-mcp"
+REASON = "Agent write through world-mcp"
 TASK = "0c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 MISSION = "1c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 SNAPSHOT = "2c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -179,7 +179,7 @@ def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], vers
     时报的 clientInfo（不给用 mcp 客户端的默认值），errlog 收 server 的 stderr（不给照常打到测试的 stderr）。"""
     env = {"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": api.url, "TKOS_WORLD_AGENT_TOKEN": TOKEN,
            "TKOS_WORLD_MCP_LOG_DIR": str(log_dir), **({"TKOS_WORLD_CONTRACT_VERSION": version} if version is not None else {})}
-    params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT), env=env)
+    params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT), env=env)
 
     async def main():
         async with stdio_client(params, **({"errlog": errlog} if errlog else {})) as (read, write), \
@@ -431,7 +431,7 @@ def test_an_explicit_0_1_keeps_the_0_1_face(api, tmp_path):
 
 @pytest.mark.parametrize("version", ["tkos.world/0.4", "0.2", "tkos.method/0.5", "TKOS.WORLD/0.2"])
 def test_an_unknown_contract_version_stops_the_server_at_start(version, tmp_path):
-    run = subprocess.run([sys.executable, "-m", "tkos_world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
+    run = subprocess.run([sys.executable, "-m", "world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
                          timeout=60, env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin",
                                           "TKOS_WORLD_API_URL": "http://127.0.0.1:9", "TKOS_WORLD_AGENT_TOKEN": TOKEN,
                                           "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path),

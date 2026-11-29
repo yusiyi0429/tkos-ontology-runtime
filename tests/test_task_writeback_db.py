@@ -430,7 +430,7 @@ def test_the_personal_client_runs_against_an_independent_api_process_and_a_secon
     import sys
     import time
     import httpx
-    from tkos_world_cli.task_writeback import main
+    from world_cli.task_writeback import main
 
     w = world.w
     task = w.act("owner", "world_create_object", params={

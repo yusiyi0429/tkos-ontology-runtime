@@ -1,4 +1,4 @@
-"""tkos-world 的 0.3 Agent 面（票 #175）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时打一个假的 HTTP 面。
+"""world 的 0.3 Agent 面（票 #175）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时打一个假的 HTTP 面。
 
 断言子命令与 act 的动作清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同），另有两个锁版契约
 之外的读：事件检索 find-events（#201，ADR-0012，筛选原样作查询参数）与等我记的门 gates（#204，ADR-0013）；确认完成、
@@ -17,7 +17,7 @@ import pytest
 
 from tests.test_world_cli import FakeApi, RECEIPT, TOKEN, VERSIONS
 from tests.test_world_cli_v02 import ACTIONS, COMMANDS, DECLARATION, EVENT, ISSUE_REF, OBJ, REV, TARGET, choices
-from tkos_world_cli.cli import main
+from world_cli.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = json.loads((ROOT / "docs/contracts/world-registry-0.3.json").read_text())

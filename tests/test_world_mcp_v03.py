@@ -1,4 +1,4 @@
-"""tkos-world-mcp 的 0.3 Agent 面（票 #175）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时，用 mcp 客户端
+"""world-mcp 的 0.3 Agent 面（票 #175）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时，用 mcp 客户端
 经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同的五读八写）另加锁版契约之外的读：事件
@@ -24,7 +24,7 @@ from tests.test_world_mcp import IDENTITY, LAYERED_WHY  # noqa: E402
 from tests.test_world_mcp_v02 import (AGENT, DECLARATION, EVENT, EVENT_VIEW, HEADER, MISSION, READS, REV,  # noqa: E402
                                       SNAPSHOT, START, TARGET, TASK, TASK_VIEW, TOKEN, FakeApi as FakeApiV02, log_lines,
                                       run_session, text)
-from tkos_world_mcp import tools_v02, tools_v03  # noqa: E402
+from world_mcp import tools_v02, tools_v03  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = json.loads((ROOT / "docs/contracts/world-registry-0.3.json").read_text())
@@ -117,7 +117,7 @@ def api():
 
 def _start(url: str, tmp_path: Path, version: str) -> subprocess.CompletedProcess:
     """直接起命令入口：该拒绝启动的情形应当很快以退出码 2 结束，不进入 stdio 会话。"""
-    return subprocess.run([sys.executable, "-m", "tkos_world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
+    return subprocess.run([sys.executable, "-m", "world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
                           timeout=60, stdin=subprocess.DEVNULL,
                           env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "TKOS_WORLD_API_URL": url,
                                "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path),
@@ -212,7 +212,7 @@ def test_each_0_3_write_prepares_then_commits_the_same_command_under_contract_0_
         key = prepare["body"]["idempotency_key"]
         assert prepare["body"] == {
             "action_type": name, "contract_version": V03, "target": arguments.get("target"), "expected_versions": [],
-            "idempotency_key": arguments.get("idempotency_key", key), "reason": "Agent write through tkos-world-mcp",
+            "idempotency_key": arguments.get("idempotency_key", key), "reason": "Agent write through world-mcp",
             "params": {k: v for k, v in arguments.items() if k not in {"target", "idempotency_key"}}}
         assert len(key) >= 16 and commit["body"] == {
             **prepare["body"], "expected_versions": [] if name == "world_record_event" else [

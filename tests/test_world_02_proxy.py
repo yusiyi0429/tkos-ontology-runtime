@@ -531,7 +531,7 @@ def test_the_writer_must_be_a_person_and_the_state_must_be_this_scopes(tmp_path)
 
 
 def test_the_local_check_needs_the_same_version_as_the_service():
-    local = proxy.LocalCheck(version("tkos-memory-service"))
+    local = proxy.LocalCheck(version("world-ontology"))
     local.check(proxy.revise_request(mission_view()["business"], 3, PATCH, "代录", V02))
     with pytest.raises(proxy.ProxyError, match="本地校验不过"):
         local.check(proxy.create_request("Mission", DOMAIN, {"title": "缺 goal_ref", "blocks": {}}, "代录", V03))
@@ -540,7 +540,7 @@ def test_the_local_check_needs_the_same_version_as_the_service():
 
 
 def test_the_local_check_uses_the_models_of_the_declared_version():
-    local = proxy.LocalCheck(version("tkos-memory-service"))
+    local = proxy.LocalCheck(version("world-ontology"))
     assert local.models(V02) is models and local.models(V03) is models_v03
     # 0.3 的修订可以代记（带 on_behalf_of），0.2 的修订模型不收这一项：同一份参数只在 0.3 下成立
     body = proxy.revise_request(mission_view()["business"], 3, PATCH, "代录", V03)

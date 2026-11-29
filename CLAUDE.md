@@ -9,9 +9,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 uv sync --frozen --extra s3                      # 安装锁定依赖（S3 证据存储需 extra）
 uv run uvicorn memory_service_app.main:app --host 127.0.0.1 --port 8010
-uv run tkos-memory-worker                        # Worker；tkos-memory-worker-health 是探针
-uv run tkos-memory-migrate                       # 按文件名顺序应用 append-only 迁移
-uv run tkos-governed-control ...                 # A1 控制面（需 MIGRATION_DATABASE_URL）
+uv run world-worker                        # Worker；world-worker-health 是探针
+uv run world-migrate                       # 按文件名顺序应用 append-only 迁移
+uv run world-control ...                 # A1 控制面（需 MIGRATION_DATABASE_URL）
 uv build                                         # sdist + wheel
 ```
 
@@ -95,7 +95,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 ## 治理内核以外
 
-- `src/tkos_world_mcp/`、`src/tkos_world_cli/`、`src/tkos_world_gate/`：world 的 MCP 服务（`tkos-world-mcp`、`tkos-world-mcp-remote`）、`tkos-world` CLI 与 `tkos-task-writeback`、`tkos-gate`。
+- `src/world_mcp/`、`src/world_cli/`、`src/world_gate/`：world 的 MCP 服务（`world-mcp`、`world-mcp-remote`）、`world` CLI 与 `world-task-writeback`、`world-gate`。
 - `packages/world-capture/`（本机来源增量库）是 Node ES 模块，用 Node 自带的测试运行器，不进 Python 测试；作 world-capture 插件读取的对照基准留着（ADR-0024 决定二）。原 World Capture 桌面组件 `packages/world-capture-host/` 2026-11-18 下线后已删，退回做法见 `docs/world-capture-rollback.md`。
 - `plugins/world/`、`plugins/world-capture/`：Claude Code / Codex 插件（ADR-0024）。根目录的旧 `skills/` 已被 world 插件替代，2026-11-20 后删除。
 
@@ -117,10 +117,10 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 ## 写代码时容易踩的约束
 
 - 测试数据一律用随机 tenant/organization scope，禁止 `local/local-org`；业务记录必须经治理路径播种。
-- 不重写已应用的迁移；包名 `tkos-memory-service`、模块名与 CLI 名保持兼容。
+- 不重写已应用的迁移；包名 `world-ontology`、模块名与 CLI 名保持兼容。
 - 不打印或提交凭据、`.runtime-acceptance/`、原始验收产物。
 - 按对象查事件走 `governed/world_event_subjects.mentions`（表 `gov_world_event_subjects`，迁移 0061，由 `gov_world_events` 上的触发器随事件写入）；不要在读侧用 `subject_refs @>`、`subject_refs->N->>'object_id' =` 当筛选：应用角色在 RLS 下 jsonb 运算符不是 leakproof，推不到安全屏障下面，会扫整个 scope 的事件。`tests/test_world_event_by_object_access.py` 守着，新增例外要写原因。
-- 已交给结构核心的 scope（`gov_structure_policies` 里有它的行）上，`gov_principals`、`gov_role_assignments`、`gov_domains` 只能经 `governed/world_structure.commit` 写（结构接口与 `tkos-governed-control structure-apply` 都调它）：迁移 0063 的触发器拒绝本事务没有声明 `app.structure_change_id`、或声明的不是本事务记下的变更的写入（SQLSTATE 55000）。没交接的 scope 上三个旧脚本照旧，触发器只记 `gov_roster_history`。新的写入方不要绕开 `commit` 自己设这个 GUC。
+- 已交给结构核心的 scope（`gov_structure_policies` 里有它的行）上，`gov_principals`、`gov_role_assignments`、`gov_domains` 只能经 `governed/world_structure.commit` 写（结构接口与 `world-control structure-apply` 都调它）：迁移 0063 的触发器拒绝本事务没有声明 `app.structure_change_id`、或声明的不是本事务记下的变更的写入（SQLSTATE 55000）。没交接的 scope 上三个旧脚本照旧，触发器只记 `gov_roster_history`。新的写入方不要绕开 `commit` 自己设这个 GUC。
 - `artifacts/`、`.runtime-acceptance/`、`draft_*` 是本地产物目录，不要当成源码读写。
 
 ## PR：开、看护、合并、收尾

@@ -1,8 +1,8 @@
 """静态截面实验的跑器（票 #29、#32 D）：同一组六问、同一模型、同一数据、同一口径，各组只差模型拿到上下文的方式：
 
-- B 组：经 tkos-world-mcp 调一次取上下文（每问一次，服务端固定路径），不作答，是召回与预算的基准；
+- B 组：经 world-mcp 调一次取上下文（每问一次，服务端固定路径），不作答，是召回与预算的基准；
 - F 组：固定上下文作答。跑器像 B 组那样调一次取上下文，把返回原样放进提示词；模型不给任何工具（每问三次）；
-- A 组：Codex CLI 经 tkos-world-mcp 自行遍历，四个读工具都给（每问三次）；
+- A 组：Codex CLI 经 world-mcp 自行遍历，四个读工具都给（每问三次）；
 - A0 组：纯模型遍历，同 A 但不给取上下文（每问三次）。
 
 另经读投影量全量塞入的长度。指标由 metrics.py 从各次运行的 MCP 运行日志与结构化回答算，每个作答组各自判定。
@@ -13,7 +13,7 @@
 
 前提：标准答案已经 E&O DRI 批准，且就是这次播种用的内容（gold.load_approved 带播种清单核对）。各组都以 E&O Agent
 的身份读，都只读：不给写工具。模型作答每次运行都隔离：空目录、不读用户的 Codex 配置（也就不带用户的其他 MCP server）、
-关掉 shell、记忆、联网搜索、插件、apps 与子代理，只开 tkos-world-mcp 里本组的读工具（F 组一个都不开）。事件流里出现别的工具就记为污染；
+关掉 shell、记忆、联网搜索、插件、apps 与子代理，只开 world-mcp 里本组的读工具（F 组一个都不开）。事件流里出现别的工具就记为污染；
 污染与失败的运行不计入指标，同一次重跑到有效为止（最多再试 RETRIES 次），每一次尝试都留在输出目录里。
 """
 from __future__ import annotations
@@ -37,9 +37,9 @@ from acceptance.world_common.harness import MethodHarness
 from . import gold, metrics
 
 ROOT = Path(__file__).resolve().parents[2]
-MCP = ROOT / '.venv/bin/tkos-world-mcp'
+MCP = ROOT / '.venv/bin/world-mcp'
 AGENT = 'eo_agent'
-SERVER = 'tkos_world'
+SERVER = 'world'
 READS = ('world_get_object', 'world_get_context', 'world_get_events', 'world_get_state')
 # 组 -> 工具，按跑的顺序：B 是跑器调的取上下文（不作答）；F 固定上下文作答，模型不给工具；A 模型遍历给四个读工具；
 # A0 纯模型遍历不给取上下文（实验报告建议 6：A 几乎只用取上下文，纯遍历与八类诱饵都没有经受检验）。
@@ -62,7 +62,7 @@ ANSWER = {
         'properties': {'claim': {'type': 'string'}, 'kind': {'type': 'string', 'enum': ['fact', 'gap']},
                        'refs': {'type': 'array', 'items': {'type': 'string'}}}}}},
 }
-PROMPT = """你是 E&O 责任单元的执行 Agent。只用 tkos_world 的读工具（{tools}）了解业务世界，回答下面这个关于一条 Activity 的问题。
+PROMPT = """你是 E&O 责任单元的执行 Agent。只用 world 的读工具（{tools}）了解业务世界，回答下面这个关于一条 Activity 的问题。
 
 起点 Activity 的 object_id：{start}
 问题：{question}
@@ -74,7 +74,7 @@ PROMPT = """你是 E&O 责任单元的执行 Agent。只用 tkos_world 的读工
 - 只写工具返回过的内容，不要猜测。"""
 
 
-PROMPT_FIXED = """你是 E&O 责任单元的执行 Agent。下面是经 tkos_world 取上下文（服务端按固定路径从起点向上取）得到的返回，原样附上。只根据它回答下面这个关于一条 Activity 的问题。
+PROMPT_FIXED = """你是 E&O 责任单元的执行 Agent。下面是经 world 取上下文（服务端按固定路径从起点向上取）得到的返回，原样附上。只根据它回答下面这个关于一条 Activity 的问题。
 
 起点 Activity 的 object_id：{start}
 问题：{question}
@@ -123,7 +123,7 @@ def codex_command(model: str, effort: str, workdir: Path, schema: Path, answer: 
 
 
 def contamination(events: list[dict], tools: tuple[str, ...] = READS) -> list[str]:
-    """事件流里本组 tkos_world 读工具之外的动作。"""
+    """事件流里本组 world 读工具之外的动作。"""
     found = set()
     for event in events:
         item = event.get('item') or {}
@@ -164,7 +164,7 @@ def _mcp_env(api_url: str, token: str, log_dir: Path) -> dict[str, str]:
 
 
 def fetch_context(log_dir: Path, api_url: str, token: str, start: str, question: str) -> str:
-    """经 tkos-world-mcp 调一次取上下文（预算与近期窗口用默认值），运行日志写进 log_dir；返回交给模型的原文。"""
+    """经 world-mcp 调一次取上下文（预算与近期窗口用默认值），运行日志写进 log_dir；返回交给模型的原文。"""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 

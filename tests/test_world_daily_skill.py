@@ -53,7 +53,7 @@ def _docs(skill: Path) -> dict[str, str]:
 
 def _tools(version: str) -> dict:
     pytest.importorskip("mcp")
-    from tkos_world_mcp import tools_v02, tools_v03
+    from world_mcp import tools_v02, tools_v03
     return {"0.2": tools_v02, "0.3": tools_v03}[version].TOOLS
 
 
@@ -273,7 +273,7 @@ def homes(tmp_path: Path) -> tuple[Path, Path]:
     _write(codex / "sessions/2026/10/09/rollout-ask.jsonl", [  # 用自然语言让 Codex 写：看它写了日进展事件
         _codex("2026-10-09T05:00:00.000Z", "session_meta", {**meta, "id": "66666666-6666-4666-8666-666666666666"}),
         _item("2026-10-09T05:00:00.000Z", {"type": "UserMessage", "content": [{"type": "text", "text": "写今天的进展"}]}),
-        _item("2026-10-09T05:02:00.000Z", {"type": "McpToolCall", "server": "tkos-world", "tool": "world_record_event",
+        _item("2026-10-09T05:02:00.000Z", {"type": "McpToolCall", "server": "world", "tool": "world_record_event",
                                            "arguments": {"content": {"text": "【日进展】张三 2026-10-09"}}}),
         _item("2026-10-09T05:03:00.000Z", {"type": "AgentMessage", "phase": "final_answer",
                                            "content": [{"type": "Text", "text": "Codex 已写入事件与快照"}]}),
@@ -297,7 +297,7 @@ def homes(tmp_path: Path) -> tuple[Path, Path]:
         _claude("2026-10-09T12:00:01.000Z", "user", [{"type": "text", "text":
                 "Base directory for this skill: /h/.claude/skills/tkos-world-daily\n\n# 每日进展写进本体"}], isMeta=True),
         _claude("2026-10-09T12:02:00.000Z", "assistant", [
-            {"type": "tool_use", "id": "t2", "name": "mcp__tkos-world__world_record_event",
+            {"type": "tool_use", "id": "t2", "name": "mcp__world__world_record_event",
              "input": {"content": {"text": "【日进展】张三 2026-10-09"}}}]),
         _claude("2026-10-09T12:03:00.000Z", "assistant", [{"type": "text", "text": "已写入事件 e1、快照 s1"}]),
         _claude("2026-10-09T13:00:00.000Z", "user", "接着改 CLI"),
@@ -337,7 +337,7 @@ def test_collect_sessions_cli_writes_utf8_file(skill, homes, tmp_path):
     assert text.startswith("# 本机会话 2026-10-09（UTC+08:00）") and "把接入说明发给王五" in text
 
 
-@pytest.mark.parametrize("directory", ["/h/.claude/skills/tkos-world", "C:\\Users\\h\\.claude\\skills\\tkos-world",
+@pytest.mark.parametrize("directory", ["/h/.claude/skills/tkos-world", "C:\\Users\\h\\.claude\\skills\\world",
                                        "/h/.claude/plugins/cache/m/world/0.12.0/skills/world-ask"])
 def test_loading_another_skill_that_mentions_the_daily_task_keeps_the_answer(skill, tmp_path, directory):
     path = tmp_path / "s.jsonl"
@@ -550,7 +550,7 @@ def test_the_plugin_skill_says_it_runs_on_the_plugin_connection_and_needs_python
     skill = _plugin_docs()["SKILL.md"]
     head, body = skill.split("---")[1], skill.split("---", 2)[2]
     assert re.search(r"^description: \S.{40,}$", head, re.M)
-    assert "tkos-world MCP" not in head
+    assert "world MCP" not in head
     assert "插件 world 连接" in body and "都要 Python" in _step_zero(skill)
 
 
@@ -671,19 +671,19 @@ def test_the_skill_intro_and_scheduling_say_what_the_switched_route_does_now():
 
 
 def test_the_plugin_skill_needs_no_local_mcp_config_and_restarts_on_a_contract_mismatch():
-    """插件连接按 scope 自己认契约版本（tkos_world_mcp/remote.py 选面），没有 TKOS_WORLD_CONTRACT_VERSION 可配；
-    版本对不上时照旧停下、不重试，改为请本人重启。本机 MCP、agent.token 启动、tkos-world update 都不再出现。"""
+    """插件连接按 scope 自己认契约版本（world_mcp/remote.py 选面），没有 TKOS_WORLD_CONTRACT_VERSION 可配；
+    版本对不上时照旧停下、不重试，改为请本人重启。本机 MCP、agent.token 启动、world update 都不再出现。"""
     docs = _plugin_docs()
     line, = [line for line in docs["SKILL.md"].splitlines() if "PROTOCOL_WRITE_DISABLED" in line]
     assert all(code in line for code in ("PROTOCOL_BINDING_CONFLICT", "PROTOCOL_NOT_SUPPORTED"))
     assert "不要重试" in line and "重启" in line and "scheduling.md" in line and "`auto`" not in line
     assert "## 契约版本与插件更新" in docs["scheduling.md"]
     for name, text in docs.items():
-        for stale in ("TKOS_WORLD_CONTRACT_VERSION", "tkos-world update", "tkos-world-mcp", "claude mcp add -s user",
+        for stale in ("TKOS_WORLD_CONTRACT_VERSION", "world update", "world-mcp", "claude mcp add -s user",
                       "TKOS_WORLD_AGENT_TOKEN"):
             assert stale not in text, (name, stale)
     for name in docs.keys() - {"payloads.md"}:  # payloads.md 的样例正文里讲的是 10 月的旧事，不算
-        assert "tkos-world MCP" not in docs[name] and "接入说明" not in docs[name], name
+        assert "world MCP" not in docs[name] and "接入说明" not in docs[name], name
 
 
 def test_the_plugin_skill_writes_under_the_person_logged_into_the_plugin():
@@ -739,8 +739,8 @@ def test_the_plugin_collector_skips_a_run_called_by_the_plugin_names(tmp_path, t
 
 def test_the_tools_the_plugin_skill_names_are_on_the_plugin_connection():
     pytest.importorskip("mcp")
-    from tkos_world_mcp import application
-    from tkos_world_mcp.tools_v03 import FACE
+    from world_mcp import application
+    from world_mcp.tools_v03 import FACE
 
     named = set().union(*(re.findall(r"`(world_\w+)`", text) for text in _plugin_docs().values()))
     assert {"world_record_event", "world_refresh_state", "world_app_sources_list"} <= named

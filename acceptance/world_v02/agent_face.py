@@ -1,4 +1,4 @@
-"""tkos.world/0.2 独立验收的 MCP 端到端场景（票 #57）：tkos-world-mcp 子进程选 0.2，以 Agent 凭证打真 API。
+"""tkos.world/0.2 独立验收的 MCP 端到端场景（票 #57）：world-mcp 子进程选 0.2，以 Agent 凭证打真 API。
 
 照 0.1 验收里 MCP 那几项的做法（acceptance/world_v01/run.py 的 mcp_end_to_end）：经安装后的命令入口启动，源码与
 API 进程同一份。工具清单是 0.2 Agent 面的五读八写（列对象随 #63 加入，它在真 API 上的行为由 listing 场景直接
@@ -58,7 +58,7 @@ def mcp_end_to_end(book, h, f, flow, trunk, url, source):
 
     log_dir = h.output / 'world-mcp-v02-runs'
     token = f['actors']['agent_a']['token']
-    params = StdioServerParameters(command=str(Path(sys.executable).with_name('tkos-world-mcp')), cwd=str(ROOT),
+    params = StdioServerParameters(command=str(Path(sys.executable).with_name('world-mcp')), cwd=str(ROOT),
                                    env={'PYTHONPATH': str(source), 'TKOS_WORLD_API_URL': url,
                                         'TKOS_WORLD_AGENT_TOKEN': token, 'TKOS_WORLD_MCP_LOG_DIR': str(log_dir),
                                         'TKOS_WORLD_CONTRACT_VERSION': V02})

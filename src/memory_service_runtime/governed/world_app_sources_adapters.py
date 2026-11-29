@@ -65,7 +65,7 @@ class _ChatInput(_UpstreamModel):
 
 
 class _ChatPackage(_UpstreamModel):
-    format: Literal["tkos-task-writeback-handoff/0.1"]
+    format: Literal["world-task-writeback-handoff/0.1"]
     scope_id: UUID
     input: _ChatInput
     card: _ChatCard

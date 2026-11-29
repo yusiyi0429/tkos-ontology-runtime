@@ -1097,8 +1097,8 @@ def test_the_sample_rate_takes_a_fraction_from_zero_to_one_and_falls_back_to_one
 
 
 def test_the_slow_read_budgets_are_world_mcps_latency_budgets_on_the_routes_it_calls():
-    from tkos_world_mcp import tools_v03
-    from tkos_world_mcp.tracing import BUDGET_MS, CONTEXT_TOOLS
+    from world_mcp import tools_v03
+    from world_mcp.tracing import BUDGET_MS, CONTEXT_TOOLS
     from memory_service_app import main
 
     assert tracing.READ_BUDGET_MS == {"context": BUDGET_MS["context"], "read": BUDGET_MS["read"]}
@@ -1271,7 +1271,7 @@ def _sent_size(value) -> int:
 
 
 def test_a_request_and_an_answer_over_the_limit_are_each_cut_to_a_marked_head(governed):
-    from tkos_world_mcp.tracing import LIMIT_BYTES
+    from world_mcp.tracing import LIMIT_BYTES
 
     fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))
@@ -1289,7 +1289,7 @@ def test_a_request_and_an_answer_over_the_limit_are_each_cut_to_a_marked_head(go
 @pytest.mark.parametrize("path", ["/v1/world/objects/a/context", "/v1/world/company-context"])
 def test_a_context_answer_is_kept_whole_up_to_the_context_limit_and_its_request_at_the_usual_one(governed, path):
     """11/19：取上下文两条路由的 output 按 CONTEXT_LIMIT_BYTES（2 MiB）截，input 与别的路由仍按 LIMIT_BYTES。"""
-    from tkos_world_mcp.tracing import CONTEXT_LIMIT_BYTES, LIMIT_BYTES
+    from world_mcp.tracing import CONTEXT_LIMIT_BYTES, LIMIT_BYTES
 
     fake = FakeSender()
     client = TestClient(_app(_tracer(fake)))

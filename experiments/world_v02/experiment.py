@@ -4,7 +4,7 @@
 
 - full（全量塞入）：scope 内每个对象的最新版加每条事件，经读投影取、按分块写进提示词（retrieval.full）；
 - fixed（固定路径）：跑器调一次取上下文（不给预算，用服务端默认值），把返回写进提示词，同 0.1 的 F 组；
-- traverse（模型遍历）：模型经 tkos-world-mcp（契约 0.2）的读工具自己走，不给取上下文，同 0.1 的 A0 组；
+- traverse（模型遍历）：模型经 world-mcp（契约 0.2）的读工具自己走，不给取上下文，同 0.1 的 A0 组；
 - rag（RAG）：按问题检索分块，写进提示词（retrieval.retrieve）。同成本对照：每一问装入的字符上限等于固定路径组这一问
   实际交给模型的字符数，也就是写进提示词的那段取上下文返回（MCP 交给调用方的 JSON）的字符数；两组按同一口径（交给
   模型的字符数）量成本。取上下文的默认预算（#70 定为 100000）大到几乎装下整个 scope，RAG 按它装就退化成全量塞入；
@@ -27,8 +27,8 @@ P2、O2 是 experiments.world_v02.seed 的 --private 与 --output（那次播种
 取到的每个对象版本、块、组件与事件都能经读投影读回。
 都通过 verified 才为真。另做读投影扫描，给触发检查用（triggers.scan）。
 
-固定路径组交给模型的文本与 MCP 交给调用方的完全相同：``tkos_world_mcp.server._shown`` 取包 id、Markdown、六问覆盖与
-按原因、按类计的裁剪条数，按 MCP 的写法序列化；取到的集合用 ``tkos_world_mcp.server._content`` 判，与 MCP 运行日志
+固定路径组交给模型的文本与 MCP 交给调用方的完全相同：``world_mcp.server._shown`` 取包 id、Markdown、六问覆盖与
+按原因、按类计的裁剪条数，按 MCP 的写法序列化；取到的集合用 ``world_mcp.server._content`` 判，与 MCP 运行日志
 一致。这是对 MCP 两个私有函数的依赖。成本按这段文本计，比包里 Markdown 的 used_chars 大一层 JSON 外壳（六问覆盖与
 预算摘要，0.1 报告已指出）；RAG 的上限也按这段文本的长度定，两组同一口径。
 
@@ -36,7 +36,7 @@ P2、O2 是 experiments.world_v02.seed 的 --private 与 --output（那次播种
 票 #74）改用 ``gold.load_for_rehearsal``：不要求批准，只核对播种用的正是当前内容；setup.json 记 rehearsal，summarize
 按它选同一种取法并在 summary 里带上，报告开头写明结果不作数。--attempts 改每问的作答次数（默认 ATTEMPTS）。再在同一个输出
 目录里做一次准备，核对不通过就停；然后按组跑模型。每次作答都隔离：空目录、不读用户的 Codex 配置，关掉 shell、记忆、
-联网搜索、插件、apps 与子代理（DISABLED 同 0.1）；模型遍历组只开 tkos-world-mcp 的四个读工具，其余三组不配 MCP
+联网搜索、插件、apps 与子代理（DISABLED 同 0.1）；模型遍历组只开 world-mcp 的四个读工具，其余三组不配 MCP
 server。事件流里出现别的工具就记为污染；污染与失败的运行不计入指标，同一次重跑到有效为止（最多再试 RETRIES 次），
 每一次尝试都留在输出目录里。各组都以 E&O Agent 的身份读，都只读。
 
@@ -61,16 +61,16 @@ import jsonschema
 from acceptance.protocol_a1_independent.support import public_json
 from acceptance.world_common.harness import MethodHarness
 from experiments.world_v01.experiment import ATTEMPTS, DISABLED, RETRIES, TIMEOUT, contamination
-from tkos_world_mcp.server import _content, _shown
-from tkos_world_mcp.tools_v02 import FACE
+from world_mcp.server import _content, _shown
+from world_mcp.tools_v02 import FACE
 
 from . import counterexamples, gold, metrics, retrieval, spec, triggers
 
 ROOT = Path(__file__).resolve().parents[2]
-MCP = ROOT / '.venv/bin/tkos-world-mcp'
+MCP = ROOT / '.venv/bin/world-mcp'
 CONTRACT = 'tkos.world/0.2'
 AGENT = 'eo_agent'
-SERVER = 'tkos_world'
+SERVER = 'world'
 # 0.2 Agent 面的读工具里除取上下文以外的四个（同 0.1 的 A0：纯模型遍历）。
 READS = ('world_get_object', 'world_get_events', 'world_get_state', 'world_list_objects')
 GROUPS = {'full': (), 'fixed': (), 'traverse': READS, 'rag': ()}
@@ -84,10 +84,10 @@ ANSWER = {
                        'refs': {'type': 'array', 'items': {'type': 'string'}}}}}},
 }
 _OPENING = {
-    'traverse': '只用 tkos_world 的读工具（{tools}）了解业务世界，回答下面这个关于一个业务对象的问题。',
+    'traverse': '只用 world 的读工具（{tools}）了解业务世界，回答下面这个关于一个业务对象的问题。',
     'full': '下面是这个业务世界（scope）里每个对象的最新版与每条事件，经读投影取出、按分块整理，每段开头带它的引用。'
             '只根据它回答下面这个关于一个业务对象的问题。',
-    'fixed': '下面是经 tkos_world 取上下文（服务端按固定路径从起点向上取）得到的返回，原样附上。'
+    'fixed': '下面是经 world 取上下文（服务端按固定路径从起点向上取）得到的返回，原样附上。'
              '只根据它回答下面这个关于一个业务对象的问题。',
     'rag': '下面是按问题从这个业务世界（scope）里检索到的片段，按相关度排列，每段开头带它的引用。'
            '只根据它回答下面这个关于一个业务对象的问题。',

@@ -8,7 +8,7 @@
 各项门用哪个集合（BASIS，原样写进 summary.json，报告从那里取）：
 
 - 取到：全量组是全部分块（scope 内每个对象的最新版与每条事件，按构造最大）；固定路径组是上下文包里带着内容回来的
-  （tkos_world_mcp.server._content 的口径）；RAG 组是装入的分块；模型遍历组是 MCP 运行日志的 read_refs 与
+  （world_mcp.server._content 的口径）；RAG 组是装入的分块；模型遍历组是 MCP 运行日志的 read_refs 与
   read_event_ids。全量、固定路径、RAG 三组每次运行取到的集合相同。
 - 召回（门 ≥ 0.9）：标准答案应引项里被取到的比例，所有有效运行合计。全量组按构造最大（应引项都在 scope 里就是 1）。
 - 可追溯（门 100%）：refs 非空、且每条引用（counterexamples.normalize 归一后）都在这次运行交给模型的材料里出现过的

@@ -1,4 +1,4 @@
-"""tkos-world-mcp（票 #26）：TKOS_WORLD_CONTRACT_VERSION 显式选 tkos.world/0.1 时（默认是 auto，见 test_world_mcp_v03.py），
+"""world-mcp（票 #26）：TKOS_WORLD_CONTRACT_VERSION 显式选 tkos.world/0.1 时（默认是 auto，见 test_world_mcp_v03.py），
 用 mcp 客户端经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单、参数校验、对 HTTP 面的透传（路径、查询、请求体、凭证、prepare 再 commit）、取上下文只交出
@@ -26,7 +26,7 @@ from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 
 from memory_service_runtime.governed.errors import GovernedError  # noqa: E402
-from tkos_world_cli import update  # noqa: E402
+from world_cli import update  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "fake-agent-token-for-tests-only"
@@ -88,7 +88,7 @@ ACTIVITY_COVERAGE = {"what": {"question": "做什么", "answered": True, "eviden
 ACTIVITY_TRIMMED = [{"kind": "event", "level": 0, "key": f"event:{LIFECYCLE_EVENT}", "reason": "over_level_cap"},
                     {"kind": "block", "level": 1, "key": f"block:{OBJ}@3#definition", "reason": "over_budget"},
                     {"kind": "block", "level": 1, "key": f"block:{OBJ}@3#constraint", "reason": "over_budget"}]
-REASON = "Agent write through tkos-world-mcp"
+REASON = "Agent write through world-mcp"
 TOOLS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state",
          "world_revise_object", "world_refresh_state", "world_record_event"}
 READS = {"world_get_object", "world_get_context", "world_get_events", "world_get_state"}
@@ -214,7 +214,7 @@ def api():
 def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], url: str | None = None,
                 token_var: str = "TKOS_WORLD_AGENT_TOKEN") -> tuple[dict, list]:
     """经命令入口拉起 server 子进程，列工具、依次调用，返回工具（按名）与每次调用的结果。"""
-    params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT),
+    params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT),
                                    env={"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": url or api.url,
                                         token_var: TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(log_dir),
                                         "TKOS_WORLD_CONTRACT_VERSION": "tkos.world/0.1"})
@@ -254,8 +254,8 @@ def test_reads_forward_to_the_http_endpoints_with_the_agent_token(api, tmp_path)
         ("GET", base + "/events", {"since": ["2026-09-23T08:00:00+08:00"]}, None),
         ("GET", base + "/state", {"as_of": ["2026-09-24T00:00:00Z"]}, None)]
     assert {r["authorization"] for r in api.requests} == {f"Bearer {TOKEN}"}
-    from tkos_world_cli import user_agent
-    assert set(api.user_agents) == {user_agent("tkos-world-mcp")}  # 启动自检与后续工具请求都能识别客户端
+    from world_cli import user_agent
+    assert set(api.user_agents) == {user_agent("world-mcp")}  # 启动自检与后续工具请求都能识别客户端
     assert not any(result.is_error for result in results)
     assert results[0].structured_content == api.reply("GET", base, None)[1]
     assert json.loads(text(results[3])) == api.reply("GET", base + "/events", None)[1]
@@ -383,7 +383,7 @@ def test_a_busy_answer_to_a_read_is_relayed_as_it_came_without_a_key(api, tmp_pa
 
 
 def test_the_instructions_tell_an_agent_what_to_do_when_the_service_is_busy(api, tmp_path):
-    params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT),
+    params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT),
                                    env={"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": api.url,
                                         "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path),
                                         "TKOS_WORLD_CONTRACT_VERSION": "tkos.world/0.1"})
@@ -463,7 +463,7 @@ def test_the_context_tool_says_its_question_is_only_recorded_and_one_call_per_qu
 def test_only_the_0_2_and_0_3_faces_ask_for_why_answers_layer_by_layer():
     """「为什么」按主干逐层引到公司，写在 0.2 与 0.3 面的取上下文说明与服务说明里（研究报告 2026-10-15 第 1.6 节：模型默认
     只用最近两三层解释，按层点名才每层都引到）；0.1 面不动。"""
-    from tkos_world_mcp import server
+    from world_mcp import server
     for version in ("tkos.world/0.2", "tkos.world/0.3"):
         face = server.face_for(version)
         assert LAYERED_WHY in face.tools["world_get_context"][0] and "回答「为什么」按主干逐层引到公司" in face.instructions
@@ -474,7 +474,7 @@ def test_only_the_0_2_and_0_3_faces_ask_for_why_answers_layer_by_layer():
 
 def _start(api_url: str, tmp_path: Path) -> subprocess.CompletedProcess:
     """直接起命令入口：该拒绝启动的情形应当很快以退出码 2 结束，不进入 stdio 会话。"""
-    return subprocess.run([sys.executable, "-m", "tkos_world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
+    return subprocess.run([sys.executable, "-m", "world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
                           timeout=60, stdin=subprocess.DEVNULL,
                           env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "TKOS_WORLD_API_URL": api_url,
                                "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path),
@@ -505,8 +505,8 @@ def test_a_persons_own_credential_gets_the_full_face(api, tmp_path):
     assert set(tools) == TOOLS and api.whoami == [f"Bearer {TOKEN}"] and api.requests == []
 
 
-def test_the_credential_may_also_come_from_tkos_world_token(api, tmp_path):
-    """先读 TKOS_WORLD_AGENT_TOKEN，没有就读 TKOS_WORLD_TOKEN（和 tkos-world 命令行同一个变量）。"""
+def test_the_credential_may_also_come_from_world_token(api, tmp_path):
+    """先读 TKOS_WORLD_AGENT_TOKEN，没有就读 TKOS_WORLD_TOKEN（和 world 命令行同一个变量）。"""
     tools, _ = run_session(api, tmp_path, [], token_var="TKOS_WORLD_TOKEN")
     assert set(tools) == TOOLS and api.whoami == [f"Bearer {TOKEN}"]
 
@@ -536,7 +536,7 @@ def test_a_server_older_than_whoami_keeps_the_full_face(api, tmp_path):
 
 
 def _checked(reply) -> tuple:
-    from tkos_world_mcp import server
+    from world_mcp import server
     with httpx.Client(base_url="http://world.test", transport=httpx.MockTransport(reply)) as http:
         return server.self_check(http, server.FACE), server.FACE
 
@@ -567,20 +567,20 @@ def test_self_check_takes_people_and_agents_and_refuses_the_rest(capsys):
         with pytest.raises(SystemExit) as stopped:
             _checked(reply)
         assert stopped.value.code == 2
-    assert capsys.readouterr().err.count("tkos-world-mcp:") == 4
+    assert capsys.readouterr().err.count("world-mcp:") == 4
 
 
 # -- 启动时比客户端版本（#233）------------------------------------------------------
 
-RUNNING = metadata.version("tkos-memory-service")
-MANIFEST = {"version": "9.9.9", "wheel": "tkos_memory_service-9.9.9-py3-none-any.whl", "sha256": "0" * 64, "size": 1}
+RUNNING = metadata.version("world-ontology")
+MANIFEST = {"version": "9.9.9", "wheel": "world_ontology-9.9.9-py3-none-any.whl", "sha256": "0" * 64, "size": 1}
 
 
 def test_a_different_server_version_is_noted_at_start_and_on_the_first_call_only(api, tmp_path):
     api.client_manifest = (200, MANIFEST)
     note = update.version_note(RUNNING, "9.9.9")
     run = _start(api.url, tmp_path)  # 标准输入是空的：自检、比完版本就进 stdio 会话，读到结尾即退出
-    assert f"tkos-world-mcp: {note}" in run.stderr, run.stderr[-500:]
+    assert f"world-mcp: {note}" in run.stderr, run.stderr[-500:]
     _, (first, second) = run_session(api, tmp_path, [("world_get_object", {"object_id": OBJ})] * 2)
     assert [item.text for item in first.content[1:]] == [note] and len(second.content) == 1
     assert json.loads(text(first)) == json.loads(text(second))  # 原来的答复照旧是第一条

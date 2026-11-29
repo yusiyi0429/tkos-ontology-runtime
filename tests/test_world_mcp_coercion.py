@@ -1,4 +1,4 @@
-"""tkos-world-mcp 的参数兼容：新版 Codex 会把不收字符串的参数（对象、数组、整数，以及对象或 null）当 JSON 字符串传，
+"""world-mcp 的参数兼容：新版 Codex 会把不收字符串的参数（对象、数组、整数，以及对象或 null）当 JSON 字符串传，
 server 在校验之前按 schema 解析回来（server._coerced）。用例按 0.1、0.2、0.3 三个面的工具表生成：用 mcp 客户端经 stdio
 拉起 server 子进程、打假的 HTTP 面，握手时照 Codex 报 clientInfo。
 
@@ -25,7 +25,7 @@ pytest.importorskip("mcp")
 from mcp import types  # noqa: E402
 
 from tests import test_world_mcp as v01, test_world_mcp_v02 as v02, test_world_mcp_v03 as v03  # noqa: E402
-from tkos_world_mcp import server  # noqa: E402
+from world_mcp import server  # noqa: E402
 
 V01, V02, V03 = "tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3"
 # Codex 握手时报的名字（读 Codex 源码确认过）；版本是测试值。
@@ -213,7 +213,7 @@ def test_arguments_sent_as_json_strings_reach_the_http_face_byte_for_byte_as_nat
     assert any("." in path for line in runs["deep"][3] for path in line["coerced"])
     for _, _, _, logged, stderr in runs.values():
         assert all(line["client"] == CLIENT for line in logged)
-        assert stderr.count("tkos-world-mcp: first tool call from codex-mcp-client 0.0.0-test.") == 1
+        assert stderr.count("world-mcp: first tool call from codex-mcp-client 0.0.0-test.") == 1
     # schema 没改：声明仍只收对象或 null。
     declared = {name: tool.input_schema["properties"]["declaration"]["type"] for name, tool in tools.items()
                 if "declaration" in tool.input_schema["properties"]}

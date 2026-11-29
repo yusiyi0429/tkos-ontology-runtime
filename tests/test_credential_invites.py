@@ -263,7 +263,7 @@ def test_rotate_invite_cli_inherits_metadata_and_defaults_to_five_minutes(seeded
     existing = next(row for row in _inventory(seeded) if row["principal_id"] == seeded["actors"]["ceo"]["principal_id"])
     before = _inventory(seeded)
     path = tmp_path / "rotate.invite"
-    monkeypatch.setattr(sys, "argv", ["tkos-governed-control", "rotate-credential", "--scope-id", seeded["scope_id"],
+    monkeypatch.setattr(sys, "argv", ["world-control", "rotate-credential", "--scope-id", seeded["scope_id"],
         "--credential-id", existing["credential_id"], "--expires-in-days", "7", "--invite", "--invite-file", str(path),
         "--reason", "Synthetic invite rotation"])
     control.main()

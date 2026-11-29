@@ -6,7 +6,7 @@
 只用标准库（--mcp-cli 除外）；凭证只从 <out目录>/<主体键>.token 读，不打印。主体键与域键按 spec.example.json
 （改了键就改这里的 KEYS）。
 
-契约版本跟随 scope：完整冒烟先列一个对象，取它绑定的版本（同 tkos-world 的 auto：原地升级在一个事务里切换整个
+契约版本跟随 scope：完整冒烟先列一个对象，取它绑定的版本（同 world 的 auto：原地升级在一个事务里切换整个
 scope）。scope 里还没有对象时（刚供给的冒烟 scope）取 --contract-version，没给就取 ids.json 记的供给时的版本；
 升级过、却还没有对象的 scope 要用 --contract-version tkos.world/0.3 写明。给了而与探到的不一致就 FAIL。只认 0.2 与 0.3。
 
@@ -25,10 +25,10 @@ CEO 确认）→ Mission（指派 Owner、Owner 承诺、DRI 确认、Owner 开�
 IC 引用 Activity 的交付事件确认完成。Mission 的承诺要带 Task 全景（写明 Task 名称与 Task DRI 的计划条目），两版的
 Mission 建时都带着。每步断言回执、生命周期与读回；任一步不成立即 FAIL 并以 1 退出。
 
---mcp-cli：链跑完后再以执行 Agent 的凭证、TKOS_WORLD_CONTRACT_VERSION=auto（跟随 scope）走命令行与 MCP：tkos-world
-读 Activity、取上下文、写一条外部事件；经 stdio 起 tkos-world-mcp，工具清单是 Agent 面的十三个（两版相同，0.3 另有契约
+--mcp-cli：链跑完后再以执行 Agent 的凭证、TKOS_WORLD_CONTRACT_VERSION=auto（跟随 scope）走命令行与 MCP：world
+读 Activity、取上下文、写一条外部事件；经 stdio 起 world-mcp，工具清单是 Agent 面的十三个（两版相同，0.3 另有契约
 之外的两读：事件检索 world_find_events 与等我记的门 world_pending_gates），读 Activity、写一条外部事件；回执与上下文的
-版本都是 scope 的版本，两条事件经 HTTP 读回。tkos-world、tkos-world-mcp 与
+版本都是 scope 的版本，两条事件经 HTTP 读回。world、world-mcp 与
 MCP 客户端要在装了本包的环境里（仓库检出里 uv run python deploy/world-02/smoke.py …）。
 """
 from __future__ import annotations
@@ -108,7 +108,7 @@ class Smoke:
         self.contract = None  # 完整冒烟写入声明的契约版本，由 follow_scope 定
 
     def follow_scope(self, given=None):
-        """完整冒烟按 scope 的契约版本走：列一个对象，取它绑定的版本（同 tkos-world 的 auto）；还没有对象时取 given
+        """完整冒烟按 scope 的契约版本走：列一个对象，取它绑定的版本（同 world 的 auto）；还没有对象时取 given
         （--contract-version），没给就取 ids.json 记的供给时的版本。given 与探到的不一致就 FAIL。只认 0.2 与 0.3。"""
         status, listed = self.call("GET", "/v1/world/objects?limit=1", who="ceo")
         check("list one object to tell the scope's contract version", status == 200 and isinstance(listed, dict),
@@ -457,8 +457,8 @@ class Smoke:
             return {"category": "other", "subject_refs": [ref], "occurred_at": moment(seconds=-10),
                     "content": {"text": text}, "declaration": declared}
 
-        cli, server = shutil.which("tkos-world"), shutil.which("tkos-world-mcp")
-        check("tkos-world, tkos-world-mcp and the mcp client are installed (run from a repo checkout with uv run)",
+        cli, server = shutil.which("world"), shutil.which("world-mcp")
+        check("world, world-mcp and the mcp client are installed (run from a repo checkout with uv run)",
               cli is not None and server is not None and importlib.util.find_spec("mcp") is not None)
         base = {**os.environ, "TKOS_WORLD_API_URL": self.base, "TKOS_WORLD_CONTRACT_VERSION": "auto"}
 
@@ -529,7 +529,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--probe-only", action="store_true", help="只查健康、路由与凭证，不写库（实验 scope 用这个）")
     mode.add_argument("--mcp-cli", action="store_true",
-                      help="链跑完后另用 tkos-world 与 tkos-world-mcp（TKOS_WORLD_CONTRACT_VERSION=auto）冒烟")
+                      help="链跑完后另用 world 与 world-mcp（TKOS_WORLD_CONTRACT_VERSION=auto）冒烟")
     parser.add_argument("--contract-version", choices=CONTRACTS,
                         help="scope 里还没有对象时按哪一版写；有对象时要与它们绑定的版本一致（默认跟随 scope）")
     args = parser.parse_args()

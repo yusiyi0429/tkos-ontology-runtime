@@ -1,4 +1,4 @@
-"""tkos-world-mcp：Agent 经 stdio 的 MCP 读写业务世界（票 #26、#57，ADR-0004）。
+"""world-mcp：Agent 经 stdio 的 MCP 读写业务世界（票 #26、#57，ADR-0004）。
 
 薄壳：持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务。
 工具即所选契约版本的 Agent 面（Face），TKOS_WORLD_CONTRACT_VERSION 选版本，默认 auto（同远程 MCP；0.1 的写入已退役，
@@ -31,7 +31,7 @@ read_event_ids，只以引用形式出现的不算）；写入另记幂等键，
 
 自检之后再比一次客户端版本（#233）：取服务端的客户端清单（GET /v1/world/client），本机装的包和服务端发的那一版不同，
 就在 stderr 打一句，并附在第一次工具调用的结果后面（另起一条文字，原来的答复照旧是第一条）；本机较旧叫人跑
-tkos-world update，较新说不用处理。服务端没提供客户端、拒绝、不可达或清单不成形都不提示，最多等 5 秒，不影响启动。
+world update，较新说不用处理。服务端没提供客户端、拒绝、不可达或清单不成形都不提示，最多等 5 秒，不影响启动。
 
 环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（凭证；没有就取 TKOS_WORLD_TOKEN）、
 TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）、
@@ -60,8 +60,8 @@ from mcp import types
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
 
-from tkos_world_cli import update, user_agent
-from tkos_world_cli.cli import AUTO, scope_contract
+from world_cli import update, user_agent
+from world_cli.cli import AUTO, scope_contract
 
 from . import tracing
 from .read_content import _UUID, _content, _event_ids
@@ -70,7 +70,7 @@ from .tracing import Span, Tracer
 
 CONTRACT_VERSION = "tkos.world/0.1"
 CONTRACT_VERSIONS = (CONTRACT_VERSION, "tkos.world/0.2", "tkos.world/0.3")
-REASON = "Agent write through tkos-world-mcp"
+REASON = "Agent write through world-mcp"
 # 写入的两跳：同一条命令先 prepare 再提交。
 PREPARE, COMMIT = "/v1/actions/prepare", "/v1/actions"
 # 引用的业务形式 `<对象 id>@<版本号>#<块路径>`（契约第 5 节）：运行日志按它从返回里取引用集合。
@@ -173,7 +173,7 @@ def face_for(version: str) -> Face | None:
 
 
 def _refuse(message: str) -> NoReturn:
-    print(f"tkos-world-mcp: {message}", file=sys.stderr)
+    print(f"world-mcp: {message}", file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -192,7 +192,7 @@ def access_level(http: httpx.Client) -> tuple[Any, Any]:
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         _refuse(f"cannot reach TKOS_WORLD_API_URL for the startup self-check ({exc.__class__.__name__}).")
     if response.status_code == 404:
-        print("tkos-world-mcp: the server has no /v1/whoami (it predates read-only credentials); "
+        print("world-mcp: the server has no /v1/whoami (it predates read-only credentials); "
               "skipping the startup self-check.", file=sys.stderr)
         return "full", None
     if response.status_code == 401:
@@ -215,7 +215,7 @@ def client_note(http: httpx.Client) -> str | None:
     server = update.server_version(http)
     note = update.version_note(update.installed(), server) if server else None
     if note:
-        print(f"tkos-world-mcp: {note}", file=sys.stderr)
+        print(f"world-mcp: {note}", file=sys.stderr)
     return note
 
 
@@ -229,7 +229,7 @@ def narrowed(face: Face, level: Any) -> Face:
 
 
 def follow(http: httpx.Client) -> Face:
-    """TKOS_WORLD_CONTRACT_VERSION=auto：按这个 scope 的契约版本选面（tkos_world_cli.cli.scope_contract：列一个对象，
+    """TKOS_WORLD_CONTRACT_VERSION=auto：按这个 scope 的契约版本选面（world_cli.cli.scope_contract：列一个对象，
     只解析成 0.2 或 0.3；原地升级一个事务切换整个 scope，契约 0.3 第 1.1、1.6 节）。认不出——列对象被拒（早于 0.2 的
     服务端没有这个端点）、scope 里还没有对象、对象是 0.1 的——就退出（退出码 2），不猜、不回退；选定的版本在 stderr
     打一行。"""
@@ -242,7 +242,7 @@ def follow(http: httpx.Client) -> Face:
                else "no object bound to tkos.world/0.2 or tkos.world/0.3 was listed")
         _refuse(f"TKOS_WORLD_CONTRACT_VERSION=auto could not tell this scope's contract version ({why}); "
                 "set it to tkos.world/0.2 or tkos.world/0.3.")
-    print(f"tkos-world-mcp: TKOS_WORLD_CONTRACT_VERSION=auto: this scope is on {version}.", file=sys.stderr)
+    print(f"world-mcp: TKOS_WORLD_CONTRACT_VERSION=auto: this scope is on {version}.", file=sys.stderr)
     return face_for(version)
 
 
@@ -277,7 +277,7 @@ def prune_run_logs(directory: Path, keep_days: int, now: float) -> None:
             if path.stat().st_mtime < now - keep_days * 86400:
                 path.unlink()
     except OSError as exc:
-        print(f"tkos-world-mcp: old run logs not removed ({exc.__class__.__name__})", file=sys.stderr)
+        print(f"world-mcp: old run logs not removed ({exc.__class__.__name__})", file=sys.stderr)
 
 
 class RunLog:
@@ -356,7 +356,7 @@ class RunLog:
             finally:
                 os.close(fd)
         except OSError as exc:  # 日志写不进去不能把已完成的调用（尤其已提交的写入）变成失败
-            print(f"tkos-world-mcp: run log not written ({exc.__class__.__name__})", file=sys.stderr)
+            print(f"world-mcp: run log not written ({exc.__class__.__name__})", file=sys.stderr)
 
 
 # 与 jsonschema.validate 同一套类型判断（工具 schema 不带 $schema，取最新草案）：布尔不算整数，4.0 算。
@@ -446,7 +446,7 @@ class WorldTools:
         if not self.announced:
             self.announced = True
             said = f"{client['name'][:80]} {client['version'][:80]}" if client else "a client that did not report clientInfo"
-            print(f"tkos-world-mcp: first tool call from {said}.", file=sys.stderr)
+            print(f"world-mcp: first tool call from {said}.", file=sys.stderr)
         return client
 
     async def call_tool(self, ctx: ServerRequestContext, params: types.CallToolRequestParams, *,
@@ -595,10 +595,10 @@ class WorldTools:
 async def _serve(url: str, token: str, log_dir: Path, face: Face, note: str | None = None,
                  tracer: Tracer | None = None, principal_name: str | None = None) -> None:
     async with httpx.AsyncClient(base_url=url, headers={"Authorization": f"Bearer {token}",
-                                 "User-Agent": user_agent("tkos-world-mcp")}, timeout=60,
+                                 "User-Agent": user_agent("world-mcp")}, timeout=60,
                                  event_hooks=tracing.REQUEST_HOOKS) as http:
         tools = WorldTools(http, RunLog(log_dir, face), face, note, tracer=tracer, principal_name=principal_name)
-        server = Server("tkos-world", instructions=f"{face.instructions} {BUSY}",
+        server = Server("world", instructions=f"{face.instructions} {BUSY}",
                         on_list_tools=tools.list_tools, on_call_tool=tools.call_tool)
         async with stdio_server() as (read, write):
             await server.run(read, write, server.create_initialization_options())
@@ -608,17 +608,17 @@ def main() -> None:
     url = os.environ.get("TKOS_WORLD_API_URL", "").strip()
     token = (os.environ.get("TKOS_WORLD_AGENT_TOKEN", "").strip() or os.environ.get("TKOS_WORLD_TOKEN", "").strip())
     if not url or not token:
-        print("tkos-world-mcp needs TKOS_WORLD_API_URL and TKOS_WORLD_AGENT_TOKEN (or TKOS_WORLD_TOKEN).", file=sys.stderr)
+        print("world-mcp needs TKOS_WORLD_API_URL and TKOS_WORLD_AGENT_TOKEN (or TKOS_WORLD_TOKEN).", file=sys.stderr)
         raise SystemExit(2)
     version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or AUTO
     selected = face_for(version)
     if selected is None and version != AUTO:
-        print(f"tkos-world-mcp: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "
+        print(f"world-mcp: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "
               f"not {version[:40]!r}.", file=sys.stderr)
         raise SystemExit(2)
     keep_days = log_retention_days()
     with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}",
-                      "User-Agent": user_agent("tkos-world-mcp")}, timeout=30) as http:
+                      "User-Agent": user_agent("world-mcp")}, timeout=30) as http:
         level, name = access_level(http)  # 先认凭证，再比客户端版本；auto 再认 scope 的版本；最后按访问级别收窄
         note = client_note(http)
         selected = narrowed(follow(http) if version == AUTO else selected, level)
@@ -626,7 +626,7 @@ def main() -> None:
     try:
         log_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:  # 启动时就提示；之后每次调用仍照常，只是不记日志
-        print(f"tkos-world-mcp: run log directory unavailable ({exc.__class__.__name__})", file=sys.stderr)
+        print(f"world-mcp: run log directory unavailable ({exc.__class__.__name__})", file=sys.stderr)
     prune_run_logs(log_dir, keep_days, time.time())
     tracer = tracing.from_env()
     try:

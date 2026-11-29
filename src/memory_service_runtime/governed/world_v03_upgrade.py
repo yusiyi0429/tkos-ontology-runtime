@@ -1,5 +1,5 @@
 """tkos.world/0.3 的原地升级（契约 0.3 第 1.1–1.4、1.6 节，第 19.2 节决 0.3-7，ADR-0011 决定 2）：升级装的材料，与一个
-0.2 scope 里每个对象带进 0.3 的起点。控制面命令 ``tkos-governed-control upgrade-world``（control.upgrade_world）用它们，
+0.2 scope 里每个对象带进 0.3 的起点。控制面命令 ``world-control upgrade-world``（control.upgrade_world）用它们，
 写库都在那里，一个 scope 一个事务；本模块不写库。
 
 - 材料随包，命令不带文件参数：0.3 的 profile 由 world_v03_profile 编译进来，登记是随包的逐字节副本（world_v03_registry

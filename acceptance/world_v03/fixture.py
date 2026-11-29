@@ -4,7 +4,7 @@
   人（CEO、各单元 DRI、Mission DRI、Task DRI、公司域的 IC）与 Agent（天枢的服务主体、Co-Agent、执行 Agent）。
 - profile、策略、支持登记与激活策略一律经真实控制面 CLI 安装。激活策略从登记与支持登记现建（门动作取登记的门表，其余对全部
   world 角色开放，同 deploy/world-02/provision.py 的规则），不在域的旧策略上合并——合并会把 0.2 的验收通过、退回留在 0.3 的策略里。
-- 原地升级用控制面命令 tkos-governed-control upgrade-world（#174），经安装后的命令入口跑（console）；别的控制面命令照 0.2
+- 原地升级用控制面命令 world-control upgrade-world（#174），经安装后的命令入口跑（console）；别的控制面命令照 0.2
   验收经 ControlAdapter 跑同一个模块。
 - 探针都在回滚的事务里，不留任何行。
 """
@@ -152,7 +152,7 @@ def install_profile_v03(h, source, scope_id, *, contract=CONTRACT, registry=REGI
 
 
 def console(h, source, case_id, arguments, *, expected_exit, expected_error_code=None):
-    """经安装后的命令入口 tkos-governed-control 跑一条控制面命令（owner 身份，DSN 只在环境变量里），返回它输出的 JSON；记录
+    """经安装后的命令入口 world-control 跑一条控制面命令（owner 身份，DSN 只在环境变量里），返回它输出的 JSON；记录
     同 ControlAdapter（脱敏后写进输出目录）。命令入口导入的必须是这份源码。"""
     env = h.env.child(owner=True)
     env.update({'MIGRATION_DATABASE_URL': h.env.values['MIGRATION_DATABASE_URL'], 'PYTHONPATH': str(source)})
@@ -160,11 +160,11 @@ def console(h, source, case_id, arguments, *, expected_exit, expected_error_code
                              '"memory_service_runtime.governed.control").origin)'], env=env, text=True,
                             capture_output=True, timeout=60, cwd=ROOT).stdout.strip()
     assert Path(origin).resolve().is_relative_to(source.resolve()), 'the control command does not run the accepted source'
-    done = subprocess.run([str(Path(sys.executable).with_name('tkos-governed-control')), *arguments], env=env, text=True,
+    done = subprocess.run([str(Path(sys.executable).with_name('world-control')), *arguments], env=env, text=True,
                           capture_output=True, timeout=300, cwd=ROOT)
     out, err = h.env.redact(done.stdout), h.env.redact(done.stderr)
     response = json.loads(out if done.returncode == 0 else err)
-    public_json(h.output / f'control-{case_id}.json', {'case_id': case_id, 'entry': 'tkos-governed-control',
+    public_json(h.output / f'control-{case_id}.json', {'case_id': case_id, 'entry': 'world-control',
                                                        'arguments': arguments, 'exit_code': done.returncode,
                                                        'stdout': out, 'stderr': err, 'response': response})
     assert done.returncode == expected_exit, f'control command exit mismatch: {case_id}'

@@ -1,4 +1,4 @@
-"""tkos-gate（#217，ADR-0014）经真 API 在隔离栈上走一遍：每条命令都像本人那样跑（终端、粘贴凭证、输入 y），请求由
+"""world-gate（#217，ADR-0014）经真 API 在隔离栈上走一遍：每条命令都像本人那样跑（终端、粘贴凭证、输入 y），请求由
 真服务判权、提交。
 
 一个随机 tenant 的 scope：公司与两个责任单元（u1、u2），CEO 在各分区持 CEO，两位 DRI 各持本单元 DOMAIN_DRI，u1 另有
@@ -32,7 +32,7 @@ import pytest
 from memory_service_runtime.governed import db
 from tests.test_world_v03_lifecycle_db import World, _install, provision
 from tests.world_v03_fixture import DOCS, World03, upgrade
-from tkos_world_gate import cli
+from world_gate import cli
 
 pytestmark = [pytest.mark.db, pytest.mark.owner]
 
@@ -45,7 +45,7 @@ SPEC = {
         "owner": {"type": "human", "display_name": "Synthetic Mission DRI", "roles": {"u1": ["OWNER", "IC"]}},
         "ic": {"type": "human", "display_name": "Synthetic IC", "roles": {"u1": ["IC"]}},
         "agent": {"type": "agent", "display_name": "Synthetic agent", "roles": {"u1": ["AGENT"], "company": ["AGENT"]}}},
-    "notes": "#217 tkos-gate（合成数据）",
+    "notes": "#217 world-gate（合成数据）",
 }
 
 
@@ -55,7 +55,7 @@ class Tty:
 
 
 class Client:
-    """tkos-gate 的 HTTP 客户端换成真应用的 TestClient：请求照样带凭证、走真判权。"""
+    """world-gate 的 HTTP 客户端换成真应用的 TestClient：请求照样带凭证、走真判权。"""
 
     def __init__(self, base: str, token: str):
         from fastapi.testclient import TestClient
@@ -79,8 +79,8 @@ def world(tmp_path_factory):
     patch = pytest.MonkeyPatch()
     patch.setenv("MIGRATION_DATABASE_URL", os.environ["DATABASE_URL"])
     db._close_pool()
-    tmp = tmp_path_factory.mktemp("tkos-gate")
-    spec = {**SPEC, "tenant_id": f"runtime-acceptance-tkos-gate-{uuid4().hex[:12]}"}
+    tmp = tmp_path_factory.mktemp("world-gate")
+    spec = {**SPEC, "tenant_id": f"runtime-acceptance-world-gate-{uuid4().hex[:12]}"}
     (tmp / "spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     patch.setattr(provision, "DOCS", DOCS)
     patch.setattr(sys, "argv", ["provision.py", str(tmp / "spec.json"), str(tmp / "out")])
@@ -132,7 +132,7 @@ def world(tmp_path_factory):
 
 
 def gate(world, who: str, *argv: str, answer: str = "y") -> tuple[int, str]:
-    """像本人那样跑一条 tkos-gate：终端、粘贴自己的凭证、输入回答。返回 (退出码, 输出)。"""
+    """像本人那样跑一条 world-gate：终端、粘贴自己的凭证、输入回答。返回 (退出码, 输出)。"""
     lines: list[str] = []
     errors: list[str] = []
     stderr = sys.stderr
@@ -378,7 +378,7 @@ def test_a_task_passes_its_gates_and_its_lifecycle_one_command_at_a_time(world) 
     w, made, pid = world.w, world.made, world.pid
     task = w.act("owner", "world_create_object", params={
         "domain_id": world.ids["domains"]["u1"], "object_type": "Task", "payload": {
-            "title": "合成 Task（tkos-gate 第三批）", "parent_ref": w.ref(made["mission"]), "blocks": {
+            "title": "合成 Task（world-gate 第三批）", "parent_ref": w.ref(made["mission"]), "blocks": {
                 "definition": {"components": [{"id": "out-1", "type": "outcome", "text": "合成：工作结果"}]},
                 "task_plan": {"components": [{"id": "gp-1", "type": "governance_point", "text": "合成：上线前由人把关"}]}}}})[
         "object_id"]

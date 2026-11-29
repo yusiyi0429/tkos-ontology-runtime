@@ -66,7 +66,7 @@ def _read_operations() -> set[tuple[str, str]]:
 
 def mcp_reads() -> dict[str, tuple[str, str, tuple[str, ...]]]:
     """MCP 各个面的读工具 → (方法, 路径模板, 查询参数)：0.1、0.2、0.3 的 Agent 面，加应用入口（它带上各 world-app 面）。"""
-    from tkos_world_mcp import application, server, tools_v02, tools_v03
+    from world_mcp import application, server, tools_v02, tools_v03
     return {**server.FACE.reads, **tools_v02.FACE.reads, **application.face(tools_v03.FACE).reads}
 
 

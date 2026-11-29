@@ -8,7 +8,7 @@
      "metadata": {"stable": 稳不稳, "drafted_from": 从哪条写入起草, "drafted_on": 出题日期}}
 
 题型（KINDS）定了 Agent 会走的工具、取上下文时问的是六问里的哪一问、稳不稳。标准出处的键用读侧判「读到」的同一套
-写法（tkos_world_mcp.read_content）：事件 event:<id>，对象或快照 <id>@<版本>，块 <id>@<版本>#<块>。取上下文 plan.taken
+写法（world_mcp.read_content）：事件 event:<id>，对象或快照 <id>@<版本>，块 <id>@<版本>#<块>。取上下文 plan.taken
 里的 block:、snapshot: 前缀照收，去掉以后再比。
 
 「没定过」（unconfirmed）的题另带 absent_gate：正确答案是「没有」的那道门（登记里 class 为 gate 的事件种类）。取材层
@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from memory_service_runtime.governed import world_v03_registry
-from tkos_world_mcp.read_content import REF
+from world_mcp.read_content import REF
 
 DATASET = "world-cold-questions"
 HOST = "https://langfuse.example.com"

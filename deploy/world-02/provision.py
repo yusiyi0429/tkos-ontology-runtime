@@ -1,13 +1,13 @@
 """world-02 实验实例的供给：按 spec 建 scope、域、主体与角色指派，并生成控制面装 tkos.world 要用的策略文件。
 
 用 owner 连接串（migrate 服务的 DATABASE_URL）运行，和验收夹具、实验播种一样的合成控制面写法；只用于实验实例，
-不是生产身份管理工具。凭证不在这里签，用 tkos-governed-control issue-credential。
+不是生产身份管理工具。凭证不在这里签，用 world-control issue-credential。
 DATABASE_URL 取自 compose 的 environment：自带库是 owner，外接库（ADR-0019）是 POSTGRES_MIGRATION_URL 映射来的迁移身份
 （库属主），都不经命令行（见 compose-target.sh）。
 
 用法：python provision.py <spec.json> <输出目录> [--contract-version tkos.world/0.3]
 --contract-version 是 scope 的默认契约，默认 tkos.world/0.2；给 tkos.world/0.3 就直接按 0.3 供给，策略与原地升级
-（tkos-governed-control upgrade-world）装的一致（契约 0.3 第 1.1 节）。
+（world-control upgrade-world）装的一致（契约 0.3 第 1.1 节）。
 输出：ids.json（scope、域、主体 id；contract_version 记供给时的版本）、scope-policy.json（默认契约就是这个版本，钉
 同版本的 profile）、每个域一份 activation-<域id>.json：
   - 0.2 与 0.2 验收一致：只开支持登记里已实现的动作，门动作按登记的门表，其余对全部 world 角色开放，谁能做什么由

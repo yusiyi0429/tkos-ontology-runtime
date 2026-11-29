@@ -703,7 +703,7 @@ def test_every_mcp_read_tool_on_a_covered_route_forwards_the_enforced_answer(wor
     import httpx
     from memory_service_app.main import app
     from tests.test_read_isolation_routes import mcp_reads
-    from tkos_world_mcp.server import Face, RunLog, WorldTools
+    from world_mcp.server import Face, RunLog, WorldTools
 
     tools = {name: entry for name, entry in mcp_reads().items() if (entry[0], entry[1]) in COVERED}
     assert set(tools) >= {"world_get_object", "world_get_state", "world_get_events", "world_list_objects",

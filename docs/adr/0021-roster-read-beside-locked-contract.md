@@ -54,6 +54,6 @@ date: 2026-11-10
 
 **后果。**
 - scope 内任何有生效指派的主体都能看到全 scope 的显示名和角色，包括 Agent 和只读凭证。这与 world 读同一口径。
-- 不加命令行子命令。`tkos-world` 已不是成员的入口（`docs/world-onboarding.md`），维护方要看名册可以直接调 HTTP。
+- 不加命令行子命令。`world` 已不是成员的入口（`docs/world-onboarding.md`），维护方要看名册可以直接调 HTTP。
 - 形状要变，先写进《tkos.world/0.3 接口变化清单（给天枢）》再发版（ADR-0012 决定二）。
 - 上 world-02 是换镜像，回退也是换镜像。部署后用主机上的 `ids.json` 与名册逐条对一遍，作为读面在真实数据上的验证。

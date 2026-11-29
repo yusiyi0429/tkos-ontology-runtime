@@ -4,7 +4,7 @@
 
 业务范围保持统一核心＋一个业务域先落地；第二个模拟参与域用于验证公司组合。规则与验收由 Codex 负责，契约校验工具和后续 Runtime 实现由 Kimi Code 开发，Clark 伙伴负责业务应用。
 
-前置依据：[六项治理研究](../world-runtime-governance-research-20260910/研究结论与技术决策.md)、[Method 评估](../tkos-method-runtime-review-20260910/评估与推进方案.md)。本机 Runtime HEAD `3cd9109d726a9a9069a7960a2f2665ce677785d2`、Clark HEAD `82a94e0a60d6fc946029710288eec77f84bcd3e3`；两者均有既有未提交修改，本轮不覆盖。部署状态未检查。
+前置依据：[六项治理研究](../world-runtime-governance-research-20260910/研究结论与技术决策.md)、[Method 评估](../world-method-runtime-review-20260910/评估与推进方案.md)。本机 Runtime HEAD `3cd9109d726a9a9069a7960a2f2665ce677785d2`、Clark HEAD `82a94e0a60d6fc946029710288eec77f84bcd3e3`；两者均有既有未提交修改，本轮不覆盖。部署状态未检查。
 
 ## 1. 本包固定的规则和实验假设
 

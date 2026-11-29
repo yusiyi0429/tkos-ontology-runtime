@@ -85,8 +85,8 @@
   ]
  },
  "based_on": {
-  "discussion_draft": "《TKOS 本体业务语义与数据对象讨论稿》v0.3，docx V9QTdbEAuokgohxSJSvcGwGPn6b，revision 9",
-  "inventory": "TKOS Method Artifact Master Inventory v0.8（方法负责人确认即 v0.8.1），wiki bitable V3sTbyCzPaKhIUs8GOacVcXSnec，六页签",
+  "discussion_draft": "《World 本体业务语义与数据对象讨论稿》v0.3，docx V9QTdbEAuokgohxSJSvcGwGPn6b，revision 9",
+  "inventory": "World Method Artifact Master Inventory v0.8（方法负责人确认即 v0.8.1），wiki bitable V3sTbyCzPaKhIUs8GOacVcXSnec，六页签",
   "meeting": "9/22 14:00 内部对齐会（斯一、方法负责人、研发负责人），妙记 obcn_example_minutes_id；会上评审汇总文档的评论 7688238641633561572（方法负责人，PCO 补 Expected LT Progress Advance）与 7688240234856827849 / 7688241714342988728 / 7688242121442069468 / 7688242588582824910（斯一）",
   "methods": [
    "M1-A v3.1",
@@ -97,7 +97,7 @@
   ],
   "product_spec": "《M1B L5 需求文档》3.1 到 3.13，只取字段形状；方法负责人 9/22 会上说产品 L5 目前没有，不作为对齐对象",
   "runtime_contract": "world.method/0.4（对照用，登记不改它）",
-  "section": "《TKOS 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》，docx KuU8d7rq6oozKDxtZqkcHI0nnJa，revision 3；前一版第八节 v0.6 留在评审汇总 docx NpMCdkhOKoYIsPxOXfUcqnOQnPf（revision 190），会上评论附在那里"
+  "section": "《World 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》，docx KuU8d7rq6oozKDxtZqkcHI0nnJa，revision 3；前一版第八节 v0.6 留在评审汇总 docx NpMCdkhOKoYIsPxOXfUcqnOQnPf（revision 190），会上评论附在那里"
  },
  "checked_date": "2026-09-22",
  "conventions": {

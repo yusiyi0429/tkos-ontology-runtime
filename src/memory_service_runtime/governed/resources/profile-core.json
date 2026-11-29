@@ -78,7 +78,7 @@
     },
     {
       "source_id": "SRC-GLOSSARY",
-      "title": "TKOS Glossary",
+      "title": "World Glossary",
       "url": "https://example.feishu.cn/base/KC7VbhS0eatEbFsh8Ewc6gQWnRg",
       "native_revision": 36,
       "revision_kind": "feishu_base_table_rev",
@@ -532,7 +532,7 @@
   "action_contract_ref": {
     "contract_id": "world.contract-a",
     "revision": "0.1",
-    "content_sha256": "b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89"
+    "content_sha256": "7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2"
   },
-  "canonical_hash": "233185151b4f46ebc99962c915faa982c91eeb104744ac1f910757a92511bda8"
+  "canonical_hash": "d1551c9a1788ea2d75fb18c4b871095c22b27abb6dd268bf06a35d85eb026435"
 }

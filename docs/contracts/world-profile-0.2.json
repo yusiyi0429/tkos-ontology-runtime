@@ -9,12 +9,12 @@
   "action_contract_ref": {
     "contract_id": "world",
     "revision": "0.2",
-    "content_sha256": "0654e530c4425dc21feb9b5f631d5f298e728983a8c74fa6c797fce0c79a0d61"
+    "content_sha256": "9c39ecd8c1568878386c63179ecfa648a3cabfc2e7e7ededcd8908f833f1039c"
   },
   "world_registry_ref": {
     "registry_id": "world-registry",
     "revision": "0.2.0",
     "content_sha256": "b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480"
   },
-  "canonical_hash": "66bd6ddde5310d938b382d09aeb1df10aa4ec69e701801c2c4838a281c82010c"
+  "canonical_hash": "ab01d74547b60c61651b2c66b622675457b45453768b40e2abbeae11104be583"
 }

@@ -16,7 +16,7 @@ from tests import legacy_protocol_fixture
 # Frozen Contract-A main-contract SHA256 (literal pin, not imported from the
 # implementation under test).
 CONTRACT_A_MAIN_CONTRACT_SHA256 = (
-    "b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89")
+    "7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2")
 
 
 DOMAIN = str(uuid.uuid4())

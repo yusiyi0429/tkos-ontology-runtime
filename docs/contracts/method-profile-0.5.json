@@ -11,12 +11,12 @@
   "action_contract_ref": {
     "contract_id": "world.method",
     "revision": "0.5",
-    "content_sha256": "e05fa94e78676af33c76c398faf5fa3cf9f434ea2b37dcae8589ff787119cac9"
+    "content_sha256": "9b96d8fa99f7ed883e8efec676f2fbe7996fb1f77c717cf36fbcd0cd24a5e172"
   },
-  "canonical_hash": "74509851c5d4b6c1a895f923d012c5d3b14c70f5c0949482634b7d47d6510234",
+  "canonical_hash": "bbd491c0bf82c2d9b24b9092b8e529eb6832f30c84b5a651735f50b63faa7ce4",
   "ontology_registry_ref": {
     "registry_id": "world.ontology-registry",
     "revision": "0.7.1",
-    "content_sha256": "c520a0ade9afc77a2e0163abb498e4de5888dcfc0dcf4e8a7bb734a44e36a77d"
+    "content_sha256": "68a5d0a8447afb246276b6f8e6582f7d3d7dd538783fd6d9dd60b8e338662518"
   }
 }

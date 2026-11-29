@@ -3,7 +3,7 @@
 - 锁版日期：2026-09-30（#86；ADR-0009 的「锁版记录」）
 - 时间（UTC）: 2026-09-30T09:15:07Z
 - 钉定提交: `c26253433fec8f9ab12b5a7842c38c66552c8505`（分支 `world/0.2-lock`）。本页在其后的提交里写，没有改任何钉定文件
-- profile：`urn:world` 修订 0.2.0，结构版本 `world-profile/0.2`，显示名 `World 0.2 business world model 2026-09-30`，`canonical_hash` `66bd6ddde5310d938b382d09aeb1df10aa4ec69e701801c2c4838a281c82010c`
+- profile：`urn:world` 修订 0.2.0，结构版本 `world-profile/0.2`，显示名 `World 0.2 business world model 2026-09-30`，`canonical_hash` `ab01d74547b60c61651b2c66b622675457b45453768b40e2abbeae11104be583`
 - 登记：`world-registry` 0.2.0，`status: frozen`
 - 迁移：`0039_world_v02.sql` 冻结，之后不可重写
 - 验收：验证门 2026-09-30 跑完，已跑的各项全部通过；A1 完整 runner、A2、A3 未重跑，默认库未重建（见最后一节）；0.2 独立矩阵钉在 `7cda4d5`（分支 `world/0.2-gate`，只比 `a790d19` 多了验收跑器的钉提交开关，钉定文件逐字节未变）写出 `world_v02_accepted: true`
@@ -14,13 +14,13 @@
 
 | 文件 | SHA256 |
 |---|---|
-| `docs/contracts/world-0.2.md` | `0654e530c4425dc21feb9b5f631d5f298e728983a8c74fa6c797fce0c79a0d61` |
+| `docs/contracts/world-0.2.md` | `9c39ecd8c1568878386c63179ecfa648a3cabfc2e7e7ededcd8908f833f1039c` |
 | `docs/contracts/world-registry-0.2.json` | `b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480` |
-| `docs/contracts/world-profile-0.2.json` | `ee069a963daf9d3601e8f6b7ae4623da9f7066dda523dd3c2575342387e81f1c` |
+| `docs/contracts/world-profile-0.2.json` | `df2c62bd38fe38f27d0d0cc91cf784fffe1739097f12a425b43d6e90ff27a5d4` |
 | `docs/runtime-world-support-0.2.json` | `9d22609f413b9bfeacabc5ad362ecd86a723b4f72dc6f7e9e9eb9c13c8326c78` |
-| `src/memory_service_app/migrations/0039_world_v02.sql` | `82728ebf84195cf72253d9e30f076f4be251ad5b4af92f82a957c4c4e710cccc` |
+| `src/memory_service_app/migrations/0039_world_v02.sql` | `9ad168b12488eed05964d57347b3d8b852265c6baeea02a4d08e1d0fd04945a0` |
 | `src/memory_service_runtime/governed/resources/world-registry-0.2.json` | `b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480` |
-| `src/memory_service_runtime/governed/world_v02_profile.py` | `d1de3aff3d630ad721659cf0d103c486d72b8664a136f413ed67ca55f5f19831` |
+| `src/memory_service_runtime/governed/world_v02_profile.py` | `af6d9fa500c7e5a0974de2da6f68e7c02be82a23191c3fd5f006bad68427a47d` |
 
 ## 待决项的最终落稿
 

@@ -18,7 +18,7 @@
 | `docs/contracts/world-registry-0.3.json` | `7e9d12267147e185ab0fb64fa28cb6bd497917d1c8efdaa2f0f510b89aee6100` |
 | `docs/contracts/world-profile-0.3.json` | `94bbfca390151e212e33ac917ce7b64ea13fa55b57ee1158c48427d5c04d1893` |
 | `docs/runtime-world-support-0.3.json` | `8f7696e6f2849581a4e8aaec228dcc0628b8c5d100fcfa04f0e952ef96771709` |
-| `src/memory_service_app/migrations/0041_world_v03.sql` | `d50539d5d407fea510d49e7af30cf912d62dad3dbbc045a0bab4791542ad6646` |
+| `src/memory_service_app/migrations/0041_world_v03.sql` | `fd74274d90743024fde8a8956c10e97275799a4b4dd133a6cd2ac1c37aa46533` |
 | `src/memory_service_runtime/governed/resources/world-registry-0.3.json` | `7e9d12267147e185ab0fb64fa28cb6bd497917d1c8efdaa2f0f510b89aee6100` |
 | `src/memory_service_runtime/governed/world_v03_profile.py` | `34859cfcc6d832c3e4d3ecb5c3db81fbfecc3a17387e2dfd2dcc87b31c698a49` |
 

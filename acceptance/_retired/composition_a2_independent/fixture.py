@@ -17,7 +17,7 @@ from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 A_CONTRACT = 'world.contract-a/0.1'
 A_PROTOCOL = 'world.contract-a'
 PROFILE = {'profile_id':'urn:world:experimental:method-profile:contract-a','revision':'0.1.0',
-           'canonical_hash':'233185151b4f46ebc99962c915faa982c91eeb104744ac1f910757a92511bda8'}
+           'canonical_hash':'d1551c9a1788ea2d75fb18c4b871095c22b27abb6dd268bf06a35d85eb026435'}
 
 
 def uid(): return str(uuid.uuid4())

@@ -144,7 +144,7 @@ BEGIN
                 AND prow.content->'action_contract_ref'->>'contract_id' = 'world.contract-a'
                 AND prow.content->'action_contract_ref'->>'revision' = '0.1'
                 AND prow.content->'action_contract_ref'->>'content_sha256'
-                    = 'b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89') IS NOT TRUE THEN
+                    = '7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2') IS NOT TRUE THEN
             RAISE EXCEPTION 'contract-a bindings require a ProfileCore bound to the exact main contract bytes'
                 USING ERRCODE = '23514';
         END IF;
@@ -182,17 +182,17 @@ BEGIN
         IF (prow.schema_version = 'world.method-profile/0.5'
             AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.5'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = 'e05fa94e78676af33c76c398faf5fa3cf9f434ea2b37dcae8589ff787119cac9'
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '9b96d8fa99f7ed883e8efec676f2fbe7996fb1f77c717cf36fbcd0cd24a5e172'
             AND prow.content->'ontology_registry_ref'->>'registry_id' = 'world.ontology-registry'
             AND prow.content->'ontology_registry_ref'->>'revision' = '0.7.1'
-            AND prow.content->'ontology_registry_ref'->>'content_sha256' = 'c520a0ade9afc77a2e0163abb498e4de5888dcfc0dcf4e8a7bb734a44e36a77d') IS NOT TRUE THEN
+            AND prow.content->'ontology_registry_ref'->>'content_sha256' = '68a5d0a8447afb246276b6f8e6582f7d3d7dd538783fd6d9dd60b8e338662518') IS NOT TRUE THEN
             RAISE EXCEPTION 'method 0.5 requires its exact ontology-alignment contract and registry' USING ERRCODE='23514';
         END IF;
     ELSIF NEW.protocol_id = 'world' AND NEW.contract_version = 'world/0.1' THEN
         IF (prow.schema_version = 'world-profile/0.1'
             AND prow.content->'action_contract_ref'->>'contract_id' = 'world'
             AND prow.content->'action_contract_ref'->>'revision' = '0.1'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = '75b4fa00528423b9dfbbaf9ae33daa691b35684c469bde4f7ddf1904d1e4e8fc'
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '77253edc3af7bd3b09679792d7e56a4c8640c3c0ec94343232eb7ced25ac7bd4'
             AND prow.content->'world_registry_ref'->>'registry_id' = 'world-registry'
             AND prow.content->'world_registry_ref'->>'revision' = '0.1.4'
             AND prow.content->'world_registry_ref'->>'content_sha256' = '7838b195dce252fcf812253462fb9087d91b90b508284b16694b5615412b7cd2') IS NOT TRUE THEN
@@ -202,7 +202,7 @@ BEGIN
         IF (prow.schema_version = 'world-profile/0.2'
             AND prow.content->'action_contract_ref'->>'contract_id' = 'world'
             AND prow.content->'action_contract_ref'->>'revision' = '0.2'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = '0654e530c4425dc21feb9b5f631d5f298e728983a8c74fa6c797fce0c79a0d61'
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '9c39ecd8c1568878386c63179ecfa648a3cabfc2e7e7ededcd8908f833f1039c'
             AND prow.content->'world_registry_ref'->>'registry_id' = 'world-registry'
             AND prow.content->'world_registry_ref'->>'revision' = '0.2.0'
             AND prow.content->'world_registry_ref'->>'content_sha256' = 'b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480') IS NOT TRUE THEN

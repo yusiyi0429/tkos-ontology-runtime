@@ -512,14 +512,21 @@ class Reading:
         return self.output(_event_views(self, views), views)
 
     def unseen(self, head: Mapping[str, Any]) -> bool:
-        """写路径点名或引用的对象调用者看不见（none），按不存在答（refusals_as_not_found、WorldExecution.pin、check_versions）。
-        状态快照有一个例外：主体调用者能 full 读，而这条快照是主体的最新状态快照，或带着一个还没处置的问题组件（按组件 id
-        认，不只认 open_issues 给的最新一条）时，不算看不见：问题的承接人凭 R4a 读主受影响对象，承接、处置时引用的是路由
-        当时钉的那条快照，问题组件之后可能已被更新的快照带下去。不带还没处置的问题的历史快照仍按看不见答。"""
+        """写路径点名或引用的对象调用者看不见（none），按不存在答（refusals_as_not_found、check_versions、referenced_head）。
+        看得见的范围同 referable 对整条对象的判断。"""
+        return not self.referable(head)
+
+    def referable(self, head: Mapping[str, Any], block: str | None = None, component: str | None = None) -> bool:
+        """写路径能不能引用这个对象（block、component 是引用里的块与组件，整条对象时为 None），不能的按引用不存在答
+        （WorldExecution.pin）。看得见（不是 none）的都能引。状态快照有一个例外：主体调用者能 full 读，而这条快照是主体的
+        最新状态快照时，整条与它的块、组件都能引；只是带着一个还没处置的问题组件（按组件 id 认，不只认 open_issues 给的最新
+        一条）时，只能引整条，或 ``#issues/<它带着的、还没处置的那个问题组件>``，别的块与组件一概按不存在答，组件 id 是调用方
+        自取的易猜字符串，不然能拿这条快照试出别的组件在不在。问题的承接人凭 R4a 读主受影响对象，承接、处置时引用的是路由当时
+        钉的那条快照，问题组件之后可能已被更新的快照带下去。不带还没处置的问题的历史快照整条都按看不见答。"""
         if self.judge(head).level is not Access.NONE:
-            return False
-        if head["object_type"] not in OWN_DOMAIN_ONLY:
             return True
+        if head["object_type"] not in OWN_DOMAIN_ONLY:
+            return False
         row = self.conn.execute(
             """SELECT r.payload->'subject_ref'->>'object_id' AS subject, r.payload->'blocks'->'issues' AS issues
                  FROM gov_objects o JOIN gov_object_revisions r
@@ -527,12 +534,13 @@ class Reading:
                 WHERE o.scope_id=%s AND o.object_id=%s""", (self.ctx.scope_id, head["object_id"])).fetchone()
         if row is None or row["subject"] is None or self.judge_ids([row["subject"]])[
                 row["subject"]].level is not Access.FULL:
-            return True
+            return False
         latest = readers.latest_snapshot(self.conn, self.ctx, row["subject"])
         if latest is not None and latest["object_id"] == str(head["object_id"]):
-            return False
+            return True
         carried = {item["id"] for item in ((row["issues"] or {}).get("components") or [])}
-        return not carried & {issue["component_id"] for issue in readers.open_issues(self.conn, self.ctx, row["subject"])}
+        held = carried & {issue["component_id"] for issue in readers.open_issues(self.conn, self.ctx, row["subject"])}
+        return bool(held) and (block is None and component is None or block == "issues" and component in held)
 
     def unseen_event(self, event_id: str) -> bool:
         """写路径引用的事件调用者看不见（没有一个主体对象能 full 读）。"""

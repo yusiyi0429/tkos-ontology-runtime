@@ -114,7 +114,7 @@ QUERIES = {
     ("world_read_policy", "Reading._heads"): (1, POLICY),
     ("world_read_policy", "Reading.formal_version"): (1, "formal 级读哪一修订：正式内容指针（没有时最新）的修订序号"),
     ("world_read_policy", "Reading._formal_heads"): (2, "低于 full 的表头取正式内容指针那一修订：修订序号、id 与标题"),
-    ("world_read_policy", "Reading.unseen"): (2, "写路径引用的快照看不看得见：只取它主体的 id，再判主体"),
+    ("world_read_policy", "Reading.referable"): (2, "写路径引用的快照能不能引：只取它主体的 id 与问题块的组件 id，再判主体"),
     ("world_read_policy", "Reading.visible_events"): (1, POLICY),
     ("world_read_policy", "Reading.events_condition"): (1, POLICY),
     ("world_v03_readers", "head_and_binding"): (1, "对象行本身：读面拿它判级（Reading.target），写路径拿它取目标"),

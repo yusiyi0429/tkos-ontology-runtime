@@ -1066,3 +1066,54 @@ def test_only_the_latest_snapshot_or_the_one_holding_an_open_issue_counts_as_see
     assert (cite(older["ref"]).status_code, cite(older["ref"]).text) == (422, missing.text)  # 历史快照：同不存在
     assert cite(latest["ref"]).status_code in (200, 201)  # 主体的最新快照
     assert cite(world.refs["ua.snapshot"]).status_code in (200, 201)  # 他承接的问题所在的那条快照
+
+
+def test_an_external_reference_held_by_an_object_seen_only_in_formal_is_not_named_either(world, runs):
+    w, made = world.w, world.made
+    system, code = "formal-conflict-system", f"F-{uuid4().hex[:8]}"
+    w.act("ceo", "world_revise_object", made["company.ltg"], {"payload": {"external_refs": [
+        {"system": system, "id": code}]}})
+    clash = w.attempt("a_ic", "world_revise_object", made["ua.task"], {"payload": {"external_refs": [
+        {"system": system, "id": code}]}})  # 公司长期目标对 a_ic 只到 formal：外部引用是活动属性，他看不到
+    assert clash.status_code == 409 and made["company.ltg"] not in clash.text, clash.text
+    seen = w.attempt("ceo", "world_revise_object", made["ua.task"], {"payload": {"external_refs": [
+        {"system": system, "id": code}]}})
+    assert seen.status_code == 409 and made["company.ltg"] in seen.text  # 能 full 读的照旧写出是哪个对象
+
+
+def test_an_issue_is_owned_and_disposed_through_an_earlier_snapshot_that_still_carries_it(world, runs):
+    w, made = world.w, world.made
+    mission, issue_id = made["ua.mission"], f"iss-later-{uuid4().hex[:6]}"
+
+    def snapshot(minutes: int, blocks: dict) -> dict:
+        return w.act("a_ic", "world_refresh_state", params={"payload": {
+            "subject_ref": w.ref(mission), "title": "合成 Mission ua 周检", "as_of": _moment(minutes=-minutes),
+            "payload_type": "execution_state", "source_event_refs": [f"event:{world.events['ua.task.meeting']}"],
+            "blocks": {"current_state": {"text": "合成的状态"}, **blocks}}})
+
+    def issue(text: str) -> dict:
+        return {"issues": {"text": "合成的问题块", "components": [{
+            "id": issue_id, "type": "issue", "text": text, "attributes": {"core_question": "合成的核心判断问题"}}]}}
+    plain = snapshot(8, {})  # 不带任何问题的历史快照
+    earlier = snapshot(6, issue("合成的问题，第一版"))
+    old_ref = f"{earlier['ref']}#issues/{issue_id}"
+    w.act("a_ic", "world_raise_issue", params={"issue_ref": old_ref})
+    w.act("a_ic", "world_route_issue", params={"issue_ref": old_ref, "to_principal_id": world.pid["assignee"]})
+    snapshot(4, issue("合成的问题，第二版"))  # 问题组件被更新的快照带下去：open_issues 给的是这一条
+    snapshot(2, {})  # 最新快照不带这个问题
+    # 承接人凭 R4a 读 Mission A，用路由时钉的那条较早的快照承接、处置。
+    owned = w.attempt("assignee", "world_own_issue", params={"issue_ref": old_ref})
+    assert owned.status_code in (200, 201), owned.text
+    disposed = w.attempt("assignee", "world_dispose_issue", params={
+        "issue_ref": old_ref, "disposition": "no_action_close", "content": {"text": "合成的处置理由"}})
+    assert disposed.status_code in (200, 201), disposed.text
+
+    def cite(ref: str):
+        return w.attempt("assignee", "world_record_event", params={
+            "category": "meeting", "subject_refs": [w.ref(mission)], "occurred_at": _moment(),
+            "content": {"text": "引用快照（合成数据）", "refs": [ref]}})
+    missing = cite(f"{uuid4()}@1")
+    assert missing.status_code == 422
+    for stale in (plain["ref"], earlier["ref"]):  # 不带还没处置的问题的历史快照（处置之后 earlier 也是）：同不存在
+        answer = cite(stale)
+        assert (answer.status_code, answer.text) == (422, missing.text), stale

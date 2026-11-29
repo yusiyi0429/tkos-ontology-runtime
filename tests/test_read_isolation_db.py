@@ -1117,3 +1117,47 @@ def test_an_issue_is_owned_and_disposed_through_an_earlier_snapshot_that_still_c
     for stale in (plain["ref"], earlier["ref"]):  # 不带还没处置的问题的历史快照（处置之后 earlier 也是）：同不存在
         answer = cite(stale)
         assert (answer.status_code, answer.text) == (422, missing.text), stale
+
+
+def test_a_snapshot_let_through_for_an_open_issue_only_takes_whole_or_that_issue_references(world, runs):
+    w, made = world.w, world.made
+    mission, tag = made["ua.mission"], uuid4().hex[:6]
+    open_issue, closed_issue, progress = f"issue-1-{tag}", f"issue-2-{tag}", f"p-{tag}"
+
+    def snapshot(seconds: int, blocks: dict) -> dict:
+        return w.act("a_ic", "world_refresh_state", params={"payload": {
+            "subject_ref": w.ref(mission), "title": "合成 Mission ua 周检", "as_of": _moment(seconds=-seconds),
+            "payload_type": "execution_state", "source_event_refs": [f"event:{world.events['ua.task.meeting']}"],
+            "blocks": {"current_state": {"text": "合成的状态"}, **blocks}}})
+
+    def issue(component: str) -> dict:
+        return {"id": component, "type": "issue", "text": f"合成的问题 {component}",
+                "attributes": {"core_question": "合成的核心判断问题"}}
+    old = snapshot(90, {"progress": {"text": "合成的进展", "components": [
+        {"id": progress, "type": "progress_item", "text": "合成的旧进展"}]},
+        "issues": {"text": "合成的问题块", "components": [issue(open_issue), issue(closed_issue)]}})
+    latest = snapshot(30, {"progress": {"text": "合成的新进展", "components": [
+        {"id": progress, "type": "progress_item", "text": "合成的新进展"}]}})  # 主体的最新快照，不带问题
+    for component in (open_issue, closed_issue):
+        ref = f"{old['ref']}#issues/{component}"
+        w.act("a_ic", "world_raise_issue", params={"issue_ref": ref})
+        w.act("a_ic", "world_route_issue", params={"issue_ref": ref, "to_principal_id": world.pid["assignee"]})
+    closed = f"{old['ref']}#issues/{closed_issue}"
+    w.act("assignee", "world_own_issue", params={"issue_ref": closed})
+    w.act("assignee", "world_dispose_issue", params={
+        "issue_ref": closed, "disposition": "no_action_close", "content": {"text": "合成的处置理由"}})
+
+    def cite(ref: str):  # 承接人凭 R4a 读 Mission A，对快照所在的域是 none
+        return w.attempt("assignee", "world_record_event", params={
+            "category": "meeting", "subject_refs": [w.ref(mission)], "occurred_at": _moment(),
+            "content": {"text": "引用快照（合成数据）", "refs": [ref]}})
+    missing = cite(f"{uuid4()}@1")
+    assert missing.status_code == 422
+    assert cite(old["ref"]).status_code in (200, 201)  # 整条快照
+    assert cite(f"{old['ref']}#issues/{open_issue}").status_code in (200, 201)  # 它带着的还没处置的那个问题
+    for probe in (f"{old['ref']}#progress/{progress}",  # 存在的别的组件
+                  closed,  # 存在、但已处置的问题组件
+                  f"{old['ref']}#progress/p-absent-{tag}"):  # 不存在的组件
+        answer = cite(probe)
+        assert (answer.status_code, answer.text) == (422, missing.text), probe
+    assert cite(f"{latest['ref']}#progress/{progress}").status_code in (200, 201)  # 最新快照照常

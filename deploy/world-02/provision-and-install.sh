@@ -49,7 +49,7 @@ print(p[-1]['default_contract_version'] if p else '')")
 [ -z "$CURRENT" ] || [ "$CURRENT" = "$V" ] || {
   echo "scope 现在默认 ${CURRENT}（多半已用 upgrade-world 升级）：$OUT 里的策略是按 $RECORDED 写的，重装会把它切回去，停下"; exit 1; }
 R="world-02（${V}）：$(ids "print(ids['tenant_id'])")"
-D=/opt/tkos/docs
+D=/opt/world-ontology/docs
 ctl install-profile --scope-id "$SCOPE" --reason "$R" \
   --profile-json $D/contracts/world-profile-$N.json \
   --contract-file $D/contracts/tkos-world-$N.md \

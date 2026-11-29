@@ -1,11 +1,11 @@
 """world image tags carry a release number (build date + same-day sequence), never a commit id or world-02.
 
-2026-11-12 起（本人定）仓库名是 tkos/world-ontology-runtime、tkos/world-ontology-worker，包名带 world-ontology；
-旧名 tkos/ontology-*:world-02-* 只作主机上的回滚引用，新构建不许再产出。
+2026-11-12 起（本人定）仓库名是 world-ontology/runtime、world-ontology/worker，包名带 world-ontology；
+旧名 world-ontology/ontology-*:world-02-* 只作主机上的回滚引用，新构建不许再产出。
 2026-11-16 起（本人定：docker ps 要看得出名字和版本号）镜像标签是 v<版本>-<架构>，不带发布号；发布号留在包名、
-输出目录、清单和镜像的 TKOS_WORLD_BUILD 里。清单的 images.*.reference 是 <仓库>:v<版本>-<架构>@<镜像 id>，
+输出目录、清单和镜像的 WORLD_BUILD 里。清单的 images.*.reference 是 <仓库>:v<版本>-<架构>@<镜像 id>，
 换版套件的 image_refs.py 认它。
-2026-11-17 起（本人 11/16 定：不重出镜像、不拆镜像）runtime 镜像再打一个 tkos/world-ontology-mcp:v<版本>-<架构>，
+2026-11-17 起（本人 11/16 定：不重出镜像、不拆镜像）runtime 镜像再打一个 world-ontology/mcp:v<版本>-<架构>，
 world-mcp 容器用它，docker ps 分得出 runtime-api 和 world-mcp；清单多一项 images.mcp，id 与 images.runtime 相同。
 """
 import importlib.util
@@ -53,7 +53,7 @@ def test_release_tag_rejects_non_ascii_digits():
 
 
 def test_repositories_and_package_names_follow_the_new_naming():
-    assert build_images.REPOSITORIES == {"runtime": "tkos/world-ontology-runtime", "worker": "tkos/world-ontology-worker"}
+    assert build_images.REPOSITORIES == {"runtime": "world-ontology/runtime", "worker": "world-ontology/worker"}
     assert build_images.package_names("20261112.1", "amd64") == {
         "directory": "world-ontology-20261112.1-amd64",
         "source": "world-ontology-20261112.1-src.tar.gz",
@@ -84,23 +84,23 @@ def test_the_version_is_read_from_the_commit_pyproject():
 
 
 def test_the_new_names_pass_the_check():
-    for repository in [*build_images.REPOSITORIES.values(), "tkos/world-ontology-mcp"]:
+    for repository in [*build_images.REPOSITORIES.values(), "world-ontology/mcp"]:
         build_images.check_image_name(f"{repository}:v0.13.0-amd64", "0.13.0", "amd64", COMMIT)
 
 
 @pytest.mark.parametrize(("image", "problem"), [
-    ("tkos/ontology-runtime:v0.13.0-amd64", "LEGACY_REPOSITORY:tkos/ontology-runtime"),
-    ("tkos/ontology-worker:world-02-20261112.1-amd64", "LEGACY_REPOSITORY:tkos/ontology-worker"),
-    ("tkos/world-ontology-runtime:world-02-v0.13.0-amd64", "WORLD_02_IN_NAME"),
-    ("tkos/world-ontology-runtime:v0.13.0-2195811-amd64", "SHORT_SHA_IN_TAG:2195811"),
-    ("tkos/world-ontology-runtime:2195811db8-amd64", "SHORT_SHA_IN_TAG:2195811"),
-    ("tkos/world-ontology-runtime:20261112.1-amd64", "TAG:20261112.1-amd64"),     # 11/12–11/16 的发布号标签
-    ("tkos/world-ontology-runtime:v0.12.0-amd64", "TAG:v0.12.0-amd64"),
-    ("tkos/world-ontology-runtime:v0.13.0-arm64", "TAG:v0.13.0-arm64"),
-    ("tkos/world-02-runtime:v0.13.0-amd64", "REPOSITORY:tkos/world-02-runtime"),
-    ("tkos/world-ontology-mcp:20261112.1-amd64", "TAG:20261112.1-amd64"),
-    ("tkos/world-ontology-mcp:v0.13.0-2195811-amd64", "SHORT_SHA_IN_TAG:2195811"),
-    ("tkos/world-ontology-world-mcp:v0.13.0-amd64", "REPOSITORY:tkos/world-ontology-world-mcp"),
+    ("world-ontology/ontology-runtime:v0.13.0-amd64", "LEGACY_REPOSITORY:world-ontology/ontology-runtime"),
+    ("world-ontology/ontology-worker:world-02-20261112.1-amd64", "LEGACY_REPOSITORY:world-ontology/ontology-worker"),
+    ("world-ontology/runtime:world-02-v0.13.0-amd64", "WORLD_02_IN_NAME"),
+    ("world-ontology/runtime:v0.13.0-2195811-amd64", "SHORT_SHA_IN_TAG:2195811"),
+    ("world-ontology/runtime:2195811db8-amd64", "SHORT_SHA_IN_TAG:2195811"),
+    ("world-ontology/runtime:20261112.1-amd64", "TAG:20261112.1-amd64"),     # 11/12–11/16 的发布号标签
+    ("world-ontology/runtime:v0.12.0-amd64", "TAG:v0.12.0-amd64"),
+    ("world-ontology/runtime:v0.13.0-arm64", "TAG:v0.13.0-arm64"),
+    ("world-ontology/world-02-runtime:v0.13.0-amd64", "REPOSITORY:world-ontology/world-02-runtime"),
+    ("world-ontology/mcp:20261112.1-amd64", "TAG:20261112.1-amd64"),
+    ("world-ontology/mcp:v0.13.0-2195811-amd64", "SHORT_SHA_IN_TAG:2195811"),
+    ("world-ontology/world-mcp:v0.13.0-amd64", "REPOSITORY:world-ontology/world-mcp"),
 ])
 def test_the_check_refuses_old_names_world_02_short_shas_and_other_tags(image, problem):
     with pytest.raises(ValueError, match="IMAGE_NAME") as refused:
@@ -110,13 +110,13 @@ def test_the_check_refuses_old_names_world_02_short_shas_and_other_tags(image, p
 
 def test_the_check_needs_the_full_commit():
     with pytest.raises(ValueError, match="COMMIT_NOT_FULL"):
-        build_images.check_image_name("tkos/world-ontology-runtime:v0.13.0-amd64", "0.13.0", "amd64", "2195811")
+        build_images.check_image_name("world-ontology/runtime:v0.13.0-amd64", "0.13.0", "amd64", "2195811")
 
 
 def test_the_manifest_entry_pins_the_version_tag_by_digest():
-    entry = build_images.image_entry("tkos/world-ontology-runtime", IMAGE_ID, "amd64", "0.13.0", COMMIT)
-    assert entry == {"tag": "tkos/world-ontology-runtime:v0.13.0-amd64", "id": IMAGE_ID,
-                     "reference": f"tkos/world-ontology-runtime:v0.13.0-amd64@{IMAGE_ID}", "architecture": "amd64",
+    entry = build_images.image_entry("world-ontology/runtime", IMAGE_ID, "amd64", "0.13.0", COMMIT)
+    assert entry == {"tag": "world-ontology/runtime:v0.13.0-amd64", "id": IMAGE_ID,
+                     "reference": f"world-ontology/runtime:v0.13.0-amd64@{IMAGE_ID}", "architecture": "amd64",
                      "version": "0.13.0", "revision": COMMIT}
 
 
@@ -124,7 +124,7 @@ def test_the_manifest_entry_pins_the_version_tag_by_digest():
 def test_the_manifest_entry_refuses_a_reference_the_swap_kit_would_not_accept(image_id):
     # 清单的 reference 出包前就按换版套件核 .env 的同一个函数核：主机上会被拒的引用，构建这一步就停
     with pytest.raises(ValueError, match="REFERENCE_FORMAT"):
-        build_images.image_entry("tkos/world-ontology-runtime", image_id, "amd64", "0.13.0", COMMIT)
+        build_images.image_entry("world-ontology/runtime", image_id, "amd64", "0.13.0", COMMIT)
 
 
 def test_the_build_takes_its_names_from_the_swap_kit():
@@ -145,8 +145,8 @@ def test_world_mcp_is_a_second_name_for_the_runtime_image():
     assert set(images) == {"runtime", "worker", "mcp"}
     assert {role: images[role] for role in built} == built
     runtime_id = "sha256:" + "a" * 64
-    assert images["mcp"] == {"tag": "tkos/world-ontology-mcp:v0.13.0-amd64", "id": runtime_id,
-                             "reference": f"tkos/world-ontology-mcp:v0.13.0-amd64@{runtime_id}",
+    assert images["mcp"] == {"tag": "world-ontology/mcp:v0.13.0-amd64", "id": runtime_id,
+                             "reference": f"world-ontology/mcp:v0.13.0-amd64@{runtime_id}",
                              "architecture": "amd64", "version": "0.13.0", "revision": COMMIT}
 
 
@@ -167,7 +167,7 @@ def test_the_build_refuses_a_name_already_on_this_machine_before_building(tmp_pa
     # 标签不重新指向：三个名字（含 world-mcp 那个）本机已有任何一个，都在构建之前就停
     head = subprocess.run(["git", "-C", str(ROOT), "show", "HEAD:pyproject.toml"], capture_output=True, text=True,
                           check=True).stdout
-    image = f"tkos/world-ontology-{taken}:v{build_images.read_version(head)}-amd64"
+    image = f"world-ontology/{taken}:v{build_images.read_version(head)}-amd64"
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "docker").write_text('#!/bin/sh\n[ "$1 $2 $3" = "image inspect $TAKEN" ] && exit 0\n'
@@ -187,16 +187,16 @@ def test_the_offline_bundle_builds_the_same_repositories():
     assert {repository for _, repository in prepare_images.RUNTIME_COMPONENTS.values()} == \
         set(build_images.REPOSITORIES.values())
     env = (ROOT / "deploy/offline-release/.env.example").read_text(encoding="utf-8")
-    assert "RUNTIME_API_IMAGE=tkos/world-ontology-runtime:__RELEASE__-__ARCH__\n" in env
-    assert "RUNTIME_WORKER_IMAGE=tkos/world-ontology-worker:__RELEASE__-__ARCH__\n" in env
+    assert "RUNTIME_API_IMAGE=world-ontology/runtime:__RELEASE__-__ARCH__\n" in env
+    assert "RUNTIME_WORKER_IMAGE=world-ontology/worker:__RELEASE__-__ARCH__\n" in env
 
 
-# ---- 内部构建号（A18）：build_images.py 把发布号写进两个镜像的 TKOS_WORLD_BUILD，whoami 报出；离线包不写 ----------------
+# ---- 内部构建号（A18）：build_images.py 把发布号写进两个镜像的 WORLD_BUILD，whoami 报出；离线包不写 ----------------
 
 def test_the_dockerfile_writes_the_world_build_arg_into_both_images():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     base = dockerfile.split(" AS runtime-base\n", 1)[1].split("\nFROM ", 1)[0]  # worker 与 runtime 都从这一段来
-    assert "ARG WORLD_BUILD=\nENV TKOS_WORLD_BUILD=${WORLD_BUILD}\n" in base
+    assert "ARG WORLD_BUILD=\nENV WORLD_BUILD=${WORLD_BUILD}\n" in base
 
 
 def test_the_build_writes_the_release_into_both_images_as_the_world_build(tmp_path, monkeypatch):
@@ -209,7 +209,7 @@ def test_the_build_writes_the_release_into_both_images_as_the_world_build(tmp_pa
     manifest = json.loads(next((tmp_path / "out").glob("*/build-manifest.json")).read_text(encoding="utf-8"))
     env = json.loads(state.read_text(encoding="utf-8"))["env"]
     assert {role: env[image["id"]] for role, image in manifest["images"].items()} == {
-        role: ["TKOS_WORLD_BUILD=20261120.1"] for role in ("runtime", "worker", "mcp")}
+        role: ["WORLD_BUILD=20261120.1"] for role in ("runtime", "worker", "mcp")}
 
 
 def test_the_offline_images_carry_no_world_build(tmp_path, monkeypatch):
@@ -218,13 +218,13 @@ def test_the_offline_images_carry_no_world_build(tmp_path, monkeypatch):
     images = json.loads(path.read_text(encoding="utf-8"))["images"]
     env = json.loads(Path(os.environ["FAKE_STATE"]).read_text(encoding="utf-8"))["env"]
     assert {component: env[image["id"]] for component, image in images.items()} == {
-        component: ["TKOS_WORLD_BUILD="] for component in ("runtime_api", "runtime_worker")}
+        component: ["WORLD_BUILD="] for component in ("runtime_api", "runtime_worker")}
 
 
 @pytest.mark.parametrize(("env", "build"), [
-    (["PATH=/usr/bin", "TKOS_WORLD_BUILD=20261113.1"], "20261113.1"),
-    (["TKOS_WORLD_BUILD="], ""),
-    (["PATH=/usr/bin", "TKOS_WORLD_BUILD_X=1"], None),
+    (["PATH=/usr/bin", "WORLD_BUILD=20261113.1"], "20261113.1"),
+    (["WORLD_BUILD="], ""),
+    (["PATH=/usr/bin", "WORLD_BUILD_X=1"], None),
     (None, None),
 ])
 def test_the_build_check_reads_the_env_of_the_built_image(env, build):

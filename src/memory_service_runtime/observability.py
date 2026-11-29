@@ -28,7 +28,7 @@ REQUEST_ID: ContextVar[str | None] = ContextVar("tkos_request_id", default=None)
 # 给凭证使用采样与追踪（直调请求节点的 client，tracing.CLIENT_CHARS），不进运行日志，也不参与身份与权限判断。
 USER_AGENT: ContextVar[str | None] = ContextVar("tkos_user_agent", default=None)
 _ACCEPTED = re.compile(r"[A-Za-z0-9._:-]{1,128}\Z")
-# 设了 TKOS_RUNTIME_LOG_DIR 时另写一份到卷里，换版重建容器也留得下；最多 10 个文件、各 50 MiB。
+# 设了 WORLD_RUNTIME_LOG_DIR 时另写一份到卷里，换版重建容器也留得下；最多 10 个文件、各 50 MiB。
 # 轮转只在单进程里安全：只给 runtime-api 设，不给 Worker。
 LOG_FILE_BYTES = 50 * 1024 * 1024
 LOG_FILE_COUNT = 10
@@ -65,7 +65,7 @@ def ensure_handler() -> None:
     """进程没给 tkos.runtime 配日志时，挂一个写 stderr 的处理器（设了日志目录再加一个轮转文件），每行就是一条 JSON。"""
     if not LOGGER.handlers:
         handlers: list[logging.Handler] = [logging.StreamHandler(sys.stderr)]
-        log_dir = os.environ.get("TKOS_RUNTIME_LOG_DIR", "").strip()
+        log_dir = os.environ.get("WORLD_RUNTIME_LOG_DIR", "").strip()
         if log_dir:
             handlers.append(RotatingFileHandler(os.path.join(log_dir, "runtime-api.jsonl"), encoding="utf-8",
                                                 maxBytes=LOG_FILE_BYTES, backupCount=LOG_FILE_COUNT - 1))

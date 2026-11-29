@@ -32,9 +32,9 @@ def require_isolated_stack():
                 "TEST_ADMIN_DATABASE_URL": admin}
     for name, value in expected.items():
         actual, allowed = urlsplit(os.environ.get(name, "")), urlsplit(value)
-        role = "tkos_acceptance_" + {"DATABASE_URL": "owner", "APP_DATABASE_URL": "app", "TEST_ADMIN_DATABASE_URL": "admin"}[name]
+        role = "world_acceptance_" + {"DATABASE_URL": "owner", "APP_DATABASE_URL": "app", "TEST_ADMIN_DATABASE_URL": "admin"}[name]
         if (actual != allowed or actual.hostname not in {"localhost", "127.0.0.1"} or actual.port in {None, 54350, 54351}
-                or actual.path != "/tkos_runtime_acceptance" or actual.username != role):
+                or actual.path != "/world_runtime_acceptance" or actual.username != role):
             pytest.fail("Task quality acceptance requires this configured isolated Runtime stack and distinct roles.", pytrace=False)
     return configured, admin
 
@@ -47,10 +47,10 @@ def service(environment, *, application=False):
         base = f"http://127.0.0.1:{listener.getsockname()[1]}"
         env = {**environment}
         if application:
-            env["TKOS_WORLD_PUBLIC_URL"] = base
+            env["WORLD_PUBLIC_URL"] = base
             code = ("import os,sys,uvicorn;from pathlib import Path;from world_mcp.remote import create_app;"
-                    "uvicorn.run(create_app(os.environ['TKOS_WORLD_API_URL'],os.environ['TKOS_WORLD_PUBLIC_URL'],"
-                    "Path(os.environ['TKOS_WORLD_MCP_LOG_DIR']),'tkos.world/0.3'),fd=int(sys.argv[1]),log_level='error')")
+                    "uvicorn.run(create_app(os.environ['WORLD_API_URL'],os.environ['WORLD_PUBLIC_URL'],"
+                    "Path(os.environ['WORLD_MCP_LOG_DIR']),'tkos.world/0.3'),fd=int(sys.argv[1]),log_level='error')")
             args = [sys.executable, "-c", code, str(listener.fileno())]
         else:
             args = [sys.executable, "-m", "uvicorn", "memory_service_app.main:app", "--fd", str(listener.fileno()), "--log-level", "error"]
@@ -99,9 +99,9 @@ def test_three_services_and_personal_client(world, tmp_path, require_isolated_st
     env.update({key: str(value) for key, value in configured.items() if key not in {"MIGRATION_DATABASE_URL"}})
     env.update(DATABASE_URL=configured["APP_DATABASE_URL"], LANGSMITH_TRACING="false")
     env["TEST_PG_URL"] = urlunsplit(urlsplit(admin_url)._replace(path="/postgres"))
-    env["TKOS_WORLD_MCP_LOG_DIR"] = str(tmp_path / "mcp-logs")
+    env["WORLD_MCP_LOG_DIR"] = str(tmp_path / "mcp-logs")
     with service(env) as base:
-        env["TKOS_WORLD_API_URL"] = base
+        env["WORLD_API_URL"] = base
         with service(env, application=True) as mcp:
             config = tmp_path / "integration.json"
             config.write_text(json.dumps({"worldUrl": base, "worldMcpUrl": mcp + "/app/mcp", "readerToken": token_file.read_text().strip(),

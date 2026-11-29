@@ -38,11 +38,11 @@ def test_no_compose_service_starts_uvicorn_with_an_access_log():
 
 def test_the_remote_world_mcp_starts_uvicorn_without_an_access_log(monkeypatch, tmp_path):
     started = {}
-    monkeypatch.setenv("TKOS_WORLD_API_URL", "http://127.0.0.1:1")
-    monkeypatch.setenv("TKOS_WORLD_PUBLIC_URL", "https://world.example.test")
-    monkeypatch.setenv("TKOS_WORLD_MCP_LOG_DIR", str(tmp_path))
-    for name in ("TKOS_WORLD_CONTRACT_VERSION", "TKOS_WORLD_MCP_PORT", "TKOS_WORLD_MCP_HOST", "TKOS_WORLD_MCP_TRACING",
-                 "TKOS_LANGFUSE_BASE_URL", "TKOS_LANGFUSE_PUBLIC_KEY", "TKOS_LANGFUSE_SECRET_KEY_FILE"):
+    monkeypatch.setenv("WORLD_API_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("WORLD_PUBLIC_URL", "https://world.example.test")
+    monkeypatch.setenv("WORLD_MCP_LOG_DIR", str(tmp_path))
+    for name in ("WORLD_CONTRACT_VERSION", "WORLD_MCP_PORT", "WORLD_MCP_HOST", "WORLD_MCP_TRACING",
+                 "WORLD_LANGFUSE_BASE_URL", "WORLD_LANGFUSE_PUBLIC_KEY", "WORLD_LANGFUSE_SECRET_KEY_FILE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(uvicorn, "run", lambda app, **options: started.update(options))
     remote.main()

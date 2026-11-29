@@ -14,10 +14,10 @@ RUN python -m pip install --dry-run --require-hashes --no-index \
 # python slim 里没有的四个库，不装整个包（apt 装 postgresql-client-17 会连带 perl 等，多 59 MB）。
 # 库放在私有目录，只由三个包装脚本经 LD_LIBRARY_PATH 用，不进系统库路径，不影响 Python 进程（psycopg 自带 libpq）。
 FROM pgvector/pgvector:pg17@sha256:7ae6051efd0e60444282c27c7e141af07f322ce033300e727a49c3dd11075e38 AS pgclient
-RUN set -eu; out=/out/opt/tkos-pgclient; mkdir -p "$out/bin" "$out/lib" /out/usr/local/bin; \
+RUN set -eu; out=/out/opt/world-ontology-pgclient; mkdir -p "$out/bin" "$out/lib" /out/usr/local/bin; \
     for b in pg_dump pg_restore psql; do \
       cp /usr/lib/postgresql/17/bin/$b "$out/bin/"; \
-      printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/tkos-pgclient/lib exec /opt/tkos-pgclient/bin/%s "$@"\n' "$b" > /out/usr/local/bin/$b; \
+      printf '#!/bin/sh\nLD_LIBRARY_PATH=/opt/world-ontology-pgclient/lib exec /opt/world-ontology-pgclient/bin/%s "$@"\n' "$b" > /out/usr/local/bin/$b; \
       chmod 755 /out/usr/local/bin/$b; \
     done; \
     for so in libpq.so.5 libldap-2.5.so.0 liblber-2.5.so.0 libsasl2.so.2; do \
@@ -47,7 +47,7 @@ RUN useradd --create-home --uid 10001 memory-service
 # 远程 MCP 的运行日志目录（ADR-0017 决定六）：属主先建好，挂上的空命名卷沿用这个属主。
 RUN mkdir -p /var/lib/world-mcp && chown memory-service:memory-service /var/lib/world-mcp
 # runtime-api 的结构化日志目录（A7）：同样先建好属主，挂上的空命名卷沿用它。
-RUN mkdir -p /var/log/tkos-runtime && chown memory-service:memory-service /var/log/tkos-runtime
+RUN mkdir -p /var/log/world-runtime && chown memory-service:memory-service /var/log/world-runtime
 RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
     python -m pip install --no-cache-dir --no-index --find-links=/wheels "world-ontology[s3,mcp,tracing]==$VERSION"
 
@@ -58,14 +58,14 @@ RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
 COPY docs/contracts/world-profile-0.2.json docs/contracts/world-profile-0.3.json \
      docs/contracts/tkos-world-0.2.md docs/contracts/tkos-world-0.3.md \
      docs/contracts/world-registry-0.2.json docs/contracts/world-registry-0.3.json \
-     /opt/tkos/docs/contracts/
+     /opt/world-ontology/docs/contracts/
 COPY docs/runtime-world-support-0.2.json docs/runtime-world-support-0.3.json \
-     /opt/tkos/docs/
+     /opt/world-ontology/docs/
 
 # 内部构建号（A18）：deploy/world-02/build_images.py 传 world 的发布号（例如 20261113.1），GET /v1/whoami 原样报出；
 # 离线包（prepare_images.py）不传，为空，whoami 报 null。放在这里，变了也不让前面装包的几层失效。
 ARG WORLD_BUILD=
-ENV TKOS_WORLD_BUILD=${WORLD_BUILD}
+ENV WORLD_BUILD=${WORLD_BUILD}
 
 USER memory-service
 WORKDIR /home/memory-service
@@ -85,8 +85,8 @@ RUN for b in pg_dump pg_restore psql; do \
 # world update 从这里取客户端：镜像自己装的那个 wheel（命令行、MCP 与两个 skill），经 /v1/world/client 发出。
 # ARG 不随 FROM 带进来，这一段要再声明一次。
 ARG VERSION
-COPY --from=wheelhouse /world_ontology-${VERSION}-py3-none-any.whl /opt/tkos-world-client/
-ENV TKOS_WORLD_CLIENT_DIR=/opt/tkos-world-client
+COPY --from=wheelhouse /world_ontology-${VERSION}-py3-none-any.whl /opt/world-client/
+ENV WORLD_CLIENT_DIR=/opt/world-client
 EXPOSE 8010
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=4 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/v1/health', timeout=4)"]

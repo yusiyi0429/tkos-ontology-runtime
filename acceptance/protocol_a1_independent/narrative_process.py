@@ -83,8 +83,8 @@ def main() -> None:
         parser.error("barrier timeout must be bounded to at most 60 seconds")
     if any(path and path.exists() for path in (args.ready_file, args.paused, args.release)):
         parser.error("refusing stale process/barrier files")
-    expected_env = {"TKOS_NARRATIVE_ENABLED": "1", "TKOS_NARRATIVE_LEGACY_ENABLED": "0",
-                    "TKOS_NARRATIVE_COMPRESSION": "none"}
+    expected_env = {"WORLD_NARRATIVE_ENABLED": "1", "WORLD_NARRATIVE_LEGACY_ENABLED": "0",
+                    "WORLD_NARRATIVE_COMPRESSION": "none"}
     if any(os.environ.get(name) != value for name, value in expected_env.items()):
         parser.error("Narrative acceptance must use governed-only deterministic configuration")
     source = args.source.resolve()
@@ -94,7 +94,7 @@ def main() -> None:
     from psycopg.conninfo import conninfo_to_dict
     connection = conninfo_to_dict(os.environ.get("DATABASE_URL", ""))
     if connection.get("host") not in {"127.0.0.1", "localhost", "::1"} \
-            or not connection.get("dbname", "").startswith("tkos_a1_"):
+            or not connection.get("dbname", "").startswith("world_a1_"):
         parser.error("Narrative acceptance requires the one-off loopback database")
     provenance = {}
 

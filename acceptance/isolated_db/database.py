@@ -3,7 +3,7 @@
 步骤与已删除的 acceptance/method_independent/database.py create / upgrade 相同，只有两处不同：
 
 - 端点不写死：主机与端口取自基础 env，但必须正是隔离验收容器（compose 项目
-  tkos-ontology-runtime-acceptance）当前发布的回环端口——建库走该容器的本地 socket，
+  world-ontology-acceptance）当前发布的回环端口——建库走该容器的本地 socket，
   连接走 env，二者必须是同一个实例；
 - upgrade 必须恰好应用给定源码中 0020 之后的全部迁移，重复执行不再应用任何迁移。
 
@@ -30,12 +30,12 @@ from acceptance.protocol_a1_independent.database import source_migrate
 from acceptance.protocol_a1_independent.support import Environment, private_json, public_json
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECT = 'tkos-ontology-runtime-acceptance'
-CONTAINER = 'tkos-ontology-runtime-acceptance-postgres-1'
+PROJECT = 'world-ontology-acceptance'
+CONTAINER = 'world-ontology-acceptance-postgres-1'
 # 接受基线：#2（A3 执行交接）合并后、Method 起步前的 main，迁移到 0020。历史改写前记作 1b8cec9。
 BASE_COMMIT = '083a3b3d68716bf29b786e84be0304d2f7997815'
 BASELINE = '0020_execution_handover.sql'
-DATABASE = re.compile(r'tkos_a1_method_[a-f0-9]{16}')
+DATABASE = re.compile(r'world_a1_method_[a-f0-9]{16}')
 
 RELEASE_DB_ADMIN = ROOT / 'deploy' / 'offline-release' / 'db_admin.py'
 PRIVILEGE_VERBS = ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')
@@ -124,7 +124,7 @@ def create(env_file: Path, private: Path, output: Path) -> dict:
     archive = subprocess.check_output(['git', 'archive', BASE_COMMIT, 'src'], cwd=ROOT)
     with tarfile.open(fileobj=BytesIO(archive)) as tar:
         tar.extractall(source_root, filter='data')
-    database = 'tkos_a1_method_' + uuid.uuid4().hex[:16]
+    database = 'world_a1_method_' + uuid.uuid4().hex[:16]
     assert DATABASE.fullmatch(database)
     socket_sql(CONTAINER, 'postgres', sql.SQL('CREATE DATABASE {} OWNER {};').format(
         sql.Identifier(database), sql.Identifier(owner['user'])).as_string())

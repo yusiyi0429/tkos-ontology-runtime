@@ -532,7 +532,7 @@ def evidence_download(object_id: uuid.UUID, revision_id: uuid.UUID, token: Annot
 
 
 class ReadAsHeader:
-    """代读头 X-TKOS-Reader（ADR-0029 的 R6）：只在经读策略的读面（world_read_policy.WIRED）上收，值是被代的人的 principal id，
+    """代读头 X-World-Reader（ADR-0029 的 R6）：只在经读策略的读面（world_read_policy.WIRED）上收，值是被代的人的 principal id，
     交给那次读的 Reading（world_read_policy.READER，判权在 world_read_policy.read_as）。别的路由——写入口，与不经读策略的
     读——带了它一律 422：代读不是代人写入的通道，代记仍走契约第 14 节的委托。"""
 
@@ -540,7 +540,7 @@ class ReadAsHeader:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
-        raw = dict(scope.get("headers") or []).get(b"x-tkos-reader") if scope["type"] == "http" else None
+        raw = dict(scope.get("headers") or []).get(b"x-world-reader") if scope["type"] == "http" else None
         if raw is None:
             await self.app(scope, receive, send)
             return
@@ -551,7 +551,7 @@ class ReadAsHeader:
         except ValueError:
             reader = None
         if reader is None or (scope["method"], observability.route_path(scope)) not in world_read_policy.WIRED:
-            refused = GovernedError("INVALID_REQUEST", "X-TKOS-Reader is accepted only on world reads, as the id of the "
+            refused = GovernedError("INVALID_REQUEST", "X-World-Reader is accepted only on world reads, as the id of the "
                                     "person read for.", status=422)
             await JSONResponse(status_code=422, content=refused.body(), headers={"Cache-Control": "no-store"})(
                 scope, receive, send)

@@ -44,9 +44,9 @@ def run() -> dict:
         module_path.parent.mkdir(parents=True)
         module_path.write_text("", encoding="utf-8")
         values = {
-            "APP_DATABASE_URL": "postgresql://offline_app@127.0.0.1:5555/tkos_a1_cli_selfcheck",
-            "MIGRATION_DATABASE_URL": "postgresql://offline_owner@127.0.0.1:5555/tkos_a1_cli_selfcheck",
-            "TKOS_OBJECT_STORE_ENDPOINT": "http://127.0.0.1:5556",
+            "APP_DATABASE_URL": "postgresql://offline_app@127.0.0.1:5555/world_a1_cli_selfcheck",
+            "MIGRATION_DATABASE_URL": "postgresql://offline_owner@127.0.0.1:5555/world_a1_cli_selfcheck",
+            "WORLD_OBJECT_STORE_ENDPOINT": "http://127.0.0.1:5556",
             "MEMORY_TENANT": "offline-tenant",
             "RUNTIME_TEST_SETTING": "offline-only",
         }

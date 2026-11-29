@@ -80,8 +80,8 @@ def run_binding_change_case(h, *, source, adapter, control, profile_file, contra
             "--source", str(source), "--ready-file", str(ready), "--paused", str(paused),
             "--release", str(release), "--barrier-token", token], updates={
                 "MEMORY_TENANT": f["tenant_id"], "MEMORY_ORG": f["company_id"],
-                "TKOS_NARRATIVE_ENABLED": "1", "TKOS_NARRATIVE_LEGACY_ENABLED": "0",
-                "TKOS_NARRATIVE_COMPRESSION": "none", "TKOS_NARRATIVE_DOMAIN_ID": f["domain_id"],
+                "WORLD_NARRATIVE_ENABLED": "1", "WORLD_NARRATIVE_LEGACY_ENABLED": "0",
+                "WORLD_NARRATIVE_COMPRESSION": "none", "WORLD_NARRATIVE_DOMAIN_ID": f["domain_id"],
                 "GOVERNED_EFFECT_URL": receiver.url + "/effects"})
         def ready_state():
             if ready.exists():

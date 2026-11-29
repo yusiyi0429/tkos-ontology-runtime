@@ -121,7 +121,7 @@ def test_grants_refuse_when_both_the_superuser_and_the_migration_identity_are_gi
 
 def test_preflight_passes_on_the_identities_from_the_list(deploy_env):
     RELEASE.grants()
-    if not os.environ.get("TKOS_OBJECT_STORE_ENDPOINT"):
+    if not os.environ.get("WORLD_OBJECT_STORE_ENDPOINT"):
         pytest.skip("隔离栈没给对象存储变量")
     report = RELEASE.preflight()
     assert report["ok"] is True

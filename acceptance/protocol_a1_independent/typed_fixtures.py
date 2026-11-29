@@ -19,7 +19,7 @@ from .support import Harness, digest, public_json
 
 def create_typed_fixtures(h: Harness, f: dict, *, profile_id: str, profile_revision: str) -> dict:
     dbname = conninfo_to_dict(h.env.values["MIGRATION_DATABASE_URL"])["dbname"]
-    if not dbname.startswith("tkos_a1_"):
+    if not dbname.startswith("world_a1_"):
         raise ValueError("typed synthetic fixtures require the one-off A1 database")
     kinds = ("CompanyOutcome", "BusinessCommitment", "ExecutionCommitment", "FeedbackThread",
              "WorkItem", "Decision", "ManagementAdjustment", "MetricObservation")

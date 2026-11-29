@@ -108,7 +108,7 @@ def export(out: Path) -> None:
 
 
 def _export_from(src: Path, out: Path) -> None:
-    env = {k: v for k, v in os.environ.items() if k != "TKOS_WORLD_PUBLIC_URL"}
+    env = {k: v for k, v in os.environ.items() if k != "WORLD_PUBLIC_URL"}
     env.update(PYTHONPATH=str(src), COLUMNS="100")
     subprocess.run([sys.executable, "-P", __file__, "--export", str(out)], env=env, check=True)
 

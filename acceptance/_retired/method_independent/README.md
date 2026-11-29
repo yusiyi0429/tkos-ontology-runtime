@@ -8,7 +8,7 @@
 ## 本地前提
 
 - 从仓库根目录执行，使用现有 `.venv/bin/python`。
-- 当前 Docker context 为 `desktop-linux`，已运行的隔离 PostgreSQL 容器为 `tkos-ontology-runtime-acceptance-postgres-1`（端口由 `acceptance/runtime/infra.py` 随机分配，不要连 54350/54351 的 Clark 联动栈）。
+- 当前 Docker context 为 `desktop-linux`，已运行的隔离 PostgreSQL 容器为 `world-ontology-acceptance-postgres-1`（端口由 `acceptance/runtime/infra.py` 随机分配，不要连 54350/54351 的 Clark 联动栈）。
 - 环境配置由操作者放在仅本人可读的 `.runtime-acceptance/*/env.json`。应用与迁移角色必须不同。不要打印文件或把数据库 URL／运行密钥写进命令行、报告或 Git。
 - 本工具不会启动、停止、重建容器；不会删除数据库或修改旧数据库。失败保留新建数据供核查；重新执行必须选新输出目录。
 
@@ -23,7 +23,7 @@
 # 当时在此用 acceptance.method_independent.database create 建库，该入口已删除
 ```
 
-第二步在新 `tkos_a1_method_*` 数据库内，从不可变提交 `1b8cec9cc30e561e3570bc5dd010a09126f283c2` 的源码迁移至 0020，并检查重放不增加迁移。不会在原环境内清空表。
+第二步在新 `world_a1_method_*` 数据库内，从不可变提交 `1b8cec9cc30e561e3570bc5dd010a09126f283c2` 的源码迁移至 0020，并检查重放不增加迁移。不会在原环境内清空表。
 
 ## 创建真实旧历史，然后升级
 
@@ -41,7 +41,7 @@
 
 ## 运行 Method 和历史复核
 
-先生成旧能力回归证据。旧 A2／A3 runner 保留原有数据库名称边界：`--legacy-env-file` 必须指向另一份专用 `tkos_a1_a2_a3_*` 隔离数据库环境，且该数据库也已从接受基线迁移到 0021。不要把已有演示或历史验收数据库原地升级来满足此参数。
+先生成旧能力回归证据。旧 A2／A3 runner 保留原有数据库名称边界：`--legacy-env-file` 必须指向另一份专用 `world_a1_a2_a3_*` 隔离数据库环境，且该数据库也已从接受基线迁移到 0021。不要把已有演示或历史验收数据库原地升级来满足此参数。
 
 ```sh
 .venv/bin/python -m acceptance.method_independent.regression \

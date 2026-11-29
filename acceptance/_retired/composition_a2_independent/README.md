@@ -11,7 +11,7 @@
 
 签认撤回、受控 Profile 迁移、暂停、A3 执行授权和 IC 交接均为尚未交付的能力；未知动作拒绝只验证围栏，不能计作这些能力已经实现。远程部署不在本轮范围。
 
-`run.py` 仅连接由 `acceptance/isolated_db/database.py` 新建的 `tkos_a1_method_*` 隔离库，不执行迁移；开跑时 `storage.catalog` 以应用角色核对 A2 新表存在，且每张 governed 表的应用角色权限与发布规则（`deploy/offline-release/db_admin.py`）一致。每次使用新的 private/output 目录，失败证据不得覆盖。
+`run.py` 仅连接由 `acceptance/isolated_db/database.py` 新建的 `world_a1_method_*` 隔离库，不执行迁移；开跑时 `storage.catalog` 以应用角色核对 A2 新表存在，且每张 governed 表的应用角色权限与发布规则（`deploy/offline-release/db_admin.py`）一致。每次使用新的 private/output 目录，失败证据不得覆盖。
 
 建库统一用 `acceptance/isolated_db/database.py`：只接受隔离验收栈（`python3 acceptance/runtime/infra.py up`），`create` 从接受基线迁移到 0020，`upgrade` 再应用当前源码 0020 之后的全部迁移，应用角色权限取自发布规则。原先的 `database.py` 把端口写死为 54350（现为 Clark 联动栈）、从 A1 源码只迁移到 0018，已删除。
 

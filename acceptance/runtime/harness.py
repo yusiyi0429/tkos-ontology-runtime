@@ -74,7 +74,7 @@ class Harness:
             for key, value in self.env.items()
             if isinstance(value, (str, int, float)) and (
                 key in {"DATABASE_URL", "MEMORY_TENANT", "MEMORY_ORG", "DB_CONNECT_TIMEOUT"}
-                or key.startswith(("TKOS_OBJECT_STORE_", "RUNTIME_", "GOVERNED_"))
+                or key.startswith(("WORLD_OBJECT_STORE_", "RUNTIME_", "GOVERNED_"))
             )
         })
         env.update({"PYTHONPATH": str(ROOT / "src") + os.pathsep + str(ROOT), "PYTHONUNBUFFERED": "1"})

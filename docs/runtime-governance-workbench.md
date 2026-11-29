@@ -22,12 +22,12 @@ Runtime 负责权限、版本、正式动作及回执；Clark 继续负责业务
 
 ## 启用与个人身份
 
-默认关闭 `TKOS_GOVERNANCE_WORKBENCH_ENABLED`，关闭时保留原只读看板。
-本机单实例开启时，同时设置 `TKOS_DASHBOARD_ENABLED=1`、`TKOS_GOVERNANCE_ACCOUNTS_FILE`、`TKOS_GOVERNANCE_COMMANDS_DIR` 及允许的 Host/Origin。绑定地址使用回环地址。本轮不提供公网身份方案。
+默认关闭 `WORLD_GOVERNANCE_WORKBENCH_ENABLED`，关闭时保留原只读看板。
+本机单实例开启时，同时设置 `WORLD_DASHBOARD_ENABLED=1`、`WORLD_GOVERNANCE_ACCOUNTS_FILE`、`WORLD_GOVERNANCE_COMMANDS_DIR` 及允许的 Host/Origin。绑定地址使用回环地址。本轮不提供公网身份方案。
 
 使用 `python -m memory_service_app.governance_accounts --help` 建立账号。工具读取已有 human 的 `/v1/identity`，绑定 scope、principal 和服务器私有 token 文件，生成个人随机登录码。账号文件和 token 文件须为 0600，任务目录须为 0700。重新 provision 会重置登录码并使旧会话失效。浏览器仅持有 HttpOnly、SameSite=Strict 会话及 CSRF 标记，不接触 Runtime token。
 
-会话最长 8 小时，闲置 30 分钟失效；只有本人的请求（打开页面、刷新、加载更多、回到窗口、提交）计为活动，页面每 5 秒的后台轮询带 `X-TKOS-Background: 1`，不续期，所以只开着页面不操作也会在 30 分钟后回到登录页；写请求一律计为活动。重启要求重新登录。每次读取核验当前任职及账号映射。正式业务数据在 PostgreSQL，原信封恢复日志位于配置的私有目录；两者都需保留。工作台是单进程设计，不能把内存会话当作跨实例会话存储。
+会话最长 8 小时，闲置 30 分钟失效；只有本人的请求（打开页面、刷新、加载更多、回到窗口、提交）计为活动，页面每 5 秒的后台轮询带 `X-World-Background: 1`，不续期，所以只开着页面不操作也会在 30 分钟后回到登录页；写请求一律计为活动。重启要求重新登录。每次读取核验当前任职及账号映射。正式业务数据在 PostgreSQL，原信封恢复日志位于配置的私有目录；两者都需保留。工作台是单进程设计，不能把内存会话当作跨实例会话存储。
 
 ## 请求与恢复
 

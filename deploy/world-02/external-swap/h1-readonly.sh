@@ -8,7 +8,7 @@
 #   cutover：新项目不该有任何容器，旧项目 $OLD_PROJECT 的容器都不该在跑，两个本机端口没人监听；
 #     库是刚恢复的，备份身份取的指纹必须等于 kit.env 的 BASELINE_FINGERPRINT。
 #   swap：三个应用容器 healthy、跑的是 $PREV_RELEASE；上传的构建哈希与清单对得上；各读取目录的凭证实际认证一次。
-#     新版必须是新命名 tkos/world-ontology-*，.env 将写成 <仓库>:v<版本>-amd64@sha256:<镜像 id>（11/16 本人定：按 digest 锁定，
+#     新版必须是新命名 world-ontology/*，.env 将写成 <仓库>:v<版本>-amd64@sha256:<镜像 id>（11/16 本人定：按 digest 锁定，
 #     docker ps 显示名字和版本），主机镜像库要能按 digest 找镜像；换前那一版（回滚用）按 .env 上现有的写法认，旧命名也认。
 #     world-mcp 跑的是 .env 给它的那一串：WORLD_MCP_IMAGE，没有这一行（20261116.2 及以前）就是 RUNTIME_API_IMAGE。
 #     开头先核服务版本（A18）：新包构建清单的 version 不能等于线上 API 自己报的 openapi 版本；读不到或相同就停。
@@ -24,7 +24,7 @@ no() { echo "不对：$*"; bad=1; }
 echo "模式 ${MODE}，发布号 ${RELEASE}，固定目录 ${APP}，项目 $PROJECT"
 if [ "$MODE" = swap ]; then
   if [ -n "$RUNTIME_NEW" ] && [ -n "$WORKER_NEW" ] && [ -n "$MCP_NEW" ]; then echo "新版镜像（.env 将这样写）：${RUNTIME_NEW}、${WORKER_NEW}、$MCP_NEW"
-  else no "新版 $RELEASE 不是新命名 tkos/world-ontology-*、构建清单没有合法的 version 或 images.mcp，或 $BUILD 的构建清单读不了（原因见上面 image_refs 那行）"; fi
+  else no "新版 $RELEASE 不是新命名 world-ontology/*、构建清单没有合法的 version 或 images.mcp，或 $BUILD 的构建清单读不了（原因见上面 image_refs 那行）"; fi
   if [ -n "$RUNTIME_OLD" ] && [ -n "$WORKER_OLD" ] && [ -n "$MCP_OLD" ]; then echo "换前那一版（回滚用）：${RUNTIME_OLD}、${WORKER_OLD}、world-mcp $MCP_OLD"
   else no "换前 $PREV_RELEASE 的构建清单（${PREV_BUILD}）读不了或对不上（原因见上面 image_refs 那行；20261111.2 及以前的在 releases/world-02-<发布号>/build）"; fi
   # A18（11/12 本人定）：服务每次换版都要换版本号。新包的版本取上传构建的清单（build_images.py 从 pyproject 写进 version），
@@ -90,7 +90,7 @@ if [ -f "$APP/.env" ]; then
   echo "键 $(echo "$keys" | grep -c .) 个，键集合 sha256 $(echo "$keys" | sha256sum | cut -c1-16)"
   [ -z "$(echo "$keys" | uniq -d)" ] || no ".env 有重复键：$(echo "$keys" | uniq -d | tr '\n' ' ')"
   env_problems || no ".env 的结构（见上一行）"
-  # 11/12 以前的部署文件里 db-backup 用 POSTGRES_CLIENT_IMAGE（tkos/offline-postgres-pgvector）；现行 compose 还这样写时
+  # 11/12 以前的部署文件里 db-backup 用 POSTGRES_CLIENT_IMAGE（world-ontology/offline-postgres-pgvector）；现行 compose 还这样写时
   # h1、h2 都要它在（主机上没有就从 v0.10.0 离线包的 images.tar.gz 重新 docker load）。新部署文件的 db-backup 用 API 镜像。
   image_keys="RUNTIME_API_IMAGE RUNTIME_WORKER_IMAGE"
   [ -z "$(env_value WORLD_MCP_IMAGE)" ] || image_keys="$image_keys WORLD_MCP_IMAGE"

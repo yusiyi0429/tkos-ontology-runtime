@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """换版套件的镜像引用：从某一版的 build-manifest.json 算出 .env 该写的三个镜像引用，并核 .env。
 
-2026-11-12 起（本人定）新版只能是新命名：仓库 tkos/world-ontology-runtime、tkos/world-ontology-worker。
+2026-11-12 起（本人定）新版只能是新命名：仓库 world-ontology/runtime、world-ontology/worker。
 2026-11-16 起（本人定）.env 写成 <仓库>:v<版本>-<架构>@sha256:<镜像 id>：内容仍按 digest 锁定，docker ps 显示
 <仓库>:v<版本>-<架构>（只要主机上同仓库还有指向这个镜像的标签；h6 加载后另打上 v<版本> 标签，docker images 也看得到版本）。
 版本取构建清单的 version，架构取 architecture；标签不带内部构建号、不带日期。
-2026-11-17 起（本人 11/16 定）world-mcp 用 API 镜像的另一个名字 tkos/world-ontology-mcp（清单的 images.mcp，镜像 id 与
+2026-11-17 起（本人 11/16 定）world-mcp 用 API 镜像的另一个名字 world-ontology/mcp（清单的 images.mcp，镜像 id 与
 images.runtime 相同），.env 是 WORLD_MCP_IMAGE 这一行；没有这一行时 compose 用 RUNTIME_API_IMAGE。
 构建清单有两种，都认：
   11/12–11/16 的 build_images.py：images.*.tag 是 <仓库>:<发布号>-amd64，reference 是 <仓库>@<镜像 id>；
   以后的：images.*.tag 是 <仓库>:v<版本>-amd64，reference 是 <仓库>:v<版本>-amd64@<镜像 id>。
 换前那一版是回滚用的，主机 .env 上现在是哪种写法就认哪种：<仓库>@<镜像 id>（11/12–11/16 换上的）、
-<仓库>:v<版本>-amd64@<镜像 id>（11/16 以后换上的）、旧命名 tkos/ontology-*:world-02-<发布号>-amd64（标签）。
+<仓库>:v<版本>-amd64@<镜像 id>（11/16 以后换上的）、旧命名 world-ontology/ontology-*:world-02-<发布号>-amd64（标签）。
 换前那一版的 mcp 是 world-mcp 现在跑的那个：清单没有 images.mcp（20261116.2 及以前）或 .env 没有 WORLD_MCP_IMAGE，
 就是 runtime 那一个。
 
@@ -30,8 +30,8 @@ from pathlib import Path
 import re
 import sys
 
-NEW = {"runtime": "tkos/world-ontology-runtime", "worker": "tkos/world-ontology-worker", "mcp": "tkos/world-ontology-mcp"}
-LEGACY = {"runtime": "tkos/ontology-runtime", "worker": "tkos/ontology-worker"}
+NEW = {"runtime": "world-ontology/runtime", "worker": "world-ontology/worker", "mcp": "world-ontology/mcp"}
+LEGACY = {"runtime": "world-ontology/ontology-runtime", "worker": "world-ontology/ontology-worker"}
 ENV_KEYS = {"runtime": "RUNTIME_API_IMAGE", "worker": "RUNTIME_WORKER_IMAGE", "mcp": "WORLD_MCP_IMAGE"}
 # 别名 → 它就是哪个角色的镜像；.env 没有别名那一行时，compose 用那个角色的一行
 ALIAS_OF = {"mcp": "runtime"}

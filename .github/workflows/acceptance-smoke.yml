@@ -48,8 +48,8 @@ jobs:
     env:
       # compose.yaml 默认的 MinIO 两个镜像上游仓库已删，runner 拉不到；换成社区分支 pgsty/minio（RELEASE.2026-08-04T00-00-00Z，
       # 带 mc 与 curl），服务端与 minio-init 共用，钉多架构索引的摘要。
-      TKOS_ACCEPTANCE_MINIO_IMAGE: docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
-      TKOS_ACCEPTANCE_MC_IMAGE: docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+      WORLD_ACCEPTANCE_MINIO_IMAGE: docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+      WORLD_ACCEPTANCE_MC_IMAGE: docker.io/pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

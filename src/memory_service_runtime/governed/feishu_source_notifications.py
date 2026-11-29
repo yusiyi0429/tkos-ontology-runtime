@@ -33,17 +33,17 @@ class Settings:
 
 
 def settings(scope_id):
-    app = os.environ.get("TKOS_SOURCE_FEISHU_APP_ID", "").strip()
-    scope = os.environ.get("TKOS_SOURCE_FEISHU_SCOPE_ID", "").strip()
-    tenant = os.environ.get("TKOS_SOURCE_FEISHU_TENANT_KEY", "").strip()
-    public = os.environ.get("TKOS_WORLD_PUBLIC_URL", "").rstrip("/")
+    app = os.environ.get("WORLD_SOURCE_FEISHU_APP_ID", "").strip()
+    scope = os.environ.get("WORLD_SOURCE_FEISHU_SCOPE_ID", "").strip()
+    tenant = os.environ.get("WORLD_SOURCE_FEISHU_TENANT_KEY", "").strip()
+    public = os.environ.get("WORLD_PUBLIC_URL", "").rstrip("/")
     if not app or not scope or not tenant or not public or scope != str(scope_id):
         return None
     parsed = urlsplit(public)
     if not re.fullmatch(r"cli_[A-Za-z0-9_]{1,100}", app) or parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise FeishuFailure("feishu_configuration_invalid")
     try:
-        secret = env_value("TKOS_SOURCE_FEISHU_APP_SECRET")
+        secret = env_value("WORLD_SOURCE_FEISHU_APP_SECRET")
     except RuntimeConfigError:
         raise FeishuFailure("feishu_configuration_invalid") from None
     return Settings(app, secret, scope, tenant, f"{public}/v1/world-app/source-notifications/oauth/callback") if secret else None

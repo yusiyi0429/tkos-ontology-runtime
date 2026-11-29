@@ -1,6 +1,6 @@
 """外接数据库与对象存储的两道连接护栏（ADR-0019 第 3、4 节）。
 
-- 对象存储可选 CA 文件：自建 MinIO 用内部 CA 签 https 证书时，经 TKOS_OBJECT_STORE_CA_FILE 传给 botocore；
+- 对象存储可选 CA 文件：自建 MinIO 用内部 CA 签 https 证书时，经 WORLD_OBJECT_STORE_CA_FILE 传给 botocore；
 - 连接池与 Worker 的每条新连接先核库名和身份：设了 DATABASE_EXPECTED_DBNAME / DATABASE_EXPECTED_USER 才核。
 """
 from __future__ import annotations
@@ -17,9 +17,9 @@ from memory_service_runtime.governed import db
 from memory_service_runtime.worker import RuntimeWorker
 
 STORE = {
-    "TKOS_OBJECT_STORE_ENDPOINT": "https://objects.test",
-    "TKOS_OBJECT_STORE_ACCESS_KEY": "synthetic-access",
-    "TKOS_OBJECT_STORE_SECRET_KEY": "synthetic-secret",
+    "WORLD_OBJECT_STORE_ENDPOINT": "https://objects.test",
+    "WORLD_OBJECT_STORE_ACCESS_KEY": "synthetic-access",
+    "WORLD_OBJECT_STORE_SECRET_KEY": "synthetic-secret",
 }
 
 
@@ -31,7 +31,7 @@ def test_ca_file_reaches_botocore_as_the_verify_path(tmp_path):
     pytest.importorskip("botocore")
     ca = tmp_path / "internal-ca.pem"
     ca.write_text("synthetic\n", encoding="utf-8")
-    settings = object_store.settings({**STORE, "TKOS_OBJECT_STORE_CA_FILE": str(ca)})
+    settings = object_store.settings({**STORE, "WORLD_OBJECT_STORE_CA_FILE": str(ca)})
     assert settings["ca_file"] == str(ca) and settings["verify_tls"] is True
     client = object_store.create_client(**settings)
     try:
@@ -53,13 +53,13 @@ def test_ca_file_with_tls_verification_off_is_a_configuration_error(tmp_path):
     ca = tmp_path / "internal-ca.pem"
     ca.write_text("synthetic\n", encoding="utf-8")
     with pytest.raises(RuntimeConfigError):
-        object_store.settings({**STORE, "TKOS_OBJECT_STORE_VERIFY_TLS": "false", "TKOS_OBJECT_STORE_CA_FILE": str(ca)})
+        object_store.settings({**STORE, "WORLD_OBJECT_STORE_VERIFY_TLS": "false", "WORLD_OBJECT_STORE_CA_FILE": str(ca)})
 
 
 def test_unreadable_ca_file_fails_at_configuration_without_echoing_the_path(tmp_path):
     missing = tmp_path / "no-such-ca.pem"
     with pytest.raises(RuntimeConfigError) as error:
-        object_store.settings({**STORE, "TKOS_OBJECT_STORE_CA_FILE": str(missing)})
+        object_store.settings({**STORE, "WORLD_OBJECT_STORE_CA_FILE": str(missing)})
     assert "no-such-ca" not in str(error.value)
 
 

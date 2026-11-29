@@ -47,7 +47,7 @@ def main() -> None:
     from psycopg.conninfo import conninfo_to_dict
 
     connection = conninfo_to_dict(os.environ.get("DATABASE_URL", ""))
-    if connection.get("host") not in {"127.0.0.1", "localhost", "::1"} or not connection.get("dbname", "").startswith("tkos_a1_"):
+    if connection.get("host") not in {"127.0.0.1", "localhost", "::1"} or not connection.get("dbname", "").startswith("world_a1_"):
         raise ValueError("worker probe requires the one-off loopback database")
     endpoint = urlsplit(os.environ.get("GOVERNED_EFFECT_URL", ""))
     if (endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or endpoint.username

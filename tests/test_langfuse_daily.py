@@ -295,7 +295,7 @@ def test_expire_plans_only_whitelisted_traces_older_than_the_threshold_and_delet
         "fields": "core,basic", "filter": [{**TRACE_FILTER, "value": ["backfill-1", "old-1", "old-2"]}]}
     assert fake.score_queries == [{"traceId": "backfill-1,old-1,old-2", "fields": "subject"}]
     report = json.loads(capsys.readouterr().out)
-    assert report["project"] == "tkos-prod-world-ontology"
+    assert report["project"] == "world-ontology-prod"
     assert report["delete"] == {"traces": 3, "by_environment": {
         "production": {"traces": 2, "earliest": "2026-11-11T12:28:53Z", "latest": "2026-11-11T18:00:00Z"},
         "rule-scores-backfill": {"traces": 1, "earliest": "2026-11-11T02:00:00Z", "latest": "2026-11-11T02:00:00Z"}}}
@@ -408,7 +408,7 @@ def test_expire_logs_and_stops_when_a_delete_raises(tmp_path, capsys):
 def test_expire_fetches_and_deletes_nothing_when_the_key_belongs_to_another_project(tmp_path):
     nodes = [root("old-1", at(D11, 20))]
     summarized(tmp_path, nodes, D11)
-    for projects in (["tkos-test-world-ontology"], [], [lf_common.PRODUCTION, "tkos-agent"]):
+    for projects in (["world-ontology-test"], [], [lf_common.PRODUCTION, "tkos-agent"]):
         fake = FakeLangfuse(nodes, projects=projects)
         for argv in ([], ["--apply"]):
             assert expire.main(["--data", str(tmp_path), *argv], client=fake, now=EXPIRE_NOW) == expire.WRONG_PROJECT
@@ -417,7 +417,7 @@ def test_expire_fetches_and_deletes_nothing_when_the_key_belongs_to_another_proj
 
 
 def test_daily_fetches_and_writes_nothing_when_the_key_belongs_to_another_project(tmp_path):
-    for projects in (["tkos-test-world-ontology"], [], [lf_common.PRODUCTION, "tkos-agent"]):
+    for projects in (["world-ontology-test"], [], [lf_common.PRODUCTION, "tkos-agent"]):
         fake = FakeLangfuse([], projects=projects)
         assert daily.main(["--data", str(tmp_path / "data")], client=fake, now=NOW) == lf_common.WRONG_PROJECT
         assert fake.queries == []

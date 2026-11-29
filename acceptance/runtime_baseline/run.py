@@ -284,9 +284,9 @@ class Baseline:
                 "pass": bool(during) and not errors and slowest <= LOCK_BOUND_S}
 
     def t5(self, variant: str) -> dict:
-        proxy = DelayProxy(self.h.env["TKOS_OBJECT_STORE_ENDPOINT"], 2.0)
+        proxy = DelayProxy(self.h.env["WORLD_OBJECT_STORE_ENDPOINT"], 2.0)
         self.stop_api()
-        self.start_api(variant, {"TKOS_OBJECT_STORE_ENDPOINT": proxy.url})
+        self.start_api(variant, {"WORLD_OBJECT_STORE_ENDPOINT": proxy.url})
         try:
             box: dict = {}
 

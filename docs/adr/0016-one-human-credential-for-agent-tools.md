@@ -22,9 +22,9 @@ ADR-0014、ADR-0015 把人和 Agent 的凭证分开：
 
 **决定一：每人只发一枚人凭证，Agent 工具都用它。**（本人 2026-10-21 定）
 - 三样工具读同一枚凭证，变量名沿用，同事换凭证只要换内容：
-  - MCP 读 `TKOS_WORLD_AGENT_TOKEN`，没有就读 `TKOS_WORLD_TOKEN`；
-  - `world` 命令行读 `TKOS_WORLD_TOKEN`；
-  - `world-gate` 依次读 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，和 `world update` 一样。
+  - MCP 读 `WORLD_AGENT_TOKEN`，没有就读 `WORLD_TOKEN`；
+  - `world` 命令行读 `WORLD_TOKEN`；
+  - `world-gate` 依次读 `WORLD_TOKEN`、`WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，和 `world update` 一样。
 - MCP 启动自检收人和 Agent 的凭证。只读凭证照旧只留读工具。
 - 不再给本人的工具发 Agent 凭证。已发的，等全员换好之后另行吊销；已登给自己 Agent 的委托不撤，到期自然失效。
 

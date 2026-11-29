@@ -11,7 +11,7 @@
   失败的照旧记。
 - 会话绑定凭证：mcp 库按 (client_id, subject) 把会话绑到开它的那枚凭证上，换一枚凭证拿同一个会话 id 是 404。
   client_id 取凭证的 SHA-256，subject 是 <scope>/<主体>。
-- 选面：TKOS_WORLD_CONTRACT_VERSION 默认 auto，用调用者的凭证列一个对象，按 scope 认契约版本；本人应用只有 0.3 的面，
+- 选面：WORLD_CONTRACT_VERSION 默认 auto，用调用者的凭证列一个对象，按 scope 认契约版本；本人应用只有 0.3 的面，
   0.2 的 scope 没有工具；只读凭证只留读工具。选出 0.3 的面后再用这枚凭证问一次 GET /v1/world-app/source-notifications/
   connection（A29）：只有明确答 200 且 status 是 not_configured（公司没配飞书适配），tools、reads、posts 才去掉那 11 个
   来源提醒工具；别的答复、答忙、连不上都照旧全列，也不让选面失败。选出来的面按凭证（摘要）与访问级别记 10 分钟
@@ -28,18 +28,18 @@
 - 运行日志同本机入口，按 UTC 日一个文件，各个 Connection（老协议是一个会话，2026-07-28 是一个请求）追加同一个，
   按 session 分得开，另记调用的主体。每个 Connection 第一次列工具时另记一行 tools/list：主体、客户端、凭证的访问级别、契约版本和交给客户端的工具个数
   与名单（排序），不占调用序号，再列不记。
-  只留 30 天（ADR-0017 决定六；TKOS_WORLD_MCP_LOG_RETENTION_DAYS 可改）：开新会话时顺手删掉最后写入早于这个天数的
+  只留 30 天（ADR-0017 决定六；WORLD_MCP_LOG_RETENTION_DAYS 可改）：开新会话时顺手删掉最后写入早于这个天数的
   文件，至多一小时查一次。
 - 转发时 User-Agent 是 world-mcp-remote/<包版本>，后面带握手时客户端报的名字与版本，凭证使用采样分得出客户端。
 
 环境变量：
-- TKOS_WORLD_API_URL：HTTP 面的内部地址；
-- TKOS_WORLD_PUBLIC_URL：对外地址，例如 https://world.example.com。受保护资源是 <对外地址>/app/mcp，授权服务是对外地址本身；
-- TKOS_WORLD_CONTRACT_VERSION：tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto；
-- TKOS_WORLD_MCP_LOG_DIR：运行日志目录，默认 artifacts/world-mcp-runs；
-- TKOS_WORLD_MCP_LOG_RETENTION_DAYS：运行日志留几天，默认 30；
-- TKOS_WORLD_MCP_HOST、TKOS_WORLD_MCP_PORT：监听地址，默认 127.0.0.1:8020；
-- 追踪（发到 Langfuse，默认关）：TKOS_WORLD_MCP_TRACING 与 TKOS_LANGFUSE_*，见 tracing 模块。trace 的入口
+- WORLD_API_URL：HTTP 面的内部地址；
+- WORLD_PUBLIC_URL：对外地址，例如 https://world.example.com。受保护资源是 <对外地址>/app/mcp，授权服务是对外地址本身；
+- WORLD_CONTRACT_VERSION：tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto；
+- WORLD_MCP_LOG_DIR：运行日志目录，默认 artifacts/world-mcp-runs；
+- WORLD_MCP_LOG_RETENTION_DAYS：运行日志留几天，默认 30；
+- WORLD_MCP_HOST、WORLD_MCP_PORT：监听地址，默认 127.0.0.1:8020；
+- 追踪（发到 Langfuse，默认关）：WORLD_MCP_TRACING 与 WORLD_LANGFUSE_*，见 tracing 模块。trace 的入口
   记作 app；开了的，工具调用转给 HTTP 面的请求带 X-Request-ID（就是这次的 trace id）。
 """
 from __future__ import annotations
@@ -400,23 +400,23 @@ def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO
 
 
 def main() -> None:
-    api_url = os.environ.get("TKOS_WORLD_API_URL", "").strip()
-    public_url = os.environ.get("TKOS_WORLD_PUBLIC_URL", "").strip()
+    api_url = os.environ.get("WORLD_API_URL", "").strip()
+    public_url = os.environ.get("WORLD_PUBLIC_URL", "").strip()
     if not api_url or not public_url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
-        print(f"{TOOL} needs TKOS_WORLD_API_URL and an https TKOS_WORLD_PUBLIC_URL.", file=sys.stderr)
+        print(f"{TOOL} needs WORLD_API_URL and an https WORLD_PUBLIC_URL.", file=sys.stderr)
         raise SystemExit(2)
-    version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or AUTO
+    version = os.environ.get("WORLD_CONTRACT_VERSION", "").strip() or AUTO
     if version != AUTO and (version == CONTRACT_VERSIONS[0] or face_for(version) is None):  # 0.1 不上远程
-        print(f"{TOOL}: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS[1:], AUTO))}.",
+        print(f"{TOOL}: WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS[1:], AUTO))}.",
               file=sys.stderr)
         raise SystemExit(2)
-    log_dir = Path(os.environ.get("TKOS_WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
+    log_dir = Path(os.environ.get("WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
     keep_days = log_retention_days()
     import uvicorn
 
     uvicorn.run(create_app(api_url, public_url, log_dir, version, tracing.from_env(), keep_days=keep_days),
-                host=os.environ.get("TKOS_WORLD_MCP_HOST", "127.0.0.1"),
-                port=int(os.environ.get("TKOS_WORLD_MCP_PORT", "8020")), access_log=False)
+                host=os.environ.get("WORLD_MCP_HOST", "127.0.0.1"),
+                port=int(os.environ.get("WORLD_MCP_PORT", "8020")), access_log=False)
 
 
 if __name__ == "__main__":

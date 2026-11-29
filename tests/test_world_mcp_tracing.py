@@ -405,8 +405,8 @@ def test_the_local_entry_names_its_principal_on_the_tool_root(tmp_path, monkeypa
         raise Stop
         yield
 
-    for name, value in (("TKOS_WORLD_API_URL", "https://world.invalid"), ("TKOS_WORLD_AGENT_TOKEN", "fake-local-token"),
-                        ("TKOS_WORLD_CONTRACT_VERSION", "tkos.world/0.3"), ("TKOS_WORLD_MCP_LOG_DIR", str(tmp_path))):
+    for name, value in (("WORLD_API_URL", "https://world.invalid"), ("WORLD_AGENT_TOKEN", "fake-local-token"),
+                        ("WORLD_CONTRACT_VERSION", "tkos.world/0.3"), ("WORLD_MCP_LOG_DIR", str(tmp_path))):
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(server.httpx, "Client",
                         lambda *args, **kwargs: real_client(*args, **kwargs, transport=httpx.MockTransport(world)))

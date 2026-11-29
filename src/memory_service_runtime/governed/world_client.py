@@ -1,7 +1,7 @@
 """world 客户端的分发：服务端镜像留着自己装的那个 wheel（命令行、MCP 与随包的两个 skill），经
 GET /v1/world/client 与 /v1/world/client/wheel 发给持凭证的人与 Agent，world update 据此升级。
 
-wheel 放在 TKOS_WORLD_CLIENT_DIR 指的目录里（镜像里是 /opt/tkos-world-client），只认与本进程同版本的那一个，
+wheel 放在 WORLD_CLIENT_DIR 指的目录里（镜像里是 /opt/world-client），只认与本进程同版本的那一个，
 客户端拿到的就是服务端正在跑的版本。没放（本地开发、不带 wheel 的部署）时两条路由都是 404。
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ DISTRIBUTION = "world-ontology"
 
 def wheel_path() -> Path:
     """本进程同版本的 wheel；没有就 404。"""
-    folder = os.environ.get("TKOS_WORLD_CLIENT_DIR", "").strip()
+    folder = os.environ.get("WORLD_CLIENT_DIR", "").strip()
     path = Path(folder) / f"world_ontology-{metadata.version(DISTRIBUTION)}-py3-none-any.whl"
     if not folder or not path.is_file():
         raise GovernedError("NOT_FOUND", "This deployment offers no world client.", status=404)

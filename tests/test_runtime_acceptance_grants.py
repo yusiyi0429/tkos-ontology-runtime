@@ -94,8 +94,8 @@ class _FakeServer:
 
 def _environment():
     from types import SimpleNamespace
-    return SimpleNamespace(values={"APP_DATABASE_URL": "postgresql://app_role@127.0.0.1/tkos_a1_x",
-                                   "MIGRATION_DATABASE_URL": "postgresql://owner_role@127.0.0.1/tkos_a1_x"})
+    return SimpleNamespace(values={"APP_DATABASE_URL": "postgresql://app_role@127.0.0.1/world_a1_x",
+                                   "MIGRATION_DATABASE_URL": "postgresql://owner_role@127.0.0.1/world_a1_x"})
 
 
 TABLES = ["gov_method_agent_bindings", "gov_objects", "gov_object_revisions", "runtime_tasks",

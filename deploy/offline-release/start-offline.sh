@@ -30,7 +30,7 @@ done
 "${compose[@]}" run --rm --no-deps db-admin verify
 "${compose[@]}" up -d --no-build --pull never --wait runtime-api runtime-worker
 # 远程 MCP（ADR-0017）：env 里给了对外地址才起；没给就照旧四个容器。
-public_url="$(awk -F= '$1 == "TKOS_WORLD_PUBLIC_URL" {print $2}' "${env_file}" | tail -1)"
+public_url="$(awk -F= '$1 == "WORLD_PUBLIC_URL" {print $2}' "${env_file}" | tail -1)"
 if [[ -n "${public_url}" ]]; then
   "${compose[@]}" up -d --no-build --pull never --wait world-mcp
 fi

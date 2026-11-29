@@ -45,7 +45,7 @@
 
 ## 前提
 
-- 隔离验收栈正在运行（项目 `tkos-ontology-runtime-acceptance`），不连 54350/54351。基础 env 为仅本人可读的 `.runtime-acceptance/env.json`（下面写作 `$BASE_ENV`），不要打印 env、DSN 或令牌。
+- 隔离验收栈正在运行（项目 `world-ontology-acceptance`），不连 54350/54351。基础 env 为仅本人可读的 `.runtime-acceptance/env.json`（下面写作 `$BASE_ENV`），不要打印 env、DSN 或令牌。
 - 库用 `acceptance.isolated_db.database` 新建：迁移到这份源码的全部迁移，私有 env 与 `upgrade.json` 交给跑器。开跑前库里不能有 0.3 的行（第 1 场景的检查），所以每次运行换一个新库（同库回归除外）。
 - 输出放在被忽略的目录（`.runtime-acceptance/`、`artifacts/`），不提交。
 

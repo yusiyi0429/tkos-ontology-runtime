@@ -18,7 +18,7 @@ def main():
     args = parser.parse_args()
     env = Environment(args.env_file.resolve())
     database = conninfo_to_dict(env.values["APP_DATABASE_URL"])["dbname"]
-    if not database.startswith("tkos_a1_method_") or args.output.exists():
+    if not database.startswith("world_a1_method_") or args.output.exists():
         raise ValueError("Use an isolated Method database and a fresh output directory")
     root = Path(__file__).resolve().parents[3]
     args.output.mkdir(parents=True, mode=0o700)

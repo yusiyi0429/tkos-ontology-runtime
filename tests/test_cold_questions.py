@@ -507,7 +507,7 @@ def experiment(monkeypatch):
                                                                   tracer_provider=TracerProvider()))
     monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
     monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
-    client = run._client("tkos-test-world-ontology")
+    client = run._client("world-ontology-test")
     assert "LANGFUSE_SECRET_KEY" not in os.environ  # 钥匙不经环境变量
     monkeypatch.setattr(client, "_get_project_id", lambda: "project-test")
     monkeypatch.setattr(client, "create_score", lambda **kwargs: scores.append(kwargs))

@@ -37,7 +37,7 @@ ADR-0017 定了远程 MCP 的登录用邮箱加密码，「飞书登录」留作
 - start 是匿名写库，按来源限流（每分钟 10 次，和登录页同一张表、不同的桶），每次调用顺手删掉过期和用过的待办。callback 在问飞书之前过自己的桶。
 - 飞书的令牌用完就丢，不落库、不进日志、不进 trace；飞书的出错正文不往外带。超时 5 秒，不重试，飞书不可用就照实说，不降级。
 - callback 的查询串带着飞书的授权码，进处理器之前就从请求上拿掉，uvicorn 的访问日志与请求日志只看到空查询串。nginx 的访问日志仍记全量查询串，见「接受的风险」。11/16 起 nginx 对这条回调路径不再记查询串和 Referer，见 `deploy/world-02/nginx/world-02.conf`。
-- 配置三项：`TKOS_FEISHU_APP_ID`、`TKOS_FEISHU_APP_SECRET_FILE`、`TKOS_FEISHU_TENANT_KEY`，加上已有的 `TKOS_WORLD_PUBLIC_URL`。缺一项登录页就不出按钮，默认关。
+- 配置三项：`WORLD_FEISHU_APP_ID`、`WORLD_FEISHU_APP_SECRET_FILE`、`WORLD_FEISHU_TENANT_KEY`，加上已有的 `WORLD_PUBLIC_URL`。缺一项登录页就不出按钮，默认关。
 
 **决定六：密码登录和飞书登录并存一段时间。**
 - 登录页上「用飞书登录」放第一位，邮箱密码留在下面。

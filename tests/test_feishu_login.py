@@ -25,11 +25,11 @@ SECRET = "synthetic-app-secret-not-real"
 
 @pytest.fixture
 def configured(monkeypatch):
-    monkeypatch.setenv("TKOS_FEISHU_APP_ID", "cli_synthetic_login")
-    monkeypatch.setenv("TKOS_FEISHU_APP_SECRET", SECRET)
-    monkeypatch.delenv("TKOS_FEISHU_APP_SECRET_FILE", raising=False)
-    monkeypatch.setenv("TKOS_FEISHU_TENANT_KEY", "synthetic-tenant")
-    monkeypatch.setenv("TKOS_WORLD_PUBLIC_URL", PUBLIC)
+    monkeypatch.setenv("WORLD_FEISHU_APP_ID", "cli_synthetic_login")
+    monkeypatch.setenv("WORLD_FEISHU_APP_SECRET", SECRET)
+    monkeypatch.delenv("WORLD_FEISHU_APP_SECRET_FILE", raising=False)
+    monkeypatch.setenv("WORLD_FEISHU_TENANT_KEY", "synthetic-tenant")
+    monkeypatch.setenv("WORLD_PUBLIC_URL", PUBLIC)
     return feishu_login.settings()
 
 
@@ -57,18 +57,18 @@ def _feishu(user=None, token_status=200, token_body=None, info_status=200):
 
 def test_nothing_is_on_unless_all_three_settings_and_the_public_url_are_given(monkeypatch, configured):
     assert configured.redirect_uri == f"{PUBLIC}/oauth/feishu/callback"
-    for name in ("TKOS_FEISHU_APP_ID", "TKOS_FEISHU_APP_SECRET", "TKOS_FEISHU_TENANT_KEY", "TKOS_WORLD_PUBLIC_URL"):
+    for name in ("WORLD_FEISHU_APP_ID", "WORLD_FEISHU_APP_SECRET", "WORLD_FEISHU_TENANT_KEY", "WORLD_PUBLIC_URL"):
         with monkeypatch.context() as patch:
             patch.delenv(name)
             assert feishu_login.settings() is None, name
 
 
 def test_the_secret_can_come_from_a_file_and_an_unreadable_file_means_off(monkeypatch, configured, tmp_path):
-    monkeypatch.delenv("TKOS_FEISHU_APP_SECRET")
+    monkeypatch.delenv("WORLD_FEISHU_APP_SECRET")
     (tmp_path / "secret").write_text(SECRET + "\n", encoding="utf-8")
-    monkeypatch.setenv("TKOS_FEISHU_APP_SECRET_FILE", str(tmp_path / "secret"))
+    monkeypatch.setenv("WORLD_FEISHU_APP_SECRET_FILE", str(tmp_path / "secret"))
     assert feishu_login.settings().secret == SECRET
-    monkeypatch.setenv("TKOS_FEISHU_APP_SECRET_FILE", str(tmp_path / "missing"))
+    monkeypatch.setenv("WORLD_FEISHU_APP_SECRET_FILE", str(tmp_path / "missing"))
     assert feishu_login.settings() is None
 
 
@@ -126,7 +126,7 @@ def _client():
 def test_the_login_page_has_the_feishu_button_only_when_configured(monkeypatch, configured):
     page = _client().get("/oauth/login", params={"client_id": "c", "state": "agent-state"})
     assert "用飞书登录" in page.text and "/oauth/feishu/start?client_id=c&amp;state=agent-state" in page.text
-    monkeypatch.delenv("TKOS_FEISHU_APP_ID")
+    monkeypatch.delenv("WORLD_FEISHU_APP_ID")
     page = _client().get("/oauth/login", params={"client_id": "c"})
     assert "用飞书登录" not in page.text and "/oauth/feishu" not in page.text
     assert _client().get("/oauth/feishu/start").status_code == 404

@@ -65,7 +65,7 @@ def create(args) -> dict:
         raise ValueError("admin and acceptance PostgreSQL endpoints differ")
     if args.out_env.exists():
         raise ValueError("refusing to overwrite existing private one-off database environment")
-    name = "tkos_a1_" + uuid.uuid4().hex[:16]
+    name = "world_a1_" + uuid.uuid4().hex[:16]
     # Name is generated; this command cannot select/reset an existing database.
     with psycopg.connect(make_conninfo(admin_url, dbname="postgres"), autocommit=True) as conn:
         conn.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(name), sql.Identifier(owner["user"])))
@@ -98,7 +98,7 @@ def create(args) -> dict:
 def upgrade(args) -> dict:
     environment = Environment(args.env_file)
     dbname = conninfo_to_dict(environment.values["MIGRATION_DATABASE_URL"])["dbname"]
-    if not dbname.startswith("tkos_a1_"):
+    if not dbname.startswith("world_a1_"):
         raise ValueError("upgrade helper only accepts its generated one-off databases")
     args.output.mkdir(parents=True, exist_ok=True)
     start = source_manifest(args.source)

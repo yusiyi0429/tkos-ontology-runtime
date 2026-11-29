@@ -17,10 +17,10 @@ ROOT = Path(__file__).resolve().parents[3]
 def run(args):
     env = Environment(args.env_file)
     legacy_env = Environment(args.legacy_env_file)
-    if not conninfo_to_dict(legacy_env.values['APP_DATABASE_URL'])['dbname'].startswith('tkos_a1_a2_a3_'):
+    if not conninfo_to_dict(legacy_env.values['APP_DATABASE_URL'])['dbname'].startswith('world_a1_a2_a3_'):
         raise ValueError('Existing A2/A3 runners require their dedicated isolated database prefix')
     database = conninfo_to_dict(env.values['APP_DATABASE_URL'])['dbname']
-    if not database.startswith('tkos_a1_method_'):
+    if not database.startswith('world_a1_method_'):
         raise ValueError('Method regression requires its new isolated database')
     if args.output.exists() and any(args.output.iterdir()):
         raise ValueError('Preserve previous results: choose fresh output')
@@ -41,7 +41,7 @@ def run(args):
     def execute(item):
         name, command = item
         active_env = legacy_env if name in {'a2', 'a3'} else env
-        child = active_env.child(owner=name=='narrative', updates={'TKOS_LEGACY_ACCEPTANCE_DATABASE': database,
+        child = active_env.child(owner=name=='narrative', updates={'WORLD_LEGACY_ACCEPTANCE_DATABASE': database,
             'APP_DATABASE_URL': active_env.values['APP_DATABASE_URL']})
         result = subprocess.run(command, cwd=ROOT, env=child, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         log = args.private / (name + '.log')

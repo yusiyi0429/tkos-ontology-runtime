@@ -133,7 +133,7 @@ async function main() {
   } });
   if (!['judge', 'screen'].includes(opt.mode)) throw new Error(`--mode 只能是 judge 或 screen：${opt.mode}`);
   const model = opt.model ?? (opt.mode === 'judge' ? 'sonnet' : 'haiku');
-  const claude = process.env.TKOS_CAPTURE_CLAUDE || join(homedir(), '.local', 'bin', 'claude');
+  const claude = process.env.WORLD_CAPTURE_CLAUDE || join(homedir(), '.local', 'bin', 'claude');
 
   const lines = async name => (await readFile(join(opt.data, name), 'utf8')).split('\n').filter(Boolean).map(l => JSON.parse(l));
   const items = await lines('items.jsonl');

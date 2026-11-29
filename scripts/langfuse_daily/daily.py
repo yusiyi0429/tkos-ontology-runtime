@@ -2,7 +2,7 @@
 """world 的 Langfuse 生产数据每日汇总：一天一行、只含计数，长期留着；trace 本身满 30 天由 expire.py 删。
 
 只读：用生产项目的钥匙经公开 API 取那一天 production 环境的节点，只要 FIELDS 那几组字段，不取 io（正文）。
-取数之前先核钥匙所属的项目，不是 tkos-prod-world-ontology 就停（退出码 5），什么都不取、不写，免得拿别的项目的数盖掉汇总。
+取数之前先核钥匙所属的项目，不是 world-ontology-prod 就停（退出码 5），什么都不取、不写，免得拿别的项目的数盖掉汇总。
 
 - 一天是新加坡自然日（lf_common.TZ）。取 startTime 在 [当天 0 点, 次日 0 点 + 1 小时) 的全部节点，按 traceId 归组，
   只算根节点（isRootObservation）落在当天的 trace：跨午夜的子节点靠多取的那一小时收齐，前一天开头的不算进来。
@@ -27,7 +27,7 @@
 拒绝还没收齐的日子（次日 0 点 + 1 小时晚于现在），也拒绝已经进了删除范围的日子（当天 0 点早于现在减 30 天）：
 那天的 trace 可能已被删了一部分，重算会拿残缺的数据盖掉原来那一行。
 
-用法（仓库根目录；钥匙在 ~/.tkos/langfuse/tkos-prod-world-ontology.{public,secret}-key）：
+用法（仓库根目录；钥匙在 ~/.tkos/langfuse/world-ontology-prod.{public,secret}-key）：
 
     uv run python scripts/langfuse_daily/daily.py --data DIR                                    # 昨天
     uv run python scripts/langfuse_daily/daily.py --data DIR --from 2026-11-11 --to 2026-11-18  # 补跑，含两端

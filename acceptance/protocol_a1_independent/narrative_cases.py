@@ -7,7 +7,7 @@ legacy_read_disabled and legacy_registry_version_unknown. Each race freezes
 mode='reject', status and code, or mode='reselect', status=200 plus the three
 unsupported_* fields for the replacement facts. No HTTP result teaches the
 probe its expected error code. Registry changes use the explicitly authorized
-owner append path in a synthetic tkos_a1_* scope, followed by append restoration.
+owner append path in a synthetic world_a1_* scope, followed by append restoration.
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def run_narrative_cases(h, f: dict, *, source: Path, typed_fixture: dict,
         raise NotReady("Narrative binding-race acceptance requires exact P1 and main-contract files")
     source = Path(source).resolve()
     owner_info = conninfo_to_dict(h.env.values["MIGRATION_DATABASE_URL"])
-    if not owner_info.get("dbname", "").startswith("tkos_a1_") \
+    if not owner_info.get("dbname", "").startswith("world_a1_") \
             or typed_fixture.get("record_origin") != "synthetic" \
             or typed_fixture.get("business_success") is not False:
         raise NotReady("Narrative mutation probe requires the current synthetic one-off scope")
@@ -168,8 +168,8 @@ def run_narrative_cases(h, f: dict, *, source: Path, typed_fixture: dict,
         if barrier:
             arguments += ["--paused", str(paused), "--release", str(release), "--barrier-token", token]
         process = h.spawn("narrative-" + label, arguments, updates={"MEMORY_TENANT": f["tenant_id"],
-            "MEMORY_ORG": f["company_id"], "TKOS_NARRATIVE_ENABLED": "1", "TKOS_NARRATIVE_LEGACY_ENABLED": "0",
-            "TKOS_NARRATIVE_COMPRESSION": "none", "TKOS_NARRATIVE_DOMAIN_ID": f["domain_id"]})
+            "MEMORY_ORG": f["company_id"], "WORLD_NARRATIVE_ENABLED": "1", "WORLD_NARRATIVE_LEGACY_ENABLED": "0",
+            "WORLD_NARRATIVE_COMPRESSION": "none", "WORLD_NARRATIVE_DOMAIN_ID": f["domain_id"]})
         processes.append(process)
         def ready_state():
             if ready.exists():

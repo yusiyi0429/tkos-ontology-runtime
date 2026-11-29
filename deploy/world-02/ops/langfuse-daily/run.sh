@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # world 的 Langfuse 生产数据，每天一次：先汇总最近 7 天，再删满 30 天的 trace。主机上装在
-# /srv/app/apps/tkos-prod-world-ontology/ops/langfuse-daily/，由 deploy 的 crontab 跑；crontab 不在这里改。
+# /srv/app/apps/world-ontology-prod/ops/langfuse-daily/，由 deploy 的 crontab 跑；crontab 不在这里改。
 #   定时：新加坡时间 01:30（昨天要到今天 01:00 才收齐，早了 daily.py 拒绝），要在规则分 05:20 开始之前跑完：删除落在
 #   规则分取数和 publish.py 查回执之间时，30 天边上刚删掉 trace 的写入会被当成没有 trace，补建进 rule-scores-backfill。
 # 用正在跑的 runtime-api 同一镜像起一次性容器（daily.py 要 memory_service_runtime、world_mcp 两个包），里面两步：
@@ -22,16 +22,16 @@
 # 首次装：先手动补跑 11/11 起的汇总，再 run.sh --dry-run 看计划，第一次真删之前经本人同意。11/11 那天要在
 # 12/11 0 点（新加坡）之前补完，过了它就进了删除范围，daily.py 不再算。补跑（--to 不给就是到昨天；套着 flock，
 # 别和定时任务同时写同一个月的文件）：
-#   APP=/srv/app/apps/tkos-prod-world-ontology; JOB=$APP/ops/langfuse-daily; KEYS=/home/memory-service/.tkos/langfuse
+#   APP=/srv/app/apps/world-ontology-prod; JOB=$APP/ops/langfuse-daily; KEYS=/home/memory-service/.tkos/langfuse
 #   install -d -m 0770 "$JOB/data"
 #   flock "$JOB/.lock" docker run --rm --entrypoint python --read-only --tmpfs /tmp --network bridge --user "memory-service:$(id -g)" \
 #     -v "$JOB/code:/job/code:ro" -v "$JOB/data:/job/data" \
-#     -v "$JOB/langfuse-public-key:$KEYS/tkos-prod-world-ontology.public-key:ro" \
-#     -v "$JOB/langfuse-secret-key:$KEYS/tkos-prod-world-ontology.secret-key:ro" \
-#     "$(docker inspect -f '{{.Config.Image}}' tkos-prod-world-ontology-runtime-api-1)" \
+#     -v "$JOB/langfuse-public-key:$KEYS/world-ontology-prod.public-key:ro" \
+#     -v "$JOB/langfuse-secret-key:$KEYS/world-ontology-prod.secret-key:ro" \
+#     "$(docker inspect -f '{{.Config.Image}}' world-ontology-prod-runtime-api-1)" \
 #     /job/code/daily.py --data /job/data --from 2026-11-11
 set -euo pipefail
-APP=/srv/app/apps/tkos-prod-world-ontology
+APP=/srv/app/apps/world-ontology-prod
 JOB=$APP/ops/langfuse-daily
 usage() { echo "用法：$0 [--dry-run]" >&2; exit 2; }
 [ $# -le 1 ] || usage
@@ -50,14 +50,14 @@ echo "== $(date -Is) start ${APPLY:-dry-run}"
 # 私钥文件不在时 docker run -v 会在那个路径建一个 root 的空目录，之后放不进私钥：先停
 [ -f "$JOB/langfuse-secret-key" ] || { echo "$(date -Is) 没有 $JOB/langfuse-secret-key（定时任务自己的私钥），没跑"; exit 1; }
 
-IMAGE=$(docker inspect -f '{{.Config.Image}}' tkos-prod-world-ontology-runtime-api-1)
+IMAGE=$(docker inspect -f '{{.Config.Image}}' world-ontology-prod-runtime-api-1)
 KEYS=/home/memory-service/.tkos/langfuse
 FROM=$(TZ=Asia/Singapore date -d '7 days ago' +%F)  # 最近 7 天：新加坡的今天往前 7 天到昨天
 echo "image: $IMAGE summary-from: $FROM"
 docker run --rm --entrypoint sh --read-only --tmpfs /tmp --network bridge --user "memory-service:$(id -g)" \
   -v "$JOB/code:/job/code:ro" -v "$JOB/data:/job/data" \
-  -v "$JOB/langfuse-public-key:$KEYS/tkos-prod-world-ontology.public-key:ro" \
-  -v "$JOB/langfuse-secret-key:$KEYS/tkos-prod-world-ontology.secret-key:ro" \
+  -v "$JOB/langfuse-public-key:$KEYS/world-ontology-prod.public-key:ro" \
+  -v "$JOB/langfuse-secret-key:$KEYS/world-ontology-prod.secret-key:ro" \
   "$IMAGE" -c "set -e
     python /job/code/daily.py --data /job/data --from $FROM
     python /job/code/expire.py --data /job/data $APPLY"

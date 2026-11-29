@@ -88,7 +88,7 @@ def store(monkeypatch):
 
     monkeypatch.setattr(evidence, "object_client", client)
     monkeypatch.setattr(snapshot_storage, "probe_immutability", lambda bucket, c: SimpleNamespace(passed=True))
-    monkeypatch.setenv("TKOS_OBJECT_STORE_BUCKET", "evidence-test-bucket")
+    monkeypatch.setenv("WORLD_OBJECT_STORE_BUCKET", "evidence-test-bucket")
     return fake
 
 

@@ -1,8 +1,8 @@
-"""外接换版套件的镜像引用（2026-11-12 起的新命名）：新版只认 tkos/world-ontology-*，.env 按 digest 锁定、
+"""外接换版套件的镜像引用（2026-11-12 起的新命名）：新版只认 world-ontology/*，.env 按 digest 锁定、
 11/16 起写成 <仓库>:v<版本>-amd64@sha256:<镜像 id>（docker ps 看得出名字和版本），h6 加载后打上这个标签；
-换前那一版（回滚用）按 .env 上现有的写法认，旧名 tkos/ontology-*:world-02-* 也认；h6 停在改 .env、换部署文件那一步时打印的回退命令；
+换前那一版（回滚用）按 .env 上现有的写法认，旧名 world-ontology/ontology-*:world-02-* 也认；h6 停在改 .env、换部署文件那一步时打印的回退命令；
 h1 开头的服务版本预检（A18：新包和线上同一个版本号就停）。不需要数据库，也不起容器（docker、curl 用假的）。
-2026-11-17 起（本人 11/16 定）world-mcp 用 API 镜像的另一个名字 tkos/world-ontology-mcp：.env 多一行 WORLD_MCP_IMAGE，
+2026-11-17 起（本人 11/16 定）world-mcp 用 API 镜像的另一个名字 world-ontology/mcp：.env 多一行 WORLD_MCP_IMAGE，
 换前那一版（20261116.2 及以前的清单没有 images.mcp）没有这一行时，world-mcp 跑的就是 API 那一行。"""
 from __future__ import annotations
 
@@ -31,9 +31,9 @@ WORKER_ID = "sha256:" + "b" * 64
 
 
 VERSION = "0.12.0"
-SHOWN_RUNTIME = f"tkos/world-ontology-runtime:v{VERSION}-amd64@{RUNTIME_ID}"
-SHOWN_WORKER = f"tkos/world-ontology-worker:v{VERSION}-amd64@{WORKER_ID}"
-SHOWN_MCP = f"tkos/world-ontology-mcp:v{VERSION}-amd64@{RUNTIME_ID}"
+SHOWN_RUNTIME = f"world-ontology/runtime:v{VERSION}-amd64@{RUNTIME_ID}"
+SHOWN_WORKER = f"world-ontology/worker:v{VERSION}-amd64@{WORKER_ID}"
+SHOWN_MCP = f"world-ontology/mcp:v{VERSION}-amd64@{RUNTIME_ID}"
 
 
 def new_manifest(path: Path, release: str = "20261112.1", *, version: str | None = VERSION, by_version: bool = False,
@@ -42,8 +42,8 @@ def new_manifest(path: Path, release: str = "20261112.1", *, version: str | None
     True：以后的（标签 v<版本>-amd64、reference <仓库>:v<版本>-amd64@<id>）。mcp=True 另有 images.mcp（id 同 runtime），
     同样的标签写法。"""
     images = {}
-    roles = [("runtime", "tkos/world-ontology-runtime", ids[0]), ("worker", "tkos/world-ontology-worker", ids[1])]
-    for role, repository, image_id in roles + ([("mcp", "tkos/world-ontology-mcp", ids[0])] if mcp else []):
+    roles = [("runtime", "world-ontology/runtime", ids[0]), ("worker", "world-ontology/worker", ids[1])]
+    for role, repository, image_id in roles + ([("mcp", "world-ontology/mcp", ids[0])] if mcp else []):
         tag = f"v{version}-amd64" if by_version else f"{release}-amd64"
         images[role] = {"tag": f"{repository}:{tag}", "id": image_id,
                         "reference": f"{repository}:{tag}@{image_id}" if by_version else f"{repository}@{image_id}",
@@ -58,7 +58,7 @@ def new_manifest(path: Path, release: str = "20261112.1", *, version: str | None
 
 def legacy_manifest(path: Path, release: str = "20261111.2") -> Path:
     """11/11 那版 build_images.py 写的清单（tkos.world-02-build/2），线上现在跑的就是它。"""
-    images = {role: {"tag": f"tkos/ontology-{role}:world-02-{release}-amd64", "id": image_id, "architecture": "amd64"}
+    images = {role: {"tag": f"world-ontology/ontology-{role}:world-02-{release}-amd64", "id": image_id, "architecture": "amd64"}
               for role, image_id in (("runtime", RUNTIME_ID), ("worker", WORKER_ID))}
     path.write_text(json.dumps({"schema_version": "tkos.world-02-build/2", "release": release,
                                 "tag": f"world-02-{release}-amd64", "architecture": "amd64", "images": images}),
@@ -93,48 +93,48 @@ def test_a_new_release_under_the_old_name_is_refused(tmp_path):
 def test_the_previous_release_may_still_carry_the_old_name(tmp_path):
     legacy = str(legacy_manifest(tmp_path / "old.json"))
     assert refs.reference(legacy, "20261111.2", "runtime", allow_legacy=True) == \
-        "tkos/ontology-runtime:world-02-20261111.2-amd64"
+        "world-ontology/ontology-runtime:world-02-20261111.2-amd64"
     assert refs.reference(legacy, "20261111.2", "worker", allow_legacy=True) == \
-        "tkos/ontology-worker:world-02-20261111.2-amd64"
+        "world-ontology/ontology-worker:world-02-20261111.2-amd64"
     current = str(new_manifest(tmp_path / "new.json"))
-    assert refs.reference(current, "20261112.1", "runtime", allow_legacy=True) == f"tkos/world-ontology-runtime@{RUNTIME_ID}"
+    assert refs.reference(current, "20261112.1", "runtime", allow_legacy=True) == f"world-ontology/runtime@{RUNTIME_ID}"
     no_version = str(new_manifest(tmp_path / "nov.json", version=None))
-    assert refs.reference(no_version, "20261112.1", "runtime", allow_legacy=True) == f"tkos/world-ontology-runtime@{RUNTIME_ID}"
+    assert refs.reference(no_version, "20261112.1", "runtime", allow_legacy=True) == f"world-ontology/runtime@{RUNTIME_ID}"
 
 
 @pytest.mark.parametrize(("on_env", "by_version", "expected"), [
     # 今晚：线上 .env 是 11/12–11/16 换上的 <仓库>@<id>
-    (f"tkos/world-ontology-runtime@{RUNTIME_ID}", False, f"tkos/world-ontology-runtime@{RUNTIME_ID}"),
+    (f"world-ontology/runtime@{RUNTIME_ID}", False, f"world-ontology/runtime@{RUNTIME_ID}"),
     # 下一次：线上 .env 是今晚换上的 <仓库>:v<版本>-amd64@<id>，构建清单还是 20261116.1 那种
     (SHOWN_RUNTIME, False, SHOWN_RUNTIME),
     (SHOWN_RUNTIME, True, SHOWN_RUNTIME),
     # 对不上（镜像 id 不同、标签版本不同、只写标签）：给清单原样的 reference，后面的比对会报停
-    (f"tkos/world-ontology-runtime@sha256:{'c' * 64}", False, f"tkos/world-ontology-runtime@{RUNTIME_ID}"),
-    (f"tkos/world-ontology-runtime:v0.11.1-amd64@{RUNTIME_ID}", False, f"tkos/world-ontology-runtime@{RUNTIME_ID}"),
-    ("tkos/world-ontology-runtime:20261112.1-amd64", True, SHOWN_RUNTIME),
+    (f"world-ontology/runtime@sha256:{'c' * 64}", False, f"world-ontology/runtime@{RUNTIME_ID}"),
+    (f"world-ontology/runtime:v0.11.1-amd64@{RUNTIME_ID}", False, f"world-ontology/runtime@{RUNTIME_ID}"),
+    ("world-ontology/runtime:20261112.1-amd64", True, SHOWN_RUNTIME),
 ])
 def test_the_previous_release_is_taken_as_written_on_the_env(tmp_path, on_env, by_version, expected):
     manifest = str(new_manifest(tmp_path / "m.json", by_version=by_version))
     env = env_file(tmp_path / ".env", on_env, SHOWN_WORKER)
     assert refs.reference(manifest, "20261112.1", "runtime", allow_legacy=True, env_path=str(env)) == expected
     assert refs.reference(manifest, "20261112.1", "runtime", allow_legacy=True, env_path=str(tmp_path / "none")) == \
-        (SHOWN_RUNTIME if by_version else f"tkos/world-ontology-runtime@{RUNTIME_ID}")
+        (SHOWN_RUNTIME if by_version else f"world-ontology/runtime@{RUNTIME_ID}")
 
 
 @pytest.mark.parametrize("change", [
     lambda m: m.update(release="20261112.2"),
     lambda m: m.update(architecture="arm64"),
-    lambda m: m["images"]["runtime"].update(tag="tkos/world-ontology-runtime:world-02-20261112.1-amd64"),
-    lambda m: m["images"]["runtime"].update(tag="tkos/world-ontology-runtime:20261112.1-2195811-amd64"),
+    lambda m: m["images"]["runtime"].update(tag="world-ontology/runtime:world-02-20261112.1-amd64"),
+    lambda m: m["images"]["runtime"].update(tag="world-ontology/runtime:20261112.1-2195811-amd64"),
     lambda m: m["images"]["runtime"].update(id="sha256:abc"),
-    lambda m: m["images"]["runtime"].update(reference="tkos/world-ontology-runtime:20261112.1-amd64"),
-    lambda m: m["images"]["runtime"].update(tag="tkos/ontology-runtime-x:20261112.1-amd64"),
+    lambda m: m["images"]["runtime"].update(reference="world-ontology/runtime:20261112.1-amd64"),
+    lambda m: m["images"]["runtime"].update(tag="world-ontology/ontology-runtime-x:20261112.1-amd64"),
     lambda m: m["images"].pop("runtime"),
-    lambda m: m["images"]["runtime"].update(tag="tkos/world-ontology-runtime:v0.12.0-amd64"),   # 标签换了、reference 没跟
-    lambda m: m["images"]["runtime"].update(tag="tkos/world-ontology-runtime:v0.11.1-amd64",
-                                            reference=f"tkos/world-ontology-runtime:v0.11.1-amd64@{RUNTIME_ID}"),
-    lambda m: m["images"]["runtime"].update(tag="tkos/world-ontology-runtime:v0.12.0-arm64",
-                                            reference=f"tkos/world-ontology-runtime:v0.12.0-arm64@{RUNTIME_ID}"),
+    lambda m: m["images"]["runtime"].update(tag="world-ontology/runtime:v0.12.0-amd64"),   # 标签换了、reference 没跟
+    lambda m: m["images"]["runtime"].update(tag="world-ontology/runtime:v0.11.1-amd64",
+                                            reference=f"world-ontology/runtime:v0.11.1-amd64@{RUNTIME_ID}"),
+    lambda m: m["images"]["runtime"].update(tag="world-ontology/runtime:v0.12.0-arm64",
+                                            reference=f"world-ontology/runtime:v0.12.0-arm64@{RUNTIME_ID}"),
 ])
 def test_a_manifest_that_does_not_match_is_refused(tmp_path, change):
     path = new_manifest(tmp_path / "m.json")
@@ -151,7 +151,7 @@ def test_a_missing_manifest_is_refused(tmp_path):
 
 
 def env_file(path: Path, api: str, worker: str, mcp: str | None = None) -> Path:
-    path.write_text(f"COMPOSE_PROJECT_NAME=tkos-prod-world-ontology\n# RUNTIME_API_IMAGE=注释不算\n"
+    path.write_text(f"COMPOSE_PROJECT_NAME=world-ontology-prod\n# RUNTIME_API_IMAGE=注释不算\n"
                     f"RUNTIME_API_IMAGE={api}\nRUNTIME_WORKER_IMAGE={worker}\n"
                     + (f"WORLD_MCP_IMAGE={mcp}\n" if mcp is not None else ""), encoding="utf-8")
     return path
@@ -163,18 +163,18 @@ WANTED = {"runtime": SHOWN_RUNTIME, "worker": SHOWN_WORKER, "mcp": SHOWN_MCP}
 def test_the_env_must_pin_the_new_release_by_digest_under_its_version_tag(tmp_path):
     api, worker, mcp = SHOWN_RUNTIME, SHOWN_WORKER, SHOWN_MCP
     assert refs.env_problems(str(env_file(tmp_path / ".env", api, worker, mcp)), WANTED) == []
-    by_tag = env_file(tmp_path / "tag.env", "tkos/world-ontology-runtime:v0.12.0-amd64", worker, mcp)
+    by_tag = env_file(tmp_path / "tag.env", "world-ontology/runtime:v0.12.0-amd64", worker, mcp)
     assert refs.env_problems(str(by_tag), WANTED) == [
-        "RUNTIME_API_IMAGE 不是 tkos/world-ontology-runtime:v<版本>-amd64@sha256:<镜像 id>：tkos/world-ontology-runtime:v0.12.0-amd64"]
-    for i, wrong in enumerate((f"tkos/world-ontology-runtime@{RUNTIME_ID}",                      # 11/12–11/16 的写法
-                               f"tkos/world-ontology-runtime:20261112.1-amd64@{RUNTIME_ID}",     # 带内部构建号
-                               f"tkos/world-ontology-runtime:v0.12.0-arm64@{RUNTIME_ID}",
-                               f"tkos/ontology-runtime:v0.12.0-amd64@{RUNTIME_ID}")):
+        "RUNTIME_API_IMAGE 不是 world-ontology/runtime:v<版本>-amd64@sha256:<镜像 id>：world-ontology/runtime:v0.12.0-amd64"]
+    for i, wrong in enumerate((f"world-ontology/runtime@{RUNTIME_ID}",                      # 11/12–11/16 的写法
+                               f"world-ontology/runtime:20261112.1-amd64@{RUNTIME_ID}",     # 带内部构建号
+                               f"world-ontology/runtime:v0.12.0-arm64@{RUNTIME_ID}",
+                               f"world-ontology/ontology-runtime:v0.12.0-amd64@{RUNTIME_ID}")):
         problems = refs.env_problems(str(env_file(tmp_path / f"wrong{i}.env", wrong, worker, mcp)), WANTED)
-        assert problems == [f"RUNTIME_API_IMAGE 不是 tkos/world-ontology-runtime:v<版本>-amd64@sha256:<镜像 id>：{wrong}"]
-    other = env_file(tmp_path / "other.env", api, f"tkos/world-ontology-worker:v0.12.0-amd64@sha256:{'c' * 64}", mcp)
+        assert problems == [f"RUNTIME_API_IMAGE 不是 world-ontology/runtime:v<版本>-amd64@sha256:<镜像 id>：{wrong}"]
+    other = env_file(tmp_path / "other.env", api, f"world-ontology/worker:v0.12.0-amd64@sha256:{'c' * 64}", mcp)
     assert refs.env_problems(str(other), WANTED)[0].startswith("RUNTIME_WORKER_IMAGE 不是这一版")
-    older = env_file(tmp_path / "older.env", api, f"tkos/world-ontology-worker:v0.11.1-amd64@{WORKER_ID}", mcp)
+    older = env_file(tmp_path / "older.env", api, f"world-ontology/worker:v0.11.1-amd64@{WORKER_ID}", mcp)
     assert refs.env_problems(str(older), WANTED)[0].startswith("RUNTIME_WORKER_IMAGE 不是这一版")
     twice = tmp_path / "twice.env"
     twice.write_text(env_file(tmp_path / "x.env", api, worker, mcp).read_text() + f"RUNTIME_API_IMAGE={api}\n",
@@ -184,10 +184,10 @@ def test_the_env_must_pin_the_new_release_by_digest_under_its_version_tag(tmp_pa
 
 @pytest.mark.parametrize(("mcp", "problem"), [
     (None, "WORLD_MCP_IMAGE 有 0 行"),                                       # 新版 .env 必须有恰好一行
-    (SHOWN_RUNTIME, f"WORLD_MCP_IMAGE 不是 tkos/world-ontology-mcp:v<版本>-amd64@sha256:<镜像 id>：{SHOWN_RUNTIME}"),
-    (f"tkos/world-ontology-mcp@{RUNTIME_ID}",
-     f"WORLD_MCP_IMAGE 不是 tkos/world-ontology-mcp:v<版本>-amd64@sha256:<镜像 id>：tkos/world-ontology-mcp@{RUNTIME_ID}"),
-    (f"tkos/world-ontology-mcp:v0.12.0-amd64@{WORKER_ID}", "WORLD_MCP_IMAGE 不是这一版"),
+    (SHOWN_RUNTIME, f"WORLD_MCP_IMAGE 不是 world-ontology/mcp:v<版本>-amd64@sha256:<镜像 id>：{SHOWN_RUNTIME}"),
+    (f"world-ontology/mcp@{RUNTIME_ID}",
+     f"WORLD_MCP_IMAGE 不是 world-ontology/mcp:v<版本>-amd64@sha256:<镜像 id>：world-ontology/mcp@{RUNTIME_ID}"),
+    (f"world-ontology/mcp:v0.12.0-amd64@{WORKER_ID}", "WORLD_MCP_IMAGE 不是这一版"),
 ])
 def test_the_env_must_name_world_mcp_on_its_own_line(tmp_path, mcp, problem):
     problems = refs.env_problems(str(env_file(tmp_path / ".env", SHOWN_RUNTIME, SHOWN_WORKER, mcp)), WANTED)
@@ -213,7 +213,7 @@ def test_a_new_release_without_the_world_mcp_name_is_refused(tmp_path):
 def test_a_world_mcp_name_on_another_image_is_refused(tmp_path):
     path = new_manifest(tmp_path / "m.json", by_version=True, mcp=True)
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    manifest["images"]["mcp"].update(id=WORKER_ID, reference=f"tkos/world-ontology-mcp:v{VERSION}-amd64@{WORKER_ID}")
+    manifest["images"]["mcp"].update(id=WORKER_ID, reference=f"world-ontology/mcp:v{VERSION}-amd64@{WORKER_ID}")
     path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(refs.Refused, match="runtime"):
         refs.reference(str(path), "20261112.1", "mcp", allow_legacy=False)
@@ -227,7 +227,7 @@ def test_a_world_mcp_name_on_another_image_is_refused(tmp_path):
     # 再下一次：换前那一版有 images.mcp，.env 上就是它
     (True, SHOWN_MCP, SHOWN_MCP),
     # 对不上（镜像 id 不同）：给清单原样的 reference，后面的比对会报停
-    (True, f"tkos/world-ontology-mcp:v{VERSION}-amd64@{WORKER_ID}", SHOWN_MCP),
+    (True, f"world-ontology/mcp:v{VERSION}-amd64@{WORKER_ID}", SHOWN_MCP),
 ])
 def test_the_previous_world_mcp_is_what_it_runs_now(tmp_path, mcp_in_manifest, on_env, expected):
     manifest = str(new_manifest(tmp_path / "m.json", by_version=True, mcp=mcp_in_manifest))
@@ -237,8 +237,8 @@ def test_the_previous_world_mcp_is_what_it_runs_now(tmp_path, mcp_in_manifest, o
 
 def test_the_previous_world_mcp_of_an_old_named_release_is_its_api_tag(tmp_path):
     legacy = str(legacy_manifest(tmp_path / "old.json"))
-    legacy_api = "tkos/ontology-runtime:world-02-20261111.2-amd64"
-    env = env_file(tmp_path / ".env", legacy_api, "tkos/ontology-worker:world-02-20261111.2-amd64")
+    legacy_api = "world-ontology/ontology-runtime:world-02-20261111.2-amd64"
+    env = env_file(tmp_path / ".env", legacy_api, "world-ontology/ontology-worker:world-02-20261111.2-amd64")
     assert refs.reference(legacy, "20261111.2", "mcp", allow_legacy=True, env_path=str(env)) == legacy_api
     assert refs.reference(legacy, "20261111.2", "mcp", allow_legacy=True) == legacy_api
     with_mcp = str(new_manifest(tmp_path / "m.json", by_version=True, mcp=True))
@@ -279,7 +279,7 @@ def kit(tmp_path: Path, mode: str = "swap") -> Path:
         (app / "releases" / release / "build").mkdir(parents=True)
         writer(app / "releases" / release / "build" / "build-manifest.json")
     (app / ".env").write_text("RUNTIME_HTTP_PORT=8050\nWORLD_MCP_HTTP_PORT=8051\n", encoding="utf-8")
-    values = {"MODE": mode, "APP": str(app), "PROJECT": "tkos-prod-world-ontology", "RELEASE": "20261112.1",
+    values = {"MODE": mode, "APP": str(app), "PROJECT": "world-ontology-prod", "RELEASE": "20261112.1",
               "COMMIT": "0" * 40, "ROWS_BEFORE": "1", "HEAD_BEFORE": "x", "ROWS_AFTER": "1", "HEAD_AFTER": "x",
               "TABLES_AFTER": "1", "FORCED_AFTER": "1", "OPENAPI_VERSION": "0.10.0", "BASELINE_FINGERPRINT": "f"}
     if mode == "swap":
@@ -301,8 +301,8 @@ def test_lib_takes_the_new_reference_from_build_and_the_rollback_one_from_prev_b
     assert done.stdout.splitlines() == [
         SHOWN_RUNTIME, SHOWN_WORKER, SHOWN_MCP,
         # 旧名那一版没有 world-mcp 的名字，.env 也没有那一行：world-mcp 跑的就是 API 的旧名标签
-        "tkos/ontology-runtime:world-02-20261111.2-amd64", "tkos/ontology-worker:world-02-20261111.2-amd64",
-        "tkos/ontology-runtime:world-02-20261111.2-amd64"]
+        "world-ontology/ontology-runtime:world-02-20261111.2-amd64", "world-ontology/ontology-worker:world-02-20261111.2-amd64",
+        "world-ontology/ontology-runtime:world-02-20261111.2-amd64"]
 
 
 def test_lib_takes_the_rollback_reference_as_written_on_the_live_env(tmp_path):
@@ -312,12 +312,12 @@ def test_lib_takes_the_rollback_reference_as_written_on_the_live_env(tmp_path):
     new_manifest(tmp_path / "app" / "releases" / "world-02-20261111.2" / "build" / "build-manifest.json", "20261111.2",
                  version="0.11.1", ids=prev_ids)
     env = tmp_path / "app" / ".env"
-    env.write_text(env.read_text(encoding="utf-8") + f"RUNTIME_API_IMAGE=tkos/world-ontology-runtime@{prev_ids[0]}\n"
-                   f"RUNTIME_WORKER_IMAGE=tkos/world-ontology-worker:v0.11.1-amd64@{prev_ids[1]}\n", encoding="utf-8")
+    env.write_text(env.read_text(encoding="utf-8") + f"RUNTIME_API_IMAGE=world-ontology/runtime@{prev_ids[0]}\n"
+                   f"RUNTIME_WORKER_IMAGE=world-ontology/worker:v0.11.1-amd64@{prev_ids[1]}\n", encoding="utf-8")
     done = source_lib(host, 'printf "%s\\n" "$RUNTIME_OLD" "$WORKER_OLD"')
     assert done.returncode == 0, done.stdout + done.stderr
-    assert done.stdout.splitlines() == [f"tkos/world-ontology-runtime@{prev_ids[0]}",
-                                        f"tkos/world-ontology-worker:v0.11.1-amd64@{prev_ids[1]}"]
+    assert done.stdout.splitlines() == [f"world-ontology/runtime@{prev_ids[0]}",
+                                        f"world-ontology/worker:v0.11.1-amd64@{prev_ids[1]}"]
 
 
 def test_lib_leaves_the_new_reference_empty_when_the_new_build_has_the_old_name(tmp_path):
@@ -325,7 +325,7 @@ def test_lib_leaves_the_new_reference_empty_when_the_new_build_has_the_old_name(
     legacy_manifest(tmp_path / "app" / "releases" / "20261112.1" / "build" / "build-manifest.json", "20261112.1")
     done = source_lib(host, 'printf "[%s][%s]\\n" "$RUNTIME_NEW" "$RUNTIME_OLD"')
     assert done.returncode == 0, done.stdout + done.stderr
-    assert done.stdout == "[][tkos/ontology-runtime:world-02-20261111.2-amd64]\n"
+    assert done.stdout == "[][world-ontology/ontology-runtime:world-02-20261111.2-amd64]\n"
     assert "旧名" in done.stderr
 
 
@@ -343,8 +343,8 @@ def test_lib_keeps_the_cutover_names(tmp_path):
                       'printf "%s|%s|%s|%s\\n" "$RUNTIME_NEW" "$WORKER_NEW" "$MCP_NEW" "$RUNTIME_OLD"')
     assert done.returncode == 0, done.stdout + done.stderr
     # cutover 的 .env 没有 WORLD_MCP_IMAGE：world-mcp 跑 API 那一行
-    assert done.stdout == ("tkos/ontology-runtime:world-02-20261112.1-amd64|tkos/ontology-worker:world-02-20261112.1-amd64|"
-                           "tkos/ontology-runtime:world-02-20261112.1-amd64|\n")
+    assert done.stdout == ("world-ontology/ontology-runtime:world-02-20261112.1-amd64|world-ontology/ontology-worker:world-02-20261112.1-amd64|"
+                           "world-ontology/ontology-runtime:world-02-20261112.1-amd64|\n")
 
 
 FAKE_DOCKER = """#!/bin/sh
@@ -357,13 +357,13 @@ echo "Error response from daemon: No such image: $3" >&2; exit 1
 
 @pytest.mark.parametrize(("known", "probe", "ok"), [
     # containerd 镜像库：标签和 <仓库>@<镜像 id> 都找得到（11/12 本机实测的行为）
-    ([("tkos/ontology-runtime:world-02-20261111.2-amd64", RUNTIME_ID), (f"tkos/ontology-runtime@{RUNTIME_ID}", RUNTIME_ID)],
-     "tkos/ontology-runtime:world-02-20261111.2-amd64", True),
-    ([(f"tkos/world-ontology-runtime@{RUNTIME_ID}", RUNTIME_ID)], f"tkos/world-ontology-runtime@{RUNTIME_ID}", True),
-    ([(SHOWN_RUNTIME, RUNTIME_ID), (f"tkos/world-ontology-runtime@{RUNTIME_ID}", RUNTIME_ID)], SHOWN_RUNTIME, True),
+    ([("world-ontology/ontology-runtime:world-02-20261111.2-amd64", RUNTIME_ID), (f"world-ontology/ontology-runtime@{RUNTIME_ID}", RUNTIME_ID)],
+     "world-ontology/ontology-runtime:world-02-20261111.2-amd64", True),
+    ([(f"world-ontology/runtime@{RUNTIME_ID}", RUNTIME_ID)], f"world-ontology/runtime@{RUNTIME_ID}", True),
+    ([(SHOWN_RUNTIME, RUNTIME_ID), (f"world-ontology/runtime@{RUNTIME_ID}", RUNTIME_ID)], SHOWN_RUNTIME, True),
     # graphdriver 镜像库：docker load 之后只有标签，按 digest 找不到
-    ([("tkos/ontology-runtime:world-02-20261111.2-amd64", RUNTIME_ID)], "tkos/ontology-runtime:world-02-20261111.2-amd64", False),
-    ([], "tkos/ontology-runtime:world-02-20261111.2-amd64", False),
+    ([("world-ontology/ontology-runtime:world-02-20261111.2-amd64", RUNTIME_ID)], "world-ontology/ontology-runtime:world-02-20261111.2-amd64", False),
+    ([], "world-ontology/ontology-runtime:world-02-20261111.2-amd64", False),
 ])
 def test_digest_lookup_probe(tmp_path, known, probe, ok):
     host = kit(tmp_path)
@@ -394,8 +394,8 @@ def test_kit_scripts_parse(script):
 # 照提示的命令做，.env 和部署文件都要回到换前。只拷回 .env 不够：新部署文件的 db-backup 用 .env 里的 API 镜像，
 # 20261111.2 的 API 镜像不带 PG 客户端，h1、h2 都会失败。用假 docker 真跑 h6 的 swap，让它停在预检。
 
-PREV_RUNTIME = "tkos/ontology-runtime:world-02-20261111.2-amd64"
-PREV_WORKER = "tkos/ontology-worker:world-02-20261111.2-amd64"
+PREV_RUNTIME = "world-ontology/ontology-runtime:world-02-20261111.2-amd64"
+PREV_WORKER = "world-ontology/ontology-worker:world-02-20261111.2-amd64"
 SWAP_COMMIT = "1" * 40
 
 FAKE_DOCKER_FOR_H6 = """#!/usr/bin/env python3
@@ -435,7 +435,7 @@ else:
 
 NEW_DEPLOY = {"compose.yaml": "services: {}  # 新版\n", "db_admin.py": "# 新版\n", "db_backup.sh": "# 新版\n"}
 OLD_DEPLOY = {name: text.replace("新版", "现行") for name, text in NEW_DEPLOY.items()}
-OLD_ENV = (f"COMPOSE_PROJECT_NAME=tkos-prod-world-ontology\nRUNTIME_API_IMAGE={PREV_RUNTIME}\n"
+OLD_ENV = (f"COMPOSE_PROJECT_NAME=world-ontology-prod\nRUNTIME_API_IMAGE={PREV_RUNTIME}\n"
            f"RUNTIME_WORKER_IMAGE={PREV_WORKER}\nRUNTIME_HTTP_PORT=8050\nWORLD_MCP_HTTP_PORT=8051\n")
 
 
@@ -450,7 +450,7 @@ def tar_gz(path: Path, files: dict[str, str]) -> None:
 
 PREV_IDS = ("sha256:" + "c" * 64, "sha256:" + "d" * 64)
 # 今晚的情形：换前那一版是 11/12 以后的新命名构建，.env 是 <仓库>@<镜像 id>
-PREV_BY_DIGEST = (f"tkos/world-ontology-runtime@{PREV_IDS[0]}", f"tkos/world-ontology-worker@{PREV_IDS[1]}")
+PREV_BY_DIGEST = (f"world-ontology/runtime@{PREV_IDS[0]}", f"world-ontology/worker@{PREV_IDS[1]}")
 
 
 def seal(backup: Path) -> None:
@@ -513,7 +513,7 @@ def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool
     seal(backup)
     an_hour_ago = time.time() - 3600
     os.utime(host / "h6-swap.sh", (an_hour_ago, an_hour_ago))  # h6 要一份比它新的备份
-    values = {"MODE": "swap", "APP": app, "PROJECT": "tkos-prod-world-ontology", "RELEASE": release,
+    values = {"MODE": "swap", "APP": app, "PROJECT": "world-ontology-prod", "RELEASE": release,
               "COMMIT": SWAP_COMMIT, "ROWS_BEFORE": 1, "HEAD_BEFORE": "0001_x.sql", "ROWS_AFTER": 1,
               "HEAD_AFTER": "0001_x.sql", "TABLES_AFTER": 1, "FORCED_AFTER": 1, "OPENAPI_VERSION": "0.10.0",
               "PREV_RELEASE": "20261111.2", "PREV_BUILD": prev_build, "BUILD": build, "SRC": build.parent / "src"}
@@ -522,7 +522,7 @@ def swap_host(tmp_path: Path, current_deploy: dict[str, str], preflight_ok: bool
     for role, image_id, shown in (("runtime", RUNTIME_ID, SHOWN_RUNTIME), ("worker", WORKER_ID, SHOWN_WORKER),
                                   ("mcp", RUNTIME_ID, SHOWN_MCP)):
         # docker load 进来的是 <仓库>:<发布号>-amd64；带 digest 的引用不看标签、按 digest 就找得到（本机 docker 29 实测）
-        images[f"tkos/world-ontology-{role}:{release}-amd64"] = images[f"tkos/world-ontology-{role}@{image_id}"] = image_id
+        images[f"world-ontology/{role}:{release}-amd64"] = images[f"world-ontology/{role}@{image_id}"] = image_id
         images[shown] = image_id
     images |= images_extra or {}
     state = {"app": str(app), "images": images, "migrations": "1 0001_x.sql", "preflight_ok": preflight_ok,
@@ -844,7 +844,7 @@ def test_h6_tags_the_loaded_images_and_pins_the_env_from_the_live_digest_referen
     # 换前没有 WORLD_MCP_IMAGE：两行改写、补上第三行
     assert after == before.replace(PREV_BY_DIGEST[0], SHOWN_RUNTIME).replace(PREV_BY_DIGEST[1], SHOWN_WORKER) + \
         f"WORLD_MCP_IMAGE={SHOWN_MCP}\n"
-    assert "RUNTIME_API_IMAGE=tkos/world-ontology-runtime:v0.12.0-amd64@sha256:" in after
+    assert "RUNTIME_API_IMAGE=world-ontology/runtime:v0.12.0-amd64@sha256:" in after
     assert ".env 换了三行（WORLD_MCP_IMAGE 是新补的" in output
     done = subprocess.run(["bash", "-c", command], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
@@ -856,11 +856,11 @@ def test_h6_moves_a_version_tag_that_points_at_another_build(tmp_path):
     other = "sha256:" + "e" * 64
     name = SHOWN_RUNTIME.split("@")[0]
     host, _, env = swap_host(tmp_path, NEW_DEPLOY, prev=PREV_BY_DIGEST,
-                             images_extra={name: other, "tkos/world-ontology-runtime:v0.12.0-amd64-release": other})
+                             images_extra={name: other, "world-ontology/runtime:v0.12.0-amd64-release": other})
     output, _ = stop_at_preflight(host, env)
     assert f"打上标签：{name} → {RUNTIME_ID[7:19]}（原来指向 {other[7:19]}，已改指这一版）" in output
     images = tagged_state(tmp_path)["images"]
-    assert images[name] == RUNTIME_ID and images["tkos/world-ontology-runtime:v0.12.0-amd64-release"] == other
+    assert images[name] == RUNTIME_ID and images["world-ontology/runtime:v0.12.0-amd64-release"] == other
 
 
 def test_h6_skips_a_version_tag_already_on_this_build(tmp_path):
@@ -873,7 +873,7 @@ def test_h6_skips_a_version_tag_already_on_this_build(tmp_path):
 
 def test_h6_next_swap_accepts_the_version_tagged_env_it_left_tonight(tmp_path):
     # 下一次换版：换前 .env 与容器是今晚换上的 <仓库>:v<版本>-amd64@<镜像 id>，换前那版的清单还是 20261116.1 那种
-    prev = (f"tkos/world-ontology-runtime:v0.11.1-amd64@{PREV_IDS[0]}", f"tkos/world-ontology-worker:v0.11.1-amd64@{PREV_IDS[1]}")
+    prev = (f"world-ontology/runtime:v0.11.1-amd64@{PREV_IDS[0]}", f"world-ontology/worker:v0.11.1-amd64@{PREV_IDS[1]}")
     host, app, env = swap_host(tmp_path, NEW_DEPLOY, prev=prev)
     before = (app / ".env").read_text(encoding="utf-8")
     output, command = stop_at_preflight(host, env)
@@ -885,9 +885,9 @@ def test_h6_next_swap_accepts_the_version_tagged_env_it_left_tonight(tmp_path):
     assert (app / ".env").read_text(encoding="utf-8") == before          # 拷回的旧 .env 没有那一行，compose 照旧用 API 的
 
 
-PREV_TAGGED = (f"tkos/world-ontology-runtime:v0.11.1-amd64@{PREV_IDS[0]}",
-               f"tkos/world-ontology-worker:v0.11.1-amd64@{PREV_IDS[1]}")
-PREV_MCP = f"tkos/world-ontology-mcp:v0.11.1-amd64@{PREV_IDS[0]}"
+PREV_TAGGED = (f"world-ontology/runtime:v0.11.1-amd64@{PREV_IDS[0]}",
+               f"world-ontology/worker:v0.11.1-amd64@{PREV_IDS[1]}")
+PREV_MCP = f"world-ontology/mcp:v0.11.1-amd64@{PREV_IDS[0]}"
 
 
 def test_h6_rewrites_the_world_mcp_line_the_live_env_already_has(tmp_path):
@@ -907,14 +907,14 @@ def test_h6_rewrites_the_world_mcp_line_the_live_env_already_has(tmp_path):
 
 def test_h6_stops_before_touching_the_env_when_the_live_env_is_not_the_previous_release(tmp_path):
     # .env 上是另一份镜像（id 不是换前那一版清单里的）：第 0 步就停，什么都没改
-    host, app, env = swap_host(tmp_path, NEW_DEPLOY, prev=(f"tkos/world-ontology-runtime@sha256:{'f' * 64}", PREV_BY_DIGEST[1]))
+    host, app, env = swap_host(tmp_path, NEW_DEPLOY, prev=(f"world-ontology/runtime@sha256:{'f' * 64}", PREV_BY_DIGEST[1]))
     before = (app / ".env").read_text(encoding="utf-8")
     done = subprocess.run(["bash", str(host / "h6-swap.sh")], capture_output=True, text=True, check=False, env=env)
     assert done.returncode == 2 and "（阶段 guards）" in done.stdout and "回退：什么都没改。" in done.stdout, done.stdout
     assert (app / ".env").read_text(encoding="utf-8") == before
 
 
-@pytest.mark.parametrize("mcp_container", [PREV_TAGGED[0], f"tkos/world-ontology-mcp:v0.11.1-amd64@sha256:{'f' * 64}"],
+@pytest.mark.parametrize("mcp_container", [PREV_TAGGED[0], f"world-ontology/mcp:v0.11.1-amd64@sha256:{'f' * 64}"],
                          ids=["runs-the-api-line", "runs-another-image"])
 def test_h6_stops_when_world_mcp_does_not_run_what_the_env_names(tmp_path, mcp_container):
     # .env 有 WORLD_MCP_IMAGE，world-mcp 容器却跑着别的（API 那一行、另一份镜像）：第 0 步就停
@@ -938,9 +938,9 @@ case "$4" in *Config.Image*) echo "$CONFIG_IMAGE" ;; *) echo "$IMAGE_ID" ;; esac
     (SHOWN_RUNTIME, RUNTIME_ID, SHOWN_RUNTIME, True),                        # docker 29 + compose：原样保留（本机实测）
     (SHOWN_RUNTIME.split("@")[0], RUNTIME_ID, SHOWN_RUNTIME, True),          # 只剩 <仓库>:<标签>，镜像 id 对得上
     (SHOWN_RUNTIME.split("@")[0], WORKER_ID, SHOWN_RUNTIME, False),          # 只剩标签，镜像 id 不是这一版
-    (f"tkos/world-ontology-runtime@{RUNTIME_ID}", RUNTIME_ID, SHOWN_RUNTIME, False),
+    (f"world-ontology/runtime@{RUNTIME_ID}", RUNTIME_ID, SHOWN_RUNTIME, False),
     (PREV_BY_DIGEST[0], PREV_IDS[0], PREV_BY_DIGEST[0], True),               # 换前那一版的写法照旧要逐字相同
-    ("tkos/world-ontology-runtime", PREV_IDS[0], PREV_BY_DIGEST[0], False),
+    ("world-ontology/runtime", PREV_IDS[0], PREV_BY_DIGEST[0], False),
     (PREV_RUNTIME, PREV_IDS[0], PREV_RUNTIME, True),
 ])
 def test_image_is_accepts_the_pinned_reference_or_its_tag_with_the_same_image(tmp_path, config_image, image_id, want, ok):
@@ -982,8 +982,8 @@ elif args[:2] == ["image", "inspect"] and args[2] in state["images"]:
 else:
     sys.exit(1)
 """
-LEGACY_API = "tkos/ontology-runtime:world-02-20261111.2-amd64"
-LEGACY_WORKER = "tkos/ontology-worker:world-02-20261111.2-amd64"
+LEGACY_API = "world-ontology/ontology-runtime:world-02-20261111.2-amd64"
+LEGACY_WORKER = "world-ontology/ontology-worker:world-02-20261111.2-amd64"
 
 
 def running(config: str, image_id: str, shown: str | None = None) -> dict:
@@ -1003,7 +1003,7 @@ def containers_host(tmp_path: Path, script: str, env_lines: dict[str, str], cont
     if prev_mcp:
         new_manifest(app / "releases" / "world-02-20261111.2" / "build" / "build-manifest.json", "20261111.2",
                      version="0.11.1", ids=PREV_IDS, mcp=True)
-    (app / ".env").write_text(f"COMPOSE_PROJECT_NAME=tkos-prod-world-ontology\nRUNTIME_HTTP_PORT=8050\n"
+    (app / ".env").write_text(f"COMPOSE_PROJECT_NAME=world-ontology-prod\nRUNTIME_HTTP_PORT=8050\n"
                               + "".join(f"{k}={v}\n" for k, v in env_lines.items()), encoding="utf-8")
     (app / ".env").chmod(0o600)
     bin_dir = tmp_path / "bin"
@@ -1011,7 +1011,7 @@ def containers_host(tmp_path: Path, script: str, env_lines: dict[str, str], cont
     for name, body in (("docker", FAKE_DOCKER_CONTAINERS), ("curl", FAKE_CURL)):
         (bin_dir / name).write_text(body, encoding="utf-8")
         (bin_dir / name).chmod(0o755)
-    state = {"project": "tkos-prod-world-ontology", "app": str(app), "containers": containers,
+    state = {"project": "world-ontology-prod", "app": str(app), "containers": containers,
              "images": {c["config"]: c["id"] for c in containers.values()}}
     (tmp_path / "state.json").write_text(json.dumps(state), encoding="utf-8")
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_STATE": str(tmp_path / "state.json"),
@@ -1022,7 +1022,7 @@ def containers_host(tmp_path: Path, script: str, env_lines: dict[str, str], cont
 @pytest.mark.parametrize(("prev_mcp", "mcp_runs", "good"), [
     # 下一次换版：换前没有 world-mcp 的名字，.env 没有那一行，world-mcp 跑 API 那一行
     (False, LEGACY_API, True),
-    (False, f"tkos/world-ontology-mcp:v0.11.1-amd64@{PREV_IDS[0]}", False),
+    (False, f"world-ontology/mcp:v0.11.1-amd64@{PREV_IDS[0]}", False),
     # 再下一次：.env 有 WORLD_MCP_IMAGE，world-mcp 跑它；跑 API 那一行就不对
     (True, PREV_MCP, True),
     (True, PREV_TAGGED[0], False),
@@ -1057,7 +1057,7 @@ def test_h7_finds_world_mcp_on_its_own_name(tmp_path):
     done = containers_host(tmp_path, "h7-verify.sh", NEW_ENV, after_swap(running(SHOWN_MCP, RUNTIME_ID)))
     out = done.stdout
     assert "== 1 容器" in out, out + done.stderr
-    assert f"world-mcp-1 tkos/world-ontology-mcp:v{VERSION}-amd64 Up" in out
+    assert f"world-mcp-1 world-ontology/mcp:v{VERSION}-amd64 Up" in out
     assert "FAIL 容器" not in out and "FAIL .env" not in out and "注意：" not in out, out
 
 
@@ -1072,39 +1072,39 @@ def test_h7_fails_a_world_mcp_left_on_the_api_line(tmp_path):
 
 
 def test_h7_notes_a_world_mcp_shown_only_by_image_id(tmp_path):
-    # 主机上 tkos/world-ontology-mcp 没有指向这个镜像的标签：服务照常，docker ps 只显示镜像 id（本机 docker 29 实测），只提示
+    # 主机上 world-ontology/mcp 没有指向这个镜像的标签：服务照常，docker ps 只显示镜像 id（本机 docker 29 实测），只提示
     mcp = running(SHOWN_MCP, RUNTIME_ID, shown=RUNTIME_ID[7:19])
     done = containers_host(tmp_path, "h7-verify.sh", NEW_ENV, after_swap(mcp))
     out = done.stdout
-    assert f"注意：world-mcp 在 docker ps 上显示 {RUNTIME_ID[7:19]}，不是 tkos/world-ontology-mcp:v{VERSION}-amd64" in out, out
+    assert f"注意：world-mcp 在 docker ps 上显示 {RUNTIME_ID[7:19]}，不是 world-ontology/mcp:v{VERSION}-amd64" in out, out
     assert "FAIL 容器 world-mcp" not in out and "FAIL .env" not in out, out
 
 
 # ---- 生产镜像引用的写法只在 image_refs.py 定：reference_for 拼，reference_problem 核 ------------------------------------
 
 def test_the_one_reference_shape_round_trips():
-    for repository, image_id in (("tkos/world-ontology-runtime", RUNTIME_ID), ("tkos/world-ontology-mcp", RUNTIME_ID)):
+    for repository, image_id in (("world-ontology/runtime", RUNTIME_ID), ("world-ontology/mcp", RUNTIME_ID)):
         value = refs.reference_for(repository, VERSION, image_id)
         assert value == f"{repository}:v{VERSION}-amd64@{image_id}"
         assert refs.reference_problem(value, repository) is None
-    arm = refs.reference_for("tkos/world-ontology-worker", "1.2.30", WORKER_ID, "arm64")
-    assert arm == f"tkos/world-ontology-worker:v1.2.30-arm64@{WORKER_ID}"
-    assert refs.reference_problem(arm, "tkos/world-ontology-worker", "arm64") is None
+    arm = refs.reference_for("world-ontology/worker", "1.2.30", WORKER_ID, "arm64")
+    assert arm == f"world-ontology/worker:v1.2.30-arm64@{WORKER_ID}"
+    assert refs.reference_problem(arm, "world-ontology/worker", "arm64") is None
 
 
 @pytest.mark.parametrize("value", [
-    f"tkos/world-ontology-runtime@{RUNTIME_ID}",                      # 11/12–11/16 的写法：只有镜像 id
-    "tkos/world-ontology-runtime:v0.12.0-amd64",                      # 只有标签
-    f"tkos/world-ontology-runtime:20261116.1-amd64@{RUNTIME_ID}",     # 发布号标签
-    f"tkos/world-ontology-runtime:0.12.0-amd64@{RUNTIME_ID}",         # 少了 v
-    f"tkos/world-ontology-runtime:v0.12-amd64@{RUNTIME_ID}",          # 版本不是 x.y.z
-    f"tkos/world-ontology-runtime:v0.12.0-arm64@{RUNTIME_ID}",        # 别的架构
-    f"tkos/world-ontology-runtime:v0.12.0-amd64@sha256:{'a' * 63}",   # 镜像 id 短一位
-    f"tkos/world-ontology-runtime:v0.12.0-amd64@{RUNTIME_ID}\n",      # 尾巴多了东西
-    f"tkos/ontology-runtime:v0.12.0-amd64@{RUNTIME_ID}",              # 旧仓库名
-    f"tkos/world-ontology-worker:v0.12.0-amd64@{RUNTIME_ID}",         # 别的角色的仓库
+    f"world-ontology/runtime@{RUNTIME_ID}",                      # 11/12–11/16 的写法：只有镜像 id
+    "world-ontology/runtime:v0.12.0-amd64",                      # 只有标签
+    f"world-ontology/runtime:20261116.1-amd64@{RUNTIME_ID}",     # 发布号标签
+    f"world-ontology/runtime:0.12.0-amd64@{RUNTIME_ID}",         # 少了 v
+    f"world-ontology/runtime:v0.12-amd64@{RUNTIME_ID}",          # 版本不是 x.y.z
+    f"world-ontology/runtime:v0.12.0-arm64@{RUNTIME_ID}",        # 别的架构
+    f"world-ontology/runtime:v0.12.0-amd64@sha256:{'a' * 63}",   # 镜像 id 短一位
+    f"world-ontology/runtime:v0.12.0-amd64@{RUNTIME_ID}\n",      # 尾巴多了东西
+    f"world-ontology/ontology-runtime:v0.12.0-amd64@{RUNTIME_ID}",              # 旧仓库名
+    f"world-ontology/worker:v0.12.0-amd64@{RUNTIME_ID}",         # 别的角色的仓库
     "",
 ])
 def test_anything_else_is_not_a_production_reference(value):
-    problem = refs.reference_problem(value, "tkos/world-ontology-runtime")
-    assert problem is not None and "tkos/world-ontology-runtime:v<版本>-amd64@sha256:<镜像 id>" in problem
+    problem = refs.reference_problem(value, "world-ontology/runtime")
+    assert problem is not None and "world-ontology/runtime:v<版本>-amd64@sha256:<镜像 id>" in problem

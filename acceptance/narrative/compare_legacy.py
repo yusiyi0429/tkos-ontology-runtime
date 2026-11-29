@@ -209,8 +209,8 @@ def runtime_api(state, private, embedding_url, dimension):
     env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL") if key in os.environ}
     env.update({"PYTHONPATH": str(ROOT / "src") + os.pathsep + str(ROOT), "DATABASE_URL": state["APP_DATABASE_URL"],
         "MEMORY_TENANT": state["tenant_id"], "MEMORY_ORG": state["company_id"],
-        "TKOS_NARRATIVE_ENABLED": "1", "TKOS_NARRATIVE_LEGACY_ENABLED": "1", "TKOS_NARRATIVE_COMPRESSION": "none",
-        "TKOS_NARRATIVE_DOMAIN_ID": state["domain_id"], "MEMORY_EMBEDDING_BASE_URL": embedding_url,
+        "WORLD_NARRATIVE_ENABLED": "1", "WORLD_NARRATIVE_LEGACY_ENABLED": "1", "WORLD_NARRATIVE_COMPRESSION": "none",
+        "WORLD_NARRATIVE_DOMAIN_ID": state["domain_id"], "MEMORY_EMBEDDING_BASE_URL": embedding_url,
         "MEMORY_EMBEDDING_API_KEY": "local-fixed-replay-placeholder", "MEMORY_EMBEDDING_MODEL": "fixed-replay-not-a-model",
         "MEMORY_EMBEDDING_DIM": str(dimension)})
     # Deliberately no model credentials, external endpoints, inherited provider

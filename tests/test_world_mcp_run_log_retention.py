@@ -62,15 +62,15 @@ def test_run_logs_last_written_more_than_the_retention_ago_are_removed(tmp_path:
 @pytest.mark.parametrize(("raw", "days"), [(None, 30), ("", 30), (" 7 ", 7), ("9999", 9999)])
 def test_the_retention_comes_from_the_environment(monkeypatch, raw, days) -> None:
     if raw is None:
-        monkeypatch.delenv("TKOS_WORLD_MCP_LOG_RETENTION_DAYS", raising=False)
+        monkeypatch.delenv("WORLD_MCP_LOG_RETENTION_DAYS", raising=False)
     else:
-        monkeypatch.setenv("TKOS_WORLD_MCP_LOG_RETENTION_DAYS", raw)
+        monkeypatch.setenv("WORLD_MCP_LOG_RETENTION_DAYS", raw)
     assert server.log_retention_days() == days
 
 
 @pytest.mark.parametrize("raw", ["0", "-1", "30d", "1.5", "10000", "²"])
 def test_a_retention_that_is_not_a_day_count_stops_startup(monkeypatch, capsys, raw) -> None:
-    monkeypatch.setenv("TKOS_WORLD_MCP_LOG_RETENTION_DAYS", raw)
+    monkeypatch.setenv("WORLD_MCP_LOG_RETENTION_DAYS", raw)
     with pytest.raises(SystemExit) as stopped:
         server.log_retention_days()
-    assert stopped.value.code == 2 and "TKOS_WORLD_MCP_LOG_RETENTION_DAYS" in capsys.readouterr().err
+    assert stopped.value.code == 2 and "WORLD_MCP_LOG_RETENTION_DAYS" in capsys.readouterr().err

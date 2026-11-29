@@ -14,7 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 JOBS = {name: ROOT / "deploy" / "world-02" / "ops" / name / "run.sh" for name in ("rule-scores", "langfuse-daily")}
 # 容器里脚本读钥匙的地方（publish.py、lf_common.py 的 KEYS 下 <项目>.public-key、<项目>.secret-key）
-INSIDE = {"public": "$KEYS/tkos-prod-world-ontology.public-key", "secret": "$KEYS/tkos-prod-world-ontology.secret-key"}
+INSIDE = {"public": "$KEYS/world-ontology-prod.public-key", "secret": "$KEYS/world-ontology-prod.secret-key"}
 
 
 def mounts(text: str) -> list[tuple[str, str]]:

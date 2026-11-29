@@ -37,7 +37,7 @@ MAX_TEXT = 250_000
 
 
 def enabled() -> bool:
-    return os.environ.get("TKOS_NARRATIVE_ENABLED", "0") == "1"
+    return os.environ.get("WORLD_NARRATIVE_ENABLED", "0") == "1"
 
 
 def unavailable() -> GovernedError:
@@ -101,14 +101,14 @@ class Config:
     @classmethod
     def load(cls):
         try:
-            mode = os.environ.get("TKOS_NARRATIVE_COMPRESSION", "none").strip()
-            timeout = float(os.environ.get("TKOS_NARRATIVE_TIMEOUT_SECONDS", "20"))
-            domain = os.environ.get("TKOS_NARRATIVE_DOMAIN_ID", "").strip()
+            mode = os.environ.get("WORLD_NARRATIVE_COMPRESSION", "none").strip()
+            timeout = float(os.environ.get("WORLD_NARRATIVE_TIMEOUT_SECONDS", "20"))
+            domain = os.environ.get("WORLD_NARRATIVE_DOMAIN_ID", "").strip()
             if mode not in {"none", "chat"} or not 1 <= timeout <= 60:
                 raise ValueError()
             if domain:
                 domain = str(uuid.UUID(domain))
-            return cls(os.environ.get("TKOS_NARRATIVE_LEGACY_ENABLED", "0") == "1", mode, domain, timeout)
+            return cls(os.environ.get("WORLD_NARRATIVE_LEGACY_ENABLED", "0") == "1", mode, domain, timeout)
         except (ValueError, TypeError) as exc:
             raise unavailable() from exc
 
@@ -167,11 +167,11 @@ class Embedder:
 class Compressor:
     def __init__(self, timeout: float):
         self.timeout = timeout
-        self.model = env_value("TKOS_NARRATIVE_MODEL", required=True)
+        self.model = env_value("WORLD_NARRATIVE_MODEL", required=True)
 
     def chat(self, messages, *, max_tokens):
-        result = _provider_json(_endpoint("TKOS_NARRATIVE_MODEL_BASE_URL") + "/chat/completions",
-            env_value("TKOS_NARRATIVE_MODEL_API_KEY", required=True),
+        result = _provider_json(_endpoint("WORLD_NARRATIVE_MODEL_BASE_URL") + "/chat/completions",
+            env_value("WORLD_NARRATIVE_MODEL_API_KEY", required=True),
             {"model": self.model, "messages": messages, "max_tokens": min(max_tokens, 4096)}, self.timeout)
         choice = result["choices"][0]
         content = choice["message"]["content"]

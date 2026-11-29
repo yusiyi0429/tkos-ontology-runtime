@@ -146,21 +146,21 @@ def run() -> dict:
             book.check("A1-02", name, True)
         assert book.cases["A1-02"]["status"] == "failed"
         checks.append("empty_error_failure_is_sticky")
-        base = {"APP_DATABASE_URL": "postgresql://app:synthetic@127.0.0.1:5555/tkos_runtime_acceptance",
-                "MIGRATION_DATABASE_URL": "postgresql://owner:synthetic@127.0.0.1:5555/tkos_runtime_acceptance",
-                "TKOS_OBJECT_STORE_ENDPOINT": "http://127.0.0.1:5556"}
+        base = {"APP_DATABASE_URL": "postgresql://app:synthetic@127.0.0.1:5555/world_runtime_acceptance",
+                "MIGRATION_DATABASE_URL": "postgresql://owner:synthetic@127.0.0.1:5555/world_runtime_acceptance",
+                "WORLD_OBJECT_STORE_ENDPOINT": "http://127.0.0.1:5556"}
         path = root / "env.json"
         path.write_text(json.dumps(base))
         Environment(path)
         checks.append("synthetic_isolated_environment_valid")
         changes = [
-            ("different_db", "MIGRATION_DATABASE_URL", "postgresql://owner:synthetic@127.0.0.1:5555/tkos_a1_other"),
-            ("different_port", "MIGRATION_DATABASE_URL", "postgresql://owner:synthetic@127.0.0.1:9999/tkos_runtime_acceptance"),
-            ("remote_db", "APP_DATABASE_URL", "postgresql://app:synthetic@example.com:5555/tkos_runtime_acceptance"),
-            ("database_prefix_confusion", "APP_DATABASE_URL", "postgresql://app:synthetic@127.0.0.1:5555/tkos_runtime_acceptance_prod"),
-            ("same_role", "MIGRATION_DATABASE_URL", "postgresql://app:synthetic@127.0.0.1:5555/tkos_runtime_acceptance"),
-            ("remote_s3", "TKOS_OBJECT_STORE_ENDPOINT", "https://example.com"),
-            ("userinfo_s3", "TKOS_OBJECT_STORE_ENDPOINT", "http://example@127.0.0.1:5556"),
+            ("different_db", "MIGRATION_DATABASE_URL", "postgresql://owner:synthetic@127.0.0.1:5555/world_a1_other"),
+            ("different_port", "MIGRATION_DATABASE_URL", "postgresql://owner:synthetic@127.0.0.1:9999/world_runtime_acceptance"),
+            ("remote_db", "APP_DATABASE_URL", "postgresql://app:synthetic@example.com:5555/world_runtime_acceptance"),
+            ("database_prefix_confusion", "APP_DATABASE_URL", "postgresql://app:synthetic@127.0.0.1:5555/world_runtime_acceptance_prod"),
+            ("same_role", "MIGRATION_DATABASE_URL", "postgresql://app:synthetic@127.0.0.1:5555/world_runtime_acceptance"),
+            ("remote_s3", "WORLD_OBJECT_STORE_ENDPOINT", "https://example.com"),
+            ("userinfo_s3", "WORLD_OBJECT_STORE_ENDPOINT", "http://example@127.0.0.1:5556"),
         ]
         for label, key, value in changes:
             changed = deepcopy(base)

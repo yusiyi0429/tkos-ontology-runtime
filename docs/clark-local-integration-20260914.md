@@ -9,20 +9,20 @@
 | Clark | `clark-ea686a9-model-test`，`ea686a9 / 0.142.0`，本机 `127.0.0.1:3401` |
 | Runtime Compose 组 | `tkos-clark-linked-20260914` |
 | Runtime API 容器 | `tkos-clark-linked-20260914-runtime-api-1` |
-| Runtime Worker | `tkos-clark-linked-20260914-runtime-worker-1`，本轮源码重新构建的 `tkos/worker:clark-workspace-20260914` |
+| Runtime Worker | `tkos-clark-linked-20260914-runtime-worker-1`，本轮源码重新构建的 `world-ontology/worker:clark-workspace-20260914` |
 | PostgreSQL | `tkos-clark-linked-20260914-postgres-1`，本机端口 54350 |
 | MinIO | `tkos-clark-linked-20260914-minio-1`，本机端口 54351 |
 | Clark 到 Runtime 地址 | `http://runtime-api:8010`，专用网络 `tkos-clark-linked-20260914` |
 | 本机 Runtime 地址 | `http://127.0.0.1:58802` |
-| Runtime 镜像 | `tkos/runtime:clark-workspace-20260914`，ID `sha256:e106cb4b3294f0641791d6b3978c4ac55c6c74c4037134dcd3d82f98401b6d5e` |
+| Runtime 镜像 | `world-ontology/runtime:clark-workspace-20260914`，ID `sha256:e106cb4b3294f0641791d6b3978c4ac55c6c74c4037134dcd3d82f98401b6d5e` |
 | Runtime 来源 | 独立工作区 `codex/clark-method-workspace-runtime`，`1fb3226 / v0.2.1` 基线加未发布工作面扩展，重新打 wheel、构建镜像；不是正式 v0.2.1 发布镜像 |
-| 数据库 | 新建 `tkos_a1_method_f305ce9fc4164c4a`，应用与迁移身份分离，含 0021、0022 迁移 |
+| 数据库 | 新建 `world_a1_method_f305ce9fc4164c4a`，应用与迁移身份分离，含 0021、0022 迁移 |
 
 清理整合后，五个服务全部由同一 Compose 组管理。本轮使用 PostgreSQL/MinIO 旧数据卷的停机物理副本创建本组专属卷 `tkos-clark-linked-20260914-postgres-data`、`tkos-clark-linked-20260914-minio-data`，保留数据库角色、历史数据、S3 版本 ID 和对象锁元数据，避免逻辑复制改变证据引用。旧卷未删除。API/Worker 通过容器内 `postgres:5432` 和 `minio:9000` 连接，不再依赖旧 acceptance 容器或 host.docker.internal。新组保留存量测试数据，但本轮只使用上述独立数据库和 scope。
 
 Worker 使用独立 `clark_link_worker` 数据库登录，继承已有应用角色权限，不是 owner、superuser 或 BYPASSRLS 角色。API 与 Worker 数据库凭据不同。本轮不提供 M2 执行授权。
 
-此前 `tkos-runtime-localprod-1788778834` 组实际 API 为 0.2.0，缺少身份及工作面接口，没有用于本次验收。经用户授权清理后，该组、旧 target-local、workbench-local、acceptance 容器及旧 Clark 配置备份容器已移除。旧 3400 入口已停用，新 Clark 仍使用 3401 和原本机访问码。
+此前 `world-runtime-localprod-1788778834` 组实际 API 为 0.2.0，缺少身份及工作面接口，没有用于本次验收。经用户授权清理后，该组、旧 target-local、workbench-local、acceptance 容器及旧 Clark 配置备份容器已移除。旧 3400 入口已停用，新 Clark 仍使用 3401 和原本机访问码。
 
 ## 验证结果
 

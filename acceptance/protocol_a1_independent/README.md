@@ -35,9 +35,9 @@
 python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -B -m acceptance.protocol_a1_independent.preupgrade --env-file /Users/<user>/ysy/tkos-ontology-runtime/.runtime-acceptance/env.json --old-source /tmp/tkos-a1-legacy-3cd9109d/src --output /Users/<user>/ysy/tkos-ontology-runtime/artifacts/a1-acceptance/preupgrade-r1 --private /Users/<user>/ysy/tkos-ontology-runtime/.runtime-acceptance/a1-independent-preupgrade-r1
 ```
 
-它只新建随机 `tkos_a1_*` 一次性 DB、用旧迁移到 0017、旧 bootstrap 初始化合成身份/权限/起始事实、真实旧 HTTP 完成旧承诺/DRI v1→退回→v2→验收、保存旧所有请求/回执/版本/SQL/S3/Context Pack，再停止自己的 API。不会应用 A1、删除库、运行 Worker 或创建新 A2/A3 成功状态。失败保留现场；新的 run 必须用空私有目录。
+它只新建随机 `world_a1_*` 一次性 DB、用旧迁移到 0017、旧 bootstrap 初始化合成身份/权限/起始事实、真实旧 HTTP 完成旧承诺/DRI v1→退回→v2→验收、保存旧所有请求/回执/版本/SQL/S3/Context Pack，再停止自己的 API。不会应用 A1、删除库、运行 Worker 或创建新 A2/A3 成功状态。失败保留现场；新的 run 必须用空私有目录。
 
-`database.py upgrade` 只接受 `tkos_a1_*`，由 root 在所有旧 writer 静默后调用，使用指定源码迁移两遍。它不自动授予 A1 控制面权限；新表正常应用读取/业务绑定写权限应来自已审查部署配置。`history.py verify` 在 root 完成受控升级/必要初始化后回读原始记录，并用迁移前真实请求重放，检查原列 hash 与存储版本不变。
+`database.py upgrade` 只接受 `world_a1_*`，由 root 在所有旧 writer 静默后调用，使用指定源码迁移两遍。它不自动授予 A1 控制面权限；新表正常应用读取/业务绑定写权限应来自已审查部署配置。`history.py verify` 在 root 完成受控升级/必要初始化后回读原始记录，并用迁移前真实请求重放，检查原列 hash 与存储版本不变。
 
 ```sh
 .venv/bin/python -B -m acceptance.protocol_a1_independent.database upgrade --env-file PRIVATE_ENV --source /Users/<user>/ysy/tkos-ontology-runtime/src --output ARTIFACTS_UPGRADE
@@ -60,7 +60,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -B -m ac
 
 - `control_adapter.py`：真实维护 CLI 子进程＋独立 SQL Profile/Binding/完整登记覆盖核对。必须先固定 CLI module/参数/退出码；不存在的接口报 NotReady。
 - `profile_cases.py`：生成 19 份独立安装输入，错误引用/重复 ID 反例具有重算 hash 和独立 revision，防止被其它错误提前遮蔽。P2/P3 仅作为历史绑定不随新版本变化的实验输入，不证明新规则可执行。
-- `db_adversary.py`：默认只出 NOT_RUN 计划。显式 root `--execute` 才对一次性 tkos_a1_* 库进行 owner 正例回滚、普通 app 负例回滚、临时 broad INSERT grant 及原 ACL 恢复；函数调用限确切允许的签名。不是向现有部署/用户库开放测试入口。
+- `db_adversary.py`：默认只出 NOT_RUN 计划。显式 root `--execute` 才对一次性 world_a1_* 库进行 owner 正例回滚、普通 app 负例回滚、临时 broad INSERT grant 及原 ACL 恢复；函数调用限确切允许的签名。不是向现有部署/用户库开放测试入口。
 - `old_entrypoints.py`：真实旧 API 的 create 和 evidence 双观察面探针，SQL 拒绝后 S3 仍变化会失败。返回实际失败模式供精确冻结，不能仅凭任意 4xx 声称新协议全部验收。
 
 ## 已执行的完整 runner 入口

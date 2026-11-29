@@ -75,7 +75,7 @@ def main():
     args = parser.parse_args()
     env = Environment(args.env_file.resolve())
     database = conninfo_to_dict(env.values["APP_DATABASE_URL"])["dbname"]
-    if not re.fullmatch(r"tkos_a1_method_[a-f0-9]{16}", database):
+    if not re.fullmatch(r"world_a1_method_[a-f0-9]{16}", database):
         raise ValueError("Expected the isolated Method acceptance database")
     if args.output.exists():
         raise ValueError("Use a fresh output directory")

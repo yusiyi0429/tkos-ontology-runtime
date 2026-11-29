@@ -57,11 +57,11 @@ HTTP 根为 `/v1/world-app/source-notifications`：GET `/connection`、`/binding
 
 | 配置 | 含义 |
 | --- | --- |
-| `TKOS_SOURCE_FEISHU_SCOPE_ID` | 本实例允许提醒的准确 World scope UUID |
-| `TKOS_SOURCE_FEISHU_TENANT_KEY` | 与该 World scope 对应的准确 Feishu tenant |
-| `TKOS_SOURCE_FEISHU_APP_ID` | 对应企业自建 app ID；open_id 只在该 app 命名空间使用 |
-| `TKOS_SOURCE_FEISHU_APP_SECRET` 或 `_FILE` | 服务端 app secret；两者不可并设，不是个人用户 token |
-| `TKOS_WORLD_PUBLIC_URL` | HTTPS world 公共根；派生 callback 必须在 Feishu app 的回调白名单内 |
+| `WORLD_SOURCE_FEISHU_SCOPE_ID` | 本实例允许提醒的准确 World scope UUID |
+| `WORLD_SOURCE_FEISHU_TENANT_KEY` | 与该 World scope 对应的准确 Feishu tenant |
+| `WORLD_SOURCE_FEISHU_APP_ID` | 对应企业自建 app ID；open_id 只在该 app 命名空间使用 |
+| `WORLD_SOURCE_FEISHU_APP_SECRET` 或 `_FILE` | 服务端 app secret；两者不可并设，不是个人用户 token |
+| `WORLD_PUBLIC_URL` | HTTPS world 公共根；派生 callback 必须在 Feishu app 的回调白名单内 |
 
 app 需开启机器人能力及官方 `im:message:send_as_bot`、`im:message:update` 权限和相应可用范围；登录仅请求本人身份所需 scope，不请求 offline_access。配置、实际 bot 可达性和一次 provider 接收回执分开；`identity_verified` 只说明核过该身份，不保证未来任何时刻可发送。
 

@@ -1,6 +1,6 @@
 # world 冷问题回归集（第一期：取材层）
 
-读侧的回归：从上一段真实写入里按模板起草问题，本人挑定，推进 Langfuse 生产项目 `tkos-prod-world-ontology` 的数据集
+读侧的回归：从上一段真实写入里按模板起草问题，本人挑定，推进 Langfuse 生产项目 `world-ontology-prod` 的数据集
 `world-cold-questions`；换版前后、每周各跑一次，脚本判 **world 有没有把答案的出处交给 Agent**。Agent 拿到以后答得对不对
 （回答层，人打分）是第二期，这里不做，也不接大模型。设计见飞书「world 的 Langfuse 评估方案」与本机
 `artifacts/cold-questions-20261119/DESIGN.md`。
@@ -109,7 +109,7 @@ mkdir -p -m 700 artifacts/cold-questions-20261126/private
 ```
 
 ```bash
-(umask 077; ssh prod-host 'cd /srv/app/apps/tkos-prod-world-ontology && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U tkos_prod_world_ontology_backup -d tkos_prod_world_ontology -v scope=a92430fd-e1fc-4a42-8a04-bc2faa0a34cc -v since=2026-10-26T16:00:00Z -v until=2026-11-25T16:00:00Z -f -' < scripts/cold_questions/draft.sql | grep -v '^$' > artifacts/cold-questions-20261126/private/facts.jsonl)
+(umask 077; ssh prod-host 'cd /srv/app/apps/world-ontology-prod && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U world_ontology_prod_backup -d world_ontology_prod -v scope=a92430fd-e1fc-4a42-8a04-bc2faa0a34cc -v since=2026-10-26T16:00:00Z -v until=2026-11-25T16:00:00Z -f -' < scripts/cold_questions/draft.sql | grep -v '^$' > artifacts/cold-questions-20261126/private/facts.jsonl)
 ```
 
 `--picked` 给上一份 `picked.jsonl`（第一次没有就不给）：
@@ -146,8 +146,8 @@ uv run python scripts/cold_questions/compare.py artifacts/cold-questions-runs/20
 
 ## 要的文件
 
-- Langfuse 钥匙：`~/.tkos/langfuse/<项目>.public-key`、`<项目>.secret-key`（默认项目 `tkos-prod-world-ontology`，
-  `--project tkos-test-world-ontology` 换测试项目）。
+- Langfuse 钥匙：`~/.tkos/langfuse/<项目>.public-key`、`<项目>.secret-key`（默认项目 `world-ontology-prod`，
+  `--project world-ontology-test` 换测试项目）。
 - world 凭证：只读运维主体 `ops-verify` 的凭证文件（换版套件各读取目录里的 `ops-verify.token`，见
   `deploy/world-02/external-swap/README.md`「读取用的凭证」），经 `--token-file` 给，不拷进仓库。
 - 规则分排除名单：在生产上跑之前，把 `ops-verify` 的主体 id（各读取目录 `ids.json` 里的）写进 app-host-1 的

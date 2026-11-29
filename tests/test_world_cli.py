@@ -1,4 +1,4 @@
-"""world（HTTP 面的命令行薄封装）：TKOS_WORLD_CONTRACT_VERSION 显式选 tkos.world/0.1 时（默认是 auto，见
+"""world（HTTP 面的命令行薄封装）：WORLD_CONTRACT_VERSION 显式选 tkos.world/0.1 时（默认是 auto，见
 test_world_cli_v03.py）打一个假的 HTTP 面，断言读投影与取上下文的转发（路径、查询、请求体、
 凭证）、动作先 prepare 再 commit 同一条命令、--prepare-only、拒绝原样打出且不提交、对象 id 不是 UUID 时不发请求、
 Agent 面之外的动作在发请求之前就拒绝、缺环境变量与不可达时的退出码，以及 commit 断连时交回幂等键。不连数据库，
@@ -91,9 +91,9 @@ class FakeApi:
 @pytest.fixture
 def api(monkeypatch):
     fake = FakeApi()
-    monkeypatch.setenv("TKOS_WORLD_API_URL", fake.url + "/")
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", TOKEN)
-    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", "tkos.world/0.1")
+    monkeypatch.setenv("WORLD_API_URL", fake.url + "/")
+    monkeypatch.setenv("WORLD_TOKEN", TOKEN)
+    monkeypatch.setenv("WORLD_CONTRACT_VERSION", "tkos.world/0.1")
     yield fake
     fake.close()
 
@@ -192,15 +192,15 @@ def test_actions_outside_the_agent_face_are_refused_before_any_http_call(api, ca
 
 
 def test_missing_environment_is_a_usage_error(monkeypatch, capsys):
-    monkeypatch.delenv("TKOS_WORLD_TOKEN", raising=False)
-    monkeypatch.setenv("TKOS_WORLD_API_URL", "http://127.0.0.1:9")
+    monkeypatch.delenv("WORLD_TOKEN", raising=False)
+    monkeypatch.setenv("WORLD_API_URL", "http://127.0.0.1:9")
     assert main(["get", OBJ]) == 2
-    assert "TKOS_WORLD_TOKEN" in capsys.readouterr().err
+    assert "WORLD_TOKEN" in capsys.readouterr().err
 
 
 def test_an_unreachable_api_exits_non_zero_without_a_traceback(monkeypatch, capsys):
-    monkeypatch.setenv("TKOS_WORLD_API_URL", "http://127.0.0.1:9")
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", TOKEN)
+    monkeypatch.setenv("WORLD_API_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("WORLD_TOKEN", TOKEN)
     assert main(["act", "world_record_event", "--params", "{}", "--reason", "不可达"]) == 1
     err = capsys.readouterr().err
     assert "unreachable" in err and "may have been committed" not in err  # prepare 就没到，什么也没提交

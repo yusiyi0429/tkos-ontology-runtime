@@ -6,7 +6,7 @@
 
 | 文件 | 状态 | sha256 |
 | --- | --- | --- |
-| `0026_workspace_sources_v02.sql` | **已应用**（隔离库 `tkos_a1_method_68416bb966de4479`，replay 为空） | `9f643a4fec4cde3d3ed0eb205996d153ed2c9e5353ecf04660f17cb6d43f0ef9` |
+| `0026_workspace_sources_v02.sql` | **已应用**（隔离库 `world_a1_method_68416bb966de4479`，replay 为空） | `9f643a4fec4cde3d3ed0eb205996d153ed2c9e5353ecf04660f17cb6d43f0ef9` |
 | `0028_workspace_v02_grant_repair.sql` | **已应用**（0026 授权镜像修复） | `6c6ccb898b7c421c9b53022adcae7b37020521b3a348d75996db5ac514c189cb` |
 
 - 与 pi#3 的 `0028_method_v04_contract_repin.sql` 共享数字前缀 0028（文件名不同，两者均已应用）。**保留已应用文件名，不重命名、不改写已应用迁移**；0029 及以后编号由 root 分配。

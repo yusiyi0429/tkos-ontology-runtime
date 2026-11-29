@@ -1,7 +1,7 @@
 """用飞书登录（ADR-0023）：world 登录页上「填邮箱、密码」之外的另一条路，只管向飞书核身份。
 
-- 配置：TKOS_FEISHU_APP_ID、TKOS_FEISHU_APP_SECRET（或 TKOS_FEISHU_APP_SECRET_FILE，部署用文件）、TKOS_FEISHU_TENANT_KEY，
-  加上 TKOS_WORLD_PUBLIC_URL（回调是 <对外地址>/oauth/feishu/callback）。缺一项就当没开，登录页不出按钮。
+- 配置：WORLD_FEISHU_APP_ID、WORLD_FEISHU_APP_SECRET（或 WORLD_FEISHU_APP_SECRET_FILE，部署用文件）、WORLD_FEISHU_TENANT_KEY，
+  加上 WORLD_PUBLIC_URL（回调是 <对外地址>/oauth/feishu/callback）。缺一项就当没开，登录页不出按钮。
 - 只调飞书两个接口：授权码换 user_access_token（v2），再取 user_info。令牌只在这一次调用里用，不返回、不落库、不进日志；
   飞书的出错正文也不往外带。超时 5 秒，不重试；飞书不可用就答不可用，不降级。
 - 身份是 (tenant_key, union_id)，外加企业邮箱 enterprise_email（只给第一次按邮箱绑定用，飞书资料里的 email 不认）。
@@ -49,16 +49,16 @@ class Identity:
 
 def settings() -> Settings | None:
     """开了就给配置；缺任一项、对外地址不像地址、密钥文件读不了，都当没开（None）。"""
-    app_id = os.environ.get("TKOS_FEISHU_APP_ID", "").strip()
-    tenant = os.environ.get("TKOS_FEISHU_TENANT_KEY", "").strip()
-    public = os.environ.get("TKOS_WORLD_PUBLIC_URL", "").strip().rstrip("/")
+    app_id = os.environ.get("WORLD_FEISHU_APP_ID", "").strip()
+    tenant = os.environ.get("WORLD_FEISHU_TENANT_KEY", "").strip()
+    public = os.environ.get("WORLD_PUBLIC_URL", "").strip().rstrip("/")
     if not app_id or not tenant or not public:
         return None
     parsed = urlsplit(public)
     if parsed.scheme not in ("https", "http") or not parsed.hostname or parsed.query or parsed.fragment:
         return None
     try:
-        secret = env_value("TKOS_FEISHU_APP_SECRET")
+        secret = env_value("WORLD_FEISHU_APP_SECRET")
     except RuntimeConfigError:
         return None
     return Settings(app_id, secret, tenant, f"{public}{CALLBACK_PATH}") if secret else None

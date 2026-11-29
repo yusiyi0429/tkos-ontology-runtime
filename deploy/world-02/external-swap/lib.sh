@@ -26,11 +26,11 @@ OLD_PROJECT=${OLD_PROJECT:-tkos-world-02} READ_ROOT=${READ_ROOT:-} KEEP_PATHS=${
 export ROWS_BEFORE ADDED NEW_TABLES   # diffs.py 读
 TAB=$(printf '\t')
 DAY=$(date +%Y%m%d)
-# 三个镜像引用（image_refs.py）：API、Worker，和 world-mcp 用的 API 镜像的另一个名字 tkos/world-ontology-mcp（11/16 本人定）。
+# 三个镜像引用（image_refs.py）：API、Worker，和 world-mcp 用的 API 镜像的另一个名字 world-ontology/mcp（11/16 本人定）。
 # swap：新版取 $BUILD 的构建清单，只认新命名，写成
-# tkos/world-ontology-*:v<版本>-amd64@sha256:<镜像 id>（11/16 本人定：docker ps 看得出名字和版本，内容仍按 digest 锁定）；
+# world-ontology/*:v<版本>-amd64@sha256:<镜像 id>（11/16 本人定：docker ps 看得出名字和版本，内容仍按 digest 锁定）；
 # 换前那一版取 $PREV_BUILD 的构建清单，按 .env 上现有的写法认（<仓库>@<镜像 id>、<仓库>:v<版本>-amd64@<镜像 id>，
-# 旧名 tkos/ontology-*:world-02-* 也认，回滚用）；换前没有 WORLD_MCP_IMAGE（20261116.2 及以前）时 MCP_OLD 就是 RUNTIME_OLD。
+# 旧名 world-ontology/ontology-*:world-02-* 也认，回滚用）；换前没有 WORLD_MCP_IMAGE（20261116.2 及以前）时 MCP_OLD 就是 RUNTIME_OLD。
 # 取不到或不合规就留空、原因打在标准错误上，由 h1、h6 报停。
 # cutover（11/11 外接切换，不换代码版本）沿用切换时的旧名标签，world-mcp 跑 API 那一个。
 if [ "$MODE" = swap ]; then
@@ -41,8 +41,8 @@ if [ "$MODE" = swap ]; then
   WORKER_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" worker "$APP/.env") || WORKER_OLD=
   MCP_OLD=$(python3 "$HERE/image_refs.py" prev "$PREV_BUILD/build-manifest.json" "$PREV_RELEASE" mcp "$APP/.env") || MCP_OLD=
 else
-  RUNTIME_NEW=tkos/ontology-runtime:world-02-$RELEASE-amd64
-  WORKER_NEW=tkos/ontology-worker:world-02-$RELEASE-amd64
+  RUNTIME_NEW=world-ontology/ontology-runtime:world-02-$RELEASE-amd64
+  WORKER_NEW=world-ontology/ontology-worker:world-02-$RELEASE-amd64
   MCP_NEW=$RUNTIME_NEW
   RUNTIME_OLD= WORKER_OLD= MCP_OLD=
 fi
@@ -113,7 +113,7 @@ env_problems() {
   mode=$(stat -c %a "$APP/.env" 2>/dev/null || stat -f %Lp "$APP/.env")
   [ "$mode" = 600 ] || { echo ".env 权限是 ${mode}，要 600"; bad=1; }
   if grep -Ev '^[[:space:]]*#' "$APP/.env" | grep -Eq 'CHANGE_ME|__[A-Z_]+__'; then echo ".env 里还有占位"; bad=1; fi
-  legacy=$(grep -Eo '^(DATABASE_URL|DATABASE_URL_FILE|MIGRATION_DATABASE_URL|DATABASE_EXPECTED_[A-Z_]+|POSTGRES_ADMIN_[A-Z_]+|POSTGRES_OWNER_[A-Z_]+|POSTGRES_APP_USER|POSTGRES_APP_PASSWORD|POSTGRES_DB|POSTGRES_IMAGE|MINIO_[A-Z_]+|TKOS_OBJECT_STORE_[A-Z_]+)=' "$APP/.env" | tr -d '=' | tr '\n' ' ' || true)
+  legacy=$(grep -Eo '^(DATABASE_URL|DATABASE_URL_FILE|MIGRATION_DATABASE_URL|DATABASE_EXPECTED_[A-Z_]+|POSTGRES_ADMIN_[A-Z_]+|POSTGRES_OWNER_[A-Z_]+|POSTGRES_APP_USER|POSTGRES_APP_PASSWORD|POSTGRES_DB|POSTGRES_IMAGE|MINIO_[A-Z_]+|WORLD_OBJECT_STORE_[A-Z_]+)=' "$APP/.env" | tr -d '=' | tr '\n' ' ' || true)
   [ -z "$legacy" ] || { echo ".env 里有旧变量名（兼容层只在 compose 里）：$legacy"; bad=1; }
   [ "$(grep -c -xF "COMPOSE_PROJECT_NAME=$PROJECT" "$APP/.env")" = 1 ] || { echo ".env 的 COMPOSE_PROJECT_NAME 不是 $PROJECT"; bad=1; }
   return "$bad"

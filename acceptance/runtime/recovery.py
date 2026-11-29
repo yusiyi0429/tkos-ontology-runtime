@@ -83,7 +83,7 @@ def _capture(harness: Harness, fixture: dict, env: dict, inventory: dict, stage:
     ready_file = harness.private / f"recovery-{stage}-{uuid.uuid4().hex}-ready.json"
     updates = {key: value for key, value in env.items()
                if key in {"DATABASE_URL", "MEMORY_TENANT", "MEMORY_ORG"}
-               or key.startswith("TKOS_OBJECT_STORE_")}
+               or key.startswith("WORLD_OBJECT_STORE_")}
     updates.update(MEMORY_TENANT=fixture["tenant_id"], MEMORY_ORG=fixture["company_id"])
     api = harness.spawn("recovery-" + stage, "server.py", "--port", 0,
                         "--control-dir", harness.control, "--key-file", harness.key_file,
@@ -175,7 +175,7 @@ def run_recovery(harness: Harness, fixture: dict) -> dict:
         backup = backup_restore.restore_backup()
         restored_env = json.loads(Path(backup["private_env_file"]).read_text())
         assert restored_env["APP_DATABASE_URL"] != source_env["APP_DATABASE_URL"]
-        assert restored_env["TKOS_OBJECT_STORE_ENDPOINT"] != source_env["TKOS_OBJECT_STORE_ENDPOINT"]
+        assert restored_env["WORLD_OBJECT_STORE_ENDPOINT"] != source_env["WORLD_OBJECT_STORE_ENDPOINT"]
         assert _inventory(restored_env, fixture) == inventory, "restored inventory differs"
         restored = _capture(harness, fixture, restored_env, inventory, "restored")
         restore_compare = _compare(before, restored, "independent restore")

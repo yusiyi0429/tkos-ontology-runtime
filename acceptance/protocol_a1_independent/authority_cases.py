@@ -72,8 +72,8 @@ def run_authority_cases(h, f: dict, *, url: str, legacy_flow, legacy_result: dic
     """
     inputs = _inputs(f, legacy_flow, legacy_result)
     connection_info = conninfo_to_dict(h.env.values["MIGRATION_DATABASE_URL"])
-    if not connection_info.get("dbname", "").startswith("tkos_a1_"):
-        raise NotReady("A1-08 owner provisioning requires a generated one-off tkos_a1_ database")
+    if not connection_info.get("dbname", "").startswith("world_a1_"):
+        raise NotReady("A1-08 owner provisioning requires a generated one-off world_a1_ database")
     actors, scope, domain_a = f["actors"], f["scope_id"], f["domain_id"]
     report = {"gate": "a1_authority", "status": "not_run", "runtime_accepted": False,
               "contract_a1_accepted": False, "checks": {

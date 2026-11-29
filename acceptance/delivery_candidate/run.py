@@ -9,7 +9,7 @@
    PostgreSQL 与 MinIO 用本机已有的离线包镜像。
 5. 在这套栈上核对：
    - 迁移清单与每个文件的 SHA256；
-   - 只用镜像里 /opt/tkos/docs 的材料，经控制面四步（profile、scope 默认策略、支持登记、激活策略）
+   - 只用镜像里 /opt/world-ontology/docs 的材料，经控制面四步（profile、scope 默认策略、支持登记、激活策略）
      把 Method 0.4、0.5 与 world 0.1、0.2 各装进一个合成 scope（install_protocols.py，在候选镜像里运行）；
    - 经 HTTP 办真实动作：0.5 由 CEO 登记并确认公司级约束、读回自己的回执；world 0.1 由 CEO 建 Company；
      world 0.2 由 CEO 建 Company、读回类型与契约版本，再带写入声明三项修订它（场景钉 Company 第 1 版）；
@@ -40,7 +40,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 ARCH = "arm64" if os.uname().machine in {"arm64", "aarch64"} else "amd64"
 VENDOR_TAG = "v0.4.0"  # 离线包里固定摘要的 PostgreSQL/pgvector、MinIO、mc 镜像，本机已有
-RELEASED = f"tkos/ontology-runtime:v0.4.0-{ARCH}"
+RELEASED = f"world-ontology/ontology-runtime:v0.4.0-{ARCH}"
 
 
 def run(argv: list[str], *, cwd: Path | None = None, env: dict | None = None, timeout: int = 1800,
@@ -273,7 +273,7 @@ class Candidate:
     # 3 ------------------------------------------------------------------------
     def images(self) -> None:
         built = {}
-        for target, repository in (("runtime", "tkos/ontology-runtime"), ("worker", "tkos/ontology-worker")):
+        for target, repository in (("runtime", "world-ontology/ontology-runtime"), ("worker", "world-ontology/ontology-worker")):
             tag = f"{repository}:{self.tag}"
             run(["docker", "buildx", "build", "--load", "--platform", f"linux/{ARCH}",
                  "--build-context", f"wheelhouse={self.wheels}", "--target", target,
@@ -310,9 +310,9 @@ class Candidate:
             "COMPOSE_PROJECT_NAME": self.project, "TARGET_ARCH": ARCH, "RUNTIME_HTTP_PORT": str(self.port),
             "RUNTIME_API_IMAGE": self.manifest["images"]["runtime"]["tag"],
             "RUNTIME_WORKER_IMAGE": self.manifest["images"]["worker"]["tag"],
-            "POSTGRES_IMAGE": f"tkos/offline-postgres-pgvector:{VENDOR_TAG}-{ARCH}",
-            "MINIO_IMAGE": f"tkos/offline-minio:{VENDOR_TAG}-{ARCH}",
-            "MINIO_MC_IMAGE": f"tkos/offline-minio-mc:{VENDOR_TAG}-{ARCH}",
+            "POSTGRES_IMAGE": f"world-ontology/offline-postgres-pgvector:{VENDOR_TAG}-{ARCH}",
+            "MINIO_IMAGE": f"world-ontology/offline-minio:{VENDOR_TAG}-{ARCH}",
+            "MINIO_MC_IMAGE": f"world-ontology/offline-minio-mc:{VENDOR_TAG}-{ARCH}",
             "POSTGRES_ADMIN_PASSWORD": alnum(), "POSTGRES_OWNER_PASSWORD": alnum(), "POSTGRES_APP_PASSWORD": alnum(),
             "MEMORY_TENANT": f"runtime-acceptance-candidate-{self.stamp}",
             "MEMORY_ORG": f"runtime-acceptance-candidate-org-{self.stamp}",
@@ -346,7 +346,7 @@ class Candidate:
             env_file.unlink()
 
     def owner_env(self, database: str = "tkos_runtime") -> dict[str, str]:
-        owner = (f"host=postgres port=5432 dbname={database} user=tkos_runtime_owner "
+        owner = (f"host=postgres port=5432 dbname={database} user=world_runtime_owner "
                  f"password={self.values['POSTGRES_OWNER_PASSWORD']}")
         return {"DATABASE_URL": owner, "MIGRATION_DATABASE_URL": owner}
 
@@ -386,11 +386,11 @@ class Candidate:
         differing = sorted(name for name, digest in released_files.items() if candidate_files.get(name) != digest)
         self.check("the_released_v0_4_0_migration_files_are_unchanged_in_the_candidate", not differing,
                    released_files=len(released_files), differing=differing)
-        admin = (f"host=postgres port=5432 dbname=tkos_runtime user=tkos_runtime_admin "
+        admin = (f"host=postgres port=5432 dbname=tkos_runtime user=world_runtime_admin "
                  f"password={self.values['POSTGRES_ADMIN_PASSWORD']}")
         self.container_python("import os,psycopg\n"
                               "with psycopg.connect(os.environ['ADMIN'],autocommit=True) as c:\n"
-                              "    c.execute('CREATE DATABASE tkos_upgrade OWNER tkos_runtime_owner')\n"
+                              "    c.execute('CREATE DATABASE tkos_upgrade OWNER world_runtime_owner')\n"
                               "with psycopg.connect(os.environ['ADMIN'].replace('dbname=tkos_runtime','dbname=tkos_upgrade'),"
                               "autocommit=True) as c:\n"
                               "    c.execute('CREATE EXTENSION IF NOT EXISTS vector')\n", {"ADMIN": admin})

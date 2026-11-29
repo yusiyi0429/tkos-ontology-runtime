@@ -198,7 +198,7 @@ def create(env_file: Path, private: Path, output: Path) -> dict:
 
 
 def clean(env_file: Path) -> dict:
-    """删掉整个实验库并核对它已不存在；只删验收建库工具生成的 tkos_a1_world_* 库。"""
+    """删掉整个实验库并核对它已不存在；只删验收建库工具生成的 world_a1_world_* 库。"""
     env = Environment(env_file)
     name = conninfo_to_dict(env.values['MIGRATION_DATABASE_URL'])['dbname']
     if not database.DATABASE.fullmatch(name):

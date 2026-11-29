@@ -337,7 +337,7 @@ def _control(handler, scope_id: str, **kwargs):
 
 def _install_world(out: Path, version: str) -> dict:
     """provision-and-install.sh 第 5 步（不签凭证）：按 version 装 profile（核契约与登记字节）、scope 默认策略、支持登记与
-    各域的激活策略，材料取 docs/ 下（镜像里 /opt/tkos/docs 的同一份）。返回 ids。"""
+    各域的激活策略，材料取 docs/ 下（镜像里 /opt/world-ontology/docs 的同一份）。返回 ids。"""
     from memory_service_runtime.governed import control
 
     ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))

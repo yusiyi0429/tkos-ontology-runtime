@@ -21,7 +21,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
-DATABASE = "tkos_runtime_acceptance"
+DATABASE = "world_runtime_acceptance"
 REQUIRED_DATABASE_URLS = {"DATABASE_URL", "APP_DATABASE_URL", "MIGRATION_DATABASE_URL"}
 REQUIRED_PATHS = [
     "/v1/object-types", "/v1/domains", "/v1/objects",
@@ -76,7 +76,7 @@ def validate_environment(environment: dict, parse_dsn) -> None:
             # libpq parser errors may include its input: never propagate them.
             raise ValueError("every database URL must explicitly name the isolated acceptance database and a numeric loopback host/port") from None
     try:
-        endpoint = urlsplit(environment["TKOS_OBJECT_STORE_ENDPOINT"])
+        endpoint = urlsplit(environment["WORLD_OBJECT_STORE_ENDPOINT"])
         if (endpoint.scheme not in {"http", "https"} or not _loopback(endpoint.hostname or "")
                 or endpoint.port is None or not 1 <= endpoint.port <= 65535
                 or endpoint.username is not None or endpoint.password is not None

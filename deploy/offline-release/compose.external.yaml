@@ -3,7 +3,7 @@
 # 2026-11-12 起离线包只带这一份，不再带 PostgreSQL、MinIO、mc 镜像。
 #
 # 部署时拷到固定部署目录，改名 compose.yaml，和 db_admin.py、db_backup.sh 放在一起；每次执行都写全参数：
-#   docker compose --project-directory /srv/app/apps/tkos-prod-world-ontology -p tkos-prod-world-ontology \
+#   docker compose --project-directory /srv/app/apps/world-ontology-prod -p world-ontology-prod \
 #     -f compose.yaml --env-file .env …
 # 下面的相对路径（./db_admin.py、./secrets/…、./backups）都相对这个固定目录，和发布号无关。
 #
@@ -30,16 +30,16 @@ x-database-expected: &database-expected
 # 兼容层 v1（ADR-0019 第 3 节）：.env 只用规范名（POSTGRES_*_URL、OBJECT_STORE_*），这里逐个映射成程序现在读的名字。
 # 退役：等程序原生读规范名以后删掉这一层，日期写在 ADR-0019。
 x-object-store: &object-store
-  TKOS_OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:?OBJECT_STORE_ENDPOINT 未设置}       # 兼容层 v1
-  TKOS_OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET:?OBJECT_STORE_BUCKET 未设置}             # 兼容层 v1
-  TKOS_OBJECT_STORE_REGION: ${OBJECT_STORE_REGION:-us-east-1}                            # 兼容层 v1
-  TKOS_OBJECT_STORE_VERIFY_TLS: ${OBJECT_STORE_VERIFY_TLS:?OBJECT_STORE_VERIFY_TLS 未设置} # 兼容层 v1
+  WORLD_OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:?OBJECT_STORE_ENDPOINT 未设置}       # 兼容层 v1
+  WORLD_OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET:?OBJECT_STORE_BUCKET 未设置}             # 兼容层 v1
+  WORLD_OBJECT_STORE_REGION: ${OBJECT_STORE_REGION:-us-east-1}                            # 兼容层 v1
+  WORLD_OBJECT_STORE_VERIFY_TLS: ${OBJECT_STORE_VERIFY_TLS:?OBJECT_STORE_VERIFY_TLS 未设置} # 兼容层 v1
   # 凭据走文件（见下面的 secrets），不进环境变量。
-  TKOS_OBJECT_STORE_ACCESS_KEY_FILE: /run/secrets/object-store-access-key
-  TKOS_OBJECT_STORE_SECRET_KEY_FILE: /run/secrets/object-store-secret-key
+  WORLD_OBJECT_STORE_ACCESS_KEY_FILE: /run/secrets/object-store-access-key
+  WORLD_OBJECT_STORE_SECRET_KEY_FILE: /run/secrets/object-store-secret-key
   # 可选：MinIO 用内部 CA 签的 https 证书时，.env 的 OBJECT_STORE_CA_FILE 写 CA 的主机路径；空着就不传。
   # 只有带这项支持的镜像认它（20261109.1 不认，预检会拦）。
-  TKOS_OBJECT_STORE_CA_FILE: ${OBJECT_STORE_CA_FILE:+/run/secrets/object-store-ca}
+  WORLD_OBJECT_STORE_CA_FILE: ${OBJECT_STORE_CA_FILE:+/run/secrets/object-store-ca}
 
 x-runtime-environment: &runtime-environment
   <<: *object-store
@@ -190,8 +190,8 @@ services:
     command: [object-versions]
     environment:
       <<: *object-store
-      TKOS_OBJECT_STORE_ACCESS_KEY_FILE: /run/secrets/object-store-backup-access-key
-      TKOS_OBJECT_STORE_SECRET_KEY_FILE: /run/secrets/object-store-backup-secret-key
+      WORLD_OBJECT_STORE_ACCESS_KEY_FILE: /run/secrets/object-store-backup-access-key
+      WORLD_OBJECT_STORE_SECRET_KEY_FILE: /run/secrets/object-store-backup-secret-key
     volumes:
       - ./db_admin.py:/ops/db_admin.py:ro
     secrets: [object-store-backup-access-key, object-store-backup-secret-key, object-store-ca]
@@ -211,7 +211,7 @@ services:
       MEMORY_EMBEDDING_MODEL: ${MEMORY_EMBEDDING_MODEL:-}
       MEMORY_EMBEDDING_DIM: ${MEMORY_EMBEDDING_DIM:-2048}
       # 远程 MCP 的登录页与 OAuth 授权服务（ADR-0017）：给了对外地址才挂，空着照旧。
-      TKOS_WORLD_PUBLIC_URL: ${TKOS_WORLD_PUBLIC_URL:-}
+      WORLD_PUBLIC_URL: ${WORLD_PUBLIC_URL:-}
       # 追踪（A23）：出了回执或失败的治理事务各发一棵、读按规则抽样发一棵树到 Langfuse（请求与答复的正文抹过凭证、
       # 截到 64 KiB、取上下文的答复 2 MiB，挂在 world-mcp 工具节点下的成功请求只记字节数与指纹，成功的 whoami 不记，
       # 事务节点带表汇总；service.name 是 runtime-api，设了 OTEL_SERVICE_NAME 照它的；memory_service_runtime.tracing），默认关，RUNTIME_API_TRACING=langfuse 才开；和 world-mcp 分开开关，地址、环境名
@@ -219,22 +219,22 @@ services:
       # LANGFUSE_PUBLIC_KEY、LANGFUSE_SECRET_KEY_FILE；私钥见下面的 runtime-api-langfuse-secret-key。
       # RUNTIME_API_TRACING_CALLERS 是服务主体对照表（<主体 id>=<名字>，逗号分隔），定 caller:<名字> 这个 tag；
       # RUNTIME_API_TRACING_READ_SAMPLE_RATE 是读的抽样比例（空着 0.02），空的、慢的读不论比例都记。
-      TKOS_RUNTIME_API_TRACING: ${RUNTIME_API_TRACING:-}
-      TKOS_RUNTIME_API_TRACING_CALLERS: ${RUNTIME_API_TRACING_CALLERS:-}
-      TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE: ${RUNTIME_API_TRACING_READ_SAMPLE_RATE:-}
-      TKOS_LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
-      TKOS_LANGFUSE_PUBLIC_KEY: ${RUNTIME_API_LANGFUSE_PUBLIC_KEY:-${LANGFUSE_PUBLIC_KEY:-}}
-      TKOS_LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse-secret-key
-      TKOS_LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-}
+      WORLD_RUNTIME_API_TRACING: ${RUNTIME_API_TRACING:-}
+      WORLD_RUNTIME_API_TRACING_CALLERS: ${RUNTIME_API_TRACING_CALLERS:-}
+      WORLD_RUNTIME_API_TRACING_READ_SAMPLE_RATE: ${RUNTIME_API_TRACING_READ_SAMPLE_RATE:-}
+      WORLD_LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
+      WORLD_LANGFUSE_PUBLIC_KEY: ${RUNTIME_API_LANGFUSE_PUBLIC_KEY:-${LANGFUSE_PUBLIC_KEY:-}}
+      WORLD_LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse-secret-key
+      WORLD_LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-}
       # 用飞书登录（ADR-0023）：三项都给了、对外地址也给了才在登录页出「用飞书登录」，默认关。App Secret 只走文件。
-      TKOS_FEISHU_APP_ID: ${FEISHU_APP_ID:-}
-      TKOS_FEISHU_TENANT_KEY: ${FEISHU_TENANT_KEY:-}
-      TKOS_FEISHU_APP_SECRET_FILE: ${FEISHU_APP_SECRET_FILE:+/run/secrets/feishu-app-secret}
+      WORLD_FEISHU_APP_ID: ${FEISHU_APP_ID:-}
+      WORLD_FEISHU_TENANT_KEY: ${FEISHU_TENANT_KEY:-}
+      WORLD_FEISHU_APP_SECRET_FILE: ${FEISHU_APP_SECRET_FILE:+/run/secrets/feishu-app-secret}
       # 信任哪些反向代理给的 X-Forwarded-For（uvicorn 读这个变量，逗号分隔）。登录、领取邀请码、飞书登录按来源限流：宿主机
       # nginx 经发布端口进来时，容器看到的对端是本项目网络的网关（不是 127.0.0.1），要把网关写进 .env 才按真实来源分桶。
       FORWARDED_ALLOW_IPS: ${RUNTIME_FORWARDED_ALLOW_IPS:-127.0.0.1}
       # 结构化日志（http_request、governed_transaction 等）另写到这个卷里，最多 10 个文件、各 50 MiB，换版不丢。
-      TKOS_RUNTIME_LOG_DIR: /var/log/tkos-runtime
+      WORLD_RUNTIME_LOG_DIR: /var/log/world-runtime
     secrets:
       - object-store-access-key
       - object-store-secret-key
@@ -243,7 +243,7 @@ services:
       - {source: runtime-api-langfuse-secret-key, target: langfuse-secret-key}
       - feishu-app-secret
     volumes:
-      - runtime-api-logs:/var/log/tkos-runtime
+      - runtime-api-logs:/var/log/world-runtime
     ports:
       - 127.0.0.1:${RUNTIME_HTTP_PORT:-8030}:8010
     healthcheck:
@@ -263,7 +263,7 @@ services:
     platform: linux/${TARGET_ARCH}
     environment:
       <<: *runtime-environment
-      RUNTIME_WORKER_ID: ${RUNTIME_WORKER_ID:-tkos-runtime-worker-1}
+      RUNTIME_WORKER_ID: ${RUNTIME_WORKER_ID:-world-runtime-worker-1}
       RUNTIME_WORKER_POLL_SECONDS: ${RUNTIME_WORKER_POLL_SECONDS:-1}
     secrets: [object-store-access-key, object-store-secret-key, object-store-ca, postgres-ca]
     depends_on:
@@ -281,7 +281,7 @@ services:
 
   # 远程 MCP（ADR-0017）：不连库、不持凭证，每个会话用调用者自己的凭证转给 runtime-api。
   # 运行日志卷 world-mcp-runs 可丢（不是业务事实源）；改项目名以后在新项目下新建，旧卷原样留着。
-  # 镜像就是 API 镜像，WORLD_MCP_IMAGE 只是换了个仓库名（tkos/world-ontology-mcp，同一个镜像 id），docker ps 分得出
+  # 镜像就是 API 镜像，WORLD_MCP_IMAGE 只是换了个仓库名（world-ontology/mcp，同一个镜像 id），docker ps 分得出
   # runtime-api 和 world-mcp；.env 没有这一行（回退拷回的旧 .env、离线包的老用户）就用 API 那一行。
   world-mcp:
     <<: *runtime-security
@@ -290,20 +290,20 @@ services:
     profiles: [remote-mcp]
     command: [world-mcp-remote]
     environment:
-      TKOS_WORLD_API_URL: http://runtime-api:8010
-      TKOS_WORLD_PUBLIC_URL: ${TKOS_WORLD_PUBLIC_URL:-}
-      TKOS_WORLD_MCP_HOST: 0.0.0.0
-      TKOS_WORLD_MCP_PORT: "8020"
-      TKOS_WORLD_MCP_LOG_DIR: /var/lib/world-mcp
+      WORLD_API_URL: http://runtime-api:8010
+      WORLD_PUBLIC_URL: ${WORLD_PUBLIC_URL:-}
+      WORLD_MCP_HOST: 0.0.0.0
+      WORLD_MCP_PORT: "8020"
+      WORLD_MCP_LOG_DIR: /var/lib/world-mcp
       # 追踪：每次工具调用发一个 trace 到 Langfuse（world_mcp.tracing，service.name 是 world-mcp，设了 OTEL_SERVICE_NAME
       # 照它的），默认关，WORLD_MCP_TRACING=langfuse 才开。钥匙用自己的一对（WORLD_MCP_LANGFUSE_PUBLIC_KEY、
       # WORLD_MCP_LANGFUSE_SECRET_KEY_FILE），空着退回共用的 LANGFUSE_PUBLIC_KEY、LANGFUSE_SECRET_KEY_FILE。
       # 私钥只走文件（下面的 secrets）；Langfuse 不可达只丢 trace，不影响工具调用。
-      TKOS_WORLD_MCP_TRACING: ${WORLD_MCP_TRACING:-}
-      TKOS_LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
-      TKOS_LANGFUSE_PUBLIC_KEY: ${WORLD_MCP_LANGFUSE_PUBLIC_KEY:-${LANGFUSE_PUBLIC_KEY:-}}
-      TKOS_LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse-secret-key
-      TKOS_LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-}
+      WORLD_MCP_TRACING: ${WORLD_MCP_TRACING:-}
+      WORLD_LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
+      WORLD_LANGFUSE_PUBLIC_KEY: ${WORLD_MCP_LANGFUSE_PUBLIC_KEY:-${LANGFUSE_PUBLIC_KEY:-}}
+      WORLD_LANGFUSE_SECRET_KEY_FILE: /run/secrets/langfuse-secret-key
+      WORLD_LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-}
     secrets:
       - {source: world-mcp-langfuse-secret-key, target: langfuse-secret-key}
     volumes:

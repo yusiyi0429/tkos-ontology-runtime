@@ -4,7 +4,7 @@
 
 ## 前提
 
-- 隔离验收栈正在运行：`python3 acceptance/runtime/infra.py status`（项目 `tkos-ontology-runtime-acceptance`）。本工具不启动、停止或重建容器。
+- 隔离验收栈正在运行：`python3 acceptance/runtime/infra.py status`（项目 `world-ontology-acceptance`）。本工具不启动、停止或重建容器。
 - 工具要求当前 Docker 上下文连的是本机守护进程（端点是 `unix://` socket：Docker Desktop 的 `desktop-linux`、CI runner 的 `default`），其他上下文（包括设了 `DOCKER_HOST=tcp://…`）以 `unexpected Docker context` 拒绝。
 - 基础 env 为仅本人可读的 `.runtime-acceptance/env.json`（infra 自身状态文件）：应用与迁移角色分离，owner 端点必须就是上述栈 PostgreSQL 当前发布的回环端口。不要打印 env、DSN 或令牌，也不要提交 `.runtime-acceptance/`。
 - 只接受 `infra.py` 起的隔离验收栈，不连 54350/54351 的 Clark 联动栈。
@@ -23,9 +23,9 @@ STAMP=$(date +%Y%m%d-%H%M%S)
   --output artifacts/runtime-acceptance/isolated-db-$STAMP-upgrade
 ```
 
-`create` 在隔离容器内新建 `tkos_a1_method_*` 库，从接受基线 `083a3b3`（历史改写前记作 `1b8cec9`）迁移到 0020（重复迁移为空），私有 env 写入 `--private` 目录（0600）。`upgrade` 必须恰好应用给定源码中 0020 之后的全部迁移，重复迁移为空，再按发布规则（`deploy/offline-release/db_admin.py`）授予应用角色运行时表权限，并以应用角色核对。两者都不打印凭据，不改动已有数据库；失败时保留新建的库与私有 env 供核查。
+`create` 在隔离容器内新建 `world_a1_method_*` 库，从接受基线 `083a3b3`（历史改写前记作 `1b8cec9`）迁移到 0020（重复迁移为空），私有 env 写入 `--private` 目录（0600）。`upgrade` 必须恰好应用给定源码中 0020 之后的全部迁移，重复迁移为空，再按发布规则（`deploy/offline-release/db_admin.py`）授予应用角色运行时表权限，并以应用角色核对。两者都不打印凭据，不改动已有数据库；失败时保留新建的库与私有 env 供核查。
 
-库名前缀 `tkos_a1_method_` 是历史沿用的，库里没有 Method 专属内容；各验收脚本用 `DATABASE` 这个正则认库，改名会让它们认不出旧库。
+库名前缀 `world_a1_method_` 是历史沿用的，库里没有 Method 专属内容；各验收脚本用 `DATABASE` 这个正则认库，改名会让它们认不出旧库。
 
 ## 同模块里的共用件
 

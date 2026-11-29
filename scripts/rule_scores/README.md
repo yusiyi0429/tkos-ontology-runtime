@@ -1,6 +1,6 @@
 # world 写入的规则分
 
-给 world 的每条写入（外部事件、状态快照修订）算四项确定性分数，挂到 Langfuse 生产项目 `tkos-prod-world-ontology`：
+给 world 的每条写入（外部事件、状态快照修订）算四项确定性分数，挂到 Langfuse 生产项目 `world-ontology-prod`：
 
 | 分数 | 过的条件 |
 | --- | --- |
@@ -43,7 +43,7 @@
 取数在 app-host-1 上用只读备份身份连 app-host-4，SQL 从本机经 stdin 送过去，结果回到本机；密码只在主机上从文件读：
 
 ```bash
-ssh prod-host 'cd /srv/app/apps/tkos-prod-world-ontology && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U tkos_prod_world_ontology_backup -d tkos_prod_world_ontology -v scope=a92430fd-e1fc-4a42-8a04-bc2faa0a34cc -f -' < scripts/rule_scores/extract.sql | grep -v '^$' > facts.jsonl
+ssh prod-host 'cd /srv/app/apps/world-ontology-prod && PGPASSWORD="$(cat secrets/postgres-backup.password)" PGOPTIONS="-c default_transaction_read_only=on" PGCONNECT_TIMEOUT=5 psql -X -q -h 192.0.2.64 -U world_ontology_prod_backup -d world_ontology_prod -v scope=a92430fd-e1fc-4a42-8a04-bc2faa0a34cc -f -' < scripts/rule_scores/extract.sql | grep -v '^$' > facts.jsonl
 ```
 
 ```bash

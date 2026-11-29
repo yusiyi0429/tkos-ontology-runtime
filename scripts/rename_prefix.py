@@ -92,7 +92,7 @@ OWNED: dict[str, tuple[str, ...]] = {
     ),
     "plugin": ("plugins/", "packages/world-capture/", "tests/world-capture/",
                "scripts/publish_world_marketplace.py", "tests/test_world_marketplace_publish.py",
-               "tests/test_world_plugin_manifest.py"),
+               "tests/test_world_plugin_manifest.py", "tests/test_world_daily_capture_check.py"),
 }
 SKIP = {"README.md", "scripts/rename_prefix.py"}
 HEX64 = re.compile(r"\b[0-9a-f]{64}\b")

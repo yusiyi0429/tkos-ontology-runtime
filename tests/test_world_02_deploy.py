@@ -289,7 +289,7 @@ def test_the_install_step_installs_the_materials_of_the_version_asked_for(tmp_pa
     assert all("world-02（tkos.world/0.3）：T" in call for call in installs)
     assert "contracts/world-profile-0.3.json" in installs[0] and "contracts/tkos-world-0.3.md" in installs[0]
     assert "contracts/world-registry-0.3.json" in installs[0]
-    assert ("--contract-version tkos.world/0.3 --content-json /opt/tkos/docs/runtime-world-support-0.3.json"
+    assert ("--contract-version tkos.world/0.3 --content-json /opt/world-ontology/docs/runtime-world-support-0.3.json"
             in installs[2])
 
 
@@ -368,7 +368,7 @@ def test_the_external_target_runs_compose_in_the_fixed_directory_without_a_conne
     app = external_app(tmp_path)
     code, calls, pwds, seen, output = run_ops(tmp_path, script, {"APP": str(app)})
     assert code == 0, output
-    prefix = (f"compose --project-directory {app} -p tkos-prod-world-ontology -f compose.yaml --env-file .env "
+    prefix = (f"compose --project-directory {app} -p world-ontology-prod -f compose.yaml --env-file .env "
               "run -T --rm --no-deps ")
     assert calls and all(call.startswith(prefix) for call in calls)
     assert set(pwds) == {str(app)}
@@ -502,8 +502,8 @@ def test_the_env_template_gives_every_variable_the_compose_file_needs() -> None:
     compose = (ROOT / "deploy/offline-release/compose.yaml").read_text()
     assert set(re.findall(r"(?<!\$)\$\{([A-Z_]+)\}", compose)) <= set(env)
     assert (env["COMPOSE_PROJECT_NAME"], env["RUNTIME_HTTP_PORT"], env["TARGET_ARCH"]) == ("tkos-world-02", "8050", "amd64")
-    assert env["RUNTIME_API_IMAGE"] == "tkos/ontology-runtime:world-02-__RELEASE__-amd64"
-    assert env["RUNTIME_WORKER_IMAGE"] == "tkos/ontology-worker:world-02-__RELEASE__-amd64"
+    assert env["RUNTIME_API_IMAGE"] == "world-ontology/ontology-runtime:world-02-__RELEASE__-amd64"
+    assert env["RUNTIME_WORKER_IMAGE"] == "world-ontology/ontology-worker:world-02-__RELEASE__-amd64"
     assert all(env[name].endswith(":v0.5.0-amd64") for name in ("POSTGRES_IMAGE", "MINIO_IMAGE", "MINIO_MC_IMAGE"))
 
 
@@ -565,10 +565,10 @@ def test_the_full_smoke_stops_on_a_version_it_cannot_follow(tmp_path, items, giv
         run.follow_scope(given)
 
 
-# 假的 world 与 world-mcp：记下自己被告知的 TKOS_WORLD_CONTRACT_VERSION；auto 时跟随 scope（FAKE_SCOPE_VERSION），
+# 假的 world 与 world-mcp：记下自己被告知的 WORLD_CONTRACT_VERSION；auto 时跟随 scope（FAKE_SCOPE_VERSION），
 # 否则照告知的版本答，与真客户端一样。
 FAKE_FOLLOW = """import json, os
-told = os.environ.get("TKOS_WORLD_CONTRACT_VERSION")
+told = os.environ.get("WORLD_CONTRACT_VERSION")
 with open(os.environ["FAKE_LAUNCHES"], "a", encoding="utf-8") as log:
     log.write(json.dumps({"program": PROGRAM, "contract_version": told}) + "\\n")
 version = os.environ["FAKE_SCOPE_VERSION"] if told == "auto" else told
@@ -596,7 +596,7 @@ async def list_tools(ctx, params):
 
 
 async def call_tool(ctx, params):
-    with open(os.path.join(os.environ["TKOS_WORLD_MCP_LOG_DIR"], "calls.log"), "a", encoding="utf-8") as log:
+    with open(os.path.join(os.environ["WORLD_MCP_LOG_DIR"], "calls.log"), "a", encoding="utf-8") as log:
         log.write(params.name + "\\n")
     body = ({"business": {"object_id": params.arguments["object_id"]}} if params.name == "world_get_object" else
             {"status": "committed", "result": {"contract_version": version, "event_id": "mcp-event"}})

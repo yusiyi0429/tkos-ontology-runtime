@@ -23,7 +23,7 @@ def execute(args):
         raise ValueError('fresh output required; previous evidence is retained')
     h = MethodHarness(args.env_file, args.output, args.private)
     database = conninfo_to_dict(h.env.values['APP_DATABASE_URL'])['dbname']
-    if not database.startswith('tkos_a1_method_'):
+    if not database.startswith('world_a1_method_'):
         raise ValueError('Method acceptance only runs on its fresh explicit database')
     source = args.source.resolve()
     initial = source_manifest(source)

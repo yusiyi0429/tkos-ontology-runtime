@@ -10,7 +10,7 @@ If another validation server already uses `.next-clark-v02`, select a separate b
 
 The command owns one API, receiver, Worker and loopback-only Next dev server. It prints only public URLs and a private `state.json` path. Keep the command running while browser and HTTP acceptance use these services. `state.json` points to per-identity login codes and the server-side identity mapping; those files have mode 0600 and must never be printed, committed or placed in browser bundles.
 
-Next uses `.next-clark-v02` as its separate build directory and sets `TKOS_RUNTIME_CLARK_ORIGIN` to the actual loopback URL. This keeps strict Origin/Host checks independent of Next's internal request URL normalization.
+Next uses `.next-clark-v02` as its separate build directory and sets `WORLD_RUNTIME_CLARK_ORIGIN` to the actual loopback URL. This keeps strict Origin/Host checks independent of Next's internal request URL normalization.
 
 To stop exactly this run:
 
@@ -40,10 +40,10 @@ After the first browser readiness check, run the protocol suite once against the
 
 It checks independent cookies, shared-password separation, Origin and role spoofing, cross-domain and wrong-person rejection, real evidence upload/download, DRI v1/return/v2 acceptance, original-receipt replay, stale commands, independent Outcome assessment and MF closure. Database inspection uses read-only transactions under the application role. It does not mutate the browser chain.
 
-`browser.cjs` drives the real `/delivery` UI through an existing Chromium CDP connection, using an already-installed Playwright module supplied via `TKOS_PLAYWRIGHT_MODULE`. It consumes private login codes inside the process without printing them. Run the `delivery`, `outcome`, and `mf` phases in that order against a new browser chain. It performs no business writes through direct HTTP: the `delivery` phase forwards a real v2 submission and deliberately aborts only the response, then reloads the page and verifies that manual retry returns the same Receipt. Screenshots and the browser report are stored in the ignored per-run artifact directory.
+`browser.cjs` drives the real `/delivery` UI through an existing Chromium CDP connection, using an already-installed Playwright module supplied via `WORLD_PLAYWRIGHT_MODULE`. It consumes private login codes inside the process without printing them. Run the `delivery`, `outcome`, and `mf` phases in that order against a new browser chain. It performs no business writes through direct HTTP: the `delivery` phase forwards a real v2 submission and deliberately aborts only the response, then reloads the page and verifies that manual retry returns the same Receipt. Screenshots and the browser report are stored in the ignored per-run artifact directory.
 
 ```sh
-TKOS_PLAYWRIGHT_MODULE=/path/to/existing/playwright node acceptance/clark_v02/browser.cjs /absolute/path/to/state.json ws://127.0.0.1:PORT/devtools/browser/ID delivery
+WORLD_PLAYWRIGHT_MODULE=/path/to/existing/playwright node acceptance/clark_v02/browser.cjs /absolute/path/to/state.json ws://127.0.0.1:PORT/devtools/browser/ID delivery
 # Repeat with outcome, then mf, keeping the same browser and state.
 ```
 
@@ -72,7 +72,7 @@ This is local joint acceptance with synthetic named identities. It is not SSO pr
 The authority group also checks the Clark v0.142.0 command-brief boundary: a shared Clark CEO cookie cannot dispatch a Runtime WorkItem, a Runtime personal cookie cannot invoke Clark's CEO-only command RPCs, and raw Clark issued-order fields cannot bypass the BFF action allowlist. See [the command-brief integration review](../../docs/clark-command-brief-runtime-review.md) for the source/identity/version mapping still required before automatic handoff.
 
 The 2026-09-10 A1 recheck passed all four HTTP groups against a dedicated existing
-`tkos_a1_*` database with a fresh synthetic scope. Codex selected that environment
+`world_a1_*` database with a fresh synthetic scope. Codex selected that environment
 through a local QA adapter; the application, startup, BFF and assertions were
 unchanged. The existing 0017 demo database was not upgraded. The default launcher
 still consumes `.runtime-acceptance/env.json`; do not mistake its current schema

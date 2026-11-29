@@ -18,7 +18,7 @@ pytestmark = [pytest.mark.db, pytest.mark.owner]
 
 
 def test_packaged_migrations_replay_from_empty_database() -> None:
-    database = f"tkos_memory_test_{uuid.uuid4().hex[:12]}"
+    database = f"world_test_{uuid.uuid4().hex[:12]}"
     admin_url = make_conninfo(
         os.environ.get("TEST_ADMIN_DATABASE_URL", DATABASE_URL), dbname="postgres"
     )
@@ -194,7 +194,7 @@ def _privileges(url: str, roles: tuple[str, ...]) -> dict[tuple[str, str], tuple
 def test_append_only_tables_grant_insert_only_to_writers_of_the_source(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    database = f"tkos_memory_test_{uuid.uuid4().hex[:12]}"
+    database = f"world_test_{uuid.uuid4().hex[:12]}"
     reader = f"tkos_test_reader_{uuid.uuid4().hex[:8]}"
     writer = f"tkos_test_writer_{uuid.uuid4().hex[:8]}"
     admin_url = make_conninfo(
@@ -287,7 +287,7 @@ def test_append_only_tables_grant_insert_only_to_writers_of_the_source(
 # 迁移器的校验和、互斥锁与编号约束（#32 批次 E）。用临时目录里的迁移副本，不动真实文件。
 
 def _fresh_database(admin_url: str, owner: str) -> str:
-    database = f"tkos_memory_test_{uuid.uuid4().hex[:12]}"
+    database = f"world_test_{uuid.uuid4().hex[:12]}"
     with psycopg.connect(admin_url, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(database), sql.Identifier(owner)))
     with psycopg.connect(make_conninfo(admin_url, dbname=database)) as admin:

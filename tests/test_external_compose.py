@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE = ROOT / "deploy" / "offline-release"
 COMPOSE_TEXT = (RELEASE / "compose.external.yaml").read_text(encoding="utf-8")
 COMPOSE = yaml.safe_load(COMPOSE_TEXT)
-ENV_EXAMPLE = ROOT / "deploy" / "world-02" / "tkos-prod-world-ontology.env.example"
+ENV_EXAMPLE = ROOT / "deploy" / "world-02" / "world-ontology-prod.env.example"
 ENV = dict(line.split("=", 1) for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
            if line and not line.startswith("#"))
 SERVICES = COMPOSE["services"]
@@ -26,7 +26,7 @@ ONE_SHOT = {"db-preflight", "migrate", "db-grants", "control", "db-fingerprint",
 # 程序或 db_admin.py 现在读的旧名：只许出现在 compose 的 environment 键上（兼容层 v1），不许出现在 .env 里。
 LEGACY = re.compile(r"^(DATABASE_URL|MIGRATION_DATABASE_URL|DATABASE_EXPECTED_[A-Z_]+|POSTGRES_ADMIN_[A-Z_]+|"
                     r"POSTGRES_OWNER_[A-Z_]+|POSTGRES_APP_USER|POSTGRES_APP_PASSWORD|POSTGRES_DB|POSTGRES_IMAGE|"
-                    r"MINIO_[A-Z_]+|TKOS_OBJECT_STORE_[A-Z_]+)$")
+                    r"MINIO_[A-Z_]+|WORLD_OBJECT_STORE_[A-Z_]+)$")
 
 
 def test_only_the_three_resident_services_and_the_one_shot_ops_remain():
@@ -60,9 +60,9 @@ def test_compatibility_layer_v1_maps_the_standard_names_to_what_the_program_read
     assert api["DATABASE_URL"].startswith("${POSTGRES_APP_URL:?")
     assert api["DATABASE_EXPECTED_DBNAME"].startswith("${POSTGRES_EXPECTED_DB:?")
     assert api["DATABASE_EXPECTED_USER"].startswith("${POSTGRES_EXPECTED_ROLE_APP:?")
-    assert api["TKOS_OBJECT_STORE_ENDPOINT"].startswith("${OBJECT_STORE_ENDPOINT:?")
-    assert api["TKOS_OBJECT_STORE_BUCKET"].startswith("${OBJECT_STORE_BUCKET:?")
-    assert api["TKOS_OBJECT_STORE_CA_FILE"] == "${OBJECT_STORE_CA_FILE:+/run/secrets/object-store-ca}"
+    assert api["WORLD_OBJECT_STORE_ENDPOINT"].startswith("${OBJECT_STORE_ENDPOINT:?")
+    assert api["WORLD_OBJECT_STORE_BUCKET"].startswith("${OBJECT_STORE_BUCKET:?")
+    assert api["WORLD_OBJECT_STORE_CA_FILE"] == "${OBJECT_STORE_CA_FILE:+/run/secrets/object-store-ca}"
     assert SERVICES["runtime-worker"]["environment"]["DATABASE_URL"] == api["DATABASE_URL"]
     assert SERVICES["migrate"]["environment"]["DATABASE_URL"].startswith("${POSTGRES_MIGRATION_URL:?")
     control = SERVICES["control"]
@@ -76,7 +76,7 @@ def test_compatibility_layer_v1_maps_the_standard_names_to_what_the_program_read
         assert set(SERVICES[name]["environment"]) & {"POSTGRES_APP_URL", "POSTGRES_MIGRATION_URL"} == set()
     inventory = SERVICES["object-inventory"]
     assert not any(name.startswith("POSTGRES_") for name in inventory["environment"])
-    assert inventory["environment"]["TKOS_OBJECT_STORE_ACCESS_KEY_FILE"] == "/run/secrets/object-store-backup-access-key"
+    assert inventory["environment"]["WORLD_OBJECT_STORE_ACCESS_KEY_FILE"] == "/run/secrets/object-store-backup-access-key"
     assert COMPOSE_TEXT.count("兼容层 v1") >= 6
     # 只有预检同时拿三个连接串；常驻服务只拿应用身份。
     for name in RESIDENT:
@@ -85,9 +85,9 @@ def test_compatibility_layer_v1_maps_the_standard_names_to_what_the_program_read
 
 def test_object_store_credentials_are_files_and_both_ca_files_are_optional():
     api = SERVICES["runtime-api"]["environment"]
-    assert api["TKOS_OBJECT_STORE_ACCESS_KEY_FILE"] == "/run/secrets/object-store-access-key"
-    assert api["TKOS_OBJECT_STORE_SECRET_KEY_FILE"] == "/run/secrets/object-store-secret-key"
-    assert "TKOS_OBJECT_STORE_ACCESS_KEY" not in api and "TKOS_OBJECT_STORE_SECRET_KEY" not in api
+    assert api["WORLD_OBJECT_STORE_ACCESS_KEY_FILE"] == "/run/secrets/object-store-access-key"
+    assert api["WORLD_OBJECT_STORE_SECRET_KEY_FILE"] == "/run/secrets/object-store-secret-key"
+    assert "WORLD_OBJECT_STORE_ACCESS_KEY" not in api and "WORLD_OBJECT_STORE_SECRET_KEY" not in api
     secrets = COMPOSE["secrets"]
     assert secrets["object-store-access-key"]["file"] == "./secrets/object-store-access-key"
     assert secrets["object-store-ca"]["file"] == "${OBJECT_STORE_CA_FILE:-/dev/null}"
@@ -102,21 +102,21 @@ OWN_KEY = {"runtime-api": ("RUNTIME_API", "runtime-api-langfuse-secret-key"),
 
 def test_tracing_is_off_by_default_and_its_secret_key_is_an_optional_file():
     mcp = SERVICES["world-mcp"]["environment"]
-    assert mcp["TKOS_WORLD_MCP_TRACING"] == "${WORLD_MCP_TRACING:-}" and ENV["WORLD_MCP_TRACING"] == ""
+    assert mcp["WORLD_MCP_TRACING"] == "${WORLD_MCP_TRACING:-}" and ENV["WORLD_MCP_TRACING"] == ""
     assert ENV["LANGFUSE_BASE_URL"] == "http://192.0.2.65:3000" and ENV["LANGFUSE_SECRET_KEY_FILE"] == ""
     # runtime-api 也追踪（A23）：自己的开关，默认关；地址、环境名和 world-mcp 是同一套。Worker 不拿任何配置。
     api = SERVICES["runtime-api"]["environment"]
-    assert api["TKOS_RUNTIME_API_TRACING"] == "${RUNTIME_API_TRACING:-}" and ENV["RUNTIME_API_TRACING"] == ""
-    assert api["TKOS_RUNTIME_API_TRACING_CALLERS"] == "${RUNTIME_API_TRACING_CALLERS:-}"
+    assert api["WORLD_RUNTIME_API_TRACING"] == "${RUNTIME_API_TRACING:-}" and ENV["RUNTIME_API_TRACING"] == ""
+    assert api["WORLD_RUNTIME_API_TRACING_CALLERS"] == "${RUNTIME_API_TRACING_CALLERS:-}"
     assert ENV["RUNTIME_API_TRACING_CALLERS"] == ""
-    assert api["TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE"] == "${RUNTIME_API_TRACING_READ_SAMPLE_RATE:-}"
+    assert api["WORLD_RUNTIME_API_TRACING_READ_SAMPLE_RATE"] == "${RUNTIME_API_TRACING_READ_SAMPLE_RATE:-}"
     assert ENV["RUNTIME_API_TRACING_READ_SAMPLE_RATE"] == ""  # 空着是程序里的默认 0.02
     for name in TRACED:
         environment = SERVICES[name]["environment"]
-        assert environment["TKOS_LANGFUSE_BASE_URL"] == "${LANGFUSE_BASE_URL:-}"
-        assert environment["TKOS_LANGFUSE_ENVIRONMENT"] == "${LANGFUSE_ENVIRONMENT:-}"
+        assert environment["WORLD_LANGFUSE_BASE_URL"] == "${LANGFUSE_BASE_URL:-}"
+        assert environment["WORLD_LANGFUSE_ENVIRONMENT"] == "${LANGFUSE_ENVIRONMENT:-}"
         # 私钥只走 secret 文件：环境里只有容器内的路径，没有私钥本身
-        assert environment["TKOS_LANGFUSE_SECRET_KEY_FILE"] == "/run/secrets/langfuse-secret-key"
+        assert environment["WORLD_LANGFUSE_SECRET_KEY_FILE"] == "/run/secrets/langfuse-secret-key"
         assert not [key for key in environment if "SECRET_KEY" in key and not key.endswith("_FILE")]
     assert not [key for key in SERVICES["runtime-worker"]["environment"] if "LANGFUSE" in key or "TRACING" in key]
     assert not [item for item in SERVICES["runtime-worker"]["secrets"] if "langfuse" in str(item)]
@@ -125,7 +125,7 @@ def test_tracing_is_off_by_default_and_its_secret_key_is_an_optional_file():
 def test_each_traced_service_has_its_own_optional_langfuse_key_that_falls_back_to_the_shared_one():
     for name, (prefix, secret) in OWN_KEY.items():
         environment = SERVICES[name]["environment"]
-        assert environment["TKOS_LANGFUSE_PUBLIC_KEY"] == \
+        assert environment["WORLD_LANGFUSE_PUBLIC_KEY"] == \
             f"${{{prefix}_LANGFUSE_PUBLIC_KEY:-${{LANGFUSE_PUBLIC_KEY:-}}}}"
         # 挂到容器里还是原来的路径，程序不用改
         assert {"source": secret, "target": "langfuse-secret-key"} in SERVICES[name]["secrets"]
@@ -147,10 +147,10 @@ def test_each_traced_service_has_its_own_optional_langfuse_key_that_falls_back_t
 
 def test_feishu_login_is_off_by_default_only_runtime_api_gets_it_and_its_secret_is_an_optional_file():
     api = SERVICES["runtime-api"]["environment"]
-    assert api["TKOS_FEISHU_APP_ID"] == "${FEISHU_APP_ID:-}" and ENV["FEISHU_APP_ID"] == ""
-    assert api["TKOS_FEISHU_TENANT_KEY"] == "${FEISHU_TENANT_KEY:-}" and ENV["FEISHU_TENANT_KEY"] == ""
-    assert api["TKOS_FEISHU_APP_SECRET_FILE"] == "${FEISHU_APP_SECRET_FILE:+/run/secrets/feishu-app-secret}"
-    assert ENV["FEISHU_APP_SECRET_FILE"] == "" and "TKOS_FEISHU_APP_SECRET" not in api
+    assert api["WORLD_FEISHU_APP_ID"] == "${FEISHU_APP_ID:-}" and ENV["FEISHU_APP_ID"] == ""
+    assert api["WORLD_FEISHU_TENANT_KEY"] == "${FEISHU_TENANT_KEY:-}" and ENV["FEISHU_TENANT_KEY"] == ""
+    assert api["WORLD_FEISHU_APP_SECRET_FILE"] == "${FEISHU_APP_SECRET_FILE:+/run/secrets/feishu-app-secret}"
+    assert ENV["FEISHU_APP_SECRET_FILE"] == "" and "WORLD_FEISHU_APP_SECRET" not in api
     assert "feishu-app-secret" in SERVICES["runtime-api"]["secrets"]
     assert COMPOSE["secrets"]["feishu-app-secret"]["file"] == "${FEISHU_APP_SECRET_FILE:-/dev/null}"
     assert [name for name in SERVICES if name != "runtime-api"
@@ -162,18 +162,18 @@ def test_the_env_example_gives_every_variable_and_only_standard_names():
     used = set(re.findall(r"(?<!\$)\$\{([A-Z_]+)(?::?[-?+][^}]*)?\}", COMPOSE_TEXT))
     assert used <= set(ENV), sorted(used - set(ENV))
     assert [name for name in ENV if LEGACY.match(name)] == []
-    assert ENV["COMPOSE_PROJECT_NAME"] == "tkos-prod-world-ontology"
+    assert ENV["COMPOSE_PROJECT_NAME"] == "world-ontology-prod"
     assert ENV["POSTGRES_EXPECTED_HOST"] == "192.0.2.64"
-    assert ENV["POSTGRES_EXPECTED_DB"] == "tkos_prod_world_ontology"
+    assert ENV["POSTGRES_EXPECTED_DB"] == "world_ontology_prod"
     assert {ENV[f"POSTGRES_EXPECTED_ROLE_{kind}"] for kind in ("APP", "MIGRATION", "BACKUP")} == {
-        "tkos_prod_world_ontology_app", "tkos_prod_world_ontology_migration", "tkos_prod_world_ontology_backup"}
-    assert ENV["OBJECT_STORE_BUCKET"] == "tkos-prod-world-ontology-evidence"
+        "world_ontology_prod_app", "world_ontology_prod_migration", "world_ontology_prod_backup"}
+    assert ENV["OBJECT_STORE_BUCKET"] == "world-ontology-prod-evidence"
     for kind in ("APP", "MIGRATION", "BACKUP"):
         role = ENV[f"POSTGRES_EXPECTED_ROLE_{kind}"]
         assert ENV[f"POSTGRES_{kind}_URL"].startswith(f"postgresql://{role}:CHANGE_ME_")
-        assert ENV[f"POSTGRES_{kind}_URL"].endswith("@192.0.2.64:5432/tkos_prod_world_ontology")
+        assert ENV[f"POSTGRES_{kind}_URL"].endswith("@192.0.2.64:5432/world_ontology_prod")
     # 数据里的标识跟着库走，不随项目改名。
-    assert (ENV["MEMORY_TENANT"], ENV["MEMORY_ORG"], ENV["RUNTIME_WORKER_ID"]) == ("example", "world-02", "tkos-world02-worker-1")
+    assert (ENV["MEMORY_TENANT"], ENV["MEMORY_ORG"], ENV["RUNTIME_WORKER_ID"]) == ("example", "world-02", "world02-worker-1")
 
 
 def test_the_env_example_urls_pass_the_preflight_shape_once_passwords_are_filled():
@@ -191,12 +191,12 @@ def test_the_env_example_urls_pass_the_preflight_shape_once_passwords_are_filled
 
 
 def test_world_mcp_runs_the_api_image_under_its_own_name():
-    # 本人 11/16 定：同一个镜像再打一个 tkos/world-ontology-mcp 的标签，只有 world-mcp 用；.env 没这一行就用 API 那一行
+    # 本人 11/16 定：同一个镜像再打一个 world-ontology/mcp 的标签，只有 world-mcp 用；.env 没这一行就用 API 那一行
     assert SERVICES["world-mcp"]["image"] == "${WORLD_MCP_IMAGE:-${RUNTIME_API_IMAGE}}"
     others = {name: service["image"] for name, service in SERVICES.items() if name != "world-mcp"}
     assert set(others.values()) == {"${RUNTIME_API_IMAGE}", "${RUNTIME_WORKER_IMAGE}"}
     assert others["runtime-worker"] == "${RUNTIME_WORKER_IMAGE}"
-    assert ENV["WORLD_MCP_IMAGE"] == "tkos/world-ontology-mcp:v__VERSION__-amd64@sha256:__RUNTIME_IMAGE_ID__"
+    assert ENV["WORLD_MCP_IMAGE"] == "world-ontology/mcp:v__VERSION__-amd64@sha256:__RUNTIME_IMAGE_ID__"
 
 
 def test_the_self_hosted_compose_is_untouched_by_the_external_variant():
@@ -206,9 +206,9 @@ def test_the_self_hosted_compose_is_untouched_by_the_external_variant():
 
 
 RUNTIME_ID, WORKER_ID, VERSION = "a" * 64, "b" * 64, "0.12.2"
-SHOWN = {"runtime": f"tkos/world-ontology-runtime:v{VERSION}-amd64@sha256:{RUNTIME_ID}",
-         "worker": f"tkos/world-ontology-worker:v{VERSION}-amd64@sha256:{WORKER_ID}",
-         "mcp": f"tkos/world-ontology-mcp:v{VERSION}-amd64@sha256:{RUNTIME_ID}"}
+SHOWN = {"runtime": f"world-ontology/runtime:v{VERSION}-amd64@sha256:{RUNTIME_ID}",
+         "worker": f"world-ontology/worker:v{VERSION}-amd64@sha256:{WORKER_ID}",
+         "mcp": f"world-ontology/mcp:v{VERSION}-amd64@sha256:{RUNTIME_ID}"}
 
 
 def filled_example() -> str:
@@ -243,7 +243,7 @@ def render(tmp_path: Path, drop: tuple[str, ...] = (), values: dict[str, str] | 
     for name in ("object-store-access-key", "object-store-secret-key"):
         (tmp_path / "secrets" / name).write_text("synthetic", encoding="utf-8")
     result = subprocess.run(
-        ["docker", "compose", "--project-directory", str(tmp_path), "-p", "tkos-prod-world-ontology",
+        ["docker", "compose", "--project-directory", str(tmp_path), "-p", "world-ontology-prod",
          "-f", "compose.yaml", "--env-file", ".env", "--profile", "ops", "--profile", "remote-mcp",
          "config", "--format", "json"],
         cwd=tmp_path, capture_output=True, text=True, check=False)
@@ -256,11 +256,11 @@ def render(tmp_path: Path, drop: tuple[str, ...] = (), values: dict[str, str] | 
 @pytest.mark.skipif(shutil.which("docker") is None, reason="没有 docker")
 def test_docker_compose_renders_it_with_the_example_env(tmp_path):
     rendered = render(tmp_path)
-    assert rendered["name"] == "tkos-prod-world-ontology"
+    assert rendered["name"] == "world-ontology-prod"
     assert set(rendered["services"]) == RESIDENT | ONE_SHOT
     api = rendered["services"]["runtime-api"]
-    assert api["environment"]["TKOS_OBJECT_STORE_CA_FILE"] == ""
-    assert api["environment"]["DATABASE_EXPECTED_USER"] == "tkos_prod_world_ontology_app"
+    assert api["environment"]["WORLD_OBJECT_STORE_CA_FILE"] == ""
+    assert api["environment"]["DATABASE_EXPECTED_USER"] == "world_ontology_prod_app"
     # 新命名的镜像，标签 v<版本>-amd64 给 docker ps 看，内容按 digest 锁定
     assert api["image"] == SHOWN["runtime"]
     assert rendered["services"]["runtime-worker"]["image"] == SHOWN["worker"]
@@ -284,9 +284,9 @@ def langfuse_view(rendered: dict, tmp_path: Path) -> dict[str, tuple[str, str, s
         # 短写法的 secret 挂在 /run/secrets/<名字>，长写法的 target 没写全路径时也在那下面
         mounted = {str(Path("/run/secrets") / item.get("target", item["source"])):
                    rendered["secrets"][item["source"]]["file"] for item in service["secrets"]}
-        path = service["environment"]["TKOS_LANGFUSE_SECRET_KEY_FILE"]
+        path = service["environment"]["WORLD_LANGFUSE_SECRET_KEY_FILE"]
         source = mounted[path]
-        view[name] = (service["environment"]["TKOS_LANGFUSE_PUBLIC_KEY"], path,
+        view[name] = (service["environment"]["WORLD_LANGFUSE_PUBLIC_KEY"], path,
                       source if source == "/dev/null" else str(Path(source).relative_to(tmp_path)))
     return view
 
@@ -419,9 +419,9 @@ def test_vector_versions_compare_numerically():
 
 def test_only_runtime_api_writes_its_structured_log_to_a_volume_that_outlives_the_container():
     api = SERVICES["runtime-api"]
-    assert api["environment"]["TKOS_RUNTIME_LOG_DIR"] == "/var/log/tkos-runtime"
-    assert api["volumes"] == ["runtime-api-logs:/var/log/tkos-runtime"]
-    assert all("TKOS_RUNTIME_LOG_DIR" not in (SERVICES[name].get("environment") or {})
+    assert api["environment"]["WORLD_RUNTIME_LOG_DIR"] == "/var/log/world-runtime"
+    assert api["volumes"] == ["runtime-api-logs:/var/log/world-runtime"]
+    assert all("WORLD_RUNTIME_LOG_DIR" not in (SERVICES[name].get("environment") or {})
                for name in SERVICES if name != "runtime-api")
 
 

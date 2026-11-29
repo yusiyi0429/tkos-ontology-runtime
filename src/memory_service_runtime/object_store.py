@@ -22,25 +22,25 @@ def _ca_file(source: Mapping[str, str], *, verify_tls: bool) -> str | None:
     botocore 拿到 verify=True 时只用自带的根证书，不看 AWS_CA_BUNDLE，所以内部 CA 只能经这个变量传进来。
     不校验 TLS 时给 CA 文件没有意义，按配置错误处理；文件读不了也在这里报，不等到第一次请求。
     """
-    path = source.get("TKOS_OBJECT_STORE_CA_FILE", "").strip()
+    path = source.get("WORLD_OBJECT_STORE_CA_FILE", "").strip()
     if not path:
         return None
     if not verify_tls:
-        raise RuntimeConfigError("TKOS_OBJECT_STORE_CA_FILE 只能和 TKOS_OBJECT_STORE_VERIFY_TLS=true 一起用")
+        raise RuntimeConfigError("WORLD_OBJECT_STORE_CA_FILE 只能和 WORLD_OBJECT_STORE_VERIFY_TLS=true 一起用")
     if not os.path.isfile(path) or not os.access(path, os.R_OK):
-        raise RuntimeConfigError("无法读取 TKOS_OBJECT_STORE_CA_FILE")
+        raise RuntimeConfigError("无法读取 WORLD_OBJECT_STORE_CA_FILE")
     return path
 
 
 def settings(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Connection settings from the environment; raises RuntimeConfigError, never echoing values."""
     source = os.environ if environ is None else environ
-    verify_tls = _boolean(source.get("TKOS_OBJECT_STORE_VERIFY_TLS", "true"), name="TKOS_OBJECT_STORE_VERIFY_TLS")
+    verify_tls = _boolean(source.get("WORLD_OBJECT_STORE_VERIFY_TLS", "true"), name="WORLD_OBJECT_STORE_VERIFY_TLS")
     return {
-        "endpoint": env_value("TKOS_OBJECT_STORE_ENDPOINT", environ=source, required=True),
-        "region": env_value("TKOS_OBJECT_STORE_REGION", environ=source, default="us-east-1"),
-        "access_key": env_value("TKOS_OBJECT_STORE_ACCESS_KEY", environ=source, required=True),
-        "secret_key": env_value("TKOS_OBJECT_STORE_SECRET_KEY", environ=source, required=True),
+        "endpoint": env_value("WORLD_OBJECT_STORE_ENDPOINT", environ=source, required=True),
+        "region": env_value("WORLD_OBJECT_STORE_REGION", environ=source, default="us-east-1"),
+        "access_key": env_value("WORLD_OBJECT_STORE_ACCESS_KEY", environ=source, required=True),
+        "secret_key": env_value("WORLD_OBJECT_STORE_SECRET_KEY", environ=source, required=True),
         "verify_tls": verify_tls,
         "ca_file": _ca_file(source, verify_tls=verify_tls),
     }

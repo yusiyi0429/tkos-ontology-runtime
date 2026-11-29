@@ -41,8 +41,8 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 - `routes_native`（`/v1/health`）——进程自身健康；
 - `memory_service_runtime.governed.routes`（`/v1/actions`、`/v1/objects`、`/v1/context-packs`、`/v1/evidence-assets`）——治理内核，Bearer 身份；
 - `governed/` 下其余 `*_routes`：world 应用面（`world_app_*`：任务、个人动作、工作请求、来源及其更正、运行、通知、可观测）、服务侧来源与候选（`world_service_*`）、公司上下文（`world_company_context_routes`）、任务回写（`task_writeback_routes`）；
-- 设了 `TKOS_WORLD_PUBLIC_URL` 才挂远程 MCP 的 OAuth 路由（`oauth_routes`，ADR-0017）；
-- `memory_service_app.narrative`（`/v1/context-graph/narrative`）——Clark 叙述兼容，`TKOS_NARRATIVE_ENABLED` 默认关闭，只读、不产生业务记录或回执；
+- 设了 `WORLD_PUBLIC_URL` 才挂远程 MCP 的 OAuth 路由（`oauth_routes`，ADR-0017）；
+- `memory_service_app.narrative`（`/v1/context-graph/narrative`）——Clark 叙述兼容，`WORLD_NARRATIVE_ENABLED` 默认关闭，只读、不产生业务记录或回执；
 - `adapter.routes_*`——保留的 Clark GraphKnowledge 只读 façade，统一挂 `require_clark_auth`（`ADAPTER_AUTH`）。
 
 `src/memory_service/` 是更早的 Memory 核心（working memory、context profile、episodic 等），治理内核不经过它；`tests/conftest.py` 的 scope 夹具通过 `memory_service.working` 的治理写路径播种，不裸写 `wm_*` 表。

@@ -160,17 +160,17 @@ def main() -> None:
         # Empty explicit values override Next's .env.local; mocks prevent model/search calls.
         clark_env.update({key: "" for key in (
             "ARK_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DASHSCOPE_API_KEY",
-            "MINIMAX_API_KEY", "ASR_API_KEY", "TTS_API_KEY", "TKOS_MEMORY_API_KEY", "TKOS_MEMORY_API_BASE_URL",
-            "TKOS_GRAPHKNOWLEDGE_AUTH", "TKOS_GRAPHKNOWLEDGE_BASE_URL", "OPERATOR_TOKEN")})
+            "MINIMAX_API_KEY", "ASR_API_KEY", "TTS_API_KEY", "WORLD_MEMORY_API_KEY", "WORLD_MEMORY_API_BASE_URL",
+            "WORLD_GRAPHKNOWLEDGE_AUTH", "WORLD_GRAPHKNOWLEDGE_BASE_URL", "OPERATOR_TOKEN")})
         clark_env.update({
-            "NODE_ENV": "development", "NEXT_TELEMETRY_DISABLED": "1", "TKOS_DEV_PIN": "0",
+            "NODE_ENV": "development", "NEXT_TELEMETRY_DISABLED": "1", "WORLD_DEV_PIN": "0",
             "NEXT_DIST_DIR": next_dist_dir,
-            "TKOS_MODE": "demo", "TKOS_MODEL_MOCK": "1", "TKOS_SEARCH_PROVIDER": "none",
-            "TKOS_GRAPHKNOWLEDGE_MOCK": "1", "TKOS_PERSIST": "0", "TKOS_DATA_DIR": str(h.private / "clark-data"),
-            "TKOS_RUNTIME_ENABLED": "1", "TKOS_RUNTIME_BASE_URL": s.api_url,
-            "TKOS_RUNTIME_CLARK_ORIGIN": clark_url,
-            "TKOS_RUNTIME_IDENTITIES_FILE": str(identities_file),
-            "TKOS_ACCESS_PASSWORD": shared_password, "TKOS_ACCESS_SECRET": secrets.token_urlsafe(48),
+            "WORLD_MODE": "demo", "WORLD_MODEL_MOCK": "1", "WORLD_SEARCH_PROVIDER": "none",
+            "WORLD_GRAPHKNOWLEDGE_MOCK": "1", "WORLD_PERSIST": "0", "WORLD_DATA_DIR": str(h.private / "clark-data"),
+            "WORLD_RUNTIME_ENABLED": "1", "WORLD_RUNTIME_BASE_URL": s.api_url,
+            "WORLD_RUNTIME_CLARK_ORIGIN": clark_url,
+            "WORLD_RUNTIME_IDENTITIES_FILE": str(identities_file),
+            "WORLD_ACCESS_PASSWORD": shared_password, "WORLD_ACCESS_SECRET": secrets.token_urlsafe(48),
         })
         node = shutil.which("node")
         if not node:

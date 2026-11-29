@@ -59,14 +59,14 @@ app.include_router(source_notifications_router)
 app.include_router(world_app_source_observability_router)
 app.include_router(narrative.router)
 # 远程 MCP 的登录（ADR-0017）：设了对外地址才挂，授权服务要 mcp 库（部署时装进镜像）。
-_PUBLIC_URL = os.environ.get("TKOS_WORLD_PUBLIC_URL", "").strip()
+_PUBLIC_URL = os.environ.get("WORLD_PUBLIC_URL", "").strip()
 if _PUBLIC_URL:
     from memory_service_runtime.governed.oauth_routes import routes as oauth_routes
     app.router.routes.extend(oauth_routes(_PUBLIC_URL))
 install_errors(app)
 observability.ensure_handler()
 app.add_middleware(BodyLimitMiddleware)
-# 代读头 X-TKOS-Reader（ADR-0029）：只在经读策略的读面上收，别处 422。
+# 代读头 X-World-Reader（ADR-0029）：只在经读策略的读面上收，别处 422。
 app.add_middleware(ReadAsHeader)
 # runtime-api 的追踪（A23，默认关）：开了才装，装在 RequestIdMiddleware 里面一层，请求编号已经定了。
 tracing.install(app)

@@ -60,7 +60,7 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 .venv/bin/python -m experiments.world_v01.seed clean --env-file .runtime-acceptance/world-exp-db-$STAMP/env.json
 ```
 
-- **create**：用验收的建库工具新建 `tkos_a1_world_*` 库，从基线迁移，再把工作区 `src` 的 world 迁移作为升级应用。
+- **create**：用验收的建库工具新建 `world_a1_world_*` 库，从基线迁移，再把工作区 `src` 的 world 迁移作为升级应用。
 - **run**：
   - 播种过程：
     - 每次新开两个随机 tenant 的 scope，本家公司与「scope 外」的另一家公司；
@@ -70,7 +70,7 @@ STAMP=$(date +%Y%m%d-%H%M%S)
   - 在同一个实验库里可以重复运行，每次都是互不相干的新 scope。
   - 输出 `manifest.json`：scope、身份、每个对象键的 object_id 与最新版本、每个事件键的 event_id、播种内容的哈希，不含凭据。
   - 输出 `replay.json`：回放检查结果。只有检查全部通过，退出码才为 0。
-- **clean**：删掉整个实验库（库里每次运行的 scope 一起删），并核对它已不存在。只删建库工具生成的 `tkos_a1_world_*` 库。`--private` 下的凭据文件随库失效，可以一并删掉。
+- **clean**：删掉整个实验库（库里每次运行的 scope 一起删），并核对它已不存在。只删建库工具生成的 `world_a1_world_*` 库。`--private` 下的凭据文件随库失效，可以一并删掉。
 
 建对象、修订、指派与门事件记的是播种时刻：契约里指派的生效时间就是记录时刻，0.1 不能补记过去的指派。外部事件与状态快照按真实时间写。
 
@@ -110,7 +110,7 @@ A 与 A0 的提示词只差列出的工具，A 组的与上一轮逐字相同。
 
 - 在空的临时目录里跑，`--ignore-user-config`，不带你的 Codex 配置和其他 MCP server；
 - 只读沙盒，关掉 shell、记忆、联网搜索、插件、apps、浏览器与子代理；
-- 凭证只经环境变量 `TKOS_WORLD_AGENT_TOKEN` 透传给 MCP server，不上命令行；
+- 凭证只经环境变量 `WORLD_AGENT_TOKEN` 透传给 MCP server，不上命令行；
 - 这一版 Codex 的 MCP 工具经代码模式调用，它的宿主程序在 codex 真实路径旁边，所以跑器按解析后的路径调用 codex；
 - MCP server 只开本组的读工具（`enabled_tools`），并设为免批准，因为 exec 下没人能批。
 

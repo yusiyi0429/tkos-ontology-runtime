@@ -92,10 +92,10 @@ cursor 是不透明书签，绑定 endpoint、身份、scope、分组、basis、
 
 ## 本机 facade 与静态资源
 
-- 默认 `TKOS_DASHBOARD_ENABLED` 关闭；关闭时 `/dashboard/` 与 `/dashboard/api` 均不存在。
+- 默认 `WORLD_DASHBOARD_ENABLED` 关闭；关闭时 `/dashboard/` 与 `/dashboard/api` 均不存在。
 - `/dashboard/api/v1/...` 是**显式 GET 只读白名单**：只调用上表的命名 reader，没有任意
   URL 代理、没有 Action、没有 `POST /v1/context-packs`、没有业务写转发。
-- viewer 身份来自私有 token 文件（`TKOS_DASHBOARD_VIEWER_TOKEN_FILE`，mode 0600，
+- viewer 身份来自私有 token 文件（`WORLD_DASHBOARD_VIEWER_TOKEN_FILE`，mode 0600，
   不得 group/other 可写或可读），每个请求重新读取并重新认证；文件缺失/无效/撤权返回
   503/401/403，绝不回退到更高权限身份。浏览器 HTML/JS 与网络请求中没有任何 token。
 - Host／Origin／Sec-Fetch 检查将页面限制在 loopback 允许列表；缺少 Host 直接拒绝。
@@ -126,9 +126,9 @@ python3 scripts/verify_dashboard_assets.py \
 ```sh
 install -m 600 /dev/null private/viewer-token
 printf '%s' "<existing integration viewer bearer token>" > private/viewer-token
-TKOS_DASHBOARD_ENABLED=1 \
-TKOS_DASHBOARD_VIEWER_TOKEN_FILE="$PWD/private/viewer-token" \
-TKOS_DASHBOARD_ALLOWED_HOSTS=127.0.0.1:58802,localhost:58802 \
+WORLD_DASHBOARD_ENABLED=1 \
+WORLD_DASHBOARD_VIEWER_TOKEN_FILE="$PWD/private/viewer-token" \
+WORLD_DASHBOARD_ALLOWED_HOSTS=127.0.0.1:58802,localhost:58802 \
 uv run uvicorn memory_service_app.main:app --host 127.0.0.1 --port 58802
 ```
 

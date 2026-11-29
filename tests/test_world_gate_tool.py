@@ -216,11 +216,11 @@ def test_without_a_terminal_a_write_stops_before_any_credential_is_read(tmp_path
 
 
 def test_without_an_address_it_stops_before_asking(tmp_path, monkeypatch, capsys) -> None:
-    monkeypatch.delenv("TKOS_WORLD_API_URL", raising=False)
+    monkeypatch.delenv("WORLD_API_URL", raising=False)
     asked = []
     code = cli.main(["confirm", f"{LTG}@1", "--accept"], stdin=Tty(), http=Service(), secret=asked.append,
                     ask=asked.append, say=print, state_path=tmp_path / "s.json")
-    assert code == 1 and asked == [] and "TKOS_WORLD_API_URL" in capsys.readouterr().err
+    assert code == 1 and asked == [] and "WORLD_API_URL" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("argv", [["confirm", LTG, "--accept"], ["confirm", f"{LTG}@0", "--accept"],
@@ -444,11 +444,11 @@ RECORD = f"claude-code:2026-10-21T12:00:00+08:00:{LTG}@1"
 
 
 def proxy(service: Service, argv: list[str], tmp_path: Path, monkeypatch, *, token: str | None = TOKEN):
-    """像本人的 Agent 那样跑：不是终端，凭证取 TKOS_WORLD_AGENT_TOKEN（没有就读 agent.token），不粘贴、不问 y。"""
+    """像本人的 Agent 那样跑：不是终端，凭证取 WORLD_AGENT_TOKEN（没有就读 agent.token），不粘贴、不问 y。"""
     if token is None:
-        monkeypatch.delenv("TKOS_WORLD_AGENT_TOKEN", raising=False)
+        monkeypatch.delenv("WORLD_AGENT_TOKEN", raising=False)
     else:
-        monkeypatch.setenv("TKOS_WORLD_AGENT_TOKEN", token)
+        monkeypatch.setenv("WORLD_AGENT_TOKEN", token)
     return run(service, argv, tmp_path, tty=False)
 
 
@@ -562,12 +562,12 @@ SAID = "确认，就按这一版"
 
 def chat(service: Service, argv: list[str], tmp_path: Path, monkeypatch, *, token: str | None = TOKEN,
          said: str = SAID):
-    """像 Agent 那样跑：不是终端，凭证取存好的那一枚（TKOS_WORLD_TOKEN），带本人的原话，不粘贴、不问 y。"""
-    monkeypatch.delenv("TKOS_WORLD_AGENT_TOKEN", raising=False)
+    """像 Agent 那样跑：不是终端，凭证取存好的那一枚（WORLD_TOKEN），带本人的原话，不粘贴、不问 y。"""
+    monkeypatch.delenv("WORLD_AGENT_TOKEN", raising=False)
     if token is None:
-        monkeypatch.delenv("TKOS_WORLD_TOKEN", raising=False)
+        monkeypatch.delenv("WORLD_TOKEN", raising=False)
     else:
-        monkeypatch.setenv("TKOS_WORLD_TOKEN", token)
+        monkeypatch.setenv("WORLD_TOKEN", token)
     return run(service, [*argv, "--confirmed", said], tmp_path, tty=False)
 
 
@@ -613,14 +613,14 @@ def test_chat_mode_reads_the_stored_credential_and_stops_without_one(tmp_path, m
 @pytest.mark.parametrize("extra", [["--confirmed", "  "], ["--confirmed", "x" * 501],
                                    ["--confirmed", SAID, "--for", PERSON, "--record", RECORD]])
 def test_a_badly_written_chat_confirmation_stops_before_the_service_is_asked(tmp_path, monkeypatch, extra) -> None:
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", TOKEN)
+    monkeypatch.setenv("WORLD_TOKEN", TOKEN)
     service = Service()
     code, _, asked = run(service, ["confirm", f"{LTG}@1", "--accept", *extra], tmp_path, tty=False)
     assert code == 1 and asked == [] and service.calls == []
 
 
 def test_outside_a_terminal_listing_and_showing_read_with_the_stored_credential(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", TOKEN)
+    monkeypatch.setenv("WORLD_TOKEN", TOKEN)
     service = Service(kind="agent")  # 只读查看：凭证有效就行
     code, lines, asked = run(service, ["show", LTG], tmp_path, tty=False)
     assert code == 0 and asked == [] and service.sent("/v1/actions/prepare") == [] and service.sent() == []

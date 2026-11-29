@@ -11,15 +11,15 @@ trace 列表里没有名字。所以代码只认两种都满足的（见 upstrea
 traceparent）。不认的照没有上游 span 的规则记。world-mcp 转发用的是用户自己的凭证，不在对照表里。
 
 开关与凭证（API 容器里设）：
-- TKOS_RUNTIME_API_TRACING=langfuse 才开；空着就关；别的值提示一句，照样关。和 world-mcp 的 TKOS_WORLD_MCP_TRACING
+- WORLD_RUNTIME_API_TRACING=langfuse 才开；空着就关；别的值提示一句，照样关。和 world-mcp 的 WORLD_MCP_TRACING
   各管各的。没开时不装中间件（不包 receive、不收正文）、不 import SDK，db._governed 调的 tracing.note 什么都不做、
   table_counts 一条都不查，请求的行为和日志与不开时一样。
-- 地址、公钥、私钥文件、环境名沿用 world-mcp 那套：TKOS_LANGFUSE_BASE_URL、TKOS_LANGFUSE_PUBLIC_KEY、
-  TKOS_LANGFUSE_SECRET_KEY_FILE（私钥只从文件读，不收环境变量）、TKOS_LANGFUSE_ENVIRONMENT（可选）。
-- TKOS_RUNTIME_API_TRACING_CALLERS（可选）：服务主体的对照表，`<主体 id>=<名字>`，逗号分隔，例如
+- 地址、公钥、私钥文件、环境名沿用 world-mcp 那套：WORLD_LANGFUSE_BASE_URL、WORLD_LANGFUSE_PUBLIC_KEY、
+  WORLD_LANGFUSE_SECRET_KEY_FILE（私钥只从文件读，不收环境变量）、WORLD_LANGFUSE_ENVIRONMENT（可选）。
+- WORLD_RUNTIME_API_TRACING_CALLERS（可选）：服务主体的对照表，`<主体 id>=<名字>`，逗号分隔，例如
   `<Nexus 的主体 id>=nexus,<天枢的主体 id>=tianshu`。主体 id 是 UUID，名字只收小写字母、数字和 -；不合格的项不用，
   启动那一行记下不用了几项。
-- TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE（可选）：读的抽样比例，0 到 1 的小数，空着是 0.02（1/50）；0 是只记空的、
+- WORLD_RUNTIME_API_TRACING_READ_SAMPLE_RATE（可选）：读的抽样比例，0 到 1 的小数，空着是 0.02（1/50）；0 是只记空的、
   慢的，1 是读全记。不合格的（不是数、不在 0 到 1 之间）用 0.02，启动那一行记下。
 - 缺一项、私钥文件读不了或是空的、没装 tracing extra、SDK 起不来：记一行 tracing_off，服务照常，不追踪。
 
@@ -165,8 +165,8 @@ from world_mcp.read_content import COMPONENT, REF, _content
 from world_mcp.source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 from world_mcp.tracing import CONTEXT_LIMIT_BYTES, LIMIT_BYTES, capped, query_of, receipt, redacted, tracer_provider
 
-MODE, CALLERS = "TKOS_RUNTIME_API_TRACING", "TKOS_RUNTIME_API_TRACING_CALLERS"
-READ_SAMPLE_RATE, DEFAULT_READ_SAMPLE_RATE = "TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE", 0.02
+MODE, CALLERS = "WORLD_RUNTIME_API_TRACING", "WORLD_RUNTIME_API_TRACING_CALLERS"
+READ_SAMPLE_RATE, DEFAULT_READ_SAMPLE_RATE = "WORLD_RUNTIME_API_TRACING_READ_SAMPLE_RATE", 0.02
 # 慢读的阈值（毫秒），同 world-mcp 的 latency_ok 预算（world_mcp.tracing.BUDGET_MS 的 context、read）；
 # 取上下文是 world-mcp 的 CONTEXT_TOOLS 转发到的两条路由。
 READ_BUDGET_MS = {"context": 8000, "read": 3000}
@@ -187,8 +187,8 @@ COUNTED = ("items", "events", "children")
 READ_IDS = 50
 # 直调的请求节点记的客户端（User-Agent，observability.USER_AGENT）最多这么多字（11/19 定）。
 CLIENT_CHARS = 120
-BASE_URL, PUBLIC_KEY, SECRET_KEY_FILE = "TKOS_LANGFUSE_BASE_URL", "TKOS_LANGFUSE_PUBLIC_KEY", "TKOS_LANGFUSE_SECRET_KEY_FILE"
-ENVIRONMENT = "TKOS_LANGFUSE_ENVIRONMENT"
+BASE_URL, PUBLIC_KEY, SECRET_KEY_FILE = "WORLD_LANGFUSE_BASE_URL", "WORLD_LANGFUSE_PUBLIC_KEY", "WORLD_LANGFUSE_SECRET_KEY_FILE"
+ENVIRONMENT = "WORLD_LANGFUSE_ENVIRONMENT"
 SDK_LOGGERS = ("langfuse", "opentelemetry")
 _TRACE_ID = re.compile(r"(?!0{32}\Z)[0-9a-f]{32}\Z")  # 全零的 OTel 认作无效
 # OTel 的 OTLP 导出器与批处理器报发送失败的那几行（重试、放弃、丢批、编码失败、导出抛错、队列满）；别的日志不算。
@@ -336,7 +336,7 @@ def recorded(line: Mapping[str, Any]) -> bool:
 
 
 def sample_rate(text: str) -> tuple[float, bool]:
-    """TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE 的值：0 到 1 的小数，空着用默认；交回比例和给的值是否不合格（不合格也用默认）。"""
+    """WORLD_RUNTIME_API_TRACING_READ_SAMPLE_RATE 的值：0 到 1 的小数，空着用默认；交回比例和给的值是否不合格（不合格也用默认）。"""
     if not text.strip():
         return DEFAULT_READ_SAMPLE_RATE, False
     try:

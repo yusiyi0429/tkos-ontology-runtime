@@ -42,7 +42,7 @@ if len(sys.argv) != 2:
     sys.exit(__doc__)
 with open(sys.argv[1], encoding="utf-8") as env_file:
     ENV = json.load(env_file)
-if not str(conninfo_to_dict(ENV["MIGRATION_DATABASE_URL"]).get("dbname", "")).startswith("tkos_a1_method_"):
+if not str(conninfo_to_dict(ENV["MIGRATION_DATABASE_URL"]).get("dbname", "")).startswith("world_a1_method_"):
     sys.exit("只在 acceptance/isolated_db/database.py 建的隔离验收库上跑")
 os.environ["DATABASE_URL"] = ENV["APP_DATABASE_URL"]
 os.environ["MIGRATION_DATABASE_URL"] = ENV["MIGRATION_DATABASE_URL"]

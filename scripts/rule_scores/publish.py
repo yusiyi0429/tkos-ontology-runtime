@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把 rule_scores.py 算出的分数挂到 Langfuse 生产项目 tkos-prod-world-ontology 上。
+"""把 rule_scores.py 算出的分数挂到 Langfuse 生产项目 world-ontology-prod 上。
 
 默认只读：按回执 id 找每条写入的 trace，写出计划（plan.json），不写 Langfuse。加 --apply 才写：
 给没有 trace 的写入在环境 rule-scores-backfill 建一个只带 id 与元数据的 trace（不放正文），再写分数。
@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 HOST = "https://langfuse.example.com"
-PROJECT = "tkos-prod-world-ontology"
+PROJECT = "world-ontology-prod"
 KEYS = Path.home() / ".tkos" / "langfuse"
 SINCE = "2026-11-10T16:00:00Z"  # 生产追踪 11/11 起才有
 BACKFILL_ENV = "rule-scores-backfill"

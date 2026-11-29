@@ -187,14 +187,14 @@ def restore_backup() -> dict:
     identity = secrets.token_hex(6)
     folder = infra.STATE / ("restore-" + identity)
     folder.mkdir(mode=0o700)
-    restored_database = "tkos_runtime_restore_" + identity
+    restored_database = "world_runtime_restore_" + identity
     restored_volume = infra.PROJECT + "_minio_restore_" + identity
     restored_container = infra.PROJECT + "-minio-restore-" + identity
     pg_dump = folder / "postgres.dump"
     archive = folder / "minio-volume.tar"
     source_volume = minio_source_volume()
-    buckets = [env["TKOS_OBJECT_STORE_BUCKET"]]
-    s3_params = {"endpoint": env["TKOS_OBJECT_STORE_ENDPOINT"], "access": private["MINIO_APP_ACCESS_KEY"],
+    buckets = [env["WORLD_OBJECT_STORE_BUCKET"]]
+    s3_params = {"endpoint": env["WORLD_OBJECT_STORE_ENDPOINT"], "access": private["MINIO_APP_ACCESS_KEY"],
                  "secret": private["MINIO_APP_SECRET_KEY"], "buckets": buckets}
     source_s3 = infra.child_python(S3_MANIFEST, s3_params)
     source_counts = infra.child_python(DB_COUNTS, {"database_url": admin_url})
@@ -213,7 +213,7 @@ def restore_backup() -> dict:
         archive.chmod(0o600)
     finally:
         infra.run(infra.compose("start", "minio"))
-        wait_ready(env["TKOS_OBJECT_STORE_ENDPOINT"])
+        wait_ready(env["WORLD_OBJECT_STORE_ENDPOINT"])
 
     infra.run(["docker", "volume", "create", "--label", f"com.docker.compose.project={infra.PROJECT}",
                "--label", "tkos.acceptance.component=restore", restored_volume])
@@ -247,8 +247,8 @@ def restore_backup() -> dict:
     restored_env = dict(env)
     for key in ("DATABASE_URL", "APP_DATABASE_URL", "MIGRATION_DATABASE_URL"):
         restored_env[key] = database_url(env[key], restored_database)
-    restored_env["TKOS_OBJECT_STORE_ENDPOINT"] = restored_endpoint
-    restored_env["TKOS_ACCEPTANCE_RESTORE_ID"] = identity
+    restored_env["WORLD_OBJECT_STORE_ENDPOINT"] = restored_endpoint
+    restored_env["WORLD_ACCEPTANCE_RESTORE_ID"] = identity
     privileges = infra.grant_application_role(restored_env["MIGRATION_DATABASE_URL"],
                                               restored_env["APP_DATABASE_URL"])
     restored_counts = infra.child_python(DB_COUNTS, {"database_url": restore_admin})

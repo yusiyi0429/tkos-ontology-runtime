@@ -46,7 +46,7 @@ for (const agent of ['claude', 'codex']) {
       assert.equal(c.env.WORLD_AUTO_EXTRACT_ROUND, round.round_id, '后台轮里的钩子靠它一进来就退出');
       assert.equal(c.cwd, join(s.home, 'work'));
       assert.equal(c.env.HOME, s.profile);
-      assert.deepEqual(Object.keys(c.env).filter(name => /^(CLAUDE_CODE|TKOS_CAPTURE|ANTHROPIC)/.test(name)), [], '不把钩子环境里的变量带进后台轮');
+      assert.deepEqual(Object.keys(c.env).filter(name => /^(CLAUDE_CODE|WORLD_CAPTURE|ANTHROPIC)/.test(name)), [], '不把钩子环境里的变量带进后台轮');
       if (agent === 'claude') {
         // 账号上的 claude.ai 连接器连上后，Claude Code 会在下一次请求里补发它们的工具定义（本机实测约 12 万 token，ADR-0025 决定六第 4 条）；
         // --setting-sources、--tools、--disallowedTools 都拦不住，只有这个环境变量能关掉。
@@ -365,7 +365,7 @@ for (const agent of ['claude', 'codex']) {
   test(`${agent}: 找不到程序记 program_missing`, t => {
     const s = sandbox(t);
     conversation(s, agent);
-    hook(s, { agent, env: { [agent === 'claude' ? 'TKOS_CAPTURE_CLAUDE' : 'TKOS_CAPTURE_CODEX']: join(s.root, 'missing') } });
+    hook(s, { agent, env: { [agent === 'claude' ? 'WORLD_CAPTURE_CLAUDE' : 'WORLD_CAPTURE_CODEX']: join(s.root, 'missing') } });
     assert.equal(rounds(s)[0].failure.class, 'program_missing');
     assert.deepEqual(calls(s), []);
   });
@@ -383,7 +383,7 @@ test('连续失败把间隔加倍，最长 4 小时；下一次成功时回执�
   const decisionFile = join(s.root, 'decision.json');
   conversation(s, 'claude');
   const decide = () => {
-    hook(s, { env: { TKOS_CAPTURE_DECISION_FILE: decisionFile } });
+    hook(s, { env: { WORLD_CAPTURE_DECISION_FILE: decisionFile } });
     return JSON.parse(readFileSync(decisionFile, 'utf8'));
   };
   world(s, { fail: { judge: 'network' } });
@@ -482,7 +482,7 @@ test('claude: 这次调用只剩几秒、world 第一次答 pending：照样再�
   world(s, { decide: { 里程碑A: MILESTONE }, mcp: { prepare: ['pending', 'connected'] } });
   conversation(s, 'claude');
   // 一轮时限 8 秒时准备那次只有 2 秒。
-  hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '8' } });
+  hook(s, { env: { WORLD_CAPTURE_ROUND_LIMIT: '8' } });
   const [prepare] = calls(s);
   assert.deepEqual(prepare.control, ['initialize', 'mcp_status', 'mcp_status']);
   assert.equal(typeof prepare.stdin, 'string');
@@ -494,7 +494,7 @@ test('claude: world 一直 pending：问到时限（这次调用的时限减 10 
   world(s, { mcp: { prepare: ['pending'] } });
   conversation(s, 'claude');
   // 一轮时限 60 秒时准备那次最多 15 秒，预检最多问 5 秒。
-  const elapsed = hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '60' } });
+  const elapsed = hook(s, { env: { WORLD_CAPTURE_ROUND_LIMIT: '60' } });
   const [prepare] = calls(s);
   assert.equal(prepare.stdin, null);
   assert.ok(prepare.control.length >= 5 && prepare.control.length <= 8, `问了 ${prepare.control.length - 1} 次`);
@@ -511,7 +511,7 @@ for (const [mode, label] of [['silent', '一直不答 mcp_status'], ['error', '�
     const s = sandbox(t);
     world(s, { mcp: { prepare: [mode] } });
     conversation(s, 'claude');
-    hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '60' } });
+    hook(s, { env: { WORLD_CAPTURE_ROUND_LIMIT: '60' } });
     const [prepare, ...rest] = calls(s);
     assert.deepEqual(rest, []);
     assert.equal(prepare.stdin, null);
@@ -526,7 +526,7 @@ test('claude: world connected、模型那边卡住：照旧到时限停掉，记
   const s = sandbox(t);
   world(s, { fail: { prepare: 'hang' } });
   conversation(s, 'claude');
-  hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '8' } });
+  hook(s, { env: { WORLD_CAPTURE_ROUND_LIMIT: '8' } });
   const [prepare] = calls(s);
   assert.equal(typeof prepare.stdin, 'string', '连上了，提示词照写');
   const [round] = rounds(s);
@@ -611,7 +611,7 @@ for (const [mode, detail] of [['hang', 'timeout'], ['garbage', 'output_unreadabl
     const s = sandbox(t);
     world(s, { fail: { judge: mode } });
     conversation(s, 'claude');
-    const elapsed = hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '8' } });
+    const elapsed = hook(s, { env: { WORLD_CAPTURE_ROUND_LIMIT: '8' } });
     assert.ok(elapsed < 8000, `用了 ${elapsed} ms`);
     const [round] = rounds(s);
     assert.deepEqual(round.failure, { class: 'other', detail });
@@ -632,7 +632,7 @@ test('后面那批没给满时间就超时：不算这一批的，不发探针�
   const texts = Array.from({ length: 31 }, (_, n) => `第 ${n} 条`);
   texts[30] = '慢的这一条';
   transcript(s, 'claude', texts.map(text => ['user', text]));
-  hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '20' } });
+  hook(s, { env: { WORLD_CAPTURE_ROUND_LIMIT: '20' } });
   const [round] = rounds(s);
   assert.equal(round.failure, null);
   assert.deepEqual(round.failed_batches, []);
@@ -913,7 +913,7 @@ test('可判时机：候选后面有 3 条、会话结束或会话静默 30 分�
   const s = sandbox(t);
   const decisionFile = join(s.root, 'decision.json');
   const decide = event => {
-    hook(s, { event, env: { TKOS_CAPTURE_DECISION_FILE: decisionFile } });
+    hook(s, { event, env: { WORLD_CAPTURE_DECISION_FILE: decisionFile } });
     return JSON.parse(readFileSync(decisionFile, 'utf8'));
   };
   transcript(s, 'claude', [['user', '第 0 条'], ['assistant', '第 1 条'], ['user', '第 2 条']]);
@@ -936,7 +936,7 @@ test('可判时机：候选后面有 3 条、会话结束或会话静默 30 分�
 const pickDue = ({ due, reason, queued, judgeable }) => ({ due, reason, queued, judgeable });
 const decideWith = s => (event, env = {}) => {
   const file = join(s.root, 'decision.json');
-  hook(s, { event, env: { TKOS_CAPTURE_DECISION_FILE: file, ...env } });
+  hook(s, { event, env: { WORLD_CAPTURE_DECISION_FILE: file, ...env } });
   return JSON.parse(readFileSync(file, 'utf8'));
 };
 
@@ -1267,7 +1267,7 @@ test('没有 session、line 的旧队列条目各自算一个会话，立即可�
   }
   ageQueue(s, 'claude', 31, e => e.text === '今天天气不错');
   const decisionFile = join(s.root, 'decision.json');
-  hook(s, { event: 'Stop', env: { TKOS_CAPTURE_DECISION_FILE: decisionFile } });
+  hook(s, { event: 'Stop', env: { WORLD_CAPTURE_DECISION_FILE: decisionFile } });
   assert.deepEqual(pickDue(JSON.parse(readFileSync(decisionFile, 'utf8'))), { due: true, reason: 'waited', queued: 6, judgeable: 6 });
   const [, judge] = calls(s);
   assert.equal(judge.batch.sessions.length, 6, '一条一个会话');
@@ -1637,7 +1637,7 @@ test('复核到一半时间不够：已经判出的照样落进 audits/，记 pa
   world(s, { audit: { decide: { 要记的: AUDITED }, hang: ['（慢）'] } });
   transcript(s, 'claude', Array.from({ length: 30 }, (_, n) => [['user', `第 ${n} 问${n === 0 ? '，要记的' : n >= 7 ? '（慢）' : ''}：${'问'.repeat(9000)}`],
     ['assistant', `第 ${n} 答（慢）：${'答'.repeat(9000)}`]]).flat());
-  hook(s, { env: { TKOS_CAPTURE_ROUND_LIMIT: '20' } });
+  hook(s, { env: { WORLD_CAPTURE_ROUND_LIMIT: '20' } });
   const kinds = calls(s).map(c => c.kind);
   assert.deepEqual(kinds.slice(0, 7), ['prepare', 'judge', 'judge', 'judge', 'judge', 'judge', 'report']);
   const made = calls(s).filter(c => c.kind === 'audit');

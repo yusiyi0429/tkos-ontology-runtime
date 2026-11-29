@@ -9,7 +9,7 @@
 两个目录：
 
 - **组件目录**：`~/Library/Application Support/World Capture/capture/`。里面有 `settings.json`（`device_id`、`selection_id`、`source_format`、`location`、`capture_enabled`、`open_at_login`），检查点 `source-<选择>.json`，待提炼 `extraction-<选择>.json`，登录用的 `account.json`，组件采集时才有的 `agent-channel.json` 和 `agent-channel.header`。
-- **插件目录**：`~/.tkos-world/capture/`，格式见 `plugins/world-capture/README.md`「本机状态目录」。
+- **插件目录**：`~/.world/capture/`，格式见 `plugins/world-capture/README.md`「本机状态目录」。
 
 ## 结论
 
@@ -51,7 +51,7 @@
 按顺序做，每一步都可逆：
 
 1. **插件还能送出的话，先让它把已判的送掉。** 只在送出调用正常、出问题的是别处时做：等一轮跑完，`results/` 里已判的就进了 `delivered/`，第 3 节要读回的就少了。插件往 world 写错了的时候不做这一步。
-2. **停用插件。** 运行 `claude plugin disable world-capture@tkos-world`，新开的会话就不再加载这些钩子。已经开着的会话还会触发钩子；第 3 节的 `export` 摘掉 `config.json` 里 Claude 那一项以后，它们就什么都不做了（`capture.sh` 末尾的 `config_entry` 检查）。
+2. **停用插件。** 运行 `claude plugin disable world-capture@world`，新开的会话就不再加载这些钩子。已经开着的会话还会触发钩子；第 3 节的 `export` 摘掉 `config.json` 里 Claude 那一项以后，它们就什么都不做了（`capture.sh` 末尾的 `config_entry` 检查）。
 3. **备份整个插件目录。**
 4. **别的不动。** 不要手工改 `config.json`：`export` 要从 Claude 那一项认出这是迁移来的哪项选择、什么版本，手工摘掉了它会拒绝（`not_migrated`）。`queue/`、`results/`、`delivered/`、`rounds/`、`transcripts/`、`import.json` 也都留着，`export` 要读，以后切回插件也要用。
 
@@ -68,7 +68,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 
 **由 Agent 在对话里做，按顺序：**
 
-子命令经已装的 world-capture 插件目录 `bin/` 里的包装调：`sh "<插件目录>/bin/run.sh" export claude …`（0.1.7 及以前没有 `bin/`，调 `sh "<插件目录>/hooks/capture.sh" export claude …`，参数和返回一样）。插件停用后目录还在，找法同 world 插件 `world-capture-start` 技能开头那段：读 `~/.claude/plugins/installed_plugins.json`，取 `world-capture@tkos-world` 的 `installPath`。
+子命令经已装的 world-capture 插件目录 `bin/` 里的包装调：`sh "<插件目录>/bin/run.sh" export claude …`（0.1.7 及以前没有 `bin/`，调 `sh "<插件目录>/hooks/capture.sh" export claude …`，参数和返回一样）。插件停用后目录还在，找法同 world 插件 `world-capture-start` 技能开头那段：读 `~/.claude/plugins/installed_plugins.json`，取 `world-capture@world` 的 `installPath`。
 
 1. 不带文件跑一次 `export claude`。它什么都不写，交回要读回的条目（`readback`）、至少新增几条（`added`，不含读回会找到的）、要不要置空组件没收尾的计划（`pending_cleared`）、至少有几条留给组件重判（`rejudge`，读回没找到的做的时候再加上），以及有没有在跑的轮（`round_running`）。
 2. 用 `world_app_sources_read` 读 `7fc5a7be…`，原样存成选择记录文件。
@@ -162,7 +162,7 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 
 1. 在组件里点「停止采集」，退出组件，关掉开机运行。
 2. 由 Agent 调 `import claude` 子命令（调法同第 3 节）。`import` 读的是组件当时的检查点，回退期间组件送出的也在里面；`delivered/` 里已有的不重记，`config.json` 里 Claude 那一项由它写回。
-3. 再用 `claude plugin enable world-capture@tkos-world` 启用插件。
+3. 再用 `claude plugin enable world-capture@world` 启用插件。
 
 回退前插件 `results/`、`queue/` 里留下的条目，`export` 没交出去，切回以后插件会照旧处理：回退期间组件已经处理过的，`import` 记进 `delivered/` 后跳过；没处理过的，插件送它回退前的判断，world 拒了就重判、报冲突就读回（README「后台轮」），不会卡住。
 
@@ -175,5 +175,5 @@ Codex 那边不用停，但有个副作用。组件一采集，插件对所有�
 - 组件待提炼文件里迁移前那 1783 条旧条目，组件重开后会不会被 `settle` 清掉。读源码推断会：读到底的文件会整体替换自己的条目，`entries` 里已有的不再列进待提炼。
 - 插件送过大量条目以后，组件首轮要重读所有变过的会话文件：要多久，要多少次授权调用（每个文件读之前查一次）。
 - `claude plugin disable` 以后，已经脱离运行的启动脚本会不会把这一轮跑完。推断会。
-- Windows：本文只写了 Mac。要是别的同事在 Windows 上用组件迁过，路径换成 `%APPDATA%\World Capture\capture\` 和 `%USERPROFILE%\.tkos-world\capture\`；`export` 的 ps1 版只在 CI 的 Windows runner 上跑过测试，没在真机上用过。组件只在本人本机装过（#435 记进 ADR-0024，下线条件第四条）。
+- Windows：本文只写了 Mac。要是别的同事在 Windows 上用组件迁过，路径换成 `%APPDATA%\World Capture\capture\` 和 `%USERPROFILE%\.world\capture\`；`export` 的 ps1 版只在 CI 的 Windows runner 上跑过测试，没在真机上用过。组件只在本人本机装过（#435 记进 ADR-0024，下线条件第四条）。
 - 回退依赖 world 现在给组件开着的 `/v1/world-app/sources/...` 接口。以后服务端改了或收了这些接口，回退就走不通了。

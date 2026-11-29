@@ -3,7 +3,7 @@
 查的是 world-capture 插件写的本机状态目录：后台轮的失败（rounds/）、Codex 的采集钩子有没有在跑（transcripts/ 与当天的
 Codex 会话文件）、这台机器为什么不采集（unsupported.json）、迁移时找不到原文的条目（import.json）、组件在采集时插件
 暂停送出（paused.json），以及每种 Agent 要在 world 里核的那项选择（config.json 的 agents，没有时退回 daily.json 的
-capture_switch）。数据都是合成的，放在临时目录里；不读本人的 ~/.tkos-world、~/.codex。
+capture_switch）。数据都是合成的，放在临时目录里；不读本人的 ~/.world、~/.codex。
 """
 from __future__ import annotations
 
@@ -698,8 +698,8 @@ def test_the_check_only_reads_the_capture_state(checker, collector, machine):
 
 
 def _entry(machine: Machine, daily: Path, *extra: str) -> subprocess.CompletedProcess:
-    env = {key: value for key, value in os.environ.items() if key not in {"TKOS_CAPTURE_HOME", "HOME", "USERPROFILE"}}
-    env.update(TKOS_CAPTURE_HOME=str(machine.home), HOME=str(machine.root), USERPROFILE=str(machine.root),
+    env = {key: value for key, value in os.environ.items() if key not in {"WORLD_CAPTURE_HOME", "HOME", "USERPROFILE"}}
+    env.update(WORLD_CAPTURE_HOME=str(machine.home), HOME=str(machine.root), USERPROFILE=str(machine.root),
                PYTHONDONTWRITEBYTECODE="1")
     return subprocess.run([sys.executable, str(SCRIPTS / "collect_sessions.py"), "--capture-check", "--date", "2026-11-17",
                            "--tz", "+08:00", "--config", str(daily), *extra], capture_output=True, env=env)

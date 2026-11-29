@@ -33,7 +33,7 @@ ARG VERSION
 ARG VCS_REF=unknown
 ARG BUILD_DATE
 LABEL org.opencontainers.image.title="TKOS Ontology Runtime" \
-    org.opencontainers.image.source="https://github.com/example-org/tkos-ontology-runtime" \
+    org.opencontainers.image.source="https://github.com/example-org/world-ontology" \
     org.opencontainers.image.version="${VERSION}" \
     org.opencontainers.image.revision="${VCS_REF}" \
     org.opencontainers.image.created="${BUILD_DATE}"

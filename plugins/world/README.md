@@ -1,13 +1,13 @@
 # world 接入包
 
-工程包版本：0.12.9。需要 world 服务 v0.12.6 及以上。待填 起不再带 hook：它们只为已下线的 World Capture 组件做后台自动提炼，删了以后会话里不再空跑脚本，Codex 装上或更新本包也不用再在 `/hooks` 里信任；0.12.9 起「开始采集」调 world-capture 0.2.0 的 `bin/` 包装，更早的版本照旧调 `hooks/` 里的脚本，行为不变；0.12.8 只把这句最低服务版本跟着线上改成 v0.12.5，行为不变；0.12.7 起核对身份时报公司名（`scope.company_name`，world 服务 v0.12.4 起返回；没设时才报内部标识）；0.12.6 起已切换到本机采集的人，日进展照旧记飞书、`extra_sources` 和当天会上的结论，日终按采集记下的事件写快照，查漏另报本机采集的后台轮失败、Codex 钩子没在跑、这台机器不支持采集、迁移时找不到原文的条目和组件在采集时的暂停；0.12.5 起登录页可以「用飞书登录」，邮箱和密码照旧能用，飞书第一次对不上 world 账号时把页面给的 `union_id` 交给管理员；world 服务 v0.12.3 起 Codex 里能看到 world 的全部工具（之前只看得到一部分，基础工具和提交、核对类的看不到）。0.12.4 起刚登录时看不到 world 的工具，Agent 会先请本人再问一次或新开对话，不再说成服务端缺工具，并写明需要的 world 服务版本；0.12.3 起 Claude Code 里的连接改回 `plugin:world:world`（桌面端连接器显示 World），从 0.12.2 更新后要重新登录一次；0.12.2 曾把 Claude Code 里的连接键改成 `app`，更新后要重新登录一次；0.12.1 只改了措辞，行为不变。0.12.0 起带 `world-ask`（问事）和 `world-daily`（写日报，收集会话的脚本随包带），本人动作支持登记、撤销委托，老入口 2026-11-20 下线；0.11.2 起 Claude Code 也能后台自动整理待提炼（macOS），整理技能只记对得上目标验收条目的事；各技能写明服务忙（503 `SERVICE_BUSY`）时怎么等、怎么重放，与证据存储不可用分开；0.11.0 起有本机采集组件的“原来源 Agent 在线提炼”技能，组件安装、登录与真实运行另行验收。
+工程包版本：0.12.9。需要 world 服务 v0.12.6 及以上。待填 起去掉旧前缀：插件市场名改为 `world`、本机目录改为 `~/.world`、协议与契约 id 改为 `world/0.3` 这类写法，要配同样改过名的 world 服务，旧服务不认；不再带 hook：它们只为已下线的 World Capture 组件做后台自动提炼，删了以后会话里不再空跑脚本，Codex 装上或更新本包也不用再在 `/hooks` 里信任；0.12.9 起「开始采集」调 world-capture 0.2.0 的 `bin/` 包装，更早的版本照旧调 `hooks/` 里的脚本，行为不变；0.12.8 只把这句最低服务版本跟着线上改成 v0.12.5，行为不变；0.12.7 起核对身份时报公司名（`scope.company_name`，world 服务 v0.12.4 起返回；没设时才报内部标识）；0.12.6 起已切换到本机采集的人，日进展照旧记飞书、`extra_sources` 和当天会上的结论，日终按采集记下的事件写快照，查漏另报本机采集的后台轮失败、Codex 钩子没在跑、这台机器不支持采集、迁移时找不到原文的条目和组件在采集时的暂停；0.12.5 起登录页可以「用飞书登录」，邮箱和密码照旧能用，飞书第一次对不上 world 账号时把页面给的 `union_id` 交给管理员；world 服务 v0.12.3 起 Codex 里能看到 world 的全部工具（之前只看得到一部分，基础工具和提交、核对类的看不到）。0.12.4 起刚登录时看不到 world 的工具，Agent 会先请本人再问一次或新开对话，不再说成服务端缺工具，并写明需要的 world 服务版本；0.12.3 起 Claude Code 里的连接改回 `plugin:world:world`（桌面端连接器显示 World），从 0.12.2 更新后要重新登录一次；0.12.2 曾把 Claude Code 里的连接键改成 `app`，更新后要重新登录一次；0.12.1 只改了措辞，行为不变。0.12.0 起带 `world-ask`（问事）和 `world-daily`（写日报，收集会话的脚本随包带），本人动作支持登记、撤销委托，老入口 2026-11-20 下线；0.11.2 起 Claude Code 也能后台自动整理待提炼（macOS），整理技能只记对得上目标验收条目的事；各技能写明服务忙（503 `SERVICE_BUSY`）时怎么等、怎么重放，与证据存储不可用分开；0.11.0 起有本机采集组件的“原来源 Agent 在线提炼”技能，组件安装、登录与真实运行另行验收。
 
 本包提供远程连接、身份与能力核对、工作查询与普通事实记录，以及获准工作来源归位、对话内单项 Task 修改、本人门、创建/指派、生命周期操作和委托登记与撤销。使用既有 world 账号，问事、记事、办门不需要安装 Python、配置环境变量或维护脚本；用 `world-daily` 写日报和日终查漏要本机有 Python。
 
 ## 安装或连接
 
 - 支持 Agent Plugins 的宿主可加载根目录 `plugin.json` 和 `mcp.json`。
-- Codex：运行 `codex plugin marketplace add example-org/world-plugin`，再运行 `codex plugin add world@tkos-world`；包内附兼容清单。然后运行 `codex mcp login world` 登录（会打开浏览器）。也可在 MCP 连接界面添加 `https://world.example.com/app/mcp`，选择 HTTP/Streamable HTTP，并通过 Authenticate 登录。
+- Codex：运行 `codex plugin marketplace add example-org/world-plugin`，再运行 `codex plugin add world@world`；包内附兼容清单。然后运行 `codex mcp login world` 登录（会打开浏览器）。也可在 MCP 连接界面添加 `https://world.example.com/app/mcp`，选择 HTTP/Streamable HTTP，并通过 Authenticate 登录。
 - Claude Code：运行 `claude plugin install world --marketplace example-org/world-plugin`，再运行 `claude mcp login plugin:world:world` 完成 world 的 OAuth 登录（会打开浏览器），也可在 MCP 管理界面登录。
 - Grok 或其他兼容 Agent 可在其 MCP 连接/登录界面使用同一地址。标准连接能力开放；本包未声明 Grok 支持与 Codex/Claude 相同的插件安装格式。
 
@@ -33,7 +33,7 @@
 
 问公司战略、目标、Mission、Task、谁负责、进展、为什么做、最近发生了什么，用 `world-ask`（Codex `$world-ask`，Claude Code `/world:world-ask`）。它按六问回答并标出处；记事交给 `world-record`，办门交给 `world-personal`。
 
-写每天的进展用 `world-daily`（Codex `$world-daily`，Claude Code `/world:world-daily`），定时任务的提示词写 `$world-daily 定时运行` 或 `/world:world-daily 定时运行`。配置沿用 `~/.tkos-world/daily.json`。它用随包的脚本选日、读本机会话、查本机采集，写日报、日终快照与查漏都要本机有 Python：先用 `~/.tkos-world/venv` 里的，没有再用 `python3`（Windows `py -3`）。没有 Python 时先用 `world-record` 在对话里记。
+写每天的进展用 `world-daily`（Codex `$world-daily`，Claude Code `/world:world-daily`），定时任务的提示词写 `$world-daily 定时运行` 或 `/world:world-daily 定时运行`。配置沿用 `~/.world/daily.json`。它用随包的脚本选日、读本机会话、查本机采集，写日报、日终快照与查漏都要本机有 Python：先用 `~/.world/venv` 里的，没有再用 `python3`（Windows `py -3`）。没有 Python 时先用 `world-record` 在对话里记。
 
 ## 获准来源归位
 
@@ -62,5 +62,5 @@
 
 清单校验、隔离的真实 MCP 协议测试与成员在干净客户端完成安装登录是不同检查。各参考客户端及系统组合的实际安装、登录、来源覆盖与跨端连续性由验收记录确认，不能从包格式校验推定通过。
 
-本包需要提供 `/app/mcp` 和 `world_app_*` 工具的服务版本。部署升级前，旧服务缺少入口或工具时，相应流程仍未接通；此源码交付不表示线上服务已升级。原 `/mcp` 的冻结 Agent 连接 2026-11-18 起已下线；本机 MCP 和 `/tkos-world`、`/tkos-world-daily` 两个老技能 2026-11-20 18:00（UTC+8）起下线，只留本插件。
+本包需要提供 `/app/mcp` 和 `world_app_*` 工具的服务版本。部署升级前，旧服务缺少入口或工具时，相应流程仍未接通；此源码交付不表示线上服务已升级。原 `/mcp` 的冻结 Agent 连接 2026-11-18 起已下线；本机 MCP 和两个老技能 2026-11-20 18:00（UTC+8）起下线，只留本插件。
 

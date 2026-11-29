@@ -265,10 +265,10 @@ function Test-SkillDirectory([string]$s, [string]$name) {
 
 function Test-DailyRequest([string]$s) {
   $t = Get-LTrim $s
-  if ([regex]::IsMatch($t, '\A[$/](?:tkos-|world:|skill:(?:tkos-)?)?world-daily(?![A-Za-z0-9_-])')) { return $true }
-  if ($s.Contains('<command-name>/') -and [regex]::IsMatch($s, '<command-name>/(?:tkos-|world:)?world-daily</command-name>')) { return $true }
-  if (Test-SkillDirectory $s '(?:tkos-)?world-daily') { return $true }
-  return [regex]::IsMatch($t, '\A<skill name="(?:tkos-)?world-daily"')
+  if ([regex]::IsMatch($t, '\A[$/](?:world:|skill:)?world-daily(?![A-Za-z0-9_-])')) { return $true }
+  if ($s.Contains('<command-name>/') -and [regex]::IsMatch($s, '<command-name>/(?:world:)?world-daily</command-name>')) { return $true }
+  if (Test-SkillDirectory $s 'world-daily') { return $true }
+  return [regex]::IsMatch($t, '\A<skill name="world-daily"')
 }
 
 function Test-ExtractRequest([string]$s) {
@@ -734,9 +734,9 @@ function Write-Paused([string]$file, [string]$reason, [string]$work) {
 }
 
 # 起轮决定：队列规则（最早入队的一条等了 30 分钟以上，或会话结束；队列空时不起）加上组件、间隔与锁。
-# 设了 TKOS_CAPTURE_DECISION_FILE 时把决定写出来，供测试核对。
+# 设了 WORLD_CAPTURE_DECISION_FILE 时把决定写出来，供测试核对。
 function Write-Decision([string]$agent, [string]$hookEvent, [string]$format, [string]$queue, [string]$work, [string]$stateDir) {
-  $target = $env:TKOS_CAPTURE_DECISION_FILE
+  $target = $env:WORLD_CAPTURE_DECISION_FILE
   $seen = New-Object System.Collections.Generic.List[string]
   foreach ($f in [System.IO.Directory]::GetFiles($queue, 'entry-*.json')) {
     try { $m = [regex]::Match((Read-SharedText $f), '"first_seen_at":"([^"]*)"') } catch { continue }
@@ -793,7 +793,7 @@ function Initialize-Round {
   $script:ItemFields = @('classification', 'target_ref', 'field_key', 'value', 'quote', 'occurred_at', 'links', 'source_event_ref', 'constraint')
   # 一轮的硬时限（秒）。各次调用的时限按它的比例算，锁比它再老 LockMargin 秒就当持锁的进程已不在。
   $script:RoundLimit = 1200
-  $limitText = [string]$env:TKOS_CAPTURE_ROUND_LIMIT
+  $limitText = [string]$env:WORLD_CAPTURE_ROUND_LIMIT
   if ($limitText -cmatch '\A[0-9]+\z') { $script:RoundLimit = [int]$limitText }
   $script:LockMargin = 600
   $script:Held = $null
@@ -1612,9 +1612,9 @@ function Enter-RoundLock([string]$lock) {
 
 # ---------- 程序、已装的 world 插件、子进程 ----------
 
-# 程序位置：TKOS_CAPTURE_CLAUDE / TKOS_CAPTURE_CODEX 指定的；否则钩子环境里的 PATH；再找常见的安装位置。
+# 程序位置：WORLD_CAPTURE_CLAUDE / WORLD_CAPTURE_CODEX 指定的；否则钩子环境里的 PATH；再找常见的安装位置。
 function Find-Program([string]$agent) {
-  if ($agent -ceq 'claude') { $override = $env:TKOS_CAPTURE_CLAUDE } else { $override = $env:TKOS_CAPTURE_CODEX }
+  if ($agent -ceq 'claude') { $override = $env:WORLD_CAPTURE_CLAUDE } else { $override = $env:WORLD_CAPTURE_CODEX }
   if ($override) { if ([System.IO.File]::Exists($override)) { return $override } else { return $null } }
   foreach ($dir in ([string]$env:PATH).Split(';')) {
     if ($dir.Trim().Length -eq 0) { continue }
@@ -1630,7 +1630,7 @@ function Find-Program([string]$agent) {
 }
 
 # 已装的 world 插件里的提炼技能。Claude Code 从 installed_plugins.json 取 installPath（版本升级后目录会变）；
-# Codex 没有这样的索引，取插件缓存里 tkos-world\world 下版本号最大的目录。
+# Codex 没有这样的索引，取插件缓存里 world\world 下版本号最大的目录。
 function Get-WorldSkill([string]$agent) {
   $relative = 'skills\world-source-extract\SKILL.md'
   if ($agent -ceq 'claude') {
@@ -1638,7 +1638,7 @@ function Get-WorldSkill([string]$agent) {
     $installed = Join-Path $config 'plugins\installed_plugins.json'
     if (-not [System.IO.File]::Exists($installed)) { return $null }
     try { $data = ConvertFrom-JsText (Read-SharedText $installed) } catch { return $null }
-    $entries = Get-Field (Get-Field $data 'plugins') 'world@tkos-world'
+    $entries = Get-Field (Get-Field $data 'plugins') 'world@world'
     if (-not ($entries -is [System.Collections.IList])) { return $null }
     $ordered = @($entries | Where-Object { Test-Is (Get-Field $_ 'scope') 'user' }) + @($entries)
     foreach ($e in $ordered) {
@@ -1650,7 +1650,7 @@ function Get-WorldSkill([string]$agent) {
     return $null
   }
   if ($env:CODEX_HOME) { $codexHome = $env:CODEX_HOME } else { $codexHome = Join-Path ([string]$env:USERPROFILE) '.codex' }
-  $cache = Join-Path $codexHome 'plugins\cache\tkos-world\world'
+  $cache = Join-Path $codexHome 'plugins\cache\world\world'
   if (-not [System.IO.Directory]::Exists($cache)) { return $null }
   $best = $null; $bestKey = $null
   foreach ($dir in [System.IO.Directory]::GetDirectories($cache)) {
@@ -1721,7 +1721,7 @@ function Get-CliArguments([string]$kind) {
   $list = New-Object System.Collections.Generic.List[string]
   if ($script:Agent -ceq 'claude') {
     $tools = @($script:RoundTools[$kind] | ForEach-Object { $script:ClaudePrefix + $_ }) -join ','
-    $model = $env:TKOS_CAPTURE_CLAUDE_MODEL
+    $model = $env:WORLD_CAPTURE_CLAUDE_MODEL
     if (-not $model) { $model = 'sonnet' }
     foreach ($a in @('-p', '--no-session-persistence', '--setting-sources', '', '--plugin-dir', $script:WorldPlugin, '--tools', '', '--allowedTools', $tools)) { $list.Add($a) }
     $hidden = Get-HiddenTools $kind
@@ -2604,8 +2604,8 @@ function Invoke-Main($cli) {
   elseif ($agent -ceq 'codex') { $format = 'codex-rollout-jsonl/1' }
   else { if ($script:Command) { Write-Refusal 'unknown_agent' }; return }
   if ((-not $script:Command) -and -not ($hookEvent -cmatch '\A[A-Za-z]+\z')) { return }
-  if ($env:TKOS_CAPTURE_HOME) { $stateDir = $env:TKOS_CAPTURE_HOME }
-  elseif ($env:USERPROFILE) { $stateDir = Join-Path $env:USERPROFILE '.tkos-world\capture' }
+  if ($env:WORLD_CAPTURE_HOME) { $stateDir = $env:WORLD_CAPTURE_HOME }
+  elseif ($env:USERPROFILE) { $stateDir = Join-Path $env:USERPROFILE '.world\capture' }
   else { if ($script:Command) { Write-Refusal 'no_home' }; return }
   if ($mode -ceq 'check') { Invoke-Check $agent $format $stateDir; return }
   if ($mode -ceq 'enable') { Invoke-Enable $agent $format $stateDir $hookEvent; return }
@@ -2614,7 +2614,7 @@ function Invoke-Main($cli) {
 
   if (Test-Unsupported $stateDir) { return }
   if ($mode -ceq 'worker') {
-    Invoke-Worker $agent $hookEvent $format $stateDir ([string]$env:TKOS_CAPTURE_TRANSCRIPT)
+    Invoke-Worker $agent $hookEvent $format $stateDir ([string]$env:WORLD_CAPTURE_TRANSCRIPT)
     return
   }
   $unsupported = Join-Path $stateDir 'unsupported.json'
@@ -2625,12 +2625,12 @@ function Invoke-Main($cli) {
   try { $payload = $script:Json.DeserializeObject((Read-Stdin)) } catch { return }
   $path = Get-Field $payload 'transcript_path'
   if (-not ($path -is [string])) { return }
-  if ($env:TKOS_CAPTURE_FOREGROUND -ceq '1') {
+  if ($env:WORLD_CAPTURE_FOREGROUND -ceq '1') {
     Invoke-Worker $agent $hookEvent $format $stateDir $path
     return
   }
   # 脱离：新进程不继承钩子的标准输入输出，钩子马上返回；会话文件路径经环境变量传，免得命令行引号出错。
-  $env:TKOS_CAPTURE_TRANSCRIPT = $path
+  $env:WORLD_CAPTURE_TRANSCRIPT = $path
   $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $script:Self + '" __worker ' + $agent + ' ' + $hookEvent
   Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -WindowStyle Hidden
 }

@@ -129,7 +129,7 @@ def main() -> None:
         raise RuntimeError("RELEASE_INPUTS_DIFFER_FROM_SOURCE_REF")
     image_set = validate_image_set(args.image_set, args.release, args.source_ref, args.arch)
 
-    stem = f"tkos-ontology-runtime-{args.release}-linux-{args.arch}"
+    stem = f"world-ontology-{args.release}-linux-{args.arch}"
     output_dir = args.output_dir.resolve()
     expanded = output_dir / stem
     package = output_dir / f"{stem}.tar.gz"

@@ -321,5 +321,5 @@ def public_health() -> JSONResponse:
                 ok = conn.execute("SELECT 1").fetchone()[0] == 1
     except Exception:
         pass
-    return JSONResponse({"ok": ok, "service": "tkos-ontology-runtime", "narrative": True},
+    return JSONResponse({"ok": ok, "service": "world-ontology", "narrative": True},
                         status_code=200 if ok else 503, headers={"Cache-Control": "no-store"})

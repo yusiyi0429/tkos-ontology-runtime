@@ -572,7 +572,7 @@ test('组件还在采集（有 agent-channel.json）时钩子照常排队，不�
   // 组件一次只采一种来源；它在采 Codex 时，Claude Code 这边也不起后台轮（ADR 决定八第 4 步：组件在采集就不起）。
   writeFileSync(channel, JSON.stringify({ format: 'world-capture-agent-channel/0.1', base_url: 'http://127.0.0.1:1', source_format: CODEX }));
   const decisionFile = join(s.root, 'decision.json');
-  hook(s, { env: { TKOS_CAPTURE_DECISION_FILE: decisionFile } });
+  hook(s, { env: { WORLD_CAPTURE_DECISION_FILE: decisionFile } });
   assert.deepEqual(calls(s), []);
   assert.equal(queue(s, 'claude').length, 2);
   const decision = JSON.parse(readFileSync(decisionFile, 'utf8'));

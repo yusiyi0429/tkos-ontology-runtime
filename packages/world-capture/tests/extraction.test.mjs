@@ -121,7 +121,7 @@ test('显式调用待提炼技能的会话本身不再成为新的待提炼条�
   assert.equal(skipped.coverage.code, 'no_new_content');
 });
 
-test('调用日进展技能（插件名 world-daily 与老名 tkos-world-daily）的会话不进采集，名字相近的照常记录', async t => {
+test('调用日进展技能（world-daily）的会话不进采集，名字相近的照常记录', async t => {
   const { daily: excluded, not_daily: kept } = JSON.parse(await readFile(new URL('./daily-calls.json', import.meta.url), 'utf8'));
   for (const format of ['codex-rollout-jsonl/1', 'claude-session-jsonl/1', 'pi-session-jsonl/1']) {
     for (const text of excluded) {
@@ -142,7 +142,7 @@ test('调用日进展技能（插件名 world-daily 与老名 tkos-world-daily�
 });
 
 const skillBody = name =>`Base directory for this skill: /synthetic/.claude/plugins/world/skills/${name}\n\n`
-  + '本机组件显示待提炼时按 `world-source-extract` 技能处理；日进展另见 tkos-world-daily。';
+  + '本机组件显示待提炼时按 `world-source-extract` 技能处理；日进展另见 world-daily。';
 
 test('只认技能目录那一行：正文提到提炼或日进展技能名的会话照常记录', async t => {
   const answer = '合成答复：来源已归位。';
@@ -178,7 +178,6 @@ test('只认技能目录那一行：正文提到提炼或日进展技能名的�
   const kept = await capture({ source: history.source, device_id: 'device-a', authorize, observed_at: now });
   assert.equal(kept.pending.length, 2, '历史导出照常记录（无时间时保留 time_unknown）');
   for (const [name, line] of [['world-source-extract', 'Base directory for this skill: C:\\synthetic\\skills\\world-source-extract'],
-    ['tkos-world-daily', 'Base directory for this skill: /synthetic/.claude/skills/tkos-world-daily'],
     ['world-daily', 'Base directory for this skill: /synthetic/.claude/plugins/world/skills/world-daily']]) {
     const { path, source: selected } = await source(t, 'codex-old-session.jsonl', 'claude-session-jsonl/1');
     await writeFile(path, cases['claude-session-jsonl/1'](name).map(row => row.uuid === 'u2'

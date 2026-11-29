@@ -5,10 +5,8 @@
 ## 先做三件事
 
 1. **装插件并登录。** 在 Codex 或 Claude Code 的插件界面装 world 插件，再在 MCP 界面登录一次 world（邮箱、密码，选公司），`world-connect` 技能带着做。`world-daily` 随插件装好，不用另放文件夹，连接也不用另配。
-2. **备好 Python。** 选日和收集会话的脚本随插件带着。写日报、日终快照与查漏都要先跑它们，所以本机要有 Python。先用 `~/.tkos-world/venv` 里的（macOS `bin/python`，Windows `Scripts\python.exe`），没有再用 `python3`（Windows `py -3`）。都没有就先装上；装好之前用 `world-record` 在对话里记。
-3. **先手动跑通一次。** 在 Codex 里说 `$world-daily`，在 Claude Code 里输入 `/world:world-daily`。第一次会帮你建 `~/.tkos-world/daily.json`；看到汇报里有事件 id 和快照 id，才算通了。
-
-原来用 `tkos-world-daily` 建过定时任务的，把提示词里的技能名换成 `world-daily`，不另建一个。
+2. **备好 Python。** 选日和收集会话的脚本随插件带着。写日报、日终快照与查漏都要先跑它们，所以本机要有 Python。先用 `~/.world/venv` 里的（macOS `bin/python`，Windows `Scripts\python.exe`），没有再用 `python3`（Windows `py -3`）。都没有就先装上；装好之前用 `world-record` 在对话里记。
+3. **先手动跑通一次。** 在 Codex 里说 `$world-daily`，在 Claude Code 里输入 `/world:world-daily`。第一次会帮你建 `~/.world/daily.json`；看到汇报里有事件 id 和快照 id，才算通了。
 
 ## 日历与触发频率
 
@@ -16,20 +14,20 @@
 
 - 默认 `work_calendar: cn`，日历来自 `https://calendar.example.com/static/holiday-cn/<年份>.json`。已核对 2026 年响应：`year` 是年份，`days` 是例外日期列表；每项的 `date` 是 `YYYY-MM-DD`，`isOffDay: true` 表示放假，`false` 表示调休上班。没列出的日期按周一至周五工作、周末休息。跨年回看取对应年份，不拿一年的表套用下一年。
 - 2026-10-23 实测：`2026.json` 可读，`2025.json` 返回 404。跨年需要的年份未提供时会停止并指出缺表地址，请日历维护人补齐；其他年份是否可用也要按实际响应判。
-- 国内放假照常工作的个人配置用 `work_calendar: weekdays`，保留原有周一至周五节奏，选日不依赖国内日历接口。已经在用 `weekdays` 的人，既有周一至周五定时可以保留。配置在 `~/.tkos-world/daily.json`，不要把个人例外改成全体规则。
+- 国内放假照常工作的个人配置用 `work_calendar: weekdays`，保留原有周一至周五节奏，选日不依赖国内日历接口。已经在用 `weekdays` 的人，既有周一至周五定时可以保留。配置在 `~/.world/daily.json`，不要把个人例外改成全体规则。
 - 明确指定 `--date` 的补写直接用该日期。默认日历获取或校验失败时，脚本停止并报错；不把未知日期当休息日，也不悄悄退回忽略节假日的规则。选日继续使用收集脚本的命令入口，只加 `--select-dates`；手动跑通时一并核对这一模式，无须增加 world 写工具。
 
 ## Codex 桌面版（ChatGPT 桌面应用里的 Codex）
 
-**配置**：world 连接由插件带着，不用在 `~/.codex/config.toml` 里加 MCP。原来手工加过 `[mcp_servers.tkos-world]` 的，先备份再删掉那一段，改完彻底退出 Codex 再打开。
+**配置**：world 连接由插件带着，不用在 `~/.codex/config.toml` 里加 MCP。原来手工加过 `[mcp_servers.world]` 的，先备份再删掉那一段，改完彻底退出 Codex 再打开。
 
 **建任务**：侧栏 **Scheduled** 里新建：
 
 - 提示词：`$world-daily 定时运行`
-- 项目：新建一个空文件夹，例如 `~/tkos-daily`，选它。不要选 `~/.tkos-world`，那里有凭证文件。
+- 项目：新建一个空文件夹，例如 `~/world-daily`，选它。不要选 `~/.world`，那里有凭证文件。
 - 时间：每个自然日 20:30。自定义规则写 `RRULE:FREQ=DAILY;BYHOUR=20;BYMINUTE=30`。
 
-也可以直接在 Codex 对话里说「建一个每天 20:30 触发 `$world-daily 定时运行` 的定时任务，按个人工作日历选日，项目用 ~/tkos-daily」。
+也可以直接在 Codex 对话里说「建一个每天 20:30 触发 `$world-daily 定时运行` 的定时任务，按个人工作日历选日，项目用 ~/world-daily」。
 
 粘贴时 Codex 会把 `$world-daily` 弹成选 skill 的框，选上之后把后半句补全即可。建好后在 **Scheduled** 里点开这个任务核对：提示里要有 world-daily 和「定时运行」四个字，缺了它会当成本人在场、一直等确认。
 
@@ -41,23 +39,23 @@
 
 ## Claude Code 桌面版
 
-**配置**：world 连接由插件带着，不用 `claude mcp add`。原来加过 `tkos-world` 的，先删掉：
+**配置**：world 连接由插件带着，不用 `claude mcp add`。原来加过 `world` 的，先删掉：
 
 ```sh
-claude mcp remove -s user tkos-world
+claude mcp remove -s user world
 ```
 
 **建任务**：**Code** 页侧栏 **Routines** → **New routine** → **Local**：
 
 - 名称：`world-daily`
 - 指令：`/world:world-daily 定时运行`
-- 文件夹：一个空文件夹，例如 `~/tkos-daily`
+- 文件夹：一个空文件夹，例如 `~/world-daily`
 - 时间：每个自然日，20:30
 
 建好后点 **Run now** 跑一次，出现权限提示时对 world 连接的六个工具（列对象、取对象、取事件、取状态、记外部事件、写状态快照）和收集会话的 Python 命令（含 `--select-dates` 选日、`--capture-check` 查本机采集两种模式）都选「always allow」。已切换到本机采集的人，日终还要查漏，还要把 `world_app_sources_list`、`world_app_sources_runs`、`world_app_sources_imports`、`world_app_sources_targets` 四个来源读取工具一并放行。以后的定时运行就不会卡在批准上。
 
 - 到点时电脑要醒着、应用要开着。睡过了点，醒来后只补跑最近一次。
-- 也可以在任一 Claude Code 桌面会话里说「每天 20:30 触发 `/world:world-daily 定时运行`，按个人工作日历选日，文件夹用 ~/tkos-daily」让它建。
+- 也可以在任一 Claude Code 桌面会话里说「每天 20:30 触发 `/world:world-daily 定时运行`，按个人工作日历选日，文件夹用 ~/world-daily」让它建。
 
 ## 补跑与时间
 
@@ -68,11 +66,11 @@ claude mcp remove -s user tkos-world
 
 ## 契约版本与插件更新
 
-插件连接不用配契约版本。每个会话第一次列工具或调用工具时，连接按 scope 认一次版本，只接 tkos.world/0.3 的 scope。
+插件连接不用配契约版本。每个会话第一次列工具或调用工具时，连接按 scope 认一次版本，只接 world/0.3 的 scope。
 
 - scope 升级以后，之前就开着的会话还按旧版本写，写入会被拒（报 `PROTOCOL_…`）。重启一次 Codex、Claude Code 就好。定时任务的每次运行通常是新会话；拿不准就在升级之后重启一次应用。
 - 调用报 `CONTRACT_UNKNOWN`：连接认不出 scope 的版本，多半是 scope 里还没有对象。告诉管理员。
-- 插件用 Agent 的插件更新入口升级，`world-daily` 和它的脚本随插件一起换。`~/.tkos-world/daily.json` 在插件目录外，升级不会冲掉。
+- 插件用 Agent 的插件更新入口升级，`world-daily` 和它的脚本随插件一起换。`~/.world/daily.json` 在插件目录外，升级不会冲掉。
 
 
 ## 变化与日终查漏

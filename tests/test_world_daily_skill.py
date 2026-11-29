@@ -6,8 +6,6 @@
 从本机 Codex 与 Claude Code 会话里取当天请求与答复：按时区切日、跨日延续的会话、子 Agent 与旁支不算、
 日进展任务自己的运行（三种调起法）只略去那几轮而同一会话里前后的工作照列、疑似密钥隐去而链接与 UUID 保留、长句截断。真实写入在 world-02 上由本人的 Agent 做。
 
-它从老技能 skills/tkos-world-daily 搬来；老技能随 A13 从仓库删掉，只测老技能的用例一起删。
-收集脚本仍认老技能名的调起（本机会话里留着的老运行照样略去），所以那些输入照留。
 """
 from __future__ import annotations
 
@@ -266,7 +264,7 @@ def homes(tmp_path: Path) -> tuple[Path, Path]:
     _write(codex / "sessions/2026/10/09/rollout-daily.jsonl", [  # 定时任务：整个会话只有这一次运行
         _codex("2026-10-09T12:30:00.000Z", "session_meta", {**meta, "id": "55555555-5555-4555-8555-555555555555"}),
         _item("2026-10-09T12:30:00.000Z", {"type": "UserMessage", "content": [
-            {"type": "text", "text": "$tkos-world-daily 定时运行"}]}),
+            {"type": "text", "text": "$world-daily 定时运行"}]}),
         _item("2026-10-09T12:35:00.000Z", {"type": "AgentMessage", "phase": "final_answer",
                                            "content": [{"type": "Text", "text": "已写入：昨天写过的进展"}]}),
     ], noon)
@@ -292,10 +290,10 @@ def homes(tmp_path: Path) -> tuple[Path, Path]:
         _claude("2026-10-09T02:03:00.000Z", "user", "子任务", isSidechain=True),
         _claude("2026-10-09T03:00:00.000Z", "user", "再提交" + "，" * 400),
         _claude("2026-10-09T03:01:00.000Z", "assistant", [{"type": "text", "text": "已提交"}]),
-        # 同一会话里手动 /tkos-world-daily：命令回显、载入 skill 的注入、写事件的工具调用与汇报都不列
-        _claude("2026-10-09T12:00:00.000Z", "user", "<command-name>/tkos-world-daily</command-name>"),
+        # 同一会话里手动 /world-daily：命令回显、载入 skill 的注入、写事件的工具调用与汇报都不列
+        _claude("2026-10-09T12:00:00.000Z", "user", "<command-name>/world-daily</command-name>"),
         _claude("2026-10-09T12:00:01.000Z", "user", [{"type": "text", "text":
-                "Base directory for this skill: /h/.claude/skills/tkos-world-daily\n\n# 每日进展写进本体"}], isMeta=True),
+                "Base directory for this skill: /h/.claude/skills/world-daily\n\n# 每日进展写进本体"}], isMeta=True),
         _claude("2026-10-09T12:02:00.000Z", "assistant", [
             {"type": "tool_use", "id": "t2", "name": "mcp__world__world_record_event",
              "input": {"content": {"text": "【日进展】张三 2026-10-09"}}}]),
@@ -337,14 +335,14 @@ def test_collect_sessions_cli_writes_utf8_file(skill, homes, tmp_path):
     assert text.startswith("# 本机会话 2026-10-09（UTC+08:00）") and "把接入说明发给王五" in text
 
 
-@pytest.mark.parametrize("directory", ["/h/.claude/skills/tkos-world", "C:\\Users\\h\\.claude\\skills\\world",
+@pytest.mark.parametrize("directory", ["/h/.claude/skills/world", "C:\\Users\\h\\.claude\\skills\\world",
                                        "/h/.claude/plugins/cache/m/world/0.12.0/skills/world-ask"])
 def test_loading_another_skill_that_mentions_the_daily_task_keeps_the_answer(skill, tmp_path, directory):
     path = tmp_path / "s.jsonl"
     _write(path, [
         _claude("2026-10-09T02:00:00.000Z", "user", "这个 Mission 谁负责"),
         _claude("2026-10-09T02:00:01.000Z", "user", [{"type": "text", "text":
-                f"Base directory for this skill: {directory}\n\n# world\n写进展请用 tkos-world-daily 或 world-daily。"}], isMeta=True),
+                f"Base directory for this skill: {directory}\n\n# world\n写进展请用 world-daily。"}], isMeta=True),
         _claude("2026-10-09T02:01:00.000Z", "assistant", [{"type": "text", "text": "负责人是张三"}]),
     ], datetime(2026, 10, 9, 12, tzinfo=TZ))
     module = _collector(skill)
@@ -354,7 +352,7 @@ def test_loading_another_skill_that_mentions_the_daily_task_keeps_the_answer(ski
     assert session.daily_runs == 0
 
 
-@pytest.mark.parametrize("directory", ["/h/.claude/skills/tkos-world-daily", "C:\\Users\\h\\.claude\\skills\\tkos-world-daily"])
+@pytest.mark.parametrize("directory", ["/h/.claude/skills/world-daily", "C:\\Users\\h\\.claude\\skills\\world-daily"])
 def test_loading_the_daily_skill_itself_is_still_its_own_run(skill, tmp_path, directory):
     path = tmp_path / "s.jsonl"
     _write(path, [
@@ -392,18 +390,18 @@ def test_collect_sessions_keeps_only_the_session_dirs_in_daily_json(skill, homes
 def test_session_dirs_match_the_directory_its_subdirectories_and_wildcards(skill, tmp_path):
     module = _collector(skill)
     config = tmp_path / "daily.json"
-    config.write_text(json.dumps({"session_dirs": ["~/TKOS", "/work/tkos-*"]}), encoding="utf-8")
+    config.write_text(json.dumps({"session_dirs": ["~/company", "/work/company-*"]}), encoding="utf-8")
     dirs = module.session_dirs(config)
     home = os.path.expanduser("~")
-    assert module.in_dirs(os.path.join(home, "TKOS"), dirs) and module.in_dirs(os.path.join(home, "TKOS", "a", "b"), dirs)
-    assert module.in_dirs("/work/tkos-runtime/src", dirs)
-    assert not module.in_dirs(os.path.join(home, "TKOS-other"), dirs)  # 只认整级目录，不按字符串前缀
+    assert module.in_dirs(os.path.join(home, "company"), dirs) and module.in_dirs(os.path.join(home, "company", "a", "b"), dirs)
+    assert module.in_dirs("/work/company-runtime/src", dirs)
+    assert not module.in_dirs(os.path.join(home, "company-other"), dirs)  # 只认整级目录，不按字符串前缀
     assert not module.in_dirs("/work/other", dirs) and not module.in_dirs("", dirs)  # 工作目录未知的不列
     assert module.in_dirs("/anything", []) and module.in_dirs("", [])  # 没写 session_dirs 就全列
     assert module.session_dirs(tmp_path / "missing.json") == []
 
 
-@pytest.mark.parametrize("value", ['"~/TKOS"', "[1]", '[""]', "{}"])
+@pytest.mark.parametrize("value", ['"~/company"', "[1]", '[""]', "{}"])
 def test_a_malformed_session_dirs_stops_the_collector(skill, homes, tmp_path, value, capsys):
     codex, claude = homes
     config = tmp_path / "daily.json"
@@ -416,10 +414,8 @@ def test_a_malformed_session_dirs_stops_the_collector(skill, homes, tmp_path, va
 def test_progress_is_scoped_by_the_work_itself_and_session_dirs_only_narrow_what_is_read(skill):
     """收集范围按方法侧 10/22 的写法：只写和本人负责的公司经营目标、Mission 及其相关 Task 直接相关的工作，按工作内容和
     任务的实际关联判，不按工具、本机目录，判断不了的不写。session_dirs（拆解侧 10/22 的建议）只缩小读取的范围，不是判断
-    依据；建配置时照本人说的目录写，不自己猜。各处不再说「TKOS 项目」。"""
+    依据；建配置时照本人说的目录写，不自己猜。"""
     docs = _docs(skill)
-    for name, text in docs.items():
-        assert "TKOS 项目" not in text and "TKOS 的工作" not in text and "TKOS 的目录" not in text, name
     skill = docs["SKILL.md"]
     assert "公司经营目标、Mission 及其相关 Task" in skill
     scope = skill.split("## 收集范围")[1].split("## 配置")[0]
@@ -564,13 +560,13 @@ def test_the_plugin_description_is_one_or_two_sentences_and_keeps_the_trigger_ph
 
 
 def test_the_plugin_skill_finds_python_and_stops_without_it():
-    """先用 ~/.tkos-world/venv 的，没有再用系统的；都没有就停在第 0 步，汇报怎么在对话里先记。收集会话用同一个。
+    """先用 ~/.world/venv 的，没有再用系统的；都没有就停在第 0 步，汇报怎么在对话里先记。收集会话用同一个。
     只查漏也要先跑第 0 步的选日脚本才知道 mode，所以停机话术、排期文档和插件 README 都写「写日报、日终快照与查漏都要
     Python」。"""
     docs = _plugin_docs()
     skill = docs["SKILL.md"]
     step_zero = _step_zero(skill)
-    order = ["~/.tkos-world/venv/bin/python", "`python3`", "\\.tkos-world\\venv\\Scripts\\python.exe", "`py -3`",
+    order = ["~/.world/venv/bin/python", "`python3`", "\\.world\\venv\\Scripts\\python.exe", "`py -3`",
              "「world-daily（写日报、日终快照与查漏）都要 Python；没有就先用 world-record 在对话里记」",
              "`<python>` 运行 `<skill 目录>/scripts/collect_sessions.py --select-dates`"]
     positions = [step_zero.index(phrase) for phrase in order]
@@ -702,7 +698,6 @@ def test_the_prompts_the_plugin_docs_give_are_runs_the_collector_skips():
     readme = (PLUGIN_SKILL.parents[1] / "README.md").read_text(encoding="utf-8")
     prompts = set(re.findall(r"`([$/][\w:-]+(?: 定时运行)?)`", scheduling))
     assert {"$world-daily 定时运行", "/world:world-daily 定时运行", "$world-daily", "/world:world-daily"} <= prompts
-    assert not any("tkos-world-daily" in prompt for prompt in prompts)
     prompts |= {prompt for prompt in re.findall(r"`([$/][\w:-]+(?: 定时运行)?)`", readme) if "daily" in prompt}
     module = _collector(PLUGIN_SKILL)
     assert all(module._calls_daily(prompt) for prompt in prompts)

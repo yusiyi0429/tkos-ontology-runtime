@@ -91,7 +91,7 @@ def capture_mode(config: dict) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", type=date.fromisoformat, help="明确指定的日期，YYYY-MM-DD；不按日历跳过")
-    parser.add_argument("--config", type=Path, default=Path.home() / ".tkos-world" / "daily.json")
+    parser.add_argument("--config", type=Path, default=Path.home() / ".world" / "daily.json")
     args = parser.parse_args(argv)
     try:
         config = json.loads(args.config.read_text(encoding="utf-8"))

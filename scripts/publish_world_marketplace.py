@@ -1,7 +1,7 @@
 """把私有仓库某一提交的 `plugins/` 子树，原样做成公开插件市场仓库本地克隆里的一个中性提交。从不 push。
 
 用法（私有仓库根目录）：
-    uv run python scripts/publish_world_marketplace.py --public ~/ysy/tkos-world-marketplace --deployed 9252217
+    uv run python scripts/publish_world_marketplace.py --public ~/ysy/world-marketplace --deployed 9252217
 
 公开仓库的根目录就是私有 `plugins/`，两份市场清单、公开 README 和 LICENSE 都在里面，随普通 PR 评审。
 发布后公开克隆的 `HEAD^{tree}` 与私有 `<提交>:plugins` 是同一个 tree 对象（同一个 sha），所以公开了什么
@@ -32,7 +32,7 @@ from typing import Callable, Iterable, Iterator, Literal, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BRANCH = "main"
-MARKETPLACE = "tkos-world"
+MARKETPLACE = "world"
 CLAUDE_MARKETPLACE = ".claude-plugin/marketplace.json"
 CODEX_MARKETPLACE = ".agents/plugins/marketplace.json"
 PLUGINS = ("world", "world-capture")
@@ -43,7 +43,7 @@ PUBLIC_ROOT_FIXED = frozenset({"README.md", "LICENSE", ".claude-plugin", ".agent
 PLUGIN_MANIFESTS = ("plugin.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json")
 SERVICE_REQUIREMENT = re.compile(r"需要 world 服务 v([0-9]+\.[0-9]+\.[0-9]+) 及以上")
 PRIVATE_MARKERS = (
-    re.compile(r"tkos-ontology-runtime"),
+    re.compile(r"world-ontology"),
     re.compile(r"于斯一"),
     re.compile(r"ADR-\d{4}"),
     re.compile(r"(?<![\w&])#\d{2,}\b"),

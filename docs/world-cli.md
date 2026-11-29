@@ -168,7 +168,7 @@ Agent 记的另带 `declaration`（写入声明三项），同上文的写入。
 
 `world update` 从 HTTP 面取它正在跑的这个包（命令行与 MCP 在一个 wheel 里；wheel 里还带两个老 skill，但不再装），两个选版本都有：
 
-- 凭证依次取 `WORLD_TOKEN`、`WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用于这两次读，碰到 401 换下一枚并说出哪一处被拒（0.8.3 起）；scope 内有任一生效指派的主体都能取，没有凭证 401，没有生效指派 403。服务端没放 wheel 时 404。
+- 凭证依次取 `WORLD_TOKEN`、`WORLD_AGENT_TOKEN`、`~/.world/agent.token`，只用于这两次读，碰到 401 换下一枚并说出哪一处被拒（0.8.3 起）；scope 内有任一生效指派的主体都能取，没有凭证 401，没有生效指派 403。服务端没放 wheel 时 404。
 - 先取清单（`version`、`wheel` 文件名、`sha256`、`size`），本机版本不同才下载并按 sha256 核对，再用当前 Python 的 pip 装上（已装 `mcp` 的带上 `[mcp]`）；相同就不下载，也不调 pip。
 - 不降级（#233，0.8.4 起）：清单的版本比本机低时不下载 wheel，什么都不换，给出带 `--allow-downgrade` 的命令（Windows 上是 `python -m world_cli.cli update --allow-downgrade`）；带上它才装。版本按整数段比。
 - 两个老 skill（`world`、`tkos-world-daily`）2026-11-20 18:00（UTC+8）下线，已从仓库和 wheel 里删掉；`update` 不碰 `~/.claude/skills/` 与 `~/.agents/skills/`，本机已装的不动不删，输出里也不再提它们。

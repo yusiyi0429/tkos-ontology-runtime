@@ -57,7 +57,7 @@ description: 用 world 回答经营问题、查对象和事件。用户问到公
 
 ## 0.2 与 0.3
 
-一个 scope 原地升级到 tkos.world/0.3 之前全是 0.2，之后全是 0.3。对象是哪一版，看 `world_get_object` 返回的 `protocol.contract_version`，或列对象每一项的 `contract_version`。0.3 的对象回答时注意：
+一个 scope 原地升级到 world/0.3 之前全是 0.2，之后全是 0.3。对象是哪一版，看 `world_get_object` 返回的 `protocol.contract_version`，或列对象每一项的 `contract_version`。0.3 的对象回答时注意：
 
 - **状态**：0.3 没有「已交付」「调整中」，也就没有「待验收」。Task、Activity 是未指派、已指派、进行中、已关闭、已取消；Mission 是草稿、已承诺、已成立、进行中、已关闭、已取消。已关闭就是完成了：Task、Mission 由对象 DRI 本人带证据确认完成，Activity 交付即关闭。有人问哪些在等验收，照这一条说明。
 - **`upgraded_from`**：生命周期里它不为 `null`，说明升级时对象停在 0.2 的「已交付」或「调整中」，按对照表换成了现在的状态，之后还没有新的进展。回答时两个状态都说，出处写 `event:<upgraded_from.event_id>`：

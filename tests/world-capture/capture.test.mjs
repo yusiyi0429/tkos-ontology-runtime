@@ -26,7 +26,7 @@ const whole = f => Buffer.concat(f.turns);
 function sandbox(t, { agents = ['claude', 'codex'], from = FROM } = {}) {
   const root = sandboxRoot('world-capture-plugin-', { real: false });
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
-  const s = { root, home: join(root, 'home', '.tkos-world', 'capture'), profile: join(root, 'profile'), sessions: join(root, 'sessions') };
+  const s = { root, home: join(root, 'home', '.world', 'capture'), profile: join(root, 'profile'), sessions: join(root, 'sessions') };
   mkdirSync(s.profile, { recursive: true });
   mkdirSync(s.sessions, { recursive: true });
   if (agents.length) writeConfig(s, agents, from);
@@ -45,7 +45,7 @@ function writeConfig(s, agents, from = FROM, edit = config => config) {
 // 不会找到本机真装着的 claude、codex（钩子环境里的 CLAUDE_CODE_EXECPATH 之类也不带进去）。
 function environment(s, extra = {}) {
   const env = harnessEnvironment({ ...s, bin: join(s.root, 'bin') }, {
-    TKOS_CAPTURE_CLAUDE: join(s.root, 'bin', 'no-claude'), TKOS_CAPTURE_CODEX: join(s.root, 'bin', 'no-codex') });
+    WORLD_CAPTURE_CLAUDE: join(s.root, 'bin', 'no-claude'), WORLD_CAPTURE_CODEX: join(s.root, 'bin', 'no-codex') });
   Object.assign(env, extra);
   for (const [key, value] of Object.entries(extra)) if (value === undefined) delete env[key];
   return env;
@@ -493,7 +493,7 @@ test('起轮决定：会话结束、或最早一条等了 30 分钟以上才起�
   const decisionFile = join(s.root, 'decision.json');
   const decide = event => {
     rmSync(decisionFile, { force: true });
-    hook(s, { agent: 'claude', event, transcript: path, env: { TKOS_CAPTURE_DECISION_FILE: decisionFile } });
+    hook(s, { agent: 'claude', event, transcript: path, env: { WORLD_CAPTURE_DECISION_FILE: decisionFile } });
     return JSON.parse(readFileSync(decisionFile, 'utf8'));
   };
   writeFileSync(path, rows.lines([rows.meta('not-a-message')]));
@@ -518,7 +518,7 @@ test('起轮决定：会话结束、或最早一条等了 30 分钟以上才起�
   assert.equal(readdirSync(s.root).includes('decision.json'), true);
   rmSync(decisionFile);
   hook(s, { agent: 'claude', transcript: path });
-  assert.equal(existsSync(decisionFile), false, '没设 TKOS_CAPTURE_DECISION_FILE 时不写决定');
+  assert.equal(existsSync(decisionFile), false, '没设 WORLD_CAPTURE_DECISION_FILE 时不写决定');
 });
 
 const pick = ({ agent, event, format, due, reason, queued }) => ({ agent, event, format, due, reason, queued });
@@ -528,7 +528,7 @@ test('钩子模式拉起脱离的启动脚本后马上返回，条目稍后入�
   const s = sandbox(t);
   const path = transcript(s);
   writeFileSync(path, whole(f));
-  const elapsed = hook(s, { agent: 'codex', transcript: path, env: { TKOS_CAPTURE_FOREGROUND: undefined } });
+  const elapsed = hook(s, { agent: 'codex', transcript: path, env: { WORLD_CAPTURE_FOREGROUND: undefined } });
   assert.ok(elapsed < 1000, `钩子用了 ${elapsed} ms`);
   const expected = (await reference(CODEX, whole(f))).entries;
   for (let waited = 0; waited < 30000 && !(positions(s).length && queue(s, CODEX).length === expected.length); waited += 200) {

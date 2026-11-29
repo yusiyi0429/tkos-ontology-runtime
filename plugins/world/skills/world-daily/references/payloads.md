@@ -1,4 +1,4 @@
-# 写入模板（tkos.world/0.2 与 0.3 通用）
+# 写入模板（world/0.2 与 0.3 通用）
 
 下面每段 JSON 都是 MCP 工具的参数，照着改值即可。示例里的 id 都是编的：换成你从 `world_get_object`、`world_get_state` 和上一步返回里拿到的真实值。记外部事件与写快照的参数在 0.2、0.3 里相同，同一段模板两版都能用。
 
@@ -124,7 +124,7 @@
     "source_event_refs": ["event:e4d458e1-bbf3-4925-9103-0dae07a83f59"],
     "blocks": {
       "current_state": {"text": "10 月目标仍是草稿，待本人承诺后请 CEO 确认；M2 v0.4 方法已发布。"},
-      "progress": {"text": "- 10/9 张三：发布 M2 战略解码方法 v0.4 与两个模板，要求 10 月任务拆到 Activity\n- 10/9 张三：确认本机 tkos-world MCP 可用"},
+      "progress": {"text": "- 10/9 张三：发布 M2 战略解码方法 v0.4 与两个模板，要求 10 月任务拆到 Activity\n- 10/9 张三：确认本机 world MCP 可用"},
       "key_risks": {"text": "Mission 还没录入，拆解进度难以在本体里看到。"},
       "materials": {"artifacts": ["https://example.feishu.cn/wiki/ExampleWikiToken"]}
     }

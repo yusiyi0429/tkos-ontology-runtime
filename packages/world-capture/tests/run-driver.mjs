@@ -7,8 +7,8 @@ async function main() {
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
   const input = JSON.parse(raw);
-  const origin = process.env.TKOS_CAPTURE_TEST_URL;
-  const token = process.env.TKOS_CAPTURE_TEST_TOKEN;
+  const origin = process.env.WORLD_CAPTURE_TEST_URL;
+  const token = process.env.WORLD_CAPTURE_TEST_TOKEN;
   if (!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(origin) || !token) throw new Error('Use only the isolated Runtime.');
   const json = async (path, body) => {
     const response = await fetch(origin + path, { method: body ? 'POST' : 'GET',

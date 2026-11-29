@@ -8,10 +8,10 @@ const continuationSummary = text => text.trim().startsWith('This session is bein
 const skillDirectory = name => new RegExp(`^Base directory for this skill: .*[\\\\/]${name}\\s*$`, 'm');
 // pi stores `/skill:<name> args` as the skill's body, opened by this tag, followed by the args.
 const piSkill = name => new RegExp(`^<skill name="${name}"`);
-// The plugin skill is world-daily; tkos-world-daily is the name it had before. `\b` would accept `/world-daily-notes`.
-const dailyRequest = text => /^[$/](?:tkos-|world:|skill:(?:tkos-)?)?world-daily(?![\w-])/.test(text.trim())
-  || /<command-name>\/(?:tkos-|world:)?world-daily<\/command-name>/.test(text)
-  || skillDirectory('(?:tkos-)?world-daily').test(text) || piSkill('(?:tkos-)?world-daily').test(text.trim());
+// The plugin skill is world-daily. `\b` would accept `/world-daily-notes`.
+const dailyRequest = text => /^[$/](?:world:|skill:)?world-daily(?![\w-])/.test(text.trim())
+  || /<command-name>\/(?:world:)?world-daily<\/command-name>/.test(text)
+  || skillDirectory('world-daily').test(text) || piSkill('world-daily').test(text.trim());
 // Explicit runs of the pending-extraction skill report on other sessions; they are not new work.
 const extractRequest = text => /^[$/](?:world:|skill:)?world-source-extract\b/.test(text.trim())
   || /<command-name>\/(?:world:)?world-source-extract<\/command-name>/.test(text)

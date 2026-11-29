@@ -32,7 +32,7 @@
 前置：专用 PG/MinIO 健康、父环境已确认。此命令由 root 执行；不能与其他操作同一验收 DB/存储的完整 runner 并行。
 
 ```sh
-python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -B -m acceptance.protocol_a1_independent.preupgrade --env-file /Users/<user>/ysy/tkos-ontology-runtime/.runtime-acceptance/env.json --old-source /tmp/tkos-a1-legacy-3cd9109d/src --output /Users/<user>/ysy/tkos-ontology-runtime/artifacts/a1-acceptance/preupgrade-r1 --private /Users/<user>/ysy/tkos-ontology-runtime/.runtime-acceptance/a1-independent-preupgrade-r1
+python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -B -m acceptance.protocol_a1_independent.preupgrade --env-file /Users/<user>/ysy/world-ontology/.runtime-acceptance/env.json --old-source /tmp/tkos-a1-legacy-3cd9109d/src --output /Users/<user>/ysy/world-ontology/artifacts/a1-acceptance/preupgrade-r1 --private /Users/<user>/ysy/world-ontology/.runtime-acceptance/a1-independent-preupgrade-r1
 ```
 
 它只新建随机 `world_a1_*` 一次性 DB、用旧迁移到 0017、旧 bootstrap 初始化合成身份/权限/起始事实、真实旧 HTTP 完成旧承诺/DRI v1→退回→v2→验收、保存旧所有请求/回执/版本/SQL/S3/Context Pack，再停止自己的 API。不会应用 A1、删除库、运行 Worker 或创建新 A2/A3 成功状态。失败保留现场；新的 run 必须用空私有目录。
@@ -40,8 +40,8 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -B -m ac
 `database.py upgrade` 只接受 `world_a1_*`，由 root 在所有旧 writer 静默后调用，使用指定源码迁移两遍。它不自动授予 A1 控制面权限；新表正常应用读取/业务绑定写权限应来自已审查部署配置。`history.py verify` 在 root 完成受控升级/必要初始化后回读原始记录，并用迁移前真实请求重放，检查原列 hash 与存储版本不变。
 
 ```sh
-.venv/bin/python -B -m acceptance.protocol_a1_independent.database upgrade --env-file PRIVATE_ENV --source /Users/<user>/ysy/tkos-ontology-runtime/src --output ARTIFACTS_UPGRADE
-.venv/bin/python -B -m acceptance.protocol_a1_independent.history verify --env-file PRIVATE_ENV --source /Users/<user>/ysy/tkos-ontology-runtime/src --history PRE_A1_HISTORY_JSON --fixture PRIVATE_FIXTURE --output ARTIFACTS_VERIFY --private PRIVATE_VERIFY
+.venv/bin/python -B -m acceptance.protocol_a1_independent.database upgrade --env-file PRIVATE_ENV --source /Users/<user>/ysy/world-ontology/src --output ARTIFACTS_UPGRADE
+.venv/bin/python -B -m acceptance.protocol_a1_independent.history verify --env-file PRIVATE_ENV --source /Users/<user>/ysy/world-ontology/src --history PRE_A1_HISTORY_JSON --fixture PRIVATE_FIXTURE --output ARTIFACTS_VERIFY --private PRIVATE_VERIFY
 ```
 
 上面 `PRIVATE_*`/`ARTIFACTS_*` 是前阶段实际产物路径，不是已存在文件的声明。私有 env/fixture 包含随机验收凭据，保持 600/700，不输出或提交。库保留供 root 后续核对和明确清理；脚本没有 DROP/reset 命令。

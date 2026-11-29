@@ -187,11 +187,11 @@ func slashCommand(s string, prefixes []string, name, stop string) bool {
 const wordChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
 
 func dailyRequest(s string) bool {
-	return slashCommand(s, []string{"", "tkos-", "world:", "skill:", "skill:tkos-"}, "world-daily", wordChars+"-") ||
-		strings.Contains(s, "<command-name>/world-daily</command-name>") || strings.Contains(s, "<command-name>/tkos-world-daily</command-name>") ||
+	return slashCommand(s, []string{"", "world:", "skill:"}, "world-daily", wordChars+"-") ||
+		strings.Contains(s, "<command-name>/world-daily</command-name>") ||
 		strings.Contains(s, "<command-name>/world:world-daily</command-name>") ||
-		skillDirectory(s, "world-daily", "tkos-world-daily") ||
-		strings.HasPrefix(ltrimJS(s), `<skill name="world-daily"`) || strings.HasPrefix(ltrimJS(s), `<skill name="tkos-world-daily"`)
+		skillDirectory(s, "world-daily") ||
+		strings.HasPrefix(ltrimJS(s), `<skill name="world-daily"`)
 }
 
 func extractRequest(s string) bool {

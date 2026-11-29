@@ -25,7 +25,7 @@ const worldURL = "https://world.example.com/app/mcp"
 const lockMargin = 600
 
 func roundLimit() int64 {
-	v := os.Getenv("TKOS_CAPTURE_ROUND_LIMIT")
+	v := os.Getenv("WORLD_CAPTURE_ROUND_LIMIT")
 	if v == "" || strings.Trim(v, "0123456789") != "" {
 		return 1200
 	}
@@ -161,7 +161,7 @@ func (c *capturer) decide() {
 	}
 	run := due && !capturing && !g.tooSoon && !locked
 	gated := decision.Merge(Obj("run", Bool(run), "blocked", blocked, "failures", Int(int64(g.failures)), "next_round_at", g.next))
-	if file := os.Getenv("TKOS_CAPTURE_DECISION_FILE"); file != "" {
+	if file := os.Getenv("WORLD_CAPTURE_DECISION_FILE"); file != "" {
 		replaceFile(file, gated.JSON()+"\n", c.work)
 	}
 	if run {
@@ -865,7 +865,7 @@ func transcriptTotals(home, format string) Value {
 // ---------- 一次模型调用 ----------
 
 func (r *roundRun) cliArgs(kind string) []string {
-	model := os.Getenv("TKOS_CAPTURE_CLAUDE_MODEL")
+	model := os.Getenv("WORLD_CAPTURE_CLAUDE_MODEL")
 	if model == "" {
 		model = "sonnet"
 	}

@@ -55,11 +55,11 @@ func joinPath(base, child string) string {
 }
 
 func stateHome() (string, bool) {
-	if h := os.Getenv("TKOS_CAPTURE_HOME"); h != "" {
+	if h := os.Getenv("WORLD_CAPTURE_HOME"); h != "" {
 		return h, true
 	}
 	if h := os.Getenv("USERPROFILE"); h != "" {
-		return joinPath(h, `.tkos-world\capture`), true
+		return joinPath(h, `.world\capture`), true
 	}
 	return "", false
 }
@@ -173,11 +173,11 @@ func transcriptOK(path, folder string) bool {
 	return true
 }
 
-// locateProgram：TKOS_CAPTURE_CLAUDE / TKOS_CAPTURE_CODEX 指定的；否则 PATH 里的 <名字>.exe/.cmd/.bat；再找常见的安装位置。
+// locateProgram：WORLD_CAPTURE_CLAUDE / WORLD_CAPTURE_CODEX 指定的；否则 PATH 里的 <名字>.exe/.cmd/.bat；再找常见的安装位置。
 func locateProgram(agent string) string {
-	override := os.Getenv("TKOS_CAPTURE_CLAUDE")
+	override := os.Getenv("WORLD_CAPTURE_CLAUDE")
 	if agent == "codex" {
-		override = os.Getenv("TKOS_CAPTURE_CODEX")
+		override = os.Getenv("WORLD_CAPTURE_CODEX")
 	}
 	if override != "" {
 		if isFile(override) {
@@ -227,7 +227,7 @@ func codexHome() string {
 var versionName = regexp.MustCompile(`\A([0-9]+)\.([0-9]+)\.([0-9]+)\z`)
 
 // worldSkill：Claude Code 从 installed_plugins.json 取（用户级优先），第一个装着提炼技能的绝对路径；
-// Codex 取插件缓存里 tkos-world\world 下版本号最大的目录。
+// Codex 取插件缓存里 world\world 下版本号最大的目录。
 func worldSkill(agent string) (plugin, skill string) {
 	const relative = `skills\world-source-extract\SKILL.md`
 	if agent == "claude" {
@@ -239,7 +239,7 @@ func worldSkill(agent string) (plugin, skill string) {
 		if !ok {
 			return "", ""
 		}
-		entries := field(field(data, "plugins"), "world@tkos-world")
+		entries := field(field(data, "plugins"), "world@world")
 		if entries.k != kArray {
 			return "", ""
 		}
@@ -257,7 +257,7 @@ func worldSkill(agent string) (plugin, skill string) {
 		}
 		return "", ""
 	}
-	cache := joinPath(codexHome(), `plugins\cache\tkos-world\world`)
+	cache := joinPath(codexHome(), `plugins\cache\world\world`)
 	entries, err := os.ReadDir(cache)
 	if err != nil {
 		return "", ""
@@ -467,7 +467,7 @@ func detach(agent, event, path string) {
 	}
 	for _, flags := range []uint32{detachedProcess | createNewProcessGroup | createBreakawayFromJob, detachedProcess | createNewProcessGroup} {
 		cmd := exec.Command(exe, "__worker", agent, event)
-		cmd.Env = append(os.Environ(), "TKOS_CAPTURE_TRANSCRIPT="+path)
+		cmd.Env = append(os.Environ(), "WORLD_CAPTURE_TRANSCRIPT="+path)
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags}
 		if cmd.Start() == nil {
 			cmd.Process.Release()

@@ -224,7 +224,7 @@ def test_skill_and_scheduling_use_the_same_date_selector(folder):
     skill = (folder / "SKILL.md").read_text(encoding="utf-8")
     scheduling = (folder / "references/scheduling.md").read_text(encoding="utf-8")
     assert "scripts/select_dates.py" in skill and "previous_workday" in skill
-    assert '"work_calendar": "weekdays"' in skill and ("于斯一" in skill or "已经在 `~/.tkos-world/daily.json` 里写了" in skill)
+    assert '"work_calendar": "weekdays"' in skill and ("于斯一" in skill or "已经在 `~/.world/daily.json` 里写了" in skill)
     assert "最多回看 3 个自然日" not in skill
     assert "BYDAY=MO,TU,WE,TH,FR" not in scheduling and "**Weekdays**" not in scheduling
     assert "每个自然日" in scheduling and "select_dates.py" in scheduling

@@ -1,6 +1,6 @@
 ---
 name: world-daily
-description: 把今天的工作进展写进 tkos.world 本体（world）：按你负责的 Mission 或目标记日进展事件、写状态快照。用于每日定时任务，或用户说「写今天的进展」「把日进展写进本体」「同步今天的进展」「设一个每天写进展的定时任务」、要把日进展切换到本机采集或退回时。
+description: 把今天的工作进展写进 world 本体（world）：按你负责的 Mission 或目标记日进展事件、写状态快照。用于每日定时任务，或用户说「写今天的进展」「把日进展写进本体」「同步今天的进展」「设一个每天写进展的定时任务」、要把日进展切换到本机采集或退回时。
 ---
 
 # 每日进展写进本体（world-daily）
@@ -13,7 +13,7 @@ description: 把今天的工作进展写进 tkos.world 本体（world）：按�
 
 - 不碰凭证。凭证只由插件连接的登录提供：不读取、不打印、不复制 `agent.token`；事件与快照里不出现任何凭证、密码、token。
 - 只记外部事件、写状态快照。不做承诺、确认这些门，不指派、不建对象、不修订对象、不记开始与交付、不提出问题。
-- 不记确认完成、重开，也不记验收，写进展时也不建议本人去补记这些。scope 升级到 tkos.world/0.3 以后，Task、Mission 的完成只由对象 DRI 本人确认，Activity 交付即关闭，没有「待验收」；进展里照实写事实，例如「交付了什么，待 DRI 确认完成」。
+- 不记确认完成、重开，也不记验收，写进展时也不建议本人去补记这些。scope 升级到 world/0.3 以后，Task、Mission 的完成只由对象 DRI 本人确认，Activity 交付即关闭，没有「待验收」；进展里照实写事实，例如「交付了什么，待 DRI 确认完成」。
 - 不记会议事件（`category: meeting`）。会议事件统一由天枢写：主持人或创建人在天枢整卡确认后，天枢记一条整场会议事件（2026-10-20 定）。会上定下的进展照常写进日进展，见 meetings.md。
 - 不自己判断本人切没切换到本机采集：走哪条路只认第 0 步脚本输出的 `mode`，不看持续来源有没有启用，也不凭会话或记录推断。`capture_switch` 只在本人当时明确同意切换后才写进 `daily.json`（见 [切换到本机采集](references/switch-to-capture.md)），建配置时不顺手加。`mode` 为 `check_only` 时不从会话提进展写事件或快照，会话只用来列采集没盖到的缺口。
 - 日进展只写配置里列出的目标对象。只写工作事实。和工作无关的内容不写；不整段照抄会话或聊天原文，长内容给链接；不写别人的私事。
@@ -31,7 +31,7 @@ description: 把今天的工作进展写进 tkos.world 本体（world）：按�
 
 ## 配置
 
-`~/.tkos-world/daily.json`（Windows 是 `%USERPROFILE%\.tkos-world\daily.json`）：
+`~/.world/daily.json`（Windows 是 `%USERPROFILE%\.world\daily.json`）：
 
 ```json
 {
@@ -45,25 +45,25 @@ description: 把今天的工作进展写进 tkos.world 本体（world）：按�
 }
 ```
 
-不想让日进展读到某些会话的（例如本机还有个人项目、其他公司的项目），可以另加一项 `"session_dirs": ["~/TKOS", "~/work/tkos-*"]`：只读工作目录在这些目录或其子目录下的会话，条目可以用 `*`、`?` 通配；不写就读本机当天的全部会话。收集脚本自己读这一项。目录只缩小读取的范围，算不算进展仍按「收集范围」判；公司任务的工作也散在别的目录里的，那些目录要一并写上，否则读不到。目录照本人说的写，不要自己猜。它在 skill 目录外，插件更新换 skill 时不会冲掉；不要改脚本来过滤。
+不想让日进展读到某些会话的（例如本机还有个人项目、其他公司的项目），可以另加一项 `"session_dirs": ["~/company", "~/work/company-*"]`：只读工作目录在这些目录或其子目录下的会话，条目可以用 `*`、`?` 通配；不写就读本机当天的全部会话。收集脚本自己读这一项。目录只缩小读取的范围，算不算进展仍按「收集范围」判；公司任务的工作也散在别的目录里的，那些目录要一并写上，否则读不到。目录照本人说的写，不要自己猜。它在 skill 目录外，插件更新换 skill 时不会冲掉；不要改脚本来过滤。
 
-`work_calendar` 不写时是 `cn`：按中国法定节假日与调休选工作日。本人国内放假也照常工作的，用 `"work_calendar": "weekdays"`：保留周一至周五的记录与补写，忽略国内放假和周末调休。**已经在 `~/.tkos-world/daily.json` 里写了 `"work_calendar": "weekdays"` 的人，升级技能时保留这一项。** 明确指定日期的补写始终优先，即使那天是假日或周末也照写。日历来源、字段和定时安排见 [references/scheduling.md](references/scheduling.md#日历与触发频率)。
+`work_calendar` 不写时是 `cn`：按中国法定节假日与调休选工作日。本人国内放假也照常工作的，用 `"work_calendar": "weekdays"`：保留周一至周五的记录与补写，忽略国内放假和周末调休。**已经在 `~/.world/daily.json` 里写了 `"work_calendar": "weekdays"` 的人，升级技能时保留这一项。** 明确指定日期的补写始终优先，即使那天是假日或周末也照写。日历来源、字段和定时安排见 [references/scheduling.md](references/scheduling.md#日历与触发频率)。
 
 `capture_switch` 是可选的切换状态：本人已切换到本机采集时才有，形状和写入流程见 [切换到本机采集](references/switch-to-capture.md)。没有它就是 `write`，照常写日进展；写了但形状不对，第 0 步的脚本报错停下，不会当作没切换。
 
 提示里写了「定时运行」就是定时任务在跑，没人可问；否则当作本人在场。
 
-没有这个文件时先建，要和本人确认；定时运行时什么都不写，汇报「缺 ~/.tkos-world/daily.json，请先手动运行一次」。
+没有这个文件时先建，要和本人确认；定时运行时什么都不写，汇报「缺 ~/.world/daily.json，请先手动运行一次」。
 
 ## 每次运行
 
 ### 0. 定下写哪一天，走哪条路
 
-- 没有 `~/.tkos-world/daily.json` 时选日会失败：定时运行照「配置」一节汇报，什么都不写；本人在场就现在去读 [references/setup.md](references/setup.md)，照它建好配置，再从这里往下做。
+- 没有 `~/.world/daily.json` 时选日会失败：定时运行照「配置」一节汇报，什么都不写；本人在场就现在去读 [references/setup.md](references/setup.md)，照它建好配置，再从这里往下做。
 - 本人提出要切换到本机采集，或明确要求退回写日报：不跑下面的选日，现在去读 [references/switch-to-capture.md](references/switch-to-capture.md)，照它做。
 - 先找 Python，下文写作 `<python>`：
-  - macOS：`~/.tkos-world/venv/bin/python`，没有就用 `python3`。
-  - Windows（PowerShell）：`"$env:USERPROFILE\.tkos-world\venv\Scripts\python.exe"`，没有就用 `py -3`；运行时前面加 `&`。
+  - macOS：`~/.world/venv/bin/python`，没有就用 `python3`。
+  - Windows（PowerShell）：`"$env:USERPROFILE\.world\venv\Scripts\python.exe"`，没有就用 `py -3`；运行时前面加 `&`。
   - 都没有就停下，汇报「world-daily（写日报、日终快照与查漏）都要 Python；没有就先用 world-record 在对话里记」。已切换的人也要先跑下面的选日脚本才知道走哪条路，所以也停在这里；这时本机采集的三项查漏（后台轮的失败、Codex 的采集钩子没在跑、这台机器为什么不采集）都报不出来，汇报里写明。
 - 再用 `<python>` 运行 `<skill 目录>/scripts/collect_sessions.py --select-dates`，读取返回的 JSON；此模式调用 `scripts/select_dates.py`，按本机日期与 `daily.json` 的 `work_calendar` 选日，并按 `capture_switch` 给出 `mode`。这一步只选日期和走哪条路，不收集会话、不写文件；失败就停下汇报（`capture_switch` 写错了也在这里报错，不会当作没切换），收集与写入都留到选日成功后。
 - `mode` 只认脚本的输出，不自己判断，也不看持续来源有没有启用。`check_only`：`daily.json` 里有合法的 `capture_switch`，本人已切换到本机采集，走「已切换的人」，不做第 1 到 4 步（那一路要用的小步在那里点名）。`write`：没有 `capture_switch`，包括其他所有同事，照常做第 1 到 4 步写日进展。

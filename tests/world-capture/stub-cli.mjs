@@ -1,4 +1,4 @@
-// 替身 claude / codex：后台轮测试里放在 PATH 上（或经 TKOS_CAPTURE_CLAUDE / TKOS_CAPTURE_CODEX 指定），
+// 替身 claude / codex：后台轮测试里放在 PATH 上（或经 WORLD_CAPTURE_CLAUDE / WORLD_CAPTURE_CODEX 指定），
 // 记下每次被调用时的命令行、环境、工作目录和标准输入，再按场景文件扮演模型和 world，输出与真 CLI 同形的事件流。
 // 用法：node stub-cli.mjs <场景目录> <claude|codex> [CLI 的参数...]。不连任何网络。
 // claude 带 --input-format stream-json 时（连 world 的那几次调用）按行读标准输入：先答 initialize、mcp_status 两种控制请求，

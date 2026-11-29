@@ -362,7 +362,7 @@ class NarrativeSuite:
         with self.h.group("narrative_06_explicit_enable_and_upstream_failure_boundary") as report:
             health = httpx.get(s.api_url + "/healthz", trust_env=False)
             assert health.status_code == 200
-            assert health.json() == {"ok": True, "service": "tkos-ontology-runtime", "narrative": True}
+            assert health.json() == {"ok": True, "service": "world-ontology", "narrative": True}
             for updates, status, code in (
                 ({"WORLD_NARRATIVE_ENABLED": "0"}, 503, "NARRATIVE_NOT_CONFIGURED"),
                 ({"WORLD_NARRATIVE_COMPRESSION": "invalid-mode"}, 503, "NARRATIVE_UNAVAILABLE"),

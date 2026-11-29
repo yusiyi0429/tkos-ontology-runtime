@@ -98,7 +98,7 @@ const claude = {
     lines([cu('k3', '2026-10-28T03:05:00Z', '/world-daily-notes 整理'), ca('k3a', 'km3', '2026-10-28T03:05:05Z', '相近名字照常记')]),
     lines([cu('k4', '2026-10-28T03:06:00Z', '/world-source-extractor 不是那个技能'), ca('k4a', 'km4', '2026-10-28T03:06:05Z', 'extractor 照常记')]),
     lines([cu('d4', '2026-10-28T03:07:00Z', '/world-source-extract处理'), ca('d4a', 'dm4', '2026-10-28T03:07:05Z', '紧跟汉字也是提炼调用')]),
-    lines([cu('d5', '2026-10-28T03:08:00Z', '  /skill:tkos-world-daily 定时运行'), ca('d5a', 'dm5', '2026-10-28T03:08:05Z', '前导空白也排除')]),
+    lines([cu('d5', '2026-10-28T03:08:00Z', '  /skill:world-daily 定时运行'), ca('d5a', 'dm5', '2026-10-28T03:08:05Z', '前导空白也排除')]),
     lines([cu('k5', '2026-10-28T03:09:00Z', '顺手写个日进展'), ca('k5a', 'km5', '2026-10-28T03:09:02Z', '写之前的结论'),
       ca('k5b', 'km5b', '2026-10-28T03:09:03Z', [{ type: 'text', text: '这就写' },
         { type: 'tool_use', id: 't', name: 'mcp__plugin_world_world__world_record_event', input: { title: '【日进展】合成' } }]),

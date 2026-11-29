@@ -34,7 +34,7 @@ runner 每次建立新的合成业务 scope，按真实 HTTP 完成八组业务�
 导出前的源验收使用 Docker Engine 29.7.2、Compose 5.5.0 和 linux/arm64 镜像；其他目标环境需要自行验证。`infra.py` 使用标准库编排，数据库/S3 操作使用本仓库的 `.venv/bin/python`；也可通过 `WORLD_ACCEPTANCE_PYTHON` 显式指定包含 psycopg/botocore 的 Python 3.12+。API、Worker 和迁移共用该解释器。
 
 ```bash
-cd tkos-ontology-runtime
+cd world-ontology
 python3 acceptance/runtime/infra.py up
 python3 acceptance/runtime/infra.py status
 ```

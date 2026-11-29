@@ -49,7 +49,7 @@ def run(url: str, *, invite_file: Path | None = None, token_file: Path | None = 
     if not _address(url):
         print("world claim：请用 --api 或 WORLD_API_URL 指定 HTTPS 地址；本机测试可用回环 HTTP。", file=sys.stderr)
         return 2
-    target = (token_file or Path.home() / ".tkos-world" / "agent.token").expanduser().absolute()
+    target = (token_file or Path.home() / ".world" / "agent.token").expanduser().absolute()
     staged: Path | None = None
     saved = False
     submitted = False

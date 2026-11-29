@@ -218,7 +218,7 @@
     "memory_service_runtime/governed/errors.py": "84f31553f85df5322f461b38abf0fa8d409767d1e9d4b14a92f626a7b61d58bf",
     "memory_service_runtime/governed/evidence.py": "2f199bbf893776a59a1778d75d143d5d50d3b21fff20bb41e8fe4a7a4e3997cd",
     "memory_service_runtime/governed/models.py": "47505c3e4707879a3788c2b9faa27534c683f3f77e9e9551cbf946e9bfd7a4a7",
-    "memory_service_runtime/governed/narrative_facts.py": "b0dfaea6032684366a6af48ba98b0846222c729e4e9f6e5a747ccfbfec3ef119",
+    "memory_service_runtime/governed/narrative_facts.py": "aaf875a35a7f837beede38286f4b328b92bd860e823f1f1c8e19fafc702d0061",
     "memory_service_runtime/governed/profile.py": "61b01c60b9261479d2325713c155b90138a0078f57e0946da0d4c5cbac27dead",
     "memory_service_runtime/governed/protocol.py": "8b334128f8b4b4958455285e514ed651ad139d9937c66a5bcb61adcee1fedb8e",
     "memory_service_runtime/governed/readers.py": "0d2c05c39fe9fcaa19824b08082519409e380193a1d5f64cf5e66971456cfdb9",

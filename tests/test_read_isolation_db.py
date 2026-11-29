@@ -25,7 +25,8 @@ from memory_service_runtime.governed import control
 from memory_service_runtime.governed.world_read_policy import POLICY_SCHEMA
 from tests.read_isolation_fixture import seeded
 
-pytestmark = [pytest.mark.db, pytest.mark.owner]
+# 模块夹具 runs 把约 5000 个请求算进第一个用例的 setup（本机 84 秒，CI 慢的机器上超过全局的 120 秒），上限单独放宽。
+pytestmark = [pytest.mark.db, pytest.mark.owner, pytest.mark.timeout(600)]
 
 PRINCIPALS = ("ceo", "svc", "a_ic", "a_dri", "b_ic", "b_dri", "assignee", "designee", "mover")
 SNAPSHOTS = frozenset({"company.review", "company.review_draft", "ua.snapshot", "ub.snapshot"})

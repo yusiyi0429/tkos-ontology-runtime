@@ -1488,8 +1488,8 @@ def mcp_end_to_end(book, h, f, flow, made, url, source):
     token = f['actors']['agent_a']['token']
     # 经安装后的命令入口启动，源码与 API 进程同一份。
     params = StdioServerParameters(command=str(Path(sys.executable).with_name('world-mcp')), cwd=str(ROOT),
-                                   env={'PYTHONPATH': str(source), 'TKOS_WORLD_API_URL': url,
-                                        'TKOS_WORLD_AGENT_TOKEN': token, 'TKOS_WORLD_MCP_LOG_DIR': str(log_dir)})
+                                   env={'PYTHONPATH': str(source), 'WORLD_API_URL': url,
+                                        'WORLD_AGENT_TOKEN': token, 'WORLD_MCP_LOG_DIR': str(log_dir)})
     declaration = {'scene': _ref(task), 'trigger': 'MCP 端到端：Agent 会后整理',
                    'human_acceptance': {'required': True, 'acceptor': f['actors']['a']['principal_id']}}
     moment = (datetime.now(timezone.utc) - timedelta(minutes=1)).strftime('%Y-%m-%dT%H:%M:%SZ')

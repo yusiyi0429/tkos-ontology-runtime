@@ -101,8 +101,8 @@ def test_the_mcp_with_auto_reads_and_writes_the_upgraded_scope_under_0_3(world, 
 
     activity = world.made["A_adj"]  # 升级前被退回在改（调整中），责任人是 Agent；升级后按对照表是进行中
     params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT), env={
-        "PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": world.url, "TKOS_WORLD_AGENT_TOKEN": world.tokens["agent"],
-        "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path), "TKOS_WORLD_CONTRACT_VERSION": AUTO})
+        "PYTHONPATH": str(ROOT / "src"), "WORLD_API_URL": world.url, "WORLD_AGENT_TOKEN": world.tokens["agent"],
+        "WORLD_MCP_LOG_DIR": str(tmp_path), "WORLD_CONTRACT_VERSION": AUTO})
 
     async def session_run():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
@@ -155,9 +155,9 @@ def test_the_cli_with_auto_declares_0_3_and_a_write_pinned_to_0_2_is_refused(wor
     params = {"category": "meeting", "subject_refs": [ref], "occurred_at": _moment(minutes=-2),
               "content": {"text": "合成：经命令行（auto）记的周会"},
               "declaration": {"scene": ref, "trigger": "#175 CLI 0.3（合成）", "human_acceptance": {"required": False}}}
-    monkeypatch.setenv("TKOS_WORLD_API_URL", world.url)
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", world.tokens["agent"])
-    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", AUTO)
+    monkeypatch.setenv("WORLD_API_URL", world.url)
+    monkeypatch.setenv("WORLD_TOKEN", world.tokens["agent"])
+    monkeypatch.setenv("WORLD_CONTRACT_VERSION", AUTO)
     assert main(["get", task]) == 0
     assert json.loads(capsys.readouterr().out)["protocol"]["contract_version"] == V03
     argv = ["act", "world_record_event", "--reason", "#175 合成"]
@@ -166,7 +166,7 @@ def test_the_cli_with_auto_declares_0_3_and_a_write_pinned_to_0_2_is_refused(wor
     assert receipt["status"] == "committed" and receipt["result"]["contract_version"] == V03
     recorded = len(_events(world, task))
     # 切换后还写死 0.2 的客户端：0.2 的写开关已关，记外部事件在 prepare 就被拒（契约 0.3 第 1.2 节），什么都没写进去。
-    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", V02)
+    monkeypatch.setenv("WORLD_CONTRACT_VERSION", V02)
     stale = {**params, "content": {"text": "合成：还按 0.2 写"}}
     assert main(argv + ["--params", json.dumps(stale, ensure_ascii=False)]) == 1
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "PROTOCOL_WRITE_DISABLED"

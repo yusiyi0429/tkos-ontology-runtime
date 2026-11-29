@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""world 本体服务（tkos-prod-world-ontology）的镜像构建：按指定提交构建 tkos/world-ontology-runtime 与
-tkos/world-ontology-worker 两个镜像，标签 v<版本>-<架构>，打成可传到主机的包并写 SHA256SUMS。
+"""world 本体服务（world-ontology-prod）的镜像构建：按指定提交构建 world-ontology/runtime 与
+world-ontology/worker 两个镜像，标签 v<版本>-<架构>，打成可传到主机的包并写 SHA256SUMS。
 
 命名 2026-11-12 起按部署规范改过（本人定）：仓库名带 world-ontology，标签里没有 world-02 也没有提交号。
-之前的 tkos/ontology-*:world-02-<发布号或短提交>-amd64 只作回滚引用留在主机上，这里不再产出；
+之前的 world-ontology/ontology-*:world-02-<发布号或短提交>-amd64 只作回滚引用留在主机上，这里不再产出；
 check_image_name 守着，新标签里出现 world-02、旧仓库名或这次提交的短 SHA 就拒绝。
 2026-11-16 起（本人定：docker ps 要看得出名字和版本号）镜像标签是 v<版本>-<架构>，版本取提交里 pyproject.toml 的
 version（x.y.z），不带发布号、不带日期；生产 .env 写 <仓库>:v<版本>-<架构>@sha256:<镜像 id>，内容仍按 digest 锁定，
 build-manifest.json 的 images.*.reference 就是这个值；构建后核过本机能按它找到镜像。（11/12–11/16 的构建标签是
 <发布号>-<架构>、reference 是 <仓库>@<镜像 id>，换版套件的 image_refs.py 两种都认。）
 2026-11-17 起（本人 11/16 定：docker ps 要分得出 runtime-api 和 world-mcp，不重出镜像、不拆镜像）runtime 镜像再打一个
-tkos/world-ontology-mcp:v<版本>-<架构>，只有 world-mcp 容器用它；清单多一项 images.mcp（id 与 images.runtime 相同），
+world-ontology/mcp:v<版本>-<架构>，只有 world-mcp 容器用它；清单多一项 images.mcp（id 与 images.runtime 相同），
 docker save 带上这个标签。
 
 发布号是「构建日期.当日序号」，例如 20261110.1，由构建人在 --release 给出：用在包名、输出目录、清单的 release 与
@@ -34,7 +34,7 @@ deploy/offline-release/prepare_wheelhouse.py 同一个镜像与平台标签）�
   world-ontology-<发布号>-<架构>-images.tar.gz   两个镜像（runtime 带 mcp 那个名字）的 docker save（gzip）
   build-manifest.json                           发布号、完整提交号、版本、镜像 id、标签与 digest 引用、镜像内 0.2 安装材料的核对
   SHA256SUMS                                    以上三个文件
-发布号也作为内部构建号写进两个镜像的 TKOS_WORLD_BUILD（--build-arg WORLD_BUILD），GET /v1/whoami 报出（A18）。
+发布号也作为内部构建号写进两个镜像的 WORLD_BUILD（--build-arg WORLD_BUILD），GET /v1/whoami 报出（A18）。
 """
 from __future__ import annotations
 
@@ -117,10 +117,10 @@ def with_aliases(images: dict, arch: str, version: str, commit: str) -> dict:
 
 
 def world_build(inspected: dict) -> str | None:
-    """docker image inspect 的一项里 TKOS_WORLD_BUILD 的值（Dockerfile 由 --build-arg WORLD_BUILD 写入）；没有为 None。"""
+    """docker image inspect 的一项里 WORLD_BUILD 的值（Dockerfile 由 --build-arg WORLD_BUILD 写入）；没有为 None。"""
     for entry in (inspected.get("Config") or {}).get("Env") or []:
         key, _, value = entry.partition("=")
-        if key == "TKOS_WORLD_BUILD":
+        if key == "WORLD_BUILD":
             return value
     return None
 
@@ -133,7 +133,7 @@ def package_names(release: str, arch: str) -> dict[str, str]:
 
 
 def check_image_name(image: str, version: str, arch: str, commit: str) -> None:
-    """新命名的守门：仓库只能是 tkos/world-ontology-*，标签只能是 v<版本>-<架构>；
+    """新命名的守门：仓库只能是 world-ontology/*，标签只能是 v<版本>-<架构>；
     出现 world-02、旧仓库名或这次提交的短 SHA 都拒绝（防止改回旧写法）。"""
     repository, _, tag = image.rpartition(":")
     problems = []
@@ -153,10 +153,10 @@ def check_image_name(image: str, version: str, arch: str, commit: str) -> None:
         raise ValueError(f"IMAGE_NAME:{image}:{','.join(problems)}")
 # 镜像里必须带上、且与提交源码逐字节一致的 0.2 安装材料（install-profile、set-registry 要读）。
 WORLD_02_DOCS = {
-    "/opt/tkos/docs/contracts/world-profile-0.2.json": "docs/contracts/world-profile-0.2.json",
-    "/opt/tkos/docs/contracts/tkos-world-0.2.md": "docs/contracts/tkos-world-0.2.md",
-    "/opt/tkos/docs/contracts/world-registry-0.2.json": "docs/contracts/world-registry-0.2.json",
-    "/opt/tkos/docs/runtime-world-support-0.2.json": "docs/runtime-world-support-0.2.json",
+    "/opt/world-ontology/docs/contracts/world-profile-0.2.json": "docs/contracts/world-profile-0.2.json",
+    "/opt/world-ontology/docs/contracts/tkos-world-0.2.md": "docs/contracts/tkos-world-0.2.md",
+    "/opt/world-ontology/docs/contracts/world-registry-0.2.json": "docs/contracts/world-registry-0.2.json",
+    "/opt/world-ontology/docs/runtime-world-support-0.2.json": "docs/runtime-world-support-0.2.json",
 }
 DEPLOY_SCRIPTS = "deploy/world-02/provision-and-install.sh"
 PROBE = """

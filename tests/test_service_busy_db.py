@@ -116,8 +116,8 @@ def test_a_broken_evidence_store_is_still_evidence_unavailable_without_a_retry_h
     def broken(**settings):
         raise RuntimeError("synthetic object store failure")
 
-    monkeypatch.setenv("TKOS_OBJECT_STORE_BUCKET", "synthetic-broken-evidence")  # CI 不配对象存储；桶名在客户端之前读
-    monkeypatch.delenv("TKOS_OBJECT_STORE_BUCKET_FILE", raising=False)
+    monkeypatch.setenv("WORLD_OBJECT_STORE_BUCKET", "synthetic-broken-evidence")  # CI 不配对象存储；桶名在客户端之前读
+    monkeypatch.delenv("WORLD_OBJECT_STORE_BUCKET_FILE", raising=False)
     monkeypatch.setattr(evidence.object_store, "create_client", broken)
     response = _client(seeded).post("/v1/evidence-assets", json={
         "domain_id": seeded["domain_id"], "title": "Synthetic evidence", "media_type": "text/plain",

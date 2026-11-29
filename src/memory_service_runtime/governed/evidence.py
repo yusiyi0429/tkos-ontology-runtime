@@ -46,7 +46,7 @@ def store_bytes(scope_id: str, domain_id: str, title: str, content: bytes, media
     """在 scope 栅栏之外调用（ADR-0006）：只写对象存储，不碰数据库。"""
     if not 1 <= len(content) <= MAX_EVIDENCE_BYTES:
         raise GovernedError("INVALID_REQUEST", "Evidence must contain 1..2097152 bytes", status=422)
-    bucket = env_value("TKOS_OBJECT_STORE_BUCKET", required=True)
+    bucket = env_value("WORLD_OBJECT_STORE_BUCKET", required=True)
     digest = hashlib.sha256(content).hexdigest()
     key = f"gov/{scope_id}/{domain_id}/sha256/{digest}"
     with object_client() as client:
@@ -70,7 +70,7 @@ def fetch_payload(payload: dict, *, scope_id: str, domain_id: str) -> bytes:
     required = {"bucket", "key", "version_id", "sha256", "length", "media_type"}
     if not required <= payload.keys() or not payload["key"].startswith(f"gov/{scope_id}/{domain_id}/"):
         raise GovernedError("EVIDENCE_UNAVAILABLE", "Evidence provenance is invalid", status=503)
-    if payload["bucket"] != env_value("TKOS_OBJECT_STORE_BUCKET", required=True):
+    if payload["bucket"] != env_value("WORLD_OBJECT_STORE_BUCKET", required=True):
         raise GovernedError("EVIDENCE_UNAVAILABLE", "Evidence bucket is not configured", status=503)
     with object_client() as client:
         response = client.get_object(Bucket=payload["bucket"], Key=payload["key"], VersionId=payload["version_id"])

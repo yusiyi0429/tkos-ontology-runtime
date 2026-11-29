@@ -62,7 +62,7 @@ A2 兼容入口只扩充新 schema 的表清单和两个 A3 state 表 UPDATE 白
 
 ## 迁移、环境与可追溯性
 
-唯一应用新迁移的数据库为 `tkos_a1_a2_a3_4dd88c7d58ef4d73`。在新空库运行基线的 12 个迁移后，通过真实旧代码保存历史，再应用 `0020_execution_handover.sql`；第二次 migration runner 返回 `applied=[]`。这证明 runner 幂等，不声明手工重复执行原始 SQL 可成功。
+唯一应用新迁移的数据库为 `world_a1_a2_a3_4dd88c7d58ef4d73`。在新空库运行基线的 12 个迁移后，通过真实旧代码保存历史，再应用 `0020_execution_handover.sql`；第二次 migration runner 返回 `applied=[]`。这证明 runner 幂等，不声明手工重复执行原始 SQL 可成功。
 
 0020 SHA256：`f46815d29d0ab8ef06be4acaa986515b791f01f9b5da3135574706e62cf1343c`。新增 7 张表全部 ENABLE／FORCE RLS；普通应用角色不拥有表、无 superuser／BYPASSRLS，只有两个 A3 state 表可 UPDATE，其余 5 张仅追加，全部无 DELETE 权限。scope、版本、权利和角色主体通过复合外键关联。
 

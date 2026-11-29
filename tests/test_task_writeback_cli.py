@@ -22,8 +22,8 @@ def test_a_dropped_response_reuses_the_saved_exact_operation_and_keeps_the_recei
         return 404, {}
 
     api.reply = reply
-    monkeypatch.setenv("TKOS_WORLD_API_URL", api.url)
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", "synthetic-cli-token")
+    monkeypatch.setenv("WORLD_API_URL", api.url)
+    monkeypatch.setenv("WORLD_TOKEN", "synthetic-cli-token")
     source, saved = tmp_path / "input.json", tmp_path / "change.json"
     source.write_text(json.dumps({"task_id": "task-1", "source": {"source_version": "minutes@1"}}))
     try:
@@ -56,8 +56,8 @@ def test_a_fact_state_uses_existing_agent_authority_without_a_human_business_con
         return 200, {"receipt": {"receipt_id": "fact-receipt"}, "readback": "verified"}
 
     api.reply = reply
-    monkeypatch.setenv("TKOS_WORLD_API_URL", api.url)
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", "synthetic-agent-token")
+    monkeypatch.setenv("WORLD_API_URL", api.url)
+    monkeypatch.setenv("WORLD_TOKEN", "synthetic-agent-token")
     path = tmp_path / "fact.json"
     path.write_text(json.dumps({"api": api.url, "scope_id": "scope-1", "card": card}))
     try:
@@ -77,8 +77,8 @@ def test_a_refused_preparation_remains_saved_and_can_resume_without_losing_the_i
         attempts.append(body)
         return (503, {"error": {"code": "TEMPORARY"}}) if len(attempts) == 1 else (200, {"status": "unresolved", "command": None})
     api.reply = reply
-    monkeypatch.setenv("TKOS_WORLD_API_URL", api.url)
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", "synthetic-preparation-token")
+    monkeypatch.setenv("WORLD_API_URL", api.url)
+    monkeypatch.setenv("WORLD_TOKEN", "synthetic-preparation-token")
     source, saved = tmp_path / "input.json", tmp_path / "pending.json"
     source.write_text(json.dumps({"task_id": "synthetic-task", "source": {"conclusion_id": "item-3"}}))
     try:
@@ -98,8 +98,8 @@ def test_handoff_import_uses_the_persons_configured_entry_and_preserves_an_exist
     scope = "20000000-0000-4000-8000-000000000001"
     api.reply = lambda path, body: (200, {"principal": {"principal_id": "person-1", "principal_type": "human"},
                                         "scope": {"scope_id": scope}, "credential": {"access_level": "full"}})
-    monkeypatch.setenv("TKOS_WORLD_API_URL", api.url)
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", "synthetic-handoff-token")
+    monkeypatch.setenv("WORLD_API_URL", api.url)
+    monkeypatch.setenv("WORLD_TOKEN", "synthetic-handoff-token")
     incoming, saved = tmp_path / "handoff.json", tmp_path / "operation.json"
     packet = {"format": "world-task-writeback-handoff/0.1", "scope_id": scope, "input": {"task_id": "task-1"},
               "card": {"status": "requires_confirmation", "command": {"approval_digest": "a" * 64}}}

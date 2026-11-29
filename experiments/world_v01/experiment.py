@@ -104,7 +104,7 @@ def prompt_fixed(start: str, question: str, context: str) -> str:
 def codex_command(model: str, effort: str, workdir: Path, schema: Path, answer: Path, api_url: str, log_dir: Path,
                   prompt: str, tools: tuple[str, ...] = READS) -> list[str]:
     """一次隔离的 codex exec，只开本组的读工具（没有工具就不配 MCP server）：凭证只经环境变量
-    TKOS_WORLD_AGENT_TOKEN 透传给 MCP server，不上命令行。"""
+    WORLD_AGENT_TOKEN 透传给 MCP server，不上命令行。"""
     server = f'mcp_servers.{SERVER}'
     codex = str(Path(shutil.which('codex') or 'codex').resolve())  # 真实路径：代码模式的宿主程序在它旁边
     args = [codex, 'exec', '--ignore-user-config', '--ephemeral', '--skip-git-repo-check', '--json',
@@ -114,9 +114,9 @@ def codex_command(model: str, effort: str, workdir: Path, schema: Path, answer: 
         args += ['--disable', feature]
     if not tools:
         return args + [prompt]
-    env = f'{{TKOS_WORLD_API_URL = {json.dumps(api_url)}, TKOS_WORLD_MCP_LOG_DIR = {json.dumps(str(log_dir))}}}'
+    env = f'{{WORLD_API_URL = {json.dumps(api_url)}, WORLD_MCP_LOG_DIR = {json.dumps(str(log_dir))}}}'
     return args + ['-c', f'{server}.command={json.dumps(str(MCP))}', '-c', f'{server}.env={env}',
-                   '-c', f'{server}.env_vars=["TKOS_WORLD_AGENT_TOKEN"]',
+                   '-c', f'{server}.env_vars=["WORLD_AGENT_TOKEN"]',
                    '-c', f'{server}.enabled_tools={json.dumps(list(tools))}',
                    '-c', f'{server}.default_tools_approval_mode="approve"',  # 只读工具免批准，exec 下无人可批
                    '-c', f'{server}.tool_timeout_sec=150', prompt]
@@ -159,8 +159,8 @@ def _chars(value: dict) -> int:
 
 
 def _mcp_env(api_url: str, token: str, log_dir: Path) -> dict[str, str]:
-    return {'PATH': os.environ.get('PATH', ''), 'TKOS_WORLD_API_URL': api_url, 'TKOS_WORLD_AGENT_TOKEN': token,
-            'TKOS_WORLD_MCP_LOG_DIR': str(log_dir)}
+    return {'PATH': os.environ.get('PATH', ''), 'WORLD_API_URL': api_url, 'WORLD_AGENT_TOKEN': token,
+            'WORLD_MCP_LOG_DIR': str(log_dir)}
 
 
 def fetch_context(log_dir: Path, api_url: str, token: str, start: str, question: str) -> str:
@@ -204,7 +204,7 @@ def run_model(folder: Path, model: str, effort: str, api_url: str, token: str, s
         command = codex_command(model, effort, Path(workdir), folder / 'schema.json', folder / 'answer.json', api_url,
                                 folder / 'mcp', text, tools)
         try:
-            done = subprocess.run(command, cwd=workdir, env={**os.environ, 'TKOS_WORLD_AGENT_TOKEN': token},
+            done = subprocess.run(command, cwd=workdir, env={**os.environ, 'WORLD_AGENT_TOKEN': token},
                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT)
             exit_code, stdout, stderr = done.returncode, done.stdout, done.stderr
         except subprocess.TimeoutExpired as exc:

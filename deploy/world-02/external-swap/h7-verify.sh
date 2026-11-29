@@ -3,7 +3,7 @@
 #   和自带库时期不同：只核三个应用容器（按 compose 标签，不认容器名）；库经备份身份只读读；入口函数清单取固定目录里现行的 db_admin.py。
 #   做什么：
 #   1 三个应用容器 healthy、跑的是 .env 给它的那一串且就是这一版（world-mcp 是 WORLD_MCP_IMAGE，API 镜像的另一个名字
-#     tkos/world-ontology-mcp）、compose working_dir 是固定目录；docker ps 显示的名字对不上只提示；
+#     world-ontology/mcp）、compose working_dir 是固定目录；docker ps 显示的名字对不上只提示；
 #   2 迁移行数与 head、gov 表全部 ENABLE+FORCE RLS、h6 存下的 verify、入口函数（db_admin.py 的 APP_FUNCTIONS）应用身份能执行而 PUBLIC 不能；
 #   3 h6 换前→换后快照的逐项差异（diffs.py）；swap 另比 h6 换前与本脚本的各 scope 读取；cutover 没有换前读取，
 #     改核备份身份取的指纹在换前快照时等于 BASELINE_FINGERPRINT（h6 已核）、读取全部 200；

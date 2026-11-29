@@ -37,7 +37,7 @@ def object_store_preflight(
     """Read only MinIO/S3 immutability settings; never create or mutate a bucket."""
     source = os.environ if environ is None else environ
     try:
-        bucket = env_value("TKOS_OBJECT_STORE_BUCKET", environ=source, required=True)
+        bucket = env_value("WORLD_OBJECT_STORE_BUCKET", environ=source, required=True)
         connection = object_store.settings(source)
     except RuntimeConfigError as exc:
         raise TaskExecutionError("object_store_config_invalid", retryable=False) from exc

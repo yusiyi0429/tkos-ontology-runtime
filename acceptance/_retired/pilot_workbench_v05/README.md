@@ -24,7 +24,7 @@ RUN=$(date +%Y%m%d-%H%M%S)
   --publish docs/acceptance/pilot-workbench-v05-summary.json
 ```
 
-- 建库：`isolated_db/database.py` 的 `create` + `upgrade`，新库名 `tkos_a1_method_*`，跑完不删（与其他验收工具一致），不触碰已有数据库。
+- 建库：`isolated_db/database.py` 的 `create` + `upgrade`，新库名 `world_a1_method_*`，跑完不删（与其他验收工具一致），不触碰已有数据库。
 - 身份：`seed_v05` / `register_v05` 在新 scope 播种合成身份并经维护 CLI 安装 0.5 profile / policy / registry；工作台账号 `ceo`、`dri-a`、`dri-b`、`owner-a` 用 `memory_service_app.governance_accounts.provision` 开通，人的 Runtime 凭证只进私有令牌文件。
 - API：测试专用启动器 `acceptance/runtime/server.py`，空闲回环端口、固定端口重启；工作台开关与 `acceptance/governance_workbench/serve.py` 相同。
 - `--private`、`--output` 必须是新路径；运行期间不得改动 `src/`（前后比对源码清单）。约 20 秒。

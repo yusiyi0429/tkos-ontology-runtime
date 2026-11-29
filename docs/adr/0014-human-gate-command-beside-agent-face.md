@@ -17,7 +17,7 @@ date: 2026-10-21
 
 **决定二：凭证只能在终端里运行时粘贴。**（本人 2026-10-21 定）
 - 第一步查标准输入是不是终端，不是就拒绝，什么都不读、不发。这一步要放在读凭证之前：Windows 上的 getpass 直接读控制台，不看标准输入。
-- 凭证用 getpass 粘贴：不读文件，不读环境变量，不读 Agent 凭证（`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`）。gate.py 的 `--token-file` 在这里不提供：人的凭证一旦存成文件，同一台机器上的 Agent 也读得到。曾有人的 Codex 配置把人凭证传给了 MCP，就是这样混的。
+- 凭证用 getpass 粘贴：不读文件，不读环境变量，不读 Agent 凭证（`WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`）。gate.py 的 `--token-file` 在这里不提供：人的凭证一旦存成文件，同一台机器上的 Agent 也读得到。曾有人的 Codex 配置把人凭证传给了 MCP，就是这样混的。
 - 粘贴之后先查 `GET /v1/whoami`：必须是人、完整权限，否则说明原因后停下。
 - 写入一律先 prepare、列出摘要，本人输入 y 才提交。
 

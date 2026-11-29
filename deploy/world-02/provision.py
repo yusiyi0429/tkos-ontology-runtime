@@ -39,7 +39,7 @@ import uuid
 # 角色表与「Agent 只持 AGENT，人不持 AGENT」只在结构核心一处（ADR-0022 决定三）。
 from memory_service_runtime.governed.world_structure_models import WORLD_ROLES, role_fits
 
-DOCS = Path("/opt/tkos/docs")
+DOCS = Path("/opt/world-ontology/docs")
 V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
 CONTRACTS = (V02, V03)
 # profile 的（结构版本，契约修订）-> 它属于的契约版本

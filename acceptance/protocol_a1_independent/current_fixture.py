@@ -26,8 +26,8 @@ def main():
     parser.add_argument('--report', required=True, type=Path)
     args = parser.parse_args()
     env = Environment(args.env_file)
-    if not conninfo_to_dict(env.values['APP_DATABASE_URL'])['dbname'].startswith('tkos_a1_'):
-        parser.error('current fixture requires a one-off tkos_a1_* database')
+    if not conninfo_to_dict(env.values['APP_DATABASE_URL'])['dbname'].startswith('world_a1_'):
+        parser.error('current fixture requires a one-off world_a1_* database')
     if args.fixture.exists() or args.report.exists():
         parser.error('choose fresh fixture and report paths')
     if not args.namespace.startswith('runtime-acceptance-'):

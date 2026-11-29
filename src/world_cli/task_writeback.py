@@ -74,9 +74,9 @@ def main(argv=None):
     read.add_argument("task_id", type=UUID)
     args = parser.parse_args(argv)
     try:
-        base = os.environ.get("TKOS_WORLD_API_URL", "").strip().rstrip("/")
+        base = os.environ.get("WORLD_API_URL", "").strip().rstrip("/")
         if not base:
-            raise ValueError("需要 TKOS_WORLD_API_URL；沿用本人的 world 凭证。")
+            raise ValueError("需要 WORLD_API_URL；沿用本人的 world 凭证。")
         with httpx.Client(base_url=base, headers={"Authorization": f"Bearer {stored_token()}",
                                                "User-Agent": user_agent("world-task-writeback")}, timeout=30) as http:
             if args.command == "read":

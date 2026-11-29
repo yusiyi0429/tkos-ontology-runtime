@@ -33,7 +33,7 @@ from .support import Environment, public_json
 _IDENTIFIER = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 _CASE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,100}$")
 _CODE = re.compile(r"^[0-9A-Z]{5}$")
-_DATABASE = re.compile(r"^tkos_a1_[a-z0-9_]+$")
+_DATABASE = re.compile(r"^world_a1_[a-z0-9_]+$")
 _DEFAULT_REJECTIONS = ("42501", "55000")
 
 
@@ -288,7 +288,7 @@ def run_control_plane_probes(env_file: Path | None, spec: dict, *, execute: bool
     app_info = conninfo_to_dict(environment.values["APP_DATABASE_URL"])
     owner_info = conninfo_to_dict(environment.values["MIGRATION_DATABASE_URL"])
     if not _DATABASE.fullmatch(owner_info.get("dbname", "")):
-        raise ValueError("control-plane probes require an isolated tkos_a1_* database")
+        raise ValueError("control-plane probes require an isolated world_a1_* database")
     result.update(status="failed", executed=True)
     try:
         with psycopg.connect(environment.values["MIGRATION_DATABASE_URL"], autocommit=True,

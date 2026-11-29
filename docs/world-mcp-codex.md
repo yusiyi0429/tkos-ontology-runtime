@@ -2,7 +2,7 @@
 
 > 远程 `/mcp` 已于 2026-11-18 19:22（UTC+8）下线，本机 MCP 的旧凭证 2026-11-20 18:00 吊销，成员改用 world 插件（`/app/mcp`），接法见[接入说明](world-onboarding.md)。本页留作维护参考。
 
-`world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope，`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
+`world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope，`WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
 
 ## 远程 MCP（0.9.0 起，`/mcp` 2026-11-18 下线）
 
@@ -25,11 +25,11 @@ pip install 'world-ontology[mcp]'     # 从 wheel 安装
 
 | 变量 | 必填 | 含义 |
 |-|-|-|
-| `TKOS_WORLD_API_URL` | 是 | HTTP 面的地址，例如 `http://127.0.0.1:8010` |
-| `TKOS_WORLD_AGENT_TOKEN` | 是 | Agent 身份的 Bearer 凭证；该身份须在 scope 内有生效的角色指派，写快照还须在主体所在域持 AGENT 角色。启动时会核对它是谁的，见[启动自检](#启动自检) |
-| `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，启动时跟随 scope，见 [auto](#auto跟随-scope)）、`tkos.world/0.3`、`tkos.world/0.2`，或 `tkos.world/0.1`（写入已退役，#245），只认这几个写法；其余取值启动即退出（退出码 2） |
-| `TKOS_WORLD_MCP_LOG_DIR` | 否 | 运行日志目录，默认 `artifacts/world-mcp-runs`（相对启动目录，本地产物，不入库） |
-| `TKOS_WORLD_MCP_LOG_RETENTION_DAYS` | 否 | 运行日志留几天，默认 `30`。日志按 UTC 日一个文件（`YYYY-MM-DD.jsonl`），启动时删掉最后写入早于这个天数的文件；只认 1–9999 的整数，其余取值启动即退出（退出码 2） |
+| `WORLD_API_URL` | 是 | HTTP 面的地址，例如 `http://127.0.0.1:8010` |
+| `WORLD_AGENT_TOKEN` | 是 | Agent 身份的 Bearer 凭证；该身份须在 scope 内有生效的角色指派，写快照还须在主体所在域持 AGENT 角色。启动时会核对它是谁的，见[启动自检](#启动自检) |
+| `WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，启动时跟随 scope，见 [auto](#auto跟随-scope)）、`tkos.world/0.3`、`tkos.world/0.2`，或 `tkos.world/0.1`（写入已退役，#245），只认这几个写法；其余取值启动即退出（退出码 2） |
+| `WORLD_MCP_LOG_DIR` | 否 | 运行日志目录，默认 `artifacts/world-mcp-runs`（相对启动目录，本地产物，不入库） |
+| `WORLD_MCP_LOG_RETENTION_DAYS` | 否 | 运行日志留几天，默认 `30`。日志按 UTC 日一个文件（`YYYY-MM-DD.jsonl`），启动时删掉最后写入早于这个天数的文件；只认 1–9999 的整数，其余取值启动即退出（退出码 2） |
 
 ## 启动自检
 
@@ -52,15 +52,15 @@ pip install 'world-ontology[mcp]'     # 从 wheel 安装
 [mcp_servers.world]
 command = "/path/to/tkos-ontology-runtime/.venv/bin/world-mcp"
 cwd = "/path/to/tkos-ontology-runtime"
-env_vars = ["TKOS_WORLD_AGENT_TOKEN"]
+env_vars = ["WORLD_AGENT_TOKEN"]
 tool_timeout_sec = 150   # 写入是 prepare 加 commit 两次请求，每次最长 60 秒
 
 [mcp_servers.world.env]
-TKOS_WORLD_API_URL = "http://127.0.0.1:8010"
-TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
+WORLD_API_URL = "http://127.0.0.1:8010"
+WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 ```
 
-直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export TKOS_WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.world.env]` 里另加 `TKOS_WORLD_CONTRACT_VERSION = "tkos.world/0.2"`（0.3 写 `"tkos.world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 `auto`。
+直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.world.env]` 里另加 `WORLD_CONTRACT_VERSION = "tkos.world/0.2"`（0.3 写 `"tkos.world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 `auto`。
 
 ## 工具
 
@@ -91,7 +91,7 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 ## 选 0.2
 
-`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2` 时，工具是契约第 9.3 节的 Agent 面，五读八写：
+`WORLD_CONTRACT_VERSION=tkos.world/0.2` 时，工具是契约第 9.3 节的 Agent 面，五读八写：
 
 | 工具 | HTTP | 参数 |
 |-|-|-|
@@ -121,7 +121,7 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 ## 选 0.3
 
-`TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，契约 Agent 面上的工具与选 0.2 完全相同：五读八写，名字与参数一个不差（契约 0.3 第 9.3 节，登记 `agent_face` 两版相同）；另多两个读工具，都在锁版契约之外：事件检索 `world_find_events` 与等我记的门 `world_pending_gates`（见下）。写入的 `contract_version` 是 `tkos.world/0.3`，几个工具的说明按 0.3 改了：
+`WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，契约 Agent 面上的工具与选 0.2 完全相同：五读八写，名字与参数一个不差（契约 0.3 第 9.3 节，登记 `agent_face` 两版相同）；另多两个读工具，都在锁版契约之外：事件检索 `world_find_events` 与等我记的门 `world_pending_gates`（见下）。写入的 `contract_version` 是 `tkos.world/0.3`，几个工具的说明按 0.3 改了：
 
 - `world_deliver`：交付即完成，Activity 直接进入已关闭，不再由人验收；人工把关靠计划内的治理点，Task DRI 要纠正就提问题或重开。撤回自己记的交付，Activity 回到进行中。
 - `world_get_object`、`world_list_objects`：生命周期没有已交付、调整中；scope 升级时停在这两个状态、此后还没有新状态的对象，生命周期另带 `upgraded_from`（升级前的契约版本、0.2 状态与中文名、推出它的事件），否则为 `null`。`protocol.contract_version`、对象头的 `contract_version` 是对象绑定的版本。
@@ -167,7 +167,7 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 ## auto：跟随 scope
 
-一个 scope 原地升级到 0.3 是一个事务：它的全部 world 对象一起切过去，切换后这个 scope 的写入一律要带 `tkos.world/0.3`，还声明 0.2 的写入被拒（契约 0.3 第 1.1、1.2、1.6 节）。`TKOS_WORLD_CONTRACT_VERSION=auto` 时：
+一个 scope 原地升级到 0.3 是一个事务：它的全部 world 对象一起切过去，切换后这个 scope 的写入一律要带 `tkos.world/0.3`，还声明 0.2 的写入被拒（契约 0.3 第 1.1、1.2、1.6 节）。`WORLD_CONTRACT_VERSION=auto` 时：
 
 - 启动自检（whoami）通过后，`GET /v1/world/objects?limit=1`，取第一项的 `contract_version`：是 `tkos.world/0.2` 就暴露 0.2 的面，是 `tkos.world/0.3` 就暴露 0.3 的面，stderr 打一行选了哪版；然后照常按凭证的访问级别收窄（只读凭证只留读工具）。这一次探测用的是现有的列对象端点，不是新接口。
 - 认不出就拒绝启动（退出码 2），不猜、不回退：列对象被拒（例如服务端早于 0.2，没有这个端点）、scope 里还没有对象、第一项是 0.1 的。这时显式写 `tkos.world/0.2` 或 `tkos.world/0.3`。
@@ -176,7 +176,7 @@ TKOS_WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 scope 升级到 0.3 时同事要做的：
 
-1. 升级之前：`world update` 装上支持 0.3 的版本（旧版本不认 `auto`，MCP 会起不来），把 MCP 配置里的 `TKOS_WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里也设了的一起改），彻底重启 Codex 与 Claude Code。这时 scope 还在 0.2，`auto` 选的是 0.2 的面。
+1. 升级之前：`world update` 装上支持 0.3 的版本（旧版本不认 `auto`，MCP 会起不来），把 MCP 配置里的 `WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里也设了的一起改），彻底重启 Codex 与 Claude Code。这时 scope 还在 0.2，`auto` 选的是 0.2 的面。
 2. 升级那天：不改配置；升级前就开着的会话重启一次。
 3. 没改成 `auto`、还写死 `tkos.world/0.2` 的：升级之后每次写入都被拒，改成 `auto`（或 `tkos.world/0.3`）再重启。
 

@@ -31,10 +31,10 @@ SOURCE = {"object_id": str(uuid.uuid4()), "revision_id": str(uuid.uuid4())}
 
 @pytest.fixture
 def boundary(monkeypatch):
-    for key in ("TKOS_NARRATIVE_ENABLED", "TKOS_NARRATIVE_DOMAIN_ID", "TKOS_NARRATIVE_LEGACY_ENABLED",
-                "TKOS_NARRATIVE_COMPRESSION", "TKOS_NARRATIVE_TIMEOUT_SECONDS"):
+    for key in ("WORLD_NARRATIVE_ENABLED", "WORLD_NARRATIVE_DOMAIN_ID", "WORLD_NARRATIVE_LEGACY_ENABLED",
+                "WORLD_NARRATIVE_COMPRESSION", "WORLD_NARRATIVE_TIMEOUT_SECONDS"):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("TKOS_NARRATIVE_ENABLED", "1")
+    monkeypatch.setenv("WORLD_NARRATIVE_ENABLED", "1")
     monkeypatch.setenv("MEMORY_TENANT", "tenant")
     monkeypatch.setenv("MEMORY_ORG", "org")
     calls = []
@@ -164,7 +164,7 @@ def test_multiple_domains_require_explicit_selection(boundary):
 
 
 def test_configured_domain_cannot_be_overridden(boundary, monkeypatch):
-    monkeypatch.setenv("TKOS_NARRATIVE_DOMAIN_ID", DOMAIN)
+    monkeypatch.setenv("WORLD_NARRATIVE_DOMAIN_ID", DOMAIN)
     with pytest.raises(GovernedError) as error:
         build(domain_id=str(uuid.uuid4()))
     assert error.value.code == "FORBIDDEN"
@@ -202,7 +202,7 @@ def test_a_source_the_caller_can_no_longer_read_at_the_final_check_is_not_served
 
 
 def test_legacy_background_needs_its_own_grant_even_in_the_matching_process_scope(boundary, monkeypatch):
-    monkeypatch.setenv("TKOS_NARRATIVE_LEGACY_ENABLED", "1")
+    monkeypatch.setenv("WORLD_NARRATIVE_LEGACY_ENABLED", "1")
     fetched = []
 
     def authorize(conn, ctx, domain, action="read"):
@@ -229,7 +229,7 @@ def test_revoked_authority_during_assembly_is_rejected(boundary, monkeypatch):
 
 
 def test_legacy_requires_separate_permission_and_matching_process_scope(boundary, monkeypatch):
-    monkeypatch.setenv("TKOS_NARRATIVE_LEGACY_ENABLED", "1")
+    monkeypatch.setenv("WORLD_NARRATIVE_LEGACY_ENABLED", "1")
     monkeypatch.setenv("MEMORY_TENANT", "other")
     with pytest.raises(GovernedError) as error:
         build()
@@ -238,14 +238,14 @@ def test_legacy_requires_separate_permission_and_matching_process_scope(boundary
 
 
 def test_legacy_cannot_claim_historical_snapshot(boundary, monkeypatch):
-    monkeypatch.setenv("TKOS_NARRATIVE_LEGACY_ENABLED", "1")
+    monkeypatch.setenv("WORLD_NARRATIVE_LEGACY_ENABLED", "1")
     with pytest.raises(GovernedError) as error:
         build(known_at="2026-01-01T00:00:00Z")
     assert error.value.code == "INVALID_REQUEST"
 
 
 def test_empty_required_legacy_pack_cannot_be_hidden_by_governed_facts(boundary, monkeypatch):
-    monkeypatch.setenv("TKOS_NARRATIVE_LEGACY_ENABLED", "1")
+    monkeypatch.setenv("WORLD_NARRATIVE_LEGACY_ENABLED", "1")
     monkeypatch.setattr(api, "_legacy_pack", lambda *args: SimpleNamespace(main_paths=[], lateral_nodes=[]))
     with pytest.raises(GovernedError) as error:
         build()
@@ -253,8 +253,8 @@ def test_empty_required_legacy_pack_cannot_be_hidden_by_governed_facts(boundary,
 
 
 def test_compression_never_rewrites_governance(boundary, monkeypatch):
-    monkeypatch.setenv("TKOS_NARRATIVE_LEGACY_ENABLED", "1")
-    monkeypatch.setenv("TKOS_NARRATIVE_COMPRESSION", "chat")
+    monkeypatch.setenv("WORLD_NARRATIVE_LEGACY_ENABLED", "1")
+    monkeypatch.setenv("WORLD_NARRATIVE_COMPRESSION", "chat")
     pack = SimpleNamespace(main_paths=[1], lateral_nodes=[], generation=SimpleNamespace(generation_id=GENERATION))
     monkeypatch.setattr(api, "_legacy_pack", lambda *args: pack)
     monkeypatch.setattr(api, "_legacy_provenance", lambda pack: {"generation_id": GENERATION})
@@ -280,9 +280,9 @@ def test_compression_never_rewrites_governance(boundary, monkeypatch):
 
 
 def test_compression_cut_off_at_max_tokens_fails_closed(monkeypatch):
-    monkeypatch.setenv("TKOS_NARRATIVE_MODEL", "controlled-chat")
-    monkeypatch.setenv("TKOS_NARRATIVE_MODEL_BASE_URL", "https://controlled-narrative.test/v1")
-    monkeypatch.setenv("TKOS_NARRATIVE_MODEL_API_KEY", "synthetic-secret")
+    monkeypatch.setenv("WORLD_NARRATIVE_MODEL", "controlled-chat")
+    monkeypatch.setenv("WORLD_NARRATIVE_MODEL_BASE_URL", "https://controlled-narrative.test/v1")
+    monkeypatch.setenv("WORLD_NARRATIVE_MODEL_API_KEY", "synthetic-secret")
     replies = []
     monkeypatch.setattr(api, "_provider_json", lambda *args: replies[-1])
     compressor, messages = api.Compressor(1), [{"role": "user", "content": "历史背景原文。"}]
@@ -296,9 +296,9 @@ def test_compression_cut_off_at_max_tokens_fails_closed(monkeypatch):
 
 @pytest.mark.parametrize("endpoint", ["http://remote.test/v1", "https://user:secret@provider.test/v1", "https://provider.test/v1?token=secret", "file:///etc/passwd"])
 def test_model_url_rejects_insecure_or_credential_embedded_endpoints(monkeypatch, endpoint):
-    monkeypatch.setenv("TKOS_NARRATIVE_MODEL_BASE_URL", endpoint)
+    monkeypatch.setenv("WORLD_NARRATIVE_MODEL_BASE_URL", endpoint)
     with pytest.raises(GovernedError):
-        api._endpoint("TKOS_NARRATIVE_MODEL_BASE_URL")
+        api._endpoint("WORLD_NARRATIVE_MODEL_BASE_URL")
 
 
 def test_provider_redirect_is_not_followed(monkeypatch):
@@ -314,7 +314,7 @@ def test_provider_redirect_is_not_followed(monkeypatch):
 
 
 def test_public_error_never_echoes_upstream_or_key(monkeypatch):
-    monkeypatch.setenv("TKOS_NARRATIVE_ENABLED", "1")
+    monkeypatch.setenv("WORLD_NARRATIVE_ENABLED", "1")
     def fail(*args):
         raise RuntimeError("Bearer synthetic-sensitive-upstream-error")
     monkeypatch.setattr(api, "build_narrative", fail)

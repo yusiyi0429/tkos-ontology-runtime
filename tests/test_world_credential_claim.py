@@ -19,7 +19,7 @@ IDENTITY = {"principal": {"principal_id": "synthetic-person", "principal_type": 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    monkeypatch.delenv("TKOS_WORLD_TOKEN", raising=False)
+    monkeypatch.delenv("WORLD_TOKEN", raising=False)
     path = tmp_path / "code.invite"
     path.write_text(CODE)
     path.chmod(0o600)

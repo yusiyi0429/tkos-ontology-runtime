@@ -470,8 +470,8 @@ def test_the_personal_client_runs_against_an_independent_api_process_and_a_secon
                         time.sleep(0.05)
                     else:
                         pytest.fail("The isolated API did not become ready.")
-                    monkeypatch.setenv("TKOS_WORLD_API_URL", base)
-                    monkeypatch.setenv("TKOS_WORLD_TOKEN", authorization.removeprefix("Bearer "))
+                    monkeypatch.setenv("WORLD_API_URL", base)
+                    monkeypatch.setenv("WORLD_TOKEN", authorization.removeprefix("Bearer "))
                     assert main(["prepare", str(source), "--save", str(saved)]) == 0
                     digest = json.loads(saved.read_text())["card"]["command"]["approval_digest"]
                     args = ["apply", str(saved), "--approve", digest, "--confirmed", "Agree to this one receipt criterion."]

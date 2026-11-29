@@ -6,7 +6,7 @@
 
 ## 工作区与边界
 
-- 仅修改本工作区 /Users/<user>/ysy/worktrees/tkos-runtime-dashboard，分支 codex/runtime-ontology-views，基线 2f7be3d。
+- 仅修改本工作区 /Users/<user>/ysy/worktrees/world-runtime-dashboard，分支 codex/runtime-ontology-views，基线 2f7be3d。
 - 已有 CONTEXT.md 和设计文档是监督方写入的已确认内容，保留并遵循。
 - 不改 Clark、不改其他 Runtime 工作区、不改正式业务动作/权限/迁移，不连接业务写入。必要的只读投影扩展允许在本工作区实现。
 - 不提交、不推送、不合并、不部署或重启任何现有容器。不要读取凭据、私有验收日志或全量环境变量。保持现有 5 个容器不受影响。

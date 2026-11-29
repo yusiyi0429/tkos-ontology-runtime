@@ -53,7 +53,7 @@ def _id() -> str:
 
 def seed_scope(conn: psycopg.Connection, tenant_id: str, company_id: str) -> dict[str, Any]:
     """Seed only an explicit runtime-acceptance namespace under FORCE RLS."""
-    allowed = ("runtime-acceptance-", "tkos-runtime-acceptance-")
+    allowed = ("runtime-acceptance-", "world-runtime-acceptance-")
     if (not isinstance(tenant_id, str) or not isinstance(company_id, str)
             or not tenant_id.startswith(allowed) or not company_id.startswith(allowed)):
         raise GovernedError("FORBIDDEN", "Bootstrap accepts only isolated runtime acceptance scopes.")

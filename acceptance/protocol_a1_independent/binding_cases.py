@@ -23,7 +23,7 @@ from .profile_cases import rehash
 
 
 def _owner(h, f):
-    if not conninfo_to_dict(h.env.values["MIGRATION_DATABASE_URL"])["dbname"].startswith("tkos_a1_"):
+    if not conninfo_to_dict(h.env.values["MIGRATION_DATABASE_URL"])["dbname"].startswith("world_a1_"):
         raise ValueError("binding negative fixtures require the one-off A1 database")
     conn = psycopg.connect(h.env.values["MIGRATION_DATABASE_URL"], row_factory=dict_row)
     for name, value in (("app.governed_scope_id", f["scope_id"]), ("app.gov_control_plane", "on"),

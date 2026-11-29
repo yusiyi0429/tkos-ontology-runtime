@@ -82,9 +82,9 @@ def provider(world,monkeypatch):
     fake=Provider()
     for key,value in {"APP_ID":"cli_synthetic_notifications","APP_SECRET":"synthetic-app-secret-not-real",
                       "SCOPE_ID":world.ids["scope_id"],"TENANT_KEY":"synthetic-tenant"}.items():
-        monkeypatch.setenv(f"TKOS_SOURCE_FEISHU_{key}",value)
-    monkeypatch.delenv("TKOS_SOURCE_FEISHU_APP_SECRET_FILE",raising=False)
-    monkeypatch.setenv("TKOS_WORLD_PUBLIC_URL","https://world.example.invalid")
+        monkeypatch.setenv(f"WORLD_SOURCE_FEISHU_{key}",value)
+    monkeypatch.delenv("WORLD_SOURCE_FEISHU_APP_SECRET_FILE",raising=False)
+    monkeypatch.setenv("WORLD_PUBLIC_URL","https://world.example.invalid")
     monkeypatch.setattr(adapter,"HTTP",lambda **kwargs:httpx.Client(transport=httpx.MockTransport(fake.handle),**kwargs))
     return fake
 
@@ -165,7 +165,7 @@ def _reserved_task(api,watch):
 
 def test_notifications_are_honestly_unconfigured_and_cannot_self_assert_a_recipient(world, monkeypatch):
     for key in ("APP_ID", "APP_SECRET", "APP_SECRET_FILE", "SCOPE_ID", "TENANT_KEY"):
-        monkeypatch.delenv(f"TKOS_SOURCE_FEISHU_{key}", raising=False)
+        monkeypatch.delenv(f"WORLD_SOURCE_FEISHU_{key}", raising=False)
     api = world.w.clients["ic"]
     response = api.get(f"{PREFIX}/connection")
     assert response.status_code == 200, f"HTTP {response.status_code}"
@@ -549,7 +549,7 @@ def test_provider_wrong_tenant_does_not_activate_and_scope_mapping_is_not_a_cros
     proof=api.get(f"{PREFIX}/bindings/challenges/{started['challenge_id']}").json()
     assert proof["status"]=="failed" and proof["request"] is None and proof["error_code"]=="feishu_identity_mismatch"
     assert api.get(f"{PREFIX}/connection").json()["binding"]==before and provider.posts==0
-    monkeypatch.setenv("TKOS_SOURCE_FEISHU_SCOPE_ID",str(uuid4()))
+    monkeypatch.setenv("WORLD_SOURCE_FEISHU_SCOPE_ID",str(uuid4()))
     assert api.get(f"{PREFIX}/connection").json()["status"]=="not_configured"
     assert api.post(f"{PREFIX}/bindings/prepare",json={}).status_code==503
 

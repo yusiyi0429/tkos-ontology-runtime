@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 HOST = "https://langfuse.example.com"
-PRODUCTION = "tkos-prod-world-ontology"
+PRODUCTION = "world-ontology-prod"
 KEYS = Path.home() / ".tkos" / "langfuse"
 # 一天是新加坡的自然日。新加坡没有夏令时，固定偏移就够，不依赖镜像里有没有 tzdata。
 TZ = timezone(timedelta(hours=8), "UTC+08:00")

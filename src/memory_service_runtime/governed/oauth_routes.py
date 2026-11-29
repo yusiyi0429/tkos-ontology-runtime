@@ -1,4 +1,4 @@
-"""world 自己的 OAuth 授权服务与登录页（ADR-0017 决定二，#262）。只在设了 TKOS_WORLD_PUBLIC_URL 时挂进 API。
+"""world 自己的 OAuth 授权服务与登录页（ADR-0017 决定二，#262）。只在设了 WORLD_PUBLIC_URL 时挂进 API。
 
 授权、发令牌、客户端注册与授权服务元数据用 mcp 库的处理器（PKCE、跳转地址、客户端核对都在那里）；本模块是它要的
 provider，加上三张页：登录（/oauth/login）、凭邀请码设密码（/oauth/setup）、改密码（/oauth/password）。

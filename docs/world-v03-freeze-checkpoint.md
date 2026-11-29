@@ -38,7 +38,7 @@
 | 重放按回执的契约版本判权 | 激活策略的内容可以写明 `contract_version`；重放只取写给回执那个版本或没写版本的最新一版。代记的 0.2 回执，委托在升级后被 0.3 撤销的，重放报 `FORBIDDEN` | #174、35df8f4；ADR-0011 决定 4 |
 | 结构化字段的名字与取值 | 见契约第 4 节与登记（日期 `YYYY-MM-DD`、组件 id、一组组件 id 三种新取值）；日期先后不校验 | #172 |
 | 代记建对象 | 委托要覆盖新对象要放的域（请求的 `domain_id`），被代记的人本人要有在那里建这类对象的权限；代记的建对象、修订不带写入声明 | #173 |
-| MCP 与命令行选版本 | `TKOS_WORLD_CONTRACT_VERSION=auto` 用列对象第一项绑定的版本，只认 0.2、0.3，认不出就拒，不猜；写死的版本不探测 | #175 |
+| MCP 与命令行选版本 | `WORLD_CONTRACT_VERSION=auto` 用列对象第一项绑定的版本，只认 0.2、0.3，认不出就拒，不猜；写死的版本不探测 | #175 |
 
 ## 划出去的事
 
@@ -52,22 +52,22 @@
 
 ## 验证数字
 
-2026-10-15 在本机跑完。源码是钉定提交 `4b7813f5c466b692543b0274f024f3a010fd8a33`，检出在集成工作树，工作区干净：开跑前 `git status` 为空，0.3 跑器开跑前与跑完后都核过工作区与该提交一致。两次 0.3 报告的 `frozen_files` 与上面七个哈希逐个相同（读回核对过）。所有库都在隔离验收栈（`tkos-ontology-runtime-acceptance`，PostgreSQL 127.0.0.1:55212、MinIO 55213）上新建，没有连 54350/54351 的 Clark 联动栈。原始报告在本机 `artifacts/runtime-acceptance/world-v03-gate-1015/` 下，不入库。
+2026-10-15 在本机跑完。源码是钉定提交 `4b7813f5c466b692543b0274f024f3a010fd8a33`，检出在集成工作树，工作区干净：开跑前 `git status` 为空，0.3 跑器开跑前与跑完后都核过工作区与该提交一致。两次 0.3 报告的 `frozen_files` 与上面七个哈希逐个相同（读回核对过）。所有库都在隔离验收栈（`world-ontology-acceptance`，PostgreSQL 127.0.0.1:55212、MinIO 55213）上新建，没有连 54350/54351 的 Clark 联动栈。原始报告在本机 `artifacts/runtime-acceptance/world-v03-gate-1015/` 下，不入库。
 
 | 项 | 库 | 总数 | 通过 | 失败 | 跳过 | 说明 |
 |-|-|-|-|-|-|-|
 | a. 无库全量（`pytest tests -q -m "not db"`） | 无 | 5797 | 5797 | 0 | 0 | 另有 288 条 db 用例按标记不选（见 b） |
-| b. `-m db`，应用角色（`-m "db and not owner"`） | `tkos_a1_method_4c4f1e783cb049f7` | 125 | 125 | 0 | 0 | 经 `infra.py run`，新建库（method_v05 create＋upgrade 到 0041） |
-| b. `-m db`，迁移所有者（`-m owner`） | 同上 | 163 | 163 | 0 | 0 | 经 `infra.py run --migration`；14 项旧叙述兼容测试经 `TKOS_LEGACY_ACCEPTANCE_DATABASE` 指到这个库，一起跑了；125＋163 正好是 a 里不选的 288 条 |
-| b′. 重建后的主验收库，两轮 | `tkos_runtime_acceptance` | 125＋163 | 全过 | 0 | 0 | 主库删建后 `infra.py up` 迁移到 0041（35 个迁移）、按发布规则授权；在主检出上跑，旧叙述兼容测试用默认库名 |
-| c. 0.3 独立矩阵（新库，`--commit 4b7813f`） | `tkos_a1_method_ca793be8fe12475f` | 511 | 511 | 0 | 0 | 17 个场景全跑完；矩阵 517 格：覆盖 515、不适用 2、未覆盖 0；`world_v03_accepted: true` |
-| d. 同库回归：0.2 独立矩阵（锁版副本 `d4a43d4`，开发运行） | `tkos_a1_method_60fbcc6f9a7f4f2d` | 985 | 985 | 0 | 0 | 449 格：覆盖 444、不适用 5；没钉提交，`world_v02_accepted` 按设计为 false。`d4a43d4` 是 main 上 0040 之前最后一个提交，`world_v02*`、0.2 登记与两版验收目录同 main |
+| b. `-m db`，应用角色（`-m "db and not owner"`） | `world_a1_method_4c4f1e783cb049f7` | 125 | 125 | 0 | 0 | 经 `infra.py run`，新建库（method_v05 create＋upgrade 到 0041） |
+| b. `-m db`，迁移所有者（`-m owner`） | 同上 | 163 | 163 | 0 | 0 | 经 `infra.py run --migration`；14 项旧叙述兼容测试经 `WORLD_LEGACY_ACCEPTANCE_DATABASE` 指到这个库，一起跑了；125＋163 正好是 a 里不选的 288 条 |
+| b′. 重建后的主验收库，两轮 | `world_runtime_acceptance` | 125＋163 | 全过 | 0 | 0 | 主库删建后 `infra.py up` 迁移到 0041（35 个迁移）、按发布规则授权；在主检出上跑，旧叙述兼容测试用默认库名 |
+| c. 0.3 独立矩阵（新库，`--commit 4b7813f`） | `world_a1_method_ca793be8fe12475f` | 511 | 511 | 0 | 0 | 17 个场景全跑完；矩阵 517 格：覆盖 515、不适用 2、未覆盖 0；`world_v03_accepted: true` |
+| d. 同库回归：0.2 独立矩阵（锁版副本 `d4a43d4`，开发运行） | `world_a1_method_60fbcc6f9a7f4f2d` | 985 | 985 | 0 | 0 | 449 格：覆盖 444、不适用 5；没钉提交，`world_v02_accepted` 按设计为 false。`d4a43d4` 是 main 上 0040 之前最后一个提交，`world_v02*`、0.2 登记与两版验收目录同 main |
 | d. 同库回归：同一个库升级到本分支后的 0.3 矩阵（`--commit 4b7813f`） | 同上 | 511 | 511 | 0 | 0 | 升级前用锁版源码读回 211 个对象；升级只应用 0040、0041，重复为空；开跑前已有 6 个 scope、1,257 条 0.1/0.2 事件，行指纹不变，211 个对象的取对象与取事件读回逐个相同；517 格覆盖 515；`world_v03_accepted: true` |
-| f. method_v05 独立矩阵 | `tkos_a1_method_e1e02cd90abe4b9d` | 27 | 27 | 0 | 0 | `runtime_method_v05_api_accepted: true` |
+| f. method_v05 独立矩阵 | `world_a1_method_e1e02cd90abe4b9d` | 27 | 27 | 0 | 0 | `runtime_method_v05_api_accepted: true` |
 | f. A1 独立矩阵（不访问数据库的三项） | 无 | 35＋34＋12 | 全过 | 0 | 完整 runner 未跑 | 旧源序列化 golden 35/35、验收器自检 34/34、CLI 适配自检 12/12 |
 | g. 0.2 钉定的七个文件 | 无 | 7 | 7 | 0 | 0 | 与 `docs/world-v02-freeze-checkpoint.md` 表里的 SHA256 逐个相同；`world_v02*` 与 0.2 登记相对 main 的 diff 为空，迁移目录只多 0041 |
 
-**主验收库已重建。** 隔离栈的共享库 `tkos_runtime_acceptance` 原先记着 #172 时的 0041。按用户 10/14 的授权，只删建了这一个库（删前没有连接，里面是各次测试留下的合成 scope），没有动容器、数据卷与别的库。之后 `infra.py up` 重新供给角色、迁移到锁版的 0041、授权，`infra.py migrate` 在主检出上恢复可用。
+**主验收库已重建。** 隔离栈的共享库 `world_runtime_acceptance` 原先记着 #172 时的 0041。按用户 10/14 的授权，只删建了这一个库（删前没有连接，里面是各次测试留下的合成 scope），没有动容器、数据卷与别的库。之后 `infra.py up` 重新供给角色、迁移到锁版的 0041、授权，`infra.py migrate` 在主检出上恢复可用。
 
 **没有跑的。**
 - 离线包升级（v0.6.3 → 本版）：0.2 锁版时做过。这次留到发版时做，因为要构建镜像、复用本地核过哈希的第三方 wheel。

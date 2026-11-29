@@ -7,7 +7,7 @@
 #   - 部署文件（compose.yaml、db_admin.py、db_backup.sh）来自套件的 deploy/：和现行的不同就先把现行的留底到
 #     换前那一版的发布目录（$PREV_BUILD 的上一级）下的 deployed/，再换上。这就是规范说的「配置做不可变快照」的最小做法。
 #   swap 做什么：核上传的构建 → 加载两个镜像、打上 <仓库>:v<版本>-amd64 标签（API 镜像另打 world-mcp 用的
-#     tkos/world-ontology-mcp:v<版本>-amd64）、解源码 → .env 只改三个镜像引用（RUNTIME_API_IMAGE、RUNTIME_WORKER_IMAGE、
+#     world-ontology/mcp:v<版本>-amd64）、解源码 → .env 只改三个镜像引用（RUNTIME_API_IMAGE、RUNTIME_WORKER_IMAGE、
 #     WORLD_MCP_IMAGE，换前没有最后这一行就补上），都写成
 #     <仓库>:v<版本>-amd64@sha256:<镜像 id>（按 digest 锁定，docker ps 显示名字和版本；先备份）→ 装部署文件 → 预检 →
 #     换前认证并读取 → 停 world-mcp、API、Worker → 换前快照 → migrate → grants、verify → 起 API、Worker、world-mcp → 本机探活 → 换后快照。
@@ -100,7 +100,7 @@ if [ "$MODE" = cutover ]; then
   if [ "$fp" != "$BASELINE_FINGERPRINT" ]; then die "备份身份取的指纹 ${fp:0:16}… 不等于 BASELINE_FINGERPRINT：恢复出来的库和导出的不一样"; fi
   echo "恢复出来的库的指纹＝最后一次导出：${fp:0:16}…"
 else
-  if [ -z "$RUNTIME_NEW" ] || [ -z "$WORKER_NEW" ] || [ -z "$MCP_NEW" ]; then die "新版 $RELEASE 不是新命名 tkos/world-ontology-*、构建清单没有合法的 version 或 images.mcp，或读不了（见上面 image_refs 那行）"; fi
+  if [ -z "$RUNTIME_NEW" ] || [ -z "$WORKER_NEW" ] || [ -z "$MCP_NEW" ]; then die "新版 $RELEASE 不是新命名 world-ontology/*、构建清单没有合法的 version 或 images.mcp，或读不了（见上面 image_refs 那行）"; fi
   if [ -z "$RUNTIME_OLD" ] || [ -z "$WORKER_OLD" ] || [ -z "$MCP_OLD" ]; then die "换前 $PREV_RELEASE 的构建清单（${PREV_BUILD}）读不了或对不上（见上面 image_refs 那行；20261111.2 及以前的在 releases/world-02-<发布号>/build）"; fi
   for svc in runtime-api world-mcp; do
     c=$(cid "$svc") want=$(service_ref "$svc" OLD)
@@ -159,7 +159,7 @@ PY
   # 指向这个镜像的标签时显示 <仓库>:v<版本>-amd64，一个都没有了就只显示镜像 id（本机 docker 29 实测）。按镜像 id 打上
   # v<版本> 标签：docker images 看得到版本，以后删了 <发布号> 标签 docker ps 也照样显示名字。
   # 已有同名标签指向别的镜像（比如 GitHub Release 离线包里同版本号、另一次构建的镜像）就改指这一版，那个镜像本身不动。
-  # world-mcp 的 tkos/world-ontology-mcp 同理：主机上这个仓库没有指向 API 镜像的标签，world-mcp 在 docker ps 上就只显示镜像 id。
+  # world-mcp 的 world-ontology/mcp 同理：主机上这个仓库没有指向 API 镜像的标签，world-mcp 在 docker ps 上就只显示镜像 id。
   for img in "$RUNTIME_NEW" "$WORKER_NEW" "$MCP_NEW"; do
     name=${img%@*} iid=${img#*@}
     was=$(docker image inspect "$name" --format '{{.Id}}' 2>/dev/null || true)

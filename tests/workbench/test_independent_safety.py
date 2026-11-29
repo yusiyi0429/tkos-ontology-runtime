@@ -10,7 +10,7 @@ from acceptance.workbench import independent
 
 
 SENTINEL = "synthetic-do-not-echo-this-input"
-LOCAL_DSN = f"postgresql://synthetic:{SENTINEL}@127.0.0.1:54350/tkos_runtime_acceptance"
+LOCAL_DSN = f"postgresql://synthetic:{SENTINEL}@127.0.0.1:54350/world_runtime_acceptance"
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def environment(isolated_root):
         "DATABASE_URL": LOCAL_DSN,
         "APP_DATABASE_URL": LOCAL_DSN,
         "MIGRATION_DATABASE_URL": LOCAL_DSN,
-        "TKOS_OBJECT_STORE_ENDPOINT": "http://127.0.0.1:54351",
+        "WORLD_OBJECT_STORE_ENDPOINT": "http://127.0.0.1:54351",
     }
 
 
@@ -55,7 +55,7 @@ def test_every_database_url_must_be_local(environment, key):
 @pytest.mark.parametrize("value", [
     LOCAL_DSN + "?hostaddr=203.0.113.10",
     LOCAL_DSN + "?service=synthetic-untrusted-service",
-    LOCAL_DSN.replace("/tkos_runtime_acceptance", "/synthetic_other_database"),
+    LOCAL_DSN.replace("/world_runtime_acceptance", "/synthetic_other_database"),
 ])
 def test_database_redirection_and_wrong_database_are_rejected(environment, value):
     environment["MIGRATION_DATABASE_URL"] = value
@@ -64,7 +64,7 @@ def test_database_redirection_and_wrong_database_are_rejected(environment, value
 
 def test_remote_object_store_is_rejected_without_echo(environment):
     value = "http://203.0.113.10:54351"
-    environment["TKOS_OBJECT_STORE_ENDPOINT"] = value
+    environment["WORLD_OBJECT_STORE_ENDPOINT"] = value
     assert_rejected_without_echo(environment, value)
 
 

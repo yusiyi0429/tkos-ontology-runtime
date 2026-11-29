@@ -38,7 +38,7 @@ UNCHANGED = {
     ("GET", "/v1/domains"): _LEGACY, ("GET", "/v1/object-types"): "登记的对象类型，不含业务内容",
     ("POST", "/v1/context-packs"): _LEGACY, ("GET", "/v1/context-packs/{snapshot_id}"): _LEGACY,
     ("GET", "/v1/evidence-assets/{object_id}/revisions/{revision_id}"): _LEGACY,
-    ("POST", "/v1/context-graph/narrative"): "叙述兼容：TKOS_NARRATIVE_ENABLED 默认关，走自己的身份（A7）",
+    ("POST", "/v1/context-graph/narrative"): "叙述兼容：WORLD_NARRATIVE_ENABLED 默认关，走自己的身份（A7）",
     ("GET", "/api/v1/context/dynamic"): _CLARK, ("GET", "/api/v1/context/static"): _CLARK,
     ("GET", "/api/v1/entities"): _CLARK, ("GET", "/api/v1/entities/{code}"): _CLARK,
     ("GET", "/v1/world-app/personal-actions"): "本人动作目录：只有登记里的动作名与要求",

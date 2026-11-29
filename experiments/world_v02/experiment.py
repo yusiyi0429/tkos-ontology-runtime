@@ -123,7 +123,7 @@ def prompt(group: str, start: str, question: str, context: str | None = None) ->
 def codex_command(model: str, effort: str, workdir: Path, schema: Path, answer: Path, api_url: str, log_dir: Path,
                   text: str, tools: tuple[str, ...] = ()) -> list[str]:
     """一次隔离的 codex exec（同 0.1），只开本组的读工具，没有工具就不配 MCP server。MCP server 选契约 0.2
-    （TKOS_WORLD_CONTRACT_VERSION），凭证只经环境变量 TKOS_WORLD_AGENT_TOKEN 透传，不上命令行。"""
+    （WORLD_CONTRACT_VERSION），凭证只经环境变量 WORLD_AGENT_TOKEN 透传，不上命令行。"""
     server = f'mcp_servers.{SERVER}'
     codex = str(Path(shutil.which('codex') or 'codex').resolve())  # 真实路径：代码模式的宿主程序在它旁边
     args = [codex, 'exec', '--ignore-user-config', '--ephemeral', '--skip-git-repo-check', '--json',
@@ -133,10 +133,10 @@ def codex_command(model: str, effort: str, workdir: Path, schema: Path, answer: 
         args += ['--disable', feature]
     if not tools:
         return args + [text]
-    env = (f'{{TKOS_WORLD_API_URL = {json.dumps(api_url)}, TKOS_WORLD_CONTRACT_VERSION = {json.dumps(CONTRACT)}, '
-           f'TKOS_WORLD_MCP_LOG_DIR = {json.dumps(str(log_dir))}}}')
+    env = (f'{{WORLD_API_URL = {json.dumps(api_url)}, WORLD_CONTRACT_VERSION = {json.dumps(CONTRACT)}, '
+           f'WORLD_MCP_LOG_DIR = {json.dumps(str(log_dir))}}}')
     return args + ['-c', f'{server}.command={json.dumps(str(MCP))}', '-c', f'{server}.env={env}',
-                   '-c', f'{server}.env_vars=["TKOS_WORLD_AGENT_TOKEN"]',
+                   '-c', f'{server}.env_vars=["WORLD_AGENT_TOKEN"]',
                    '-c', f'{server}.enabled_tools={json.dumps(list(tools))}',
                    '-c', f'{server}.default_tools_approval_mode="approve"',  # 只读工具免批准，exec 下无人可批
                    '-c', f'{server}.tool_timeout_sec=150', text]
@@ -309,9 +309,9 @@ def run_model(folder: Path, model: str, effort: str, api_url: str, token: str, s
         public_json(folder / 'context.json', {**{key: context[key] for key in ('refs', 'event_ids', 'chars')},
                                               'shown': shown(context['text'])})
     text = prompt(group, start, question['question'], context and context['text'])
-    environment = {key: value for key, value in os.environ.items() if key != 'TKOS_WORLD_AGENT_TOKEN'}
+    environment = {key: value for key, value in os.environ.items() if key != 'WORLD_AGENT_TOKEN'}
     if tools:
-        environment['TKOS_WORLD_AGENT_TOKEN'] = token
+        environment['WORLD_AGENT_TOKEN'] = token
     began = time.monotonic()
     with tempfile.TemporaryDirectory(prefix='world-exp-') as workdir:
         command = codex_command(model, effort, Path(workdir), folder / 'schema.json', folder / 'answer.json', api_url,

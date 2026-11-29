@@ -89,9 +89,9 @@ def test_connection_capability_tracks_actual_configuration_binding_and_read_only
             capability=await tools.read("world_get_connection",{})
             return http.status_code,http.json()["status"],capability.json()["capabilities"]["source_notifications"]["status"],capability.json()["access_level"]
 
-    monkeypatch.setenv("TKOS_SOURCE_FEISHU_SCOPE_ID",str(uuid4()))
+    monkeypatch.setenv("WORLD_SOURCE_FEISHU_SCOPE_ID",str(uuid4()))
     assert anyio.run(state,api.headers["authorization"])[:3]==(200,"not_configured","not_configured")
-    monkeypatch.setenv("TKOS_SOURCE_FEISHU_SCOPE_ID",world.ids["scope_id"])
+    monkeypatch.setenv("WORLD_SOURCE_FEISHU_SCOPE_ID",world.ids["scope_id"])
     assert anyio.run(state,api.headers["authorization"])[:3]==(200,"unverified","unverified")
     _bind(api)
     assert anyio.run(state,api.headers["authorization"])[:3]==(200,"identity_verified","identity_verified")

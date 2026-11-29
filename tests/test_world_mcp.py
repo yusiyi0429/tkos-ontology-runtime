@@ -1,4 +1,4 @@
-"""world-mcp（票 #26）：TKOS_WORLD_CONTRACT_VERSION 显式选 tkos.world/0.1 时（默认是 auto，见 test_world_mcp_v03.py），
+"""world-mcp（票 #26）：WORLD_CONTRACT_VERSION 显式选 tkos.world/0.1 时（默认是 auto，见 test_world_mcp_v03.py），
 用 mcp 客户端经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单、参数校验、对 HTTP 面的透传（路径、查询、请求体、凭证、prepare 再 commit）、取上下文只交出
@@ -212,12 +212,12 @@ def api():
 
 
 def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], url: str | None = None,
-                token_var: str = "TKOS_WORLD_AGENT_TOKEN") -> tuple[dict, list]:
+                token_var: str = "WORLD_AGENT_TOKEN") -> tuple[dict, list]:
     """经命令入口拉起 server 子进程，列工具、依次调用，返回工具（按名）与每次调用的结果。"""
     params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT),
-                                   env={"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": url or api.url,
-                                        token_var: TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(log_dir),
-                                        "TKOS_WORLD_CONTRACT_VERSION": "tkos.world/0.1"})
+                                   env={"PYTHONPATH": str(ROOT / "src"), "WORLD_API_URL": url or api.url,
+                                        token_var: TOKEN, "WORLD_MCP_LOG_DIR": str(log_dir),
+                                        "WORLD_CONTRACT_VERSION": "tkos.world/0.1"})
 
     async def main():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
@@ -384,9 +384,9 @@ def test_a_busy_answer_to_a_read_is_relayed_as_it_came_without_a_key(api, tmp_pa
 
 def test_the_instructions_tell_an_agent_what_to_do_when_the_service_is_busy(api, tmp_path):
     params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT),
-                                   env={"PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": api.url,
-                                        "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path),
-                                        "TKOS_WORLD_CONTRACT_VERSION": "tkos.world/0.1"})
+                                   env={"PYTHONPATH": str(ROOT / "src"), "WORLD_API_URL": api.url,
+                                        "WORLD_AGENT_TOKEN": TOKEN, "WORLD_MCP_LOG_DIR": str(tmp_path),
+                                        "WORLD_CONTRACT_VERSION": "tkos.world/0.1"})
 
     async def main():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
@@ -476,9 +476,9 @@ def _start(api_url: str, tmp_path: Path) -> subprocess.CompletedProcess:
     """直接起命令入口：该拒绝启动的情形应当很快以退出码 2 结束，不进入 stdio 会话。"""
     return subprocess.run([sys.executable, "-m", "world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
                           timeout=60, stdin=subprocess.DEVNULL,
-                          env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "TKOS_WORLD_API_URL": api_url,
-                               "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path),
-                               "TKOS_WORLD_CONTRACT_VERSION": "tkos.world/0.2"})
+                          env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "WORLD_API_URL": api_url,
+                               "WORLD_AGENT_TOKEN": TOKEN, "WORLD_MCP_LOG_DIR": str(tmp_path),
+                               "WORLD_CONTRACT_VERSION": "tkos.world/0.2"})
 
 
 def test_the_server_asks_who_the_credential_belongs_to_before_offering_tools(api, tmp_path):
@@ -506,8 +506,8 @@ def test_a_persons_own_credential_gets_the_full_face(api, tmp_path):
 
 
 def test_the_credential_may_also_come_from_world_token(api, tmp_path):
-    """先读 TKOS_WORLD_AGENT_TOKEN，没有就读 TKOS_WORLD_TOKEN（和 world 命令行同一个变量）。"""
-    tools, _ = run_session(api, tmp_path, [], token_var="TKOS_WORLD_TOKEN")
+    """先读 WORLD_AGENT_TOKEN，没有就读 WORLD_TOKEN（和 world 命令行同一个变量）。"""
+    tools, _ = run_session(api, tmp_path, [], token_var="WORLD_TOKEN")
     assert set(tools) == TOOLS and api.whoami == [f"Bearer {TOKEN}"]
 
 
@@ -525,7 +525,7 @@ def test_a_refused_or_garbled_self_check_stops_the_server_at_start(api, tmp_path
 
 def test_an_unreachable_http_face_stops_the_server_at_start(tmp_path):
     run = _start("http://127.0.0.1:9", tmp_path)
-    assert run.returncode == 2 and "cannot reach TKOS_WORLD_API_URL" in run.stderr, run.stderr[-500:]
+    assert run.returncode == 2 and "cannot reach WORLD_API_URL" in run.stderr, run.stderr[-500:]
     assert "Traceback" not in run.stderr and TOKEN not in run.stderr
 
 

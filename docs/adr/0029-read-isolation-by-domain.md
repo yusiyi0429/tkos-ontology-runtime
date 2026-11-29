@@ -34,7 +34,7 @@ world 读侧现在只有一道判断：调用者在 scope 内有任一生效指�
    | R3 公司复盘 | 已确认的公司复盘快照，调用者持策略列出的角色 | 这一条快照 full |
    | R4 参与 | 问题当前的路由对象或承接人、Strategy 本轮被指定的人、跨链关系的对端 | 主受影响对象或 Strategy full；对端 stub |
    | R5 显式授权 | `gov_read_grants` 里发给调用者、没到期也没撤销的授权，范围是 scope、域或对象 | 授权写明的级别 |
-   | R6 代读 | 持 `read_as` 授权的服务主体带 `X-TKOS-Reader` 头 | 那个人的级别与服务主体级别中较低者 |
+   | R6 代读 | 持 `read_as` 授权的服务主体带 `X-World-Reader` 头 | 那个人的级别与服务主体级别中较低者 |
 
    快照与主体同域（契约第 7 节），按 R1 与授权判，R3 是唯一的例外。事件跟着主体走：事件的任一主体对象是 full，这条事件才可见。
 3. **公司域的正式内容对全员可读，只开到 formal 档，按 scope 可调。** 策略的 `upstream_level` 取 none、stub 或 formal，默认 formal，不收 full。开到 full 就把公司域的草稿与复盘全开了，否掉硬域隔离时要避免的正是这个结果。
@@ -64,7 +64,7 @@ world 读侧现在只有一道判断：调用者在 scope 内有任一生效指�
 
 合：迁移 0069，`world_read_policy` 的数据形状（`Access`、`ReadPolicy`、`ReadScope`）、R1、R2、R5 的纯函数 `access`、装事实的 `load`，以及上面五条命令。
 
-不合：任何读面的改动。合入后所有 scope 都没有策略行，行为与现在相同。R3、R4、R6、按级整形、`X-TKOS-Reader`、`governed_read` 运行日志与授权的 TLA+ 模型随接读面的下一步。`read-policy-report` 因此只算 R1、R2、R5，给的是下限。`list-read-grants` 暂时不能按「多少天没用过」筛，因为读面还没接读授权，库里没有使用记录。
+不合：任何读面的改动。合入后所有 scope 都没有策略行，行为与现在相同。R3、R4、R6、按级整形、`X-World-Reader`、`governed_read` 运行日志与授权的 TLA+ 模型随接读面的下一步。`read-policy-report` 因此只算 R1、R2、R5，给的是下限。`list-read-grants` 暂时不能按「多少天没用过」筛，因为读面还没接读授权，库里没有使用记录。
 
 ## 第二个 PR（直接读面）合什么、不合什么
 
@@ -73,7 +73,7 @@ world 读侧现在只有一道判断：调用者在 scope 内有任一生效指�
 `Reading`（`world_read_policy.reading`），读面只调它，判级与整形都在 `world_read_policy`。防漏改的两道测试与泄漏矩阵见
 `tests/test_read_isolation_routes.py`、`tests/test_read_isolation_db.py`。
 
-不合：取上下文、公司全局会议取材、代读（R6、`X-TKOS-Reader`）、凭授权读的审计行、读授权的 TLA+ 模型，与写入口旁回显 world 内容的准备与核对
+不合：取上下文、公司全局会议取材、代读（R6、`X-World-Reader`）、凭授权读的审计行、读授权的 TLA+ 模型，与写入口旁回显 world 内容的准备与核对
 （Task 回写与应用入口 Task 修改的 prepare、verify，本人动作的 verify，归类测试里列为「后接」）：这些做完之前不在任何 scope 上切
 enforce。
 
@@ -119,7 +119,7 @@ enforce。
     占着」本身仍会告诉他，这是唯一性约束的代价。代价：
     enforce 下单元成员不能再给看不见的别的单元的对象建跨链关系、在外部事件里挂它，要由两边都看得见的人（例如 CEO）或持授权的
     人建。
-- **代读（R6）**：经读策略的读面（`world_read_policy.WIRED`）收请求头 `X-TKOS-Reader: <人的 principal id>`。调用者要持生效的
+- **代读（R6）**：经读策略的读面（`world_read_policy.WIRED`）收请求头 `X-World-Reader: <人的 principal id>`。调用者要持生效的
   scope 级 read_as 授权，被代的要是本 scope 有生效指派的人，否则 403；级别取两者中低的。别的路由（写入口与不经读策略的读）
   带了这个头一律 422（`routes.ReadAsHeader`）。取上下文在检索计划里另记 `read_as`，包仍按调用者落表。
 - **运行日志 `governed_read`**：调用者持生效读授权的读、与代读，每次一行：授权 id、两个主体、判过级且看得见的对象与事件
@@ -141,7 +141,7 @@ enforce。
   `NoReadAfterRevoke` 在现有代码的配置上成立，读策略在栅栏前读（`ReadScopeUnderFence`）或撤读授权不锁 scope 行
   （`RevokeReadTakesFence`）各一份变体，都会失败。
 
-还没做：A7 写的「开了追踪时这类请求全记，不按 2% 抽样」没改追踪的抽样；`X-TKOS-Reader` 只收读面，等我记的门不给 principal
+还没做：A7 写的「开了追踪时这类请求全记，不按 2% 抽样」没改追踪的抽样；`X-World-Reader` 只收读面，等我记的门不给 principal
 时仍算调用者本人（代读时要写明 `principal`）。
 
 ## 上线顺序

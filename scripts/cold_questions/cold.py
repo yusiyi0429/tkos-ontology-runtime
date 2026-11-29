@@ -29,7 +29,7 @@ from world_mcp.read_content import REF
 
 DATASET = "world-cold-questions"
 HOST = "https://langfuse.example.com"
-PROJECT = "tkos-prod-world-ontology"
+PROJECT = "world-ontology-prod"
 KEYS = Path.home() / ".tkos" / "langfuse"
 STATUSES = ("ACTIVE", "ARCHIVED")
 CONTEXT_TOOLS = frozenset({"world_get_context"})

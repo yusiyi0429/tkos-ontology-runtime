@@ -229,13 +229,13 @@ def observed(tmp_path_factory):
     secret.write_text(f"sk-lf-{uuid4()}\n")
     lines, root = _Lines(), logging.getLogger()
     with pytest.MonkeyPatch.context() as patch:
-        for name, value in {"TKOS_RUNTIME_API_TRACING": "langfuse", "TKOS_LANGFUSE_BASE_URL": langfuse.url,
-                            "TKOS_LANGFUSE_PUBLIC_KEY": f"pk-lf-{uuid4()}", "TKOS_LANGFUSE_SECRET_KEY_FILE": str(secret),
-                            "TKOS_LANGFUSE_ENVIRONMENT": "test", "TKOS_RUNTIME_API_TRACING_READ_SAMPLE_RATE": "1",
-                            "TKOS_WORLD_PUBLIC_URL": "https://world.example.test", "GOVERNED_MAX_BODY_BYTES": str(LIMIT),
+        for name, value in {"WORLD_RUNTIME_API_TRACING": "langfuse", "WORLD_LANGFUSE_BASE_URL": langfuse.url,
+                            "WORLD_LANGFUSE_PUBLIC_KEY": f"pk-lf-{uuid4()}", "WORLD_LANGFUSE_SECRET_KEY_FILE": str(secret),
+                            "WORLD_LANGFUSE_ENVIRONMENT": "test", "WORLD_RUNTIME_API_TRACING_READ_SAMPLE_RATE": "1",
+                            "WORLD_PUBLIC_URL": "https://world.example.test", "GOVERNED_MAX_BODY_BYTES": str(LIMIT),
                             "DATABASE_URL": "postgresql://unused@127.0.0.1:1/unused"}.items():
             patch.setenv(name, value)
-        patch.delenv("TKOS_RUNTIME_API_TRACING_CALLERS", raising=False)
+        patch.delenv("WORLD_RUNTIME_API_TRACING_CALLERS", raising=False)
         patch.setattr(db, "_pool", lambda *args: _Pool())
         patch.setattr(db, "authenticate", _authenticate)
         patch.setattr(db, "set_timeouts", lambda conn: None)

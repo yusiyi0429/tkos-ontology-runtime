@@ -1,4 +1,4 @@
-"""交付候选：只用镜像里 /opt/tkos/docs 的材料，经控制面四步把 Method 0.4、0.5 与 world 0.1、0.2 各装进一个合成 scope。
+"""交付候选：只用镜像里 /opt/world-ontology/docs 的材料，经控制面四步把 Method 0.4、0.5 与 world 0.1、0.2 各装进一个合成 scope。
 
 在候选镜像里以迁移所有者身份运行（DATABASE_URL 与 MIGRATION_DATABASE_URL 都是 owner）。四步是 install-profile
 （核对契约、本体登记或 world 登记的字节；world 的 profile 同时钉契约与登记）、install-policy（scope 默认协议）、
@@ -19,7 +19,7 @@ from psycopg.rows import dict_row
 
 from memory_service_runtime.governed import bootstrap
 
-DOCS = os.environ.get("TKOS_DOCS", "/opt/tkos/docs")
+DOCS = os.environ.get("WORLD_DOCS", "/opt/world-ontology/docs")
 ROLES = ["AGENT", "CEO", "DOMAIN_DRI", "IC", "MISSION_DRI"]
 WORLD_V02_ROLES = [*ROLES, "OWNER", "VERIFIER"]  # 同 deploy/world-02/provision.py 的 WORLD_ROLES
 PROTOCOLS = {

@@ -36,6 +36,6 @@
 
 远程 `/mcp` 连接 2026-11-18 19:22（UTC+8）起已下线、答 410；本机 MCP（`world-mcp`）和两个老技能 `world`、`tkos-world-daily` 2026-11-20（周五）18:00 起下线，本机老 MCP 用的旧凭证由维护方吊销，你不用自己吊销。
 
-本机还留着老入口的，可以删掉（Windows 上 `~` 是 `%USERPROFILE%`）：Codex `~/.codex/config.toml` 里的 `[mcp_servers.world]` 段（连同 `[mcp_servers.world.env]`），Claude Code 的 `world` 连接（`claude mcp remove world -s user` 或 `-s local`），手工加过的 `/app/mcp` 连接（插件自带一个，留两个会重复），老技能 `~/.claude/skills/tkos-world*`、`~/.agents/skills/tkos-world*`。日进展定时任务的提示词还写着 `tkos-world-daily` 的，换成 `world-daily`（Claude Code 里是 `/world:world-daily`），`~/.tkos-world/daily.json` 原样沿用。`~/.tkos-world/agent.token` 和 shell 配置里的 `TKOS_WORLD_*` 不用你动，凭证吊销后它们自然用不了。
+本机还留着老入口的，可以删掉（Windows 上 `~` 是 `%USERPROFILE%`）：Codex `~/.codex/config.toml` 里的 `[mcp_servers.world]` 段（连同 `[mcp_servers.world.env]`），Claude Code 的 `world` 连接（`claude mcp remove world -s user` 或 `-s local`），手工加过的 `/app/mcp` 连接（插件自带一个，留两个会重复），老技能 `~/.claude/skills/tkos-world*`、`~/.agents/skills/tkos-world*`。日进展定时任务的提示词还写着 `tkos-world-daily` 的，换成 `world-daily`（Claude Code 里是 `/world:world-daily`），`~/.tkos-world/daily.json` 原样沿用。`~/.tkos-world/agent.token` 和 shell 配置里的 `WORLD_*` 不用你动，凭证吊销后它们自然用不了。
 
 `world` 命令行和 `world-gate` 不再是成员的入口，本页不介绍。它们只留在维护方的机器上，给维护方的工具用，何时下线另定。

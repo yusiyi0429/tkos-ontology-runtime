@@ -62,8 +62,8 @@ class Runner:
                 if old["scope_id"] == fixture["scope_id"]:
                     raise ValueError("mutation scenarios must not use the preserved preupgrade history scope")
             candidate = Harness(self.args.env_file, self.args.output, self.args.private)
-            if not conninfo_to_dict(candidate.env.values["APP_DATABASE_URL"])["dbname"].startswith("tkos_a1_"):
-                raise ValueError("A1 mutation stages require a one-off tkos_a1_* database")
+            if not conninfo_to_dict(candidate.env.values["APP_DATABASE_URL"])["dbname"].startswith("world_a1_"):
+                raise ValueError("A1 mutation stages require a one-off world_a1_* database")
             candidate.permissions()
             self.h, self.fixture = candidate, fixture
             self.adapter = ControlAdapter(self.h, self.args.source, self.control.module)

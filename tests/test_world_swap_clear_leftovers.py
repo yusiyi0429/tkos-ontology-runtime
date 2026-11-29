@@ -96,9 +96,9 @@ def test_stops_when_the_deploy_files_were_not_copied_back(tmp_path):
 
 
 @pytest.mark.parametrize(("changes", "reason"), [
-    ({"containers": {"runtime-api": "tkos/world-ontology-runtime@sha256:" + "f" * 64}}, "runtime-api 跑的不是"),
-    ({"containers": {"world-mcp": "tkos/world-ontology-mcp@sha256:" + "f" * 64}}, "world-mcp 跑的不是"),
-    ({"containers": {"runtime-worker": "tkos/world-ontology-worker@sha256:" + "f" * 64}}, "runtime-worker 跑的不是"),
+    ({"containers": {"runtime-api": "world-ontology/runtime@sha256:" + "f" * 64}}, "runtime-api 跑的不是"),
+    ({"containers": {"world-mcp": "world-ontology/mcp@sha256:" + "f" * 64}}, "world-mcp 跑的不是"),
+    ({"containers": {"runtime-worker": "world-ontology/worker@sha256:" + "f" * 64}}, "runtime-worker 跑的不是"),
     ({"health": "unhealthy"}, "不是 healthy"),
     ({"migrations": "2 0002_y.sql"}, "库已经动了"),
 ], ids=["api-not-old", "mcp-not-old", "worker-not-old", "unhealthy", "migrated"])
@@ -113,7 +113,7 @@ def test_stops_when_the_env_does_not_name_the_previous_release(tmp_path):
     # .env 和 $BAK 相同、但两者都不是换前那一版（$BAK 不是这一趟换前的 .env）：不认
     host, app, env, command = stopped_swap(tmp_path)
     assert subprocess.run(["bash", "-c", command], check=False).returncode == 0
-    other = OLD_ENV.replace(PREV_RUNTIME, "tkos/ontology-runtime:world-02-20261110.1-amd64")
+    other = OLD_ENV.replace(PREV_RUNTIME, "world-ontology/ontology-runtime:world-02-20261110.1-amd64")
     for path in (app / ".env", leftovers(app)["bak"]):
         path.write_text(other, encoding="utf-8")
     done = clear(host, env)

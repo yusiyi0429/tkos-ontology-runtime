@@ -23,11 +23,11 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[2]
 STATE = ROOT / ".runtime-acceptance"
 COMPOSE_FILE = Path(__file__).with_name("compose.yaml")
-PROJECT = "tkos-ontology-runtime-acceptance"
-DATABASE = "tkos_runtime_acceptance"
-ADMIN = "tkos_acceptance_admin"
-OWNER = "tkos_acceptance_owner"
-APP = "tkos_acceptance_app"
+PROJECT = "world-ontology-acceptance"
+DATABASE = "world_runtime_acceptance"
+ADMIN = "world_acceptance_admin"
+OWNER = "world_acceptance_owner"
+APP = "world_acceptance_app"
 # Single source for application-role table privileges: GRANTS loads the release
 # grant step's expected_privileges in the project-Python child, so this stack
 # cannot drift from production grants.
@@ -120,12 +120,12 @@ def compose(*args: str) -> list[str]:
 
 
 def python_path() -> str:
-    candidates = [os.environ.get("TKOS_ACCEPTANCE_PYTHON", ""),
+    candidates = [os.environ.get("WORLD_ACCEPTANCE_PYTHON", ""),
                   str(ROOT / ".venv/bin/python")]
     for candidate in candidates:
         if candidate and Path(candidate).is_file():
             return candidate
-    raise RuntimeError("run uv sync --frozen --extra s3, or set TKOS_ACCEPTANCE_PYTHON to a Python with psycopg and botocore")
+    raise RuntimeError("run uv sync --frozen --extra s3, or set WORLD_ACCEPTANCE_PYTHON to a Python with psycopg and botocore")
 
 
 def child_python(code: str, payload: dict[str, Any], *, timeout: int = 180) -> Any:
@@ -164,17 +164,17 @@ def write_environment(data: dict[str, str], pg_port: str, s3_port: str | None) -
         "MEMORY_TENANT": data["MEMORY_TENANT"],
         "MEMORY_ORG": data["MEMORY_ORG"],
         "RUNTIME_WORKER_ID": "runtime-acceptance-worker",
-        "TKOS_ACCEPTANCE_PROJECT": PROJECT,
-        "TKOS_ACCEPTANCE_PYTHON": python_path(),
+        "WORLD_ACCEPTANCE_PROJECT": PROJECT,
+        "WORLD_ACCEPTANCE_PYTHON": python_path(),
     })
     if s3_port is not None:
         env.update({
-            "TKOS_OBJECT_STORE_ENDPOINT": f"http://127.0.0.1:{s3_port}",
-            "TKOS_OBJECT_STORE_BUCKET": SNAPSHOT_BUCKET,
-            "TKOS_OBJECT_STORE_ACCESS_KEY": data["MINIO_APP_ACCESS_KEY"],
-            "TKOS_OBJECT_STORE_SECRET_KEY": data["MINIO_APP_SECRET_KEY"],
-            "TKOS_OBJECT_STORE_REGION": "us-east-1",
-            "TKOS_OBJECT_STORE_VERIFY_TLS": "false",
+            "WORLD_OBJECT_STORE_ENDPOINT": f"http://127.0.0.1:{s3_port}",
+            "WORLD_OBJECT_STORE_BUCKET": SNAPSHOT_BUCKET,
+            "WORLD_OBJECT_STORE_ACCESS_KEY": data["MINIO_APP_ACCESS_KEY"],
+            "WORLD_OBJECT_STORE_SECRET_KEY": data["MINIO_APP_SECRET_KEY"],
+            "WORLD_OBJECT_STORE_REGION": "us-east-1",
+            "WORLD_OBJECT_STORE_VERIFY_TLS": "false",
         })
     private_json(ENV_FILE, env)
     app_env = {key: value for key, value in env.items() if key != "MIGRATION_DATABASE_URL"}
@@ -282,12 +282,12 @@ def up() -> dict[str, Any]:
         "owner_password": data["POSTGRES_OWNER_PASSWORD"], "app_password": data["POSTGRES_APP_PASSWORD"],
     })
     checked = migrate_and_grant(env)
-    probe = child_python(PROBE_S3, {"endpoint": env["TKOS_OBJECT_STORE_ENDPOINT"],
+    probe = child_python(PROBE_S3, {"endpoint": env["WORLD_OBJECT_STORE_ENDPOINT"],
                                    "bucket": SNAPSHOT_BUCKET,
                                    "access": data["MINIO_APP_ACCESS_KEY"],
                                    "secret": data["MINIO_APP_SECRET_KEY"]})
     report = {"ok": True, "project": PROJECT, "postgres": "127.0.0.1:" + port("postgres", "5432"),
-              "minio": env["TKOS_OBJECT_STORE_ENDPOINT"], "object_store": probe, **checked,
+              "minio": env["WORLD_OBJECT_STORE_ENDPOINT"], "object_store": probe, **checked,
               "claim": "isolated infrastructure ready; application acceptance not yet performed"}
     private_json(STATE / "infra-report.json", report)
     return report
@@ -297,14 +297,14 @@ def attach() -> dict[str, Any]:
     """Provision owner/app roles, migrations and grants on a running PostgreSQL.
 
     Meant for a disposable CI service container on this host: the admin password
-    and loopback port come from TKOS_ACCEPTANCE_ADMIN_PASSWORD and
-    TKOS_ACCEPTANCE_POSTGRES_PORT, the database must be named DATABASE, and no
+    and loopback port come from WORLD_ACCEPTANCE_ADMIN_PASSWORD and
+    WORLD_ACCEPTANCE_POSTGRES_PORT, the database must be named DATABASE, and no
     object storage is provisioned (pytest does not need it).
     """
-    admin_password = os.environ.get("TKOS_ACCEPTANCE_ADMIN_PASSWORD", "")
-    pg_port = os.environ.get("TKOS_ACCEPTANCE_POSTGRES_PORT", "")
+    admin_password = os.environ.get("WORLD_ACCEPTANCE_ADMIN_PASSWORD", "")
+    pg_port = os.environ.get("WORLD_ACCEPTANCE_POSTGRES_PORT", "")
     if not admin_password or not pg_port.isdigit():
-        raise RuntimeError("attach requires TKOS_ACCEPTANCE_ADMIN_PASSWORD and TKOS_ACCEPTANCE_POSTGRES_PORT")
+        raise RuntimeError("attach requires WORLD_ACCEPTANCE_ADMIN_PASSWORD and WORLD_ACCEPTANCE_POSTGRES_PORT")
     if SECRETS.exists():
         raise RuntimeError("private acceptance state already exists; attach only provisions a fresh checkout")
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)

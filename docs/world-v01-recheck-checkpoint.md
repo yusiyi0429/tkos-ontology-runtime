@@ -44,7 +44,7 @@
 | `src/memory_service_app/migrations/0037_append_only_grant_repair.sql` | `deb706804a5d1993fde901cac3b8bd7c0a16d312366c87ae113015262cf9907e` |
 | `src/memory_service_app/migrations/0038_credential_lifecycle.sql` | `92a1c42a0dcddb99624a5074d00a2166a6751c000fab6b8b5c05133bb4fbea5f` |
 | `src/memory_service_runtime/cli.py` | `e8663e137b46f9924ef19548e46cb3c991b16f05ddfab8f4eee0b00138055e81` |
-| `src/memory_service_runtime/governed/bootstrap.py` | `fd8d93ce27e690f7f66267f64386d697484dfdf6ab55a46512cfcac47815c26b` |
+| `src/memory_service_runtime/governed/bootstrap.py` | `a9ab771dfb28a26789c62e551d1105f9a7917db26b8c20ad8548bf9d0e6773e3` |
 | `src/memory_service_runtime/governed/control.py` | `88acbafa4badce1d6080104a1cda1153334e045d51f2b0a5ef525d9dafbbe5ca` |
 | `src/memory_service_runtime/governed/db.py` | `09202cb9462b0808fc50fdee1eac642e7d3ec354c25c6e81e09b419541cb3fcb` |
 | `src/memory_service_runtime/governed/effects.py` | `eebf13b5225a22add4b31b2dcca31447890ce5a5fcef56d1593f2c89a0424f5a` |

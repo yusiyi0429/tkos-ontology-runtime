@@ -25,7 +25,7 @@ EXEMPT = {
         "离线包样例：build_bundle.py 的 env_template 把 __RELEASE__、__ARCH__ 换成发布号与架构，按标签引用 docker load "
         "进来的镜像、不带 digest，并核渲染后的镜像正好是包里的标签",
     "deploy/world-02/world-02.env.example":
-        "自带库时期（11/11 外接以前）的样例，旧名 tkos/ontology-*:world-02-<发布号>-amd64，只作那时的记录与回滚",
+        "自带库时期（11/11 外接以前）的样例，旧名 world-ontology/ontology-*:world-02-<发布号>-amd64，只作那时的记录与回滚",
 }
 SKIP_DIRS = {".git", ".venv", "node_modules", "artifacts", ".runtime-acceptance", ".claude"}
 ROLE_OF_KEY = {key: role for role, key in image_refs.ENV_KEYS.items()}

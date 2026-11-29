@@ -1,7 +1,7 @@
 """world-mcp：Agent 经 stdio 的 MCP 读写业务世界（票 #26、#57，ADR-0004）。
 
 薄壳：持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务。
-工具即所选契约版本的 Agent 面（Face），TKOS_WORLD_CONTRACT_VERSION 选版本，默认 auto（同远程 MCP；0.1 的写入已退役，
+工具即所选契约版本的 Agent 面（Face），WORLD_CONTRACT_VERSION 选版本，默认 auto（同远程 MCP；0.1 的写入已退役，
 #245，显式选 0.1 时读照旧、写由 HTTP 面拒绝），取值不认识时
 启动即退出（退出码 2）。0.1 是四读（取对象、取上下文、取事件、取状态）加三写（world_revise_object、
 world_refresh_state、world_record_event）；0.2 另加开始与交付两写，见 tools_v02；0.3 的工具与 0.2 相同，说明按 0.3，
@@ -33,9 +33,9 @@ read_event_ids，只以引用形式出现的不算）；写入另记幂等键，
 就在 stderr 打一句，并附在第一次工具调用的结果后面（另起一条文字，原来的答复照旧是第一条）；本机较旧叫人跑
 world update，较新说不用处理。服务端没提供客户端、拒绝、不可达或清单不成形都不提示，最多等 5 秒，不影响启动。
 
-环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_AGENT_TOKEN（凭证；没有就取 TKOS_WORLD_TOKEN）、
-TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）、
-TKOS_WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）、TKOS_WORLD_MCP_LOG_RETENTION_DAYS（运行日志留几天，
+环境变量：WORLD_API_URL（HTTP 面的地址）、WORLD_AGENT_TOKEN（凭证；没有就取 WORLD_TOKEN）、
+WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）、
+WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）、WORLD_MCP_LOG_RETENTION_DAYS（运行日志留几天，
 默认 30，与 Langfuse 一致；启动时删掉最后写入早于这个天数的文件）。追踪（发到 Langfuse，默认关）的开关与凭证见
 tracing 模块；开了的，运行日志那一行另记 trace_id，转给 HTTP 面的请求带 X-Request-ID（就是这个 trace id）。
 """
@@ -75,7 +75,7 @@ REASON = "Agent write through world-mcp"
 PREPARE, COMMIT = "/v1/actions/prepare", "/v1/actions"
 # 引用的业务形式 `<对象 id>@<版本号>#<块路径>`（契约第 5 节）：运行日志按它从返回里取引用集合。
 _REF = re.compile(_UUID + r"@[1-9][0-9]*(?:#[a-z][a-z0-9_]*)?")
-# 运行日志留几天（遗忘第一期：与 Langfuse 的 30 天一致），TKOS_WORLD_MCP_LOG_RETENTION_DAYS 可改。
+# 运行日志留几天（遗忘第一期：与 Langfuse 的 30 天一致），WORLD_MCP_LOG_RETENTION_DAYS 可改。
 LOG_RETENTION_DAYS = 30
 
 # 对象 id 只校验到能安全地拼进路径（HTTP 面按 UUID 解析，大小写都收）；长度上限挡住结尾的换行。
@@ -190,7 +190,7 @@ def access_level(http: httpx.Client) -> tuple[Any, Any]:
     try:
         response = http.get("/v1/whoami")
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
-        _refuse(f"cannot reach TKOS_WORLD_API_URL for the startup self-check ({exc.__class__.__name__}).")
+        _refuse(f"cannot reach WORLD_API_URL for the startup self-check ({exc.__class__.__name__}).")
     if response.status_code == 404:
         print("world-mcp: the server has no /v1/whoami (it predates read-only credentials); "
               "skipping the startup self-check.", file=sys.stderr)
@@ -205,7 +205,7 @@ def access_level(http: httpx.Client) -> tuple[Any, Any]:
     principal = body.get("principal") if isinstance(body.get("principal"), dict) else {}
     if principal.get("principal_type") not in ("human", "agent"):
         _refuse(f"this credential belongs to neither a person nor an Agent "
-                f"({str(principal.get('display_name'))[:80]}); configure your own credential in TKOS_WORLD_AGENT_TOKEN.")
+                f"({str(principal.get('display_name'))[:80]}); configure your own credential in WORLD_AGENT_TOKEN.")
     credential = body.get("credential") if isinstance(body.get("credential"), dict) else {}
     return credential.get("access_level"), principal.get("display_name")
 
@@ -229,20 +229,20 @@ def narrowed(face: Face, level: Any) -> Face:
 
 
 def follow(http: httpx.Client) -> Face:
-    """TKOS_WORLD_CONTRACT_VERSION=auto：按这个 scope 的契约版本选面（world_cli.cli.scope_contract：列一个对象，
+    """WORLD_CONTRACT_VERSION=auto：按这个 scope 的契约版本选面（world_cli.cli.scope_contract：列一个对象，
     只解析成 0.2 或 0.3；原地升级一个事务切换整个 scope，契约 0.3 第 1.1、1.6 节）。认不出——列对象被拒（早于 0.2 的
     服务端没有这个端点）、scope 里还没有对象、对象是 0.1 的——就退出（退出码 2），不猜、不回退；选定的版本在 stderr
     打一行。"""
     try:
         version, response = scope_contract(http)
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
-        _refuse(f"cannot reach TKOS_WORLD_API_URL to tell the scope's contract version ({exc.__class__.__name__}).")
+        _refuse(f"cannot reach WORLD_API_URL to tell the scope's contract version ({exc.__class__.__name__}).")
     if version is None:
         why = (f"GET /v1/world/objects answered HTTP {response.status_code}" if response.status_code != 200
                else "no object bound to tkos.world/0.2 or tkos.world/0.3 was listed")
-        _refuse(f"TKOS_WORLD_CONTRACT_VERSION=auto could not tell this scope's contract version ({why}); "
+        _refuse(f"WORLD_CONTRACT_VERSION=auto could not tell this scope's contract version ({why}); "
                 "set it to tkos.world/0.2 or tkos.world/0.3.")
-    print(f"world-mcp: TKOS_WORLD_CONTRACT_VERSION=auto: this scope is on {version}.", file=sys.stderr)
+    print(f"world-mcp: WORLD_CONTRACT_VERSION=auto: this scope is on {version}.", file=sys.stderr)
     return face_for(version)
 
 
@@ -258,12 +258,12 @@ def _utc_now() -> str:
 
 
 def log_retention_days() -> int:
-    """TKOS_WORLD_MCP_LOG_RETENTION_DAYS：不设或为空取 LOG_RETENTION_DAYS，否则要 1–9999 的整数，不然启动即退出（退出码 2）。"""
-    raw = os.environ.get("TKOS_WORLD_MCP_LOG_RETENTION_DAYS", "").strip()
+    """WORLD_MCP_LOG_RETENTION_DAYS：不设或为空取 LOG_RETENTION_DAYS，否则要 1–9999 的整数，不然启动即退出（退出码 2）。"""
+    raw = os.environ.get("WORLD_MCP_LOG_RETENTION_DAYS", "").strip()
     if not raw:
         return LOG_RETENTION_DAYS
     if re.fullmatch(r"[1-9][0-9]{0,3}", raw) is None:
-        print(f"TKOS_WORLD_MCP_LOG_RETENTION_DAYS must be a whole number of days from 1 to 9999, not {raw[:40]!r}.",
+        print(f"WORLD_MCP_LOG_RETENTION_DAYS must be a whole number of days from 1 to 9999, not {raw[:40]!r}.",
               file=sys.stderr)
         raise SystemExit(2)
     return int(raw)
@@ -605,15 +605,15 @@ async def _serve(url: str, token: str, log_dir: Path, face: Face, note: str | No
 
 
 def main() -> None:
-    url = os.environ.get("TKOS_WORLD_API_URL", "").strip()
-    token = (os.environ.get("TKOS_WORLD_AGENT_TOKEN", "").strip() or os.environ.get("TKOS_WORLD_TOKEN", "").strip())
+    url = os.environ.get("WORLD_API_URL", "").strip()
+    token = (os.environ.get("WORLD_AGENT_TOKEN", "").strip() or os.environ.get("WORLD_TOKEN", "").strip())
     if not url or not token:
-        print("world-mcp needs TKOS_WORLD_API_URL and TKOS_WORLD_AGENT_TOKEN (or TKOS_WORLD_TOKEN).", file=sys.stderr)
+        print("world-mcp needs WORLD_API_URL and WORLD_AGENT_TOKEN (or WORLD_TOKEN).", file=sys.stderr)
         raise SystemExit(2)
-    version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or AUTO
+    version = os.environ.get("WORLD_CONTRACT_VERSION", "").strip() or AUTO
     selected = face_for(version)
     if selected is None and version != AUTO:
-        print(f"world-mcp: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "
+        print(f"world-mcp: WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "
               f"not {version[:40]!r}.", file=sys.stderr)
         raise SystemExit(2)
     keep_days = log_retention_days()
@@ -622,7 +622,7 @@ def main() -> None:
         level, name = access_level(http)  # 先认凭证，再比客户端版本；auto 再认 scope 的版本；最后按访问级别收窄
         note = client_note(http)
         selected = narrowed(follow(http) if version == AUTO else selected, level)
-    log_dir = Path(os.environ.get("TKOS_WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
+    log_dir = Path(os.environ.get("WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
     try:
         log_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:  # 启动时就提示；之后每次调用仍照常，只是不记日志

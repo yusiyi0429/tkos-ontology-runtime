@@ -1,9 +1,9 @@
 """world-mcp 工具调用的追踪：发到 Langfuse，每次工具调用一个 trace，默认关。
 
 开关与凭证（远程入口的容器里设；同事本机的 stdio 入口不设就不开）：
-- TKOS_WORLD_MCP_TRACING=langfuse 才开；空着就关；别的值在 stderr 提示一句，照样关。
-- TKOS_LANGFUSE_BASE_URL（例如 http://192.0.2.65:3000）、TKOS_LANGFUSE_PUBLIC_KEY；私钥只从
-  TKOS_LANGFUSE_SECRET_KEY_FILE 指的文件读，不收环境变量。TKOS_LANGFUSE_ENVIRONMENT 可选（例如 production）。
+- WORLD_MCP_TRACING=langfuse 才开；空着就关；别的值在 stderr 提示一句，照样关。
+- WORLD_LANGFUSE_BASE_URL（例如 http://192.0.2.65:3000）、WORLD_LANGFUSE_PUBLIC_KEY；私钥只从
+  WORLD_LANGFUSE_SECRET_KEY_FILE 指的文件读，不收环境变量。WORLD_LANGFUSE_ENVIRONMENT 可选（例如 production）。
 - 缺一项、私钥文件读不了或是空的、没装 tracing extra、SDK 起不来：stderr 打一行，服务照常，不追踪。
 
 记什么（2026-11-11 定写入全文、读取只记元数据；11/18 本人改成两头都记全文，来源工具仍只记投影）：
@@ -62,9 +62,9 @@ from uuid import uuid4
 
 from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 
-MODE = "TKOS_WORLD_MCP_TRACING"
-BASE_URL, PUBLIC_KEY, SECRET_KEY_FILE = "TKOS_LANGFUSE_BASE_URL", "TKOS_LANGFUSE_PUBLIC_KEY", "TKOS_LANGFUSE_SECRET_KEY_FILE"
-ENVIRONMENT = "TKOS_LANGFUSE_ENVIRONMENT"
+MODE = "WORLD_MCP_TRACING"
+BASE_URL, PUBLIC_KEY, SECRET_KEY_FILE = "WORLD_LANGFUSE_BASE_URL", "WORLD_LANGFUSE_PUBLIC_KEY", "WORLD_LANGFUSE_SECRET_KEY_FILE"
+ENVIRONMENT = "WORLD_LANGFUSE_ENVIRONMENT"
 # 节点的 service.name：部署里显式给了这个（OTel 的标准变量）就照它的，否则用各进程的默认名（tracer_provider）。
 SERVICE_NAME = "OTEL_SERVICE_NAME"
 CONTEXT_TOOLS = frozenset({"world_get_context", "world_get_company_context"})

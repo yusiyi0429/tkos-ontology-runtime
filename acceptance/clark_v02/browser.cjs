@@ -1,11 +1,11 @@
 /* Real browser acceptance. No business writes bypass the Clark UI.
- * Supply TKOS_PLAYWRIGHT_MODULE for an existing Playwright install, not a new
+ * Supply WORLD_PLAYWRIGHT_MODULE for an existing Playwright install, not a new
  * production dependency. Access codes stay inside this process and private file.
  */
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
-const { chromium } = require(process.env.TKOS_PLAYWRIGHT_MODULE || "playwright");
+const { chromium } = require(process.env.WORLD_PLAYWRIGHT_MODULE || "playwright");
 const [stateFile, cdp, phase = "delivery"] = process.argv.slice(2);
 const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
 const codes = JSON.parse(fs.readFileSync(state.codes_file, "utf8"));

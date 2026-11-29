@@ -24,7 +24,7 @@
   "deploy/offline-release/external.env.example",
   "deploy/remote-production/db_admin.py",
   "deploy/world-02/credential-operations.md",
-  "deploy/world-02/tkos-prod-world-ontology.env.example",
+  "deploy/world-02/world-ontology-prod.env.example",
   "docs/adr/0008-enterprise-identity-and-formal-profile-path.md",
   "docs/adr/0017-remote-mcp-email-password-login.md",
   "docs/adr/0023-feishu-login.md",

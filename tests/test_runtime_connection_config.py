@@ -10,25 +10,25 @@ from memory_service_runtime.governed import db, evidence
 from memory_service_runtime.governed.errors import GovernedError
 
 STORE = {
-    "TKOS_OBJECT_STORE_ENDPOINT": "https://objects.test",
-    "TKOS_OBJECT_STORE_ACCESS_KEY": "synthetic-access",
-    "TKOS_OBJECT_STORE_SECRET_KEY": "synthetic-secret",
+    "WORLD_OBJECT_STORE_ENDPOINT": "https://objects.test",
+    "WORLD_OBJECT_STORE_ACCESS_KEY": "synthetic-access",
+    "WORLD_OBJECT_STORE_SECRET_KEY": "synthetic-secret",
 }
 
 
 @pytest.mark.parametrize("raw, expected", [(" off", False), ("FALSE", False), ("0", False), ("on", True), ("true", True)])
 def test_verify_tls_has_one_meaning(raw, expected):
-    assert object_store.settings({**STORE, "TKOS_OBJECT_STORE_VERIFY_TLS": raw})["verify_tls"] is expected
+    assert object_store.settings({**STORE, "WORLD_OBJECT_STORE_VERIFY_TLS": raw})["verify_tls"] is expected
 
 
 def test_unknown_verify_tls_is_a_configuration_error_not_a_silent_default():
     with pytest.raises(RuntimeConfigError) as error:
-        object_store.settings({**STORE, "TKOS_OBJECT_STORE_VERIFY_TLS": "maybe"})
+        object_store.settings({**STORE, "WORLD_OBJECT_STORE_VERIFY_TLS": "maybe"})
     assert "synthetic" not in str(error.value)
 
 
 def test_evidence_storage_rejects_unknown_verify_tls(monkeypatch):
-    for name, value in {**STORE, "TKOS_OBJECT_STORE_VERIFY_TLS": "maybe"}.items():
+    for name, value in {**STORE, "WORLD_OBJECT_STORE_VERIFY_TLS": "maybe"}.items():
         monkeypatch.setenv(name, value)
     with pytest.raises(GovernedError) as error:
         with evidence.object_client():

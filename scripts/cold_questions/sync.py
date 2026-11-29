@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把本人挑定的冷问题推进 Langfuse 数据集 world-cold-questions（默认生产项目 tkos-prod-world-ontology）。
+"""把本人挑定的冷问题推进 Langfuse 数据集 world-cold-questions（默认生产项目 world-ontology-prod）。
 
 输入是本人挑过的题目文件（JSONL，draft.py 的 candidates.jsonl 改出来的那一份）：pick 为 true 的行才推；措辞、标准
 出处都以文件为准。每行先过 cold.item 的校验，只推数据集要的字段（id、status、input、expected_output、metadata），

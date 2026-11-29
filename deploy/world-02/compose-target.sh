@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # provision-and-install.sh、add-principals.sh、add-domains.sh、change-roles.sh 共用：认库在哪，定义 dc、dcrun、ctl。
 # 两种写法，APP 与 LAB 只给一个：
-#   APP=<固定部署目录>  外接库（ADR-0019，项目 tkos-prod-world-ontology，PROJECT 可改）。compose 在 APP 里执行、参数写全
+#   APP=<固定部署目录>  外接库（ADR-0019，项目 world-ontology-prod，PROJECT 可改）。compose 在 APP 里执行、参数写全
 #                      （--project-directory、-p、-f compose.yaml、--env-file .env），OUT 要写明。控制面走一次性服务
 #                      control（MIGRATION_DATABASE_URL ← POSTGRES_MIGRATION_URL），Python 脚本走 migrate
 #                      （DATABASE_URL ← POSTGRES_MIGRATION_URL）：都是迁移身份。连接串只在 compose 的 environment 里，
@@ -20,7 +20,7 @@ elif [ -n "${APP:-}" ]; then
   TARGET=external
   : "${OUT:?外接库要写明 OUT=<输出目录>（ids.json 与凭证所在的目录）}"
   APP=$(abs "$APP"); OUT=$(abs "$OUT")
-  PROJECT="${PROJECT:-tkos-prod-world-ontology}"
+  PROJECT="${PROJECT:-world-ontology-prod}"
   [ -f "$APP/compose.yaml" ] && [ -f "$APP/.env" ] || {
     echo "$APP 下没有 compose.yaml 和 .env：APP 要写外接版的固定部署目录"; exit 1; }
   dc() { (cd "$APP" && docker compose --project-directory "$APP" -p "$PROJECT" -f compose.yaml --env-file .env "$@"); }

@@ -87,19 +87,19 @@ def test_remote_mcp_runs_from_the_api_image_only_when_a_public_url_is_given() ->
     assert service["command"] == ["world-mcp-remote"]
     assert not any("DATABASE" in key or "OBJECT_STORE" in key for key in service["environment"])  # 不连库、不碰证据
     assert service["networks"] == ["egress"] and service["read_only"] is True
-    assert compose["services"]["runtime-api"]["environment"]["TKOS_WORLD_PUBLIC_URL"] == "${TKOS_WORLD_PUBLIC_URL:-}"
+    assert compose["services"]["runtime-api"]["environment"]["WORLD_PUBLIC_URL"] == "${WORLD_PUBLIC_URL:-}"
     start = (RELEASE / "start-offline.sh").read_text()
     assert 'if [[ -n "${public_url}" ]]; then\n  "${compose[@]}" up -d --no-build --pull never --wait world-mcp' in start
-    assert "TKOS_WORLD_PUBLIC_URL=\n" in (RELEASE / ".env.example").read_text()
+    assert "WORLD_PUBLIC_URL=\n" in (RELEASE / ".env.example").read_text()
     assert '"world-ontology[s3,mcp,tracing]==$VERSION"' in (RELEASE.parents[1] / "Dockerfile").read_text()
 
 
 # ---- verify_bundle：world-mcp 的名字是 API 镜像的别名，包里恰好有组件的标签加别名（docker 29 的 docker save 把同一个
 # 镜像的两个名字放在 manifest.json 的同一项 RepoTags 里，本机实测） ----------------------------------------------------
 
-RUNTIME_TAG = "tkos/world-ontology-runtime:v0.12.2-arm64"
-WORKER_TAG = "tkos/world-ontology-worker:v0.12.2-arm64"
-MCP_TAG = "tkos/world-ontology-mcp:v0.12.2-arm64"
+RUNTIME_TAG = "world-ontology/runtime:v0.12.2-arm64"
+WORKER_TAG = "world-ontology/worker:v0.12.2-arm64"
+MCP_TAG = "world-ontology/mcp:v0.12.2-arm64"
 
 
 def tar_gz(path: Path, files: dict[str, bytes]) -> None:

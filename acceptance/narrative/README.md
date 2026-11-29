@@ -8,7 +8,7 @@
 
 前提是本机独立验收的 PostgreSQL/MinIO 已准备好，私有连接配置位于 `.runtime-acceptance/env.json`，并且 Clark 位于 `/Users/<user>/ysy/clark`。可用 `--clark-root /absolute/path/to/clark` 指定现有 Clark checkout；需要该项目已经安装的 Node.js 与 TypeScript，不安装新依赖。
 
-每次运行自行拥有并最终停止 API、receiver、Worker 及故障边界 API 进程。默认明确设置 `TKOS_NARRATIVE_ENABLED=1`、`TKOS_NARRATIVE_COMPRESSION=none`、`TKOS_NARRATIVE_LEGACY_ENABLED=0`。默认叙述来自确定性事实渲染，不依赖 LLM。
+每次运行自行拥有并最终停止 API、receiver、Worker 及故障边界 API 进程。默认明确设置 `WORLD_NARRATIVE_ENABLED=1`、`WORLD_NARRATIVE_COMPRESSION=none`、`WORLD_NARRATIVE_LEGACY_ENABLED=0`。默认叙述来自确定性事实渲染，不依赖 LLM。
 
 ## 验收内容
 

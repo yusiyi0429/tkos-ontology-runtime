@@ -1,6 +1,6 @@
 # Clark 本体叙述与 Runtime 记忆收敛
 
-Runtime 提供 Clark 已消费的 `POST /v1/context-graph/narrative`。它把保留的历史语义记忆与新的治理事实组织成可读上下文，不执行业务动作，不创建回执、快照或第二份业务账本。默认关闭，显式设置 `TKOS_NARRATIVE_ENABLED=1` 后启用。
+Runtime 提供 Clark 已消费的 `POST /v1/context-graph/narrative`。它把保留的历史语义记忆与新的治理事实组织成可读上下文，不执行业务动作，不创建回执、快照或第二份业务账本。默认关闭，显式设置 `WORLD_NARRATIVE_ENABLED=1` 后启用。
 
 ## 三项判断保持独立
 
@@ -48,7 +48,7 @@ Runtime 提供 Clark 已消费的 `POST /v1/context-graph/narrative`。它把保
 
 ## 历史记忆的权限与时间边界
 
-历史语义表只有 tenant/org 范围，没有新的业务域 ACL。启用 `TKOS_NARRATIVE_LEGACY_ENABLED=1` 时必须同时满足：
+历史语义表只有 tenant/org 范围，没有新的业务域 ACL。启用 `WORLD_NARRATIVE_LEGACY_ENABLED=1` 时必须同时满足：
 
 1. 凭据所属 tenant/company 与进程 `MEMORY_TENANT`、`MEMORY_ORG` 相同。
 2. 当前域策略 `action_roles.read_legacy_context` 明确允许当前任职角色，不能仅凭普通 `read` 权限读取整家公司的旧图谱。
@@ -60,13 +60,13 @@ Runtime 提供 Clark 已消费的 `POST /v1/context-graph/narrative`。它把保
 
 | 服务端配置 | 默认与要求 |
 | --- | --- |
-| `TKOS_NARRATIVE_ENABLED` | `0`；设置 `1` 启用 HTTP 叙述及匿名最小健康探针 |
-| `TKOS_NARRATIVE_DOMAIN_ID` | 可选固定业务域；Clark 原请求不带 domain 时建议明确设置 |
-| `TKOS_NARRATIVE_LEGACY_ENABLED` | `0`；设置 `1` 才读取历史语义图谱 |
-| `TKOS_NARRATIVE_COMPRESSION` | `none` 或 `chat`；默认确定性渲染，不调用模型 |
-| `TKOS_NARRATIVE_TIMEOUT_SECONDS` | 外部调用超时默认 20 秒，范围 1–60 秒 |
+| `WORLD_NARRATIVE_ENABLED` | `0`；设置 `1` 启用 HTTP 叙述及匿名最小健康探针 |
+| `WORLD_NARRATIVE_DOMAIN_ID` | 可选固定业务域；Clark 原请求不带 domain 时建议明确设置 |
+| `WORLD_NARRATIVE_LEGACY_ENABLED` | `0`；设置 `1` 才读取历史语义图谱 |
+| `WORLD_NARRATIVE_COMPRESSION` | `none` 或 `chat`；默认确定性渲染，不调用模型 |
+| `WORLD_NARRATIVE_TIMEOUT_SECONDS` | 外部调用超时默认 20 秒，范围 1–60 秒 |
 | `MEMORY_EMBEDDING_API_KEY/BASE_URL/MODEL/DIM` | 历史检索的 embedding 配置；沿用 Ark multimodal 协议，默认维度 2048 |
-| `TKOS_NARRATIVE_MODEL_API_KEY/BASE_URL/MODEL` | `chat` 模式的服务端模型配置；兼容 chat completions 协议 |
+| `WORLD_NARRATIVE_MODEL_API_KEY/BASE_URL/MODEL` | `chat` 模式的服务端模型配置；兼容 chat completions 协议 |
 
 模型与 embedding 凭据支持同名 `_FILE` 私有文件（不能与内联值同时配置）。上游地址固定在服务端，只允许 HTTPS 或本机 HTTP，不接收客户端 URL，不跟随携带凭据的重定向。无需新增生产依赖。
 

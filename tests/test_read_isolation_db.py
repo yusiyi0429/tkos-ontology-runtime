@@ -823,7 +823,7 @@ def test_rolling_back_to_shadow_restores_every_answer(world, runs, tmp_path_fact
         _install(world, tmp_path_factory, "enforce")
 
 
-# ------------------------------------------------------------------ 代读（R6，X-TKOS-Reader）
+# ------------------------------------------------------------------ 代读（R6，X-World-Reader）
 def _read_as_grant(world) -> str:
     return str(_cmd(control.grant_read, scope_id=world.scope, principal_id=world.pid["svc"], level="full", read_as=True,
                     valid_until=_moment(days=1), scope_wide=True, domain_id=None, object_id=None)["grant_id"])
@@ -841,7 +841,7 @@ def test_reading_as_a_person_answers_what_that_person_sees_and_logs_both_princip
     patch = pytest.MonkeyPatch()
     patch.setattr(observability, "log", capture)
     try:
-        answers = _run(world, logs, principals=("svc",), headers={"svc": {"X-TKOS-Reader": world.pid["a_ic"]}})["svc"]
+        answers = _run(world, logs, principals=("svc",), headers={"svc": {"X-World-Reader": world.pid["a_ic"]}})["svc"]
     finally:
         patch.undo()
         _cmd(control.revoke_read, scope_id=world.scope, grant_id=grant)
@@ -874,29 +874,29 @@ def test_the_reader_header_needs_a_read_as_grant_a_person_and_a_read_route(world
     a_ic = world.pid["a_ic"]
     mission = f"/v1/world/objects/{world.made['ua.mission']}"
     # 没有 read_as 授权（svc 的 scope 级 full 授权不带 read_as）：403
-    assert world.w.clients["svc"].get(mission, headers={"X-TKOS-Reader": a_ic}).status_code == 403
-    assert world.w.clients["a_dri"].get(mission, headers={"X-TKOS-Reader": a_ic}).status_code == 403
+    assert world.w.clients["svc"].get(mission, headers={"X-World-Reader": a_ic}).status_code == 403
+    assert world.w.clients["a_dri"].get(mission, headers={"X-World-Reader": a_ic}).status_code == 403
     grant = _read_as_grant(world)
     try:
         client = world.w.clients["svc"]
-        assert client.get(mission, headers={"X-TKOS-Reader": a_ic}).status_code == 200
+        assert client.get(mission, headers={"X-World-Reader": a_ic}).status_code == 200
         assert client.get(f"/v1/world/objects/{world.made['ub.mission']}",
-                          headers={"X-TKOS-Reader": a_ic}).status_code == 404
+                          headers={"X-World-Reader": a_ic}).status_code == 404
         # 被代的要是本 scope 有生效指派的人：Agent 自己、不存在的人都是 403
         for reader in (world.pid["svc"], str(uuid4())):
-            assert client.get(mission, headers={"X-TKOS-Reader": reader}).status_code == 403, reader
+            assert client.get(mission, headers={"X-World-Reader": reader}).status_code == 403, reader
         # 写入口与不经读策略的读：422；值不是 UUID：422
         body = world.w.body("world_record_event", params={
             "category": "meeting", "subject_refs": [world.w.ref(world.made["ua.task"])], "occurred_at": _moment(),
             "content": {"text": "代读头不是写入的通道"}})
-        for response in (client.post("/v1/actions/prepare", json=body, headers={"X-TKOS-Reader": a_ic}),
-                         client.post("/v1/actions", json=body, headers={"X-TKOS-Reader": a_ic}),
-                         client.get("/v1/world/roster", headers={"X-TKOS-Reader": a_ic}),
-                         client.get(mission, headers={"X-TKOS-Reader": "not-a-uuid"})):
+        for response in (client.post("/v1/actions/prepare", json=body, headers={"X-World-Reader": a_ic}),
+                         client.post("/v1/actions", json=body, headers={"X-World-Reader": a_ic}),
+                         client.get("/v1/world/roster", headers={"X-World-Reader": a_ic}),
+                         client.get(mission, headers={"X-World-Reader": "not-a-uuid"})):
             assert (response.status_code, response.json()["error"]["code"]) == (422, "INVALID_REQUEST"), response.text
     finally:
         _cmd(control.revoke_read, scope_id=world.scope, grant_id=grant)
-    assert world.w.clients["svc"].get(mission, headers={"X-TKOS-Reader": a_ic}).status_code == 403
+    assert world.w.clients["svc"].get(mission, headers={"X-World-Reader": a_ic}).status_code == 403
 
 
 # ------------------------------------------------------------------ 写入口：看不见的对象答不存在

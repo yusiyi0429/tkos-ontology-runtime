@@ -1,4 +1,4 @@
-"""world 的 0.2 Agent 面（票 #57、#63）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.2 时打一个假的 HTTP 面。
+"""world 的 0.2 Agent 面（票 #57、#63）：WORLD_CONTRACT_VERSION 选 tkos.world/0.2 时打一个假的 HTTP 面。
 
 断言子命令与 act 的动作清单等于契约第 9.3 节的 Agent 面（登记 agent_face：Issue 的提出、路由、退回形成随 #61 加入），
 面外的动作、取子对象与代记（--params 带 on_behalf_of）在发请求之前就以用法错误拒绝；每个读与写的请求形状、契约
@@ -43,9 +43,9 @@ class ListingApi(FakeApi):
 @pytest.fixture
 def api(monkeypatch):
     fake = ListingApi()
-    monkeypatch.setenv("TKOS_WORLD_API_URL", fake.url)
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", TOKEN)
-    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", V02)
+    monkeypatch.setenv("WORLD_API_URL", fake.url)
+    monkeypatch.setenv("WORLD_TOKEN", TOKEN)
+    monkeypatch.setenv("WORLD_CONTRACT_VERSION", V02)
     yield fake
     fake.close()
 
@@ -157,16 +157,16 @@ def test_on_behalf_recording_is_refused_before_any_http_call(api, capsys, action
 
 @pytest.mark.parametrize("value", ["tkos.world/0.4", "0.2", "tkos.method/0.5", "TKOS.WORLD/0.2"])
 def test_an_unknown_contract_version_is_a_usage_error_before_any_http_call(api, capsys, monkeypatch, value):
-    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", value)
+    monkeypatch.setenv("WORLD_CONTRACT_VERSION", value)
     assert main(["get", OBJ]) == 2
     err = capsys.readouterr().err
-    assert "TKOS_WORLD_CONTRACT_VERSION" in err and V01 in err and V02 in err and TOKEN not in err
+    assert "WORLD_CONTRACT_VERSION" in err and V01 in err and V02 in err and TOKEN not in err
     assert api.requests == []
 
 
 def test_an_explicit_0_1_keeps_the_0_1_face(api, capsys, monkeypatch):
     """显式选 0.1 照旧拿到 0.1 的面（写入由 HTTP 面按退役拒绝，#245）；不设或空白是 auto，见 test_world_cli_v03.py。"""
-    monkeypatch.setenv("TKOS_WORLD_CONTRACT_VERSION", V01)
+    monkeypatch.setenv("WORLD_CONTRACT_VERSION", V01)
     assert main(["children", OBJ]) == 0
     assert main(["act", "world_record_event", "--params", json.dumps({"on_behalf_of": {}}), "--reason", "0.1 照旧"]) == 0
     assert [r["body"]["contract_version"] for r in api.requests if r["body"]] == [V01, V01]

@@ -6,7 +6,7 @@ DELETE /api/public/traces 删的是整条 trace：它的全部节点和全部分
 
 - 白名单是 ENVIRONMENTS（production、rule-scores-backfill），写死在这里；命令行不收环境、项目、现在的时刻，也不收缩写
   （--app 不等于 --apply），没有办法放宽。eval-round1 和以后的样本环境一律不删。
-- 取数之前先用钥匙调 /api/public/projects，钥匙所属的项目不是 tkos-prod-world-ontology 就停（退出码 5，只出计划时也停），
+- 取数之前先用钥匙调 /api/public/projects，钥匙所属的项目不是 world-ontology-prod 就停（退出码 5，只出计划时也停），
   什么都不取、不删。计划里写上项目名。
 - 阈值 = 现在减 30 天（lf_common.RETENTION），到秒。
 - 第一步找候选：取 startTime 早于阈值的根节点（isRootObservation），不按环境筛，好看到要保留的环境；本地再按 startTime
@@ -28,7 +28,7 @@ DELETE /api/public/traces 删的是整条 trace：它的全部节点和全部分
   deleted-YYYY-MM.jsonl（运行时刻所在的月）追加一行：时刻、阈值、条数、各环境条数与时刻范围、每批的状态码和答复体。
   删除由 Langfuse 的 worker 异步做；还没删掉的下次照样列出来，再删一次无害。
 
-用法（仓库根目录；钥匙在 ~/.tkos/langfuse/tkos-prod-world-ontology.{public,secret}-key）：
+用法（仓库根目录；钥匙在 ~/.tkos/langfuse/world-ontology-prod.{public,secret}-key）：
 
     uv run python scripts/langfuse_daily/expire.py --data DIR            # 只出计划
     uv run python scripts/langfuse_daily/expire.py --data DIR --apply    # 删（第一次删之前经本人同意）

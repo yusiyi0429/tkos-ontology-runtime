@@ -1,5 +1,5 @@
 """whoami 报的服务版本与内部构建号（A18）：版本取包元数据（与 openapi 的 info.version 同一个来源），
-构建号取镜像构建时写进的 TKOS_WORLD_BUILD；取不到的为 None，不报错。不需要数据库。"""
+构建号取镜像构建时写进的 WORLD_BUILD；取不到的为 None，不报错。不需要数据库。"""
 from __future__ import annotations
 
 from importlib.metadata import version
@@ -10,7 +10,7 @@ from memory_service_runtime.service_info import service_info
 
 
 def test_the_version_is_the_package_version_and_the_build_is_null_outside_a_world_image(monkeypatch):
-    monkeypatch.delenv("TKOS_WORLD_BUILD", raising=False)
+    monkeypatch.delenv("WORLD_BUILD", raising=False)
     assert service_info() == {"version": version("world-ontology"), "build": None}
 
 
@@ -21,5 +21,5 @@ def test_the_version_is_the_package_version_and_the_build_is_null_outside_a_worl
     ("   ", None),
 ])
 def test_the_build_comes_from_the_image_env(monkeypatch, value, build):
-    monkeypatch.setenv("TKOS_WORLD_BUILD", value)
+    monkeypatch.setenv("WORLD_BUILD", value)
     assert service_info()["build"] == build

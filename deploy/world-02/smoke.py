@@ -25,7 +25,7 @@ CEO 确认）→ Mission（指派 Owner、Owner 承诺、DRI 确认、Owner 开�
 IC 引用 Activity 的交付事件确认完成。Mission 的承诺要带 Task 全景（写明 Task 名称与 Task DRI 的计划条目），两版的
 Mission 建时都带着。每步断言回执、生命周期与读回；任一步不成立即 FAIL 并以 1 退出。
 
---mcp-cli：链跑完后再以执行 Agent 的凭证、TKOS_WORLD_CONTRACT_VERSION=auto（跟随 scope）走命令行与 MCP：world
+--mcp-cli：链跑完后再以执行 Agent 的凭证、WORLD_CONTRACT_VERSION=auto（跟随 scope）走命令行与 MCP：world
 读 Activity、取上下文、写一条外部事件；经 stdio 起 world-mcp，工具清单是 Agent 面的十三个（两版相同，0.3 另有契约
 之外的两读：事件检索 world_find_events 与等我记的门 world_pending_gates），读 Activity、写一条外部事件；回执与上下文的
 版本都是 scope 的版本，两条事件经 HTTP 读回。world、world-mcp 与
@@ -445,7 +445,7 @@ class Smoke:
         return activity_id
 
     def mcp_cli(self, activity_id):
-        """命令行与 MCP 都设 TKOS_WORLD_CONTRACT_VERSION=auto（跟随 scope），以执行 Agent 的凭证：CLI 读对象、取上下文、
+        """命令行与 MCP 都设 WORLD_CONTRACT_VERSION=auto（跟随 scope），以执行 Agent 的凭证：CLI 读对象、取上下文、
         写一条外部事件；MCP 经 stdio 起服务，工具清单是 Agent 面的十三个（0.2 与 0.3 相同；0.3 另有契约之外的事件检索与
         等我记的门），读对象、写一条外部事件（做法同 acceptance/world_v02/agent_face.py）；回执与上下文的版本都是 scope
         的版本，两条事件经 HTTP 读回。"""
@@ -460,10 +460,10 @@ class Smoke:
         cli, server = shutil.which("world"), shutil.which("world-mcp")
         check("world, world-mcp and the mcp client are installed (run from a repo checkout with uv run)",
               cli is not None and server is not None and importlib.util.find_spec("mcp") is not None)
-        base = {**os.environ, "TKOS_WORLD_API_URL": self.base, "TKOS_WORLD_CONTRACT_VERSION": "auto"}
+        base = {**os.environ, "WORLD_API_URL": self.base, "WORLD_CONTRACT_VERSION": "auto"}
 
         def run_cli(*argv):
-            result = subprocess.run([cli, *argv], env={**base, "TKOS_WORLD_TOKEN": token},
+            result = subprocess.run([cli, *argv], env={**base, "WORLD_TOKEN": token},
                                     capture_output=True, text=True, timeout=120)
             try:
                 return result, json.loads(result.stdout)
@@ -491,8 +491,8 @@ class Smoke:
         from mcp.client.stdio import stdio_client
 
         async def session_run(logs):
-            params = StdioServerParameters(command=server, env={**base, "TKOS_WORLD_AGENT_TOKEN": token,
-                                                                "TKOS_WORLD_MCP_LOG_DIR": logs})
+            params = StdioServerParameters(command=server, env={**base, "WORLD_AGENT_TOKEN": token,
+                                                                "WORLD_MCP_LOG_DIR": logs})
             async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
                 await session.initialize()
                 names = sorted(tool.name for tool in (await session.list_tools()).tools)
@@ -529,7 +529,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--probe-only", action="store_true", help="只查健康、路由与凭证，不写库（实验 scope 用这个）")
     mode.add_argument("--mcp-cli", action="store_true",
-                      help="链跑完后另用 world 与 world-mcp（TKOS_WORLD_CONTRACT_VERSION=auto）冒烟")
+                      help="链跑完后另用 world 与 world-mcp（WORLD_CONTRACT_VERSION=auto）冒烟")
     parser.add_argument("--contract-version", choices=CONTRACTS,
                         help="scope 里还没有对象时按哪一版写；有对象时要与它们绑定的版本一致（默认跟随 scope）")
     args = parser.parse_args()

@@ -1,6 +1,6 @@
 """world-mcp 的 tkos.world/0.2 Agent 面（票 #57，契约第 9.3 节、登记 agent_face）。
 
-TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2 时启用。读与 0.1 是同样四个端点：HTTP 面按对象绑定的契约版本出形状，
+WORLD_CONTRACT_VERSION=tkos.world/0.2 时启用。读与 0.1 是同样四个端点：HTTP 面按对象绑定的契约版本出形状，
 0.2 对象分 business、identity、records 三组，读请求本身不带契约版本。写是契约第 9.3 节 Agent 面的八个动作：
 记外部事件（含更正）、写状态快照、修订、开始（Mission 作为 Owner 的 Agent，Activity 作为其责任人）、交付（Activity
 作为其责任人），以及提出问题、路由问题、退回形成（#61，作为 MF 即在主受影响对象所在域持 AGENT 的 Agent；以 issue_ref

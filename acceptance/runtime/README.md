@@ -1,6 +1,6 @@
 # 独立 Runtime 验收
 
-本目录只管理 `tkos-ontology-runtime-acceptance` 项目的 PostgreSQL/pgvector 与 MinIO。不会读取现有 `.env`，不会复用、停止或修改 `tkos-target-local` 的容器、网络和卷。API/Worker 由验收程序作为本机 Python 子进程运行；这是独立本地验收配置。
+本目录只管理 `world-ontology-acceptance` 项目的 PostgreSQL/pgvector 与 MinIO。不会读取现有 `.env`，不会复用、停止或修改 `tkos-target-local` 的容器、网络和卷。API/Worker 由验收程序作为本机 Python 子进程运行；这是独立本地验收配置。
 
 ## 一次完整验收
 
@@ -13,7 +13,7 @@ docker pull minio/mc@sha256:ba8af71554963bb6ad5c4301ff3d82176e96f0b0c7595047da98
 docker pull alpine:3.21.2
 ```
 
-上面两个 MinIO 镜像的上游仓库已删（2026-11-23 实测：`docker.io/minio/*` 不存在，`quay.io/minio/*` 报 unauthorized），只有已缓存过的机器还能用。新机器在运行 `infra.py` 的 shell 里设 `TKOS_ACCEPTANCE_MINIO_IMAGE`、`TKOS_ACCEPTANCE_MC_IMAGE`，指向别的钉摘要镜像，compose 会用它们替换默认值。CI 用的是 `.github/workflows/acceptance-smoke.yml` 里那一个。已有的栈换镜像前要先想清楚：新镜像会接手同一个数据卷。第 09 组 `backup_restore.py` 自己起的恢复用 MinIO，仍然写死默认镜像。
+上面两个 MinIO 镜像的上游仓库已删（2026-11-23 实测：`docker.io/minio/*` 不存在，`quay.io/minio/*` 报 unauthorized），只有已缓存过的机器还能用。新机器在运行 `infra.py` 的 shell 里设 `WORLD_ACCEPTANCE_MINIO_IMAGE`、`WORLD_ACCEPTANCE_MC_IMAGE`，指向别的钉摘要镜像，compose 会用它们替换默认值。CI 用的是 `.github/workflows/acceptance-smoke.yml` 里那一个。已有的栈换镜像前要先想清楚：新镜像会接手同一个数据卷。第 09 组 `backup_restore.py` 自己起的恢复用 MinIO，仍然写死默认镜像。
 
 使用项目现有依赖和 S3 extra 建立 `.venv`，启动独立数据服务，然后执行：
 
@@ -31,7 +31,7 @@ runner 每次建立新的合成业务 scope，按真实 HTTP 完成八组业务�
 
 ## 启动和工具链
 
-导出前的源验收使用 Docker Engine 29.7.2、Compose 5.5.0 和 linux/arm64 镜像；其他目标环境需要自行验证。`infra.py` 使用标准库编排，数据库/S3 操作使用本仓库的 `.venv/bin/python`；也可通过 `TKOS_ACCEPTANCE_PYTHON` 显式指定包含 psycopg/botocore 的 Python 3.12+。API、Worker 和迁移共用该解释器。
+导出前的源验收使用 Docker Engine 29.7.2、Compose 5.5.0 和 linux/arm64 镜像；其他目标环境需要自行验证。`infra.py` 使用标准库编排，数据库/S3 操作使用本仓库的 `.venv/bin/python`；也可通过 `WORLD_ACCEPTANCE_PYTHON` 显式指定包含 psycopg/botocore 的 Python 3.12+。API、Worker 和迁移共用该解释器。
 
 ```bash
 cd tkos-ontology-runtime
@@ -47,11 +47,11 @@ python3 acceptance/runtime/infra.py status
 
 `env.json` 由测试代码加载，包含以下约定；bootstrap 可以追加测试 token，后续启动保留追加字段：
 
-- `DATABASE_URL` / `APP_DATABASE_URL`：`tkos_acceptance_app`，不是 superuser、对象 owner 或 BYPASSRLS 角色。
-- `MIGRATION_DATABASE_URL`：`tkos_acceptance_owner`，非 superuser，仅用于迁移和测试种子子进程；API/Worker 不使用。
+- `DATABASE_URL` / `APP_DATABASE_URL`：`world_acceptance_app`，不是 superuser、对象 owner 或 BYPASSRLS 角色。
+- `MIGRATION_DATABASE_URL`：`world_acceptance_owner`，非 superuser，仅用于迁移和测试种子子进程；API/Worker 不使用。
 - `MEMORY_TENANT`、`MEMORY_ORG`：独立随机 scope。用例仍应再划分独立 scope；不使用 `local/local-org`。
-- `TKOS_OBJECT_STORE_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY/REGION/VERIFY_TLS`：现有 object_store adapter 同名参数，BUCKET 为 `runtime-acceptance-snapshots`。
-- `RUNTIME_WORKER_ID`、`TKOS_ACCEPTANCE_PYTHON`：本次 Worker 标识及已验证的 Python 路径。
+- `WORLD_OBJECT_STORE_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY/REGION/VERIFY_TLS`：现有 object_store adapter 同名参数，BUCKET 为 `runtime-acceptance-snapshots`。
+- `RUNTIME_WORKER_ID`、`WORLD_ACCEPTANCE_PYTHON`：本次 Worker 标识及已验证的 Python 路径。
 
 `app.env` 排除 migration DSN。`infra.py run -- command` 仅给子进程应用权限；`--migration` 只对该子进程把 DATABASE_URL 切为 owner，并注入 `TEST_ADMIN_DATABASE_URL` 供创建/销毁隔离测试数据库。这个 admin DSN 不写入 env.json 或 app.env，不改变父进程或文件中的默认值。命令 stdout/stderr 会捕获并遮蔽已知验收凭据与 token，业务 payload 中的个人数据仍由用例自己避免输出。
 

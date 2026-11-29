@@ -1,6 +1,6 @@
 """world-mcp 的 tkos.world/0.3 Agent 面（票 #175，契约 0.3 第 9.3 节、登记 agent_face）。
 
-TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.3 时启用（auto 在已升级的 scope 里也选它）。0.3 的 Agent 面与 0.2 相同：
+WORLD_CONTRACT_VERSION=tkos.world/0.3 时启用（auto 在已升级的 scope 里也选它）。0.3 的 Agent 面与 0.2 相同：
 两版登记的 agent_face 与引用的四种业务形式逐字相等，所以五读八写的名字、参数 schema、读端点与运行日志识别引用的
 形式都取 tools_v02，只是写入的 contract_version 为 0.3。确认完成、确认 Task 计划、确认治理点变更、确认 Task 改动、
 再确认 Mission 与重开、取消都不在 Agent 面上（登记里 agent_face 为否），同门、指派、建对象一样在发请求之前就拒绝；

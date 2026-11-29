@@ -33,18 +33,18 @@ CHAT_KEY = "synthetic-legacy-chat-key"
 VISION = "让每个业务域的交付都有清晰且可核验的业务依据。"
 BACKGROUND = "经营原则要求依据确认后的证据评估业务进展。"
 
-DEFAULT_ACCEPTANCE_DATABASE = "tkos_runtime_acceptance"
+DEFAULT_ACCEPTANCE_DATABASE = "world_runtime_acceptance"
 
 
 def _expected_database() -> str:
     """The exact isolated database this suite may seed.
 
     Defaults to the historical acceptance database; root may name a
-    purpose-built one-off database via TKOS_LEGACY_ACCEPTANCE_DATABASE.  The
+    purpose-built one-off database via WORLD_LEGACY_ACCEPTANCE_DATABASE.  The
     value must match current_database() exactly — never a prefix — and the
     DSN must target a loopback/local host.
     """
-    return os.environ.get("TKOS_LEGACY_ACCEPTANCE_DATABASE", "").strip() or DEFAULT_ACCEPTANCE_DATABASE
+    return os.environ.get("WORLD_LEGACY_ACCEPTANCE_DATABASE", "").strip() or DEFAULT_ACCEPTANCE_DATABASE
 
 
 def _is_loopback_dsn() -> bool:
@@ -134,14 +134,14 @@ def legacy_rig(legacy_identity, monkeypatch):
             )
     environment = {
         "DATABASE_URL": os.environ.get("APP_DATABASE_URL", DATABASE_URL),
-        "TKOS_NARRATIVE_ENABLED": "1", "TKOS_NARRATIVE_LEGACY_ENABLED": "1",
-        "TKOS_NARRATIVE_DOMAIN_ID": identity["domain_id"], "TKOS_NARRATIVE_COMPRESSION": "none",
-        "TKOS_NARRATIVE_TIMEOUT_SECONDS": "1", "MEMORY_TENANT": tenant, "MEMORY_ORG": org,
+        "WORLD_NARRATIVE_ENABLED": "1", "WORLD_NARRATIVE_LEGACY_ENABLED": "1",
+        "WORLD_NARRATIVE_DOMAIN_ID": identity["domain_id"], "WORLD_NARRATIVE_COMPRESSION": "none",
+        "WORLD_NARRATIVE_TIMEOUT_SECONDS": "1", "MEMORY_TENANT": tenant, "MEMORY_ORG": org,
         "MEMORY_EMBEDDING_BASE_URL": "https://controlled-narrative.test/v1",
         "MEMORY_EMBEDDING_API_KEY": EMBEDDING_KEY, "MEMORY_EMBEDDING_MODEL": "controlled-embedding",
-        "MEMORY_EMBEDDING_DIM": "2048", "TKOS_NARRATIVE_MODEL": "controlled-chat",
-        "TKOS_NARRATIVE_MODEL_BASE_URL": "https://controlled-narrative.test/v1",
-        "TKOS_NARRATIVE_MODEL_API_KEY": CHAT_KEY,
+        "MEMORY_EMBEDDING_DIM": "2048", "WORLD_NARRATIVE_MODEL": "controlled-chat",
+        "WORLD_NARRATIVE_MODEL_BASE_URL": "https://controlled-narrative.test/v1",
+        "WORLD_NARRATIVE_MODEL_API_KEY": CHAT_KEY,
     }
     for key, value in environment.items():
         monkeypatch.setenv(key, value)
@@ -277,7 +277,7 @@ def test_mismatched_frozen_source_hash_fails_closed(legacy_rig, owner):
 
 
 def test_real_chat_boundary_compresses_legacy_only_and_preserves_governance(legacy_rig, monkeypatch):
-    monkeypatch.setenv("TKOS_NARRATIVE_COMPRESSION", "chat")
+    monkeypatch.setenv("WORLD_NARRATIVE_COMPRESSION", "chat")
     response = request(legacy_rig)
     assert response.status_code == 200, response.text
     body = response.json()
@@ -291,7 +291,7 @@ def test_real_chat_boundary_compresses_legacy_only_and_preserves_governance(lega
 
 @pytest.mark.parametrize("failure", ["empty", "fail", "redirect"])
 def test_chat_failure_is_503_without_secret_or_silent_fallback(legacy_rig, monkeypatch, failure):
-    monkeypatch.setenv("TKOS_NARRATIVE_COMPRESSION", "chat")
+    monkeypatch.setenv("WORLD_NARRATIVE_COMPRESSION", "chat")
     legacy_rig.provider["chat"] = failure
     response = request(legacy_rig)
     assert response.status_code == 503

@@ -1,6 +1,6 @@
 """#174：原地升级的材料、计数与命令行（不连数据库）。命令在真实库上的行为见 tests/test_world_v03_upgrade_db.py。
 
-- 材料随包、命令不带文件参数：profile、登记与支持登记和镜像里 /opt/tkos/docs 的那几份文件相同（Dockerfile 从 docs/ 拷）；
+- 材料随包、命令不带文件参数：profile、登记与支持登记和镜像里 /opt/world-ontology/docs 的那几份文件相同（Dockerfile 从 docs/ 拷）；
 - 激活策略同 world-02 供给（deploy/world-02/provision.py 的 activation_policy）的规则，写明给 0.3；
 - 创建策略只换默认契约与默认 profile；计数按（类型、0.2 状态、0.3 状态）；命令行的参数照契约 0.3 第 19.2 节决 0.3-7。
 """

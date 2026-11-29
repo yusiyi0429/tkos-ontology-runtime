@@ -67,16 +67,16 @@ jobs:
         run: |
           password="$(openssl rand -hex 24)"
           echo "::add-mask::$password"
-          echo "TKOS_ACCEPTANCE_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
-          echo "TKOS_ACCEPTANCE_POSTGRES_PORT=5432" >> "$GITHUB_ENV"
-          docker run -d --name tkos-ci-postgres -p 127.0.0.1:5432:5432 \
-            -e POSTGRES_USER=tkos_acceptance_admin -e POSTGRES_PASSWORD="$password" \
-            -e POSTGRES_DB=tkos_runtime_acceptance \
+          echo "WORLD_ACCEPTANCE_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "WORLD_ACCEPTANCE_POSTGRES_PORT=5432" >> "$GITHUB_ENV"
+          docker run -d --name world-ci-postgres -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=world_acceptance_admin -e POSTGRES_PASSWORD="$password" \
+            -e POSTGRES_DB=world_runtime_acceptance \
             pgvector/pgvector@sha256:7ae6051efd0e60444282c27c7e141af07f322ce033300e727a49c3dd11075e38
           # 走 TCP 探活：首次 initdb 时镜像入口脚本起的临时服务只听 Unix socket，随后才重启成正式服务；
           # 只探 socket 会在临时服务上提前报就绪，attach 就会撞上 "the database system is starting up"。
           for attempt in $(seq 1 60); do
-            docker exec tkos-ci-postgres pg_isready -h 127.0.0.1 -p 5432 -U tkos_acceptance_admin -d tkos_runtime_acceptance && exit 0
+            docker exec world-ci-postgres pg_isready -h 127.0.0.1 -p 5432 -U world_acceptance_admin -d world_runtime_acceptance && exit 0
             sleep 1
           done
           exit 1

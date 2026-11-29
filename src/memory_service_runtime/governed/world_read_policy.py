@@ -40,7 +40,7 @@ scope 没有读策略行时 ``Reading`` 什么都不查也不改，读面照旧�
 低于 full 的读者看到的表头（列对象、门的上游、公司取材、取上下文的 formal 层）都取正式内容指针那一修订（``_formal_heads``），
 不按最新的草稿或活动修订。写路径引用看不见的对象与事件按不存在答（``unseen``、``refusals_as_not_found``，WorldExecution.pin）。
 - R5 显式授权：gov_read_grants 里发给调用者、还没到期也没撤销的授权，范围是整个 scope、一个域或一个对象。
-- R6 代读：持生效的 scope 级 read_as 授权的调用者带请求头 X-TKOS-Reader（routes.ReadAsHeader 交到 ``READER``），按那个人
+- R6 代读：持生效的 scope 级 read_as 授权的调用者带请求头 X-World-Reader（routes.ReadAsHeader 交到 ``READER``），按那个人
   与调用者两者中低的一级判。
 事件跟着主体走：任一主体对象是 full，这条事件才可见。
 
@@ -70,7 +70,7 @@ from .world_structure_models import Role
 POLICY_SCHEMA = "tkos.read-policy/0.1"
 # 只按 R1、R3 与授权判的对象类型：R2 不给它们级别。
 OWN_DOMAIN_ONLY = frozenset({"StateSnapshot"})
-# 代读：routes.ReadAsHeader 在 WIRED 的路由上把 X-TKOS-Reader 的值（被代的人的 principal id）放在这里，reading() 取用。
+# 代读：routes.ReadAsHeader 在 WIRED 的路由上把 X-World-Reader 的值（被代的人的 principal id）放在这里，reading() 取用。
 READER: ContextVar[str | None] = ContextVar("world_reader", default=None)
 
 # 经读策略判级与整形的读面（方法, 路由模板）。代读头只在这些路由上收，别的路由带了它答 422；泄漏矩阵
@@ -279,7 +279,7 @@ class ReadAs:
 
 
 def read_as(conn: Any, ctx: Any, reader: str | None, surface: str) -> ReadAs | None:
-    """X-TKOS-Reader（R6）：调用者要持生效的 scope 级 read_as 授权，被代的要是本 scope 有生效指派的人，否则 403。没装读
+    """X-World-Reader（R6）：调用者要持生效的 scope 级 read_as 授权，被代的要是本 scope 有生效指派的人，否则 403。没装读
     策略的 scope 也这样核（对接方开启前后行为一致），那里判级照旧全读，只记 governed_read。被拒的代读也记一行
     governed_read（refused 写原因，只有 id）：审计要看得到谁试过代谁读。"""
     if reader is None:
@@ -293,16 +293,16 @@ def read_as(conn: Any, ctx: Any, reader: str | None, surface: str) -> ReadAs | N
         "SELECT g.grant_id FROM gov_read_grants g WHERE " + _IN_FORCE + " AND g.read_as AND g.target_kind='scope'"
         " ORDER BY g.grant_id", (ctx.scope_id, ctx.principal_id)).fetchall()]
     if not grants:
-        raise refuse("no_read_as_grant", "X-TKOS-Reader needs a scope-wide read_as grant in force.")
+        raise refuse("no_read_as_grant", "X-World-Reader needs a scope-wide read_as grant in force.")
     person = conn.execute("SELECT principal_type FROM gov_principals WHERE scope_id=%s AND principal_id=%s",
                           (ctx.scope_id, reader)).fetchone()
     if person is None or person["principal_type"] != "human":
-        raise refuse("not_a_person", "X-TKOS-Reader names a person of this scope.")
+        raise refuse("not_a_person", "X-World-Reader names a person of this scope.")
     judged = readers.judged_context(ctx, reader)
     try:
         db._assignments(conn, judged)  # 没有生效指派、已停用的人：403
     except GovernedError:
-        raise refuse("no_assignment", "X-TKOS-Reader names a person of this scope.") from None
+        raise refuse("no_assignment", "X-World-Reader names a person of this scope.") from None
     return ReadAs(ctx=judged, scope=load(conn, judged), grant_ids=tuple(grants))
 
 

@@ -1581,7 +1581,7 @@ def evidence_orphans(conn: psycopg.Connection, args: argparse.Namespace) -> dict
             WHERE r.scope_id=%s AND o.object_type='EvidenceAsset'""", (scope_id,)).fetchall()}
     stored: dict[tuple[str, str], dict[str, Any]] = {}
     try:
-        bucket = env_value("TKOS_OBJECT_STORE_BUCKET", required=True)
+        bucket = env_value("WORLD_OBJECT_STORE_BUCKET", required=True)
         with evidence.object_client() as client:
             for page in client.get_paginator("list_object_versions").paginate(Bucket=bucket, Prefix=f"gov/{scope_id}/"):
                 for item in page.get("Versions", []):

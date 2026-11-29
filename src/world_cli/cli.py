@@ -1,7 +1,7 @@
 """world：在命令行里读写业务世界（tkos.world/0.1、0.2、0.3），HTTP 面的薄封装。
 
 持一枚凭证，把子命令转发到现有 HTTP 面，返回原样打到标准输出；不连数据库、不判权、不补目标、不重试。
-只做 Agent 面，与 MCP 选同一契约版本时暴露的操作相同，TKOS_WORLD_CONTRACT_VERSION 选版本，默认 auto（同远程 MCP；
+只做 Agent 面，与 MCP 选同一契约版本时暴露的操作相同，WORLD_CONTRACT_VERSION 选版本，默认 auto（同远程 MCP；
 0.1 的写入已退役，#245，显式选 0.1 时读照旧、写由 HTTP 面拒绝）。
 0.1 是四读加三写（记外部事件、写状态快照、修订无门对象）；0.2 的写另有开始、交付与提出问题、路由问题、退回形成
 （契约第 9.3 节）；0.3 的 Agent 面与 0.2 相同，只是写入声明 0.3（契约 0.3 第 9.3 节：确认完成与新门都不在 Agent 面上）。
@@ -10,7 +10,7 @@
 --params 带 on_behalf_of 也在发请求之前拒绝。允许的动作之内能做什么仍由凭证的身份决定，由 HTTP 面判权；这里只把
 对象 id 校验成 UUID（要拼进路径），其余交给 HTTP 面校验。
 
-TKOS_WORLD_CONTRACT_VERSION=auto 跟随 scope：命令与 0.2、0.3 相同，act 在 prepare 之前列一个对象，按它绑定的契约
+WORLD_CONTRACT_VERSION=auto 跟随 scope：命令与 0.2、0.3 相同，act 在 prepare 之前列一个对象，按它绑定的契约
 版本声明（scope_contract，只认 0.2 与 0.3）。原地升级在一个事务里把 scope 的全部 world 对象切到 0.3，切换后这个
 scope 的写入一律要带 0.3（契约 0.3 第 1.1、1.6 节），所以 auto 在切换前后都声明对的版本，切换当天不用改配置；
 认不出时什么都不写。读不带契约版本（HTTP 面按对象绑定的版本出形状），不多发这一次请求。
@@ -28,8 +28,8 @@ update 从 HTTP 面取它正在跑的这个包装到本机（两个 skill 已并
 主体、访问级别与到期时间、scope、当前生效的角色指派，不含凭证本身。
 
 退出码：0 成功；1 HTTP 面拒绝或不可达；2 用法或环境变量不对（含不认识的契约版本，以及 auto 在 scope 里认不出版本）。
-环境变量：TKOS_WORLD_API_URL（HTTP 面的地址）、TKOS_WORLD_TOKEN（Bearer 凭证，不从命令行参数读）、
-TKOS_WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）。
+环境变量：WORLD_API_URL（HTTP 面的地址）、WORLD_TOKEN（Bearer 凭证，不从命令行参数读）、
+WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）。
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ import httpx
 
 from . import user_agent
 
-CONTRACT_VERSION = "tkos.world/0.1"  # 0.1 的版本名；不设 TKOS_WORLD_CONTRACT_VERSION 时是 AUTO，不是它
+CONTRACT_VERSION = "tkos.world/0.1"  # 0.1 的版本名；不设 WORLD_CONTRACT_VERSION 时是 AUTO，不是它
 CONTRACT_V02 = "tkos.world/0.2"
 CONTRACT_V03 = "tkos.world/0.3"
 # 跟随 scope：写入时按 scope 里对象绑定的版本声明，只解析成这两版——原地升级一个事务切换整个 scope，这两版的写入
@@ -118,8 +118,8 @@ def _parser(version: str = AUTO) -> argparse.ArgumentParser:
     title = "tkos.world（写入跟随 scope 的契约版本）" if version == AUTO else version
     parser = argparse.ArgumentParser(
         prog="world", description=f"{title} 业务世界的命令行（HTTP 面的薄封装）。"
-        "环境变量 TKOS_WORLD_API_URL 给 HTTP 面的地址，TKOS_WORLD_TOKEN 给凭证，"
-        "TKOS_WORLD_CONTRACT_VERSION 选契约版本（tkos.world/0.1、tkos.world/0.2、tkos.world/0.3，"
+        "环境变量 WORLD_API_URL 给 HTTP 面的地址，WORLD_TOKEN 给凭证，"
+        "WORLD_CONTRACT_VERSION 选契约版本（tkos.world/0.1、tkos.world/0.2、tkos.world/0.3，"
         "或 auto 跟随 scope；默认 auto）。")
     commands = parser.add_subparsers(dest="command", required=True, metavar="<command>")
     get = commands.add_parser("get", help="取对象：块、属性、关系引用、生命周期、最新状态快照")
@@ -184,7 +184,7 @@ def _parser(version: str = AUTO) -> argparse.ArgumentParser:
                           help="服务端的版本比本机低时也装（默认拒绝，什么都不换）")
     commands.add_parser("whoami", help="这枚凭证是谁的：主体、访问级别与到期时间、scope、当前生效的角色指派")
     claiming = commands.add_parser("claim", help="用一次性邀请码领取本人凭证，私密保存并自检；不需要旧凭证")
-    claiming.add_argument("--api", help="服务地址；默认 TKOS_WORLD_API_URL")
+    claiming.add_argument("--api", help="服务地址；默认 WORLD_API_URL")
     claiming.add_argument("--invite-file", type=Path, help="私有邀请码文件；不给则在终端隐藏输入")
     claiming.add_argument("--token-file", type=Path, help="凭证保存位置；默认 ~/.tkos-world/agent.token")
     return parser
@@ -225,30 +225,30 @@ def _undetermined(response: httpx.Response) -> int:
     if response.status_code != 200:
         _print(response)
         print(f"world: HTTP {response.status_code} while telling this scope's contract version for "
-              "TKOS_WORLD_CONTRACT_VERSION=auto; nothing written.", file=sys.stderr)
+              "WORLD_CONTRACT_VERSION=auto; nothing written.", file=sys.stderr)
         return 1
-    print("world: TKOS_WORLD_CONTRACT_VERSION=auto found no object bound to tkos.world/0.2 or tkos.world/0.3 "
+    print("world: WORLD_CONTRACT_VERSION=auto found no object bound to tkos.world/0.2 or tkos.world/0.3 "
           "in this scope; set the version explicitly. Nothing written.", file=sys.stderr)
     return 2
 
 
 def main(argv: list[str] | None = None) -> int:
-    version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or AUTO
+    version = os.environ.get("WORLD_CONTRACT_VERSION", "").strip() or AUTO
     if version not in FACES:
-        print(f"world: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join(FACES)}, not {version[:40]!r}.",
+        print(f"world: WORLD_CONTRACT_VERSION must be {' or '.join(FACES)}, not {version[:40]!r}.",
               file=sys.stderr)
         return 2
     parser = _parser(version)
     args = parser.parse_args(argv)
     if args.command == "claim":
         from . import claim
-        return claim.run(args.api or os.environ.get("TKOS_WORLD_API_URL", "").strip(),
+        return claim.run(args.api or os.environ.get("WORLD_API_URL", "").strip(),
                          invite_file=args.invite_file, token_file=args.token_file)
-    if args.command == "update":  # 凭证另有来处（见 update.py），不要求 TKOS_WORLD_TOKEN
+    if args.command == "update":  # 凭证另有来处（见 update.py），不要求 WORLD_TOKEN
         from . import update
-        url, candidates = os.environ.get("TKOS_WORLD_API_URL", "").strip(), update.credentials()
+        url, candidates = os.environ.get("WORLD_API_URL", "").strip(), update.credentials()
         if not url or not candidates:
-            print("world update：要有 TKOS_WORLD_API_URL 与凭证（TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN "
+            print("world update：要有 WORLD_API_URL 与凭证（WORLD_TOKEN、WORLD_AGENT_TOKEN "
                   "或 ~/.tkos-world/agent.token）。", file=sys.stderr)
             return 2
         return update.run(url, candidates, allow_downgrade=args.allow_downgrade)
@@ -256,9 +256,9 @@ def main(argv: list[str] | None = None) -> int:
     params = args.params if args.command == "act" and isinstance(args.params, dict) else {}
     if version != CONTRACT_VERSION and "on_behalf_of" in params:
         parser.error("on_behalf_of: recording on someone's behalf goes through the HTTP API only, not the Agent face")
-    url, token = os.environ.get("TKOS_WORLD_API_URL", "").strip(), os.environ.get("TKOS_WORLD_TOKEN", "").strip()
+    url, token = os.environ.get("WORLD_API_URL", "").strip(), os.environ.get("WORLD_TOKEN", "").strip()
     if not url or not token:
-        print("world needs TKOS_WORLD_API_URL and TKOS_WORLD_TOKEN.", file=sys.stderr)
+        print("world needs WORLD_API_URL and WORLD_TOKEN.", file=sys.stderr)
         return 2
     committing = None  # 已发出 commit 时的幂等键：此后不可达，写入可能已经提交
     try:

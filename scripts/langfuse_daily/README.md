@@ -1,6 +1,6 @@
 # Langfuse 生产数据：每日汇总与满 30 天删除
 
-world 的 Langfuse 生产项目 `tkos-prod-world-ontology` 只留 30 天（11/19 本人定，原来是 90 天）。两个脚本：
+world 的 Langfuse 生产项目 `world-ontology-prod` 只留 30 天（11/19 本人定，原来是 90 天）。两个脚本：
 
 | 脚本 | 做什么 | 写 Langfuse 吗 |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ world 的 Langfuse 生产项目 `tkos-prod-world-ontology` 只留 30 天（11/19
 
 ## 跑一遍
 
-钥匙从 `~/.tkos/langfuse/tkos-prod-world-ontology.{public,secret}-key` 读，不打印。
+钥匙从 `~/.tkos/langfuse/world-ontology-prod.{public,secret}-key` 读，不打印。
 
 ```bash
 uv run python scripts/langfuse_daily/daily.py --data DIR                                    # 昨天
@@ -41,7 +41,7 @@ uv run python scripts/langfuse_daily/expire.py --data DIR --apply               
 - 0 正常；
 - 3 有要删的 `production` 日子汇总缺行或条数不够，什么都没删；
 - 4 删除接口回了非 2xx 或抛了异常（连不上、答复读到一半断了……），停在那一批，那一批也记进删除记录；
-- 5 钥匙所属的项目不是 `tkos-prod-world-ontology`，什么都没取、没删（只出计划时也一样）。`daily.py` 取数前也核这一条，
+- 5 钥匙所属的项目不是 `world-ontology-prod`，什么都没取、没删（只出计划时也一样）。`daily.py` 取数前也核这一条，
   同样退出码 5、什么都不取不写。
 
 删除是 Langfuse 异步做的，没删掉的下次还会列出来，再删一次无害。

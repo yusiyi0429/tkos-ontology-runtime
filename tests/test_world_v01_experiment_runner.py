@@ -35,7 +35,7 @@ def test_each_codex_run_is_isolated_and_carries_no_credential(tmp_path):
     assert 'web_search="disabled"' in command
     assert ('mcp_servers.world.enabled_tools=["world_get_object", "world_get_context", "world_get_events", '
             '"world_get_state"]') in command
-    assert 'mcp_servers.world.env_vars=["TKOS_WORLD_AGENT_TOKEN"]' in command and 'TOKEN=' not in joined
+    assert 'mcp_servers.world.env_vars=["WORLD_AGENT_TOKEN"]' in command and 'TOKEN=' not in joined
     assert command[-1] == '问题'
 
 

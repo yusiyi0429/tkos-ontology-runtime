@@ -41,7 +41,7 @@ HASH = re.compile(r"^[0-9a-f]{64}$")
 class NarrativeHarness(Harness):
     def process_environment(self, updates=None):
         env = super().process_environment(updates)
-        env.update({key: str(value) for key, value in self.env.items() if key.startswith("TKOS_NARRATIVE_")})
+        env.update({key: str(value) for key, value in self.env.items() if key.startswith("WORLD_NARRATIVE_")})
         if updates:
             env.update({key: str(value) for key, value in updates.items()})
         return env
@@ -364,16 +364,16 @@ class NarrativeSuite:
             assert health.status_code == 200
             assert health.json() == {"ok": True, "service": "tkos-ontology-runtime", "narrative": True}
             for updates, status, code in (
-                ({"TKOS_NARRATIVE_ENABLED": "0"}, 503, "NARRATIVE_NOT_CONFIGURED"),
-                ({"TKOS_NARRATIVE_COMPRESSION": "invalid-mode"}, 503, "NARRATIVE_UNAVAILABLE"),
-                ({"TKOS_NARRATIVE_LEGACY_ENABLED": "1"}, 403, "FORBIDDEN"),
+                ({"WORLD_NARRATIVE_ENABLED": "0"}, 503, "NARRATIVE_NOT_CONFIGURED"),
+                ({"WORLD_NARRATIVE_COMPRESSION": "invalid-mode"}, 503, "NARRATIVE_UNAVAILABLE"),
+                ({"WORLD_NARRATIVE_LEGACY_ENABLED": "1"}, 403, "FORBIDDEN"),
             ):
                 with variant_api(s, updates) as client:
                     response = self.call(client=client, expected=status)
                     assert response["error"]["code"] == code
             grant_test_legacy_read(s)
             with failing_embedding_provider() as (url, calls, marker):
-                with variant_api(s, {"TKOS_NARRATIVE_LEGACY_ENABLED": "1", "MEMORY_EMBEDDING_BASE_URL": url,
+                with variant_api(s, {"WORLD_NARRATIVE_LEGACY_ENABLED": "1", "MEMORY_EMBEDDING_BASE_URL": url,
                         "MEMORY_EMBEDDING_API_KEY": "synthetic-acceptance-placeholder", "MEMORY_EMBEDDING_MODEL": "failure-boundary-only"}) as client:
                     failure = self.call(client=client, query="Synthetic unique upstream boundary " + self.h.run_id, expected=503)
                     assert failure["error"]["code"] == "NARRATIVE_UNAVAILABLE"
@@ -394,7 +394,7 @@ def main():
     run_id, fixture = create_fixture(args.run_id or "narrative-" + uuid.uuid4().hex[:12])
     h = NarrativeHarness(run_id=run_id)
     # The default acceptance route must be deterministic and must not contact any LLM.
-    h.env.update(TKOS_NARRATIVE_ENABLED="1", TKOS_NARRATIVE_COMPRESSION="none", TKOS_NARRATIVE_LEGACY_ENABLED="0")
+    h.env.update(WORLD_NARRATIVE_ENABLED="1", WORLD_NARRATIVE_COMPRESSION="none", WORLD_NARRATIVE_LEGACY_ENABLED="0")
     s = None
     try:
         s = Scenario(h, json.loads(fixture.read_text()))

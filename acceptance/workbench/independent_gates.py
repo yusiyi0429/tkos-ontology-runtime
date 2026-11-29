@@ -23,7 +23,7 @@ def run_gates(s):
     address = urlsplit(s.api_url)
     assert address.scheme == "http" and address.hostname in {"127.0.0.1", "localhost", "::1"}
     assert not address.username and not address.password and not address.query and not address.fragment
-    assert s.f["tenant_id"].startswith(("runtime-acceptance-", "tkos-runtime-acceptance-"))
+    assert s.f["tenant_id"].startswith(("runtime-acceptance-", "world-runtime-acceptance-"))
     assert s.worker is None or s.worker.poll() is not None, "Stop only this Scenario Worker before running gates"
     scope, domain = s.f["scope_id"], s.domain
     actors, h, ceo = s.f["actors"], s.h, s.ceo

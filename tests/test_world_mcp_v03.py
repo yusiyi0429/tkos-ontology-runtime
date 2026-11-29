@@ -1,4 +1,4 @@
-"""world-mcp 的 0.3 Agent 面（票 #175）：TKOS_WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时，用 mcp 客户端
+"""world-mcp 的 0.3 Agent 面（票 #175）：WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时，用 mcp 客户端
 经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同的五读八写）另加锁版契约之外的读：事件
@@ -119,9 +119,9 @@ def _start(url: str, tmp_path: Path, version: str) -> subprocess.CompletedProces
     """直接起命令入口：该拒绝启动的情形应当很快以退出码 2 结束，不进入 stdio 会话。"""
     return subprocess.run([sys.executable, "-m", "world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
                           timeout=60, stdin=subprocess.DEVNULL,
-                          env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "TKOS_WORLD_API_URL": url,
-                               "TKOS_WORLD_AGENT_TOKEN": TOKEN, "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path),
-                               "TKOS_WORLD_CONTRACT_VERSION": version})
+                          env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "WORLD_API_URL": url,
+                               "WORLD_AGENT_TOKEN": TOKEN, "WORLD_MCP_LOG_DIR": str(tmp_path),
+                               "WORLD_CONTRACT_VERSION": version})
 
 
 # ------------------------------------------------------------------ 0.3 的面
@@ -353,7 +353,7 @@ def test_auto_checks_the_credential_before_it_asks_for_the_scope_version(api, tm
 def test_auto_that_cannot_tell_the_scope_version_stops_the_server_at_start(api, tmp_path, listed, said):
     api.listed = listed
     run = _start(api.url, tmp_path, AUTO)
-    assert run.returncode == 2 and said in run.stderr and "TKOS_WORLD_CONTRACT_VERSION" in run.stderr, run.stderr[-500:]
+    assert run.returncode == 2 and said in run.stderr and "WORLD_CONTRACT_VERSION" in run.stderr, run.stderr[-500:]
     assert "Traceback" not in run.stderr and TOKEN not in run.stderr
     assert [r["path"] for r in api.requests] == ["/v1/world/objects"]
 
@@ -361,7 +361,7 @@ def test_auto_that_cannot_tell_the_scope_version_stops_the_server_at_start(api, 
 def test_auto_stops_at_start_when_the_http_face_goes_away_after_the_self_check(api, tmp_path):
     api.unreachable = True  # whoami 还答，之后的请求不答就断开
     run = _start(api.url, tmp_path, AUTO)
-    assert run.returncode == 2 and "cannot reach TKOS_WORLD_API_URL" in run.stderr, run.stderr[-500:]
+    assert run.returncode == 2 and "cannot reach WORLD_API_URL" in run.stderr, run.stderr[-500:]
     assert "Traceback" not in run.stderr
 
 
@@ -375,5 +375,5 @@ def test_a_pinned_version_does_not_ask_for_the_scope_version(api, tmp_path, vers
 def test_an_unknown_contract_version_stops_the_server_at_start(version, tmp_path):
     run = _start("http://127.0.0.1:9", tmp_path, version)
     assert run.returncode == 2, run.stderr[-500:]
-    assert "TKOS_WORLD_CONTRACT_VERSION" in run.stderr and V03 in run.stderr and AUTO in run.stderr
+    assert "WORLD_CONTRACT_VERSION" in run.stderr and V03 in run.stderr and AUTO in run.stderr
     assert "Traceback" not in run.stderr and TOKEN not in run.stderr and list(tmp_path.iterdir()) == []

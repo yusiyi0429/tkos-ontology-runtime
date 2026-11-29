@@ -3,7 +3,7 @@
 
 2026-11-12 起（本人定）离线包不再带 PostgreSQL、MinIO、mc 三个基础镜像：库和对象存储由使用方提供（外接版，ADR-0019）。
 备份用的 PG 17 客户端在 API 镜像里（Dockerfile 的 pgclient 段）。images.json 只剩发布号。
-2026-11-17 起（本人 11/16 定）API 镜像构建时多打一个名字 tkos/world-ontology-mcp:<发布号>-<架构>，只有 world-mcp 用：
+2026-11-17 起（本人 11/16 定）API 镜像构建时多打一个名字 world-ontology/mcp:<发布号>-<架构>，只有 world-mcp 用：
 仍是两个镜像，别名记在组件的 aliases 里。
 """
 from __future__ import annotations
@@ -19,13 +19,13 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 PLAN = HERE / "images.json"
 ARCHES = {"amd64", "arm64"}
-# 2026-11-12 起与 world 发版同名（本人定）；v0.10.0 及以前的离线包里是 tkos/ontology-runtime、tkos/ontology-worker
+# 2026-11-12 起与 world 发版同名（本人定）；v0.10.0 及以前的离线包里是 world-ontology/ontology-runtime、world-ontology/ontology-worker
 RUNTIME_COMPONENTS = {
-    "runtime_api": ("runtime", "tkos/world-ontology-runtime"),
-    "runtime_worker": ("worker", "tkos/world-ontology-worker"),
+    "runtime_api": ("runtime", "world-ontology/runtime"),
+    "runtime_worker": ("worker", "world-ontology/worker"),
 }
 # 组件 → 同一个镜像的其他仓库名：world-mcp 跑 API 镜像，换个仓库名 docker ps 才分得出来
-ALIASES = {"runtime_api": ("tkos/world-ontology-mcp",)}
+ALIASES = {"runtime_api": ("world-ontology/mcp",)}
 
 
 def run(argv: list[str]) -> str:

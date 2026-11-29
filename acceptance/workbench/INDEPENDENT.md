@@ -7,7 +7,7 @@
 - 将本目录放在 Runtime 仓库的 `acceptance/workbench/`，使用仓库已有 `.venv`，无需添加生产依赖。
 - 本机隔离验收基础设施已按 `acceptance/runtime/README.md` 准备并启动，包含迁移完成的 PostgreSQL 和已配置的版本化对象存储。
 - `.runtime-acceptance/` 的私有配置由原有 infra 工具管理。不要复制到证据目录或 Git，不要打印其中的凭据。
-- 每个数据库 URL 必须显式指定数字形式的 loopback host、端口及数据库 `tkos_runtime_acceptance`；对象存储 URL 也必须是显式的数字 loopback host/port。入口拒绝远程地址、DNS 名称、Unix socket、DSN service 重定向和环境中的 `PGHOSTADDR` / `PGSERVICE` / `PGSERVICEFILE` 覆盖。
+- 每个数据库 URL 必须显式指定数字形式的 loopback host、端口及数据库 `world_runtime_acceptance`；对象存储 URL 也必须是显式的数字 loopback host/port。入口拒绝远程地址、DNS 名称、Unix socket、DSN service 重定向和环境中的 `PGHOSTADDR` / `PGSERVICE` / `PGSERVICEFILE` 覆盖。
 - 验收期间停止修改被测源码。入口在导入应用代码前及停止本次进程后计算源码、验收脚本和依赖锁定文件的 SHA-256；发生变化则判定未通过。
 
 在 Runtime 仓库根目录运行：

@@ -17,7 +17,7 @@ ADR-0014 让人在终端里运行 `world-gate`，每道门都粘贴一次本人�
 **决定一：`world-gate` 加代记模式，不另开命令。**（本人 2026-10-21 定）
 - `commit`、`confirm`、`confirm-review` 加 `--for <本人主体 id> --record <外部记录 id>` 就是代记模式。`list`、`show`、`delegate`、`revoke-delegation` 没有这个模式。
 - 不要终端，不问 y：本人在对话里的确认就是那个 y。
-- 用 Agent 自己的凭证：先取 `TKOS_WORLD_AGENT_TOKEN`，没有就读 `~/.tkos-world/agent.token`。查 `GET /v1/whoami`，必须是 Agent、完整权限；人的凭证在这里不收。
+- 用 Agent 自己的凭证：先取 `WORLD_AGENT_TOKEN`，没有就读 `~/.tkos-world/agent.token`。查 `GET /v1/whoami`，必须是 Agent、完整权限；人的凭证在这里不收。
 - 请求带 `on_behalf_of`：被代记的人、外部记录 id（`--record`，不超过 256 字符）、外部确认时刻。外部确认时刻由工具在运行时打上，截到整秒，不收参数，免得被倒填。
 - 幂等键前缀是 `world-gate-proxy:`，库里分得出哪些是代记。键不含外部确认时刻，所以中断后重跑同一条命令，原样重发上次记下的请求，带的是原来那一刻。
 - 钉内容版本、先 prepare、读回状态，都和本人模式一样。服务端照第 14 节判：按本人的角色、按本人登记给这个 Agent 的委托；没有委托是 403，工具说明怎样登记，或者改用本人模式。

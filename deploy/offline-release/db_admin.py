@@ -448,9 +448,9 @@ def _check_object_store(problems: list[str], report: dict) -> None:
     from memory_service_runtime import object_store
     from memory_service.context_graph.snapshot_storage import probe_immutability
 
-    store = {"https": os.environ.get("TKOS_OBJECT_STORE_ENDPOINT", "").strip().startswith("https://")}
+    store = {"https": os.environ.get("WORLD_OBJECT_STORE_ENDPOINT", "").strip().startswith("https://")}
     report["object_store"] = store
-    ca_wanted = bool(os.environ.get("TKOS_OBJECT_STORE_CA_FILE", "").strip())
+    ca_wanted = bool(os.environ.get("WORLD_OBJECT_STORE_CA_FILE", "").strip())
     ca_supported = "ca_file" in inspect.signature(object_store.create_client).parameters
     store["ca_file"], store["image_supports_ca_file"] = ca_wanted, ca_supported
     if ca_wanted and not ca_supported:
@@ -458,7 +458,7 @@ def _check_object_store(problems: list[str], report: dict) -> None:
         problems.append("object_store_ca_file_unsupported_by_image")
         return
     try:
-        bucket = required("TKOS_OBJECT_STORE_BUCKET")
+        bucket = required("WORLD_OBJECT_STORE_BUCKET")
         client = object_store.create_client(**object_store.settings())
     except Exception as exc:  # 配置错误的说明里不带值
         problems.append("object_store_config:" + exc.__class__.__name__)
@@ -570,7 +570,7 @@ def object_versions() -> list[dict]:
     """
     from memory_service_runtime import object_store
 
-    bucket = required("TKOS_OBJECT_STORE_BUCKET")
+    bucket = required("WORLD_OBJECT_STORE_BUCKET")
     client = object_store.create_client(**object_store.settings())
     lines: list[dict] = []
     try:

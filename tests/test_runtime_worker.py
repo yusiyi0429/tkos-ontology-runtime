@@ -343,12 +343,12 @@ def test_object_store_preflight_is_read_only_and_requires_immutability() -> None
     report = object_store_preflight(
         task,
         environ={
-            "TKOS_OBJECT_STORE_ENDPOINT": "http://minio:9000",
-            "TKOS_OBJECT_STORE_BUCKET": "snapshot-bucket",
-            "TKOS_OBJECT_STORE_ACCESS_KEY": "app-user",
-            "TKOS_OBJECT_STORE_SECRET_KEY": "test-only-secret",
-            "TKOS_OBJECT_STORE_REGION": "us-east-1",
-            "TKOS_OBJECT_STORE_VERIFY_TLS": "false",
+            "WORLD_OBJECT_STORE_ENDPOINT": "http://minio:9000",
+            "WORLD_OBJECT_STORE_BUCKET": "snapshot-bucket",
+            "WORLD_OBJECT_STORE_ACCESS_KEY": "app-user",
+            "WORLD_OBJECT_STORE_SECRET_KEY": "test-only-secret",
+            "WORLD_OBJECT_STORE_REGION": "us-east-1",
+            "WORLD_OBJECT_STORE_VERIFY_TLS": "false",
         },
         client_factory=factory,
     )

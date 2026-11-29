@@ -1,6 +1,6 @@
 """2026-11-12 起（本人定）发布不再带 PostgreSQL、MinIO、mc 镜像：备份用的 PG 17 客户端装进 API 镜像，
 外接 compose 的 db-backup 改用 API 镜像，离线包只带 runtime、worker 两个镜像和外接版部署文件。
-2026-11-17 起（本人 11/16 定）API 镜像多一个名字 tkos/world-ontology-mcp，只有 world-mcp 用：仍是两个镜像、两个组件，
+2026-11-17 起（本人 11/16 定）API 镜像多一个名字 world-ontology/mcp，只有 world-mcp 用：仍是两个镜像、两个组件，
 别名记在组件的 aliases 里，docker save 带上它。不需要数据库，也不起容器（docker 用假的）。"""
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ EXTERNAL_TEXT = (RELEASE / "compose.external.yaml").read_text(encoding="utf-8")
 TEMPLATE = RELEASE / "external.env.example"
 LEGACY = re.compile(r"^(DATABASE_URL|MIGRATION_DATABASE_URL|DATABASE_EXPECTED_[A-Z_]+|POSTGRES_ADMIN_[A-Z_]+|"
                     r"POSTGRES_OWNER_[A-Z_]+|POSTGRES_APP_USER|POSTGRES_APP_PASSWORD|POSTGRES_DB|POSTGRES_IMAGE|"
-                    r"MINIO_[A-Z_]+|TKOS_OBJECT_STORE_[A-Z_]+)$")
+                    r"MINIO_[A-Z_]+|WORLD_OBJECT_STORE_[A-Z_]+)$")
 
 
 def load(name: str):
@@ -58,7 +58,7 @@ def test_db_backup_runs_on_the_api_image_and_no_service_needs_a_postgres_image()
     assert "POSTGRES_CLIENT_IMAGE" not in EXTERNAL_TEXT
     images = {service["image"] for service in EXTERNAL["services"].values()}
     assert images == {"${RUNTIME_API_IMAGE}", "${RUNTIME_WORKER_IMAGE}", "${WORLD_MCP_IMAGE:-${RUNTIME_API_IMAGE}}"}
-    prod_env = (ROOT / "deploy/world-02/tkos-prod-world-ontology.env.example").read_text(encoding="utf-8")
+    prod_env = (ROOT / "deploy/world-02/world-ontology-prod.env.example").read_text(encoding="utf-8")
     assert "POSTGRES_CLIENT_IMAGE" not in prod_env
 
 
@@ -81,9 +81,9 @@ def test_the_bundle_env_template_covers_the_external_compose_with_standard_names
     used = set(re.findall(r"(?<!\$)\$\{([A-Z_]+)(?::?[-?+][^}]*)?\}", EXTERNAL_TEXT))
     assert used <= set(env), sorted(used - set(env))
     assert [name for name in env if LEGACY.match(name)] == []
-    assert env["RUNTIME_API_IMAGE"] == "tkos/world-ontology-runtime:__RELEASE__-__ARCH__"
-    assert env["RUNTIME_WORKER_IMAGE"] == "tkos/world-ontology-worker:__RELEASE__-__ARCH__"
-    assert env["WORLD_MCP_IMAGE"] == "tkos/world-ontology-mcp:__RELEASE__-__ARCH__"
+    assert env["RUNTIME_API_IMAGE"] == "world-ontology/runtime:__RELEASE__-__ARCH__"
+    assert env["RUNTIME_WORKER_IMAGE"] == "world-ontology/worker:__RELEASE__-__ARCH__"
+    assert env["WORLD_MCP_IMAGE"] == "world-ontology/mcp:__RELEASE__-__ARCH__"
     assert env["TARGET_ARCH"] == "__ARCH__"
     # 一个具体实例的值不进通用模板：主机、库名、租户都留占位
     assert all("CHANGE_ME_" in env[key] for key in ("POSTGRES_EXPECTED_HOST", "POSTGRES_EXPECTED_DB", "MEMORY_TENANT",
@@ -101,7 +101,7 @@ def test_the_bundle_env_template_covers_the_external_compose_with_standard_names
 
 FAKE_DOCKER = """#!/usr/bin/env python3
 # 照 Dockerfile 的接法造镜像：buildx build 记下每个 --tag 指向哪个镜像（runtime 的 id 全是 a，worker 的全是 b）、
-# 标签里的版本与提交、--build-arg WORLD_BUILD 写进的 TKOS_WORLD_BUILD（没传就是空的）与构建上下文；
+# 标签里的版本与提交、--build-arg WORLD_BUILD 写进的 WORLD_BUILD（没传就是空的）与构建上下文；
 # image inspect（按名字或 名字@id）、tag、save 与核 0.2 材料的 run 都按它答；别的退出 9
 import hashlib, json, os, sys
 path = os.environ["FAKE_STATE"]
@@ -120,7 +120,7 @@ if args[:2] == ["buildx", "build"]:
     built = dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "--build-arg")
     state["labels"][image_id] = {"org.opencontainers.image.version": built["VERSION"],
                                  "org.opencontainers.image.revision": built["VCS_REF"]}
-    state.setdefault("env", {})[image_id] = ["TKOS_WORLD_BUILD=" + built.get("WORLD_BUILD", "")]
+    state.setdefault("env", {})[image_id] = ["WORLD_BUILD=" + built.get("WORLD_BUILD", "")]
     state["tags"].update({args[i + 1]: image_id for i, a in enumerate(args) if a == "--tag"})
     state["context"] = args[-1]
     json.dump(state, open(path, "w", encoding="utf-8"))
@@ -132,9 +132,9 @@ elif args[:2] == ["image", "inspect"] and resolve(args[2]):
 elif args[:1] == ["tag"] and resolve(args[1]):
     state["tags"][args[2]] = resolve(args[1])
     json.dump(state, open(path, "w", encoding="utf-8"))
-elif args[:1] == ["run"] and "-c" in args:  # 镜像里的 /opt/tkos/docs 就是构建上下文的 docs
+elif args[:1] == ["run"] and "-c" in args:  # 镜像里的 /opt/world-ontology/docs 就是构建上下文的 docs
     inside = args[args.index("-c") + 2:]
-    print(json.dumps({"docs": {p: hashlib.sha256(open(os.path.join(state["context"], p.removeprefix("/opt/tkos/")),
+    print(json.dumps({"docs": {p: hashlib.sha256(open(os.path.join(state["context"], p.removeprefix("/opt/world-ontology/")),
                                                       "rb").read()).hexdigest() for p in inside},
                       "world_0_2_supported": True}))
 elif args[:1] == ["save"] and all(resolve(name) for name in args[1:]):
@@ -181,14 +181,14 @@ def test_the_api_image_gets_the_world_mcp_name_and_the_bundle_carries_it(tmp_pat
     image_set = json.loads(path.read_text(encoding="utf-8"))
     runtime, worker = image_set["images"]["runtime_api"], image_set["images"]["runtime_worker"]
     assert set(image_set["images"]) == {"runtime_api", "runtime_worker"}           # 仍是两个组件
-    assert runtime["tag"] == f"tkos/world-ontology-runtime:{release}-arm64"
-    assert runtime["aliases"] == [f"tkos/world-ontology-mcp:{release}-arm64"] and worker["aliases"] == []
+    assert runtime["tag"] == f"world-ontology/runtime:{release}-arm64"
+    assert runtime["aliases"] == [f"world-ontology/mcp:{release}-arm64"] and worker["aliases"] == []
     bundle = load("build_bundle")
     bundle.validate_image_set(path, release, SOURCE_REF, "arm64")
     tags = bundle.bundle_tags(image_set)
     assert sorted(tags) == sorted([runtime["tag"], *runtime["aliases"], worker["tag"]])
     rendered = bundle.env_template(TEMPLATE.read_text(encoding="utf-8"), release, "arm64", tags)
-    assert f"WORLD_MCP_IMAGE=tkos/world-ontology-mcp:{release}-arm64\n" in rendered
+    assert f"WORLD_MCP_IMAGE=world-ontology/mcp:{release}-arm64\n" in rendered
     assert "__RELEASE__" not in rendered and "__ARCH__" not in rendered
 
 

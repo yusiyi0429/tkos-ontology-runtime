@@ -127,9 +127,9 @@ Object Lock settings or business rows are modified to simulate this fault.
     from acceptance.runtime import infra
 
     s = scenario
-    if infra.PROJECT != "tkos-ontology-runtime-acceptance":
+    if infra.PROJECT != "world-ontology-acceptance":
         raise AssertionError("Storage fault is restricted to the disposable acceptance project")
-    endpoint = s.h.env["TKOS_OBJECT_STORE_ENDPOINT"]
+    endpoint = s.h.env["WORLD_OBJECT_STORE_ENDPOINT"]
     parsed = urlsplit(endpoint)
     if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or parsed.username or parsed.password:
         raise AssertionError("Storage fault must target the existing loopback acceptance MinIO endpoint")

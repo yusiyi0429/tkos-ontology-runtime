@@ -80,9 +80,9 @@ def seeded(monkeypatch):
         transport=httpx.MockTransport(feishu.handle), **kwargs))
     for key, value in {"APP_ID": "cli_synthetic_login", "APP_SECRET": "synthetic-app-secret-not-real",
                        "TENANT_KEY": TENANT}.items():
-        monkeypatch.setenv(f"TKOS_FEISHU_{key}", value)
-    monkeypatch.delenv("TKOS_FEISHU_APP_SECRET_FILE", raising=False)
-    monkeypatch.setenv("TKOS_WORLD_PUBLIC_URL", PUBLIC)
+        monkeypatch.setenv(f"WORLD_FEISHU_{key}", value)
+    monkeypatch.delenv("WORLD_FEISHU_APP_SECRET_FILE", raising=False)
+    monkeypatch.setenv("WORLD_PUBLIC_URL", PUBLIC)
     yield {**fixture, "label": label, "feishu": feishu, "email": f"synthetic-{label}@example.com",
            "union": "on_synthetic_" + label}
     db._close_pool()

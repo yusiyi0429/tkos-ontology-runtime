@@ -142,7 +142,7 @@ class Environment:
             if info.get("host") not in {"127.0.0.1", "localhost", "::1"}:
                 raise ValueError("independent environment must use loopback PostgreSQL")
             database_name = info.get("dbname", "")
-            if database_name != "tkos_runtime_acceptance" and not database_name.startswith("tkos_a1_"):
+            if database_name != "world_runtime_acceptance" and not database_name.startswith("world_a1_"):
                 raise ValueError("independent environment must use an explicit acceptance database")
         app = conninfo_to_dict(self.values["APP_DATABASE_URL"])
         owner = conninfo_to_dict(self.values["MIGRATION_DATABASE_URL"])
@@ -151,7 +151,7 @@ class Environment:
             raise ValueError("application and migration database endpoints differ")
         if app.get("user") == owner.get("user"):
             raise ValueError("application and migration identities must be separate")
-        endpoint = urlsplit(self.values.get("TKOS_OBJECT_STORE_ENDPOINT", ""))
+        endpoint = urlsplit(self.values.get("WORLD_OBJECT_STORE_ENDPOINT", ""))
         if (endpoint.hostname not in {"127.0.0.1", "localhost", "::1"}
                 or endpoint.scheme not in {"http", "https"} or endpoint.username is not None
                 or endpoint.password is not None or endpoint.query or endpoint.fragment):
@@ -163,7 +163,7 @@ class Environment:
         for key, value in self.values.items():
             if isinstance(value, (str, int, float, bool)) and (
                 key in {"DATABASE_URL", "MEMORY_TENANT", "MEMORY_ORG", "DB_CONNECT_TIMEOUT"}
-                or key.startswith(("TKOS_OBJECT_STORE_", "RUNTIME_", "GOVERNED_"))
+                or key.startswith(("WORLD_OBJECT_STORE_", "RUNTIME_", "GOVERNED_"))
             ):
                 result[key] = str(value)
         result["DATABASE_URL"] = self.values["MIGRATION_DATABASE_URL" if owner else "APP_DATABASE_URL"]
@@ -291,20 +291,20 @@ class Harness:
         from botocore.config import Config
         from botocore.session import get_session
         env = self.env.values
-        endpoint = env["TKOS_OBJECT_STORE_ENDPOINT"]
+        endpoint = env["WORLD_OBJECT_STORE_ENDPOINT"]
         if urlsplit(endpoint).hostname not in {"127.0.0.1", "localhost", "::1"}:
             raise ValueError("acceptance object storage must use loopback")
         client = get_session().create_client("s3", endpoint_url=endpoint,
-            region_name=env.get("TKOS_OBJECT_STORE_REGION", "us-east-1"),
-            aws_access_key_id=env["TKOS_OBJECT_STORE_ACCESS_KEY"],
-            aws_secret_access_key=env["TKOS_OBJECT_STORE_SECRET_KEY"],
-            verify=str(env.get("TKOS_OBJECT_STORE_VERIFY_TLS", "true")).lower() not in {"false", "0", "no"},
+            region_name=env.get("WORLD_OBJECT_STORE_REGION", "us-east-1"),
+            aws_access_key_id=env["WORLD_OBJECT_STORE_ACCESS_KEY"],
+            aws_secret_access_key=env["WORLD_OBJECT_STORE_SECRET_KEY"],
+            verify=str(env.get("WORLD_OBJECT_STORE_VERIFY_TLS", "true")).lower() not in {"false", "0", "no"},
             config=Config(signature_version="s3v4", connect_timeout=3, read_timeout=5,
                           retries={"total_max_attempts": 2}, s3={"addressing_style": "path"}))
         rows = []
         try:
             for page in client.get_paginator("list_object_versions").paginate(
-                    Bucket=env["TKOS_OBJECT_STORE_BUCKET"], Prefix=f"gov/{scope_id}/"):
+                    Bucket=env["WORLD_OBJECT_STORE_BUCKET"], Prefix=f"gov/{scope_id}/"):
                 for key, deleted in (("Versions", False), ("DeleteMarkers", True)):
                     for entry in page.get(key, []):
                         rows.append({"key": entry["Key"], "version_id": entry["VersionId"],

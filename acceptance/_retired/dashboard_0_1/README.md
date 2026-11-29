@@ -14,7 +14,7 @@ uv run python -m acceptance.dashboard_0_1.run \
 ```
 
 - `--env-file`：包含 `APP_DATABASE_URL` 的隔离库私有 env（必须是 loopback 且库名以
-  `tkos_a1_` 开头）。
+  `world_a1_` 开头）。
 - `--identity-file`：合成身份 JSON（`actors.<actor>.token`）；token 仅在进程内使用，
   不打印、不复制进报告。
 - 报告 `summary.json` 只含检查名、读取数量与布尔结果，不含对象 ID。

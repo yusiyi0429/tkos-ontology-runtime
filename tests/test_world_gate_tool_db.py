@@ -206,7 +206,7 @@ def test_a_return_sends_the_period_goal_back_to_draft_with_its_reason(world) -> 
 
 
 def proxy(world, who: str, *argv: str, monkeypatch) -> tuple[int, str]:
-    """像本人的 Agent 那样跑代记模式：不是终端，凭证取 TKOS_WORLD_AGENT_TOKEN（这里放 who 的凭证），不粘贴、不问 y。"""
+    """像本人的 Agent 那样跑代记模式：不是终端，凭证取 WORLD_AGENT_TOKEN（这里放 who 的凭证），不粘贴、不问 y。"""
     lines: list[str] = []
     errors: list[str] = []
     stderr = sys.stderr
@@ -225,7 +225,7 @@ def proxy(world, who: str, *argv: str, monkeypatch) -> tuple[int, str]:
     def never(prompt: str) -> str:
         raise AssertionError(f"代记模式不该问：{prompt}")
 
-    monkeypatch.setenv("TKOS_WORLD_AGENT_TOKEN", world.tokens[who])
+    monkeypatch.setenv("WORLD_AGENT_TOKEN", world.tokens[who])
     sys.stderr = Capture()
     try:
         code = cli.main(["--api", "http://testserver", *argv], stdin=NoTty(), http=Client, secret=never, ask=never,
@@ -283,7 +283,7 @@ def test_a_delegation_is_granted_and_revoked(world) -> None:
 
 
 def chat(world, who: str, *argv: str, said: str, monkeypatch) -> tuple[int, str]:
-    """像 Agent 那样跑对话里确认（ADR-0016）：不是终端，凭证取 TKOS_WORLD_TOKEN（这里放 who 的凭证），带本人的原话，
+    """像 Agent 那样跑对话里确认（ADR-0016）：不是终端，凭证取 WORLD_TOKEN（这里放 who 的凭证），带本人的原话，
     不粘贴、不问 y。"""
     lines: list[str] = []
     errors: list[str] = []
@@ -303,8 +303,8 @@ def chat(world, who: str, *argv: str, said: str, monkeypatch) -> tuple[int, str]
     def never(prompt: str) -> str:
         raise AssertionError(f"对话里确认不该问：{prompt}")
 
-    monkeypatch.delenv("TKOS_WORLD_AGENT_TOKEN", raising=False)
-    monkeypatch.setenv("TKOS_WORLD_TOKEN", world.tokens[who])
+    monkeypatch.delenv("WORLD_AGENT_TOKEN", raising=False)
+    monkeypatch.setenv("WORLD_TOKEN", world.tokens[who])
     sys.stderr = Capture()
     try:
         code = cli.main(["--api", "http://testserver", *argv, "--confirmed", said], stdin=NoTty(), http=Client,

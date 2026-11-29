@@ -3,7 +3,7 @@
 写库都在那里，一个 scope 一个事务；本模块不写库。
 
 - 材料随包，命令不带文件参数：0.3 的 profile 由 world_v03_profile 编译进来，登记是随包的逐字节副本（world_v03_registry
-  按钉定的 SHA256 核对），支持登记由 0.3 已实现的动作与可建类型（world_v03_models）生成。三者与镜像里 /opt/tkos/docs
+  按钉定的 SHA256 核对），支持登记由 0.3 已实现的动作与可建类型（world_v03_models）生成。三者与镜像里 /opt/world-ontology/docs
   的那几份文件相同，由 tests/test_world_v03_upgrade.py 逐项核对。
 - 激活策略：0.3 已实现的动作（以支持登记为准），门动作取登记的 gate_roles，其余对全部 world 角色开放，所以 0.2 的
   验收通过、退回不在里面；同 world-02 供给（deploy/world-02/provision.py 的 activation_policy）的规则。策略写明是给

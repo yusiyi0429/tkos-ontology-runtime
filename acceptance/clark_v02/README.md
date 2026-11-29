@@ -1,5 +1,7 @@
 # Clark / Runtime v0.2 local joint acceptance
 
+> 2026-11 rename (ADR-0031): the environment variables and session cookie this harness hands to Clark were renamed to `WORLD_*` / `world_runtime_session`. Clark still reads the old names, so this joint run no longer works; the files are kept as a record.
+
 This harness creates an isolated `runtime-acceptance-clark-*` scope using the existing private PostgreSQL/MinIO acceptance environment. It does not alter the original Runtime acceptance runner or production modules.
 
 ```sh

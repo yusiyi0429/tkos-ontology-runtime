@@ -22,6 +22,6 @@ def test_no_tracked_file_carries_the_old_prefix():
 
 
 def test_readme_names_no_former_company_product():
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
-    for name in ("Clark", "clark", "天枢", "tianshu"):
+    text = (ROOT / "README.md").read_text(encoding="utf-8").lower()
+    for name in ("clark", "天枢", "tianshu"):
         assert name not in text, name

@@ -6,7 +6,7 @@
 
 | 旧客户端 | 来源 | 怎么用 |
 | --- | --- | --- |
-| 本机 MCP（`tkos-world-mcp`）及其依赖的 `tkos_world_cli` | tag `v0.10.0` 的 `src/tkos_world_mcp`、`src/tkos_world_cli` | 经 stdio 拉起，按旧代码走启动自检，再在过载里读一次、写一次 |
+| 本机 MCP（`world-mcp`）及其依赖的 `world_cli` | tag `v0.10.0` 的 `src/world_mcp`、`src/world_cli` | 经 stdio 拉起，按旧代码走启动自检，再在过载里读一次、写一次 |
 | World Capture 宿主的连接模块 `connection.mjs` | 提交 `a75a0a4`（宿主 0.1.0，首版）与 `82de9ac`（0.1.3） | 过载里问一次 `whoami`，看它归成什么错 |
 
 同一套过载先打基线服务端（合并本改动之前的源码，从 git 检出到临时目录），再打当前源码的服务端，比较两边：
@@ -31,5 +31,5 @@ python3 acceptance/runtime/infra.py run -- .venv/bin/python acceptance/service_b
 ## 没验的
 
 - 旧客户端里由模型读技能文字办事的部分（插件和 `skills/` 里的说明）：只核对过它们的历史里从没出现过 `EVIDENCE_UNAVAILABLE`，没有拿旧技能跑过模型。
-- 旧的 `tkos-world` 命令行：看了代码，它只按 HTTP 状态打印，没有按错误码分支；没有对着过载跑。
+- 旧的 `world` 命令行：看了代码，它只按 HTTP 状态打印，没有按错误码分支；没有对着过载跑。
 - 仓库外的客户端（Nexus、Clark、天枢）。

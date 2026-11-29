@@ -64,7 +64,7 @@ world-02 上正在用的 scope 都要用上 0.3：
   - #169：执行类、模型、读侧、Strategy 的一轮、取上下文都是复制（`world_v03.py`、`world_v03_models.py`、`world_v03_readers.py`、`world_v03_strategy.py`、`world_v03_context.py`），与 0.2 原模块的差别逐个定义列在 `tests/test_world_v03_copies.py`，其余逐字相同。对 `world_v02*` 只导入两样：冻结的 0.2 登记（`world_v02_registry.registry`，交给引擎推导 0.2 行、给 0.2 行的事件种类取中文名与类），和列对象里 0.2 对象的推导（#168 的 `world_v02_readers.lifecycle`）。另沿用 0.2 已有的 0.1 导入（`holds_role`、`utc_text`、`Timestamp`、取上下文的 Markdown 工具）。
   - #170–#173：都在上面这些复制模块里改，没有新增对 `world_v02*` 的导入。Mission 的基线两段都读：最近一次立项确认（接受）、再确认或一轮写回钉住的版本，升级前的 0.2 行也算。Task 计划确认、治理点变更确认、Task 改动确认是 0.3 才有的事件种类，只读 0.3 行。
   - #174：升级命令（`world_v03_upgrade.py`）对 `world_v02*` 只导入 `world_v02_registry.registry`，与 #169 是同一个符号。
-  - #175：MCP 的 0.3 面（`tkos_world_mcp/tools_v03.py`）导入 0.2 面的工具名、参数 schema、读端点与引用形式，只换说明。两版登记的 `agent_face` 逐字相等，所以可以这样做。这是 MCP 包内部的导入，不涉及冻结的治理模块。
+  - #175：MCP 的 0.3 面（`world_mcp/tools_v03.py`）导入 0.2 面的工具名、参数 schema、读端点与引用形式，只换说明。两版登记的 `agent_face` 逐字相等，所以可以这样做。这是 MCP 包内部的导入，不涉及冻结的治理模块。
 - **重放按回执的契约版本判权**（决定 4 最后一段的实现，#174）：
   - `service._replay` 把回执里的契约版本放进 `AuthContext.replay_contract_version`。`db.authorize_domain` 重放时只用写给这个版本、或没写版本的最新一版激活策略；不是重放的判权照旧取最新一版。
   - 升级命令装的 0.3 激活策略写明 `contract_version: tkos.world/0.3`。升级之后手工装激活策略也要写明，并按 0.3 的规则装。

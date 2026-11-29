@@ -51,7 +51,7 @@ def load(path: str):
 
 
 def control(*args: str) -> dict:
-    done = subprocess.run(["tkos-governed-control", *args, "--reason", "delivery candidate protocol check"],
+    done = subprocess.run(["world-control", *args, "--reason", "delivery candidate protocol check"],
                           capture_output=True, text=True)
     ok = done.returncode == 0 and json.loads(done.stdout).get("ok") is True
     return {"command": args[0], "rc": done.returncode, "ok": ok}

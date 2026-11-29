@@ -56,7 +56,7 @@ def reader(base, out):
     ops-verify、凭证是只读的；文件名对、里面却是别的主体的凭证（例如拷了天枢的过来），就和认证不了一样报 Unavailable。"""
     scope_id, value = token(out)
     principal_id = json.load(open(os.path.join(out, "ids.json"), encoding="utf-8"))["principals"][KEY]["principal_id"]
-    issue = (f"签一枚新的只读凭证：tkos-governed-control issue-credential --scope-id {scope_id} --principal-id {principal_id}"
+    issue = (f"签一枚新的只读凭证：world-control issue-credential --scope-id {scope_id} --principal-id {principal_id}"
              f" --read-only --label {KEY} --no-expiry --token-file <新文件> --reason <为什么>"
              f"（deploy/world-02/credential-operations.md「签发与轮换」），再放到 {out}/{KEY}.token（部署用户、0600）")
     code, body = _get(base, value, "/v1/whoami")

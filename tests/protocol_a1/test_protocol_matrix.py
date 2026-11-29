@@ -832,7 +832,7 @@ STORED_RECORD_REQUEST = {
     "binding": {"scope_id": "00000000-0000-0000-0000-000000000001", "principal_id": "00000000-0000-0000-0000-000000000009"},
     "command": {
         "action_type": "world_record_event", "target": None, "expected_versions": [],
-        "idempotency_key": "manual-record-0001", "reason": "Agent write through tkos-world-mcp",
+        "idempotency_key": "manual-record-0001", "reason": "Agent write through world-mcp",
         "params": {
             "category": "other", "subject_refs": ["00000000-0000-0000-0000-00000000004d@1"],
             "occurred_at": "2026-11-01T00:00:00Z",
@@ -844,7 +844,7 @@ STORED_RECORD_REQUEST = {
                             "human_acceptance": {"required": False, "acceptor": None}}},
         "contract_version": "tkos.world/0.3", "run_ref": None, "step_key": None},
     "source_events": [],
-    "digest": "23d93daa970c87ac18927f83302e314afdf928116875b7469bc875dff1b485a2",
+    "digest": "f46ee0595500a1b392156fa772f9a4471b70ef2baa4eaa0329149e64ac82d77f",
 }
 
 

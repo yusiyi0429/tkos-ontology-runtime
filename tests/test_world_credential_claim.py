@@ -7,8 +7,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tkos_world_cli import claim
-from tkos_world_cli.cli import main
+from world_cli import claim
+from world_cli.cli import main
 
 CODE, TOKEN = "c" * 43, "t" * 64
 ISSUED = {"token": TOKEN, "principal_id": "synthetic-person", "scope_id": "synthetic-scope", "access_level": "full"}

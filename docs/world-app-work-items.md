@@ -31,7 +31,7 @@ RLS 同时核对公司范围与当前凭证对应的本人。应用查询也显�
 | `POST /{id}/retry` | 当前版本；先查原回执，只有 submitting 且尚未提交、基线未失效时才原样重试旧 submission |
 | `POST /{id}/reject` | 当前版本；理由可选，停止本工作流的后续处理，保留历史，不撤回或改写业务动作 |
 
-MCP 定义在 `tkos_world_mcp/work_items.py`，只做工具参数形状与宿主 JSON 字符串兼容；HTTP 面拥有完整模型与业务校验。各操作字段如下：
+MCP 定义在 `world_mcp/work_items.py`，只做工具参数形状与宿主 JSON 字符串兼容；HTTP 面拥有完整模型与业务校验。各操作字段如下：
 
 | 工具 | 字段 |
 | --- | --- |

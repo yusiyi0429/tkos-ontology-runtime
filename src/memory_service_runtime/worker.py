@@ -42,7 +42,7 @@ class RuntimeWorker:
         conn = psycopg.connect(
             self.config.database_url,
             connect_timeout=self.config.db_connect_timeout,
-            application_name=f"tkos-memory-worker:{self.config.worker_id}",
+            application_name=f"world-worker:{self.config.worker_id}",
         )
         db.check_identity(conn)
         return conn

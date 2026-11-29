@@ -19,7 +19,7 @@ prepare）。--source 写谁在几号几点的哪条飞书消息里要求的；-
 - 凭证只走文件，两份都必须是 600；不进命令行参数，不打印。--as 必须是人；--for 必须是人，且不是写入人或代录人本人。
   域、主体按 ids.json 的键解析，也可以直接给 id。
 - 契约版本跟随对象与 scope，只认 tkos.world/0.2 与 tkos.world/0.3：revise、assign 取目标对象绑定的版本；create 列一个
-  对象取 scope 的版本（同 tkos-world 的 auto），scope 里还没有对象时用 --contract-version 显式给出，给了而与探到的不一致
+  对象取 scope 的版本（同 world 的 auto），scope 里还没有对象时用 --contract-version 显式给出，给了而与探到的不一致
   就停下。代录说明取主体对象当前绑定的版本，就是主写入的那一版（两者之间 scope 切了版本的，按切换后的）。
 - 每次先本地校验（按请求的契约版本用 0.2 或 0.3 参数模型，建对象另按类型严格校验；本机包的版本须与 world-02 的
   /openapi.json 一致），再 prepare，打印摘要（动作、对象、块与组件、引用及其版本、记在谁名下、代录说明全文），本人
@@ -282,7 +282,7 @@ class LocalCheck:
     def __init__(self, server_version: str):
         try:
             from importlib.metadata import version
-            local = version("tkos-memory-service")
+            local = version("world-ontology")
         except Exception as exc:  # noqa: BLE001 —— 取不到就停，原因写给本人
             fail(f"取不到本机参数模型的版本（{exc.__class__.__name__}）：用仓库检出的 .venv 里的 python 跑，"
                  "或加 --no-local-check 只靠服务端 prepare")
@@ -384,7 +384,7 @@ class Proxy:
 
     def scope_contract(self, given: str | None) -> str:
         """建对象没有目标对象，按 scope 的版本声明：列一个对象（GET /v1/world/objects?limit=1）取它绑定的版本，同
-        tkos-world 的 auto（scope_contract）——原地升级在一个事务里切换整个 scope，任一对象的版本就是 scope 的。scope 里
+        world 的 auto（scope_contract）——原地升级在一个事务里切换整个 scope，任一对象的版本就是 scope 的。scope 里
         还没有对象时，要 --contract-version 显式给出；给了而与探到的版本不一致就停下。"""
         status, value = self.writer.call("GET", "/v1/world/objects?limit=1")
         if status != 200:

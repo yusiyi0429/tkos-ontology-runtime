@@ -66,7 +66,7 @@ def test_compatibility_layer_v1_maps_the_standard_names_to_what_the_program_read
     assert SERVICES["runtime-worker"]["environment"]["DATABASE_URL"] == api["DATABASE_URL"]
     assert SERVICES["migrate"]["environment"]["DATABASE_URL"].startswith("${POSTGRES_MIGRATION_URL:?")
     control = SERVICES["control"]
-    assert control["entrypoint"] == ["tkos-governed-control"]
+    assert control["entrypoint"] == ["world-control"]
     assert control["environment"]["MIGRATION_DATABASE_URL"].startswith("${POSTGRES_MIGRATION_URL:?")
     assert "DATABASE_URL" not in control["environment"]
     grants = SERVICES["db-grants"]["environment"]

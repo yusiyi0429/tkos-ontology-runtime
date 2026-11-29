@@ -1477,7 +1477,7 @@ def context_packs(book, h, f, flow, made):
 
 
 def mcp_end_to_end(book, h, f, flow, made, url, source):
-    """票 #26：tkos-world-mcp 子进程以 Agent 凭证打真 API——四读三写各一条，缺声明被 HTTP 面拒绝并原样返回。"""
+    """票 #26：world-mcp 子进程以 Agent 凭证打真 API——四读三写各一条，缺声明被 HTTP 面拒绝并原样返回。"""
     import anyio
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -1487,7 +1487,7 @@ def mcp_end_to_end(book, h, f, flow, made, url, source):
     log_dir = h.output / 'world-mcp-runs'
     token = f['actors']['agent_a']['token']
     # 经安装后的命令入口启动，源码与 API 进程同一份。
-    params = StdioServerParameters(command=str(Path(sys.executable).with_name('tkos-world-mcp')), cwd=str(ROOT),
+    params = StdioServerParameters(command=str(Path(sys.executable).with_name('world-mcp')), cwd=str(ROOT),
                                    env={'PYTHONPATH': str(source), 'TKOS_WORLD_API_URL': url,
                                         'TKOS_WORLD_AGENT_TOKEN': token, 'TKOS_WORLD_MCP_LOG_DIR': str(log_dir)})
     declaration = {'scene': _ref(task), 'trigger': 'MCP 端到端：Agent 会后整理',

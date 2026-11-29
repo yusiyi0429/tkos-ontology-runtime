@@ -31,7 +31,7 @@ elif [ -n "${LAB:-}" ]; then
   dc() { (cd "$SRC/deploy/offline-release" && docker compose --env-file "$LAB/.env" -f compose.yaml "$@"); }
   set -a; source "$LAB/.env"; set +a
   OWNER="host=postgres port=5432 dbname=${POSTGRES_DB} user=${POSTGRES_OWNER_USER} password=${POSTGRES_OWNER_PASSWORD}"
-  ctl() { dcrun --rm --no-deps -e MIGRATION_DATABASE_URL="$OWNER" -v "$OUT:/ops/out" --entrypoint tkos-governed-control migrate "$@"; }
+  ctl() { dcrun --rm --no-deps -e MIGRATION_DATABASE_URL="$OWNER" -v "$OUT:/ops/out" --entrypoint world-control migrate "$@"; }
   # --no-deps 不会替我们起 postgres：没在跑就在这里停下，而不是让一次性容器去连主机名 postgres 失败。
   [ -n "$(dc ps -q postgres 2>/dev/null)" ] || {
     echo "停下：$LAB 这套自带库的 postgres 没在跑。外接库（ADR-0019）以后改写 APP=<固定部署目录> OUT=<输出目录>，见 README 第 4–5 节"

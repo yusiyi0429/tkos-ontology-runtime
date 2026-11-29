@@ -1,4 +1,4 @@
-"""tkos-world update 与 GET /v1/world/client：服务端镜像留着自己装的 wheel（命令行、MCP）发给客户端，
+"""world update 与 GET /v1/world/client：服务端镜像留着自己装的 wheel（命令行、MCP）发给客户端，
 客户端一条命令装到本机。不连数据库，也不启动真 API。
 
 - 服务端：只认与本进程同版本的那个 wheel，没放就 404；路由挂在假事务上，核对鉴权（无凭证 401、无生效指派 403）、
@@ -7,8 +7,8 @@
   对不上、pip 没装成、服务端没提供客户端时什么都不换；凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、
   ~/.tkos-world/agent.token，碰到 401 换下一枚并说出哪一处被拒（同一枚只试一次），都被拒就什么都不换；凭证本身不打印。
 - 不碰 ~/.claude/skills 与 ~/.agents/skills：不装、本机已装的老 skill 不动不删；输出里也不再提它们。
-- Windows（假装的）：要换版本而这个包的 exe 正在运行时什么都不装、退出码 2，是 tkos-world.exe 自己就给出
-  `python -m tkos_world_cli.cli update`，是 tkos-world-mcp 就请人关掉 Codex 与 Claude Code；版本相同用不到 pip，照常成功。
+- Windows（假装的）：要换版本而这个包的 exe 正在运行时什么都不装、退出码 2，是 world.exe 自己就给出
+  `python -m world_cli.cli update`，是 world-mcp 就请人关掉 Codex 与 Claude Code；版本相同用不到 pip，照常成功。
 - 不降级（#233）：服务端的版本比本机低时只取清单、什么都不换，退出码 2，给出带 --allow-downgrade 的命令（Windows 是
   python -m）；带上开关才装。版本按整数段比；给 MCP 用的提示按方向说两种话。
 """
@@ -32,11 +32,11 @@ import pytest
 
 from memory_service_runtime.governed import world_client
 from memory_service_runtime.governed.errors import GovernedError
-from tkos_world_cli import update
-from tkos_world_cli.cli import main
+from world_cli import update
+from world_cli.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNNING = metadata.version("tkos-memory-service")
+RUNNING = metadata.version("world-ontology")
 
 
 # ---------------------------------------------------------------------------------------- 服务端
@@ -44,15 +44,15 @@ RUNNING = metadata.version("tkos-memory-service")
 def client_dir(tmp_path, monkeypatch) -> Path:
     folder = tmp_path / "client"
     folder.mkdir()
-    (folder / f"tkos_memory_service-{RUNNING}-py3-none-any.whl").write_bytes(b"the running wheel")
-    (folder / "tkos_memory_service-0.0.1-py3-none-any.whl").write_bytes(b"some other version")
+    (folder / f"world_ontology-{RUNNING}-py3-none-any.whl").write_bytes(b"the running wheel")
+    (folder / "world_ontology-0.0.1-py3-none-any.whl").write_bytes(b"some other version")
     monkeypatch.setenv("TKOS_WORLD_CLIENT_DIR", str(folder))
     return folder
 
 
 def test_the_server_offers_only_the_wheel_of_the_version_it_runs(client_dir, monkeypatch):
     path = world_client.wheel_path()
-    assert path == client_dir / f"tkos_memory_service-{RUNNING}-py3-none-any.whl"
+    assert path == client_dir / f"world_ontology-{RUNNING}-py3-none-any.whl"
     assert world_client.manifest(path) == {"version": RUNNING, "wheel": path.name, "size": 17,
                                            "sha256": hashlib.sha256(b"the running wheel").hexdigest()}
     path.unlink()
@@ -120,7 +120,7 @@ def test_the_routes_refuse_before_touching_the_wheel(api, monkeypatch):
 def test_the_api_image_keeps_its_own_wheel_and_the_wheel_no_longer_carries_the_old_skills():
     runtime = (ROOT / "Dockerfile").read_text(encoding="utf-8").split("AS runtime\n", 1)[1]
     assert "ARG VERSION" in runtime  # ARG 不随 FROM 带进 runtime 段
-    assert "COPY --from=wheelhouse /tkos_memory_service-${VERSION}-py3-none-any.whl /opt/tkos-world-client/" in runtime
+    assert "COPY --from=wheelhouse /world_ontology-${VERSION}-py3-none-any.whl /opt/tkos-world-client/" in runtime
     assert "ENV TKOS_WORLD_CLIENT_DIR=/opt/tkos-world-client" in runtime
     targets = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]["targets"]
     assert "skills" not in targets["wheel"].get("force-include", {}) and "skills" not in targets["sdist"]["include"]
@@ -129,8 +129,8 @@ def test_the_api_image_keeps_its_own_wheel_and_the_wheel_no_longer_carries_the_o
 
 # ---------------------------------------------------------------------------------------- 客户端
 NEW = "9.9.9"
-WHEEL = f"tkos_memory_service-{NEW}-py3-none-any.whl"
-FILES = {"tkos_world_cli/update.py": "# 包里的代码\n"}
+WHEEL = f"world_ontology-{NEW}-py3-none-any.whl"
+FILES = {"world_cli/update.py": "# 包里的代码\n"}
 
 
 def wheel_bytes(tmp_path: Path, files: dict[str, str]) -> bytes:
@@ -304,7 +304,7 @@ def test_update_refuses_to_downgrade_and_changes_nothing(world, capsys):
     assert world.pip == []
     assert world.api.authorizations == ["Bearer agent-token-for-tests-only"]  # 只取了清单，没下载 wheel
     err = capsys.readouterr().err
-    assert f"服务端的客户端是 {NEW}，比本机的 10.0.0 旧" in err and "tkos-world update --allow-downgrade" in err
+    assert f"服务端的客户端是 {NEW}，比本机的 10.0.0 旧" in err and "world update --allow-downgrade" in err
 
 
 def test_update_downgrades_only_when_told_to(world, capsys):
@@ -324,9 +324,9 @@ def test_versions_compare_segment_by_segment_as_numbers():
 def test_the_note_tells_an_older_client_to_update_and_a_newer_one_that_it_need_not():
     assert update.version_note("0.8.3", "0.8.3") is None
     older = update.version_note("0.8.1", "0.8.10")
-    assert older.startswith("tkos-world 客户端 0.8.1，服务端 0.8.10") and "请跑 tkos-world update" in older
+    assert older.startswith("world 客户端 0.8.1，服务端 0.8.10") and "请跑 world update" in older
     newer = update.version_note("0.8.4", "0.8.3")
-    assert newer.startswith("tkos-world 客户端 0.8.4，服务端 0.8.3") and "本机较新" in newer and "update" not in newer
+    assert newer.startswith("world 客户端 0.8.4，服务端 0.8.3") and "本机较新" in newer and "update" not in newer
 
 
 # ---------------------------------------------------------------------------------------- Windows
@@ -335,7 +335,7 @@ def windows(world, tmp_path, monkeypatch):
     """假装在 Windows 上：解释器在一个 venv 的 Scripts 里，那里有这个包的两个 exe；哪些正在运行由各用例指定。"""
     scripts = tmp_path / "venv" / "Scripts"
     scripts.mkdir(parents=True)
-    for name in ("tkos-world", "tkos-world-mcp"):
+    for name in ("world", "world-mcp"):
         (scripts / f"{name}.exe").write_bytes(b"launcher")
     running: set[str] = set()
     monkeypatch.setattr(sys, "platform", "win32")
@@ -344,17 +344,17 @@ def windows(world, tmp_path, monkeypatch):
     return SimpleNamespace(scripts=scripts, running=running)
 
 
-@pytest.mark.parametrize("running", [{"tkos-world.exe"}, {"tkos-world.exe", "tkos-world-mcp.exe"}, {"tkos-world-mcp.exe"}])
+@pytest.mark.parametrize("running", [{"world.exe"}, {"world.exe", "world-mcp.exe"}, {"world-mcp.exe"}])
 def test_on_windows_update_installs_nothing_while_its_programs_run(world, windows, running, capsys):
     windows.running.update(running)
     assert main(["update"]) == 2
     assert world.pip == []
     err = capsys.readouterr().err
     assert "正在运行" in err and "什么都没装" in err
-    if "tkos-world.exe" in running:  # 就是这次运行用的 tkos-world.exe：给出不经它的命令
-        assert f'& "{windows.scripts / "python.exe"}" -m tkos_world_cli.cli update' in err
+    if "world.exe" in running:  # 就是这次运行用的 world.exe：给出不经它的命令
+        assert f'& "{windows.scripts / "python.exe"}" -m world_cli.cli update' in err
     else:
-        assert "关掉 Codex 与 Claude Code" in err and "-m tkos_world_cli.cli" not in err
+        assert "关掉 Codex 与 Claude Code" in err and "-m world_cli.cli" not in err
 
 
 def test_on_windows_update_goes_ahead_when_none_of_its_programs_run(world, windows):
@@ -363,8 +363,8 @@ def test_on_windows_update_goes_ahead_when_none_of_its_programs_run(world, windo
     assert argv[0] == str(windows.scripts / "python.exe")
 
 
-def test_on_windows_the_same_version_succeeds_even_while_tkos_world_exe_runs(world, windows):
-    windows.running.add("tkos-world.exe")
+def test_on_windows_the_same_version_succeeds_even_while_world_exe_runs(world, windows):
+    windows.running.add("world.exe")
     world.installed = NEW
     assert main(["update"]) == 0  # 不换版本用不到 pip，exe 正在运行也没关系
     assert world.pip == []
@@ -373,13 +373,13 @@ def test_on_windows_the_same_version_succeeds_even_while_tkos_world_exe_runs(wor
 def test_on_windows_the_refusal_and_the_note_give_the_python_m_command(world, windows, capsys):
     world.installed = "10.0.0"
     assert main(["update"]) == 2
-    command = f'& "{windows.scripts / "python.exe"}" -m tkos_world_cli.cli update'
+    command = f'& "{windows.scripts / "python.exe"}" -m world_cli.cli update'
     assert f"{command} --allow-downgrade" in capsys.readouterr().err
     assert f"请跑 {command}，" in update.version_note("0.8.1", "0.8.2")
 
 
 def test_in_use_opens_and_closes_a_free_file_without_writing(tmp_path):
-    path = tmp_path / "tkos-world.exe"
+    path = tmp_path / "world.exe"
     path.write_bytes(b"launcher")
     assert update.in_use(path) is False and path.read_bytes() == b"launcher"
     assert update.busy_programs() == []  # 不是 Windows：不查

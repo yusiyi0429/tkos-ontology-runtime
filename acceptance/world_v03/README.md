@@ -1,6 +1,6 @@
 # tkos.world/0.3 独立 API 验收矩阵
 
-合成身份的真实 HTTP／PostgreSQL 验收（票 #176）：真 API 进程、隔离库、控制面命令、prepare 与 commit 驱动每个动作。业务成功只来自 `/v1/actions/prepare` 与 `/v1/actions`；SQL 只用于播种身份、独立核对与回滚的数据库探针；原地升级用控制面命令 `tkos-governed-control upgrade-world`（经安装后的命令入口）。每个拒绝用例都在它能到达的入口上核对 scope 的库快照不变。不运行真实模型。
+合成身份的真实 HTTP／PostgreSQL 验收（票 #176）：真 API 进程、隔离库、控制面命令、prepare 与 commit 驱动每个动作。业务成功只来自 `/v1/actions/prepare` 与 `/v1/actions`；SQL 只用于播种身份、独立核对与回滚的数据库探针；原地升级用控制面命令 `world-control upgrade-world`（经安装后的命令入口）。每个拒绝用例都在它能到达的入口上核对 scope 的库快照不变。不运行真实模型。
 
 参照 0.2 的独立矩阵（`acceptance/world_v02/`，锁版时的执行记录，本目录只导入它的安装函数，不改它）。契约以 `docs/contracts/tkos-world-0.3.md` 为准，原地升级以 ADR-0011 为准。是否锁版按登记的 `status` 判（`frozen` 为已锁版），钉定的修订与哈希一律从 `docs/contracts/world-profile-0.3.json` 与登记读，不写死。
 

@@ -2,7 +2,7 @@
 
 provision.py 只在建 scope 时建域；add_principals.py 只往已有的域里加新主体，不改已有主体。0.2 里一个域只能有一个
 责任单元，已在运行的 scope 要多一个能力域或战场，就先用这里建域、给已有主体（CEO、天枢等）加新域里的角色，并为库里
-还没有激活策略的域生成策略文件；add-domains.sh 接着用 tkos-governed-control install-activation-policy 装。新域里的
+还没有激活策略的域生成策略文件；add-domains.sh 接着用 world-control install-activation-policy 装。新域里的
 新主体之后照旧用 add-principals.sh 加。与 provision.py 同一种合成控制面写法、同一套角色校验，用 owner 连接串
 （migrate 服务的 DATABASE_URL）运行；只用于实验实例，不是生产身份管理工具。
 DATABASE_URL 取自 compose 的 environment：自带库是 owner，外接库（ADR-0019）是 POSTGRES_MIGRATION_URL 映射来的迁移身份

@@ -73,8 +73,8 @@ Kimi 的原始自测分别见[后端自测](runtime-ontology-kimi-backend-selfte
 ./scripts/build_dashboard.sh
 DATABASE_URL=postgresql://unused:unused@127.0.0.1:1/unused uv run pytest tests/dashboard -q
 uv build
-uv run python scripts/verify_dashboard_assets.py --archive dist/tkos_memory_service-0.2.1-py3-none-any.whl
-uv run python scripts/verify_dashboard_assets.py --archive dist/tkos_memory_service-0.2.1.tar.gz
+uv run python scripts/verify_dashboard_assets.py --archive dist/world_ontology-0.2.1-py3-none-any.whl
+uv run python scripts/verify_dashboard_assets.py --archive dist/world_ontology-0.2.1.tar.gz
 ```
 
 ## 尚未覆盖的边界

@@ -67,7 +67,7 @@
 - **隔离**：与第一轮相同，见 [experiments/world_v01/README.md](../experiments/world_v01/README.md)。
   - A 与 A0 只差 `enabled_tools` 与提示词里列出的工具；A 的提示词与第一轮逐字相同。
   - F 组不配任何 MCP server；它的回答要求与 A 逐条相同，只把「工具返回」换成「上面的返回」。
-  - 事件流里出现任何 tkos_world 调用都算污染。
+  - 事件流里出现任何 world 调用都算污染。
 
 ## 口径
 

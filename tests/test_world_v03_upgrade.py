@@ -99,12 +99,12 @@ def test_the_command_line_is_the_one_fixed_by_the_contract(monkeypatch, capsys):
 
     monkeypatch.setattr(control, "_connect", Connection)
     monkeypatch.setattr(control, "upgrade_world", handler)
-    monkeypatch.setattr(sys, "argv", ["tkos-governed-control", "upgrade-world", "--scope", "s-1", "--to", V03,
+    monkeypatch.setattr(sys, "argv", ["world-control", "upgrade-world", "--scope", "s-1", "--to", V03,
                                       "--dry-run"])
     control.main()
     assert (seen["scope_id"], seen["to"], seen["dry_run"]) == ("s-1", V03, True)
     assert json.loads(capsys.readouterr().out) == {"ok": True, "command": "upgrade-world", "scope_id": "s-1"}
-    monkeypatch.setattr(sys, "argv", ["tkos-governed-control", "upgrade-world", "--scope", "s-1", "--to", V03])
+    monkeypatch.setattr(sys, "argv", ["world-control", "upgrade-world", "--scope", "s-1", "--to", V03])
     control.main()
     assert seen["dry_run"] is False
 

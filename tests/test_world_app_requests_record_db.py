@@ -18,7 +18,7 @@ def record_command(world, *, refs=()):
     w, task = world.w, world.made["T_assigned"]
     command = {"action_type": "world_record_event", "contract_version": "tkos.world/0.3", "target": None,
                "expected_versions": [], "idempotency_key": "manual-record-" + uuid4().hex,
-               "reason": "Agent write through tkos-world-mcp", "params": {
+               "reason": "Agent write through world-mcp", "params": {
                    "category": "other", "subject_refs": [w.ref(task)],
                    "occurred_at": datetime.now(timezone.utc).isoformat(),
                    "content": {"text": "Synthetic ordinary progress; not a formal completion.", "refs": list(refs)},

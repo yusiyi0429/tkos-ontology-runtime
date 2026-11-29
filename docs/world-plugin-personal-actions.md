@@ -21,7 +21,7 @@
 
 `PersonalRequest` 形状：`{interface_version,binding,command,baseline,digest}`，版本为 `tkos.world-app-personal/0.1`；无目标时 baseline 为 null。`PersonalSubmission` 为 `{request,confirmation}`，confirmation 复用 #279 的 `DialogueConfirmation`，仅接受 current_dialogue / confirm、匹配摘要、非空原话与带时区时刻。摘要用于准确关联，不能证明自然人作出决定。
 
-执行只使用原 command 与原键，将报送确认信息附入原动作 reason 进入同一业务审计事务。在该事务内重新鉴权；新写入经过原动作权限、版本与守卫，再检查准备时目标投影/状态基线。退回、重开、取消沿现有 `tkos-gate` 要求在 content.text 说明理由，不增加普遍的改动理由政策。
+执行只使用原 command 与原键，将报送确认信息附入原动作 reason 进入同一业务审计事务。在该事务内重新鉴权；新写入经过原动作权限、版本与守卫，再检查准备时目标投影/状态基线。退回、重开、取消沿现有 `world-gate` 要求在 content.text 说明理由，不增加普遍的改动理由政策。
 
 ## 原请求恢复
 
@@ -38,7 +38,7 @@ current_objects 包含事件的业务主体和被写对象。复盘确认同时�
 本适配层随应用入口组合交付，集成须满足：
 
 1. 在主应用 include `world_app_personal_routes.router`。
-2. 将 `tkos_world_mcp.personal` 的 TOOLS、READS、POSTS 合入独立 `/app/mcp` 应用面；四个工具名为 world_app_list_personal_actions、world_app_prepare_personal_action、world_app_submit_personal_action、world_app_verify_personal_action。原 Agent 面不加这些工具（远程 `/mcp` 2026-11-18 19:22（UTC+8）起已下线）。
+2. 将 `world_mcp.personal` 的 TOOLS、READS、POSTS 合入独立 `/app/mcp` 应用面；四个工具名为 world_app_list_personal_actions、world_app_prepare_personal_action、world_app_submit_personal_action、world_app_verify_personal_action。原 Agent 面不加这些工具（远程 `/mcp` 2026-11-18 19:22（UTC+8）起已下线）。
 3. 连接能力按已接通有限动作更新，并同步只读入口分类：prepare/actions 为 REFUSED，verify 为 ALLOWED。
 4. 按最终包版本构建/解压校验，并执行独立两轴审查及 CI。新技能目录为 `plugins/world/skills/world-personal`。
 

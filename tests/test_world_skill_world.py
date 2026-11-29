@@ -32,7 +32,7 @@ def _names(version: str, object_type: str) -> list[str]:
 @pytest.mark.parametrize("version", ["0.2", "0.3"])
 def test_record_event_templates_are_valid_agent_writes(version):
     pytest.importorskip("mcp")
-    from tkos_world_mcp import tools_v02, tools_v03
+    from world_mcp import tools_v02, tools_v03
 
     tools = {"0.2": tools_v02, "0.3": tools_v03}[version].TOOLS
     models = {"0.2": world_v02_models, "0.3": world_v03_models}[version]
@@ -107,8 +107,8 @@ def test_skill_answers_why_layer_by_layer_up_to_the_company():
 
 def _plugin_tools() -> dict:
     pytest.importorskip("mcp")
-    from tkos_world_mcp import application
-    from tkos_world_mcp.tools_v03 import FACE
+    from world_mcp import application
+    from world_mcp.tools_v03 import FACE
     return application.face(FACE).tools
 
 
@@ -169,7 +169,7 @@ def test_plugin_record_templates_pass_the_plugins_prepare_tool():
 
 
 def test_plugin_skill_hands_gates_to_world_personal_and_says_the_two_param_differences():
-    """办门不再写 tkos-gate 命令：讲清那一件，交给 world-personal 逐项准备、确认、提交、读回。带候选承诺的候选直接放进
+    """办门不再写 world-gate 命令：讲清那一件，交给 world-personal 逐项准备、确认、提交、读回。带候选承诺的候选直接放进
     params.payload，回应请求在 params.content.refs 加请求事件；禁止项照旧。"""
     from memory_service_runtime.governed.world_v03_models import WorldV03CommitParams
 
@@ -186,9 +186,9 @@ def test_plugin_skill_hands_gates_to_world_personal_and_says_the_two_param_diffe
 
 
 def test_plugin_skill_drops_the_local_client_paragraphs():
-    """凭证、tkos-gate、契约版本配置和拿 daily.json 定身份，插件上都用不着；本人是谁用 world_get_connection。"""
+    """凭证、world-gate、契约版本配置和拿 daily.json 定身份，插件上都用不着；本人是谁用 world_get_connection。"""
     text = PLUGIN_SKILL.read_text(encoding="utf-8")
-    for stale in ("tkos-gate", "--confirmed", "TKOS_WORLD_CONTRACT_VERSION", "daily.json", "agent.token",
-                  "tkos-world MCP", "tkos_world_gate"):
+    for stale in ("world-gate", "--confirmed", "TKOS_WORLD_CONTRACT_VERSION", "daily.json", "agent.token",
+                  "world MCP", "world_gate"):
         assert stale not in text, stale
     assert "`world_get_connection`" in _section(text, "找到对象")

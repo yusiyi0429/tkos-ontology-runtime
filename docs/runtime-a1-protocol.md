@@ -95,7 +95,7 @@ payload/revision/receipt/event/hash。
 B02（version-1 绑定属于新创建事务）以联合不变量证明，不加 xmin：旧对象完整回填 +
 新对象提交必须有绑定 + 绑定 append-only 不可删 + version1 唯一。独立验收逐项验证。
 
-## 6. 控制面（governed/control.py，`tkos-governed-control`）
+## 6. 控制面（governed/control.py，`world-control`）
 
 只读 `MIGRATION_DATABASE_URL`（owner DSN）；每个命令单事务，先设
 control GUC + capability 并断言 `gov_control_plane_on()`，失败整体回滚；

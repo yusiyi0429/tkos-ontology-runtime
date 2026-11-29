@@ -32,7 +32,7 @@ ADR-0006 决定 2 让等锁超时、语句超时和连接池耗尽都沿用 `EVI
 
 ADR-0006 担心的「按错误码分支的调用方」，查下来仓库里发过的客户端没有一个这样做：
 
-- 本机 MCP 和命令行：`git log -S"EVIDENCE_UNAVAILABLE"` 在 `src/tkos_world_mcp`、`src/tkos_world_cli`、`packages`、`plugins`、`skills` 里没有任何一次提交加过或删过这个字符串。MCP 只按 HTTP 状态判报错，响应体原样交给调用方。
+- 本机 MCP 和命令行：`git log -S"EVIDENCE_UNAVAILABLE"` 在 `src/world_mcp`、`src/world_cli`、`packages`、`plugins`、`skills` 里没有任何一次提交加过或删过这个字符串。MCP 只按 HTTP 状态判报错，响应体原样交给调用方。
 - World Capture 宿主的连接模块：只认 401（重新登录）、403、422，其余非 2xx 一律是 `connection_unavailable`，每分钟自动重连。
 - 仓库外的 Clark 代理按状态转发、原样保留 `error.code`；Nexus 的读取按状态拼自己的错误名，会后回流把响应体里的码原样记作诊断码、按状态归类（503 是可再对账的一类）。都不按 `EVIDENCE_UNAVAILABLE` 分支。这两条是读了本机的代码，没有对着服务端跑。
 

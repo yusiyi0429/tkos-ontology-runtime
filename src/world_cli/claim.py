@@ -47,7 +47,7 @@ def _code(path: Path | None) -> str:
 
 def run(url: str, *, invite_file: Path | None = None, token_file: Path | None = None) -> int:
     if not _address(url):
-        print("tkos-world claim：请用 --api 或 TKOS_WORLD_API_URL 指定 HTTPS 地址；本机测试可用回环 HTTP。", file=sys.stderr)
+        print("world claim：请用 --api 或 TKOS_WORLD_API_URL 指定 HTTPS 地址；本机测试可用回环 HTTP。", file=sys.stderr)
         return 2
     target = (token_file or Path.home() / ".tkos-world" / "agent.token").expanduser().absolute()
     staged: Path | None = None
@@ -65,14 +65,14 @@ def run(url: str, *, invite_file: Path | None = None, token_file: Path | None = 
             os.chmod(staged, 0o600)
             handle.flush()
             os.fsync(handle.fileno())
-            with httpx.Client(base_url=url.rstrip("/"), headers={"User-Agent": user_agent("tkos-world-claim")},
+            with httpx.Client(base_url=url.rstrip("/"), headers={"User-Agent": user_agent("world-claim")},
                               timeout=30, follow_redirects=False) as http:
                 submitted = True
                 response = http.post("/v1/credentials/claim", json={"invite_code": code})
                 if response.status_code != 200:
                     message = {410: "邀请码无效、已用或已过期，请向维护方领取新码。",
                                429: "领取请求过多，请至少等一分钟再试。"}.get(response.status_code, "领取未成功，请联系维护方核对。")
-                    print(f"tkos-world claim：HTTP {response.status_code}，{message}", file=sys.stderr)
+                    print(f"world claim：HTTP {response.status_code}，{message}", file=sys.stderr)
                     return 1
                 answer = response.json()
                 token = answer.get("token") if isinstance(answer, dict) else None
@@ -96,7 +96,7 @@ def run(url: str, *, invite_file: Path | None = None, token_file: Path | None = 
                         or person.get("principal", {}).get("principal_type") != "human"
                         or person.get("scope", {}).get("scope_id") != answer.get("scope_id")
                         or person.get("credential", {}).get("access_level") != answer.get("access_level")):
-                    print(f"tkos-world claim：凭证已保存到 {target}，whoami 核对未通过，请联系维护方。", file=sys.stderr)
+                    print(f"world claim：凭证已保存到 {target}，whoami 核对未通过，请联系维护方。", file=sys.stderr)
                     return 1
         print(f"本人凭证已保存到 {target}（0600），whoami 自检通过。请让现有终端与客户端重新从此文件读取凭证。")
         return 0
@@ -109,7 +109,7 @@ def run(url: str, *, invite_file: Path | None = None, token_file: Path | None = 
             message = "领取结果未确认；邀请码可能已使用，请联系维护方核对，不要自动重试。"
         else:
             message = "输入或私有文件检查失败；未完成领取，请核对文件权限与完整邀请码。"
-        print(f"tkos-world claim：{message}", file=sys.stderr)
+        print(f"world claim：{message}", file=sys.stderr)
         return 1
     finally:
         if staged is not None and not saved:

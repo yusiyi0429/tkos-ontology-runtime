@@ -1,15 +1,15 @@
-# tkos-world：在命令行里读写业务世界
+# world：在命令行里读写业务世界
 
-`tkos-world` 是 tkos.world 的命令行，HTTP 面的薄封装，默认 `auto` 跟随 scope（同远程 MCP），`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一枚凭证，把子命令转发到现有 HTTP 面，返回的 JSON 原样打到标准输出；不连数据库、不判权、不补目标、不重试。它在基础安装里，只依赖 httpx：仓库内 `uv sync --frozen --extra s3` 之后即有 `.venv/bin/tkos-world`，从 wheel 安装 `tkos-memory-service` 也带它。
+`world` 是 tkos.world 的命令行，HTTP 面的薄封装，默认 `auto` 跟随 scope（同远程 MCP），`TKOS_WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一枚凭证，把子命令转发到现有 HTTP 面，返回的 JSON 原样打到标准输出；不连数据库、不判权、不补目标、不重试。它在基础安装里，只依赖 httpx：仓库内 `uv sync --frozen --extra s3` 之后即有 `.venv/bin/world`，从 wheel 安装 `world-ontology` 也带它。
 
-只做 Agent 面，与选同一版本的 [`tkos-world-mcp`](world-mcp-codex.md) 暴露同样的操作。0.1 是七个：四读（取对象、取上下文、取事件、取状态，另有取子对象）加三写（记外部事件、写状态快照、修订无门对象）。门动作、指派、建关系与建对象不暴露：0.1 的 `act` 只接受 `world_record_event`、`world_refresh_state`、`world_revise_object`，其余动作名在发请求之前就以用法错误拒绝；人记门与指派只走 HTTP：本人用自己的凭证记，0.2 另可经委托代记；本机治理工作台目前不办理 world 的动作。允许的动作之内能做什么仍由凭证的身份决定，由 HTTP 面判权。与 MCP 的差别：CLI 给人和脚本用，不记运行日志，取上下文返回 HTTP 面的完整响应。
+只做 Agent 面，与选同一版本的 [`world-mcp`](world-mcp-codex.md) 暴露同样的操作。0.1 是七个：四读（取对象、取上下文、取事件、取状态，另有取子对象）加三写（记外部事件、写状态快照、修订无门对象）。门动作、指派、建关系与建对象不暴露：0.1 的 `act` 只接受 `world_record_event`、`world_refresh_state`、`world_revise_object`，其余动作名在发请求之前就以用法错误拒绝；人记门与指派只走 HTTP：本人用自己的凭证记，0.2 另可经委托代记；本机治理工作台目前不办理 world 的动作。允许的动作之内能做什么仍由凭证的身份决定，由 HTTP 面判权。与 MCP 的差别：CLI 给人和脚本用，不记运行日志，取上下文返回 HTTP 面的完整响应。
 
 ## 环境变量
 
 | 变量 | 必填 | 含义 |
 |-|-|-|
 | `TKOS_WORLD_API_URL` | 是 | HTTP 面的地址，例如 `https://world-lab.example.com` |
-| `TKOS_WORLD_TOKEN` | 是 | Bearer 凭证：一人一枚的本人凭证，和 MCP、`tkos-gate` 用同一枚（ADR-0016）。只从环境变量读，不作命令行参数，免得留在 shell 历史与进程列表里 |
+| `TKOS_WORLD_TOKEN` | 是 | Bearer 凭证：一人一枚的本人凭证，和 MCP、`world-gate` 用同一枚（ADR-0016）。只从环境变量读，不作命令行参数，免得留在 shell 历史与进程列表里 |
 | `TKOS_WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，写入时跟随 scope，见 [auto](#auto跟随-scope)）、`tkos.world/0.3`、`tkos.world/0.2`，或 `tkos.world/0.1`（写入已退役，#245），只认这几个写法；其余取值退出码 2，什么都不发 |
 
 ## 命令
@@ -65,11 +65,11 @@ HTTP 面的返回（包括拒绝）原样打到标准输出，JSON 缩进打印�
 
 ```sh
 export TKOS_WORLD_CONTRACT_VERSION=tkos.world/0.2
-tkos-world list --unit-id <责任单元 id> --type Mission --period 2026-10
-tkos-world list --external-system tianshu --external-id card:123 | jq -r '.items[0].object_id'
-TARGET=$(tkos-world get <activity id> | jq -c '.business | {object_id, revision_id, expected_version: .object_version}')
+world list --unit-id <责任单元 id> --type Mission --period 2026-10
+world list --external-system tianshu --external-id card:123 | jq -r '.items[0].object_id'
+TARGET=$(world get <activity id> | jq -c '.business | {object_id, revision_id, expected_version: .object_version}')
 # start.json：{"declaration": {"scene": "<Task id>@<版本>", "trigger": "…", "human_acceptance": {"required": false}}}
-tkos-world act world_start --target "$TARGET" --params @start.json --reason "开始执行"
+world act world_start --target "$TARGET" --params @start.json --reason "开始执行"
 ```
 
 ## 选 0.3
@@ -105,16 +105,16 @@ tkos-world act world_start --target "$TARGET" --params @start.json --reason "开
 ```sh
 export TKOS_WORLD_CONTRACT_VERSION=auto
 # 今天下午的会，按正文关键词
-tkos-world find-events --category meeting --occurred-from 2026-10-20T12:00:00+08:00 --q 灯塔
+world find-events --category meeting --occurred-from 2026-10-20T12:00:00+08:00 --q 灯塔
 # 一场会连同会后另记的补充与更正
-tkos-world find-events --cites <会议事件 id>
+world find-events --cites <会议事件 id>
 # 下一页
-tkos-world find-events --cites <会议事件 id> --cursor "<上一页的 next_cursor>"
+world find-events --cites <会议事件 id> --cursor "<上一页的 next_cursor>"
 ```
 
 ### 等我记的门：gates
 
-`tkos-world gates [--principal <人主体 id>]` 打 `GET /v1/world/gates/pending`（#204，见 [ADR-0013](adr/0013-pending-gates-judged-by-the-commit-path.md)）。选 0.3 与 `auto` 时有，选 0.2 时没有。它是锁版契约之外的读：不在登记的 Agent 面里，只读凭证也能用。
+`world gates [--principal <人主体 id>]` 打 `GET /v1/world/gates/pending`（#204，见 [ADR-0013](adr/0013-pending-gates-judged-by-the-commit-path.md)）。选 0.3 与 `auto` 时有，选 0.2 时没有。它是锁版契约之外的读：不在登记的 Agent 面里，只读凭证也能用。
 
 - `--principal` 是要看的那个人的主体 id，原样作查询参数。不给就算凭证本人，凭证要是人的；Agent 的凭证不给是 422。world 读按 scope 全读，可以看任何人的。
 - 返回两张表：
@@ -132,7 +132,7 @@ tkos-world find-events --cites <会议事件 id> --cursor "<上一页的 next_cu
 
 ```sh
 export TKOS_WORLD_CONTRACT_VERSION=auto
-tkos-world gates --principal <人主体 id> | jq '.gates[] | {title: .object.title, gate: .gate.display_name, recordable}'
+world gates --principal <人主体 id> | jq '.gates[] | {title: .object.title, gate: .gate.display_name, recordable}'
 ```
 
 ### 门的请求（约定）
@@ -144,11 +144,11 @@ tkos-world gates --principal <人主体 id> | jq '.gates[] | {title: .object.tit
   - `subject_refs` 钉那一版；`content.refs` 放会议事件与候选的引用；`artifacts` 放飞书消息或妙记的链接。
   - 人直接记，Agent 带写入声明记，天枢以自己的身份记。
   - 会后的候选先落到本体（草稿对象的修订，或快照材料块里的候选），再记请求。
-- **记门时回指**：`tkos-gate … --request <请求事件 id>`，门事件的 `content.refs` 就带上 `event:<请求事件 id>`。天枢按委托代记时，同样把它放进 `content.refs`。
+- **记门时回指**：`world-gate … --request <请求事件 id>`，门事件的 `content.refs` 就带上 `event:<请求事件 id>`。天枢按委托代记时，同样把它放进 `content.refs`。
 - **查**：`find-events --cites <请求事件 id>` 取请求本身和回应它的门；`find-events --q 【请求】` 列出请求。
 
 ```sh
-tkos-world act world_record_event --reason "请 RU DRI 确认立项" --params '{"category": "other",
+world act world_record_event --reason "请 RU DRI 确认立项" --params '{"category": "other",
   "subject_refs": ["<Mission id>@<版本>"], "occurred_at": "2026-10-23T10:00:00+08:00",
   "content": {"text": "【请求】确认 Mission（立项） <Mission id>@<版本> 截止 2026-10-24\n请 RU DRI 确认立项。"}}'
 ```
@@ -166,12 +166,12 @@ Agent 记的另带 `declaration`（写入声明三项），同上文的写入。
 
 ## 更新本机：update
 
-`tkos-world update` 从 HTTP 面取它正在跑的这个包（命令行与 MCP 在一个 wheel 里；wheel 里还带两个老 skill，但不再装），两个选版本都有：
+`world update` 从 HTTP 面取它正在跑的这个包（命令行与 MCP 在一个 wheel 里；wheel 里还带两个老 skill，但不再装），两个选版本都有：
 
 - 凭证依次取 `TKOS_WORLD_TOKEN`、`TKOS_WORLD_AGENT_TOKEN`、`~/.tkos-world/agent.token`，只用于这两次读，碰到 401 换下一枚并说出哪一处被拒（0.8.3 起）；scope 内有任一生效指派的主体都能取，没有凭证 401，没有生效指派 403。服务端没放 wheel 时 404。
 - 先取清单（`version`、`wheel` 文件名、`sha256`、`size`），本机版本不同才下载并按 sha256 核对，再用当前 Python 的 pip 装上（已装 `mcp` 的带上 `[mcp]`）；相同就不下载，也不调 pip。
-- 不降级（#233，0.8.4 起）：清单的版本比本机低时不下载 wheel，什么都不换，给出带 `--allow-downgrade` 的命令（Windows 上是 `python -m tkos_world_cli.cli update --allow-downgrade`）；带上它才装。版本按整数段比。
-- 两个老 skill（`tkos-world`、`tkos-world-daily`）2026-11-20 18:00（UTC+8）下线，已从仓库和 wheel 里删掉；`update` 不碰 `~/.claude/skills/` 与 `~/.agents/skills/`，本机已装的不动不删，输出里也不再提它们。
+- 不降级（#233，0.8.4 起）：清单的版本比本机低时不下载 wheel，什么都不换，给出带 `--allow-downgrade` 的命令（Windows 上是 `python -m world_cli.cli update --allow-downgrade`）；带上它才装。版本按整数段比。
+- 两个老 skill（`world`、`tkos-world-daily`）2026-11-20 18:00（UTC+8）下线，已从仓库和 wheel 里删掉；`update` 不碰 `~/.claude/skills/` 与 `~/.agents/skills/`，本机已装的不动不删，输出里也不再提它们。
 - 服务端只发与自己同版本的 wheel：镜像在 `/opt/tkos-world-client/` 留着构建时装的那个，`TKOS_WORLD_CLIENT_DIR` 指向它。
 - 退出码同上：1 是 HTTP 面拒绝、不可达、wheel 与清单对不上或 pip 没装成；2 是缺地址或凭证，要换版本时当前 Python 里没有 pip，或清单的版本比本机低而没带 `--allow-downgrade`。
 - `update` 不改契约版本。装上支持 0.3 的版本以后，scope 升级之前就把 `TKOS_WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里一处，MCP 配置里一处，见 [MCP 说明](world-mcp-codex.md#auto跟随-scope)），重启 Codex 与 Claude Code；升级那天就不用改配置了，开着的会话重启一次即可。写死 `tkos.world/0.2` 的，升级那天要改成 `auto` 或 `tkos.world/0.3`，否则写入被拒。旧版本不认 `auto`，要先 `update`。
@@ -182,14 +182,14 @@ Agent 记的另带 `declaration`（写入声明三项），同上文的写入。
 export TKOS_WORLD_API_URL=https://world-lab.example.com
 export TKOS_WORLD_TOKEN="$(cat agent.token)"   # 你的凭证（一人一枚）
 
-tkos-world get <id>
-tkos-world events <id> --since 2026-09-01T00:00:00+08:00
-tkos-world context <id> --question "这个 Mission 为什么做？" | jq -r .context_pack.markdown
+world get <id>
+world events <id> --since 2026-09-01T00:00:00+08:00
+world context <id> --question "这个 Mission 为什么做？" | jq -r .context_pack.markdown
 
 # 修订：目标取自刚读到的版本，补丁从文件读
-TARGET=$(tkos-world get <id> | jq -c '{object_id, revision_id, expected_version: .object_version}')
-tkos-world act world_revise_object --target "$TARGET" --params @patch.json --reason "补公司身份"
+TARGET=$(world get <id> | jq -c '{object_id, revision_id, expected_version: .object_version}')
+world act world_revise_object --target "$TARGET" --params @patch.json --reason "补公司身份"
 
 # 写一条状态快照，先看 prepare 的结果，不提交
-tkos-world act world_refresh_state --params @snapshot.json --reason "本周进展" --prepare-only
+world act world_refresh_state --params @snapshot.json --reason "本周进展" --prepare-only
 ```

@@ -23,13 +23,13 @@ date: 2026-11-28
    - 提问原文不存，它的摘要也不存。短提问（例如「进展如何」）的摘要可以穷举反推，存摘要等于存原文。
    - `refs` 是包给 Agent 看过的引用，排好序、去重的 `text[]`。引用是出发对象、包里每个 `ref` 的值，以及每个 `event_id` 写成 `event:<id>`（0.1 的事件只带 `event_id`）。算法在 `governed/world_context_pack_index.py`。
    - `refs` 上不建索引。「哪些包引用了某个 ref」只在以后的擦除里由控制面偶尔问一次，扫这个 scope 的索引行即可。数组运算符不是 leakproof，在 RLS 下推不到安全屏障下面（迁移 0061 的说明），所以建了 GIN 也用不上。
-   - 0.3 取上下文在落包的同一事务里写索引行。迁移 0070 之前落的包，以及冻结的 0.1、0.2 模块落的包，由 `tkos-governed-control backfill-context-pack-index` 补。它只补缺的，重跑收敛。
+   - 0.3 取上下文在落包的同一事务里写索引行。迁移 0070 之前落的包，以及冻结的 0.1、0.2 模块落的包，由 `world-control backfill-context-pack-index` 补。它只补缺的，重跑收敛。
 3. **删除只经控制面，由包表的闸门把关。** 包表的触发器从 `gov_reject_mutation()` 换成 `gov_world_context_pack_gate()`。UPDATE 一律拒绝。DELETE 要四件同时成立：控制面身份；本事务给这个 scope 记了一行 `gov_world_context_pack_purges`；包早于那一行的 `older_than`；它的索引行在。清理行的 `txid` 由插入触发器定成本事务的，插入时给的值不算，所以预先写一行、填一个以后的事务号放行不了那个事务。拒绝时的报错和 SQLSTATE（55000）与原来相同。应用角色仍然没有 DELETE 权限。闸门里的放行理由写成单独的函数，第二期的擦除迁移在闸门里加第二个理由，不另换触发器。
 4. **清理命令先出计划，`--apply` 才删。** 这是 `scripts/langfuse_daily/expire.py` 已经在用的习惯。
 
 	```
-	tkos-governed-control purge-context-packs --scope <scope_id> --older-than 90d --reason "保留期到期清理"
-	tkos-governed-control purge-context-packs --scope <scope_id> --older-than 90d --reason "保留期到期清理" --apply
+	world-control purge-context-packs --scope <scope_id> --older-than 90d --reason "保留期到期清理"
+	world-control purge-context-packs --scope <scope_id> --older-than 90d --reason "保留期到期清理" --apply
 	```
 
    - 两条命令先核参数：`--reason` 去首尾空白 5–2000 字，`--actor` 1–200 字，不合答 `INVALID_REQUEST`，不等表上的 CHECK 报错。

@@ -249,7 +249,7 @@ def test_read_permission_and_scope_isolation(world):
     assert not ids_in(seen_a) & ids_in(seen_b) and seen_b["scope"]["scope_id"] == world.ids_b["scope_id"]
 
 
-def test_a_scope_without_tkos_world_support_answers_409(world):
+def test_a_scope_without_world_support_answers_409(world):
     from fastapi.testclient import TestClient
     from memory_service_app.main import app
     label = uuid4().hex[:12]
@@ -327,7 +327,7 @@ def test_the_0_3_mcp_reads_the_roster_through_the_real_api_also_with_a_read_only
     calls = ({"domain_id": world.domain["eo"]}, {"status": "all"}, {"status": "everything"})
 
     async def session_run(key: str):
-        params = StdioServerParameters(command=sys.executable, args=["-m", "tkos_world_mcp.cli"], cwd=str(ROOT), env={
+        params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT), env={
             "PYTHONPATH": str(ROOT / "src"), "TKOS_WORLD_API_URL": world.url, "TKOS_WORLD_AGENT_TOKEN": world.tokens[key],
             "TKOS_WORLD_MCP_LOG_DIR": str(tmp_path / key), "TKOS_WORLD_CONTRACT_VERSION": V03})
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:

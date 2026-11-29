@@ -1,7 +1,7 @@
 """冷问题回归集（scripts/cold_questions/）：起草、挑定后推数据集的计划、取材层的命中判据、两次对比。
 
 不连库、不连 Langfuse。命中判据另按取上下文渲染器（world_v03_context）的真实输出核；经远程 MCP 调工具的那一段在进程里
-起 tkos-world-mcp-remote，让它打一个假的 HTTP 面，和 Agent 走的是同一条路。
+起 world-mcp-remote，让它打一个假的 HTTP 面，和 Agent 走的是同一条路。
 """
 from __future__ import annotations
 
@@ -587,7 +587,7 @@ def test_compare_lists_lost_sources_big_size_changes_slowdowns_and_one_sided_que
 pytest.importorskip("mcp")
 import uvicorn
 
-from tkos_world_mcp.remote import create_app
+from world_mcp.remote import create_app
 
 OPS_TOKEN = "ops-verify-read-token-for-tests"
 OPS = u(700)

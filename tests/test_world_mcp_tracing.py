@@ -31,9 +31,9 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser  # noqa: E4
 from mcp.server.auth.provider import AccessToken  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 
-from tkos_world_mcp import tracing  # noqa: E402
-from tkos_world_mcp.application import NOTIFICATION_CONNECTION  # noqa: E402
-from tkos_world_mcp.remote import RemoteTools  # noqa: E402
+from world_mcp import tracing  # noqa: E402
+from world_mcp.application import NOTIFICATION_CONNECTION  # noqa: E402
+from world_mcp.remote import RemoteTools  # noqa: E402
 
 OBJECT, EVENT, SELECTION = (str(uuid4()) for _ in range(3))
 PRINCIPAL = f"{uuid4()}/{uuid4()}"
@@ -190,9 +190,9 @@ def test_a_token_count_is_kept_and_anything_else_under_a_tokens_key_is_still_wip
 
 
 def test_the_shared_read_content_module_imports_none_of_the_mcp_libraries():
-    """runtime-api 进程也 import tkos_world_mcp.read_content（直调读的 read_refs、read_event_ids 用同一份判据）：它只用标准库，
+    """runtime-api 进程也 import world_mcp.read_content（直调读的 read_refs、read_event_ids 用同一份判据）：它只用标准库，
     不拉进 mcp、httpx、jsonschema、anyio。"""
-    code = ("import sys, tkos_world_mcp.read_content; "
+    code = ("import sys, world_mcp.read_content; "
             "print(sorted(name for name in ('mcp', 'httpx', 'jsonschema', 'anyio') if name in sys.modules))")
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert run.stdout.strip() == "[]"
@@ -358,7 +358,7 @@ def test_on_2026_07_28_unusable_thread_keys_fall_back_to_time_segments(tmp_path)
 
 def test_the_session_table_is_capped_and_drops_its_oldest_entry(tmp_path, monkeypatch):
     """按主体加客户端记的表有条数上限（进程级，只增不减不行）：超出时最旧的一项先走，再来就另开一个。"""
-    monkeypatch.setattr("tkos_world_mcp.remote.REMEMBERED", 2)
+    monkeypatch.setattr("world_mcp.remote.REMEMBERED", 2)
     first, second, third = (f"{uuid4()}/{uuid4()}" for _ in range(3))
     given = sessions(tmp_path, [(0, first, CLIENT, None), (1, second, CLIENT, None), (2, third, CLIENT, None),
                                 (3, third, CLIENT, None), (4, first, CLIENT, None)])
@@ -366,7 +366,7 @@ def test_the_session_table_is_capped_and_drops_its_oldest_entry(tmp_path, monkey
 
 
 def test_the_local_self_check_hands_back_the_principal_name_from_its_one_whoami(capsys):
-    from tkos_world_mcp import server
+    from world_mcp import server
 
     asked = []
     identity = {"principal": {"principal_type": "agent", "display_name": DISPLAY_NAME},
@@ -382,7 +382,7 @@ def test_the_local_self_check_hands_back_the_principal_name_from_its_one_whoami(
 def test_the_local_entry_names_its_principal_on_the_tool_root(tmp_path, monkeypatch):
     """本机 stdio 入口：main 启动自检那一次 whoami 拿到的显示名交给 _serve 建的 WorldTools，工具根节点上就有 principal_name。"""
     from contextlib import asynccontextmanager
-    from tkos_world_mcp import server
+    from world_mcp import server
 
     fake, made, results = FakeLangfuse(), {}, []
     real_client, real_async, real_server = httpx.Client, httpx.AsyncClient, server.Server
@@ -767,7 +767,7 @@ def test_a_trace_that_failed_to_open_sends_no_request_id(tmp_path):
 
 
 def test_the_remote_channel_forwards_through_a_client_with_the_request_id_hook(tmp_path, monkeypatch):
-    from tkos_world_mcp import remote
+    from world_mcp import remote
 
     made = []
     real = httpx.AsyncClient
@@ -785,7 +785,7 @@ def test_the_local_entry_forwards_through_a_client_that_sends_the_request_id(tmp
     """本机 stdio 入口（server._serve，独立核验 g）：按它实际建客户端的参数发一个请求，开了 trace 就带 X-Request-ID，
     开一跳、答复回来把它结束。"""
     from contextlib import asynccontextmanager
-    from tkos_world_mcp import server
+    from world_mcp import server
 
     made, seen, calls = [], [], []
     real = httpx.AsyncClient
@@ -979,7 +979,7 @@ def test_every_route_world_mcp_forwards_to_is_a_runtime_api_route():
     """跳的名字「转发」后面的「方法 路由模板」要和 runtime-api 请求节点的名字对得上（那边取路由的模板）：各面转发的每个模板都得是
     runtime-api 路由表里的一条，方法也对。加工具、改路径时漏改一边，这里就不过。"""
     from memory_service_app.main import app
-    from tkos_world_mcp import application, server
+    from world_mcp import application, server
 
     faces = [server.face_for(version) for version in server.CONTRACT_VERSIONS]
     faces.append(application.face(server.face_for("tkos.world/0.3")))  # 本人应用入口只跟 0.3

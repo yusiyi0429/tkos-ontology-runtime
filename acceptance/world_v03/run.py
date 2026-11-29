@@ -1,7 +1,7 @@
 """tkos.world/0.3 独立 API 验收（票 #176）：真 API 进程、隔离库、真 HTTP 与 PostgreSQL。
 
 业务成功只来自 /v1/actions/prepare 与 /v1/actions；SQL 只用于播种身份、独立核对与回滚的数据库探针；原地升级用控制面命令
-tkos-governed-control upgrade-world（经安装后的命令入口）。每个拒绝用例都在它能到达的入口上核对 scope 的库快照不变。每条
+world-control upgrade-world（经安装后的命令入口）。每个拒绝用例都在它能到达的入口上核对 scope 的库快照不变。每条
 检查记下所在的场景，按矩阵（matrix.py）判覆盖：检查全过、场景全跑完、矩阵没有未覆盖的格、没有矩阵外的检查、源码运行中
 不变时 passed 为 true、退出码为 0。只有 passed 为 true、且用 --commit 钉在一个提交上（工作区开跑前与跑完后
 都与该提交一致）时，才写 world_v03_accepted: true。报告同目录另写中文的 report.md。

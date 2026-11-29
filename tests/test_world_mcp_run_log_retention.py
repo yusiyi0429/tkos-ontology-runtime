@@ -9,13 +9,13 @@ import sys
 
 import pytest
 
-from tkos_world_mcp import server
+from world_mcp import server
 
 # 子进程把时钟钉在给定时刻，各写 count 行；参数够长（超过文本流的 8 KiB 缓冲），一行若被拆成几次 write 就会和别的进程交错。
 CHILD = """
 import sys
 from pathlib import Path
-from tkos_world_mcp import server
+from world_mcp import server
 server._utc_now = lambda: sys.argv[2]
 log = server.RunLog(Path(sys.argv[1]))
 for i in range(int(sys.argv[3])):

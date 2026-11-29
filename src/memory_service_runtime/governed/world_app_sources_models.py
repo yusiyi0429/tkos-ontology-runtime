@@ -8,7 +8,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_serializer, model_validator
-from tkos_world_mcp.source_logging import IDENTIFIER_PATTERN
+from world_mcp.source_logging import IDENTIFIER_PATTERN
 
 from . import canon
 from .world_app_common import Binding, DialogueConfirmation

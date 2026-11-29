@@ -28,7 +28,7 @@ def _connect(config: RuntimeConfig) -> psycopg.Connection:
     return psycopg.connect(
         config.database_url,
         connect_timeout=config.db_connect_timeout,
-        application_name="tkos-memory-runtime-cli",
+        application_name="world-runtime-cli",
     )
 
 

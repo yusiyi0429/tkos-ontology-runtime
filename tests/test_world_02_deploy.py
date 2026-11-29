@@ -276,7 +276,7 @@ def install_step(tmp_path, recorded: str, status_default: str, contract: str | N
 
 
 # 控制面在哪个服务里跑：自带库是覆盖了入口的 migrate，外接库是一次性服务 control。
-CONTROL = {"lab": " --entrypoint tkos-governed-control migrate ", "app": " control "}
+CONTROL = {"lab": " --entrypoint world-control migrate ", "app": " control "}
 
 
 @pytest.mark.parametrize("target", ["lab", "app"])
@@ -403,7 +403,7 @@ def test_the_bundled_target_keeps_its_commands(tmp_path, script) -> None:
     assert f" --entrypoint python migrate /ops/{python} " in run
     owner = "host=postgres port=5432 dbname=db user=owner password=pw"
     control = (prefix + f"run -T --rm --no-deps -e MIGRATION_DATABASE_URL={owner} -v {tmp_path / 'out'}:/ops/out "
-               "--entrypoint tkos-governed-control migrate ")
+               "--entrypoint world-control migrate ")
     assert [call[len(control):].split()[0] for call in calls[1:] if call != run] == subcommands
     assert all(call.startswith(control) for call in calls[1:] if call != run)
 
@@ -518,8 +518,8 @@ def test_the_build_takes_only_locked_wheels_for_its_architecture() -> None:
 
 
 def test_the_smoke_expects_the_tools_of_the_0_2_mcp_face() -> None:
-    from tkos_world_mcp.tools_v02 import TOOLS
-    from tkos_world_mcp.tools_v03 import TOOLS as TOOLS_V03
+    from world_mcp.tools_v02 import TOOLS
+    from world_mcp.tools_v03 import TOOLS as TOOLS_V03
     assert smoke.MCP_TOOLS == sorted(TOOLS)  # 0.3 的 Agent 面与 0.2 同名；另有契约之外的读（ADR-0012）。
     assert smoke.MCP_TOOLS_V03 == sorted(TOOLS_V03) == sorted(
         [*TOOLS, "world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record",
@@ -565,7 +565,7 @@ def test_the_full_smoke_stops_on_a_version_it_cannot_follow(tmp_path, items, giv
         run.follow_scope(given)
 
 
-# 假的 tkos-world 与 tkos-world-mcp：记下自己被告知的 TKOS_WORLD_CONTRACT_VERSION；auto 时跟随 scope（FAKE_SCOPE_VERSION），
+# 假的 world 与 world-mcp：记下自己被告知的 TKOS_WORLD_CONTRACT_VERSION；auto 时跟随 scope（FAKE_SCOPE_VERSION），
 # 否则照告知的版本答，与真客户端一样。
 FAKE_FOLLOW = """import json, os
 told = os.environ.get("TKOS_WORLD_CONTRACT_VERSION")
@@ -586,8 +586,8 @@ FAKE_MCP = """import anyio
 from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
-from tkos_world_mcp.tools_v02 import TOOLS as V02_TOOLS
-from tkos_world_mcp.tools_v03 import TOOLS as V03_TOOLS
+from world_mcp.tools_v02 import TOOLS as V02_TOOLS
+from world_mcp.tools_v03 import TOOLS as V03_TOOLS
 
 
 async def list_tools(ctx, params):
@@ -626,7 +626,7 @@ def test_the_mcp_cli_part_has_the_cli_and_the_mcp_server_follow_the_scope(tmp_pa
     run.call = answer
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for program, body in (("tkos-world", FAKE_CLI), ("tkos-world-mcp", FAKE_MCP)):
+    for program, body in (("world", FAKE_CLI), ("world-mcp", FAKE_MCP)):
         script = tmp_path / f"{program}.py"
         script.write_text(f"PROGRAM = {program!r}\n" + FAKE_FOLLOW + body, encoding="utf-8")
         (bin_dir / program).write_text(f"#!/bin/sh\nexec '{sys.executable}' '{script}' \"$@\"\n", encoding="utf-8")
@@ -637,8 +637,8 @@ def test_the_mcp_cli_part_has_the_cli_and_the_mcp_server_follow_the_scope(tmp_pa
     monkeypatch.setenv("FAKE_SCOPE_VERSION", "tkos.world/0.3")
     run.mcp_cli(activity)  # 每一项检查都过；不过就以 1 退出
     assert [json.loads(line) for line in launches.read_text(encoding="utf-8").splitlines()] == [
-        *[{"program": "tkos-world", "contract_version": "auto"}] * 3,
-        {"program": "tkos-world-mcp", "contract_version": "auto"}]
+        *[{"program": "world", "contract_version": "auto"}] * 3,
+        {"program": "world-mcp", "contract_version": "auto"}]
 
 
 @pytest.mark.parametrize(("tenant", "allowed"), [("example-world", False), ("example-world-smoke", True)])

@@ -265,9 +265,9 @@ class Candidate:
             except RuntimeError:
                 if attempt == 2:
                     raise
-        [wheel] = sorted(self.wheels.glob("tkos_memory_service-*.whl"))
+        [wheel] = sorted(self.wheels.glob("world_ontology-*.whl"))
         self.manifest["wheel"] = {"name": wheel.name, "sha256": sha256(wheel)}
-        self.check("project_wheel_built_from_the_checkout", wheel.name.startswith(f"tkos_memory_service-{self.version}-"),
+        self.check("project_wheel_built_from_the_checkout", wheel.name.startswith(f"world_ontology-{self.version}-"),
                    wheel=wheel.name, dependency_wheels=len(list(self.wheels.glob("*.whl"))) - 1)
 
     # 3 ------------------------------------------------------------------------

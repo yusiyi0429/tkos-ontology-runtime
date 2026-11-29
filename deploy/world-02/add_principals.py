@@ -1,9 +1,9 @@
 """world-02：往已经供给过的 scope 里追加主体与角色指派。
 
-provision.py 只在建 scope 时供给一次（输出目录里已有 ids.json 就跳过），控制面 tkos-governed-control 只给已有主体
+provision.py 只在建 scope 时供给一次（输出目录里已有 ids.json 就跳过），控制面 world-control 只给已有主体
 签发、轮换、吊销凭证；给已在运行的 scope 加人（例如给某人的 Codex 建一个 Agent 身份）用这里。与 provision.py
 同一种合成控制面写法、同一套主体校验，用 owner 连接串（migrate 服务的 DATABASE_URL）运行；只用于实验实例，
-不是生产身份管理工具。凭证不在这里签，由 add-principals.sh 接着用 tkos-governed-control issue-credential 签。
+不是生产身份管理工具。凭证不在这里签，由 add-principals.sh 接着用 world-control issue-credential 签。
 DATABASE_URL 取自 compose 的 environment：自带库是 owner，外接库（ADR-0019）是 POSTGRES_MIGRATION_URL 映射来的迁移身份
 （库属主），都不经命令行（见 compose-target.sh）。
 

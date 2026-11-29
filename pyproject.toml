@@ -1,5 +1,5 @@
 [project]
-name = "tkos-memory-service"
+name = "world-ontology"
 version = "0.12.6"
 description = "Standalone governed Memory Service for TKOS clients"
 requires-python = ">=3.12"
@@ -26,16 +26,16 @@ tracing = [
 ]
 
 [project.scripts]
-tkos-memory-migrate = "memory_service_app.migrate:main"
-tkos-memory-worker = "memory_service_runtime.cli:worker_main"
-tkos-memory-worker-health = "memory_service_runtime.cli:health_main"
-tkos-memory-task-enqueue = "memory_service_runtime.cli:enqueue_main"
-tkos-governed-control = "memory_service_runtime.governed.control:main"
-tkos-world-mcp = "tkos_world_mcp.cli:main"
-tkos-world-mcp-remote = "tkos_world_mcp.remote:main"
-tkos-world = "tkos_world_cli.cli:main"
-tkos-gate = "tkos_world_gate.cli:main"
-tkos-task-writeback = "tkos_world_cli.task_writeback:main"
+world-migrate = "memory_service_app.migrate:main"
+world-worker = "memory_service_runtime.cli:worker_main"
+world-worker-health = "memory_service_runtime.cli:health_main"
+world-task-enqueue = "memory_service_runtime.cli:enqueue_main"
+world-control = "memory_service_runtime.governed.control:main"
+world-mcp = "world_mcp.cli:main"
+world-mcp-remote = "world_mcp.remote:main"
+world = "world_cli.cli:main"
+world-gate = "world_gate.cli:main"
+world-task-writeback = "world_cli.task_writeback:main"
 
 [dependency-groups]
 dev = [
@@ -217,9 +217,9 @@ packages = [
     "src/memory_service_app",
     "src/memory_service_runtime",
     "src/adapter",
-    "src/tkos_world_mcp",
-    "src/tkos_world_cli",
-    "src/tkos_world_gate",
+    "src/world_mcp",
+    "src/world_cli",
+    "src/world_gate",
 ]
 
 [tool.hatch.build.targets.sdist]

@@ -16,7 +16,7 @@
 - 每组：calls；failures {错误码: 次数}（根节点 level=ERROR 才算，码依次取 statusMessage、metadata 的 error_code、
   HTTP_<metadata 的 status>，都没有记 NO_RESPONSE）；latency_ms 的 p50、p95（根节点 latency×1000，缺了用结束减开始；
   最近秩法，不插值）；empty_reads（trace 里任一节点 metadata 的 empty 为 true）；context_fetches（成功的取上下文：
-  工具在 tkos_world_mcp.tracing.CONTEXT_TOOLS，直调路由在 memory_service_runtime.tracing.CONTEXT_ROUTES）；
+  工具在 world_mcp.tracing.CONTEXT_TOOLS，直调路由在 memory_service_runtime.tracing.CONTEXT_ROUTES）；
   receipts（trace 里不同 receipt_id 的个数）。
 - 行里另有 traces、nodes 与 read_sample_rates：当天见到的读抽样比例。11/17 13:03 之前直调的读按 0.02 抽样记，
   那几天直调读的条数要除以它才约等于总数。
@@ -51,7 +51,7 @@ from lf_common import (PRODUCTION, RETENTION, TZ, WRONG_PROJECT, Client, day_of,
                        parse_time, summary_path)
 
 from memory_service_runtime.tracing import CONTEXT_ROUTES
-from tkos_world_mcp.tracing import CONTEXT_TOOLS
+from world_mcp.tracing import CONTEXT_TOOLS
 
 ENVIRONMENT = "production"
 FIELDS = "core,basic,trace_context,metrics,metadata"  # 没有 io：不取正文

@@ -1,20 +1,20 @@
-"""tkos-world update：从所连的 HTTP 面取它正在跑的 tkos-world 客户端（一个 wheel：命令行与本机 MCP），
+"""world update：从所连的 HTTP 面取它正在跑的 world 客户端（一个 wheel：命令行与本机 MCP），
 本机版本不同就装进当前的 Python 环境。
 
 - 不碰 ~/.claude/skills 与 ~/.agents/skills：两个老 skill 2026-11-20 下线（A13）后 wheel 不再带它们，本机已装的
   也不动、不删（不代改成员的配置）。
 - 不降级（#233）：服务端发的版本比本机低（服务端还没换到本机这一版，或回滚了），只取清单，什么都不换，退出码 2；
   带 --allow-downgrade 才装。版本按整数段比（发版统一用 X.Y.Z）。
-  MCP 启动时也用这里的 server_version 与 version_note 比一次版本，不同就提示（见 tkos_world_mcp.server）。
+  MCP 启动时也用这里的 server_version 与 version_note 比一次版本，不同就提示（见 world_mcp.server）。
 - 版本相同不下载 wheel，也不调 pip。
 
 - 凭证依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，只用来认证这两次读，不打印。
-  碰到 401 换下一枚（例如 shell 里的 TKOS_WORLD_TOKEN 还是吊销了的旧凭证），并说出哪一处被拒：命令行与 tkos-gate
+  碰到 401 换下一枚（例如 shell 里的 TKOS_WORLD_TOKEN 还是吊销了的旧凭证），并说出哪一处被拒：命令行与 world-gate
   还会读到它，得把被拒的那一处改掉。
 - Windows：正在运行的 exe 换不掉（pip 自己在 Windows 上也要 `python -m pip` 才能升级），pip 换到一半失败会在
   site-packages 留下「~」开头的旧目录、包也导入不了。所以要换版本时先查这个包在 Scripts 目录里的 .exe 有没有正在运行的：
-  有就什么都不装，退出码 2，给出不经 tkos-world.exe 的命令（`python -m tkos_world_cli.cli update`），或请人先关掉
-  占着 tkos-world-mcp 的 Codex 与 Claude Code。
+  有就什么都不装，退出码 2，给出不经 world.exe 的命令（`python -m world_cli.cli update`），或请人先关掉
+  占着 world-mcp 的 Codex 与 Claude Code。
 
 退出码：0 成功；1 HTTP 面拒绝或不可达、wheel 与清单对不上、pip 没装成；2 缺地址、凭证，或要换版本时缺 pip
 （uv 建的环境不带 pip；版本相同用不到它），以及服务端的版本比本机低、没带 --allow-downgrade。
@@ -33,7 +33,7 @@ import httpx
 
 from . import user_agent
 
-DISTRIBUTION = "tkos-memory-service"
+DISTRIBUTION = "world-ontology"
 
 
 def credentials() -> list[tuple[str, str]]:
@@ -61,8 +61,8 @@ def release(version: str) -> tuple[int, ...]:
 
 
 def update_command(*flags: str) -> str:
-    """给人照抄的升级命令：Windows 上不经 tkos-world.exe，一律 python -m（#186）。"""
-    command = f'& "{sys.executable}" -m tkos_world_cli.cli update' if sys.platform == "win32" else "tkos-world update"
+    """给人照抄的升级命令：Windows 上不经 world.exe，一律 python -m（#186）。"""
+    command = f'& "{sys.executable}" -m world_cli.cli update' if sys.platform == "win32" else "world update"
     return " ".join((command, *flags))
 
 
@@ -75,8 +75,8 @@ def version_note(local: str, server: str) -> str | None:
     except ValueError:
         newer = False
     if newer:
-        return f"tkos-world 客户端 {local}，服务端 {server}：本机较新，服务端还没换到这一版，不用处理。"
-    return f"tkos-world 客户端 {local}，服务端 {server}：请跑 {update_command()}，再重启 Codex / Claude Code。"
+        return f"world 客户端 {local}，服务端 {server}：本机较新，服务端还没换到这一版，不用处理。"
+    return f"world 客户端 {local}，服务端 {server}：请跑 {update_command()}，再重启 Codex / Claude Code。"
 
 
 def server_version(http: httpx.Client) -> str | None:
@@ -124,8 +124,8 @@ def run(url: str, candidates: list[tuple[str, str]], allow_downgrade: bool = Fal
             stream.reconfigure(errors="replace")
     try:
         with httpx.Client(base_url=url.rstrip("/"),
-                          headers={"User-Agent": user_agent("tkos-world-update")},
-                          timeout=120) as http, tempfile.TemporaryDirectory(prefix="tkos-world-update-") as temporary:
+                          headers={"User-Agent": user_agent("world-update")},
+                          timeout=120) as http, tempfile.TemporaryDirectory(prefix="world-update-") as temporary:
             rejected = []
             for source, credential in candidates:  # 下载 wheel 沿用最后设上的这一枚
                 http.headers["Authorization"] = f"Bearer {credential}"
@@ -134,59 +134,59 @@ def run(url: str, candidates: list[tuple[str, str]], allow_downgrade: bool = Fal
                     break
                 rejected.append(source)
             if response.status_code == 401:
-                print(f"tkos-world update：HTTP 401，{'、'.join(rejected)} 里的凭证都被拒。换成维护方新发的那一枚，"
+                print(f"world update：HTTP 401，{'、'.join(rejected)} 里的凭证都被拒。换成维护方新发的那一枚，"
                       "存进 ~/.tkos-world/agent.token，开新终端再跑。", file=sys.stderr)
                 return 1
             if rejected:
-                print(f"tkos-world update：{'、'.join(rejected)} 里的凭证被拒（HTTP 401），这次改用 {source} 里的。"
-                      "失效的那枚别的命令还会读到（命令行与 tkos-gate 先读 TKOS_WORLD_TOKEN，MCP 先读 "
+                print(f"world update：{'、'.join(rejected)} 里的凭证被拒（HTTP 401），这次改用 {source} 里的。"
+                      "失效的那枚别的命令还会读到（命令行与 world-gate 先读 TKOS_WORLD_TOKEN，MCP 先读 "
                       "TKOS_WORLD_AGENT_TOKEN），请改掉被拒的那一处，开新终端。", file=sys.stderr)
             if response.status_code != 200:
                 reason = "这个服务还没提供客户端更新" if response.status_code == 404 else response.text[:300]
-                print(f"tkos-world update：HTTP {response.status_code}，{reason}", file=sys.stderr)
+                print(f"world update：HTTP {response.status_code}，{reason}", file=sys.stderr)
                 return 1
             manifest = response.json()
             name = str(manifest["wheel"])
             if Path(name).name != name or not name.endswith(".whl"):
-                print(f"tkos-world update：清单里的文件名不对：{name[:80]!r}", file=sys.stderr)
+                print(f"world update：清单里的文件名不对：{name[:80]!r}", file=sys.stderr)
                 return 1
             before, after = installed(), str(manifest["version"])
             if after != before and release(after) < release(before) and not allow_downgrade:
-                print(f"tkos-world update：服务端的客户端是 {after}，比本机的 {before} 旧，不降级，什么都没换。"
+                print(f"world update：服务端的客户端是 {after}，比本机的 {before} 旧，不降级，什么都没换。"
                       f"等服务端换到新版再跑；确实要装回旧版，用 {update_command('--allow-downgrade')}", file=sys.stderr)
                 return 2
             if after != before:
                 response = http.get("/v1/world/client/wheel")
                 if response.status_code != 200 or hashlib.sha256(response.content).hexdigest() != manifest["sha256"]:
-                    print(f"tkos-world update：下载的 wheel 与清单对不上（HTTP {response.status_code}），什么都没装。",
+                    print(f"world update：下载的 wheel 与清单对不上（HTTP {response.status_code}），什么都没装。",
                           file=sys.stderr)
                     return 1
                 wheel = Path(temporary) / name
                 wheel.write_bytes(response.content)
                 if not has_pip():
-                    print("tkos-world update：这个 Python 环境里没有 pip，装不了新版本，什么都没换。", file=sys.stderr)
+                    print("world update：这个 Python 环境里没有 pip，装不了新版本，什么都没换。", file=sys.stderr)
                     return 2
                 busy = busy_programs()
                 if busy:
-                    print(f"tkos-world update：{'、'.join(path.name for path in busy)} 正在运行，pip 换不掉它，什么都没装。",
+                    print(f"world update：{'、'.join(path.name for path in busy)} 正在运行，pip 换不掉它，什么都没装。",
                           file=sys.stderr)
-                    if any(path.stem == "tkos-world" for path in busy):
-                        print("关掉 Codex 与 Claude Code 后，在 PowerShell 里改用这一行（不经 tkos-world.exe）：\n"
-                              f'& "{sys.executable}" -m tkos_world_cli.cli update', file=sys.stderr)
+                    if any(path.stem == "world" for path in busy):
+                        print("关掉 Codex 与 Claude Code 后，在 PowerShell 里改用这一行（不经 world.exe）：\n"
+                              f'& "{sys.executable}" -m world_cli.cli update', file=sys.stderr)
                     else:
-                        print("先关掉 Codex 与 Claude Code（它们开着的 tkos-world-mcp 占着它），再跑一次。", file=sys.stderr)
+                        print("先关掉 Codex 与 Claude Code（它们开着的 world-mcp 占着它），再跑一次。", file=sys.stderr)
                     return 2
                 extras = "[mcp]" if util.find_spec("mcp") else ""
                 if pip_install([sys.executable, "-m", "pip", "install", "--upgrade", f"{wheel}{extras}"]) != 0:
-                    print("tkos-world update：pip 没装成。Windows 上先关掉 Codex 与 Claude Code 再跑一次。",
+                    print("world update：pip 没装成。Windows 上先关掉 Codex 与 Claude Code 再跑一次。",
                           file=sys.stderr)
                     return 1
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
-        print(f"tkos-world update：HTTP 面不可达（{exc.__class__.__name__}）。", file=sys.stderr)
+        print(f"world update：HTTP 面不可达（{exc.__class__.__name__}）。", file=sys.stderr)
         return 1
     except (ValueError, KeyError, TypeError) as exc:
-        print(f"tkos-world update：清单或 wheel 不成形（{exc.__class__.__name__}），什么都没装。", file=sys.stderr)
+        print(f"world update：清单或 wheel 不成形（{exc.__class__.__name__}），什么都没装。", file=sys.stderr)
         return 1
-    print(f"tkos-world：{before} → {after}" if after != before else f"tkos-world：已是 {after}")
+    print(f"world：{before} → {after}" if after != before else f"world：已是 {after}")
     print("重启 Codex / Claude Code 后生效。")
     return 0

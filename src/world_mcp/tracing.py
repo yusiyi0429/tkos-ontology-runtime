@@ -80,9 +80,9 @@ LIMIT_BYTES = 64 * 1024
 CONTEXT_LIMIT_BYTES = 2 * 1024 * 1024
 # 本次工具调用的 Span：WorldTools.call_tool 开了 trace 才设，调用结束复位；转发请求时由 REQUEST_HOOKS 开一跳，
 # 带成 X-Request-ID 与 traceparent。
-SPAN: ContextVar["Span | None"] = ContextVar("tkos_world_mcp_span", default=None)
+SPAN: ContextVar["Span | None"] = ContextVar("world_mcp_span", default=None)
 # 转发时放在 httpx 请求 extensions 里的键：ROUTE 是路由模板（Agent 面里 format 之前的路径），_HOP 是钩子开的那一跳。
-ROUTE, _HOP = "tkos_world_mcp.route", "tkos_world_mcp.hop"
+ROUTE, _HOP = "world_mcp.route", "world_mcp.hop"
 # 转发跳名字的前缀：后面是「方法 路由模板」，和 runtime-api 的请求节点区开。
 HOP = "转发"
 _SECRET_KEY = re.compile(r"(?i)token|secret|password|passwd|authorization|cookie|credential|api[_-]?key|private[_-]?key")
@@ -321,7 +321,7 @@ class LangfuseTracer(Tracer):
     def _warn(self, exc: BaseException) -> None:
         if not self.warned:  # 只提示一次：Langfuse 一直不可用时不刷屏
             self.warned = True
-            print(f"tkos-world-mcp: tracing skipped ({exc.__class__.__name__}); tool calls are unaffected.", file=sys.stderr)
+            print(f"world-mcp: tracing skipped ({exc.__class__.__name__}); tool calls are unaffected.", file=sys.stderr)
 
     def start(self, tool: str, arguments: Any, *, kind: str, session: str, principal: str | None,
               client: Mapping[str, str] | None, contract_version: str, channel: str,
@@ -373,13 +373,13 @@ class LangfuseTracer(Tracer):
 
 
 def _off(reason: str) -> Tracer:
-    print(f"tkos-world-mcp: tracing is off: {reason}.", file=sys.stderr)
+    print(f"world-mcp: tracing is off: {reason}.", file=sys.stderr)
     return Tracer()
 
 
 def _release() -> str | None:
     try:
-        return package_metadata.version("tkos-memory-service")
+        return package_metadata.version("world-ontology")
     except package_metadata.PackageNotFoundError:
         return None
 
@@ -425,5 +425,5 @@ def from_env(environ: Mapping[str, str] = os.environ) -> Tracer:
                           tracer_provider=tracer_provider(environ, "world-mcp"), mask=_mask)
     except Exception as exc:  # noqa: BLE001
         return _off(f"the Langfuse client did not start ({exc.__class__.__name__})")
-    print(f"tkos-world-mcp: tracing tool calls to Langfuse at {base_url}.", file=sys.stderr)
+    print(f"world-mcp: tracing tool calls to Langfuse at {base_url}.", file=sys.stderr)
     return LangfuseTracer(client, propagate_attributes)

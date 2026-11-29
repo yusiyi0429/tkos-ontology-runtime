@@ -1,7 +1,7 @@
 import json
 
 from tests.test_world_cli import FakeApi
-from tkos_world_cli.task_writeback import main
+from world_cli.task_writeback import main
 
 
 def test_a_dropped_response_reuses_the_saved_exact_operation_and_keeps_the_receipt(tmp_path, monkeypatch):
@@ -101,7 +101,7 @@ def test_handoff_import_uses_the_persons_configured_entry_and_preserves_an_exist
     monkeypatch.setenv("TKOS_WORLD_API_URL", api.url)
     monkeypatch.setenv("TKOS_WORLD_TOKEN", "synthetic-handoff-token")
     incoming, saved = tmp_path / "handoff.json", tmp_path / "operation.json"
-    packet = {"format": "tkos-task-writeback-handoff/0.1", "scope_id": scope, "input": {"task_id": "task-1"},
+    packet = {"format": "world-task-writeback-handoff/0.1", "scope_id": scope, "input": {"task_id": "task-1"},
               "card": {"status": "requires_confirmation", "command": {"approval_digest": "a" * 64}}}
     incoming.write_text(json.dumps(packet))
     try:

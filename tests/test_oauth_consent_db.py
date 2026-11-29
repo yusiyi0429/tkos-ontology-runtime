@@ -267,7 +267,7 @@ def test_a_claude_code_style_localhost_client_logs_in_without_the_consent_page(s
     _password(seeded, tmp_path)
     claude = _oauth()
     redirect = "http://localhost:47123/callback"
-    client_id = _register(claude, redirects=(redirect,), name="Claude Code (tkos-world)")
+    client_id = _register(claude, redirects=(redirect,), name="Claude Code (world)")
     verifier, pending = _link(claude, client_id, redirect, "claude-state")
     page = claude.get("/oauth/login", params=pending)
     assert "授权码将送到" not in _text(page)  # 登录页只有表单

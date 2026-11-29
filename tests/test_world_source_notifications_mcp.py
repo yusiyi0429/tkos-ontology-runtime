@@ -15,8 +15,8 @@ from mcp.server import Server  # noqa: E402
 from tests.test_task_writeback_db import world, seeded_world  # noqa: E402,F401
 from tests.test_world_source_notifications_db import provider, _bind  # noqa: E402,F401
 from tests.test_world_app_sources_db import _select  # noqa: E402
-from tkos_world_mcp import application, source_notifications  # noqa: E402
-from tkos_world_mcp.tools_v03 import FACE  # noqa: E402
+from world_mcp import application, source_notifications  # noqa: E402
+from world_mcp.tools_v03 import FACE  # noqa: E402
 
 
 pytestmark=[pytest.mark.db,pytest.mark.owner]

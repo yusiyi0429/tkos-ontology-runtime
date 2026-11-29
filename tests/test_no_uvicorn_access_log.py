@@ -1,7 +1,7 @@
 """生产的两个 HTTP 进程都不开 uvicorn 访问日志。
 
 访问日志记原始路径（带对象 id）和查询串，不经运行记录的路由模板与投影；按路径查 404 看 nginx 的访问日志。
-runtime-api 由镜像的 CMD 起，world-mcp 由 tkos-world-mcp-remote 在代码里起；compose 里另写的 uvicorn 命令也要关。不连数据库。
+runtime-api 由镜像的 CMD 起，world-mcp 由 world-mcp-remote 在代码里起；compose 里另写的 uvicorn 命令也要关。不连数据库。
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 import uvicorn
 import yaml
 
-from tkos_world_mcp import remote
+from world_mcp import remote
 
 ROOT = Path(__file__).resolve().parents[1]
 FIX = "加 --no-access-log（代码里起的给 access_log=False）：访问日志会记带对象 id 的原始路径和查询串"

@@ -107,7 +107,7 @@ def main() -> None:
         if result.returncode:
             raise RuntimeError(f"PIP_DOWNLOAD_FAILED:{result.returncode}")
     specs_path.unlink()
-    for old_project_wheel in args.output.glob("tkos_memory_service-*.whl"):
+    for old_project_wheel in args.output.glob("world_ontology-*.whl"):
         old_project_wheel.unlink()
     project = subprocess.run(
         ["uv", "build", "--wheel", "--out-dir", str(args.output), str(ROOT)],
@@ -124,7 +124,7 @@ def main() -> None:
     records = []
     for wheel in wheels:
         digest = sha256(wheel)
-        is_project = wheel.name.startswith(f"tkos_memory_service-{version}-")
+        is_project = wheel.name.startswith(f"world_ontology-{version}-")
         if not is_project and f"sha256:{digest}" not in allowed:
             raise RuntimeError(f"WHEEL_NOT_IN_LOCK:{wheel.name}")
         records.append({"name": wheel.name, "bytes": wheel.stat().st_size,

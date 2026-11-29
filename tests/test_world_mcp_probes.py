@@ -14,7 +14,7 @@ import yaml
 pytest.importorskip("mcp")
 from starlette.testclient import TestClient  # noqa: E402
 
-from tkos_world_mcp.remote import create_app  # noqa: E402
+from world_mcp.remote import create_app  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = ROOT / "deploy" / "offline-release"

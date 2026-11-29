@@ -69,6 +69,6 @@
 | `src/memory_service_runtime/governed/world_v01_registry.py` | `c1bb404ae7cea16f8a04091100186a094fbed3b8b4d43ec16122af15b9277512` |
 | `src/memory_service_runtime/observability.py` | `5ec6728783c41b7961d4e6e77525bd0ada1eef0af37449d02c13685f60aec398` |
 | `src/memory_service_runtime/worker.py` | `af79b585dba4a2d5741b709cd242e469f4b9cd10b75014d7b9715e26f34d612d` |
-| `src/tkos_world_mcp/__init__.py` | `0442f09becb18c325c998425e4d905ca728d15df39c183f2046f943a438ec640` |
-| `src/tkos_world_mcp/cli.py` | `609f23de2969dca00e01e140d368e94886fa9e836e0c8813cf0adabc480d9471` |
-| `src/tkos_world_mcp/server.py` | `68fa55b573656bd9a2af50c5e01aa396c523739385e279b0af75189b4108295d` |
+| `src/world_mcp/__init__.py` | `0442f09becb18c325c998425e4d905ca728d15df39c183f2046f943a438ec640` |
+| `src/world_mcp/cli.py` | `609f23de2969dca00e01e140d368e94886fa9e836e0c8813cf0adabc480d9471` |
+| `src/world_mcp/server.py` | `68fa55b573656bd9a2af50c5e01aa396c523739385e279b0af75189b4108295d` |

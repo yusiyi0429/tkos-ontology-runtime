@@ -241,7 +241,7 @@ def topic_cells(registry=REGISTRY, registry_02=REGISTRY_02):
         'control:rebind_every_object': '每个绑定在 0.2 的 world 对象追加一行绑定到 0.3（版本加一），旧绑定行保留',
         'control:new_objects_bind_0_3': '升级后建的对象直接绑在 0.3（第 1 版）',
         'control:other_scopes_untouched': '升级只动这一个 scope，别的 scope 的绑定与控制面行不变',
-        'control:upgrade_command': '升级命令 tkos-governed-control upgrade-world 一个事务完成五步',
+        'control:upgrade_command': '升级命令 world-control upgrade-world 一个事务完成五步',
         'control:upgrade_control_event': '升级记一条控制面事件，写明对象数、各状态的映射数、带过去的一轮与形成期候选的个数',
         'control:second_upgrade_refused': '第二次升级被拒（干跑也一样）、什么都不写',
         'control:dry_run_writes_nothing': '干跑不写库',
@@ -304,7 +304,7 @@ def topic_cells(registry=REGISTRY, registry_02=REGISTRY_02):
         'agent_face:tools': 'MCP 的 0.3 工具清单是登记的 agent_face（五读八写，与 0.2 同名）加契约之外的事件检索与等我记的门',
         'agent_face:read': '经 MCP 读已升级 scope 的对象，读到升级前的状态',
         'agent_face:write': '经 MCP 以 0.3 写入（带写入声明），交付即关闭',
-        'agent_face:cli': '命令行 tkos-world 的 0.3 面',
+        'agent_face:cli': '命令行 world 的 0.3 面',
         'agent_face:auto_follows_the_scope': '契约版本设 auto 的客户端跟着 scope：升级前声明 0.2，升级后声明 0.3',
         'agent_face:pinned_0_2_refused': '写死 0.2 的客户端在升级后写入被服务端拒，什么都没写进去',
     }
@@ -657,7 +657,7 @@ UNVERIFIED = [
     '0.2 的主题格（重复与迟记、组件与引用、分组读投影、列对象与外部引用、Issue 流转的其余各格）不在本矩阵重新铺格：0.3 的这些'
     '模块逐字复制自 0.2，差别逐个列在 tests/test_world_v03_copies.py，由 0.2 矩阵锁版时验收。',
     '取上下文里待带入问题的跨版本失效判断、0.1 对象在 0.3 读侧的视图：没有在 HTTP 上驱动。',
-    'Agent 面：命令行与 MCP 经安装后的命令入口在本机打真 API；同事机器上已装的客户端与 skill 的升级（tkos-world update）、'
+    'Agent 面：命令行与 MCP 经安装后的命令入口在本机打真 API；同事机器上已装的客户端与 skill 的升级（world update）、'
     'Codex 桌面版的定时任务、Windows：没有驱动。',
 ]
 

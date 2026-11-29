@@ -49,7 +49,7 @@ def _validate_personal_command(command):
     params = command.params.model_dump(mode="json", exclude_none=True)
     if params.get("on_behalf_of") is not None:
         raise ValueError("The personal application does not approve an operation on behalf of someone else.")
-    # Preserve the existing tkos-gate dialogue checks, not a new general change-reason policy.
+    # Preserve the existing world-gate dialogue checks, not a new general change-reason policy.
     if command.action_type in {"world_reopen", "world_cancel"} or params.get("outcome") == "returned":
         if not (params.get("content") or {}).get("text", "").strip():
             raise ValueError("Returning, reopening or cancelling states its reason in content.text.")

@@ -1,4 +1,4 @@
-"""tkos-world：在命令行里读写业务世界（tkos.world/0.1、0.2、0.3），HTTP 面的薄封装。
+"""world：在命令行里读写业务世界（tkos.world/0.1、0.2、0.3），HTTP 面的薄封装。
 
 持一枚凭证，把子命令转发到现有 HTTP 面，返回原样打到标准输出；不连数据库、不判权、不补目标、不重试。
 只做 Agent 面，与 MCP 选同一契约版本时暴露的操作相同，TKOS_WORLD_CONTRACT_VERSION 选版本，默认 auto（同远程 MCP；
@@ -52,9 +52,9 @@ CONTRACT_V03 = "tkos.world/0.3"
 # 各自覆盖整个 scope（契约 0.3 第 1.1 节）；0.1 对象、空 scope 认不出，不猜。
 AUTO = "auto"
 FOLLOWED = (CONTRACT_V02, CONTRACT_V03)
-# Agent 面的三个写动作，与 tkos-world-mcp 一致；其余动作不暴露。
+# Agent 面的三个写动作，与 world-mcp 一致；其余动作不暴露。
 AGENT_ACTIONS = ("world_record_event", "world_refresh_state", "world_revise_object")
-# 0.2 Agent 面的写动作，与 tkos-world-mcp 选 0.2 时一致；提出问题、路由问题、退回形成随 #61 加入。
+# 0.2 Agent 面的写动作，与 world-mcp 选 0.2 时一致；提出问题、路由问题、退回形成随 #61 加入。
 AGENT_ACTIONS_V02 = AGENT_ACTIONS + ("world_start", "world_deliver", "world_raise_issue", "world_route_issue",
                                      "world_return_issue")
 # 子命令 -> (路径后缀, 查询参数)。
@@ -66,7 +66,7 @@ _LIST_QUERY = ("unit_id", "domain_id", "type", "period", "external_system", "ext
 # （票 #93），要用直接打 HTTP。0.2 另有列对象，不带对象 id。
 _READS_V02 = {**{name: read for name, read in _READS.items() if name != "children"}, "list": (None, _LIST_QUERY)}
 # 事件检索（#201，ADR-0012）的查询参数，与 HTTP 面同名；子命令的选项是它们的连字符写法。它不在契约的 Agent 面上，
-# 同 tkos-world-mcp 只加在 0.3 上；auto 的读不看 scope 的版本，也有它。
+# 同 world-mcp 只加在 0.3 上；auto 的读不看 scope 的版本，也有它。
 _FIND_QUERY = ("category", "occurred_from", "occurred_to", "subject", "principal", "on_behalf_of", "cites", "q", "limit",
                "cursor")
 # 等我记的门（#204，ADR-0013）同样在锁版契约之外、只在 0.3 上：GET /v1/world/gates/pending，不带对象 id。
@@ -80,7 +80,7 @@ FACES = {CONTRACT_VERSION: (AGENT_ACTIONS, _READS), CONTRACT_V02: (AGENT_ACTIONS
 def scope_contract(http: httpx.Client) -> tuple[str | None, httpx.Response]:
     """auto 用：列一个对象（GET /v1/world/objects?limit=1），取它绑定的契约版本。原地升级在一个事务里把 scope 的
     全部 world 对象追加绑定到 0.3（契约 0.3 第 1.1 节），所以任一对象的版本就是这个 scope 的。认不出（HTTP 面拒绝、
-    没有对象、不是 0.2 或 0.3、答复不成形）时版本为 None，连同答复交回，由调用方决定怎样报。tkos-world-mcp 也用它。"""
+    没有对象、不是 0.2 或 0.3、答复不成形）时版本为 None，连同答复交回，由调用方决定怎样报。world-mcp 也用它。"""
     response = http.get("/v1/world/objects", params={"limit": 1})
     return listed_contract(response), response
 
@@ -117,7 +117,7 @@ def _parser(version: str = AUTO) -> argparse.ArgumentParser:
     actions, reads = FACES[version]
     title = "tkos.world（写入跟随 scope 的契约版本）" if version == AUTO else version
     parser = argparse.ArgumentParser(
-        prog="tkos-world", description=f"{title} 业务世界的命令行（HTTP 面的薄封装）。"
+        prog="world", description=f"{title} 业务世界的命令行（HTTP 面的薄封装）。"
         "环境变量 TKOS_WORLD_API_URL 给 HTTP 面的地址，TKOS_WORLD_TOKEN 给凭证，"
         "TKOS_WORLD_CONTRACT_VERSION 选契约版本（tkos.world/0.1、tkos.world/0.2、tkos.world/0.3，"
         "或 auto 跟随 scope；默认 auto）。")
@@ -179,7 +179,7 @@ def _parser(version: str = AUTO) -> argparse.ArgumentParser:
     act.add_argument("--reason", required=True, help="写入理由，进审计")
     act.add_argument("--idempotency-key", help="幂等键，不给则生成；重放同一条命令时带上原来的键")
     act.add_argument("--prepare-only", action="store_true", help="只做 prepare，不提交")
-    updating = commands.add_parser("update", help="从 HTTP 面取它正在跑的 tkos-world（命令行与本机 MCP）装到本机")
+    updating = commands.add_parser("update", help="从 HTTP 面取它正在跑的 world（命令行与本机 MCP）装到本机")
     updating.add_argument("--allow-downgrade", action="store_true",
                           help="服务端的版本比本机低时也装（默认拒绝，什么都不换）")
     commands.add_parser("whoami", help="这枚凭证是谁的：主体、访问级别与到期时间、scope、当前生效的角色指派")
@@ -224,10 +224,10 @@ def _undetermined(response: httpx.Response) -> int:
     对象时退出码 2，要显式选版本。"""
     if response.status_code != 200:
         _print(response)
-        print(f"tkos-world: HTTP {response.status_code} while telling this scope's contract version for "
+        print(f"world: HTTP {response.status_code} while telling this scope's contract version for "
               "TKOS_WORLD_CONTRACT_VERSION=auto; nothing written.", file=sys.stderr)
         return 1
-    print("tkos-world: TKOS_WORLD_CONTRACT_VERSION=auto found no object bound to tkos.world/0.2 or tkos.world/0.3 "
+    print("world: TKOS_WORLD_CONTRACT_VERSION=auto found no object bound to tkos.world/0.2 or tkos.world/0.3 "
           "in this scope; set the version explicitly. Nothing written.", file=sys.stderr)
     return 2
 
@@ -235,7 +235,7 @@ def _undetermined(response: httpx.Response) -> int:
 def main(argv: list[str] | None = None) -> int:
     version = os.environ.get("TKOS_WORLD_CONTRACT_VERSION", "").strip() or AUTO
     if version not in FACES:
-        print(f"tkos-world: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join(FACES)}, not {version[:40]!r}.",
+        print(f"world: TKOS_WORLD_CONTRACT_VERSION must be {' or '.join(FACES)}, not {version[:40]!r}.",
               file=sys.stderr)
         return 2
     parser = _parser(version)
@@ -248,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
         from . import update
         url, candidates = os.environ.get("TKOS_WORLD_API_URL", "").strip(), update.credentials()
         if not url or not candidates:
-            print("tkos-world update：要有 TKOS_WORLD_API_URL 与凭证（TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN "
+            print("world update：要有 TKOS_WORLD_API_URL 与凭证（TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN "
                   "或 ~/.tkos-world/agent.token）。", file=sys.stderr)
             return 2
         return update.run(url, candidates, allow_downgrade=args.allow_downgrade)
@@ -258,12 +258,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("on_behalf_of: recording on someone's behalf goes through the HTTP API only, not the Agent face")
     url, token = os.environ.get("TKOS_WORLD_API_URL", "").strip(), os.environ.get("TKOS_WORLD_TOKEN", "").strip()
     if not url or not token:
-        print("tkos-world needs TKOS_WORLD_API_URL and TKOS_WORLD_TOKEN.", file=sys.stderr)
+        print("world needs TKOS_WORLD_API_URL and TKOS_WORLD_TOKEN.", file=sys.stderr)
         return 2
     committing = None  # 已发出 commit 时的幂等键：此后不可达，写入可能已经提交
     try:
         with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}",
-                          "User-Agent": user_agent("tkos-world")}, timeout=60) as http:
+                          "User-Agent": user_agent("world")}, timeout=60) as http:
             if args.command != "act":
                 response = _read(http, args)
             else:
@@ -283,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
                         versions = None
                     if not isinstance(versions, list):
                         _print(response)
-                        print("tkos-world: prepare answered without expected_versions; nothing committed.",
+                        print("world: prepare answered without expected_versions; nothing committed.",
                               file=sys.stderr)
                         return 1
                     committing = body["idempotency_key"]
@@ -291,11 +291,11 @@ def main(argv: list[str] | None = None) -> int:
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         hint = (f"; the write may have been committed, replay it with --idempotency-key {committing}"
                 if committing else "")
-        print(f"tkos-world: HTTP API unreachable ({exc.__class__.__name__}){hint}.", file=sys.stderr)
+        print(f"world: HTTP API unreachable ({exc.__class__.__name__}){hint}.", file=sys.stderr)
         return 1
     _print(response)
     if response.status_code >= 400:
-        print(f"tkos-world: HTTP {response.status_code}", file=sys.stderr)
+        print(f"world: HTTP {response.status_code}", file=sys.stderr)
         return 1
     return 0
 

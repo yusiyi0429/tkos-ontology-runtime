@@ -117,8 +117,8 @@ cursor 是不透明书签，绑定 endpoint、身份、scope、分组、basis、
 # Python 打包（wheel 内含 memory_service_app/dashboard_dist）
 uv build
 python3 scripts/verify_dashboard_assets.py \
-  --archive dist/tkos_memory_service-<version>-py3-none-any.whl \
-  --archive dist/tkos_memory_service-<version>.tar.gz
+  --archive dist/world_ontology-<version>-py3-none-any.whl \
+  --archive dist/world_ontology-<version>.tar.gz
 ```
 
 启用 facade（示例；token 文件路径必须私有）：

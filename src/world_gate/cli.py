@@ -1,13 +1,13 @@
-"""tkos-gate：要本人授权的写入（#217、#223；ADR-0014、ADR-0015、ADR-0016）。
+"""world-gate：要本人授权的写入（#217、#223；ADR-0014、ADR-0015、ADR-0016）。
 
 记门（承诺、确认、复盘确认，Strategy 的一轮，Task 的三道门，标记核心战役）、确认完成、重开、取消、建对象、指派、
-登记与撤销委托用的命令。它和 tkos-world、tkos-world-mcp 同在一个包里，但不属于 Agent 面（契约 0.3 第 9.3 节）。
+登记与撤销委托用的命令。它和 world、world-mcp 同在一个包里，但不属于 Agent 面（契约 0.3 第 9.3 节）。
 三种用法：
 - 本人模式（ADR-0014）：在终端里由本人运行；凭证在运行时粘贴（不回显）；粘贴后先查 whoami，必须是人、完整权限；
   写入先 prepare、列出摘要，本人输入 y 才提交。
 - 对话里确认（ADR-0016，一人一枚人凭证）：本人已在这一轮对话里明说「确认」，由 Agent 加 --confirmed <本人的原话>
   运行。不要终端、不问 y；凭证从存好的地方读（TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token，
-  依次取，同 tkos-world update），whoami 必须是人、完整权限。门事件的内容里写上本人的原话。
+  依次取，同 world update），whoami 必须是人、完整权限。门事件的内容里写上本人的原话。
 - 代记模式（ADR-0015）：用 Agent 自己凭证的（例如天枢那样的服务主体）加 --for <本人主体 id> --record <在哪里
   确认的> 运行；whoami 必须是 Agent、完整权限；请求带 on_behalf_of（被代记的人、外部记录 id、外部确认时刻＝运行
   时刻，截到整秒）。服务端按本人登记给这个 Agent 的委托与本人的角色判权。只管承诺、确认与复盘确认。
@@ -15,29 +15,29 @@
 事件 id 与回执 id。
 
 用法（地址取 --api，不给就取环境变量 TKOS_WORLD_API_URL）：
-  tkos-gate list                                      等我记的门（服务端要有 GET /v1/world/gates/pending）
-  tkos-gate show <对象 id>                             对象的当前内容、进行中的一轮与最新快照里的候选
-  tkos-gate commit <对象 id>@<版本> [--from-snapshot | --candidate-file <文件>] [--note <文字>]
-  tkos-gate confirm <对象 id>@<版本> (--accept | --return --note <理由>)  周期目标、Mission、长期目标、Strategy
-  tkos-gate confirm-review <快照 id>@<版本> [--note <文字>]
-  tkos-gate open-round <Strategy id>@<版本> --to <主体 id,…> [--candidate-file <文件>]   指定 Strategy 本轮责任人
-  tkos-gate agree <Strategy id>@<版本> [--note <文字>]                      记 Agreement
-  tkos-gate mark-core <Mission id>@<版本> [--note <理由>]                   标记核心战役（关注）
-  tkos-gate confirm-plan <Task id>@<版本> [--note <文字>]                   确认 Task 计划
-  tkos-gate confirm-change <Task id>@<版本> [--note <文字>]                 确认 Task 改动
-  tkos-gate confirm-checkpoint <Task id>@<版本> --checkpoint <治理点组件引用> --purpose <原始目的>
+  world-gate list                                      等我记的门（服务端要有 GET /v1/world/gates/pending）
+  world-gate show <对象 id>                             对象的当前内容、进行中的一轮与最新快照里的候选
+  world-gate commit <对象 id>@<版本> [--from-snapshot | --candidate-file <文件>] [--note <文字>]
+  world-gate confirm <对象 id>@<版本> (--accept | --return --note <理由>)  周期目标、Mission、长期目标、Strategy
+  world-gate confirm-review <快照 id>@<版本> [--note <文字>]
+  world-gate open-round <Strategy id>@<版本> --to <主体 id,…> [--candidate-file <文件>]   指定 Strategy 本轮责任人
+  world-gate agree <Strategy id>@<版本> [--note <文字>]                      记 Agreement
+  world-gate mark-core <Mission id>@<版本> [--note <理由>]                   标记核心战役（关注）
+  world-gate confirm-plan <Task id>@<版本> [--note <文字>]                   确认 Task 计划
+  world-gate confirm-change <Task id>@<版本> [--note <文字>]                 确认 Task 改动
+  world-gate confirm-checkpoint <Task id>@<版本> --checkpoint <治理点组件引用> --purpose <原始目的>
             --evidence <实际证据> --risk <剩余风险> --fallback <替代或恢复措施> [--note <文字>]   确认治理点变更
-  tkos-gate complete <对象 id>@<版本> (--cite <引用> | --link <链接>)… [--note <文字>]   确认完成（Mission、Task）
-  tkos-gate reopen <对象 id>@<版本> (--cite <引用> | --link <链接>)… --note <理由>
-  tkos-gate cancel <对象 id>@<版本> --note <理由>
-  tkos-gate create <类型> --domain <分区 id> --payload <载荷文件>      建对象，例如照飞书的卡建 Mission
-  tkos-gate assign <对象 id>@<版本> --to <主体 id>                    指派责任人，例如 Mission 的 Owner
-  tkos-gate delegate --to <服务主体 id> --families <族,…> --domains <分区 id,…> --until <到期时刻>
-  tkos-gate revoke-delegation <登记事件 id>
+  world-gate complete <对象 id>@<版本> (--cite <引用> | --link <链接>)… [--note <文字>]   确认完成（Mission、Task）
+  world-gate reopen <对象 id>@<版本> (--cite <引用> | --link <链接>)… --note <理由>
+  world-gate cancel <对象 id>@<版本> --note <理由>
+  world-gate create <类型> --domain <分区 id> --payload <载荷文件>      建对象，例如照飞书的卡建 Mission
+  world-gate assign <对象 id>@<版本> --to <主体 id>                    指派责任人，例如 Mission 的 Owner
+  world-gate delegate --to <服务主体 id> --families <族,…> --domains <分区 id,…> --until <到期时刻>
+  world-gate revoke-delegation <登记事件 id>
   写入的命令加 --confirmed "<本人的原话>" 是对话里确认；commit、confirm、confirm-review 加 --for <本人主体 id>
   --record <外部记录 id> 是代记模式。记门时这道门回应了一条「请求」外部事件的（#208），加 --request <请求事件 id>，
   门事件的内容就引用它（开一轮、建对象、指派、委托没有这个选项）。
-Windows 上用 python -m tkos_world_gate，参数相同。
+Windows 上用 python -m world_gate，参数相同。
 
 <版本> 是对象的 business.version（show 里的「第 N 版」），也就是你看过的那一版内容；对象现在不是这一版就停下。
 提交时的 expected_version 现读对象版本（object_version）再填：门会让它加一，内容版本不变（#149）。
@@ -60,10 +60,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from tkos_world_cli import user_agent
+from world_cli import user_agent
 
 CONTRACT = "tkos.world/0.3"
-KEY_PREFIX = "tkos-gate:"
+KEY_PREFIX = "world-gate:"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 PINNED = re.compile(rf"^({UUID})@([1-9][0-9]*)$")
 EVENT = re.compile(rf"^(?:event:)?({UUID})$")
@@ -110,13 +110,13 @@ HINTS = {401: "凭证不对或已过期：请确认粘贴的是你本人凭证�
          403: "这枚凭证不能记这一道：谁能记由服务端按角色判。",
          409: "对象刚被改过、状态不允许，或者这一道已经记过：先用 show 看现在的样子。",
          422: "请求没被接受：请把这几行发给维护方。"}
-PROXY_PREFIX = "tkos-gate-proxy:"
+PROXY_PREFIX = "world-gate-proxy:"
 PROXY_HINTS = {403: "没有能用的委托：本人要先在终端里用本人模式把「门」这一族、这个分区委托给这个 Agent"
-                    "（tkos-gate delegate --to <这个 Agent 的主体 id> --families gate …），或者本人直接用本人模式记这一道。",
+                    "（world-gate delegate --to <这个 Agent 的主体 id> --families gate …），或者本人直接用本人模式记这一道。",
                422: "请求没被接受：如果说的是外部确认时刻晚于记录时刻，是本机时钟比服务端快，校准时间后重跑；"
                     "其余请把这几行发给维护方。"}
 RECORD_LIMIT = 256
-CHAT_PREFIX = "tkos-gate-chat:"
+CHAT_PREFIX = "world-gate-chat:"
 CHAT_HINTS = {401: "存好的凭证不对或已过期：换成维护方发给你的那一枚（TKOS_WORLD_TOKEN 或 ~/.tkos-world/agent.token）。",
               403: "这枚凭证不能做这一项：谁能做由服务端按本人的角色判（例如 Mission 的 Owner 只有所属周期目标的 DRI 能指派）。"}
 CONFIRMED_LIMIT = 500
@@ -272,7 +272,7 @@ def request(action: str, target: dict | None, params: dict, key: str, *, proxy: 
             chat: bool = False) -> dict:
     how = " 代记" if proxy else "（对话里确认）" if chat else ""
     return {"action_type": action, "contract_version": CONTRACT, "target": target, "expected_versions": [],
-            "idempotency_key": key, "reason": f"tkos-gate{how}：{NAMES[action]}", "params": params}
+            "idempotency_key": key, "reason": f"world-gate{how}：{NAMES[action]}", "params": params}
 
 
 def stable(params: dict) -> dict:
@@ -308,7 +308,7 @@ def same_request(pending: dict, body: dict) -> bool:
 
 def command_for(action: str, object_id: str, version: int, outcome: str | None, api: str | None) -> str | None:
     """「等我记的门」里能记的一项，给出对应的一整行命令；还没有命令的门（例如再确认）给 None。"""
-    head = "tkos-gate" + (f" --api {api}" if api else "")
+    head = "world-gate" + (f" --api {api}" if api else "")
     pin = f"{object_id}@{version}"
     if action in COMMIT.values():
         return f"{head} commit {pin}"
@@ -333,7 +333,7 @@ class Http:
                                           data=None if body is None else json.dumps(body).encode("utf-8"))
         request_.add_header("Content-Type", "application/json")
         request_.add_header("Authorization", "Bearer " + self.token)
-        request_.add_header("User-Agent", user_agent("tkos-gate"))
+        request_.add_header("User-Agent", user_agent("world-gate"))
         try:
             with urllib.request.urlopen(request_, timeout=60) as response:
                 return response.status, json.loads(response.read() or b"null")
@@ -426,7 +426,7 @@ class Gate:
         view = self.get(f"/v1/world/objects/{object_id}")
         version = (view.get("protocol") or {}).get("contract_version")
         if version != CONTRACT:
-            fail(f"对象绑定的契约版本是 {version}：tkos-gate 只认 {CONTRACT}")
+            fail(f"对象绑定的契约版本是 {version}：world-gate 只认 {CONTRACT}")
         return view
 
     def pinned_view(self, text: str, actions: dict[str, str]) -> tuple[dict, str]:
@@ -610,7 +610,7 @@ class Gate:
                     label = f"（{OUTCOMES.get(outcome['outcome'], outcome['outcome'])}）" if outcome["outcome"] else ""
                     if outcome["recordable"]:
                         line = command_for(gate["action"], obj["object_id"], obj["version"], outcome["outcome"], self.api)
-                        self.say(f"    能记{label}：" + (line or "tkos-gate 还没有这道门的命令"))
+                        self.say(f"    能记{label}：" + (line or "world-gate 还没有这道门的命令"))
                         continue
                     for blocked in outcome["blocked_by"]:
                         waits = "；".join(f"等「{wait['object']['title']}」的{wait['gate']['display_name']}"
@@ -844,7 +844,7 @@ def chat_option(command: argparse.ArgumentParser) -> None:
 
 def stored_token() -> str:
     """一人一枚人凭证（ADR-0016）：依次取 TKOS_WORLD_TOKEN、TKOS_WORLD_AGENT_TOKEN、~/.tkos-world/agent.token
-    （同 tkos-world update）；不打印。"""
+    （同 world update）；不打印。"""
     for name in ("TKOS_WORLD_TOKEN", "TKOS_WORLD_AGENT_TOKEN"):
         token = os.environ.get(name, "").strip()
         if token:
@@ -872,7 +872,7 @@ def agent_token() -> str:
 
 
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="tkos-gate", description="要本人授权的写入：本人在终端里粘贴凭证、按 y"
+    root = argparse.ArgumentParser(prog="world-gate", description="要本人授权的写入：本人在终端里粘贴凭证、按 y"
                                    "（ADR-0014）；本人在对话里确认后，由 Agent 加 --confirmed 用存好的本人凭证运行"
                                    "（ADR-0016）；或由用自己凭证的 Agent 加 --for、--record 按委托代记（ADR-0015）")
     root.add_argument("--api", help="服务地址，不给就取环境变量 TKOS_WORLD_API_URL")

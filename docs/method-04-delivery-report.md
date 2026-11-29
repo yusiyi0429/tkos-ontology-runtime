@@ -1,10 +1,10 @@
-# tkos.method/0.4 ＋ tkos.workspace/0.2 交付报告（最终证据）
+# world.method/0.4 ＋ world.workspace/0.2 交付报告（最终证据）
 
 状态：**本地受控链已完成并经 root 独立验证**（浏览器人类链 + controlled Co-agent HTTP/DB）；迁移 replay PASS，该轮验收使用 `index-CvwLgGIZ.js`，后续地图整合见 [地图记录验收](acceptance/map-records.md)；真实业务模型与 Clark 未运行；**未发布、未部署**。仅 mock/fixture 断言不构成独立验收；受控 Agent 的 HTTP/DB 独立验收计入 Runtime API 证据，只不代表真实模型验收。
 
 ## 交付内容（B0–B5）
 
-- **契约与地图**：`docs/contracts/tkos-method-0.4.md`、`docs/contracts/tkos-workspace-0.2.md`、`docs/method-04-acceptance-matrix.md`；B1 方法地图/业务定义视图与 44 项来源快照。
+- **契约与地图**：`docs/contracts/method-0.4.md`、`docs/contracts/workspace-0.2.md`、`docs/method-04-acceptance-matrix.md`；B1 方法地图/业务定义视图与 44 项来源快照。
 - **workspace/0.2**：无业务锚点独立来源场景、来源身份/版本/更正/撤回、精确分享无遍历、默认私有与来源围栏、不可变 Context 快照与当前授权重查、Agent 自建 Context/run、引用草稿与 draft decision、commit/retry/get 撤权不恢复正文与自由文本；迁移 `0026_workspace_sources_v02.sql` 与 `0028_workspace_v02_grant_repair.sql` 已应用（0028 修复授权镜像；编号重复 0028 与 pi#3 文件名不同，均保留）。
 - **method/0.4**：CEO Agent 直接 issue/reframe/associate、Agreement 全体精确确认、正式更新链、Battlefield+Domain、M1B 多 PCO 候选/承诺/整组激活、State 与 PeriodReview、问题移交原子性；无执行/验收副作用。
 - **工作台与伙伴材料**：会话 facade（prepare/get/list/commit/retry、原信封恢复、CSRF/Origin/no-store）、全部人类动作 typed 表单与选择器/完整预览、`docs/runtime-governance-openapi.json`、`docs/runtime-workspace-v02-openapi.json`、`docs/partner-ui-event-mapping.md`、`docs/workspace-v02-integration.md`。
@@ -61,6 +61,6 @@
 
 ## 相关文档
 
-- 契约：[method 0.4](contracts/tkos-method-0.4.md)、[workspace 0.2](contracts/tkos-workspace-0.2.md)
+- 契约：[method 0.4](contracts/method-0.4.md)、[workspace 0.2](contracts/workspace-0.2.md)
 - 接入：[workspace 0.2 集成](workspace-v02-integration.md)、[工作台](runtime-governance-workbench.md)、[UI 事件映射](partner-ui-event-mapping.md)
 - 验收：[验收矩阵](method-04-acceptance-matrix.md)、[workspace 0.2 runner 说明](../acceptance/workspace_v02/README.md)

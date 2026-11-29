@@ -1,4 +1,4 @@
--- 0028: repair tkos.workspace/0.2 runtime grants (0026 follow-up).
+-- 0028: repair world.workspace/0.2 runtime grants (0026 follow-up).
 --
 -- 0026 granted SELECT, INSERT on the new 0.2 tables to every role that held
 -- SELECT on gov_workspace_events. That could promote a read-only reporting or

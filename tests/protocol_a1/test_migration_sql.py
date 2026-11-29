@@ -44,7 +44,7 @@ def test_pinned_hashes_embedded_match_profile_constants():
     text = _text()
     assert profile.LEGACY_PROFILE_CANONICAL_HASH in text
     assert profile.CONTRACT_A_MAIN_CONTRACT_SHA256 in text
-    assert "93c5278a70c70af453e2f86c6d2b298caefe15b1e14b736c006c817c8a182598" in text
+    assert "b3e1d8eab1094ba24f22578f61a893ac4f8d50e90c048b09f9addf0ee196eac8" in text
 
 
 def test_embedded_json_literals_equal_python_constants():
@@ -64,7 +64,7 @@ def test_b08_fail_closed_guards():
     assert "IF NOT (prow.schema_version" not in text
     assert "IF NOT gov_control_plane_on()" not in text
     assert "IS NOT DISTINCT FROM 'on'" in text
-    assert "IS NOT DISTINCT FROM 'tkos-runtime-a1'" in text
+    assert "IS NOT DISTINCT FROM 'world-runtime-a1'" in text
 
 
 def test_no_secrets_or_host_absolute_paths():

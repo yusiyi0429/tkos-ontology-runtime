@@ -1,4 +1,4 @@
-"""world：在命令行里读写业务世界（tkos.world/0.1、0.2、0.3），HTTP 面的薄封装。
+"""world：在命令行里读写业务世界（world/0.1、0.2、0.3），HTTP 面的薄封装。
 
 持一枚凭证，把子命令转发到现有 HTTP 面，返回原样打到标准输出；不连数据库、不判权、不补目标、不重试。
 只做 Agent 面，与 MCP 选同一契约版本时暴露的操作相同，WORLD_CONTRACT_VERSION 选版本，默认 auto（同远程 MCP；
@@ -29,7 +29,7 @@ update 从 HTTP 面取它正在跑的这个包装到本机（两个 skill 已并
 
 退出码：0 成功；1 HTTP 面拒绝或不可达；2 用法或环境变量不对（含不认识的契约版本，以及 auto 在 scope 里认不出版本）。
 环境变量：WORLD_API_URL（HTTP 面的地址）、WORLD_TOKEN（Bearer 凭证，不从命令行参数读）、
-WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）。
+WORLD_CONTRACT_VERSION（契约版本，world/0.1、world/0.2、world/0.3 或 auto，默认 auto）。
 """
 from __future__ import annotations
 
@@ -45,9 +45,9 @@ import httpx
 
 from . import user_agent
 
-CONTRACT_VERSION = "tkos.world/0.1"  # 0.1 的版本名；不设 WORLD_CONTRACT_VERSION 时是 AUTO，不是它
-CONTRACT_V02 = "tkos.world/0.2"
-CONTRACT_V03 = "tkos.world/0.3"
+CONTRACT_VERSION = "world/0.1"  # 0.1 的版本名；不设 WORLD_CONTRACT_VERSION 时是 AUTO，不是它
+CONTRACT_V02 = "world/0.2"
+CONTRACT_V03 = "world/0.3"
 # 跟随 scope：写入时按 scope 里对象绑定的版本声明，只解析成这两版——原地升级一个事务切换整个 scope，这两版的写入
 # 各自覆盖整个 scope（契约 0.3 第 1.1 节）；0.1 对象、空 scope 认不出，不猜。
 AUTO = "auto"
@@ -115,11 +115,11 @@ def _json(value: str) -> Any:
 
 def _parser(version: str = AUTO) -> argparse.ArgumentParser:
     actions, reads = FACES[version]
-    title = "tkos.world（写入跟随 scope 的契约版本）" if version == AUTO else version
+    title = "world（写入跟随 scope 的契约版本）" if version == AUTO else version
     parser = argparse.ArgumentParser(
         prog="world", description=f"{title} 业务世界的命令行（HTTP 面的薄封装）。"
         "环境变量 WORLD_API_URL 给 HTTP 面的地址，WORLD_TOKEN 给凭证，"
-        "WORLD_CONTRACT_VERSION 选契约版本（tkos.world/0.1、tkos.world/0.2、tkos.world/0.3，"
+        "WORLD_CONTRACT_VERSION 选契约版本（world/0.1、world/0.2、world/0.3，"
         "或 auto 跟随 scope；默认 auto）。")
     commands = parser.add_subparsers(dest="command", required=True, metavar="<command>")
     get = commands.add_parser("get", help="取对象：块、属性、关系引用、生命周期、最新状态快照")
@@ -227,7 +227,7 @@ def _undetermined(response: httpx.Response) -> int:
         print(f"world: HTTP {response.status_code} while telling this scope's contract version for "
               "WORLD_CONTRACT_VERSION=auto; nothing written.", file=sys.stderr)
         return 1
-    print("world: WORLD_CONTRACT_VERSION=auto found no object bound to tkos.world/0.2 or tkos.world/0.3 "
+    print("world: WORLD_CONTRACT_VERSION=auto found no object bound to world/0.2 or world/0.3 "
           "in this scope; set the version explicitly. Nothing written.", file=sys.stderr)
     return 2
 

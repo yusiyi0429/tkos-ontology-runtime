@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from acceptance.runtime.client import Client
 
-CONTRACT = 'tkos.world/0.1'
+CONTRACT = 'world/0.1'
 
 
 class Flow:

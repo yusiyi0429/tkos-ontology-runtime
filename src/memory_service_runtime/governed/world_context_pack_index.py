@@ -15,7 +15,7 @@ from . import canon
 
 def content_digest(pack: dict[str, Any], plan: dict[str, Any], coverage: dict[str, Any],
                    budget: dict[str, Any]) -> str:
-    """整包的摘要：包表的四列合起来按 tkos-json-v1 算。清理前用它核对库里的包没变，也能核对一份库外副本是不是原包。"""
+    """整包的摘要：包表的四列合起来按 world-json-v1 算。清理前用它核对库里的包没变，也能核对一份库外副本是不是原包。"""
     return canon.digest({"pack": pack, "plan": plan, "coverage": coverage, "budget": budget})
 
 

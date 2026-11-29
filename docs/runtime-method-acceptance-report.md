@@ -1,6 +1,6 @@
 # M1A＋M1B 底座 API 独立验收报告
 
-2026-09-11，本轮确定范围的 `tkos.method/0.1` API 已通过本地独立验收：**18/18 组、98/98 条必需检查、8/8 个环境门槛**。完整运行执行 967 次真实 HTTP 请求，包含 60 个预期拒绝响应和 2 个受控事务故障响应；全部业务场景、权限、并发、恢复和兼容检查完成。
+2026-09-11，本轮确定范围的 `world.method/0.1` API 已通过本地独立验收：**18/18 组、98/98 条必需检查、8/8 个环境门槛**。完整运行执行 967 次真实 HTTP 请求，包含 60 个预期拒绝响应和 2 个受控事务故障响应；全部业务场景、权限、并发、恢复和兼容检查完成。
 
 这是合成人员和受控 Agent 输出下的真实 HTTP、PostgreSQL 和原始证据存储验收。专业研究质量、企业实际经营效果、Clark 页面和生产环境不属于这个通过结论。
 
@@ -8,7 +8,7 @@
 
 - M1A：L4 运行设计 revision 21。
 - M1B：L5 revision 837。
-- 新协议：`tkos.method/0.1`，使用独立、哈希固定的联合 Profile；旧 Contract-A 0.1 与 legacy 按各自规则解释。
+- 新协议：`world.method/0.1`，使用独立、哈希固定的联合 Profile；旧 Contract-A 0.1 与 legacy 按各自规则解释。
 - 开发分支：`codex/runtime-m1a-m1b-foundation`；起点为 `1b8cec9cc30e561e3570bc5dd010a09126f283c2`。
 - 最终验收、旧能力回归、历史复核及 wheel 均对应同一组 127 个生产源码文件。
 - 源码清单 SHA256：`f6fe58d54815ebdb34dfe97d94fcba8f0b01ad9d17c0c4dea6ef730a59ada2f4`。
@@ -77,7 +77,7 @@
 | 全量 OpenAPI 与 49 个动作 schema | [OpenAPI](runtime-method-openapi.json)、[动作参数](runtime-method-actions.json) |
 | M1A、M1B 对象和调用约定 | [M1A](method-m1a-contract.md)、[M1B](method-m1b-contract.md) |
 | Clark 映射、prepare／commit 样例和页面处理约定 | [method-clark-contract.md](method-clark-contract.md) |
-| 冻结契约及实验 Profile | [规则](contracts/tkos-method-0.1.md)、[Profile](contracts/method-profile.json) |
+| 冻结契约及实验 Profile | [规则](contracts/method-0.1.md)、[Profile](contracts/method-profile.json) |
 | 逐项验收矩阵和复跑方法 | [矩阵](runtime-method-acceptance-matrix.md)、[驱动说明](../acceptance/method_independent/README.md) |
 | 完整真实 HTTP 调用驱动 | [M1A](../acceptance/method_independent/flow.py)、[M1B](../acceptance/method_independent/m1b_flow.py) |
 

@@ -131,7 +131,7 @@ class FakeLangfuse:
         return [fields for name, fields in self.calls if name == kind]
 
 
-def call(tmp_path, tracer, name, arguments, response, *, version="tkos.world/0.3", display_name=DISPLAY_NAME,
+def call(tmp_path, tracer, name, arguments, response, *, version="world/0.3", display_name=DISPLAY_NAME,
          meta=None):
     """经远程入口的 RemoteTools 办一次工具调用，交回结果、HTTP 面收到的请求、运行日志那一行与运行日志的会话。凭证的
     claims 同 WorldTokens 认出来的（display_name 为 None 的不带这一项）；meta 是 tools/call 的 _meta。
@@ -222,7 +222,7 @@ def test_a_write_is_traced_in_full_with_its_trace_attributes_and_two_rule_scores
     assert attributes["user_id"] == PRINCIPAL and attributes["session_id"] == thread_session(PRINCIPAL, THREAD)
     assert THREAD not in json.dumps([fake.propagated, fake.calls], ensure_ascii=False)
     assert attributes["trace_name"] == "world_record_event"
-    assert attributes["tags"] == ["path:plugin", "tkos.world/0.3", "channel:app", "client:tracing-test-client",
+    assert attributes["tags"] == ["path:plugin", "world/0.3", "channel:app", "client:tracing-test-client",
                                   "agent:world-daily"]
     [started] = fake.step("start")
     assert started["name"] == "world_record_event" and started["as_type"] == "tool"
@@ -299,7 +299,7 @@ def sessions(tmp_path, calls) -> list[str]:
     async def run():
         async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(
                 lambda request: httpx.Response(200, json={"object_id": OBJECT}))) as http:
-            tools = RemoteTools(http, tmp_path, "tkos.world/0.3", tracer=tracer, clock=lambda: now[0])
+            tools = RemoteTools(http, tmp_path, "world/0.3", tracer=tracer, clock=lambda: now[0])
             for at, subject, client, meta in calls:
                 now[0] = at
                 token = AccessToken(token="fake-tracing-test-token", client_id="test-client", scopes=[],
@@ -406,7 +406,7 @@ def test_the_local_entry_names_its_principal_on_the_tool_root(tmp_path, monkeypa
         yield
 
     for name, value in (("WORLD_API_URL", "https://world.invalid"), ("WORLD_AGENT_TOKEN", "fake-local-token"),
-                        ("WORLD_CONTRACT_VERSION", "tkos.world/0.3"), ("WORLD_MCP_LOG_DIR", str(tmp_path))):
+                        ("WORLD_CONTRACT_VERSION", "world/0.3"), ("WORLD_MCP_LOG_DIR", str(tmp_path))):
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(server.httpx, "Client",
                         lambda *args, **kwargs: real_client(*args, **kwargs, transport=httpx.MockTransport(world)))
@@ -747,7 +747,7 @@ def test_choosing_the_contract_version_is_outside_the_tool_call_and_opens_no_hop
     同样不开跳：开了的跳只有工具转发的那一个。"""
     def reply(request):
         if request.url.path == "/v1/world/objects":
-            return httpx.Response(200, json={"items": [{"contract_version": "tkos.world/0.3"}]})
+            return httpx.Response(200, json={"items": [{"contract_version": "world/0.3"}]})
         return httpx.Response(200, json={})
 
     fake = FakeLangfuse()
@@ -982,7 +982,7 @@ def test_every_route_world_mcp_forwards_to_is_a_runtime_api_route():
     from world_mcp import application, server
 
     faces = [server.face_for(version) for version in server.CONTRACT_VERSIONS]
-    faces.append(application.face(server.face_for("tkos.world/0.3")))  # 本人应用入口只跟 0.3
+    faces.append(application.face(server.face_for("world/0.3")))  # 本人应用入口只跟 0.3
     forwarded = {(method, path) for face in faces for method, path, _ in face.reads.values()}
     forwarded |= {("POST", path) for face in faces for path in face.posts.values()}
     forwarded |= {("POST", server.PREPARE), ("POST", server.COMMIT), ("GET", application.NOTIFICATION_CONNECTION)}

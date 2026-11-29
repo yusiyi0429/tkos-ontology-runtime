@@ -2,10 +2,10 @@
   "scope": "runtime-a3-execution-handover",
   "base_head": "e7d0d6b821f6ca94672c73610a3da85aa5ce6577",
   "normative_sources": {
-    "契约包A.md": "fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4",
+    "契约包A.md": "7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2",
     "独立验收契约.md": "d84bde5e5288ac9c8ca3e89d6d4450759b5c3bd62b0c38eb928ba1d2d8c4e7de",
     "模拟策略与数据.md": "fc32c99cb717bba2d1ed1c8b957a9e7295b2c4e7e822ff990bcdd7ae67343cdb",
-    "profile-core.json": "0ee6eef6fd01d2fe55dfb11fdf906d6b84c0b4ac9aa14df654748b2dba8243f4"
+    "profile-core.json": "166f390707ab687c72554f515440877a724aecdf28fea4b0cc72236a833966df"
   },
   "required_cases": {
     "A3-01": [

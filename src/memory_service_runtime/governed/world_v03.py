@@ -1,4 +1,4 @@
-"""tkos.world/0.3 的动作执行，复用内核的授权、乐观并发、回执与同事务写入。
+"""world/0.3 的动作执行，复用内核的授权、乐观并发、回执与同事务写入。
 
 照 0.2 的执行类（world_v02）复制，0.2 的模块一行不改（ADR-0011 决定 1）；载荷、登记、生命周期引擎、Strategy 的一轮与
 读侧都换成 0.3 的模块。执行分派先认 0.3（``claims``）：声明 0.3 的请求都归这里，不按动作名落到 0.1、0.2。与 0.2 的
@@ -96,14 +96,14 @@ def _invalid(message: str) -> None:
 
 
 def claims(request: Any) -> bool:
-    """声明 tkos.world/0.3 的请求都归 0.3 处理，不论动作名；请求信封已按 0.3 的动作表收窄。"""
+    """声明 world/0.3 的请求都归 0.3 处理，不论动作名；请求信封已按 0.3 的动作表收窄。"""
     return request.contract_version == models.CONTRACT_VERSION
 
 
 def execution(conn: Any, ctx: Any, request: Any) -> "WorldExecution":
     """0.3 的执行类。不在 0.3 动作表里的动作（例如 0.3 去掉的验收通过、退回）在这里兜底拒绝，不交给别的版本。"""
     if request.action_type not in models.ACTION_PARAMS:
-        _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL", f"{request.action_type} is not a tkos.world/0.3 action.", 409)
+        _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL", f"{request.action_type} is not a world/0.3 action.", 409)
     return WorldExecution(conn, ctx, request)
 
 
@@ -165,7 +165,7 @@ class WorldExecution(ActionExecution):
         policy = protocol.creation_policy(self.conn, self.ctx.scope_id, self.domain_id)
         if policy is None or (policy["content"].get("default_protocol"), policy["content"].get(
                 "default_contract_version")) != (world_profile.PROTOCOL_ID, models.CONTRACT_VERSION):
-            _fail("PROTOCOL_NOT_SUPPORTED", "tkos.world/0.3 is not enabled for this domain.", 409)
+            _fail("PROTOCOL_NOT_SUPPORTED", "world/0.3 is not enabled for this domain.", 409)
         # 状态快照只经 world_refresh_state 写入（契约第 7 节），先于支持登记判。
         if object_type == "StateSnapshot":
             _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL", "A state snapshot is written by world_refresh_state.")
@@ -437,7 +437,7 @@ class WorldExecution(ActionExecution):
         policy = protocol.creation_policy(self.conn, self.ctx.scope_id, self.domain_id)
         if policy is None or (policy["content"].get("default_protocol"), policy["content"].get(
                 "default_contract_version")) != (world_profile.PROTOCOL_ID, models.CONTRACT_VERSION):
-            _fail("PROTOCOL_NOT_SUPPORTED", "tkos.world/0.3 is not enabled for this domain.", 409)
+            _fail("PROTOCOL_NOT_SUPPORTED", "world/0.3 is not enabled for this domain.", 409)
         self.creation_fields = protocol.resolve_creation(
             self.conn, self.ctx.scope_id, self.domain_id, object_type, self.request.contract_version,
             action_type=self.kind)

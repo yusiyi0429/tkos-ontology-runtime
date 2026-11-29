@@ -14,11 +14,11 @@
 | `src/memory_service_runtime/governed/method_readers.py` | `9fc791efbfe09c691ed007e5020bc864794f9b4898d0950aba51ed1d6bcfc99c` |
 | `src/memory_service_runtime/governed/governance.py` | `b44d31c2253bd207ee070c07569ff872624a1daa69e366f90d01d944b2627ac2` |
 | `src/memory_service_runtime/governed/routes.py` | `d094ec2271461731a6119ec499c95d6d256e728a9f1b2b4186b6e5a62fed8d59` |
-| `src/memory_service_app/migrations/0029_method_v05.sql` | `62cd22b591c2bdb498d227b02f983fe18ad000fa6b2b7c81d7d0e88c92d77a62` |
-| `docs/contracts/tkos-method-0.5.md` | `c1b7fddf65c39abd3e6191048501829c1ee43dd93636907557c0f26f1ad13262` |
-| `docs/contracts/method-profile-0.5.json` | `696a9f6b7c9cc6320abcaa28cf52c6d2043578945d0e2e41dbf3bbb429481bcf` |
-| `docs/contracts/ontology-registry-0.7.json` | `53074404215f8548fbd914fabbbb19e1f50460ecf5413f4791edc2b7f318a733` |
-| `docs/runtime-method-registry-0.5.json` | `f7efc90566326bf21f55a4a1bc533fc76dd640df2f86d25a8537cabde24ff78f` |
+| `src/memory_service_app/migrations/0029_method_v05.sql` | `76bd3c21a603b9a3c942190fa2a3c1f74ac3be33c5fdaab5e1597e3b6b0f1869` |
+| `docs/contracts/method-0.5.md` | `9b96d8fa99f7ed883e8efec676f2fbe7996fb1f77c717cf36fbcd0cd24a5e172` |
+| `docs/contracts/method-profile-0.5.json` | `146bfc3d1767ac5b059f3f16a0e7d591d2469eb71394144eadd539bb70a555c4` |
+| `docs/contracts/ontology-registry-0.7.json` | `68a5d0a8447afb246276b6f8e6582f7d3d7dd538783fd6d9dd60b8e338662518` |
+| `docs/runtime-method-registry-0.5.json` | `2d358439dc803d7d5c74ba75aeb63e5c680bf420ee28c536a907153e817f234f` |
 | `workbench/dashboard/src/lib/ontology.ts` | `fdcd323f136ad42cf1d92d5e353c2ef9446a7c510ac3a4c40d2e110de752a606` |
 | `workbench/dashboard/src/MethodActions.tsx` | `84f82b9fd02255752ca9f7d58a0da4bffa33a3fdbf41dfe8eb99e4f47c7ea8cc` |
 | `src/memory_service_app/dashboard_dist/asset-manifest.json` | `5988d614ac89ccd7563138de78d3e275f65209d7e6da62341884d47afdc834d0` |

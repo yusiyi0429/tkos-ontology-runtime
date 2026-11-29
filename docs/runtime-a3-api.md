@@ -1,12 +1,12 @@
 # Runtime A3：执行责任交接 API
 
-日期：2026-09-11。A3 在 `tkos.contract-a/0.1` 下增加正常 DRI–IC 交接。工程映射见 [runtime-a3-engineering.md](runtime-a3-engineering.md)，本地验证边界与证据见 [runtime-a3-acceptance-report.md](runtime-a3-acceptance-report.md)。本文件不修改冻结 Method 契约或实验 Profile，不表示已对接真实经营系统。
+日期：2026-09-11。A3 在 `world.contract-a/0.1` 下增加正常 DRI–IC 交接。工程映射见 [runtime-a3-engineering.md](runtime-a3-engineering.md)，本地验证边界与证据见 [runtime-a3-acceptance-report.md](runtime-a3-acceptance-report.md)。本文件不修改冻结 Method 契约或实验 Profile，不表示已对接真实经营系统。
 
 ## 启用与协议
 
 需要迁移 `0020_execution_handover.sql`，并通过既有控制面为目标 scope 追加 [A3 support registry](runtime-a3-registry.json)。Profile、创建策略、对象绑定仍由 A1 控制面治理，A3 不自动迁移或改绑旧对象。旧 A1 只读 registry、A2 registry 和 legacy 绑定保持原语义。
 
-新增对象为 ExecutionPlan；ExecutionCommitment、WorkItem、Deliverable 按服务端协议绑定选择 A3 或旧语义。客户端必须显式携带 `contract_version: "tkos.contract-a/0.1"`。缺失声明不能降级执行。[OpenAPI 快照](../contracts/openapi.json) 含 A3 的请求形状（`ExecutionPlan` 等），但它是 v0.2.1 时导出的，之后加的接口不在里面；当前代码生成的 OpenAPI 由运行中的服务在 `/openapi.json` 给出。
+新增对象为 ExecutionPlan；ExecutionCommitment、WorkItem、Deliverable 按服务端协议绑定选择 A3 或旧语义。客户端必须显式携带 `contract_version: "world.contract-a/0.1"`。缺失声明不能降级执行。[OpenAPI 快照](../contracts/openapi.json) 含 A3 的请求形状（`ExecutionPlan` 等），但它是 v0.2.1 时导出的，之后加的接口不在里面；当前代码生成的 OpenAPI 由运行中的服务在 `/openapi.json` 给出。
 
 所有业务命令仍为 `POST /v1/actions/prepare` 与 `POST /v1/actions`，使用调用者自己的 Bearer 身份。共同字段为 `action_type`、`target`、`expected_versions`、`idempotency_key`、`reason`、`params`、`contract_version`。创建时 target=null；其他动作 target 包含 object_id、revision_id、expected_version。
 
@@ -68,7 +68,7 @@ A3 的 effect_task_ids 恒为 []。本轮不产生 legacy activate_commitment �
 
 `record_outcome_assessment` 的 A3 目标是被真实激活组合采用的精确 CompanyReference。原 CompanyOutcome 继续按 legacy 处理，不自动重释或迁移。CompanyReference.terms.outcome_spec 显式提供 metric=activated_customers、正整数 target_count、无重复 client_ids。
 
-本轮只支持 `tkos.synthetic.customer-events/0.1` 合成事件包，record_origin 必须为 synthetic；包须绑定该 CompanyReference 的 ExactRef 和 Round 的 period_id。一个客户只有同时具备 onboarding_completion_event 与 first_valid_business_transaction_event 才计数；时间在本周期且不晚于数据库实际评估时间。重复事件不重复计数，冲突事件 ID、错误目标、上周期数据和未来事件拒绝。格式样例见 [工程映射 §5](runtime-a3-engineering.md)。
+本轮只支持 `world.synthetic.customer-events/0.1` 合成事件包，record_origin 必须为 synthetic；包须绑定该 CompanyReference 的 ExactRef 和 Round 的 period_id。一个客户只有同时具备 onboarding_completion_event 与 first_valid_business_transaction_event 才计数；时间在本周期且不晚于数据库实际评估时间。重复事件不重复计数，冲突事件 ID、错误目标、上周期数据和未来事件拒绝。格式样例见 [工程映射 §5](runtime-a3-engineering.md)。
 
 参数沿用 assessment_result、observation_revision_ids、evidence_revision_ids、assessment_note、delivery_acceptance_ids。observation_revision_ids 在 A3 下指向实际上传的 JSON EvidenceAsset。指定 CEO 另行作出 achieved、not_achieved 或 inconclusive 判断；前两者须与服务器按原始证据算出的合格客户数一致。可附同一公司组合下已通过的交付评审，其本身不增加客户数。
 

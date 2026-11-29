@@ -1,23 +1,23 @@
-"""tkos.world/0.1 的 profile 身份，与所有 Method profile 无关。
+"""world/0.1 的 profile 身份，与所有 Method profile 无关。
 
-world profile 钉定契约正文（docs/contracts/tkos-world-0.1.md）与 world 登记
+world profile 钉定契约正文（docs/contracts/world-0.1.md）与 world 登记
 （docs/contracts/world-registry-0.1.json）的原始字节。
 """
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, StrictStr
 from . import canon
 
-PROTOCOL_ID = "tkos.world"
+PROTOCOL_ID = "world"
 CONTRACT_REVISION = "0.1"
-CONTRACT_VERSION = "tkos.world/0.1"
-SCHEMA_VERSION = "tkos.world-profile/0.1"
-PROFILE_ID = "urn:tkos:world"
+CONTRACT_VERSION = "world/0.1"
+SCHEMA_VERSION = "world-profile/0.1"
+PROFILE_ID = "urn:world"
 PROFILE_REVISION = "0.1.5"
 DISPLAY_NAME = "World 0.1 business world model 2026-09-24"
-CONTRACT_SHA256 = "1a56c60a7210732f51f1bec3d566e725ff27414970ade369bd43aa2fb7792209"
-REGISTRY_ID = "tkos.world-registry"
+CONTRACT_SHA256 = "77253edc3af7bd3b09679792d7e56a4c8640c3c0ec94343232eb7ced25ac7bd4"
+REGISTRY_ID = "world-registry"
 REGISTRY_REVISION = "0.1.4"
-REGISTRY_SHA256 = "be6559996c8aa10be130758cbdfbf72e8940b01f6bb2d8f6dbd3a1b54062cefd"
+REGISTRY_SHA256 = "7838b195dce252fcf812253462fb9087d91b90b508284b16694b5615412b7cd2"
 
 
 class ContractRef(BaseModel):

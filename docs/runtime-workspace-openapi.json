@@ -443,7 +443,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "const": "tkos.method/0.1",
+                  "const": "world.method/0.1",
                   "type": "string"
                 },
                 {
@@ -4114,7 +4114,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "const": "tkos.method/0.1"
+                "const": "world.method/0.1"
               },
               {
                 "type": "null"
@@ -8272,7 +8272,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version"
           },
           "scene_id": {
@@ -8315,7 +8315,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version"
           },
           "scene_id": {
@@ -9250,7 +9250,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version"
           },
           "scene_id": {

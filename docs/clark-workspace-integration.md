@@ -6,8 +6,8 @@
 
 ## 契约和数据边界
 
-- 已发布 `tkos.method/0.1` 的 49 个动作及对象 schema 保持原义。正式业务写入仍使用 `/v1/actions/prepare` → `/v1/actions`。
-- 新交互契约为 `tkos.workspace/0.1`，单表迁移 `0022_workspace_scenes.sql`；`gov_workspace_events` 与既有 `gov_action_receipts` 原子提交。事件不可更新或删除，修改追加新版本，撤回追加关联记录。不会写 Method 状态、创建外部任务或发送通知。
+- 已发布 `world.method/0.1` 的 49 个动作及对象 schema 保持原义。正式业务写入仍使用 `/v1/actions/prepare` → `/v1/actions`。
+- 新交互契约为 `world.workspace/0.1`，单表迁移 `0022_workspace_scenes.sql`；`gov_workspace_events` 与既有 `gov_action_receipts` 原子提交。事件不可更新或删除，修改追加新版本，撤回追加关联记录。不会写 Method 状态、创建外部任务或发送通知。
 - 场景类型固定为 `monthly`、`weekly`、`meeting`。每个场景绑定一个精确 Method 对象版本、当前负责人任职和参与人任职，`external_id` 在 scope＋场景类型内唯一。Clark 的展示 ID、`v3` 字符串或客户端计数不能充当 Runtime revision/CAS。
 - 所有新读取及错误响应为 `Cache-Control: no-store`。服务端重新读取当前任职；场景成员身份不扩展业务对象或证据的原有读取权限。资料引用越权时，当前材料返回 `status=missing, reason=not_recorded_or_not_authorized`，不返回隐藏内容、来源数量或旧材料作为当前材料。
 - `version` 是整个场景事件流的 CAS 版本，包含协作写入；不是可见评论数量。业务对象 `object_version`、不可变 `revision_id` 和场景 `version` 是三种独立概念。
@@ -95,7 +95,7 @@ PeriodReview 的 `effective_revision` 表示当前可用分析版本，不表示
 
 1. 浏览器使用个人会话。伙伴服务端固定 scope＋domain 到独立 Co-agent 身份的映射；不得接受浏览器指定 Agent 凭据。
 2. 人工触发前及正式提交前重新检查请求者为窗口域当前 CEO。Co-agent 以自身凭据关窗；提交 CEO 看到的 CAS，遇评论竞争时返回冲突并刷新。
-3. Co-agent 自身调用 `POST /v1/context-packs`，contract_version=`tkos.method/0.1`、stage=`review`、purpose=`analysis`、include_drafts=true。先核对一个 PCO、全部 Mission、全部冻结意见均被授权选入；Context 缺失时不能依赖浏览器传来的私有内容继续。
+3. Co-agent 自身调用 `POST /v1/context-packs`，contract_version=`world.method/0.1`、stage=`review`、purpose=`analysis`、include_drafts=true。先核对一个 PCO、全部 Mission、全部冻结意见均被授权选入；Context 缺失时不能依赖浏览器传来的私有内容继续。
 4. 伙伴持久保存 Context 快照 ID、精确引用、模型版本、输入摘要和受控结构输出。场景额外材料通过同一 Agent 身份的场景 GET 读取并记录 event_id/version/payload_hash，不能当成已经确认的 Method 决定。
 5. MethodRun 使用既有 open/attach/record_attempt/pause/resume/recovery；模型运行关联放在该机制和伙伴私有任务记录中，不向严格 Method params 增添私有字段。
 6. `m1b_resolve_window` 必须完整提交所有冻结 Mission、所有意见取舍。Runtime 生成未来 PCO/Mission 的精确引用，模型不能编造。伙伴使用 prepare 后持久保存完整原信封，再 commit；CEO 后续确认使用本人会话。
@@ -111,7 +111,7 @@ PeriodReview 的 `effective_revision` 表示当前可用分析版本，不表示
 
 ```json
 {
-  "contract_version": "tkos.workspace/0.1",
+  "contract_version": "world.workspace/0.1",
   "scene_id": "<scene UUID>",
   "expected_version": 3,
   "idempotency_key": "<persisted unique request key, 16..128 characters>",

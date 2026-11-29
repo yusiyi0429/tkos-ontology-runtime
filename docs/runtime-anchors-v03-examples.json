@@ -2,7 +2,7 @@
   "usage": "Replace placeholders using authorized reads; prepare then persist and commit the identical completed envelope.",
   "confirm_state": {
     "action_type": "method_confirm_state",
-    "contract_version": "tkos.method/0.3",
+    "contract_version": "world.method/0.3",
     "target": {
       "object_id": "<state-object-id>",
       "revision_id": "<recommendation-revision-id>",

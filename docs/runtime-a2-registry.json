@@ -7,6 +7,6 @@
   "object_types": ["CompanyReference", "CapacityObservation", "FormationRound",
                    "DomainSubmission", "CompanyComposition", "Mission",
                    "DomainCommitment"],
-  "readonly_compat": ["tkos.contract-a/0.1"],
+  "readonly_compat": ["world.contract-a/0.1"],
   "notes": "Contract-A A2 company composition support; generic create/propose limited to CompanyReference/CapacityObservation; actions/types also compiled-allowlisted."
 }

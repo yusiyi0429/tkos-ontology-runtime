@@ -16,10 +16,10 @@ import uuid
 from .support import Harness, private_json, public_json, digest
 
 
-LEGACY_PROTOCOL = "tkos.legacy-governed"
-LEGACY_CONTRACT = "tkos.governed/v0.2"
-A_PROTOCOL = "tkos.contract-a"
-A_CONTRACT = "tkos.contract-a/0.1"
+LEGACY_PROTOCOL = "world.legacy-governed"
+LEGACY_CONTRACT = "world.governed/v0.2"
+A_PROTOCOL = "world.contract-a"
+A_CONTRACT = "world.contract-a/0.1"
 CONTROL_TABLES = (
     "gov_method_profile_revisions", "gov_protocol_policies",
     "gov_protocol_support_registry", "gov_protocol_control_events",

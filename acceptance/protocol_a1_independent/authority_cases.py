@@ -249,7 +249,7 @@ def run_authority_cases(h, f: dict, *, url: str, legacy_flow, legacy_result: dic
             role = conn.execute("SELECT current_user::text AS current,session_user::text AS session").fetchone()
             assert role["current"] == role["session"] == connection_info["user"], "synthetic assignment owner identity mismatch"
             conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (scope,))
-            conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+            conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
             conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
             for assignment, principal, domain, role_name in grant_rows:
                 conn.execute("INSERT INTO gov_role_assignments(assignment_id,scope_id,principal_id,domain_id,role) VALUES(%s,%s,%s,%s,%s)",

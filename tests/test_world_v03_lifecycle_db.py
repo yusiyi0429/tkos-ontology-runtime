@@ -1,4 +1,4 @@
-"""tkos.world/0.3 生命周期引擎（world_v03_lifecycle）的真实库测试（ADR-0011）：在隔离栈上经 HTTP 播种一个 0.2 scope，
+"""world/0.3 生命周期引擎（world_v03_lifecycle）的真实库测试（ADR-0011）：在隔离栈上经 HTTP 播种一个 0.2 scope，
 拿它的真实事件行做分段重放。由原地升级的可行性验证迁来（原型已删），引擎与 0.3 登记都换成正式的。
 
 供给照 deploy/world-02/provision-and-install.sh：provision.py 建随机 tenant 的 scope、域与主体，控制面装 0.2 的 profile、
@@ -113,10 +113,10 @@ def _install(out: Path, tmp: Path) -> tuple[dict, dict[str, str]]:
     ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))
     scope = ids["scope_id"]
     _run(control.install_profile, scope_id=scope, profile_json=str(DOCS / "contracts" / "world-profile-0.2.json"),
-         contract_file=str(DOCS / "contracts" / "tkos-world-0.2.md"),
+         contract_file=str(DOCS / "contracts" / "world-0.2.md"),
          world_registry_file=str(DOCS / "contracts" / "world-registry-0.2.json"))
     _run(control.install_policy, scope_id=scope, domain_id=None, content_json=str(out / "scope-policy.json"))
-    _run(control.set_registry, scope_id=scope, protocol_id="tkos.world", contract_version=V02,
+    _run(control.set_registry, scope_id=scope, protocol_id="world", contract_version=V02,
          content_json=str(DOCS / "runtime-world-support-0.2.json"))
     for domain_id in ids["domains"].values():
         _run(control.install_activation_policy, scope_id=scope, domain_id=domain_id,

@@ -102,7 +102,7 @@ def main() -> None:
             raise RuntimeError(f"ALIAS_MISMATCH:{component}")
 
     result = {
-        "schema_version": "tkos.offline-image-set/2",
+        "schema_version": "world.offline-image-set/2",
         "release": args.release,
         "source_ref": args.source_ref,
         "build_date": build_date,

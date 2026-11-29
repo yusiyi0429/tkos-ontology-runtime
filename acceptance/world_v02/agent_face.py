@@ -1,4 +1,4 @@
-"""tkos.world/0.2 独立验收的 MCP 端到端场景（票 #57）：world-mcp 子进程选 0.2，以 Agent 凭证打真 API。
+"""world/0.2 独立验收的 MCP 端到端场景（票 #57）：world-mcp 子进程选 0.2，以 Agent 凭证打真 API。
 
 照 0.1 验收里 MCP 那几项的做法（acceptance/world_v01/run.py 的 mcp_end_to_end）：经安装后的命令入口启动，源码与
 API 进程同一份。工具清单是 0.2 Agent 面的五读八写（列对象随 #63 加入，它在真 API 上的行为由 listing 场景直接
@@ -16,7 +16,7 @@ import sys
 
 from acceptance.world_common.fixture import ROOT, uid
 
-V02 = 'tkos.world/0.2'
+V02 = 'world/0.2'
 TOOLS = ['world_deliver', 'world_get_context', 'world_get_events', 'world_get_object', 'world_get_state',
          'world_list_objects', 'world_raise_issue', 'world_record_event', 'world_refresh_state', 'world_return_issue',
          'world_revise_object', 'world_route_issue', 'world_start']

@@ -1,4 +1,4 @@
-"""tkos.world/0.1 的生命周期推导与门准入（契约第 10、11 节、ADR-0002）：事件列表 → 所处的段与推出它的事件 id。
+"""world/0.1 的生命周期推导与门准入（契约第 10、11 节、ADR-0002）：事件列表 → 所处的段与推出它的事件 id。
 
 纯函数，不连数据库；状态机取自 world 登记的 ``lifecycles``。每条输入事件带 event_id、kind、
 action（产生它的动作）、phase、category、outcome、supersedes_event_id；验收事件另带

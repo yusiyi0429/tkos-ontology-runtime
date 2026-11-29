@@ -1,7 +1,7 @@
 """0.3 的模块照 0.2 复制再改（ADR-0011 决定 1）：核对每个复制来的模块和 0.2 原模块只在列明的地方不同（不连数据库）。
 
 比法：两边各自按顶层定义拆开（类的方法逐个算，导入合成一项），去掉文档字符串，把 0.2 的名字换成 0.3 的（模块名、
-``WorldV02*`` 类名、``tkos.world/0.2`` 与 ``world 0.2`` 的文字）之后逐项比源码。下面每张表列出新增、删掉与改了的定义，
+``WorldV02*`` 类名、``world/0.2`` 与 ``world 0.2`` 的文字）之后逐项比源码。下面每张表列出新增、删掉与改了的定义，
 每一项都对应契约 0.3 的一处改动（注释里写明）；改了没列、列了没改都会失败。表里没有的定义与 0.2 逐字相同，行为
 随冻结的 0.2 一起由 0.2 的测试钉住。
 """
@@ -14,7 +14,7 @@ import pytest
 
 GOVERNED = Path(__file__).resolve().parents[1] / "src" / "memory_service_runtime" / "governed"
 RENAMES = (("world_v02", "world_v03"), ("WorldV02", "WorldV03"), ("V02Stored", "V03Stored"), ("V02Input", "V03Input"),
-           ("tkos.world/0.2", "tkos.world/0.3"), ("world 0.2", "world 0.3"))
+           ("world/0.2", "world/0.3"), ("world 0.2", "world 0.3"))
 IMPORTS = "(imports)"
 
 # 复制来的模块 -> (0.2 原模块, 新增, 删掉, 改了)

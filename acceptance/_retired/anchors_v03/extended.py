@@ -17,7 +17,7 @@ def exercise(flow,h,source,process,chain,targets,ltco,state,payload,body,receipt
     check('cross_domain_anchor_read_rejected')
     now=datetime.now(timezone.utc).isoformat()
     context=flow.clients['ceo_agent'].json('POST','/v1/method/research-context-packs',{
-        'contract_version':'tkos.method/0.3','run_ref':flow.intake_run,'object_ids':[chain['evidence']['object_id']],
+        'contract_version':'world.method/0.3','run_ref':flow.intake_run,'object_ids':[chain['evidence']['object_id']],
         'stage':'research','purpose':'research','include_drafts':True,'valid_at':now,'known_at':now})
     snapshot_id=context['context_snapshot_id']
     check('agent_intake_context_uses_own_running_run',bool(context['selected']))

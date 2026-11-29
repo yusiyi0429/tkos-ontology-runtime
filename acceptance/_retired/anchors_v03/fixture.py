@@ -17,10 +17,10 @@ def register_v03(h, source, f):
     common = ['--scope-id', f['scope_id'], '--reason', 'Synthetic Method independent API acceptance']
     adapter.cli('method-profile-' + tag, [
         'install-profile', *common, '--profile-json', str(profile_path),
-        '--contract-file', str(ROOT / 'docs/contracts/tkos-method-0.3.md'),
+        '--contract-file', str(ROOT / 'docs/contracts/method-0.3.md'),
     ], expected_exit=0)
     policy = {
-        'default_protocol': 'tkos.method', 'default_contract_version': 'tkos.method/0.3',
+        'default_protocol': 'world.method', 'default_contract_version': 'world.method/0.3',
         'allow_legacy_create': False, 'record_origin': 'synthetic',
         'default_profile_ref': {'profile_id': profile['profile_id'], 'revision': profile['revision']},
         'experimental': True, 'notes': 'Synthetic Method fixture; no production authorization',
@@ -29,7 +29,7 @@ def register_v03(h, source, f):
     private_json(policy_file, policy)
     adapter.cli('method-policy-' + tag, ['install-policy', *common, '--content-json', str(policy_file)], expected_exit=0)
     adapter.cli('method-registry-' + tag, [
-        'set-registry', *common, '--protocol-id', 'tkos.method', '--contract-version', 'tkos.method/0.3',
+        'set-registry', *common, '--protocol-id', 'world.method', '--contract-version', 'world.method/0.3',
         '--content-json', str(registry_path),
     ], expected_exit=0)
     return profile
@@ -43,7 +43,7 @@ def seed_v03(env, path, label):
     from acceptance._retired.method_independent.fixture import seed_authority, METHOD_ROLES
     fixture = seed_authority(env, path, label)
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (fixture['scope_id'],))
         conn.execute('SELECT scope_id FROM gov_scopes WHERE scope_id=%s FOR UPDATE', (fixture['scope_id'],))

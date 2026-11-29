@@ -1,4 +1,4 @@
-"""tkos.world/0.3 的严格载荷与参数模型，由随包的 0.3 登记生成，块清单与组件类型不写死在代码里。
+"""world/0.3 的严格载荷与参数模型，由随包的 0.3 登记生成，块清单与组件类型不写死在代码里。
 
 照 0.2 的模型（world_v02_models）复制，0.2 的模块一行不改（ADR-0011 决定 1）：载荷、块值、组件、引用、快照与各动作
 的参数都由 0.3 的登记生成，0.3 的块、组件与属性是 0.2 的超集，所以 0.2 写下的修订在这里照样合法（契约 0.3 第 1.4 节）。
@@ -39,7 +39,7 @@ from . import world_v03_registry as world_registry
 from .strict_types import CanonicalUUID, NEStr, PositiveInt, StrictModel
 from .world_common import Timestamp
 
-CONTRACT_VERSION = "tkos.world/0.3"
+CONTRACT_VERSION = "world/0.3"
 
 ArtifactUrl = Annotated[str, StringConstraints(pattern=r"^https?://\S+$", max_length=2048)]
 ShortText = Annotated[str, StringConstraints(pattern=r"\S", max_length=256)]

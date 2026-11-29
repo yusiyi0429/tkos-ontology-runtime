@@ -32,7 +32,7 @@ _UNCHANGED = object()
 
 
 def _hash(value: Any) -> str:
-    """payload_hash 与 request_hash：tkos-json-v1 摘要；无法规范化的输入是请求错误。"""
+    """payload_hash 与 request_hash：world-json-v1 摘要；无法规范化的输入是请求错误。"""
     try:
         return canon.digest(db.jsonable(value))
     except canon.CanonError as exc:
@@ -184,7 +184,7 @@ class ActionExecution:
             self.protocol_context = self.creation_fields["contract_version"]
         # revoke_assignment is authority control over a role assignment, not a
         # business object write; it carries no protocol binding and is exempt.
-        if self.protocol_context == "tkos.governed/v0.2":
+        if self.protocol_context == "world.governed/v0.2":
             from .models import (PAYLOAD_MODELS, EmptyParams,
                                  SubmitDeliverableParams, ReviewDeliverableParams)
             try:

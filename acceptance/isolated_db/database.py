@@ -32,8 +32,9 @@ from acceptance.protocol_a1_independent.support import Environment, private_json
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = 'world-ontology-acceptance'
 CONTAINER = 'world-ontology-acceptance-postgres-1'
-# 接受基线：#2（A3 执行交接）合并后、Method 起步前的 main，迁移到 0020。历史改写前记作 1b8cec9。
-BASE_COMMIT = '083a3b3d68716bf29b786e84be0304d2f7997815'
+# 接受基线：本源码已提交的 0001–0020（HEAD 的 src 去掉基线之后的迁移）。2026-11 的改名原地改写了迁移
+# （ADR-0031），改名前的提交建出的基线库不能再用本源码升级，所以基线不再取更早的提交。
+BASE_COMMIT = 'HEAD'
 BASELINE = '0020_execution_handover.sql'
 DATABASE = re.compile(r'world_a1_method_[a-f0-9]{16}')
 
@@ -111,6 +112,18 @@ def same_instance(env: Environment) -> None:
         raise ValueError('unexpected Docker context')
 
 
+def baseline_source(target: Path, baseline: str) -> str:
+    """把 HEAD 已提交的 src 取到 target 下，删掉 baseline 之后的迁移，返回完整提交号。"""
+    sha = subprocess.check_output(['git', 'rev-parse', '--verify', BASE_COMMIT + '^{commit}'], cwd=ROOT, text=True).strip()
+    archive = subprocess.check_output(['git', 'archive', sha, 'src'], cwd=ROOT)
+    with tarfile.open(fileobj=BytesIO(archive)) as tar:
+        tar.extractall(target, filter='data')
+    for path in (target / 'src/memory_service_app/migrations').glob('*.sql'):
+        if path.name > baseline:
+            path.unlink()
+    return sha
+
+
 def create(env_file: Path, private: Path, output: Path) -> dict:
     if private.exists() or output.exists():
         raise ValueError('fresh private and public output paths are required')
@@ -121,9 +134,7 @@ def create(env_file: Path, private: Path, output: Path) -> dict:
     private.mkdir(parents=True, mode=0o700)
     source_root = private / 'base-source'
     source_root.mkdir()
-    archive = subprocess.check_output(['git', 'archive', BASE_COMMIT, 'src'], cwd=ROOT)
-    with tarfile.open(fileobj=BytesIO(archive)) as tar:
-        tar.extractall(source_root, filter='data')
+    base_commit = baseline_source(source_root, BASELINE)
     database = 'world_a1_method_' + uuid.uuid4().hex[:16]
     assert DATABASE.fullmatch(database)
     socket_sql(CONTAINER, 'postgres', sql.SQL('CREATE DATABASE {} OWNER {};').format(
@@ -146,7 +157,7 @@ def create(env_file: Path, private: Path, output: Path) -> dict:
     second = source_migrate(env, source_root / 'src', output / 'base-migrate-repeat.json')
     assert first['applied'][-1] == BASELINE and second['applied'] == []
     grants(env)
-    result = {'database': database, 'base_commit': BASE_COMMIT, 'private_environment': str(env_path),
+    result = {'database': database, 'base_commit': base_commit, 'private_environment': str(env_path),
               'base_source': str(source_root / 'src'), 'migrations': first['applied'],
               'repeat_applied': second['applied'], 'existing_databases_modified': False,
               'containers_modified': False}

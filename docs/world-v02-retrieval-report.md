@@ -1,4 +1,4 @@
-# tkos.world/0.2 四种取法对照（含 RAG）实验报告
+# world/0.2 四种取法对照（含 RAG）实验报告
 
 > 由 `experiments/world_v02/report.py` 从 summary.json 生成，不要手改。
 
@@ -8,7 +8,7 @@
 
 - 模型：gpt-6-sol，推理档 medium；codex-cli 0.162.0-alpha.2；2026-10-08T02:41:28.586261+00:00（UTC）开跑。
 - 代码：提交 `85f277e14c40`，src/ 与 experiments/ 没有未提交改动。
-- 身份：eo_agent，契约 tkos.world/0.2；每问 3 次。
+- 身份：eo_agent，契约 world/0.2；每问 3 次。
 - 数据：实验 E 的播种（内容哈希 `f639d5c283af…`）。scope 里业务对象 22 个、状态快照 8 条、事件 71 条，切成 object 30、block 93、component 93、event 71 个分块。
 - 预算：固定路径用取上下文的默认预算，这次返回的是 100,000 字符；RAG 同成本对照，每问装入上限等于固定路径这一问交给模型的字符数（写进提示词的取上下文返回）；全量文本 41,903 字符。
 - 准备阶段的核对：每个分块只带一条自己的引用 ✓；取到的每一项都写在交给模型的文本里 ✓；都能经读投影读回 ✓。
@@ -182,14 +182,14 @@ Why 的应引项里落在 Company 与 Strategy 的（预算不够时最先被裁
 - RAG·跨责任单元·为什么：长期目标《春节前核心业务第一次被真实证明》·目标定义/outcome（`ac6b0e5b-f48d-41d0-a22a-18672ebe92d0@1#target/outcome`）
 - RAG·跨责任单元·为什么：战略《示例公司总体战略定位与阶段路径》·战略责任结构/eo（`6381e7eb-7822-4242-acc2-3c8b099879e5@1#responsibility_structure/eo`）
 - RAG·跨责任单元·为什么：战略《示例公司总体战略定位与阶段路径》·战略/main-line（`6381e7eb-7822-4242-acc2-3c8b099879e5@1#strategy_core/main-line`）
-- RAG·约束冲突·为什么：周期目标《E&O 10 月：tkos.world 0.2 在真实经营中跑通》·目标定义/lock（`ca73d867-76fb-4569-89a9-33330133a722@2#target/lock`）
+- RAG·约束冲突·为什么：周期目标《E&O 10 月：world 0.2 在真实经营中跑通》·目标定义/lock（`ca73d867-76fb-4569-89a9-33330133a722@2#target/lock`）
 - RAG·约束冲突·为什么：长期目标《春节前核心业务第一次被真实证明》·目标定义/outcome（`ac6b0e5b-f48d-41d0-a22a-18672ebe92d0@1#target/outcome`）
 - RAG·约束冲突·为什么：战略《示例公司总体战略定位与阶段路径》·战略责任结构/eo（`6381e7eb-7822-4242-acc2-3c8b099879e5@1#responsibility_structure/eo`）
 - RAG·约束冲突·为什么：战略《示例公司总体战略定位与阶段路径》·战略/main-line（`6381e7eb-7822-4242-acc2-3c8b099879e5@1#strategy_core/main-line`）
 - RAG·约束冲突·为什么：公司《示例公司（ExampleCo）》·企业身份与长期意图/long-term-identity（`97d3244c-dcfd-4f20-ad85-86740844afa0@1#identity/long-term-identity`）
 - RAG·约束冲突·做什么：责任单元《E&O》·责任定义/no-graph-db（`09da1d29-dd78-4929-8e56-00b397f79c39@1#definition/no-graph-db`）
 - RAG·版本变化·为什么：Mission《0.2 锁版》·战役定义/lock（`d039ab61-96ee-4bb5-b1c4-348d68d35636@2#definition/lock`）
-- RAG·版本变化·为什么：周期目标《E&O 10 月：tkos.world 0.2 在真实经营中跑通》·目标定义/lock（`ca73d867-76fb-4569-89a9-33330133a722@2#target/lock`）
+- RAG·版本变化·为什么：周期目标《E&O 10 月：world 0.2 在真实经营中跑通》·目标定义/lock（`ca73d867-76fb-4569-89a9-33330133a722@2#target/lock`）
 - RAG·版本变化·为什么：长期目标《E&O 六个月目标》·目标定义/outcome（`56a52745-c3aa-4022-ae50-b06d0c517467@1#target/outcome`）
 - RAG·版本变化·为什么：长期目标《春节前核心业务第一次被真实证明》·目标定义/outcome（`ac6b0e5b-f48d-41d0-a22a-18672ebe92d0@1#target/outcome`）
 - RAG·版本变化·为什么：战略《示例公司总体战略定位与阶段路径》·战略责任结构/eo（`6381e7eb-7822-4242-acc2-3c8b099879e5@1#responsibility_structure/eo`）

@@ -22,7 +22,7 @@ from memory_service_runtime.repository import (
 )
 
 
-LOGGER = logging.getLogger("tkos.memory.worker")
+LOGGER = logging.getLogger("world.memory.worker")
 
 
 class RuntimeWorker:

@@ -25,7 +25,7 @@ class Flow(MethodFlow):
             target = params['payload'] if kind == 'm1b_open_window' else params
             target.setdefault('feedback_deadline', (datetime.now(timezone.utc)+timedelta(hours=1)).isoformat())
         body = super().command(kind, params, **kwargs)
-        body['contract_version'] = 'tkos.method/0.2'
+        body['contract_version'] = 'world.method/0.2'
         return body
 
     def act(self, actor, kind, params, **kwargs):
@@ -76,7 +76,7 @@ def run(h, source):
         first,repeated,proof = _race(flow,'ceo',confirm,'ceo',confirm)
         check('double_click_same_envelope_same_receipt',first == repeated)
         handoff = flow.clients['a'].json('GET','/v1/method/missions/'+targets['mission']['object_id']+'/handoff')
-        check('formal_mission_has_v02_handoff_without_execution', handoff['contract_version']=='tkos.method/0.2' and handoff['execution_authority'] is None)
+        check('formal_mission_has_v02_handoff_without_execution', handoff['contract_version']=='world.method/0.2' and handoff['execution_authority'] is None)
         body = flow.commands[-1]['request']
         receipt = flow.commands[-1]['receipt']
         check('original_confirmation_replay',flow.commit('ceo',body)==receipt)
@@ -109,7 +109,7 @@ def run(h, source):
         workface = flow.clients['ceo'].json('GET','/v1/workspaces/ceo?collection=strategic-issues')
         check('lifecycle_workface_has_authority_hints',any(item.get('operations') for item in workface['items']))
         now = datetime.now(timezone.utc).isoformat()
-        context = {'contract_version':'tkos.method/0.2','object_ids':[chain['signals'][0]['object_id']],
+        context = {'contract_version':'world.method/0.2','object_ids':[chain['signals'][0]['object_id']],
             'valid_at':now,'known_at':now,'stage':'research','purpose':'analysis','include_drafts':True}
         pack = flow.clients['ceo_agent'].json('POST','/v1/context-packs',context)
         check('dialogue_excludes_signal',not pack['selected'] and any(x['reason']=='signal_not_for_dialogue' for x in pack['excluded']))
@@ -160,7 +160,7 @@ def run(h, source):
         check('revocation_removes_human_and_agent_window_access')
         from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
         adapter = ControlAdapter(h,source,'memory_service_runtime.governed.control')
-        adapter.cli('freeze-both',['freeze-writes','--scope-id',f['scope_id'],'--protocol-id','tkos.method',
+        adapter.cli('freeze-both',['freeze-writes','--scope-id',f['scope_id'],'--protocol-id','world.method',
             '--reason','Acceptance checks both installed versions'],expected_exit=0)
         frozen = flow.command('m1a_archive_signal',{'reason':'Write after freeze'},oid=chain['signals'][0]['object_id'])
         flow.deny('ceo',frozen,codes={'PROTOCOL_WRITE_DISABLED'})

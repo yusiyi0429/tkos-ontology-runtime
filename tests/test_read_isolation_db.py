@@ -212,7 +212,7 @@ def _task_bodies(world) -> dict:
         command = GuardedTaskAction.model_validate(card.json()["command"]).model_dump(mode="json")
         business = world.w.read(world.made[task])["business"]
         action = ActionRequest.model_validate({
-            "action_type": "world_confirm_task_plan", "contract_version": "tkos.world/0.3", "expected_versions": [],
+            "action_type": "world_confirm_task_plan", "contract_version": "world/0.3", "expected_versions": [],
             "target": {"object_id": world.made[task], "revision_id": business["revision_id"],
                        "expected_version": business["object_version"]},
             "idempotency_key": f"read-isolation-{uuid4()}", "reason": "读隔离测试（合成数据）", "params": {}}
@@ -738,7 +738,7 @@ def test_every_mcp_read_tool_on_a_covered_route_forwards_the_enforced_answer(wor
             expect = _expect(world, world.facts, principal)
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://world.test",
                                          headers={"Authorization": f"Bearer {world.tokens[principal]}"}) as http:
-                face = Face("tkos.world/0.3", {}, tools, None, None, "")
+                face = Face("world/0.3", {}, tools, None, None, "")
                 worker = WorldTools(http, RunLog(tmp_path, face), face)
                 for name, (_, template, _) in tools.items():
                     for args, label in arguments(principal, template):

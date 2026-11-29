@@ -40,7 +40,7 @@ world 读侧现在只有一道判断：调用者在 scope 内有任一生效指�
 3. **公司域的正式内容对全员可读，只开到 formal 档，按 scope 可调。** 策略的 `upstream_level` 取 none、stub 或 formal，默认 formal，不收 full。开到 full 就把公司域的草稿与复盘全开了，否掉硬域隔离时要避免的正是这个结果。
 4. **R3 的角色默认 CEO、DOMAIN_DRI**（策略的 `confirmed_company_review_roles`）。
 5. **stub 给标题**（策略的 `cross_unit_reference.show_title` 默认 true）。
-6. **读策略按 scope 安装、只追加**，做法同 `gov_structure_policies`（ADR-0022）：scope 有没有 `gov_read_policies` 的行，就是它开没开读隔离。没有行的 scope 照旧。策略内容是 `tkos.read-policy/0.1`，`mode` 取 shadow（只算不拦，把本应拒绝或降级的读记下来）或 enforce。判级只在 `governed/world_read_policy.py` 一处做，在拿到 scope 栅栏之后、同一事务里算，不跨事务缓存。所以撤销指派或授权一提交，之后开始的读就按新权限判，与撤权栅栏是同一保证。
+6. **读策略按 scope 安装、只追加**，做法同 `gov_structure_policies`（ADR-0022）：scope 有没有 `gov_read_policies` 的行，就是它开没开读隔离。没有行的 scope 照旧。策略内容是 `world.read-policy/0.1`，`mode` 取 shadow（只算不拦，把本应拒绝或降级的读记下来）或 enforce。判级只在 `governed/world_read_policy.py` 一处做，在拿到 scope 栅栏之后、同一事务里算，不跨事务缓存。所以撤销指派或授权一提交，之后开始的读就按新权限判，与撤权栅栏是同一保证。
 7. **分两步交付。**
    - 第一步：应用层读策略。所有读面经 `world_read_policy` 判级、整形。MCP 与命令行是 HTTP 上的薄壳（ADR-0004），不放策略逻辑。
    - 第二步：RESTRICTIVE RLS 粗栅栏，在库层挡住兄弟域的行。另立 ADR。进入第二步的条件如下，数值是建议值，先定再量：
@@ -49,7 +49,7 @@ world 读侧现在只有一道判断：调用者在 scope 内有任一生效指�
      - 开启策略后的读 p95 已有基线数字。
 
      第一步做完时量过一次（PR #8，进程内）：取对象的 p95 比不开策略高 21%–25%，约多 3 ms，略过设计稿 20% 的建议阈值。本人 2026-11-29 定先接受，不为此先做优化。
-8. **契约字节不改。** 0.3 契约第 15.1 节「可读全部」在装了策略的 scope 上被内核收窄，没装的 scope 照旧。这一收窄写进《tkos.world/0.3 接口变化清单（给天枢）》，并入 0.4 契约正文。登记、profile 与绑定门都不动。
+8. **契约字节不改。** 0.3 契约第 15.1 节「可读全部」在装了策略的 scope 上被内核收窄，没装的 scope 照旧。这一收窄写进《world/0.3 接口变化清单（给天枢）》，并入 0.4 契约正文。登记、profile 与绑定门都不动。
 9. **控制面。** 迁移 0069 加三张只追加的控制面表：`gov_read_policies`、`gov_read_grants`、`gov_read_grant_revocations`。三张都 FORCE RLS，scope 内可读，只有控制面能写，应用角色只有 SELECT。表里记的是操作人自报的名字，与 `gov_structure_changes` 的控制面通道一致；RU DRI 自己授权的入口等有真实需求再开。`world-control` 加五条命令：
 
    | 命令 | 做什么 |

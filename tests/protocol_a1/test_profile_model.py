@@ -27,7 +27,7 @@ def _rehash(data: dict) -> dict:
 
 def test_legacy_constants_are_pinned_and_self_consistent():
     assert profile.LEGACY_PROFILE_CANONICAL_HASH == (
-        "93c5278a70c70af453e2f86c6d2b298caefe15b1e14b736c006c817c8a182598")
+        "b3e1d8eab1094ba24f22578f61a893ac4f8d50e90c048b09f9addf0ee196eac8")
     assert profile.LEGACY_PROFILE_CANONICAL_HASH == canon.digest(profile.LEGACY_PROFILE_CONTENT)
 
 
@@ -39,14 +39,14 @@ def test_legacy_identity_implies_legacy_pair():
 
 def test_implied_protocol_rejects_wrong_semantics():
     # A legacy record with a mutated identity must not imply the legacy pair.
-    tampered = dict(profile.LEGACY_PROFILE_CONTENT, profile_id="urn:tkos:legacy:other")
+    tampered = dict(profile.LEGACY_PROFILE_CONTENT, profile_id="urn:world:legacy:other")
     assert profile.implied_protocol(profile.LEGACY_PROFILE_SCHEMA_VERSION, tampered) is None
     # A ProfileCore bound to different contract bytes is not Contract-A/0.1.
     core = _bundled_core_dict()
     core["action_contract_ref"]["content_sha256"] = "0" * 64
     assert profile.implied_protocol(profile.PROFILE_CORE_SCHEMA_VERSION, core) is None
     # Unknown schema versions never imply anything.
-    assert profile.implied_protocol("tkos.unknown/9.9", {}) is None
+    assert profile.implied_protocol("world.unknown/9.9", {}) is None
     # Non-dict content never implies anything.
     assert profile.implied_protocol(profile.LEGACY_PROFILE_SCHEMA_VERSION, None) is None
 
@@ -106,4 +106,4 @@ def test_frozen_policy_and_registry_constants_validate():
     protocol.RegistryContent.model_validate(profile.LEGACY_REGISTRY_CONTENT)
     protocol.RegistryContent.model_validate(profile.CONTRACT_A_REGISTRY_CONTENT)
     protocol.PolicyContent.model_validate(
-        profile.contract_a_policy_content("urn:tkos:profile:x", "0.1.0"))
+        profile.contract_a_policy_content("urn:world:profile:x", "0.1.0"))

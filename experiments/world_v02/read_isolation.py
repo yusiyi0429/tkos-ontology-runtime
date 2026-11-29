@@ -1,6 +1,6 @@
 """读隔离第一步的 Why 不回归（ADR-0029，设计稿 A6 末尾）：实验 E 的固定路径组，换成装了 enforce 读策略再取一遍。
 
-同一个播好的实验 E 世界（seed.py 播在 0.2 上），先原地升到 tkos.world/0.3（读策略只装在 0.3 的 scope 上），再由单元成员
+同一个播好的实验 E 世界（seed.py 播在 0.2 上），先原地升到 world/0.3（读策略只装在 0.3 的 scope 上），再由单元成员
 E&O Agent（只在 E&O 域持 AGENT，同 experiment.prepare）把五个场景每一问的取上下文各取一遍：没有读策略、装 enforce 读策略。
 取到的集合与交给模型的字符数按固定路径组的算法（experiment.fixed_context），应引项与诱饵按标准答案（gold.json）。比三项：
 
@@ -79,13 +79,13 @@ def run(env_file: Path, seeded_private: Path, seeded_output: Path, private: Path
     h = MethodHarness(env_file.resolve(), output.resolve(), private.resolve())
     try:
         control = ControlAdapter(h, ROOT / 'src', 'memory_service_runtime.governed.control')
-        control.cli('why-upgrade', ['upgrade-world', '--scope', scope_id, '--to', 'tkos.world/0.3'], expected_exit=0)
+        control.cli('why-upgrade', ['upgrade-world', '--scope', scope_id, '--to', 'world/0.3'], expected_exit=0)
         _, url, _ = h.start_api(ROOT / 'src')
         client = h.clients(url, {'actors': {experiment.AGENT: actor}})[experiment.AGENT]
         try:
             off = _contexts(client, answers, golds)
             policy = h.private / 'read-policy.json'
-            private_json(policy, {'schema_version': 'tkos.read-policy/0.1', 'mode': 'enforce'})
+            private_json(policy, {'schema_version': 'world.read-policy/0.1', 'mode': 'enforce'})
             control.cli('why-read-policy', ['install-read-policy', '--scope-id', scope_id, '--content-json', str(policy),
                                             '--reason', REASON], expected_exit=0)
             enforce = _contexts(client, answers, golds)

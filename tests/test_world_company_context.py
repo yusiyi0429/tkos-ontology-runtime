@@ -13,7 +13,7 @@ def _object(title, person, domain, *, text="A recorded progress fact."):
     object_id, person_id = str(uuid4()), str(uuid4())
     ref = f"{object_id}@1"
     header = {"object_id": object_id, "object_type": "Task", "domain_id": domain,
-              "version": 1, "contract_version": "tkos.world/0.3"}
+              "version": 1, "contract_version": "world/0.3"}
     view = {"business": {"object_id": object_id, "object_type": "Task", "version": 1, "revision_id": str(uuid4()), "title": title,
                         "formal": {"lifecycle_status": "draft", "effective_revision_id": None},
                         "relations": [], "referenced_by": [], "blocks": [

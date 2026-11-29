@@ -22,11 +22,11 @@ def _app() -> FastAPI:
 
 
 def _records(caplog) -> list[dict]:
-    return [json.loads(record.getMessage()) for record in caplog.records if record.name == "tkos.runtime"]
+    return [json.loads(record.getMessage()) for record in caplog.records if record.name == "world.runtime"]
 
 
 def test_every_response_carries_a_request_id_and_one_log_line(caplog):
-    caplog.set_level(logging.INFO, logger="tkos.runtime")
+    caplog.set_level(logging.INFO, logger="world.runtime")
     response = TestClient(_app()).get("/v1/things/abc")
     request_id = response.headers["x-request-id"]
     assert len(request_id) == 32 and response.json() == {"seen": request_id}
@@ -37,7 +37,7 @@ def test_every_response_carries_a_request_id_and_one_log_line(caplog):
 
 
 def test_a_well_formed_incoming_request_id_is_kept_and_anything_else_replaced(caplog):
-    caplog.set_level(logging.INFO, logger="tkos.runtime")
+    caplog.set_level(logging.INFO, logger="world.runtime")
     client = TestClient(_app())
     kept = client.get("/v1/things/a", headers={"X-Request-ID": "clark-7f3a:trace.01"})
     assert kept.headers["x-request-id"] == "clark-7f3a:trace.01"
@@ -47,7 +47,7 @@ def test_a_well_formed_incoming_request_id_is_kept_and_anything_else_replaced(ca
 
 
 def test_the_log_line_holds_identifiers_and_timing_only(caplog):
-    caplog.set_level(logging.INFO, logger="tkos.runtime")
+    caplog.set_level(logging.INFO, logger="world.runtime")
     TestClient(_app()).get("/v1/things/secret-looking?token=abc")
     [line] = _records(caplog)
     assert set(line) == {"event", "request_id", "method", "path", "status", "duration_ms"}
@@ -55,7 +55,7 @@ def test_the_log_line_holds_identifiers_and_timing_only(caplog):
 
 
 def test_user_agent_is_bounded_scoped_to_the_request_and_not_logged(caplog):
-    caplog.set_level(logging.INFO, logger="tkos.runtime")
+    caplog.set_level(logging.INFO, logger="world.runtime")
     app = FastAPI()
     app.add_middleware(observability.RequestIdMiddleware)
 

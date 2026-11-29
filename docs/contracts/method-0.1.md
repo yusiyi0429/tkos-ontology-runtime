@@ -1,6 +1,6 @@
-# tkos.method/0.1 — M1A / M1B 运行契约
+# world.method/0.1 — M1A / M1B 运行契约
 
-本契约冻结用户批准的 M1A＋M1B 完整底座 API 支持计划。协议标识 tkos.method，版本 tkos.method/0.1。历史 tkos.contract-a/0.1 与 tkos.governed/v0.2 保持原义。
+本契约冻结用户批准的 M1A＋M1B 完整底座 API 支持计划。协议标识 world.method，版本 world.method/0.1。历史 world.contract-a/0.1 与 world.governed/v0.2 保持原义。
 
 ## 来源
 

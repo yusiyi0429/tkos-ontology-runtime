@@ -1,5 +1,5 @@
 {
-  "format": "tkos.a1.legacy-request-golden/1",
+  "format": "world.a1.legacy-request-golden/1",
   "legacy_git_head": "3cd9109d726a9a9069a7960a2f2665ce677785d2",
   "source_files_sha256": {
     "memory_service_runtime/governed/models.py": "c6ec3f40b5b3bc4c7a7bdc6e46b0bcdaa42e96f65366d5e5f2508ee8123e3050",

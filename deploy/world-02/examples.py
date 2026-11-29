@@ -651,7 +651,7 @@ class Examples(smoke.Smoke):
         status, context = self.call("POST", f"/v1/world/objects/{mission}/context",
                                     {"question": "这个 Mission 为什么做、做什么、谁负责、现在怎样？"}, who="tianshu")
         layers = context["context_pack"]["layers"] if status == 200 else []
-        check(f"context from the mission is {self.contract.removeprefix('tkos.world/')} and starts at the mission",
+        check(f"context from the mission is {self.contract.removeprefix('world/')} and starts at the mission",
               status == 200 and context["contract_version"] == self.contract and layers
               and layers[0]["object"]["object_id"] == mission, f"{status} {str(context)[:300]}")
         self.passed("10")
@@ -688,7 +688,7 @@ class Examples(smoke.Smoke):
             self.act("tianshu", "world_revise_object", {"payload": {"external_refs": [self.mission_ext]},
                                                         "declaration": self.declare(mission, "天枢 Mission 关联本体")},
                      mission, contract=V02, expect=(409, "PROTOCOL_BINDING_CONFLICT"),
-                     prepare_caption="切换之后还声明 `tkos.world/0.2`：有目标的写入 409 `PROTOCOL_BINDING_CONFLICT`"
+                     prepare_caption="切换之后还声明 `world/0.2`：有目标的写入 409 `PROTOCOL_BINDING_CONFLICT`"
                                      "（别的路径的错误码见 0.3 清单第八项）")
         self.passed("11")
 
@@ -951,10 +951,10 @@ def render(raw, commit=None) -> str:
     where = "本机隔离栈" if host in ("127.0.0.1", "localhost", "::1") else f"`{raw['base_url']}`"
     intro = ("对象：天枢服务端接入本体的工程师。本文是《接口变化清单》（`docs/world-v02-tianshu-interface-changes.md`）"
              "承诺的实测示例，按天枢的接入顺序分节，每节对应清单的一项或几项。") if contract == V02 else (
-        "对象：天枢服务端接入本体的工程师。本文是《tkos.world/0.3 接口变化清单》（`docs/world-v03-tianshu-interface-changes.md`，"
+        "对象：天枢服务端接入本体的工程师。本文是《world/0.3 接口变化清单》（`docs/world-v03-tianshu-interface-changes.md`，"
         "下称 0.3 清单）承诺的实测示例，按天枢的接入顺序分节。第 1–11 节与 0.2 的示例（`docs/world-v02-tianshu-examples.md`）"
         "同序：第 5、6、7、11 节按 0.3 改了，其余各节的请求形状同 0.2，只是请求信封的 `contract_version` 是 "
-        "`tkos.world/0.3`（说明里的「0.2 清单」指《tkos.world/0.2 接口变化清单》）；第 12、13 节是 0.3 新增的门。")
+        "`world/0.3`（说明里的「0.2 清单」指《world/0.2 接口变化清单》）；第 12、13 节是 0.3 新增的门。")
     lines = [
         f"# {contract} 给天枢的实测请求与返回示例",
         "",
@@ -1048,7 +1048,7 @@ def run(args) -> None:
         raw_path.write_text(text, encoding="utf-8")
         os.chmod(raw_path, 0o600)
         print(f"RAW {raw_path}" + ("（运行失败，记到失败处为止）" if failed else ""), flush=True)
-    version = examples.contract.removeprefix("tkos.world/").replace(".", "")
+    version = examples.contract.removeprefix("world/").replace(".", "")
     doc = args.doc or args.out / f"world-v{version}-tianshu-examples.md"
     rendered = render(raw, args.commit)
     real = [p["display_name"] for key, p in raw["identities"]["principals"].items()

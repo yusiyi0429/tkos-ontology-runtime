@@ -23,20 +23,20 @@ DOCS = os.environ.get("WORLD_DOCS", "/opt/world-ontology/docs")
 ROLES = ["AGENT", "CEO", "DOMAIN_DRI", "IC", "MISSION_DRI"]
 WORLD_V02_ROLES = [*ROLES, "OWNER", "VERIFIER"]  # 同 deploy/world-02/provision.py 的 WORLD_ROLES
 PROTOCOLS = {
-    "method-0.4": {"protocol": "tkos.method", "version": "tkos.method/0.4",
+    "method-0.4": {"protocol": "world.method", "version": "world.method/0.4",
                    "profile": "contracts/method-profile-0.4.json", "registry": "runtime-method-registry-0.4.json",
-                   "files": ["--contract-file", "contracts/tkos-method-0.4.md"]},
-    "method-0.5": {"protocol": "tkos.method", "version": "tkos.method/0.5",
+                   "files": ["--contract-file", "contracts/method-0.4.md"]},
+    "method-0.5": {"protocol": "world.method", "version": "world.method/0.5",
                    "profile": "contracts/method-profile-0.5.json", "registry": "runtime-method-registry-0.5.json",
-                   "files": ["--contract-file", "contracts/tkos-method-0.5.md",
+                   "files": ["--contract-file", "contracts/method-0.5.md",
                              "--ontology-registry-file", "contracts/ontology-registry-0.7.json"]},
-    "world-0.1": {"protocol": "tkos.world", "version": "tkos.world/0.1",
+    "world-0.1": {"protocol": "world", "version": "world/0.1",
                   "profile": "contracts/world-profile-0.1.json", "registry": "runtime-world-support-0.1.json",
-                  "files": ["--contract-file", "contracts/tkos-world-0.1.md",
+                  "files": ["--contract-file", "contracts/world-0.1.md",
                             "--world-registry-file", "contracts/world-registry-0.1.json"]},
-    "world-0.2": {"protocol": "tkos.world", "version": "tkos.world/0.2",
+    "world-0.2": {"protocol": "world", "version": "world/0.2",
                   "profile": "contracts/world-profile-0.2.json", "registry": "runtime-world-support-0.2.json",
-                  "files": ["--contract-file", "contracts/tkos-world-0.2.md",
+                  "files": ["--contract-file", "contracts/world-0.2.md",
                             "--world-registry-file", "contracts/world-registry-0.2.json"]},
 }
 
@@ -73,7 +73,7 @@ def activation_roles(name: str, spec: dict) -> dict[str, list[str]]:
 
 def current_policy(scope_id: str, domain_id: str) -> dict:
     with psycopg.connect(os.environ["MIGRATION_DATABASE_URL"], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (scope_id,))
         return conn.execute("SELECT content FROM gov_activation_policies WHERE scope_id=%s AND domain_id=%s"

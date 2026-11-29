@@ -1,6 +1,6 @@
-"""tkos.world/0.2 的读侧读 0.1 对象（票 #63，契约第 15.4 节）。
+"""world/0.2 的读侧读 0.1 对象（票 #63，契约第 15.4 节）。
 
-读端点对 0.1 对象默认仍给 0.1 的形状（world_v01_readers，一行不改）；请求带 ``view=tkos.world/0.2`` 时才走这里：
+读端点对 0.1 对象默认仍给 0.1 的形状（world_v01_readers，一行不改）；请求带 ``view=world/0.2`` 时才走这里：
 内容按 0.1 契约与登记解释——类型、块、属性与关系按 0.1 登记，生命周期按 0.1 的状态机、推出它的是 0.1 的事件——输出按
 0.2 读投影的三组（第 15.1 节），键与 0.2 对象的相同。0.1 的引用读成 0.2 的对象或块形式：钉定结构补上 ``component: null``，
 另给业务形式；修订链与指向它的跨链关系按 0.1 的数据给出，同样读成 0.2 形式（票 #93）。类别按类型名取 0.2 登记的三层（0.1 的九种类型在 0.2 里同名）。0.1 没有的给空值：块类别为 null，没有组件、
@@ -25,7 +25,7 @@ from .world_v01_models import RESPONSIBLE_ROLES
 from .world_v02_models import citation
 from .world_v02_readers import block_view, cited, principal, responsible_principals, supersedes
 
-VIEW = "tkos.world/0.2"
+VIEW = "world/0.2"
 LEGACY_DISPLAY_NAME = "0.1 状态快照（只读）"
 
 

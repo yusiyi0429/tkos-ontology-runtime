@@ -628,7 +628,7 @@ class Handler(BaseHTTPRequestHandler):
                                      "scope": {"scope_id": u(800)},
                                      "assignments": [{"domain_id": u(801), "role": "AGENT", "valid_to": None}]})
         if self.path.startswith("/v1/world/objects?"):
-            return self.answer(200, {"items": [{"object_id": MISSION, "contract_version": "tkos.world/0.3"}]})
+            return self.answer(200, {"items": [{"object_id": MISSION, "contract_version": "world/0.3"}]})
         if self.path.startswith("/v1/world/events?"):
             return self.answer(200, {"items": [{"event_id": MEET, "occurred_at": "2026-11-18T02:00:00Z"}],
                                      "next_cursor": None})

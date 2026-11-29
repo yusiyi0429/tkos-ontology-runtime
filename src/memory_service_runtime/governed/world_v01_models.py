@@ -1,4 +1,4 @@
-"""tkos.world/0.1 的严格载荷模型，由随包登记生成，块清单不写死在代码里。
+"""world/0.1 的严格载荷模型，由随包登记生成，块清单不写死在代码里。
 
 载荷形状：属性与关系引用字段在顶层，内容块在 ``blocks`` 下；登记里的每个块都
 出现在存储的载荷中，空块存 null（契约第 3 节）。
@@ -222,7 +222,7 @@ def stored_payload(object_type: str, payload: dict[str, Any], pins: dict[str, di
     return stored_model(object_type).model_validate(value).model_dump(mode="json")
 
 
-CONTRACT_VERSION = "tkos.world/0.1"
+CONTRACT_VERSION = "world/0.1"
 
 
 class HumanAcceptance(StrictModel):

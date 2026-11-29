@@ -1,4 +1,4 @@
-"""结构接口 tkos.world-structure/0.1 的数据形状（ADR-0022）。只有类型，不连库、不判权；规则在 world_structure。
+"""结构接口 world-structure/0.1 的数据形状（ADR-0022）。只有类型，不连库、不判权；规则在 world_structure。
 
 三层形状，各有各的读者：
 - 意图 ``Intent``：调用方写的，说要办什么，不带任何新建东西的 id。三种：加人、改角色、建域。
@@ -21,9 +21,9 @@ from pydantic import AfterValidator, AwareDatetime, BeforeValidator, Field, Stri
 from . import canon
 from .strict_types import CanonicalUUID, StrictModel
 
-INTERFACE_VERSION = "tkos.world-structure/0.1"
-POLICY_SCHEMA = "tkos.world-structure-policy/0.1"
-WORLD_CONTRACT = "tkos.world/0.3"
+INTERFACE_VERSION = "world-structure/0.1"
+POLICY_SCHEMA = "world-structure-policy/0.1"
+WORLD_CONTRACT = "world/0.3"
 
 Role = Literal["AGENT", "CEO", "DOMAIN_DRI", "IC", "MISSION_DRI", "OWNER", "VERIFIER"]
 WORLD_ROLES: list[str] = list(get_args(Role))

@@ -40,7 +40,7 @@ ACTIONS = len(world_v03_upgrade.activation_policy()["action_roles"])
 
 
 def _activation() -> Activation:
-    return Activation(1, "tkos.world/0.3", NOW - timedelta(days=9), STANDARD, ACTIONS)
+    return Activation(1, "world/0.3", NOW - timedelta(days=9), STANDARD, ACTIONS)
 
 
 ROSTER = Roster(
@@ -99,7 +99,7 @@ def add(principal_id: str = uid(80), kind: str = "human", name: str = "Synthetic
 
 def domain(domain_id: str = uid(70), name: str = "新域", sha: str = STANDARD) -> StepCreateDomain:
     return StepCreateDomain(step="create_domain", domain_id=domain_id, name=name, policy_id=uid(71),
-                            policy_revision_id=uid(72), activation_sha256=sha, contract_version="tkos.world/0.3")
+                            policy_revision_id=uid(72), activation_sha256=sha, contract_version="world/0.3")
 
 
 def outcome(actor, steps, rules=DEFAULT) -> str | None:
@@ -326,7 +326,7 @@ def test_each_step_changes_the_roster_and_its_digest():
     assert [(a["assignment_id"], a["valid_to"]) for a in view["assignments"]] == [(A_IC, "2026-12-10T04:00:00Z")]
     view = effect([domain()], domain_ids={uid(70)})
     assert view["domains"] == [{"domain_id": uid(70), "name": "新域", "created_at": None, "activation": {
-        "status": "installed", "policy_seq": 1, "contract_version": "tkos.world/0.3", "installed_at": None,
+        "status": "installed", "policy_seq": 1, "contract_version": "world/0.3", "installed_at": None,
         "content_sha256": STANDARD, "actions": ACTIONS}}]
 
 

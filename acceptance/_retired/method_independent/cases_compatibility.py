@@ -52,7 +52,7 @@ def run(flow, book, chain, business):
     now = datetime.now(timezone.utc).isoformat()
     context = flow.clients['ceo'].json('POST', '/v1/context-packs', {
         'object_ids': [business['targets']['pco']['object_id']], 'valid_at': now, 'known_at': now,
-        'contract_version': 'tkos.method/0.1', 'stage': 'general', 'purpose': 'analysis', 'include_drafts': False})
+        'contract_version': 'world.method/0.1', 'stage': 'general', 'purpose': 'analysis', 'include_drafts': False})
     selected = next(item for item in context['selected'] if item['object_id'] == old['object_id'] and item['revision_id'] == old['revision_id'])
     assert selected['payload']['map']['units'][0]['name'] == old_strategy['map']['units'][0]['name']
     assert selected['payload']['map']['units'][0]['owner_principal_id'] == old_strategy['map']['units'][0]['owner_principal_id']

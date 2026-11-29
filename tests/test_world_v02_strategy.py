@@ -1,4 +1,4 @@
-"""tkos.world/0.2 Strategy 的门：指定本轮、Agreement、确认生效与再确认（票 #59，契约第 9、10.1、11、12 节，决 13；
+"""world/0.2 Strategy 的门：指定本轮、Agreement、确认生效与再确认（票 #59，契约第 9、10.1、11、12 节，决 13；
 不连数据库）。
 
 HTTP 路径（草稿走到已生效、已生效时带候选的一轮写回、下游仍钉旧版本、再确认、各类拒绝与库快照、Agreement 的代记与
@@ -168,7 +168,7 @@ def test_reconfirming_a_strategy_outside_its_parameters_is_refused(params):
         models.ACTION_PARAMS["world_reconfirm_strategy"].model_validate(params)
 
 
-def _request(action, params, contract="tkos.world/0.2", target=True):
+def _request(action, params, contract="world/0.2", target=True):
     body = {"action_type": action, "idempotency_key": "world-v02-strategy-0001", "reason": "Synthetic strategy",
             "contract_version": contract, "params": params, "expected_versions": [], "target": None}
     if target:
@@ -186,7 +186,7 @@ def test_a_strategy_action_parses_under_0_2_on_a_target_only(action, params):
     with pytest.raises(ValueError):
         ActionRequest.model_validate(_request(action, params, target=False))
     with pytest.raises(ValueError):  # 0.1 的 Strategy 是存根，没有这些动作
-        ActionRequest.model_validate(_request(action, params, contract="tkos.world/0.1"))
+        ActionRequest.model_validate(_request(action, params, contract="world/0.1"))
 
 
 # ------------------------------------------------------------------ 按记录顺序重放出的当前一轮

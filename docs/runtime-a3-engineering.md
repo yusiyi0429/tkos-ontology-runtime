@@ -47,7 +47,7 @@
 
 ```json
 {
-  "schema_version": "tkos.synthetic.customer-events/0.1",
+  "schema_version": "world.synthetic.customer-events/0.1",
   "record_origin": "synthetic",
   "company_reference_ref": {"object_id": "UUID", "revision_id": "UUID", "payload_hash": "SHA256"},
   "period_id": "UUID",

@@ -45,7 +45,7 @@ def run(flow, book, chain, business):
     # Explicit projection must not recursively grant access to supporting source material.
     now = datetime.now(timezone.utc).isoformat()
     context = flow.clients['b'].json('POST', '/v1/context-packs', {'object_ids': [targets['pco']['object_id'], private_source['object_id']],
-        'valid_at': now, 'known_at': now, 'contract_version': 'tkos.method/0.1', 'stage': 'M1B.review', 'purpose': 'review_window', 'include_drafts': True})
+        'valid_at': now, 'known_at': now, 'contract_version': 'world.method/0.1', 'stage': 'M1B.review', 'purpose': 'review_window', 'include_drafts': True})
     assert all(r['object_id'] != private_source['object_id'] for r in context['selected'])
     assert any(r['reason'] == 'not_found_or_not_authorized' for r in context['excluded'])
     check(book, 'METHOD-14', 'cross_domain_source_material_remains_private', {'private_source': private_source, 'excluded': context['excluded']})

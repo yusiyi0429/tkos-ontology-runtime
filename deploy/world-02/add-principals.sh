@@ -26,7 +26,7 @@ dcrun --rm --no-deps \
 echo "== issue credentials for the listed principals (不过期，ADR-0028；换令牌用 rotate-credential)"
 ids() { python3 -c "import json,sys; ids=json.load(open('$OUT/ids.json')); add=json.load(open('$ADD')); $1"; }
 SCOPE=$(ids "print(ids['scope_id'])")
-R="world-02（tkos.world/0.2）：$(ids "print(ids['tenant_id'])")：追加主体"
+R="world-02（world/0.2）：$(ids "print(ids['tenant_id'])")：追加主体"
 # ids.json 里标了 read_only 的主体签只读凭证（#161）；没标的命令与以前完全一样，旧版控制面也认。
 ids "[print(k, ids['principals'][k]['principal_id'], 'read' if ids['principals'][k].get('read_only') else 'full', ids['principals'][k]['type']) for k in add['principals']]" |
 while read -r key pid level kind; do

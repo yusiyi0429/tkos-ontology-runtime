@@ -37,12 +37,12 @@ def run_gates(s):
                                  "contract_version", "method_profile_ref", "binding_version", "record_origin", "note"}
         assert metadata["registration_status"] == "registered"
         assert metadata["interpretation_status"] == "legacy_v0_2"
-        assert metadata["protocol_id"] == "tkos.legacy-governed"
-        assert metadata["contract_version"] == "tkos.governed/v0.2"
+        assert metadata["protocol_id"] == "world.legacy-governed"
+        assert metadata["contract_version"] == "world.governed/v0.2"
         assert metadata["binding_version"] == 1 and metadata["record_origin"] == "legacy"
         assert metadata["method_profile_ref"] == {
-            "profile_id": "urn:tkos:legacy:governed-v0.2", "revision": "0.2.0",
-            "canonical_hash": "93c5278a70c70af453e2f86c6d2b298caefe15b1e14b736c006c817c8a182598",
+            "profile_id": "urn:world:legacy:governed-v0.2", "revision": "0.2.0",
+            "canonical_hash": "b3e1d8eab1094ba24f22578f61a893ac4f8d50e90c048b09f9addf0ee196eac8",
         }
         assert isinstance(metadata["note"], str) and metadata["note"]
 

@@ -18,7 +18,7 @@ prepare）。--source 写谁在几号几点的哪条飞书消息里要求的；-
 
 - 凭证只走文件，两份都必须是 600；不进命令行参数，不打印。--as 必须是人；--for 必须是人，且不是写入人或代录人本人。
   域、主体按 ids.json 的键解析，也可以直接给 id。
-- 契约版本跟随对象与 scope，只认 tkos.world/0.2 与 tkos.world/0.3：revise、assign 取目标对象绑定的版本；create 列一个
+- 契约版本跟随对象与 scope，只认 world/0.2 与 world/0.3：revise、assign 取目标对象绑定的版本；create 列一个
   对象取 scope 的版本（同 world 的 auto），scope 里还没有对象时用 --contract-version 显式给出，给了而与探到的不一致
   就停下。代录说明取主体对象当前绑定的版本，就是主写入的那一版（两者之间 scope 切了版本的，按切换后的）。
 - 每次先本地校验（按请求的契约版本用 0.2 或 0.3 参数模型，建对象另按类型严格校验；本机包的版本须与 world-02 的
@@ -45,9 +45,9 @@ import sys
 import urllib.error
 import urllib.request
 
-CONTRACTS = ("tkos.world/0.2", "tkos.world/0.3")
+CONTRACTS = ("world/0.2", "world/0.3")
 # 本地校验按请求的契约版本用的参数模型（memory_service_runtime.governed 下）
-MODELS = {"tkos.world/0.2": "world_v02_models", "tkos.world/0.3": "world_v03_models"}
+MODELS = {"world/0.2": "world_v02_models", "world/0.3": "world_v03_models"}
 KEY_PREFIX = "world-02-proxy:"
 CHINA = timezone(timedelta(hours=8))
 NOTE_HEADER = "以下{writer}名下的记录由{operator}按{person}的书面要求于 {date} 代为录入，待{person}本人复核："
@@ -392,7 +392,7 @@ class Proxy:
         items = value.get("items") or []
         if not items:
             if given is None:
-                fail("scope 里还没有对象，认不出它的契约版本：用 --contract-version tkos.world/0.2 或 tkos.world/0.3 "
+                fail("scope 里还没有对象，认不出它的契约版本：用 --contract-version world/0.2 或 world/0.3 "
                      "显式给出")
             return given
         found = items[0].get("contract_version")

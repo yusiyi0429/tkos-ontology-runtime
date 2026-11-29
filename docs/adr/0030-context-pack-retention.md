@@ -19,7 +19,7 @@ date: 2026-11-28
 
 1. **整包留保留期，到期整行删除。** 默认 90 天。天数在每次清理时给，所以各 scope 可以不同。命令拒绝短于 30 天的天数（`RETENTION_BELOW_MINIMUM`）：规则分的 `later_read` 读 30 天内的包（`scripts/rule_scores/`）。没有冷归档（设计稿 B7 的方案 1）。
 2. **每个包有一行索引，索引表不删**（迁移 0070）。
-   - `gov_world_context_pack_index` 存包 id、scope、主体、出发对象、时刻、六问各自答没答、用了多少字符、整包摘要 `content_digest` 和引用清单 `refs`。`content_digest` 是 `pack`、`plan`、`coverage`、`budget` 四列合起来的 tkos-json-v1 摘要，按库里存下的值算（0.3 落包用 `INSERT ... RETURNING` 读回再算），能证明一份按库里的值导出的副本是不是原包。接口当场返回的是写库前的对象：包里有不小于 1e16 的非整数或 `-0.0` 时，jsonb 会改写它们，从接口响应存下的副本就核不上这个摘要。
+   - `gov_world_context_pack_index` 存包 id、scope、主体、出发对象、时刻、六问各自答没答、用了多少字符、整包摘要 `content_digest` 和引用清单 `refs`。`content_digest` 是 `pack`、`plan`、`coverage`、`budget` 四列合起来的 world-json-v1 摘要，按库里存下的值算（0.3 落包用 `INSERT ... RETURNING` 读回再算），能证明一份按库里的值导出的副本是不是原包。接口当场返回的是写库前的对象：包里有不小于 1e16 的非整数或 `-0.0` 时，jsonb 会改写它们，从接口响应存下的副本就核不上这个摘要。
    - 提问原文不存，它的摘要也不存。短提问（例如「进展如何」）的摘要可以穷举反推，存摘要等于存原文。
    - `refs` 是包给 Agent 看过的引用，排好序、去重的 `text[]`。引用是出发对象、包里每个 `ref` 的值，以及每个 `event_id` 写成 `event:<id>`（0.1 的事件只带 `event_id`）。算法在 `governed/world_context_pack_index.py`。
    - `refs` 上不建索引。「哪些包引用了某个 ref」只在以后的擦除里由控制面偶尔问一次，扫这个 scope 的索引行即可。数组运算符不是 leakproof，在 RLS 下推不到安全屏障下面（迁移 0061 的说明），所以建了 GIN 也用不上。

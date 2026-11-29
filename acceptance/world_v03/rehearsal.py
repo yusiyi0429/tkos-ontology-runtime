@@ -480,7 +480,7 @@ def upgrade(book, w):
     install_profile_v03(h, w.source, scope, registry=other, expected_exit=2, expected_error_code='PROFILE_CONTENT_CONFLICT')
     check('a_0_3_profile_install_with_other_registry_bytes_is_refused_and_nothing_is_left_behind',
           v03_profiles() == [] and installs() == before_installs)
-    other = h.private / f'tkos-world-0.3-other-{uid()[:8]}.md'
+    other = h.private / f'world-0.3-other-{uid()[:8]}.md'
     other.write_bytes(CONTRACT.read_bytes() + b'\n')
     install_profile_v03(h, w.source, scope, contract=other, expected_exit=2, expected_error_code='PROFILE_CONTENT_CONFLICT')
     check('a_0_3_profile_install_with_other_contract_bytes_is_refused_and_nothing_is_left_behind',
@@ -506,7 +506,7 @@ def upgrade(book, w):
           and dry['auth_epoch'] is None and set(dry['registries'].values()) == {None})
 
     adapter = ControlAdapter(h, w.source, CLI)
-    adapter.cli('upgrade-world-to-0-4', ['upgrade-world', '--scope', w.control['scope_id'], '--to', 'tkos.world/0.4'],
+    adapter.cli('upgrade-world-to-0-4', ['upgrade-world', '--scope', w.control['scope_id'], '--to', 'world/0.4'],
                 expected_exit=2, expected_error_code='PROTOCOL_NOT_SUPPORTED')
     check('an_upgrade_to_another_version_is_refused', h.snapshot(w.control) == others)
 
@@ -520,7 +520,7 @@ def upgrade(book, w):
         "SELECT xmin::text AS xid FROM gov_method_profile_revisions WHERE scope_id=%s AND revision=%s", PROFILE['revision'])]
     for seq in report['registries'].values():
         xids += [row['xid'] for row in rows("SELECT xmin::text AS xid FROM gov_protocol_support_registry WHERE scope_id=%s "
-                                            "AND protocol_id='tkos.world' AND registry_seq=%s", seq)]
+                                            "AND protocol_id='world' AND registry_seq=%s", seq)]
     for item in report['creation_policies']:
         xids += [row['xid'] for row in rows("SELECT xmin::text AS xid FROM gov_protocol_policies WHERE scope_id=%s "
                                             "AND domain_id IS NOT DISTINCT FROM %s::uuid AND policy_seq=%s",
@@ -565,13 +565,13 @@ def upgrade(book, w):
     installed = v03_profiles()
     check('the_0_3_profile_is_pinned_to_the_contract_and_registry_bytes',
           [(row['schema_version'], row['canonical_hash']) for row in installed]
-          == [('tkos.world-profile/0.3', PROFILE['canonical_hash'])]
+          == [('world-profile/0.3', PROFILE['canonical_hash'])]
           and installed[0]['content']['action_contract_ref']['content_sha256'] == hashlib.sha256(CONTRACT.read_bytes()).hexdigest()
           and installed[0]['content']['world_registry_ref']['content_sha256'] == hashlib.sha256(REGISTRY.read_bytes()).hexdigest()
           and report['profile'] == {'profile_id': PROFILE['profile_id'], 'revision': PROFILE['revision'],
                                     'canonical_hash': PROFILE['canonical_hash'], 'already_installed': False})
     support = json.loads(SUPPORT.read_text())
-    registered = rows("SELECT * FROM gov_protocol_support_registry WHERE scope_id=%s AND protocol_id='tkos.world' "
+    registered = rows("SELECT * FROM gov_protocol_support_registry WHERE scope_id=%s AND protocol_id='world' "
                       "ORDER BY registry_seq")
     latest = {}
     for row in registered:
@@ -583,7 +583,7 @@ def upgrade(book, w):
     policies = rows('SELECT domain_id, content FROM gov_protocol_policies WHERE scope_id=%s ORDER BY policy_seq')
     scope_policy = [row for row in policies if row['domain_id'] is None][-1]['content']
     check('the_scope_creation_policy_defaults_to_world_0_3',
-          (scope_policy['default_protocol'], scope_policy['default_contract_version']) == ('tkos.world', V03)
+          (scope_policy['default_protocol'], scope_policy['default_contract_version']) == ('world', V03)
           and scope_policy['default_profile_ref'] == {'profile_id': PROFILE['profile_id'], 'revision': PROFILE['revision']}
           and not [row for row in policies if row['domain_id'] is not None])
     activation = rows('SELECT DISTINCT ON (domain_id) domain_id, content FROM gov_activation_policies WHERE scope_id=%s '

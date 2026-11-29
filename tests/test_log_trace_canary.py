@@ -8,7 +8,7 @@
 - TEXT（原文）：同 ID，但只许出现在记全文的路由的 input、output 里；来源工具（投影）与不记正文的路由都不许有。
 反方向（#460）：计数照留，token 计数、表汇总里的 gov_credentials、字节数、耗时、事务数不被当凭证抹掉。
 
-日志是进程里每个 logger 交出的每一行（tkos.runtime 的 http_request、governed_transaction 等，和别的 logger）；trace 是
+日志是进程里每个 logger 交出的每一行（world.runtime 的 http_request、governed_transaction 等，和别的 logger）；trace 是
 真 SDK 发给本进程里假 Langfuse 的 OTLP span（名字、每个属性、事件、状态）。不连数据库：连接池交出一个空库的假连接
 （查询都查不到行，SQL 函数答 null），认证按 token 给身份。管不到的：Worker、
 world-mcp 的运行日志与 trace。
@@ -184,7 +184,7 @@ def _authenticate(conn, token):
 
 
 class _Lines(logging.Handler):
-    """进程里每个 logger 交出的每一行（挂在根 logger 与不往上传的 tkos.runtime 上，同一行只记一次）；测试客户端自己的
+    """进程里每个 logger 交出的每一行（挂在根 logger 与不往上传的 world.runtime 上，同一行只记一次）；测试客户端自己的
     请求日志（它记的是发出去的 URL）不算。"""
 
     def __init__(self) -> None:
@@ -280,7 +280,7 @@ def test_every_canary_request_reached_the_path_it_was_written_for(observed):
     """对照：每个请求都得到了该得的答复，追踪是开着的，trace 也收到了：下面几条「没有」才有意义。"""
     assert {name: answer.status_code for name, (_, answer) in observed.answers.items()} == {
         case.name: case.status for case in CASES}
-    assert [text for name, text in observed.lines if name == "tkos.runtime" and '"tracing_on"' in text]
+    assert [text for name, text in observed.lines if name == "world.runtime" and '"tracing_on"' in text]
     requests = [json.loads(text) for name, text in observed.lines if '"http_request"' in text]
     assert sorted(line["request_id"] for line in requests) == sorted(given for given, _ in observed.answers.values())
     # 事务里失败的、带凭证在事务前被拒的（422、路由里的 413）都记 trace；没有这条路由的 404、OAuth 不进治理事务，不记。

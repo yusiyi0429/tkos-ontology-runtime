@@ -1,4 +1,4 @@
-"""payload_hash、请求摘要与已落库的事件摘要统一按 tkos-json-v1（canon.py）计算。
+"""payload_hash、请求摘要与已落库的事件摘要统一按 world-json-v1（canon.py）计算。
 
 已落库的哈希是按原先各处手写的 json.dumps 算的；换成 canon 之后，合法输入
 必须逐字节得出同一个值，非法输入（孤立 surrogate、NaN）按 INVALID_REQUEST 拒绝，
@@ -38,7 +38,7 @@ def test_stored_event_hashes_do_not_change():
 
 def test_a_lone_surrogate_in_free_json_terms_is_an_invalid_request_not_a_server_error():
     # 严格字符串字段在模型校验时就拒绝孤立 surrogate；自由 JSON（这里是旧协议的 terms）会放行，
-    # 由请求摘要按 tkos-json-v1 拒绝。
+    # 由请求摘要按 world-json-v1 拒绝。
     request = ActionRequest.model_validate({
         "action_type": "create_object",
         "target": None, "expected_versions": [], "idempotency_key": "hashing-lone-surrogate",

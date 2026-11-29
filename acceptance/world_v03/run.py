@@ -1,4 +1,4 @@
-"""tkos.world/0.3 独立 API 验收（票 #176）：真 API 进程、隔离库、真 HTTP 与 PostgreSQL。
+"""world/0.3 独立 API 验收（票 #176）：真 API 进程、隔离库、真 HTTP 与 PostgreSQL。
 
 业务成功只来自 /v1/actions/prepare 与 /v1/actions；SQL 只用于播种身份、独立核对与回滚的数据库探针；原地升级用控制面命令
 world-control upgrade-world（经安装后的命令入口）。每个拒绝用例都在它能到达的入口上核对 scope 的库快照不变。每条
@@ -39,12 +39,12 @@ SCENARIOS = ['migration', 'seed', 'upgrade', 'mapping', 'database', 'unswitched_
              'records', 'guards', 'structured_fields', 'delegation', 'plan_rules', 'agent_face', 'state_cells', 'replay',
              'regression']
 # 0.3 锁版钉定的文件（ADR-0009：契约、登记、profile、支持登记、迁移 0041 与随包登记），钉提交时逐个记下 SHA256。
-FROZEN = ('docs/contracts/tkos-world-0.3.md', 'docs/contracts/world-registry-0.3.json',
+FROZEN = ('docs/contracts/world-0.3.md', 'docs/contracts/world-registry-0.3.json',
           'docs/contracts/world-profile-0.3.json', 'docs/runtime-world-support-0.3.json',
           'src/memory_service_app/migrations/0041_world_v03.sql',
           'src/memory_service_runtime/governed/resources/world-registry-0.3.json',
           'src/memory_service_runtime/governed/world_v03_profile.py')
-SCOPE = (f"tkos.world/0.3 APIs and the in-place upgrade from tkos.world/0.2 "
+SCOPE = (f"world/0.3 APIs and the in-place upgrade from world/0.2 "
          f"({'locked' if R03['status'] == 'frozen' else 'unlocked'}: registry status {R03['status']}, profile {PROFILE['profile_id']} "
          f"{PROFILE['revision']} canonical_hash {PROFILE['canonical_hash']}, contract sha256 "
          f"{PROFILE['action_contract_ref']['content_sha256']}, registry {PROFILE['world_registry_ref']['revision']} sha256 "

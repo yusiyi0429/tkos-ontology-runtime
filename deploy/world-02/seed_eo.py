@@ -15,7 +15,7 @@
 
 契约版本跟随 scope：第一次要提交时列一个对象，取它绑定的版本（同 world 的 auto：原地升级在一个事务里切换整个
 scope）；scope 里还没有对象时取 --contract-version，没给就取 ids.json 记的供给时的版本（升级过、却还没有对象的 scope
-要写明 --contract-version tkos.world/0.3）。给了而与探到的不一致就停下。计划头的 contract_version 是计划内容按哪一版
+要写明 --contract-version world/0.3）。给了而与探到的不一致就停下。计划头的 contract_version 是计划内容按哪一版
 写的：0.3 是 0.2 的超集，按 0.2 写的计划可以播进 0.3 的 scope（四种步骤在两版里同名、同参数），按 0.3 写的不能播进
 0.2 的 scope。
 
@@ -38,7 +38,7 @@ import sys
 import urllib.error
 import urllib.request
 
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 CONTRACTS = (V02, V03)
 FORMAT = "tkos-world-02-seed/0.1"
 STATE_FILE = "seed-eo-state.json"
@@ -301,7 +301,7 @@ class Seeder:
         if found not in CONTRACTS:
             fail(f"scope 的契约版本是 {found}：这个脚本只认 {'、'.join(CONTRACTS)}")
         if (self.plan["contract_version"], found) == (V03, V02):
-            fail("计划按 tkos.world/0.3 写，scope 还是 0.2：先把 scope 升级到 0.3")
+            fail("计划按 world/0.3 写，scope 还是 0.2：先把 scope 升级到 0.3")
         print(f"     契约版本 {found}（取自{source}）", flush=True)
         self.contract = found
         return found

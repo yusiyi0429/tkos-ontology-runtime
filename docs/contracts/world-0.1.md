@@ -1,15 +1,15 @@
-# tkos.world/0.1 — 业务世界模型契约
+# world/0.1 — 业务世界模型契约
 
-状态：**契约文字按规格 #17 与 2026-09-24 的补充决定定稿**。0.1 只有在协议登记显式登记、且支持状态为本进程编译支持后才可调用；启用前，通过授权的 world 请求返回 `PROTOCOL_NOT_SUPPORTED`（授权先于协议错误），不产生业务成功。tkos.method/0.4、0.5 冻结，其解释、绑定、历史回执与回归保持不变（ADR-0001）。
+状态：**契约文字按规格 #17 与 2026-09-24 的补充决定定稿**。0.1 只有在协议登记显式登记、且支持状态为本进程编译支持后才可调用；启用前，通过授权的 world 请求返回 `PROTOCOL_NOT_SUPPORTED`（授权先于协议错误），不产生业务成功。world.method/0.4、0.5 冻结，其解释、绑定、历史回执与回归保持不变（ADR-0001）。
 
-来源：《TKOS 语义模型与运行时重构方案 v0.1》、CEO《企业业务世界建模框架 内部讨论稿 v0.1》与 9/23 会议结论、规格 #17、2026-09-24 访谈与补充决定、术语表 `CONTEXT.md`、ADR-0001 至 0005。本契约第 2 至 10 节的清单以机器可读形式登记在 `docs/contracts/world-registry-0.1.json`（`tkos.world-registry` 0.1.4，规范 JSON：键排序、缩进 1、UTF-8、结尾换行）。world profile 同时钉定本契约与该登记的原始字节，任一改动都产生新修订并重新钉定。
+来源：《World 语义模型与运行时重构方案 v0.1》、CEO《企业业务世界建模框架 内部讨论稿 v0.1》与 9/23 会议结论、规格 #17、2026-09-24 访谈与补充决定、术语表 `CONTEXT.md`、ADR-0001 至 0005。本契约第 2 至 10 节的清单以机器可读形式登记在 `docs/contracts/world-registry-0.1.json`（`world-registry` 0.1.4，规范 JSON：键排序、缩进 1、UTF-8、结尾换行）。world profile 同时钉定本契约与该登记的原始字节，任一改动都产生新修订并重新钉定。
 
 ## 1. 版本、启用与隔离
 
-- 协议 `tkos.world`，契约版本 `tkos.world/0.1`，profile 结构版本 `tkos.world-profile/0.1`。
+- 协议 `world`，契约版本 `world/0.1`，profile 结构版本 `world-profile/0.1`。
 - 一个 scope（tenant + organization）就是一家公司，Company 是 scope 内唯一的根对象。world 在独立的新 scope 启用。
 - 每个责任单元对应一条域记录；单元级角色（CEO、DOMAIN_DRI、OWNER、IC、AGENT）记在该域的角色指派里。Company 所在的域即公司域。对象所在的域：Company、Strategy、公司级长期目标在公司域；每个责任单元在自己的域（不是公司域，一个域只有一个责任单元）；单元级长期目标、周期目标、Mission、Task、Activity 与主干上一级在同一个域。角色映射：CEO→CEO，DRI→DOMAIN_DRI，Owner→OWNER，Task 的责任人→IC；Activity 的责任人→IC（人）或 AGENT（Agent）。
-- 不从 tkos.method 迁移数据、不建桥。同名类型（Strategy、Mission）的含义由对象绑定的协议决定。
+- 不从 world.method 迁移数据、不建桥。同名类型（Strategy、Mission）的含义由对象绑定的协议决定。
 
 ## 2. 一级对象
 

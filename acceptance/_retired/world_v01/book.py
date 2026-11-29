@@ -36,7 +36,7 @@ class WorldBook(CaseBook):
         accepted = (matrix_passed and scenarios_complete and gates_passed and not self.metadata.get('run_error')
                     and bool(self.metadata.get('source_commit')))
         result = {
-            **self.metadata, 'scope': 'tkos.world/0.1 APIs', 'sources': SOURCES,
+            **self.metadata, 'scope': 'world/0.1 APIs', 'sources': SOURCES,
             'started_at': self.started_at, 'updated_at': now(),
             'matrix_passed': matrix_passed, 'all_selected_scenarios_completed': scenarios_complete,
             'world_api_accepted': accepted, 'released': False, 'deployed': False,

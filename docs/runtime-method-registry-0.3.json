@@ -95,7 +95,7 @@
     "StrategyUpdateProposal"
   ],
   "readonly_compat": [
-    "tkos.method/0.3"
+    "world.method/0.3"
   ],
   "notes": "Anchor 0.3 isolated acceptance; explicit registration required."
 }

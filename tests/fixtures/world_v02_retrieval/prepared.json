@@ -30,7 +30,7 @@
     },
     {
      "ref": "04e1479e-c221-58b6-a541-e3c34930dee4@2#target/tianshu",
-     "label": "周期目标《E&O 10 月：tkos.world 0.2 在真实经营中跑通》·目标定义/tianshu",
+     "label": "周期目标《E&O 10 月：world 0.2 在真实经营中跑通》·目标定义/tianshu",
      "object_type": "PeriodGoal"
     },
     {
@@ -361,7 +361,7 @@
     },
     {
      "ref": "04e1479e-c221-58b6-a541-e3c34930dee4@2#target/ac-tianshu",
-     "label": "周期目标《E&O 10 月：tkos.world 0.2 在真实经营中跑通》·目标定义/ac-tianshu",
+     "label": "周期目标《E&O 10 月：world 0.2 在真实经营中跑通》·目标定义/ac-tianshu",
      "object_type": "PeriodGoal"
     },
     {
@@ -435,7 +435,7 @@
     },
     {
      "ref": "04e1479e-c221-58b6-a541-e3c34930dee4@2#target/lock",
-     "label": "周期目标《E&O 10 月：tkos.world 0.2 在真实经营中跑通》·目标定义/lock",
+     "label": "周期目标《E&O 10 月：world 0.2 在真实经营中跑通》·目标定义/lock",
      "object_type": "PeriodGoal"
     },
     {
@@ -862,12 +862,12 @@
     },
     {
      "ref": "04e1479e-c221-58b6-a541-e3c34930dee4@2#target/ac-lock",
-     "label": "周期目标《E&O 10 月：tkos.world 0.2 在真实经营中跑通》·目标定义/ac-lock",
+     "label": "周期目标《E&O 10 月：world 0.2 在真实经营中跑通》·目标定义/ac-lock",
      "object_type": "PeriodGoal"
     },
     {
      "ref": "04e1479e-c221-58b6-a541-e3c34930dee4@2#target/lock",
-     "label": "周期目标《E&O 10 月：tkos.world 0.2 在真实经营中跑通》·目标定义/lock",
+     "label": "周期目标《E&O 10 月：world 0.2 在真实经营中跑通》·目标定义/lock",
      "object_type": "PeriodGoal"
     },
     {
@@ -1195,7 +1195,7 @@
    "expected": [
     {
      "ref": "04e1479e-c221-58b6-a541-e3c34930dee4@2#target/ac-lock",
-     "label": "周期目标《E&O 10 月：tkos.world 0.2 在真实经营中跑通》·目标定义/ac-lock",
+     "label": "周期目标《E&O 10 月：world 0.2 在真实经营中跑通》·目标定义/ac-lock",
      "object_type": "PeriodGoal"
     },
     {
@@ -1274,7 +1274,7 @@
     },
     {
      "ref": "04e1479e-c221-58b6-a541-e3c34930dee4@2#target/tianshu",
-     "label": "周期目标《E&O 10 月：tkos.world 0.2 在真实经营中跑通》·目标定义/tianshu",
+     "label": "周期目标《E&O 10 月：world 0.2 在真实经营中跑通》·目标定义/tianshu",
      "object_type": "PeriodGoal"
     },
     {
@@ -1760,7 +1760,7 @@
     },
     {
      "ref": "04e1479e-c221-58b6-a541-e3c34930dee4@2#target/lock",
-     "label": "周期目标《E&O 10 月：tkos.world 0.2 在真实经营中跑通》·目标定义/lock",
+     "label": "周期目标《E&O 10 月：world 0.2 在真实经营中跑通》·目标定义/lock",
      "object_type": "PeriodGoal"
     },
     {

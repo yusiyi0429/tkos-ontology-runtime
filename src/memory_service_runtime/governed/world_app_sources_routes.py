@@ -24,7 +24,7 @@ def _selected_targets(conn, ctx, choice):
     for kind, ids in (("Task", choice.target_task_ids), ("Mission", choice.target_mission_ids)):
         for object_id in ids:
             view = world_v03_readers.read_object(conn, ctx, str(object_id))
-            if view.get("business", {}).get("object_type") != kind or view["protocol"]["contract_version"] != "tkos.world/0.3":
+            if view.get("business", {}).get("object_type") != kind or view["protocol"]["contract_version"] != "world/0.3":
                 raise GovernedError("INVALID_REQUEST", f"A selected {kind} target must be a readable world0.3 {kind} in this company.", status=422)
 
 

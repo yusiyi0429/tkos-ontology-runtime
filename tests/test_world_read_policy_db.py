@@ -243,10 +243,10 @@ def test_install_read_policy_only_takes_a_scope_whose_world_objects_are_all_on_0
                                           content_json=good)
     assert _footprint(b.scope) == before
     # 有了 0.3 的支持登记，绑在 0.2 的 Company 仍挡住它。
-    _cmd(control.set_registry, scope_id=b.scope, protocol_id="tkos.world", contract_version="tkos.world/0.3",
+    _cmd(control.set_registry, scope_id=b.scope, protocol_id="world", contract_version="world/0.3",
          content_json=str(DOCS / "runtime-world-support-0.3.json"))
     before = _footprint(b.scope)
-    assert "1 at tkos.world/0.2" in _refused("PROTOCOL_NOT_SUPPORTED", control.install_read_policy, scope_id=b.scope,
+    assert "1 at world/0.2" in _refused("PROTOCOL_NOT_SUPPORTED", control.install_read_policy, scope_id=b.scope,
                                              content_json=good)
     assert _footprint(b.scope) == before
 

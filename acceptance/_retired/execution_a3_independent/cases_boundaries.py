@@ -121,7 +121,7 @@ def protocol(flow, book):
     params = flow.submit_params([flow.upload()])
     good = flow.prepare('ic', 'submit_deliverable', params, oid=flow.work_id)
     proofs = []
-    for contract in [None, 'tkos.governed/v0.2']:
+    for contract in [None, 'world.governed/v0.2']:
         body = deepcopy(good)
         body['idempotency_key'] = 'a3-downgrade-' + uid()
         if contract is None:

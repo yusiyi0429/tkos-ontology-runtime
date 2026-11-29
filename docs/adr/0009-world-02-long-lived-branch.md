@@ -3,9 +3,9 @@ status: accepted
 date: 2026-09-28
 ---
 
-# tkos.world/0.2 在长期分支上开发，锁版前只留一个可重写的迁移
+# world/0.2 在长期分支上开发，锁版前只留一个可重写的迁移
 
-0.2 的实现要改表结构：迁移 0030 用 CHECK 把 world 事件的种类、阶段与结果限定在 0.1 的取值，绑定门（最近一次定义在 0035）遇到 `tkos.world/0.2` 直接报「未实现」。执行计划又要求第 1 至第 4 步在可清空的实验环境上做，正式迁移与锁版只在第 5 步。我们决定：0.2 在长期分支 `world/0.2` 上开发，锁版前不并入 main；分支上的表结构改动只放在一个迁移文件里，取 main 上下一个未用的编号（当前是 0039），锁版前可以反复重写；实验库每次从头重建（`acceptance/method_v05/database.py` 先 create 再 upgrade），不做增量升级；第 5 步契约与登记定稿后，钉定两者、冻结这个迁移并合入 main，此后回到 append-only。
+0.2 的实现要改表结构：迁移 0030 用 CHECK 把 world 事件的种类、阶段与结果限定在 0.1 的取值，绑定门（最近一次定义在 0035）遇到 `world/0.2` 直接报「未实现」。执行计划又要求第 1 至第 4 步在可清空的实验环境上做，正式迁移与锁版只在第 5 步。我们决定：0.2 在长期分支 `world/0.2` 上开发，锁版前不并入 main；分支上的表结构改动只放在一个迁移文件里，取 main 上下一个未用的编号（当前是 0039），锁版前可以反复重写；实验库每次从头重建（`acceptance/method_v05/database.py` 先 create 再 upgrade），不做增量升级；第 5 步契约与登记定稿后，钉定两者、冻结这个迁移并合入 main，此后回到 append-only。
 
 ## Considered Options
 
@@ -23,7 +23,7 @@ date: 2026-09-28
 2026-09-30 锁版（#86）。当天定下契约第 19 节的全部待决项：Activity 留作正式类型（待决 4）；核心战役按方案 A、Issue 是问题组件、代记不含建对象（待决 1、2、6）；0.2 只在新建 scope 启用，world-lab 升级到 0.2 另立一步、另行批准（待决 17）。#85 的术语表与空块标准句在锁版前改完。
 
 - 钉定提交 `c262534`（分支 `world/0.2-lock`），迁移编号仍是 0039（main 上最后一个是 0038）。
-- 契约 `tkos-world-0.2.md` 的 SHA256 `aac8b40d6f3310d55667dfc41f3225fb95f6649495c6c919f3a8ef694e7dc6ef`；登记 `world-registry-0.2.json`（0.2.0，`status: frozen`）`1d5731ce51596d932be1e4fdff8a6c62c9f5bd64b48f11aa7fc36081ac729d1d`；profile（修订 0.2.0）的 `canonical_hash` `a0ab401d435353bc21748ba955cc5c1629e119b3533cb3494eaaa6dc0f9a57b6`。
+- 契约 `world-0.2.md` 的 SHA256 `9c39ecd8c1568878386c63179ecfa648a3cabfc2e7e7ededcd8908f833f1039c`；登记 `world-registry-0.2.json`（0.2.0，`status: frozen`）`b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480`；profile（修订 0.2.0）的 `canonical_hash` `ab01d74547b60c61651b2c66b622675457b45453768b40e2abbeae11104be583`。
 - 修订号保持 0.2.0：锁版前的重钉都不出修订号，锁版的这一版就是 0.2.0 的定稿。
 - 0039 冻结，不再改写。此后回到 append-only：契约或登记再改，新增迁移重钉绑定门，profile 与登记各出新修订号，实验库不再靠重建吸收改动。已应用锁版前某一版 0039 的库（world-02 实例）换到锁版后的提交仍要整体重建。
 - 钉定文件的哈希、各项落稿与验证门见 `docs/world-v02-freeze-checkpoint.md`。

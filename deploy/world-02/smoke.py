@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""world-02 冒烟（第 7 步）：健康、world 路由、401/404，然后经 HTTP 按 scope 的契约版本（tkos.world/0.2 或 0.3）走一条
+"""world-02 冒烟（第 7 步）：健康、world 路由、401/404，然后经 HTTP 按 scope 的契约版本（world/0.2 或 0.3）走一条
 主干链。
 
 用法：python3 smoke.py <base_url> <out目录> [--probe-only | --mcp-cli] [--contract-version <版本>]
@@ -8,7 +8,7 @@
 
 契约版本跟随 scope：完整冒烟先列一个对象，取它绑定的版本（同 world 的 auto：原地升级在一个事务里切换整个
 scope）。scope 里还没有对象时（刚供给的冒烟 scope）取 --contract-version，没给就取 ids.json 记的供给时的版本；
-升级过、却还没有对象的 scope 要用 --contract-version tkos.world/0.3 写明。给了而与探到的不一致就 FAIL。只认 0.2 与 0.3。
+升级过、却还没有对象的 scope 要用 --contract-version world/0.3 写明。给了而与探到的不一致就 FAIL。只认 0.2 与 0.3。
 
 --probe-only：只查健康、world 路由、无凭证 401，以及 ids.json 里实际有的每个主体的凭证都能认证、读 scope 外（不存在）
 的对象 404，不写库、不建对象。没有凭证文件的人主体跳过（人的凭证只交本人，主机不留，ADR-0014），凭证吊销后旧文件
@@ -47,7 +47,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 CONTRACTS = (V02, V03)
 ZERO = "00000000-0000-0000-0000-000000000000"
 KEYS = ("ceo", "eo-dri", "agents-dri", "eo-owner", "eo-ic", "agents-ic", "tianshu", "eo-coagent", "exec-agent")
@@ -190,7 +190,7 @@ class Smoke:
         made = self.act(who, "world_create_object", {"domain_id": self.domain[domain], "object_type": object_type,
                                                      "payload": {"blocks": {}, **payload}}, key=key)
         view = self.read(made["object_id"])
-        check(f"{object_type} reads back under {self.contract.removeprefix('tkos.world/')}",
+        check(f"{object_type} reads back under {self.contract.removeprefix('world/')}",
               view["business"]["object_type"] == object_type and view["business"]["title"] == payload["title"]
               and view["protocol"]["contract_version"] == self.contract)
         return made, view
@@ -430,7 +430,7 @@ class Smoke:
                                     {"question": "这条 Activity 为什么做、做什么、谁负责、现在怎样？"}, who="exec-agent")
         layers = context["context_pack"]["layers"] if status == 200 else []
         check(f"context from the activity walks the spine up to the company under "
-              f"{self.contract.removeprefix('tkos.world/')}",
+              f"{self.contract.removeprefix('world/')}",
               status == 200 and context["contract_version"] == self.contract
               and [layer["object"]["object_type"] for layer in layers] == SPINE, f"{status} {str(context)[:300]}")
         task_layer = layers[1]
@@ -450,7 +450,7 @@ class Smoke:
         等我记的门），读对象、写一条外部事件（做法同 acceptance/world_v02/agent_face.py）；回执与上下文的版本都是 scope
         的版本，两条事件经 HTTP 读回。"""
         ref, token, version = self.ref(activity_id), self.tokens["exec-agent"], self.contract
-        short = version.removeprefix("tkos.world/")
+        short = version.removeprefix("world/")
         declared = {"scene": ref, "trigger": "冒烟：命令行与 MCP", "human_acceptance": {"required": False}}
 
         def event(text):

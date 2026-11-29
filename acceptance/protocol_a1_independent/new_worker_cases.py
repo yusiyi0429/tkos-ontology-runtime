@@ -57,7 +57,7 @@ def run_new_worker_cases(h, f, *, source, old_source, url, legacy_flow, typed_fi
     expected = control.content.get("worker_contract", {})
     trials = [
         ("write-disabled", LEGACY_CONTRACT, {**deepcopy(original["content"]), "can_write": False}, "write_disabled"),
-        ("version-unknown", "tkos.governed/999-independent-worker", deepcopy(original["content"]), "unknown_version"),
+        ("version-unknown", "world.governed/999-independent-worker", deepcopy(original["content"]), "unknown_version"),
         ("action-removed", LEGACY_CONTRACT, {**deepcopy(original["content"]), "actions": [
             action for action in original["content"]["actions"] if action != receipt["action_type"]]}, "action_removed"),
     ]

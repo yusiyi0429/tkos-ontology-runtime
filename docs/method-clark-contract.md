@@ -27,7 +27,7 @@ Clark 负责展示当前依据、草稿、窗口意见与可执行动作，并�
 
 每个人与每个 Agent 使用各自的服务端身份。生产映射完成前可通过合成身份验证流程，但不能用一个共用服务 token 代替所有人的评论和正式决定。不能把用户 ID 作为 payload 自报字段绕过 bearer credential 身份。
 
-所有正式调用包含 `contract_version: "tkos.method/0.1"`，并使用唯一幂等键。对象本身的协议来自服务端登记；声明新版本不能升级一个旧对象，省略版本也不能把新版对象降级到旧流程。
+所有正式调用包含 `contract_version: "world.method/0.1"`，并使用唯一幂等键。对象本身的协议来自服务端登记；声明新版本不能升级一个旧对象，省略版本也不能把新版对象降级到旧流程。
 
 下面的适配函数将 prepare 和 commit 分开，便于应用在发送正式请求前持久化已准备的命令，从而在超时后重发同一份信封。调用者传入自己的 bearer token；示例不保存或输出 token。完整字段和响应以服务当前 `/openapi.json` 及冻结 API 文档为准。
 
@@ -41,7 +41,7 @@ def prepare_method_action(base_url, token, action_type, params, *, target=None,
                           run_ref=None, step_key=None):
     envelope = {
         "action_type": action_type,
-        "contract_version": "tkos.method/0.1",
+        "contract_version": "world.method/0.1",
         "idempotency_key": idempotency_key or str(uuid4()),
         "reason": request_reason,
         "params": params,

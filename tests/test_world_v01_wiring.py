@@ -1,4 +1,4 @@
-"""tkos.world/0.1 的内核接线：迁移钉定、请求信封、写入退役后的拒绝（#245）、读解释与取对象投影（不连数据库）。"""
+"""world/0.1 的内核接线：迁移钉定、请求信封、写入退役后的拒绝（#245）、读解释与取对象投影（不连数据库）。"""
 from __future__ import annotations
 
 import argparse
@@ -16,7 +16,7 @@ MIGRATION = ROOT / "src/memory_service_app/migrations/0035_world_v01_gates_repin
 
 def test_world_migration_pins_the_same_contract_and_registry_bytes_as_the_profile():
     sql = MIGRATION.read_text(encoding="utf-8")
-    assert "NEW.protocol_id = 'tkos.world' AND NEW.contract_version = 'tkos.world/0.1'" in sql
+    assert "NEW.protocol_id = 'world' AND NEW.contract_version = 'world/0.1'" in sql
     assert profile.CONTRACT_SHA256 in sql and profile.REGISTRY_SHA256 in sql
     assert f"prow.content->'world_registry_ref'->>'revision' = '{profile.REGISTRY_REVISION}'" in sql
     assert f"prow.schema_version = '{profile.SCHEMA_VERSION}'" in sql
@@ -69,7 +69,7 @@ def test_a_company_payload_that_breaks_the_contract_is_refused(payload):
 def _create_company(**overrides):
     body = {"action_type": "world_create_object", "target": None, "expected_versions": [],
             "idempotency_key": "world-create-company-0001", "reason": "Synthetic world company root",
-            "contract_version": "tkos.world/0.1",
+            "contract_version": "world/0.1",
             "params": {"domain_id": "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e01", "object_type": "Company",
                        "payload": {"title": "E&O 公司"}}}
     body.update(overrides)
@@ -86,7 +86,7 @@ def test_a_world_create_request_parses_under_the_world_contract_only():
 
 @pytest.mark.parametrize("overrides", [
     {"contract_version": None},
-    {"contract_version": "tkos.method/0.5"},
+    {"contract_version": "world.method/0.5"},
     {"target": {"object_id": "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e01", "revision_id": "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e02",
                 "expected_version": 1}},
     {"params": {"domain_id": "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e01", "object_type": "Company",
@@ -102,7 +102,7 @@ def test_a_world_create_request_outside_its_envelope_is_refused(overrides):
 
 def _assert_retired(error):
     assert error.value.code == "PROTOCOL_NOT_SUPPORTED" and error.value.status == 409
-    assert "tkos.world/0.1 is retired" in error.value.message and "tkos.world/0.3" in error.value.message
+    assert "world/0.1 is retired" in error.value.message and "world/0.3" in error.value.message
 
 
 def _revise_company():
@@ -123,7 +123,7 @@ def test_a_request_declaring_0_1_is_refused_before_any_object_is_read(body):
     _assert_retired(error)
 
 
-WORLD = ("tkos.world", "tkos.world/0.1")
+WORLD = ("world", "world/0.1")
 
 
 def test_0_1_is_retired_for_writes_and_its_profile_still_names_its_bindings():
@@ -141,11 +141,11 @@ def _world_binding_rows(can_read=True):
     content = profile.content()
     installed = {"schema_version": profile.SCHEMA_VERSION, "content": content,
                  "canonical_hash": content["canonical_hash"]}
-    registry_row = {"contract_version": "tkos.world/0.1", "content": {
+    registry_row = {"contract_version": "world/0.1", "content": {
         "can_read": can_read, "can_create": True, "can_write": True, "evidence_upload": False,
         "actions": ["world_create_object"], "object_types": ["Company"],
-        "readonly_compat": ["tkos.world/0.1"], "notes": "synthetic"}}
-    binding = {"protocol_id": "tkos.world", "contract_version": "tkos.world/0.1",
+        "readonly_compat": ["world/0.1"], "notes": "synthetic"}}
+    binding = {"protocol_id": "world", "contract_version": "world/0.1",
                "profile_id": profile.PROFILE_ID, "profile_revision": profile.PROFILE_REVISION,
                "profile_canonical_hash": content["canonical_hash"]}
     return installed, registry_row, binding
@@ -168,7 +168,7 @@ def test_other_protocols_read_gate_never_interprets_a_world_object(monkeypatch):
     assert error.value.code == "PROTOCOL_NOT_SUPPORTED"
 
 
-@pytest.mark.parametrize("declared", [None, "tkos.method/0.5", "tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3"])
+@pytest.mark.parametrize("declared", [None, "world.method/0.5", "world/0.1", "world/0.2", "world/0.3"])
 def test_a_write_touching_a_0_1_bound_object_is_refused_whatever_it_declares(declared, monkeypatch):
     """目标或依赖绑定在 0.1 上：不论声明哪个版本都拒，拒绝里说改用 0.3；绑定之外的行不读。"""
     from memory_service_runtime.governed import protocol
@@ -179,16 +179,16 @@ def test_a_write_touching_a_0_1_bound_object_is_refused_whatever_it_declares(dec
         protocol.gate_target_action(None, "s", "o", "world_revise_object", declared)
     _assert_retired(error)
     with pytest.raises(GovernedError) as error:
-        protocol.gate_dependency(None, "s", "o", declared or "tkos.world/0.3")
+        protocol.gate_dependency(None, "s", "o", declared or "world/0.3")
     _assert_retired(error)
 
 
-@pytest.mark.parametrize("declared", ["tkos.world/0.1", "tkos.world/0.3"])
+@pytest.mark.parametrize("declared", ["world/0.1", "world/0.3"])
 def test_creating_in_a_domain_whose_policy_defaults_to_0_1_is_refused(declared, monkeypatch):
     from memory_service_runtime.governed import protocol
     from memory_service_runtime.governed.errors import GovernedError
     content = profile.content()
-    policy = {"content": {"default_protocol": "tkos.world", "default_contract_version": "tkos.world/0.1",
+    policy = {"content": {"default_protocol": "world", "default_contract_version": "world/0.1",
                           "allow_legacy_create": False, "record_origin": "synthetic",
                           "default_profile_ref": {"profile_id": profile.PROFILE_ID, "revision": content["revision"]},
                           "experimental": True, "notes": "synthetic"}}
@@ -222,4 +222,4 @@ def test_installing_the_retired_0_1_profile_says_so_before_any_database_work():
     with pytest.raises(control.ControlError) as caught:
         control.install_profile(None, argparse.Namespace(profile_json=str(fixture)))
     assert caught.value.code == "PROTOCOL_NOT_SUPPORTED"
-    assert "tkos.world/0.1 is retired" in caught.value.message and "tkos.world/0.3" in caught.value.message
+    assert "world/0.1 is retired" in caught.value.message and "world/0.3" in caught.value.message

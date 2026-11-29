@@ -1,4 +1,4 @@
-"""tkos.world/0.2 独立验收的列对象、外部引用与 0.1 对象的 0.2 视图（票 #63，契约第 3.4、15.2、15.4 节）。
+"""world/0.2 独立验收的列对象、外部引用与 0.1 对象的 0.2 视图（票 #63，契约第 3.4、15.2、15.4 节）。
 
 放在 MCP 端到端之后、撤销 CEO 指派之前跑，对象都新建，不动前面场景的主干。列对象的期望按独立的只读 SQL（本 scope 的
 对象、所在的域与类型，按建立时刻与 id 排序）或本场景播种的对象给出；对象头逐项对着取对象核对。外部引用冲突的拒绝在
@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 from acceptance.world_common.fixture import uid
 
-V01, V02 = 'tkos.world/0.1', 'tkos.world/0.2'
+V01, V02 = 'world/0.1', 'world/0.2'
 VIEW = {'view': V02}
 HEADER = {'object_id', 'object_type', 'type_display_name', 'category', 'title', 'version', 'revision_id',
           'object_version', 'lifecycle', 'domain_id', 'external_refs', 'contract_version'}

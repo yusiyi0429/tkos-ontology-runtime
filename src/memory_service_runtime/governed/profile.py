@@ -1,7 +1,7 @@
 """MethodProfile 严格模型与协议常量（A1 服务端登记的工件语义）。
 
 ProfileCore 模型抽取自已验收的契约包 A validator/models.py，只保留 Profile
-相关的严格语义（未引入 A2 组合校验模块）。canonical_hash 采用 tkos-json-v1
+相关的严格语义（未引入 A2 组合校验模块）。canonical_hash 采用 world-json-v1
 （见 canon.py），剔除 canonical_hash 字段本身；action_contract_ref 绑定主契约
 确切字节。安装校验由控制面 CLI 执行，普通应用路径只读已安装记录。
 """
@@ -67,25 +67,25 @@ IsoDate = Annotated[
     Field(json_schema_extra={"format": "date"}),
 ]
 
-PROFILE_CORE_SCHEMA_VERSION = "tkos.profile-core/0.1"
-LEGACY_PROFILE_SCHEMA_VERSION = "tkos.legacy-interpretation-record/0.2"
-CONTRACT_ID = "tkos.contract-a"
+PROFILE_CORE_SCHEMA_VERSION = "world.profile-core/0.1"
+LEGACY_PROFILE_SCHEMA_VERSION = "world.legacy-interpretation-record/0.2"
+CONTRACT_ID = "world.contract-a"
 CONTRACT_REVISION = "0.1"
-# 编译支持 tkos.contract-a/0.1 绑定的主契约确切内容 SHA256（契约包 A §3.1）。
+# 编译支持 world.contract-a/0.1 绑定的主契约确切内容 SHA256（契约包 A §3.1）。
 # 契约内容演化必须产生新版本；不同字节的内容不得仍被当作同一个已支持协议。
-CONTRACT_A_MAIN_CONTRACT_SHA256 = "fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4"
+CONTRACT_A_MAIN_CONTRACT_SHA256 = "7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2"
 
 # 冻结的协议身份（详见 docs/runtime-a1-protocol.md）。
-LEGACY_PROTOCOL_ID = "tkos.legacy-governed"
-LEGACY_CONTRACT_VERSION = "tkos.governed/v0.2"
-CONTRACT_A_PROTOCOL_ID = "tkos.contract-a"
+LEGACY_PROTOCOL_ID = "world.legacy-governed"
+LEGACY_CONTRACT_VERSION = "world.governed/v0.2"
+CONTRACT_A_PROTOCOL_ID = "world.contract-a"
 CONTRACT_A_CONTRACT_VERSION = f"{CONTRACT_ID}/{CONTRACT_REVISION}"
-LEGACY_PROFILE_ID = "urn:tkos:legacy:governed-v0.2"
+LEGACY_PROFILE_ID = "urn:world:legacy:governed-v0.2"
 LEGACY_PROFILE_REVISION = "0.2.0"
 
 # 进程能力声明：携带该 GUC 的连接才允许写治理业务表与 governance.dispatch 任务。
 # 它防止未升级的旧 writer/worker 在迁移后继续写入；不是对抗任意 SQL 的安全边界。
-WRITE_CAPABILITY = "tkos-runtime-a1"
+WRITE_CAPABILITY = "world-runtime-a1"
 
 _STRICT = ConfigDict(extra="forbid")
 
@@ -237,7 +237,7 @@ class ActionContractRef(BaseModel):
     """动作语义基线的不可变引用：主契约原始 UTF-8 字节的 SHA256。"""
 
     model_config = _STRICT
-    contract_id: Literal["tkos.contract-a"]
+    contract_id: Literal["world.contract-a"]
     revision: Literal["0.1"]
     content_sha256: Sha256Hex
 
@@ -246,7 +246,7 @@ class ProfileCore(BaseModel):
     """可安装实验规则核心；canonical_hash 只覆盖剔除自身后的规范化规则核心。"""
 
     model_config = _STRICT
-    profile_core_schema_version: Literal["tkos.profile-core/0.1"]
+    profile_core_schema_version: Literal["world.profile-core/0.1"]
     profile_id: NEStr
     revision: NEStr
     display_name: NEStr
@@ -294,10 +294,10 @@ def check_profile_refs(core: ProfileCore) -> None:
 
 def validate_profile_core(data: object) -> ProfileCore:
     """严格解析并核验自声明 canonical_hash 与引用完整性；任何偏差都抛异常。"""
-    if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.world-profile/0.3":
+    if isinstance(data, dict) and data.get("profile_core_schema_version") == "world-profile/0.3":
         from .world_v03_profile import validate
         return validate(data)
-    if isinstance(data, dict) and data.get("profile_core_schema_version") == "tkos.world-profile/0.2":
+    if isinstance(data, dict) and data.get("profile_core_schema_version") == "world-profile/0.2":
         from .world_v02_profile import validate
         return validate(data)
     core = ProfileCore.model_validate(data)
@@ -322,21 +322,21 @@ def implied_protocol(schema_version: str, content: object) -> tuple[str, str] | 
     belongs to Contract-A only through its action_contract_ref.  Rows matching
     no implemented mapping return None and every consumer must reject them.
     """
-    if schema_version == "tkos.world-profile/0.3":
+    if schema_version == "world-profile/0.3":
         from . import world_v03_profile
         try:
             world_v03_profile.validate(content)
         except (ValueError, TypeError):
             return None
         return (world_v03_profile.PROTOCOL_ID, world_v03_profile.CONTRACT_VERSION)
-    if schema_version == "tkos.world-profile/0.2":
+    if schema_version == "world-profile/0.2":
         from . import world_v02_profile
         try:
             world_v02_profile.validate(content)
         except (ValueError, TypeError):
             return None
         return (world_v02_profile.PROTOCOL_ID, world_v02_profile.CONTRACT_VERSION)
-    if schema_version == "tkos.world-profile/0.1":
+    if schema_version == "world-profile/0.1":
         from . import world_v01_profile
         try:
             world_v01_profile.validate(content)
@@ -364,9 +364,9 @@ def implied_protocol(schema_version: str, content: object) -> tuple[str, str] | 
 
 
 # 旧 v0.2 协议的解释记录（非实验 ProfileCore，不宣称公司批准）。内容由迁移与
-# 控制面共用；canonical_hash 为 tkos-json-v1 对 content 的摘要，必须保持确定。
+# 控制面共用；canonical_hash 为 world-json-v1 对 content 的摘要，必须保持确定。
 LEGACY_PROFILE_CONTENT: dict = {
-    "profile_kind": "tkos.legacy-interpretation-record",
+    "profile_kind": "world.legacy-interpretation-record",
     "profile_id": LEGACY_PROFILE_ID,
     "revision": LEGACY_PROFILE_REVISION,
     "display_name": "Legacy governed runtime v0.2 interpretation record",

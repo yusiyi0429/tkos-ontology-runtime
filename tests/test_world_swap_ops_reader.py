@@ -84,7 +84,7 @@ def handler(api: Api) -> type[BaseHTTPRequestHandler]:
                 query = urllib.parse.parse_qs(url.query)
                 start = int(query.get("cursor", ["0"])[0])
                 end = start + min(int(query["limit"][0]), PAGE)
-                items = [{"object_id": oid, "object_type": "Task", "contract_version": "tkos.world/0.3"}
+                items = [{"object_id": oid, "object_type": "Task", "contract_version": "world/0.3"}
                          for oid in objects[start:end]]
                 return self.reply(200, {"items": items, "next_cursor": str(end) if end < len(objects) else None})
             if method == "GET" and parts[:3] == ["v1", "world", "objects"] and len(parts) in (4, 5) and parts[3] in objects:
@@ -93,7 +93,7 @@ def handler(api: Api) -> type[BaseHTTPRequestHandler]:
                 if parts[4] == "events":
                     return self.reply(200, {"items": []})
             if method == "POST" and url.path == "/v1/world/company-context":
-                return self.reply(200, {"interface_version": "tkos.world-company-context/0.1", "scope": {"scope_id": who[2]}})
+                return self.reply(200, {"interface_version": "world-company-context/0.1", "scope": {"scope_id": who[2]}})
             return self.reply(404, {"error": {"code": "NOT_FOUND"}})
 
         def do_GET(self) -> None:

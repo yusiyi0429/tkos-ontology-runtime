@@ -1,6 +1,6 @@
 {
-  "profile_core_schema_version": "tkos.method-profile/0.5",
-  "profile_id": "urn:tkos:method:m1a-m1b",
+  "profile_core_schema_version": "world.method-profile/0.5",
+  "profile_id": "urn:world:method:m1a-m1b",
   "revision": "0.5.0",
   "display_name": "Method 0.5 ontology v0.7 alignment 2026-09-22",
   "record_origin": "synthetic",
@@ -9,14 +9,14 @@
   "m1a_source_revision": 21,
   "m1b_source_revision": 837,
   "action_contract_ref": {
-    "contract_id": "tkos.method",
+    "contract_id": "world.method",
     "revision": "0.5",
-    "content_sha256": "c1b7fddf65c39abd3e6191048501829c1ee43dd93636907557c0f26f1ad13262"
+    "content_sha256": "9b96d8fa99f7ed883e8efec676f2fbe7996fb1f77c717cf36fbcd0cd24a5e172"
   },
-  "canonical_hash": "422dc48eb8566bd9efce1d72e5ef32cd618f22a5a081b39047d0e6fcd75f8c61",
+  "canonical_hash": "bbd491c0bf82c2d9b24b9092b8e529eb6832f30c84b5a651735f50b63faa7ce4",
   "ontology_registry_ref": {
-    "registry_id": "tkos.ontology-registry",
+    "registry_id": "world.ontology-registry",
     "revision": "0.7.1",
-    "content_sha256": "53074404215f8548fbd914fabbbb19e1f50460ecf5413f4791edc2b7f318a733"
+    "content_sha256": "68a5d0a8447afb246276b6f8e6582f7d3d7dd538783fd6d9dd60b8e338662518"
   }
 }

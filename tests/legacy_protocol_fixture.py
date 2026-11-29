@@ -24,16 +24,16 @@ import copy
 
 # --- frozen literals (migration 0018 legacy registration; do not import) ---
 
-LEGACY_PROTOCOL_ID = "tkos.legacy-governed"
-LEGACY_CONTRACT_VERSION = "tkos.governed/v0.2"
-LEGACY_PROFILE_ID = "urn:tkos:legacy:governed-v0.2"
+LEGACY_PROTOCOL_ID = "world.legacy-governed"
+LEGACY_CONTRACT_VERSION = "world.governed/v0.2"
+LEGACY_PROFILE_ID = "urn:world:legacy:governed-v0.2"
 LEGACY_PROFILE_REVISION = "0.2.0"
-LEGACY_PROFILE_SCHEMA_VERSION = "tkos.legacy-interpretation-record/0.2"
+LEGACY_PROFILE_SCHEMA_VERSION = "world.legacy-interpretation-record/0.2"
 LEGACY_PROFILE_CANONICAL_HASH = (
-    "93c5278a70c70af453e2f86c6d2b298caefe15b1e14b736c006c817c8a182598")
+    "b3e1d8eab1094ba24f22578f61a893ac4f8d50e90c048b09f9addf0ee196eac8")
 
 LEGACY_PROFILE_CONTENT: dict = {
-    "profile_kind": "tkos.legacy-interpretation-record",
+    "profile_kind": "world.legacy-interpretation-record",
     "profile_id": LEGACY_PROFILE_ID,
     "revision": LEGACY_PROFILE_REVISION,
     "display_name": "Legacy governed runtime v0.2 interpretation record",

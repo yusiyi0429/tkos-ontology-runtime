@@ -1,4 +1,4 @@
-"""tkos.world/0.2 独立验收的对照实验 B（票 #66）：两条线在隔离库上播种，按预置的冒烟脚本推到 Mission 关闭，经读投影与
+"""world/0.2 独立验收的对照实验 B（票 #66）：两条线在隔离库上播种，按预置的冒烟脚本推到 Mission 关闭，经读投影与
 只读 SQL 核对。
 
 放在撤销 CEO 指派之后跑，不碰前面场景的 scope：Task-only 线与 Task+Activity 线各新开一个随机 tenant 的 scope（按

@@ -58,7 +58,7 @@ def _owner(scope: str, *, plane: bool = True) -> psycopg.Connection:
     """库属主连接，scope 栅栏指向这个 scope；plane 开控制面。设置只在当前事务里有效。"""
     conn = psycopg.connect(os.environ["MIGRATION_DATABASE_URL"], row_factory=dict_row)
     conn.execute("SELECT set_config('app.governed_scope_id', %s, true)", (scope,))
-    conn.execute("SELECT set_config('app.runtime_write_capability', 'tkos-runtime-a1', true)")
+    conn.execute("SELECT set_config('app.runtime_write_capability', 'world-runtime-a1', true)")
     if plane:
         conn.execute("SELECT set_config('app.gov_control_plane', 'on', true)")
     return conn

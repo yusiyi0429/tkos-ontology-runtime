@@ -50,7 +50,7 @@ def service(environment, *, application=False):
             env["WORLD_PUBLIC_URL"] = base
             code = ("import os,sys,uvicorn;from pathlib import Path;from world_mcp.remote import create_app;"
                     "uvicorn.run(create_app(os.environ['WORLD_API_URL'],os.environ['WORLD_PUBLIC_URL'],"
-                    "Path(os.environ['WORLD_MCP_LOG_DIR']),'tkos.world/0.3'),fd=int(sys.argv[1]),log_level='error')")
+                    "Path(os.environ['WORLD_MCP_LOG_DIR']),'world/0.3'),fd=int(sys.argv[1]),log_level='error')")
             args = [sys.executable, "-c", code, str(listener.fileno())]
         else:
             args = [sys.executable, "-m", "uvicorn", "memory_service_app.main:app", "--fd", str(listener.fileno()), "--log-level", "error"]

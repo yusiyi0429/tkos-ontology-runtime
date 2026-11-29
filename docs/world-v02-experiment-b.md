@@ -1,4 +1,4 @@
-# tkos.world/0.2 对照实验 B：Task-only 与 Task+Activity
+# world/0.2 对照实验 B：Task-only 与 Task+Activity
 
 票 #66（试用回放的转写是 #75），规格 #46 的用户故事 77、78 与第十节。立项时契约把 Activity 登记为候选类型，去留由这个对照实验决定：同一场真实 Mission 分两条线执行到关闭，看 Activity 是否需要独立的指派、执行、重试、验收与管理；结论是 Task-only 时，Activity 类型作废，它的内容改由执行计划块里带责任人的计划条目表达（第 4 节，决 8）。2026-09-30 锁版前用户定 Activity 留，是正式类型（最小任务单元，契约第 3.1 节，决 4）：本实验照做，结论不再决定 0.2 里 Activity 的去留，只作以后版本调整对象结构的依据（见 `docs/world-v02-freeze-checkpoint.md`「划出去的事」）。
 

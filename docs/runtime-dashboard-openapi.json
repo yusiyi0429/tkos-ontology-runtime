@@ -3181,11 +3181,11 @@
             "anyOf": [
               {
                 "enum": [
-                  "tkos.method/0.1",
-                  "tkos.method/0.2",
-                  "tkos.method/0.3",
-                  "tkos.method/0.4",
-                  "tkos.method/0.5"
+                  "world.method/0.1",
+                  "world.method/0.2",
+                  "world.method/0.3",
+                  "world.method/0.4",
+                  "world.method/0.5"
                 ],
                 "type": "string"
               },
@@ -7215,12 +7215,12 @@
         "additionalProperties": false,
         "properties": {
           "contract_version": {
-            "default": "tkos.method/0.2",
+            "default": "world.method/0.2",
             "enum": [
-              "tkos.method/0.2",
-              "tkos.method/0.3",
-              "tkos.method/0.4",
-              "tkos.method/0.5"
+              "world.method/0.2",
+              "world.method/0.3",
+              "world.method/0.4",
+              "world.method/0.5"
             ],
             "title": "Contract Version",
             "type": "string"
@@ -8092,7 +8092,7 @@
         "additionalProperties": false,
         "properties": {
           "contract_version": {
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version",
             "type": "string"
           },
@@ -8135,7 +8135,7 @@
         "additionalProperties": false,
         "properties": {
           "contract_version": {
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version",
             "type": "string"
           },
@@ -8459,7 +8459,7 @@
         "additionalProperties": false,
         "properties": {
           "contract_version": {
-            "const": "tkos.workspace/0.2",
+            "const": "world.workspace/0.2",
             "title": "Contract Version",
             "type": "string"
           },
@@ -8541,7 +8541,7 @@
             "type": "string"
           },
           "contract_version": {
-            "const": "tkos.workspace/0.2",
+            "const": "world.workspace/0.2",
             "title": "Contract Version",
             "type": "string"
           },
@@ -8692,7 +8692,7 @@
         "additionalProperties": false,
         "properties": {
           "contract_version": {
-            "const": "tkos.workspace/0.2",
+            "const": "world.workspace/0.2",
             "title": "Contract Version",
             "type": "string"
           },
@@ -8872,7 +8872,7 @@
         "additionalProperties": false,
         "properties": {
           "contract_version": {
-            "const": "tkos.workspace/0.2",
+            "const": "world.workspace/0.2",
             "title": "Contract Version",
             "type": "string"
           },
@@ -8994,7 +8994,7 @@
         "additionalProperties": false,
         "properties": {
           "contract_version": {
-            "const": "tkos.workspace/0.2",
+            "const": "world.workspace/0.2",
             "title": "Contract Version",
             "type": "string"
           },
@@ -10140,7 +10140,7 @@
         "additionalProperties": false,
         "properties": {
           "contract_version": {
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version",
             "type": "string"
           },
@@ -14231,7 +14231,7 @@
   "info": {
     "description": "GET-only business reads over the governed runtime.  Requires the current Bearer identity on /v1/dashboard.",
     "title": "TKOS Runtime dashboard read contract",
-    "version": "tkos.dashboard/0.1"
+    "version": "world.dashboard/0.1"
   },
   "openapi": "3.1.0",
   "paths": {

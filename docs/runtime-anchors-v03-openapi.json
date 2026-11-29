@@ -558,9 +558,9 @@
               "anyOf": [
                 {
                   "enum": [
-                    "tkos.method/0.1",
-                    "tkos.method/0.2",
-                    "tkos.method/0.3"
+                    "world.method/0.1",
+                    "world.method/0.2",
+                    "world.method/0.3"
                   ],
                   "type": "string"
                 },
@@ -4720,9 +4720,9 @@
               {
                 "type": "string",
                 "enum": [
-                  "tkos.method/0.1",
-                  "tkos.method/0.2",
-                  "tkos.method/0.3"
+                  "world.method/0.1",
+                  "world.method/0.2",
+                  "world.method/0.3"
                 ]
               },
               {
@@ -8531,11 +8531,11 @@
           "contract_version": {
             "type": "string",
             "enum": [
-              "tkos.method/0.2",
-              "tkos.method/0.3"
+              "world.method/0.2",
+              "world.method/0.3"
             ],
             "title": "Contract Version",
-            "default": "tkos.method/0.2"
+            "default": "world.method/0.2"
           },
           "stage": {
             "type": "string",
@@ -9269,7 +9269,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version"
           },
           "scene_id": {
@@ -9312,7 +9312,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version"
           },
           "scene_id": {
@@ -10316,7 +10316,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version"
           },
           "scene_id": {

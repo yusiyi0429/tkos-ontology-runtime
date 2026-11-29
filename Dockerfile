@@ -56,7 +56,7 @@ RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
 # legacy 与 Contract-A 的材料编在包里。已退役的 Method、world 0.1、A2、A3 的材料不再拷（#245）；
 # 读 world 0.1 的历史用包里随附的那份登记。
 COPY docs/contracts/world-profile-0.2.json docs/contracts/world-profile-0.3.json \
-     docs/contracts/tkos-world-0.2.md docs/contracts/tkos-world-0.3.md \
+     docs/contracts/world-0.2.md docs/contracts/world-0.3.md \
      docs/contracts/world-registry-0.2.json docs/contracts/world-registry-0.3.json \
      /opt/world-ontology/docs/contracts/
 COPY docs/runtime-world-support-0.2.json docs/runtime-world-support-0.3.json \

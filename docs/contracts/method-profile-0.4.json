@@ -1,6 +1,6 @@
 {
-  "profile_core_schema_version": "tkos.method-profile/0.4",
-  "profile_id": "urn:tkos:method:m1a-m1b",
+  "profile_core_schema_version": "world.method-profile/0.4",
+  "profile_id": "urn:world:method:m1a-m1b",
   "revision": "0.4.0",
   "display_name": "Method 0.4 formal human governance 2026-09-17",
   "record_origin": "synthetic",
@@ -9,9 +9,9 @@
   "m1a_source_revision": 21,
   "m1b_source_revision": 837,
   "action_contract_ref": {
-    "contract_id": "tkos.method",
+    "contract_id": "world.method",
     "revision": "0.4",
-    "content_sha256": "984c3e09dc9771e29e26aea858d19bb4639bb3d93dc4df12841130ef4f8e44aa"
+    "content_sha256": "8db99f91030887fa0e51409005849ddb39bf4031f4f55ccc648b496aed149ca9"
   },
-  "canonical_hash": "046202c0b46aeb4612336dc5c39cf10399f0813307598902a86d96fdbdae34fe"
+  "canonical_hash": "47bcddcefa8d66b0e157b2b1bf6ae8e2f14b4f0ac653f95dd2f49a6e55c7dc46"
 }

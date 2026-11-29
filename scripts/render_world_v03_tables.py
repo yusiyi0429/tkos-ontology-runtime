@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从 tkos.world/0.3 登记重生成契约里由登记生成的 13 张表（块、组件、payload、事件词表、动作、处置、各状态表）。
+"""从 world/0.3 登记重生成契约里由登记生成的 13 张表（块、组件、payload、事件词表、动作、处置、各状态表）。
 
 照 0.2 的生成脚本（复制后改，0.2 的不动）：状态表的守卫是列表，多个守卫以「；」连写；块表多一列 DRI 维护块。
 
@@ -21,7 +21,7 @@ import sys
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTRACT = ROOT / "docs" / "contracts" / "tkos-world-0.3.md"
+CONTRACT = ROOT / "docs" / "contracts" / "world-0.3.md"
 REGISTRY = ROOT / "docs" / "contracts" / "world-registry-0.3.json"
 
 # 状态表「谁记」一列：按类型给记录者（登记 recorders）的写法。gate_role 未列出时取动作的策略角色。

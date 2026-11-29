@@ -52,7 +52,7 @@ def call(tmp_path, name, arguments, response):
                             claims={"access_level": "full"})
         ctx = SimpleNamespace(session=Session(), request=Request({"type": "http", "user": AuthenticatedUser(token)}))
         async with httpx.AsyncClient(base_url="https://world.invalid", transport=httpx.MockTransport(reply)) as http:
-            remote = RemoteTools(http, tmp_path, "tkos.world/0.3")
+            remote = RemoteTools(http, tmp_path, "world/0.3")
             result = await remote.call_tool(ctx, types.CallToolRequestParams(name=name, arguments=arguments))
             tools = await remote.tools_for(ctx)
             return result, requests, json.loads(tools.log.path.read_text())

@@ -1,4 +1,4 @@
-# tkos.world/0.2 给天枢的实测请求与返回示例
+# world/0.2 给天枢的实测请求与返回示例
 
 对象：天枢服务端接入本体的工程师。本文是《接口变化清单》（`docs/world-v02-tianshu-interface-changes.md`）承诺的实测示例，按天枢的接入顺序分节，每节对应清单的一项或几项。
 
@@ -65,7 +65,7 @@
       "lifecycle": null,
       "domain_id": "<domain:eo>",
       "external_refs": [{"id": "capability:05", "url": null, "system": "tianshu"}],
-      "contract_version": "tkos.world/0.2"
+      "contract_version": "world/0.2"
     }
   ],
   "next_cursor": null
@@ -93,7 +93,7 @@
       "lifecycle": {"status": "in_progress", "display_name": "进行中", "event_id": "<event-9>"},
       "domain_id": "<domain:eo>",
       "external_refs": [],
-      "contract_version": "tkos.world/0.2"
+      "contract_version": "world/0.2"
     },
     {
       "object_id": "<mission-8>",
@@ -107,7 +107,7 @@
       "lifecycle": {"status": "in_progress", "display_name": "进行中", "event_id": "<event-10>"},
       "domain_id": "<domain:eo>",
       "external_refs": [],
-      "contract_version": "tkos.world/0.2"
+      "contract_version": "world/0.2"
     },
     {
       "object_id": "<mission-1>",
@@ -121,7 +121,7 @@
       "lifecycle": {"status": "draft", "display_name": "草稿", "event_id": "<event-7>"},
       "domain_id": "<domain:eo>",
       "external_refs": [],
-      "contract_version": "tkos.world/0.2"
+      "contract_version": "world/0.2"
     }
   ],
   "next_cursor": null
@@ -327,12 +327,12 @@
   "protocol": {
     "registration_status": "registered",
     "interpretation_status": "world_v0_2",
-    "protocol_id": "tkos.world",
-    "contract_version": "tkos.world/0.2",
+    "protocol_id": "world",
+    "contract_version": "world/0.2",
     "method_profile_ref": {
-      "profile_id": "urn:tkos:world",
+      "profile_id": "urn:world",
       "revision": "0.2.0",
-      "canonical_hash": "a0ab401d435353bc21748ba955cc5c1629e119b3533cb3494eaaa6dc0f9a57b6"
+      "canonical_hash": "ab01d74547b60c61651b2c66b622675457b45453768b40e2abbeae11104be583"
     },
     "binding_version": 1,
     "record_origin": "synthetic",
@@ -363,7 +363,7 @@
 ```json
 {
   "action_type": "world_revise_object",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<mission-1>", "revision_id": "<revision-17>", "expected_version": 2},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:009",
@@ -397,7 +397,7 @@
 ```json
 {
   "action_type": "world_revise_object",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<mission-1>", "revision_id": "<revision-17>", "expected_version": 2},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:009",
@@ -441,7 +441,7 @@
       "human_acceptance": {"required": false}
     },
     "revision_id": "<revision-18>",
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<period-goal-1>"],
     "required_assignment_ids": ["<assignment:tianshu:AGENT@eo>"]
   },
@@ -472,7 +472,7 @@
       "lifecycle": {"status": "draft", "display_name": "草稿", "event_id": "<event-7>"},
       "domain_id": "<domain:eo>",
       "external_refs": [{"id": "mission:demo-<run>", "url": null, "system": "tianshu"}],
-      "contract_version": "tkos.world/0.2"
+      "contract_version": "world/0.2"
     }
   ],
   "next_cursor": null
@@ -491,7 +491,7 @@
 ```json
 {
   "action_type": "world_record_event",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "tianshu:weekly-sync:<mission-1>:2026-W40",
@@ -545,7 +545,7 @@
         "object_version": 3
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>"],
     "required_assignment_ids": []
   },
@@ -562,7 +562,7 @@
 ```json
 {
   "action_type": "world_refresh_state",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "tianshu:weekly:<mission-1>:2026-W40",
@@ -672,7 +672,7 @@
         "object_version": 3
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<snapshot-1>"],
     "required_assignment_ids": ["<assignment:tianshu:AGENT@eo>"]
   },
@@ -898,7 +898,7 @@
 ```json
 {
   "action_type": "world_record_event",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:012",
@@ -960,7 +960,7 @@
         "object_version": 1
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<period-goal-1>"],
     "required_assignment_ids": []
   },
@@ -1234,7 +1234,7 @@
 ```json
 {
   "action_type": "world_grant_delegation",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:013",
@@ -1276,7 +1276,7 @@
         "object_version": 1
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<company>"],
     "required_assignment_ids": []
   },
@@ -1293,7 +1293,7 @@
 ```json
 {
   "action_type": "world_grant_delegation",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:014",
@@ -1335,7 +1335,7 @@
         "object_version": 1
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<company>"],
     "required_assignment_ids": []
   },
@@ -1352,7 +1352,7 @@
 ```json
 {
   "action_type": "world_grant_delegation",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:015",
@@ -1394,7 +1394,7 @@
         "object_version": 1
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<company>"],
     "required_assignment_ids": []
   },
@@ -1411,7 +1411,7 @@
 ```json
 {
   "action_type": "world_grant_delegation",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:016",
@@ -1453,7 +1453,7 @@
         "object_version": 1
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<company>"],
     "required_assignment_ids": []
   },
@@ -1470,7 +1470,7 @@
 ```json
 {
   "action_type": "world_commit_period_goal",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<period-goal-1>", "revision_id": "<revision-15>", "expected_version": 1},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:018",
@@ -1529,7 +1529,7 @@
       "delegation_event_id": "<event-16>",
       "external_confirmed_at": "2026-10-03T13:38:14Z"
     },
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<long-term-goal-2>", "<period-goal-1>"],
     "required_assignment_ids": ["<assignment:eo-dri:DOMAIN_DRI@eo>"]
   },
@@ -1546,7 +1546,7 @@
 ```json
 {
   "action_type": "world_confirm_period_goal",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<period-goal-1>", "revision_id": "<revision-15>", "expected_version": 2},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:020",
@@ -1584,7 +1584,7 @@
       "delegation_event_id": "<event-15>",
       "external_confirmed_at": "2026-10-03T13:38:15Z"
     },
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<long-term-goal-2>", "<period-goal-1>"],
     "required_assignment_ids": ["<assignment:ceo:CEO@eo>"]
   },
@@ -1601,7 +1601,7 @@
 ```json
 {
   "action_type": "world_commit_mission",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<mission-1>", "revision_id": "<revision-18>", "expected_version": 3},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:022",
@@ -1665,7 +1665,7 @@
       "delegation_event_id": "<event-17>",
       "external_confirmed_at": "2026-10-03T13:38:16Z"
     },
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "responsible_through": "<mission-1>",
     "referenced_object_ids": ["<mission-1>", "<period-goal-1>"],
     "required_assignment_ids": ["<assignment:eo-owner:OWNER@eo>"]
@@ -1683,7 +1683,7 @@
 ```json
 {
   "action_type": "world_confirm_mission",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<mission-1>", "revision_id": "<revision-18>", "expected_version": 4},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:024",
@@ -1721,7 +1721,7 @@
       "delegation_event_id": "<event-16>",
       "external_confirmed_at": "2026-10-03T13:38:16Z"
     },
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<period-goal-1>"],
     "required_assignment_ids": ["<assignment:eo-dri:DOMAIN_DRI@eo>"]
   },
@@ -1864,7 +1864,7 @@
 ```json
 {
   "action_type": "world_revise_object",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<mission-1>", "revision_id": "<revision-21>", "expected_version": 5},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:025",
@@ -1923,7 +1923,7 @@
       "human_acceptance": {"required": false}
     },
     "revision_id": "<revision-22>",
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<period-goal-1>"],
     "required_assignment_ids": ["<assignment:tianshu:AGENT@eo>"]
   },
@@ -1945,7 +1945,7 @@
 ```json
 {
   "action_type": "world_create_object",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:026",
@@ -2002,7 +2002,7 @@
     "domain_id": "<domain:eo>",
     "object_id": "<task-1>",
     "revision_id": "<revision-23>",
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<task-1>"],
     "required_assignment_ids": ["<assignment:eo-dri:DOMAIN_DRI@eo>"]
   },
@@ -2019,7 +2019,7 @@
 ```json
 {
   "action_type": "world_assign",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<task-1>", "revision_id": "<revision-23>", "expected_version": 1},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:028",
@@ -2058,7 +2058,7 @@
       "delegation_event_id": "<event-17>",
       "external_confirmed_at": "2026-10-03T13:38:18Z"
     },
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "responsible_through": "<mission-1>",
     "referenced_object_ids": ["<task-1>"],
     "required_assignment_ids": ["<assignment:eo-owner:OWNER@eo>"]
@@ -2076,7 +2076,7 @@
 ```json
 {
   "action_type": "world_start",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<task-1>", "revision_id": "<revision-24>", "expected_version": 2},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:030",
@@ -2113,7 +2113,7 @@
       "delegation_event_id": "<event-18>",
       "external_confirmed_at": "2026-10-03T13:38:19Z"
     },
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "responsible_through": "<task-1>",
     "referenced_object_ids": ["<task-1>"],
     "required_assignment_ids": ["<assignment:eo-ic:IC@eo>"]
@@ -2131,7 +2131,7 @@
 ```json
 {
   "action_type": "world_deliver",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<task-1>", "revision_id": "<revision-24>", "expected_version": 3},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:032",
@@ -2169,7 +2169,7 @@
       "delegation_event_id": "<event-18>",
       "external_confirmed_at": "2026-10-03T13:38:19Z"
     },
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "responsible_through": "<task-1>",
     "referenced_object_ids": ["<task-1>"],
     "required_assignment_ids": ["<assignment:eo-ic:IC@eo>"]
@@ -2187,7 +2187,7 @@
 ```json
 {
   "action_type": "world_reject",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<task-1>", "revision_id": "<revision-24>", "expected_version": 4},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:034",
@@ -2225,7 +2225,7 @@
       "delegation_event_id": "<event-17>",
       "external_confirmed_at": "2026-10-03T13:38:20Z"
     },
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "responsible_through": "<mission-1>",
     "referenced_object_ids": ["<task-1>"],
     "required_assignment_ids": ["<assignment:eo-owner:OWNER@eo>"]
@@ -2243,7 +2243,7 @@
 ```json
 {
   "action_type": "world_accept",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<task-1>", "revision_id": "<revision-24>", "expected_version": 6},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:038",
@@ -2280,7 +2280,7 @@
       "delegation_event_id": "<event-17>",
       "external_confirmed_at": "2026-10-03T13:38:21Z"
     },
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "responsible_through": "<mission-1>",
     "referenced_object_ids": ["<task-1>"],
     "required_assignment_ids": ["<assignment:eo-owner:OWNER@eo>"]
@@ -2298,7 +2298,7 @@
 ```json
 {
   "action_type": "world_reopen",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<task-1>", "revision_id": "<revision-24>", "expected_version": 7},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:040",
@@ -2336,7 +2336,7 @@
       "delegation_event_id": "<event-17>",
       "external_confirmed_at": "2026-10-03T13:38:21Z"
     },
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "responsible_through": "<mission-1>",
     "referenced_object_ids": ["<task-1>"],
     "required_assignment_ids": ["<assignment:eo-owner:OWNER@eo>"]
@@ -2359,7 +2359,7 @@
 ```json
 {
   "action_type": "world_revise_object",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<mission-1>", "revision_id": "<revision-22>", "expected_version": 6},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:045",
@@ -2419,7 +2419,7 @@
       "human_acceptance": {"required": false}
     },
     "revision_id": "<revision-25>",
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<period-goal-1>"],
     "required_assignment_ids": ["<assignment:eo-coagent:AGENT@eo>"]
   },
@@ -2441,7 +2441,7 @@
 ```json
 {
   "action_type": "world_raise_issue",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:046",
@@ -2506,7 +2506,7 @@
         "object_version": 6
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<snapshot-1>"],
     "required_assignment_ids": ["<assignment:tianshu:AGENT@eo>"]
   },
@@ -2523,7 +2523,7 @@
 ```json
 {
   "action_type": "world_route_issue",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:047",
@@ -2589,7 +2589,7 @@
         "object_version": 6
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<snapshot-1>"],
     "required_assignment_ids": ["<assignment:tianshu:AGENT@eo>"]
   },
@@ -2606,7 +2606,7 @@
 ```json
 {
   "action_type": "world_own_issue",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:049",
@@ -2664,7 +2664,7 @@
         "object_version": 6
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<snapshot-1>"],
     "required_assignment_ids": ["<assignment:eo-owner:IC@eo>"]
   },
@@ -2681,7 +2681,7 @@
 ```json
 {
   "action_type": "world_return_issue",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:051",
@@ -2740,7 +2740,7 @@
         "object_version": 6
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "responsible_through": "<mission-1>",
     "referenced_object_ids": ["<mission-1>", "<snapshot-1>"],
     "required_assignment_ids": ["<assignment:eo-owner:OWNER@eo>"]
@@ -2758,7 +2758,7 @@
 ```json
 {
   "action_type": "world_dispose_issue",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:057",
@@ -2819,7 +2819,7 @@
         "object_version": 6
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<mission-1>", "<snapshot-1>"],
     "required_assignment_ids": ["<assignment:eo-owner:IC@eo>"]
   },
@@ -2997,13 +2997,13 @@
 
 ```json
 {
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "context_pack_id": "<context-pack-1>",
   "created_at": "2026-10-03T13:41:26.383353Z",
   "object_id": "<mission-1>",
   "question": "这个 Mission 为什么做、做什么、谁负责、现在怎样？",
   "context_pack": {
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "question": "这个 Mission 为什么做、做什么、谁负责、现在怎样？",
     "start": "<mission-1>@6",
     "layers": [
@@ -3400,7 +3400,7 @@
 ```json
 {
   "action_type": "world_refresh_state",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:058",
@@ -3442,7 +3442,7 @@
 ```json
 {
   "action_type": "world_create_object",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:059",
@@ -3478,7 +3478,7 @@
 ```json
 {
   "action_type": "world_revise_object",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<unit:eo>", "revision_id": "<revision-11>", "expected_version": 4},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:060",
@@ -3512,7 +3512,7 @@
 ```json
 {
   "action_type": "world_assign",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<mission-1>", "revision_id": "<revision-25>", "expected_version": 7},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:062",
@@ -3546,7 +3546,7 @@
 ```json
 {
   "action_type": "world_revise_object",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": {"object_id": "<period-goal-1>", "revision_id": "<revision-20>", "expected_version": 3},
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:063",
@@ -3585,7 +3585,7 @@
 ```json
 {
   "action_type": "world_revoke_delegation",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "world-02-examples:<run>:064",
@@ -3617,7 +3617,7 @@
         "object_version": 1
       }
     ],
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "referenced_object_ids": ["<company>"],
     "required_assignment_ids": []
   },

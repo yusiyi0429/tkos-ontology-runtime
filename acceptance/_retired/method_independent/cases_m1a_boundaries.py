@@ -10,7 +10,7 @@ def _context(flow, actor, roots, *, stage, purpose="analysis", when=None, drafts
     when = when or datetime.now(timezone.utc).isoformat()
     return flow.clients[actor].json("POST", "/v1/context-packs", {
         "object_ids": [ref["object_id"] for ref in roots], "valid_at": when, "known_at": when,
-        "contract_version": "tkos.method/0.1", "stage": stage, "purpose": purpose,
+        "contract_version": "world.method/0.1", "stage": stage, "purpose": purpose,
         "include_drafts": drafts,
     })
 
@@ -185,7 +185,7 @@ def run(flow, book, chain, business):
     ltco_original = flow.clients["ceo"].revision(business["ltco"]["original_ltco"]["object_id"], business["ltco"]["original_ltco"]["revision_id"])
     before_approval = flow.clients["ceo"].json("POST", "/v1/context-packs", {
         "object_ids": [business["ltco"]["ltco"]["object_id"]], "valid_at": ltco_original["recorded_at"],
-        "known_at": datetime.now(timezone.utc).isoformat(), "contract_version": "tkos.method/0.1",
+        "known_at": datetime.now(timezone.utc).isoformat(), "contract_version": "world.method/0.1",
         "stage": "planning", "purpose": "decision", "include_drafts": False,
     })
     assert before_approval["selected"] == []

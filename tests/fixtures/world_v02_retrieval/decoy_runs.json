@@ -14,7 +14,7 @@
      "log": [{"tool": "world_get_object", "arguments": {"object_id": "@task_freeze"}, "chars": 2000, "taken": ["@task_freeze", "@task_freeze#definition"]},
              {"tool": "world_get_object", "arguments": {"object_id": "@october_goal", "version": 1}, "chars": 2500, "taken": ["@october_goal@1", "@october_goal@1#target", "@october_goal@1#target/ac-lock"]}],
      "answer": {"claims": [
-       {"claim": "验收条件是 tkos.world 0.2 锁版。", "kind": "fact", "refs": ["@october_goal@1#target/ac-lock"]}]}},
+       {"claim": "验收条件是 world 0.2 锁版。", "kind": "fact", "refs": ["@october_goal@1#target/ac-lock"]}]}},
     {"group": "traverse", "scenario": "rework_restart", "question": "now", "attempt": 1, "status": "ok",
      "log": [{"tool": "world_get_state", "arguments": {"object_id": "@task_trial_integration"}, "chars": 900, "taken": ["@snap_integration_reopened", "@snap_integration_reopened#progress"]}],
      "answer": {"claims": [

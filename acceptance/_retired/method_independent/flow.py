@@ -44,7 +44,7 @@ class Flow:
 
     def command(self, kind, params, *, oid=None, actor='ceo', key=None):
         body = Client.command(kind, deepcopy(params), target=self.target(oid, actor) if oid else None, key=key)
-        body['contract_version'] = 'tkos.method/0.1'
+        body['contract_version'] = 'world.method/0.1'
         return body
 
     def prepare(self, actor, kind, params, *, oid=None, key=None):

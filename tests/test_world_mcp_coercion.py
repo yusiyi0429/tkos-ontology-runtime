@@ -27,7 +27,7 @@ from mcp import types  # noqa: E402
 from tests import test_world_mcp as v01, test_world_mcp_v02 as v02, test_world_mcp_v03 as v03  # noqa: E402
 from world_mcp import server  # noqa: E402
 
-V01, V02, V03 = "tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3"
+V01, V02, V03 = "world/0.1", "world/0.2", "world/0.3"
 # Codex 握手时报的名字（读 Codex 源码确认过）；版本是测试值。
 CODEX = types.Implementation(name="codex-mcp-client", version="0.0.0-test")
 CLIENT = {"name": "codex-mcp-client", "version": "0.0.0-test"}

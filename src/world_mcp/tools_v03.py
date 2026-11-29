@@ -1,6 +1,6 @@
-"""world-mcp 的 tkos.world/0.3 Agent 面（票 #175，契约 0.3 第 9.3 节、登记 agent_face）。
+"""world-mcp 的 world/0.3 Agent 面（票 #175，契约 0.3 第 9.3 节、登记 agent_face）。
 
-WORLD_CONTRACT_VERSION=tkos.world/0.3 时启用（auto 在已升级的 scope 里也选它）。0.3 的 Agent 面与 0.2 相同：
+WORLD_CONTRACT_VERSION=world/0.3 时启用（auto 在已升级的 scope 里也选它）。0.3 的 Agent 面与 0.2 相同：
 两版登记的 agent_face 与引用的四种业务形式逐字相等，所以五读八写的名字、参数 schema、读端点与运行日志识别引用的
 形式都取 tools_v02，只是写入的 contract_version 为 0.3。确认完成、确认 Task 计划、确认治理点变更、确认 Task 改动、
 再确认 Mission 与重开、取消都不在 Agent 面上（登记里 agent_face 为否），同门、指派、建对象一样在发请求之前就拒绝；
@@ -25,7 +25,7 @@ from typing import Any
 from .server import _OBJECT_ID, _UUID, Face, _schema
 from .tools_v02 import COMPONENT, READS as READS_V02, REF, TOOLS as TOOLS_V02
 
-CONTRACT_VERSION = "tkos.world/0.3"
+CONTRACT_VERSION = "world/0.3"
 
 # 0.3 改了说明的工具；没列的说明与 0.2 相同。
 DESCRIPTIONS = {
@@ -180,7 +180,7 @@ READS = {**READS_V02, "world_get_connection": ("GET", "/v1/whoami", ()),
          "world_get_roster": ("GET", "/v1/world/roster", ("domain_id", "principal_id", "status"))}
 
 FACE = Face(CONTRACT_VERSION, TOOLS, READS, REF, COMPONENT,
-            "tkos.world/0.3 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
+            "world/0.3 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
             "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明；另有契约之外的读：连接状态（world_get_connection）、"
             "事件检索（world_find_events）、等我记的门（world_pending_gates）、记录准备（world_prepare_record，仅校验）"
             "与回执读取（world_get_action_receipt）、公司全局会议取材（world_get_company_context）、名册（world_get_roster）。准备不是提交或本人批准；实际记录仍走原 world_record_event。Activity 交付即关闭；确认完成与各道门"

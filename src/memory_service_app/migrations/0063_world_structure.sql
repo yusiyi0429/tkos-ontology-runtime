@@ -2,7 +2,7 @@
 --
 -- 三张表都只追加，ENABLE + FORCE ROW LEVEL SECURITY：
 --   * gov_structure_policies：一个 scope 谁凭哪个位置可以做哪几种结构步骤。scope 内可读，只有控制面能写
---     （tkos-governed-control install-structure-policy）。一个 scope 有没有这张表的行，就是它有没有交给结构核心。
+--     （world-control install-structure-policy）。一个 scope 有没有这张表的行，就是它有没有交给结构核心。
 --   * gov_structure_changes：一次结构变更一行（谁、经哪个入口、何时、请求摘要、确认原话、理由、逐步的改动、推进后的
 --     auth_epoch）。change_id 也是幂等键；txid 记下写它的事务，栅栏只认本事务记下的变更。
 --   * gov_roster_history：gov_principals、gov_role_assignments 每一次 INSERT、UPDATE、DELETE 的改前改后，挂在本事务
@@ -128,7 +128,7 @@ DECLARE
 BEGIN
     IF declared IS NULL THEN
         IF EXISTS (SELECT 1 FROM public.gov_structure_policies WHERE scope_id = row_scope) THEN
-            RAISE EXCEPTION 'scope % is managed by the structure core: change its principals, role assignments and domains with tkos-governed-control structure-apply', row_scope
+            RAISE EXCEPTION 'scope % is managed by the structure core: change its principals, role assignments and domains with world-control structure-apply', row_scope
                 USING ERRCODE = '55000';
         END IF;
         RETURN NULL;
@@ -138,7 +138,7 @@ BEGIN
          WHERE scope_id = row_scope AND change_id = declared::uuid AND txid = txid_current();
     END IF;
     IF found IS NULL THEN
-        RAISE EXCEPTION 'structure change % was not recorded for scope % in this transaction: write the roster with tkos-governed-control structure-apply', declared, row_scope
+        RAISE EXCEPTION 'structure change % was not recorded for scope % in this transaction: write the roster with world-control structure-apply', declared, row_scope
             USING ERRCODE = '55000';
     END IF;
     RETURN found;

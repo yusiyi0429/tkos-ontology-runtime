@@ -30,7 +30,7 @@ READERS = (('scope_id', 'outsider'), ('foreign_scope_id', 'foreign_ceo'))  # 0.2
 def objects(env, scope_id):
     """scope 里全部对象的 id（owner，只读，按 id）。"""
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL']) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (scope_id,))
         return [row[0] for row in conn.execute(

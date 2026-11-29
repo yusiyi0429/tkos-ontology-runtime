@@ -39,8 +39,8 @@ def manifest(content: dict, fixture: dict, *, round_id: str, company_ref: dict,
              input_version: int | None = None):
     assert set(content)==MANIFEST_KEYS, 'manifest shape diverges from frozen contract'
     expected = {k:fixture[k] for k in ('scope_id','company_id','period_id')}
-    expected.update(round_id=round_id,manifest_schema_version='tkos.composition-manifest/0.1',
-                    hash_scheme='tkos-json-v1',method_profile_ref=PROFILE,company_reference_ref=company_ref)
+    expected.update(round_id=round_id,manifest_schema_version='world.composition-manifest/0.1',
+                    hash_scheme='world-json-v1',method_profile_ref=PROFILE,company_reference_ref=company_ref)
     for key,value in expected.items(): assert content[key]==value, 'manifest differs: '+key
     for key in ('member_set_version','input_set_version'):
         assert type(content[key]) is int and content[key]>=1

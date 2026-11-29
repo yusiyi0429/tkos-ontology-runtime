@@ -12,7 +12,7 @@ from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 from acceptance.protocol_a1_independent.support import private_json
 from acceptance.world_common.fixture import ROOT, WORLD_ROLES, owner_rows, uid
 
-CONTRACT = ROOT / 'docs/contracts/tkos-world-0.2.md'
+CONTRACT = ROOT / 'docs/contracts/world-0.2.md'
 REGISTRY = ROOT / 'docs/contracts/world-registry-0.2.json'
 PROFILE_PATH = ROOT / 'docs/contracts/world-profile-0.2.json'
 SUPPORT = ROOT / 'docs/runtime-world-support-0.2.json'
@@ -61,7 +61,7 @@ def register_world_v02(h, source, scope_id, *, contract=CONTRACT, registry=REGIS
     if expected_exit != 0:
         return
     policy = {
-        'default_protocol': 'tkos.world', 'default_contract_version': 'tkos.world/0.2',
+        'default_protocol': 'world', 'default_contract_version': 'world/0.2',
         'allow_legacy_create': False, 'record_origin': 'synthetic',
         'default_profile_ref': {'profile_id': PROFILE['profile_id'], 'revision': PROFILE['revision']},
         'experimental': True, 'notes': 'Synthetic world 0.2 fixture; no production authorization',
@@ -71,7 +71,7 @@ def register_world_v02(h, source, scope_id, *, contract=CONTRACT, registry=REGIS
     adapter.cli('world-v02-policy-' + tag, ['install-policy', *common, '--content-json', str(policy_file)],
                 expected_exit=0)
     adapter.cli('world-v02-registry-' + tag, [
-        'set-registry', *common, '--protocol-id', 'tkos.world', '--contract-version', 'tkos.world/0.2',
+        'set-registry', *common, '--protocol-id', 'world', '--contract-version', 'world/0.2',
         '--content-json', str(SUPPORT),
     ], expected_exit=0)
 
@@ -79,7 +79,7 @@ def register_world_v02(h, source, scope_id, *, contract=CONTRACT, registry=REGIS
 def owner(env, scope_id=None):
     """owner 连接（事务级打开控制面）；给 scope 时 RLS 限定到该 scope，不给时可跨 scope 只读核对。"""
     conn = psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row)
-    conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+    conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
     conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
     if scope_id is not None:
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (scope_id,))
@@ -89,7 +89,7 @@ def owner(env, scope_id=None):
 def probe_binding_gate(env, f, forged_contract_sha):
     """在回滚的 owner 事务里伪造一份 world 0.2 profile（契约字节不对），看 0.2 绑定门是否拒绝。"""
     with owner(env, f['scope_id']) as conn:
-        forged = {**PROFILE, 'profile_id': 'urn:tkos:world:forged-v02',
+        forged = {**PROFILE, 'profile_id': 'urn:world:forged-v02',
                   'action_contract_ref': {**PROFILE['action_contract_ref'], 'content_sha256': forged_contract_sha}}
         object_id = uid()
         try:
@@ -104,7 +104,7 @@ def probe_binding_gate(env, f, forged_contract_sha):
             conn.execute('''INSERT INTO gov_object_protocol_bindings
                 (scope_id, object_id, binding_version, protocol_id, contract_version, profile_id, profile_revision,
                  profile_canonical_hash, record_origin, registered_by, detail)
-                VALUES (%s,%s,1,'tkos.world','tkos.world/0.2',%s,%s,%s,'synthetic','acceptance-probe','{}')''',
+                VALUES (%s,%s,1,'world','world/0.2',%s,%s,%s,'synthetic','acceptance-probe','{}')''',
                 (f['scope_id'], object_id, forged['profile_id'], forged['revision'], 'f' * 64))
         except psycopg.errors.CheckViolation as exc:
             conn.rollback()

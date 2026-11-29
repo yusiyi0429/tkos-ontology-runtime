@@ -39,8 +39,8 @@ def created_rows(h: Harness, f: dict, command: dict, receipt: dict) -> dict:
     binding = h.sql(f, "SELECT * FROM gov_object_protocol_bindings WHERE scope_id=%s AND object_id=%s",
                     (f["scope_id"], oid))[0]
     assert binding["binding_version"] == 1
-    assert binding["protocol_id"] == "tkos.legacy-governed"
-    assert binding["contract_version"] == "tkos.governed/v0.2"
+    assert binding["protocol_id"] == "world.legacy-governed"
+    assert binding["contract_version"] == "world.governed/v0.2"
     assert str(binding["receipt_id"]) == rid, "binding lost its creating receipt"
     stored = h.sql(f, "SELECT receipt_id::text FROM gov_action_receipts WHERE scope_id=%s AND idempotency_key=%s",
                    (f["scope_id"], command["idempotency_key"]))

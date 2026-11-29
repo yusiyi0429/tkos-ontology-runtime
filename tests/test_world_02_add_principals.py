@@ -39,7 +39,7 @@ ADD_EXAMPLE = json.loads((DEPLOY / "principals-add.example.json").read_text(enco
 def ids_for(spec: dict) -> dict:
     """provision.py 写出的 ids.json 的形状，id 随机。"""
     return {"scope_id": str(uuid4()), "tenant_id": spec["tenant_id"], "company_id": str(uuid4()),
-            "contract_version": "tkos.world/0.2", "domains": {key: str(uuid4()) for key in spec["domains"]},
+            "contract_version": "world/0.2", "domains": {key: str(uuid4()) for key in spec["domains"]},
             "principals": {key: {"principal_id": str(uuid4()), "type": p["type"], "display_name": p["display_name"],
                                  "assignments": [{"domain": domain, "role": role, "assignment_id": str(uuid4())}
                                                  for domain, roles in p["roles"].items() for role in roles]}

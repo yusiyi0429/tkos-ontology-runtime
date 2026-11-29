@@ -1,6 +1,6 @@
-# tkos-json-v1：规范字节与 SHA-256
+# world-json-v1：规范字节与 SHA-256
 
-本文把 `src/memory_service_runtime/governed/canon.py` 的现有行为写成可由其他语言实现的规则（#243）。配套的 [69 条固定向量](tkos-json-v1-vectors.json) 给出输入、规范字节和摘要，或拒绝原因。本文与向量一起属于 `tkos-json-v1` 的契约材料；后续改规则或向量须走 ADR。此次只记现状，不改已锁版的 world 0.2、0.3 契约、登记、profile 或迁移。
+本文把 `src/memory_service_runtime/governed/canon.py` 的现有行为写成可由其他语言实现的规则（#243）。配套的 [69 条固定向量](world-json-v1-vectors.json) 给出输入、规范字节和摘要，或拒绝原因。本文与向量一起属于 `world-json-v1` 的契约材料；后续改规则或向量须走 ADR。此次只记现状，不改已锁版的 world 0.2、0.3 契约、登记、profile 或迁移。
 
 world 0.4 契约稿尚待 #241 定稿；起草时直接引用本规范与向量。
 

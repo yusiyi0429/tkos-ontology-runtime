@@ -19,7 +19,7 @@ from . import world_app_sources_store as sources
 
 
 TASK = "world.source-notification"
-INTERFACE = "tkos.world-source-notifications/0.1"
+INTERFACE = "world-source-notifications/0.1"
 MAINTENANCE_DELAY = timedelta(minutes=15)
 CHECK_INTERVAL_SECONDS = 300
 

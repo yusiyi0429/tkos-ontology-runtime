@@ -1,4 +1,4 @@
-"""world-mcp（票 #26）：WORLD_CONTRACT_VERSION 显式选 tkos.world/0.1 时（默认是 auto，见 test_world_mcp_v03.py），
+"""world-mcp（票 #26）：WORLD_CONTRACT_VERSION 显式选 world/0.1 时（默认是 auto，见 test_world_mcp_v03.py），
 用 mcp 客户端经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单、参数校验、对 HTTP 面的透传（路径、查询、请求体、凭证、prepare 再 commit）、取上下文只交出
@@ -217,7 +217,7 @@ def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], url:
     params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT),
                                    env={"PYTHONPATH": str(ROOT / "src"), "WORLD_API_URL": url or api.url,
                                         token_var: TOKEN, "WORLD_MCP_LOG_DIR": str(log_dir),
-                                        "WORLD_CONTRACT_VERSION": "tkos.world/0.1"})
+                                        "WORLD_CONTRACT_VERSION": "world/0.1"})
 
     async def main():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
@@ -273,7 +273,7 @@ def test_a_write_prepares_then_commits_the_same_command(api, tmp_path):
     prepare, commit, prepare2, commit2 = api.requests
     assert [(r["method"], r["path"]) for r in api.requests] == [
         ("POST", "/v1/actions/prepare"), ("POST", "/v1/actions")] * 2
-    assert prepare["body"] == {"action_type": "world_revise_object", "contract_version": "tkos.world/0.1",
+    assert prepare["body"] == {"action_type": "world_revise_object", "contract_version": "world/0.1",
                                "target": target, "expected_versions": [], "idempotency_key": "mcp-test-revise-0001",
                                "reason": REASON, "params": {"payload": payload, "declaration": DECLARATION}}
     assert commit["body"] == {**prepare["body"], "expected_versions": [{"object_id": OBJ, "expected_version": 5}]}
@@ -386,7 +386,7 @@ def test_the_instructions_tell_an_agent_what_to_do_when_the_service_is_busy(api,
     params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT),
                                    env={"PYTHONPATH": str(ROOT / "src"), "WORLD_API_URL": api.url,
                                         "WORLD_AGENT_TOKEN": TOKEN, "WORLD_MCP_LOG_DIR": str(tmp_path),
-                                        "WORLD_CONTRACT_VERSION": "tkos.world/0.1"})
+                                        "WORLD_CONTRACT_VERSION": "world/0.1"})
 
     async def main():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
@@ -464,7 +464,7 @@ def test_only_the_0_2_and_0_3_faces_ask_for_why_answers_layer_by_layer():
     """「为什么」按主干逐层引到公司，写在 0.2 与 0.3 面的取上下文说明与服务说明里（研究报告 2026-10-15 第 1.6 节：模型默认
     只用最近两三层解释，按层点名才每层都引到）；0.1 面不动。"""
     from world_mcp import server
-    for version in ("tkos.world/0.2", "tkos.world/0.3"):
+    for version in ("world/0.2", "world/0.3"):
         face = server.face_for(version)
         assert LAYERED_WHY in face.tools["world_get_context"][0] and "回答「为什么」按主干逐层引到公司" in face.instructions
     assert "逐层" not in server.FACE.tools["world_get_context"][0] and "逐层" not in server.FACE.instructions
@@ -478,7 +478,7 @@ def _start(api_url: str, tmp_path: Path) -> subprocess.CompletedProcess:
                           timeout=60, stdin=subprocess.DEVNULL,
                           env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "WORLD_API_URL": api_url,
                                "WORLD_AGENT_TOKEN": TOKEN, "WORLD_MCP_LOG_DIR": str(tmp_path),
-                               "WORLD_CONTRACT_VERSION": "tkos.world/0.2"})
+                               "WORLD_CONTRACT_VERSION": "world/0.2"})
 
 
 def test_the_server_asks_who_the_credential_belongs_to_before_offering_tools(api, tmp_path):

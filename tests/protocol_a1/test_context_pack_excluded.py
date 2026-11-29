@@ -159,8 +159,8 @@ def test_excluded_no_effective_carries_protocol_identity(harness):
     protocol_meta = excluded["protocol"]
     assert protocol_meta["registration_status"] == "registered"
     assert protocol_meta["interpretation_status"] == "legacy_v0_2"
-    assert protocol_meta["protocol_id"] == "tkos.legacy-governed"
-    assert protocol_meta["contract_version"] == "tkos.governed/v0.2"
+    assert protocol_meta["protocol_id"] == "world.legacy-governed"
+    assert protocol_meta["contract_version"] == "world.governed/v0.2"
 
 
 def test_excluded_source_not_known_carries_protocol_identity(harness):

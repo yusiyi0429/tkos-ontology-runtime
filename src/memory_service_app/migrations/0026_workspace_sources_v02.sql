@@ -1,4 +1,4 @@
--- 0026: tkos.workspace/0.2 standalone source collaboration (B2).
+-- 0026: world.workspace/0.2 standalone source collaboration (B2).
 -- Additive only. gov_workspace_events (0.1 scenes) is untouched and keeps its
 -- required Method anchor; 0.2 records live in parallel tables, have no Method
 -- anchor and produce no formal business effect.

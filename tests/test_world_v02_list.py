@@ -1,4 +1,4 @@
-"""tkos.world/0.2 的列对象、外部引用与 0.1 对象的 0.2 视图（票 #63，契约第 3.4、15.2、15.4 节；不连数据库）。
+"""world/0.2 的列对象、外部引用与 0.1 对象的 0.2 视图（票 #63，契约第 3.4、15.2、15.4 节；不连数据库）。
 
 HTTP 这一层用假事务打路由：列对象的筛选与分页参数、不连库就能判的拒绝（在进入事务之前）、取对象与取状态按对象绑定
 的契约版本与 view 参数分派。读投影的输出（对象头、0.1 对象的三组视图与 legacy_0_1 快照）按纯函数的输出核对。
@@ -16,7 +16,7 @@ import pytest
 from memory_service_runtime.governed import world_v02_models as models
 from memory_service_runtime.governed.errors import GovernedError
 
-V01, V02 = "tkos.world/0.1", "tkos.world/0.2"
+V01, V02 = "world/0.1", "world/0.2"
 
 
 def uid(n: int) -> str:
@@ -146,7 +146,7 @@ def test_a_malformed_list_request_is_refused_before_touching_the_database(api, q
 
 @pytest.mark.parametrize("path", ["", "/state"])
 def test_reads_take_the_0_2_view_of_a_0_1_object_only_when_asked(api, path):
-    """0.1 对象默认仍按 0.1 读（形状不变）；带 view=tkos.world/0.2 时按 0.2 的三组读；0.2 对象带不带都是 0.2。"""
+    """0.1 对象默认仍按 0.1 读（形状不变）；带 view=world/0.2 时按 0.2 的三组读；0.2 对象带不带都是 0.2。"""
     client, _ = api
     read = {}
     for object_id in (uid(1), uid(2)):
@@ -156,7 +156,7 @@ def test_reads_take_the_0_2_view_of_a_0_1_object_only_when_asked(api, path):
             read[object_id, bool(query)] = response.json()["read_by"]
     assert read == {(uid(1), False): "0.1", (uid(1), True): "0.2 view of 0.1", (uid(2), False): "0.2",
                     (uid(2), True): "0.2"}
-    for bad in (V01, "tkos.world/0.3", "grouped", ""):
+    for bad in (V01, "world/0.3", "grouped", ""):
         response = client.get(f"/v1/world/objects/{uid(1)}{path}", params={"view": bad})
         assert response.status_code == 422 and response.json()["error"]["code"] == "INVALID_REQUEST"
     missing = client.get(f"/v1/world/objects/{uid(5)}{path}", params={"view": V02})

@@ -1,6 +1,6 @@
 """事件检索（#201，锁版契约之外，ADR-0012）经真 API 在隔离栈上测：#201「验收」一节逐条。
 
-两个随机 tenant 的 scope，都用 provision.py --contract-version tkos.world/0.3 直接按 0.3 供给（同
+两个随机 tenant 的 scope，都用 provision.py --contract-version world/0.3 直接按 0.3 供给（同
 tests/test_world_02_add_domains.py），控制面装 0.3 的材料、签凭证；业务记录只经 HTTP（prepare 再 commit）播种：
 
 - A：公司、战略（带一个组件）、公司级长期目标、责任单元；CEO 给 Agent 登记修订族委托，Agent 代 CEO 修订公司（代记）；CEO
@@ -78,10 +78,10 @@ def _provision(tmp: Path, label: str, spec: dict) -> tuple[dict, dict[str, str]]
     ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))
     scope = ids["scope_id"]
     _run(control.install_profile, scope_id=scope, profile_json=str(DOCS / "contracts/world-profile-0.3.json"),
-         contract_file=str(DOCS / "contracts/tkos-world-0.3.md"),
+         contract_file=str(DOCS / "contracts/world-0.3.md"),
          world_registry_file=str(DOCS / "contracts/world-registry-0.3.json"))
     _run(control.install_policy, scope_id=scope, domain_id=None, content_json=str(out / "scope-policy.json"))
-    _run(control.set_registry, scope_id=scope, protocol_id="tkos.world", contract_version=V03,
+    _run(control.set_registry, scope_id=scope, protocol_id="world", contract_version=V03,
          content_json=str(DOCS / "runtime-world-support-0.3.json"))
     for domain_id in ids["domains"].values():
         _run(control.install_activation_policy, scope_id=scope, domain_id=domain_id,

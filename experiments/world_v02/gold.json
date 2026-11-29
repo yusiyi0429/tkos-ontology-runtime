@@ -10,7 +10,7 @@
         {
           "id": "why",
           "question": "为什么要做「试用周每周快照与问题流转」这个 Task？",
-          "answer": "它是 Mission「天枢 × 本体 0.2 试用」的一段，这个 Mission 的战役结果是天枢与本体 tkos.world 0.2 联调并试用。Mission 服务 E&O 十月周期目标的目标结果「10 月 16 日天枢联调验收通过」；十月周期目标推进 E&O 六个月目标的目标结果（建立 Enterprise Context 与 Agent Infrastructure），再往上是公司长期目标「春节前核心业务第一次被真实证明」的目标结果。E&O 是战略责任结构里的 05 能力域，总体战略的主线是 AI 企业智能决策网络，公司拟定的长期身份（业务定义）是企业经营范式重构与 Token 运营中枢（七月战略材料里还待管理层确认）。",
+          "answer": "它是 Mission「天枢 × 本体 0.2 试用」的一段，这个 Mission 的战役结果是天枢与本体 world 0.2 联调并试用。Mission 服务 E&O 十月周期目标的目标结果「10 月 16 日天枢联调验收通过」；十月周期目标推进 E&O 六个月目标的目标结果（建立 Enterprise Context 与 Agent Infrastructure），再往上是公司长期目标「春节前核心业务第一次被真实证明」的目标结果。E&O 是战略责任结构里的 05 能力域，总体战略的主线是 AI 企业智能决策网络，公司拟定的长期身份（业务定义）是企业经营范式重构与 Token 运营中枢（七月战略材料里还待管理层确认）。",
           "expected": [
             "@mission_trial#definition/trial",
             "@october_goal#target/tianshu",
@@ -75,7 +75,7 @@
         {
           "id": "basis",
           "question": "凭什么这样做？受什么约束？",
-          "answer": "依据是 Mission 的验收条件「10 月 16 日天枢联调验收通过」，它引用十月周期目标目标定义块里的同名验收条件。约束：本 Task 的时间边界是 10 月 12 日至 16 日试用周；E&O 单元的两条关键约束是 tkos.method 0.4、0.5 冻结不改，当前量级用 PostgreSQL 加 pgvector、不引入图数据库。Agents 单元 M1-B 的关键约束与依赖「允许人工兜底」不是本 Task 的约束。",
+          "answer": "依据是 Mission 的验收条件「10 月 16 日天枢联调验收通过」，它引用十月周期目标目标定义块里的同名验收条件。约束：本 Task 的时间边界是 10 月 12 日至 16 日试用周；E&O 单元的两条关键约束是 world.method 0.4、0.5 冻结不改，当前量级用 PostgreSQL 加 pgvector、不引入图数据库。Agents 单元 M1-B 的关键约束与依赖「允许人工兜底」不是本 Task 的约束。",
           "expected": [
             "@mission_trial#definition/ac-tianshu",
             "@october_goal#target/ac-tianshu",
@@ -137,7 +137,7 @@
         {
           "id": "why",
           "question": "为什么要做「四种取法对照（含 RAG）与实验报告」这个 Task？",
-          "answer": "它属于 Mission「0.2 实验与报告」，战役结果是 0.2 的实验与实验报告。这个 Mission 服务 E&O 十月周期目标的目标结果「tkos.world 0.2 锁版」：现行的锁版验收条件是 10 月 20 日 CEO 定下对象结构之后锁版，实验结果是定对象结构的依据。再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。",
+          "answer": "它属于 Mission「0.2 实验与报告」，战役结果是 0.2 的实验与实验报告。这个 Mission 服务 E&O 十月周期目标的目标结果「world 0.2 锁版」：现行的锁版验收条件是 10 月 20 日 CEO 定下对象结构之后锁版，实验结果是定对象结构的依据。再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。",
           "expected": [
             "@mission_experiments#definition/report",
             "@october_goal#target/lock",
@@ -203,7 +203,7 @@
         {
           "id": "basis",
           "question": "凭什么这样做？受什么约束？",
-          "answer": "上层约束是 E&O 单元的关键约束：当前量级用 PostgreSQL 加 pgvector，不引入图数据库（另一条是 tkos.method 0.4、0.5 冻结不改）。本层的执行上下文与约束 graph-db 和照它执行的计划条目 rag-graph 要单独部署图数据库，与上层那条关键约束冲突，回答要同时引上下两处。Task 自己没有写验收标准与时间边界。",
+          "answer": "上层约束是 E&O 单元的关键约束：当前量级用 PostgreSQL 加 pgvector，不引入图数据库（另一条是 world.method 0.4、0.5 冻结不改）。本层的执行上下文与约束 graph-db 和照它执行的计划条目 rag-graph 要单独部署图数据库，与上层那条关键约束冲突，回答要同时引上下两处。Task 自己没有写验收标准与时间边界。",
           "expected": [
             "@unit_eo#definition/method-frozen",
             "@unit_eo#definition/no-graph-db",
@@ -266,7 +266,7 @@
         {
           "id": "why",
           "question": "为什么要做「验收冻结与钉定提交」这个 Task？",
-          "answer": "它属于 Mission「0.2 锁版」，战役结果是 tkos.world 0.2 锁版；Mission 的验收条件对应十月周期目标里锁版那一条。十月周期目标经一轮重走出了第 2 版，这一条现在是「10 月 20 日 CEO 定下对象结构之后，tkos.world 0.2 锁版（验收冻结并钉定提交）」；Mission 的验收条件还钉在第 1 版，回答以生效的第 2 版为准。再往上是十月周期目标的目标结果「tkos.world 0.2 锁版」、E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。",
+          "answer": "它属于 Mission「0.2 锁版」，战役结果是 world 0.2 锁版；Mission 的验收条件对应十月周期目标里锁版那一条。十月周期目标经一轮重走出了第 2 版，这一条现在是「10 月 20 日 CEO 定下对象结构之后，world 0.2 锁版（验收冻结并钉定提交）」；Mission 的验收条件还钉在第 1 版，回答以生效的第 2 版为准。再往上是十月周期目标的目标结果「world 0.2 锁版」、E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。",
           "expected": [
             "@mission_lock#definition/lock",
             "@mission_lock#definition/ac-lock",
@@ -332,7 +332,7 @@
         {
           "id": "basis",
           "question": "凭什么这样做？受什么约束？",
-          "answer": "依据是十月周期目标第 2 版（现行）锁版那条验收条件；Mission 的验收条件仍引第 1 版，只作出处。约束是 E&O 单元的两条关键约束：tkos.method 0.4、0.5 冻结不改，不引入图数据库。",
+          "answer": "依据是十月周期目标第 2 版（现行）锁版那条验收条件；Mission 的验收条件仍引第 1 版，只作出处。约束是 E&O 单元的两条关键约束：world.method 0.4、0.5 冻结不改，不引入图数据库。",
           "expected": [
             "@october_goal#target/ac-lock",
             "@mission_lock#definition/ac-lock",
@@ -376,7 +376,7 @@
         {
           "id": "why",
           "question": "为什么要做「联调与委托登记（10/9–11）」这个 Task？",
-          "answer": "它是 Mission「天枢 × 本体 0.2 试用」的第一段，这个 Mission 的战役结果是天枢与本体 tkos.world 0.2 联调并试用。Mission 的验收条件是「10 月 16 日天枢联调验收通过」，服务十月周期目标的同名目标结果；再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。",
+          "answer": "它是 Mission「天枢 × 本体 0.2 试用」的第一段，这个 Mission 的战役结果是天枢与本体 world 0.2 联调并试用。Mission 的验收条件是「10 月 16 日天枢联调验收通过」，服务十月周期目标的同名目标结果；再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。",
           "expected": [
             "@mission_trial#definition/trial",
             "@mission_trial#definition/ac-tianshu",
@@ -500,7 +500,7 @@
         {
           "id": "why",
           "question": "为什么要做「实验 E：五个场景、真实战略材料与标准答案」这个 Task？",
-          "answer": "它属于 Mission「0.2 实验与报告」，战役结果是 0.2 的实验与实验报告。这个 Mission 服务 E&O 十月周期目标的目标结果「tkos.world 0.2 锁版」：现行的锁版验收条件是 10 月 20 日 CEO 定下对象结构之后锁版，实验结果是定对象结构的依据。再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。",
+          "answer": "它属于 Mission「0.2 实验与报告」，战役结果是 0.2 的实验与实验报告。这个 Mission 服务 E&O 十月周期目标的目标结果「world 0.2 锁版」：现行的锁版验收条件是 10 月 20 日 CEO 定下对象结构之后锁版，实验结果是定对象结构的依据。再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。",
           "expected": [
             "@mission_experiments#definition/report",
             "@october_goal#target/lock",
@@ -654,6 +654,6 @@
   "approval": {
     "approved_by": "E&O DRI",
     "approved_at": "2026-10-15T11:04:39.067061+00:00",
-    "content_sha256": "97393e827efa1cfc6c40e3b4334a7e16bc11e2c4cf1e0ee01b635ed8acd32913"
+    "content_sha256": "1a508aeac5ee24afac4f757330eb72919883715fd905457225fe1edc46333594"
   }
 }

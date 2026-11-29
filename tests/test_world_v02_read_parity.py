@@ -1,4 +1,4 @@
-"""tkos.world/0.2 读面补齐与 0.1 的等价（票 #93；不连数据库）。
+"""world/0.2 读面补齐与 0.1 的等价（票 #93；不连数据库）。
 
 0.2 契约在这几处写「同 0.1」：取子对象（第 15.1 节）、取对象时被指向的一端列出跨链关系与修订链 supersedes（第 6 节
 沿用 0.1 第 6 节）、按属性解析的责任人还须当前在对象所在域持对应角色（第 3.3 节同 0.1 第 4 节）。这里用按语句应答的
@@ -162,7 +162,7 @@ def test_children_are_the_objects_whose_latest_parent_ref_points_at_it(monkeypat
 def test_children_of_a_0_1_object_are_not_read_under_0_2(monkeypatch):
     from memory_service_runtime.governed.errors import GovernedError
     monkeypatch.setattr(readers, "head_and_binding", lambda conn, ctx, oid: (
-        {"object_id": oid}, {"contract_version": "tkos.world/0.1"}))
+        {"object_id": oid}, {"contract_version": "world/0.1"}))
     monkeypatch.setattr(readers.protocol, "read_metadata", lambda conn, scope, oid: {"interpretation_status": "world_v0_1"})
     with pytest.raises(GovernedError) as refused:
         readers.children(Conn(), CTX, uid(12))

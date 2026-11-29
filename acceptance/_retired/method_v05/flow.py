@@ -10,7 +10,7 @@ from acceptance._retired.method_v04.flow import Flow as FlowV04, period
 class Flow(FlowV04):
     def command(self, kind, params, *, oid=None, actor='ceo', key=None, run=None):
         body = super().command(kind, params, oid=oid, actor=actor, key=key, run=run)
-        body['contract_version'] = 'tkos.method/0.5'
+        body['contract_version'] = 'world.method/0.5'
         return body
 
     # ------------------------------------------------------------ Constraint

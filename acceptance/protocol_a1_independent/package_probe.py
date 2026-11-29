@@ -42,9 +42,9 @@ DEFAULT_REQUIRED = (
     "memory_service_runtime/governed/profile.py",
     "memory_service_runtime/governed/protocol.py",
 )
-P1_HASH = "c1c4c5f6fbe84b7eb34897927b79624105f871f38ff643ef0fcb08efc69edcbd"
-CONTRACT_HASH = "fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4"
-LEGACY_HASH = "93c5278a70c70af453e2f86c6d2b298caefe15b1e14b736c006c817c8a182598"
+P1_HASH = "d1551c9a1788ea2d75fb18c4b871095c22b27abb6dd268bf06a35d85eb026435"
+CONTRACT_HASH = "7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2"
+LEGACY_HASH = "b3e1d8eab1094ba24f22578f61a893ac4f8d50e90c048b09f9addf0ee196eac8"
 MAX_MEMBER = 32 * 1024 * 1024
 MAX_TOTAL = 256 * 1024 * 1024
 MAX_BUNDLE_TOTAL = 4 * MAX_TOTAL
@@ -93,12 +93,12 @@ def _profile_check(data: bytes, member: str, check) -> None:
         value = _json(data)
         actual = _sha(_canonical({k: v for k, v in value.items() if k != "canonical_hash"}))
         check("packaged_profile_frozen_p1", value.get("canonical_hash") == actual == P1_HASH
-              and value.get("profile_core_schema_version") == "tkos.profile-core/0.1"
+              and value.get("profile_core_schema_version") == "world.profile-core/0.1"
               and value.get("experimental") is True
               and value.get("corporate_approved") is False
               and value.get("record_origin") == "synthetic"
               and value.get("action_contract_ref") == {
-                  "contract_id": "tkos.contract-a", "revision": "0.1",
+                  "contract_id": "world.contract-a", "revision": "0.1",
                   "content_sha256": CONTRACT_HASH},
               member=member, canonical_sha256=actual, raw_sha256=_sha(data))
     except (ValueError, TypeError, AttributeError, UnicodeError) as exc:
@@ -278,7 +278,7 @@ def _inspect_wheel_bytes(
                 records = []
                 for literal in literals:
                     value = _json(literal.replace("''", "'").encode("utf-8"))
-                    if isinstance(value, dict) and value.get("profile_kind") == "tkos.legacy-interpretation-record":
+                    if isinstance(value, dict) and value.get("profile_kind") == "world.legacy-interpretation-record":
                         records.append(value)
                 check("embedded_legacy_resource_unique", len(records) == 1, member=legacy_member)
                 legacy = records[0] if len(records) == 1 else None

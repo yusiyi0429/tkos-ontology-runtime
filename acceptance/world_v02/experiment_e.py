@@ -1,4 +1,4 @@
-"""tkos.world/0.2 独立验收的实验 E 场景（票 #67）：在同一个隔离库上新开一个随机 scope，经 HTTP 播种实验 E 的五个场景，
+"""world/0.2 独立验收的实验 E 场景（票 #67）：在同一个隔离库上新开一个随机 scope，经 HTTP 播种实验 E 的五个场景，
 再从各场景起点做回放检查（只经读投影、取上下文与只读 SQL）。
 
 放在全部场景之后跑：它不用前面场景的主干与身份，身份、控制面与业务记录都在自己的新 scope 里播。检查不证明矩阵的
@@ -30,7 +30,7 @@ def experiment_e(book, h, source, url):
         counts = h.sql(scope, """SELECT (SELECT count(*) FROM gov_objects WHERE scope_id=%s) AS objects,
                                         (SELECT count(*) FROM gov_world_events WHERE scope_id=%s) AS events,
                                         (SELECT count(*) FROM gov_world_events WHERE scope_id=%s
-                                                AND contract_version='tkos.world/0.2') AS v02_events,
+                                                AND contract_version='world/0.2') AS v02_events,
                                         (SELECT count(*) FROM gov_action_receipts WHERE scope_id=%s) AS receipts""",
                        (scope['scope_id'],) * 4)[0]
         check('experiment_e_the_five_scenarios_are_seeded_over_http_into_a_fresh_scope',

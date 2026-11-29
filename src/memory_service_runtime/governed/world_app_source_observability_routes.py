@@ -118,7 +118,7 @@ def _linked_decisions(conn, ctx, current, now):
         seen = {original_digest}
         for row in rows:
             request = row["payload"].get("request")
-            if not request or request["interface_version"] != "tkos.world-app/0.1" or request["digest"] in seen:
+            if not request or request["interface_version"] != "world-app/0.1" or request["digest"] in seen:
                 continue
             seen.add(request["digest"])
             timing = import_timing(conn, ctx, current, now, work_item=row)

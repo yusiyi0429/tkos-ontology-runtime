@@ -1,4 +1,4 @@
-# M1A API 运行契约：tkos.method/0.1
+# M1A API 运行契约：world.method/0.1
 
 本契约实现已核对的 M1A L4 revision 21（运行图 136 节点）。来源：[M1A L4](https://example.feishu.cn/docx/Df6Od9uRgoTk8txv9BGcWKFtnjf)。联合方法对象采用 M1B L5 revision 837 对 Strategy.map 的定义，因此运行图中战略地图的内容保存在 Strategy 的同一个不可变版本中。
 

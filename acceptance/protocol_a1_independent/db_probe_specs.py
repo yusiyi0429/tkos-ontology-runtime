@@ -66,7 +66,7 @@ def build_control_spec(scope_id: str, domain_id: str, existing_object_id: str, p
     for probe in probes:
         probe["expected_sqlstates"] = ["55000"] if probe["table"] == "gov_object_protocol_bindings" else ["42501"]
     spec = {"scope_id": scope_id, "session_settings": {
-        "app.gov_control_plane": "on", "app.runtime_write_capability": "tkos-runtime-a1"},
+        "app.gov_control_plane": "on", "app.runtime_write_capability": "world-runtime-a1"},
         "tables": probes, "functions": [], "function_allowlist": []}
     validate_spec(spec)
     return spec

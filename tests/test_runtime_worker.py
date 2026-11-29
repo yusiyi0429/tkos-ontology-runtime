@@ -364,11 +364,11 @@ def test_the_worker_writes_one_run_record_per_finalized_task(runtime_scope, capl
     """Worker 每处理完一个任务记一行 runtime_task，按 task_id（效果任务另有 receipt_id）与 API 的运行记录对上。"""
     import json as _json
     import logging as _logging
-    caplog.set_level(_logging.INFO, logger="tkos.runtime")
+    caplog.set_level(_logging.INFO, logger="world.runtime")
     tenant, organization = runtime_scope
     task = _enqueue(tenant, organization, key=f"noop-{uuid.uuid4()}").task
     assert RuntimeWorker(_config(tenant, organization)).run_once() is True
-    lines = [_json.loads(r.getMessage()) for r in caplog.records if r.name == "tkos.runtime"]
+    lines = [_json.loads(r.getMessage()) for r in caplog.records if r.name == "world.runtime"]
     assert [line for line in lines if line["event"] == "runtime_task"] == [{
         "event": "runtime_task", "request_id": None, "task_id": str(task.task_id), "task_type": "system.noop",
         "state": "succeeded", "attempt": 1, "receipt_id": None, "error_code": None}]
@@ -486,12 +486,12 @@ def test_an_unexpected_handler_error_logs_only_its_class(monkeypatch, caplog) ->
     config = RuntimeConfig(database_url="postgresql://unused", tenant_id="t", organization_id="o", worker_id="worker-a",
                            retry_base_seconds=0, retry_max_seconds=0)
     worker = RuntimeWorker(config, handlers={"test.boom": boom}, connect=lambda: contextlib.nullcontext(object()))
-    caplog.set_level(_logging.INFO, logger="tkos.memory.worker")
+    caplog.set_level(_logging.INFO, logger="world.memory.worker")
 
     assert worker.run_once() is True
 
     assert marker not in caplog.text
-    records = [r for r in caplog.records if r.name == "tkos.memory.worker"]
+    records = [r for r in caplog.records if r.name == "world.memory.worker"]
     assert all(r.exc_info is None for r in records)
     raised = [r for r in records if "handler raised" in r.getMessage()]
     assert len(raised) == 1 and "RuntimeError" in raised[0].getMessage()

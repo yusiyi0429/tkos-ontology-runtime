@@ -14,10 +14,10 @@ from psycopg.types.json import Jsonb
 from acceptance.protocol_a1_independent.support import Environment, private_json
 from acceptance.protocol_a1_independent.control_adapter import ControlAdapter
 
-A_CONTRACT = 'tkos.contract-a/0.1'
-A_PROTOCOL = 'tkos.contract-a'
-PROFILE = {'profile_id':'urn:tkos:experimental:method-profile:contract-a','revision':'0.1.0',
-           'canonical_hash':'c1c4c5f6fbe84b7eb34897927b79624105f871f38ff643ef0fcb08efc69edcbd'}
+A_CONTRACT = 'world.contract-a/0.1'
+A_PROTOCOL = 'world.contract-a'
+PROFILE = {'profile_id':'urn:world:experimental:method-profile:contract-a','revision':'0.1.0',
+           'canonical_hash':'d1551c9a1788ea2d75fb18c4b871095c22b27abb6dd268bf06a35d85eb026435'}
 
 
 def uid(): return str(uuid.uuid4())
@@ -31,7 +31,7 @@ def withdraw_domain_read_policy(env: Environment, f: dict, domain_name: str):
     """
     from psycopg.rows import dict_row
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'],row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)",(f['scope_id'],))
         conn.execute('SELECT scope_id FROM gov_scopes WHERE scope_id=%s FOR UPDATE',(f['scope_id'],))

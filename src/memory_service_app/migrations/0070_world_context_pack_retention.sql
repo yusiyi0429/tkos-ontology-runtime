@@ -5,7 +5,7 @@
 --
 -- 两张表都只追加，ENABLE + FORCE ROW LEVEL SECURITY：
 --   * gov_world_context_pack_index：一个包一行。提问原文不存，它的摘要也不存：短提问的摘要可以穷举反推，存了等于存原文。
---     content_digest 是 pack、plan、coverage、budget 四列合起来按 tkos-json-v1 的摘要，用来核对整包没变、或一份库外副本
+--     content_digest 是 pack、plan、coverage、budget 四列合起来按 world-json-v1 的摘要，用来核对整包没变、或一份库外副本
 --     是不是原包；coverage 只留六问各自答没答，不留缺口与依据的文字。refs 是包给 Agent 看过的引用
 --     （world_context_pack_index.citations），排好序、去重的 text[]。refs 上不建索引：「哪些包引用了某个 ref」只在以后的
 --     擦除里由控制面偶尔问一次，扫这个 scope 的索引行即可；数组运算符不是 leakproof，在 RLS 下推不到安全屏障下面

@@ -1,4 +1,4 @@
-"""tkos.world/0.3 独立验收矩阵（票 #176）：由 0.3 登记（与升级要解释的 0.2 登记）推出矩阵的格，把每条检查归到格上，判覆盖。
+"""world/0.3 独立验收矩阵（票 #176）：由 0.3 登记（与升级要解释的 0.2 登记）推出矩阵的格，把每条检查归到格上，判覆盖。
 
 格分票面十六项：
 - 每个动作（0.3 登记的全部动作）× {通过, 拒绝}；
@@ -22,10 +22,10 @@ REGISTRY = json.loads((ROOT / 'docs/contracts/world-registry-0.3.json').read_tex
 REGISTRY_02 = json.loads((ROOT / 'docs/contracts/world-registry-0.2.json').read_text())
 
 SOURCES = {
-    'protocol': 'tkos.world/0.3',
+    'protocol': 'world/0.3',
     'ticket': 'GitHub issue #176',
     'decision': 'docs/adr/0011-world-03-in-place-upgrade.md',
-    'contract': 'docs/contracts/tkos-world-0.3.md',
+    'contract': 'docs/contracts/world-0.3.md',
     'registry': 'docs/contracts/world-registry-0.3.json',
     'registry_0_2': 'docs/contracts/world-registry-0.2.json',
 }
@@ -745,7 +745,7 @@ def render_markdown(report):
     """中文报告：已执行、跳过、未验证分开写。"""
     matrix, groups = report['matrix'], report['groups']
     lines = [
-        '# tkos.world/0.3 独立验收矩阵报告', '',
+        '# world/0.3 独立验收矩阵报告', '',
         f"- 开始 {report.get('started_at')}，结束 {report.get('updated_at')}（UTC）；源码 `{report.get('source_root')}`，"
         f"钉定提交 `{report.get('source_commit') or '无（开发运行）'}`；范围：{report['scope']}。",
         f"- 结论：passed = `{str(report['passed']).lower()}`（矩阵 `{str(report['matrix_passed']).lower()}`，"

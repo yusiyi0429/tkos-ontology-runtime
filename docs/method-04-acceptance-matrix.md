@@ -1,4 +1,4 @@
-# tkos.method/0.4 ＋ tkos.workspace/0.2 验收矩阵
+# world.method/0.4 ＋ world.workspace/0.2 验收矩阵
 
 本矩阵把用户确认的 0.4／workspace 0.2 规则映射到可执行验收项，并记录**当前实际状态**。最终交付报告见 [method-04-delivery-report.md](method-04-delivery-report.md)。契约文字与编译支持仍分开：注册表按 scope 显式启用，方法地图按实际支持状态诚实报告；矩阵不再声称“仅 B0+B1”或“0.4 未编译”。
 
@@ -8,7 +8,7 @@
 
 | 批次 | 状态 | 独立证据（仅引用 root 授权编号） |
 |---|---|---|
-| B0 契约／基线 | 已交付 | 见 `docs/contracts/tkos-method-0.4.md`、`tkos-workspace-0.2.md`；基线回归由 root 记录 |
+| B0 契约／基线 | 已交付 | 见 `docs/contracts/method-0.4.md`、`workspace-0.2.md`；基线回归由 root 记录 |
 | B1 方法地图／业务定义视图 | 已交付 | B1 独立 HTTP/UI 证据在 root QA 记录中，本矩阵不重复计数 |
 | B2 workspace/0.2 独立来源后端 | 已交付并独立验收 | `qa-final-workspace` = **64 checks passed**（2 真实私有来源、来源 ACL 内部 Method 引用、Agent 自建 Context/run、creator-purpose 撤销、通用路径、当前 Agent binding、drop-response、重启、receipt 修复、SQL 无副作用） |
 | B3+B4 正式 0.4 后端 | 已交付并独立验收 | `qa-final-v04` = **29 正向 + 39 负向 passed** |

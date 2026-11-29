@@ -77,7 +77,7 @@
         {
          "id": "method-frozen",
          "refs": [],
-         "text": "tkos.method/0.4、0.5 冻结不改。",
+         "text": "world.method/0.4、0.5 冻结不改。",
          "type": "key_constraint",
          "scope": null,
          "artifacts": [],
@@ -132,7 +132,7 @@
        {
         "id": "method-frozen",
         "refs": [],
-        "text": "tkos.method/0.4、0.5 冻结不改。",
+        "text": "world.method/0.4、0.5 冻结不改。",
         "type": "key_constraint",
         "scope": null,
         "artifacts": [],
@@ -282,7 +282,7 @@
     "version": 2,
     "revision_id": "00000000-0000-4000-8000-000000000004",
     "object_version": 5,
-    "title": "E&O 10 月：tkos.world 0.2 在真实经营中跑通",
+    "title": "E&O 10 月：world 0.2 在真实经营中跑通",
     "attributes": {
      "period": "2026-10",
      "external_refs": []
@@ -356,7 +356,7 @@
         {
          "id": "lock",
          "refs": [],
-         "text": "tkos.world 0.2 锁版",
+         "text": "world 0.2 锁版",
          "type": "outcome",
          "scope": null,
          "artifacts": [],
@@ -386,7 +386,7 @@
         {
          "id": "ac-lock",
          "refs": [],
-         "text": "10 月 20 日 CEO 定下对象结构之后，tkos.world 0.2 锁版（验收冻结并钉定提交）",
+         "text": "10 月 20 日 CEO 定下对象结构之后，world 0.2 锁版（验收冻结并钉定提交）",
          "type": "acceptance_criterion",
          "scope": null,
          "artifacts": [],
@@ -421,7 +421,7 @@
        {
         "id": "lock",
         "refs": [],
-        "text": "tkos.world 0.2 锁版",
+        "text": "world 0.2 锁版",
         "type": "outcome",
         "scope": null,
         "artifacts": [],
@@ -451,7 +451,7 @@
        {
         "id": "ac-lock",
         "refs": [],
-        "text": "10 月 20 日 CEO 定下对象结构之后，tkos.world 0.2 锁版（验收冻结并钉定提交）",
+        "text": "10 月 20 日 CEO 定下对象结构之后，world 0.2 锁版（验收冻结并钉定提交）",
         "type": "acceptance_criterion",
         "scope": null,
         "artifacts": [],
@@ -907,7 +907,7 @@
         {
          "id": "lock",
          "refs": [],
-         "text": "tkos.world 0.2 锁版。",
+         "text": "world 0.2 锁版。",
          "type": "outcome",
          "scope": null,
          "artifacts": [],
@@ -926,7 +926,7 @@
            "ref": "04e1479e-c221-58b6-a541-e3c34930dee4@1#target/ac-lock"
           }
          ],
-         "text": "tkos.world 0.2 锁版（验收冻结并钉定提交）",
+         "text": "world 0.2 锁版（验收冻结并钉定提交）",
          "type": "acceptance_criterion",
          "scope": null,
          "artifacts": [],
@@ -941,7 +941,7 @@
        {
         "id": "lock",
         "refs": [],
-        "text": "tkos.world 0.2 锁版。",
+        "text": "world 0.2 锁版。",
         "type": "outcome",
         "scope": null,
         "artifacts": [],
@@ -960,7 +960,7 @@
           "ref": "04e1479e-c221-58b6-a541-e3c34930dee4@1#target/ac-lock"
          }
         ],
-        "text": "tkos.world 0.2 锁版（验收冻结并钉定提交）",
+        "text": "world 0.2 锁版（验收冻结并钉定提交）",
         "type": "acceptance_criterion",
         "scope": null,
         "artifacts": [],
@@ -2521,7 +2521,7 @@
        "components": [
         {
          "id": "ac-lock",
-         "text": "10 月 20 日 CEO 定下对象结构之后，tkos.world 0.2 锁版（验收冻结并钉定提交）",
+         "text": "10 月 20 日 CEO 定下对象结构之后，world 0.2 锁版（验收冻结并钉定提交）",
          "type": "acceptance_criterion"
         }
        ]

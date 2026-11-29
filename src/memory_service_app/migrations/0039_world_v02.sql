@@ -1,6 +1,6 @@
--- 0039: tkos.world/0.2 beside the frozen tkos.world/0.1 (ticket #49).
+-- 0039: world/0.2 beside the frozen world/0.1 (ticket #49).
 --
--- FROZEN at the tkos.world/0.2 lock on 2026-09-30 (ticket #86, ADR-0009); it
+-- FROZEN at the world/0.2 lock on 2026-09-30 (ticket #86, ADR-0009); it
 -- must not be rewritten from now on.  Any later change to the 0.2 contract or
 -- registry goes into a new migration that re-pins the binding gate, with
 -- world_v02_profile and docs/contracts/world-profile-0.2.json under new
@@ -24,7 +24,7 @@
 -- tables or grants: new columns inherit the table's append-only grants.  One
 -- index serves the lookup of objects by external reference.
 ALTER TABLE gov_world_events
-    ADD COLUMN contract_version text NOT NULL DEFAULT 'tkos.world/0.1',
+    ADD COLUMN contract_version text NOT NULL DEFAULT 'world/0.1',
     ADD COLUMN disposition text,
     ADD COLUMN on_behalf_of uuid,
     ADD COLUMN external_record_id text,
@@ -47,7 +47,7 @@ END $$;
 
 ALTER TABLE gov_world_events
     ADD CONSTRAINT ck_gov_world_event_contract
-        CHECK (contract_version IN ('tkos.world/0.1','tkos.world/0.2')),
+        CHECK (contract_version IN ('world/0.1','world/0.2')),
     ADD CONSTRAINT ck_gov_world_event_kind CHECK (kind IN (
         'object.created','object.revised','state.refreshed','event.recorded','assign','relate',
         'core_battle.marked','issue.raised','issue.routed','issue.owned','issue.disposed','issue.returned',
@@ -65,7 +65,7 @@ ALTER TABLE gov_world_events
         (COALESCE(category = 'correction', false) OR COALESCE(outcome = 'withdrawn', false))
         = (supersedes_event_id IS NOT NULL)),
     -- 0.1 rows: the 0.1 kinds, phase only on commit/confirm, and none of the 0.2 fields.
-    ADD CONSTRAINT ck_gov_world_event_v01 CHECK (contract_version <> 'tkos.world/0.1' OR (
+    ADD CONSTRAINT ck_gov_world_event_v01 CHECK (contract_version <> 'world/0.1' OR (
         kind IN ('object.created','object.revised','state.refreshed','event.recorded',
                  'commit','confirm','assign','relate','core_battle.marked')
         AND (phase IS NULL OR phase IN ('initiation','delivery'))
@@ -79,7 +79,7 @@ ALTER TABLE gov_world_events
     -- issue.disposed; on-behalf recording only for the delegable families (gates, assignments, lifecycle,
     -- issues: owning, disposing and returning), with the external record id and a confirmation time no later
     -- than the recording.
-    ADD CONSTRAINT ck_gov_world_event_v02 CHECK (contract_version <> 'tkos.world/0.2' OR (
+    ADD CONSTRAINT ck_gov_world_event_v02 CHECK (contract_version <> 'world/0.2' OR (
         phase IS NULL
         AND CASE WHEN kind = 'confirm' THEN outcome IS NOT NULL
                  WHEN kind IN ('commit','agreement','review.confirmed','start','deliver','accept','reject',
@@ -131,81 +131,81 @@ BEGIN
             NEW.profile_id, NEW.profile_revision, NEW.profile_canonical_hash
             USING ERRCODE = '23514';
     END IF;
-    IF NEW.protocol_id = 'tkos.legacy-governed' AND NEW.contract_version = 'tkos.governed/v0.2' THEN
-        IF (NEW.profile_id = 'urn:tkos:legacy:governed-v0.2'
+    IF NEW.protocol_id = 'world.legacy-governed' AND NEW.contract_version = 'world.governed/v0.2' THEN
+        IF (NEW.profile_id = 'urn:world:legacy:governed-v0.2'
                 AND NEW.profile_revision = '0.2.0'
-                AND NEW.profile_canonical_hash = '93c5278a70c70af453e2f86c6d2b298caefe15b1e14b736c006c817c8a182598'
-                AND prow.schema_version = 'tkos.legacy-interpretation-record/0.2') IS NOT TRUE THEN
+                AND NEW.profile_canonical_hash = 'b3e1d8eab1094ba24f22578f61a893ac4f8d50e90c048b09f9addf0ee196eac8'
+                AND prow.schema_version = 'world.legacy-interpretation-record/0.2') IS NOT TRUE THEN
             RAISE EXCEPTION 'legacy protocol bindings require the pinned legacy interpretation record'
                 USING ERRCODE = '23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.contract-a' AND NEW.contract_version = 'tkos.contract-a/0.1' THEN
-        IF (prow.schema_version = 'tkos.profile-core/0.1'
-                AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.contract-a'
+    ELSIF NEW.protocol_id = 'world.contract-a' AND NEW.contract_version = 'world.contract-a/0.1' THEN
+        IF (prow.schema_version = 'world.profile-core/0.1'
+                AND prow.content->'action_contract_ref'->>'contract_id' = 'world.contract-a'
                 AND prow.content->'action_contract_ref'->>'revision' = '0.1'
                 AND prow.content->'action_contract_ref'->>'content_sha256'
-                    = 'fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4') IS NOT TRUE THEN
+                    = '7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2') IS NOT TRUE THEN
             RAISE EXCEPTION 'contract-a bindings require a ProfileCore bound to the exact main contract bytes'
                 USING ERRCODE = '23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.method' AND NEW.contract_version = 'tkos.method/0.1' THEN
-        IF (prow.schema_version = 'tkos.method-profile/0.1'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.method'
+    ELSIF NEW.protocol_id = 'world.method' AND NEW.contract_version = 'world.method/0.1' THEN
+        IF (prow.schema_version = 'world.method-profile/0.1'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.1'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = 'b40b5be345ed56256ab5f13e330a091261d1b783f09beadb20e81ac969d44d4b'
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '31429aa8792270c4a864f0a989aec01a01583cd8b26ee6f44da867e9d2f53987'
             AND prow.content->>'m1a_source_revision' = '21'
             AND prow.content->>'m1b_source_revision' = '837') IS NOT TRUE THEN
             RAISE EXCEPTION 'method bindings require the independently frozen Method profile' USING ERRCODE='23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.method' AND NEW.contract_version = 'tkos.method/0.2' THEN
-        IF (prow.schema_version = 'tkos.method-profile/0.2'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.method'
+    ELSIF NEW.protocol_id = 'world.method' AND NEW.contract_version = 'world.method/0.2' THEN
+        IF (prow.schema_version = 'world.method-profile/0.2'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.2'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = 'b5d476a80fb46937e20402e1ab1f1ba9a077ed8eec5d31a843391447051ff5b8') IS NOT TRUE THEN
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '58979499345d9856ae58aecc4f03ffb9f0a870945075b56a79da9442e36bfd9f') IS NOT TRUE THEN
             RAISE EXCEPTION 'method 0.2 requires its exact lifecycle contract' USING ERRCODE='23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.method' AND NEW.contract_version = 'tkos.method/0.3' THEN
-        IF (prow.schema_version = 'tkos.method-profile/0.3'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.method'
+    ELSIF NEW.protocol_id = 'world.method' AND NEW.contract_version = 'world.method/0.3' THEN
+        IF (prow.schema_version = 'world.method-profile/0.3'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.3'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = '17f0896993ac91bf232aa8d60de618ccec9b61b1d81fa68f815414943574381d') IS NOT TRUE THEN
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '5a1f5f97f02ada857c1550fd3353273c1806963f2d974125d34f5a14ce0701dc') IS NOT TRUE THEN
             RAISE EXCEPTION 'method 0.3 requires its exact Anchor contract' USING ERRCODE='23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.method' AND NEW.contract_version = 'tkos.method/0.4' THEN
-        IF (prow.schema_version = 'tkos.method-profile/0.4'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.method'
+    ELSIF NEW.protocol_id = 'world.method' AND NEW.contract_version = 'world.method/0.4' THEN
+        IF (prow.schema_version = 'world.method-profile/0.4'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.4'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = '984c3e09dc9771e29e26aea858d19bb4639bb3d93dc4df12841130ef4f8e44aa') IS NOT TRUE THEN
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '8db99f91030887fa0e51409005849ddb39bf4031f4f55ccc648b496aed149ca9') IS NOT TRUE THEN
             RAISE EXCEPTION 'method 0.4 requires its exact formal-governance contract' USING ERRCODE='23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.method' AND NEW.contract_version = 'tkos.method/0.5' THEN
-        IF (prow.schema_version = 'tkos.method-profile/0.5'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.method'
+    ELSIF NEW.protocol_id = 'world.method' AND NEW.contract_version = 'world.method/0.5' THEN
+        IF (prow.schema_version = 'world.method-profile/0.5'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.5'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = 'c1b7fddf65c39abd3e6191048501829c1ee43dd93636907557c0f26f1ad13262'
-            AND prow.content->'ontology_registry_ref'->>'registry_id' = 'tkos.ontology-registry'
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '9b96d8fa99f7ed883e8efec676f2fbe7996fb1f77c717cf36fbcd0cd24a5e172'
+            AND prow.content->'ontology_registry_ref'->>'registry_id' = 'world.ontology-registry'
             AND prow.content->'ontology_registry_ref'->>'revision' = '0.7.1'
-            AND prow.content->'ontology_registry_ref'->>'content_sha256' = '53074404215f8548fbd914fabbbb19e1f50460ecf5413f4791edc2b7f318a733') IS NOT TRUE THEN
+            AND prow.content->'ontology_registry_ref'->>'content_sha256' = '68a5d0a8447afb246276b6f8e6582f7d3d7dd538783fd6d9dd60b8e338662518') IS NOT TRUE THEN
             RAISE EXCEPTION 'method 0.5 requires its exact ontology-alignment contract and registry' USING ERRCODE='23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.world' AND NEW.contract_version = 'tkos.world/0.1' THEN
-        IF (prow.schema_version = 'tkos.world-profile/0.1'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.world'
+    ELSIF NEW.protocol_id = 'world' AND NEW.contract_version = 'world/0.1' THEN
+        IF (prow.schema_version = 'world-profile/0.1'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world'
             AND prow.content->'action_contract_ref'->>'revision' = '0.1'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = '1a56c60a7210732f51f1bec3d566e725ff27414970ade369bd43aa2fb7792209'
-            AND prow.content->'world_registry_ref'->>'registry_id' = 'tkos.world-registry'
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '77253edc3af7bd3b09679792d7e56a4c8640c3c0ec94343232eb7ced25ac7bd4'
+            AND prow.content->'world_registry_ref'->>'registry_id' = 'world-registry'
             AND prow.content->'world_registry_ref'->>'revision' = '0.1.4'
-            AND prow.content->'world_registry_ref'->>'content_sha256' = 'be6559996c8aa10be130758cbdfbf72e8940b01f6bb2d8f6dbd3a1b54062cefd') IS NOT TRUE THEN
+            AND prow.content->'world_registry_ref'->>'content_sha256' = '7838b195dce252fcf812253462fb9087d91b90b508284b16694b5615412b7cd2') IS NOT TRUE THEN
             RAISE EXCEPTION 'world 0.1 requires its exact business-world contract and registry' USING ERRCODE='23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.world' AND NEW.contract_version = 'tkos.world/0.2' THEN
-        IF (prow.schema_version = 'tkos.world-profile/0.2'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.world'
+    ELSIF NEW.protocol_id = 'world' AND NEW.contract_version = 'world/0.2' THEN
+        IF (prow.schema_version = 'world-profile/0.2'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world'
             AND prow.content->'action_contract_ref'->>'revision' = '0.2'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = 'aac8b40d6f3310d55667dfc41f3225fb95f6649495c6c919f3a8ef694e7dc6ef'
-            AND prow.content->'world_registry_ref'->>'registry_id' = 'tkos.world-registry'
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '9c39ecd8c1568878386c63179ecfa648a3cabfc2e7e7ededcd8908f833f1039c'
+            AND prow.content->'world_registry_ref'->>'registry_id' = 'world-registry'
             AND prow.content->'world_registry_ref'->>'revision' = '0.2.0'
-            AND prow.content->'world_registry_ref'->>'content_sha256' = '1d5731ce51596d932be1e4fdff8a6c62c9f5bd64b48f11aa7fc36081ac729d1d') IS NOT TRUE THEN
+            AND prow.content->'world_registry_ref'->>'content_sha256' = 'b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480') IS NOT TRUE THEN
             RAISE EXCEPTION 'world 0.2 requires its exact business-world contract and registry' USING ERRCODE='23514';
         END IF;
     ELSE

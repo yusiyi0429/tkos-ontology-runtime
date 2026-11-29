@@ -67,7 +67,7 @@ from .errors import GovernedError
 from .strict_types import StrictModel
 from .world_structure_models import Role
 
-POLICY_SCHEMA = "tkos.read-policy/0.1"
+POLICY_SCHEMA = "world.read-policy/0.1"
 # 只按 R1、R3 与授权判的对象类型：R2 不给它们级别。
 OWN_DOMAIN_ONLY = frozenset({"StateSnapshot"})
 # 代读：routes.ReadAsHeader 在 WIRED 的路由上把 X-World-Reader 的值（被代的人的 principal id）放在这里，reading() 取用。

@@ -1,7 +1,7 @@
 {
  "source": {
   "experiment": "world-exp-exp32b-003522-exp",
-  "content_sha256": "b159d67ac3bfa9e38dd391a47fbdb16870e3820b1c6c18da870a6865ac5ff84b",
+  "content_sha256": "2b0ff3e39f5aaba0c98e84da92b08ff779247ae70abcebdd6d79105ed2f2bf6d",
   "selection": "每问、每个作答组取第 1 次尝试里有效的那次运行"
  },
  "metrics": {

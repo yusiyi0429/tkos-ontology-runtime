@@ -1,9 +1,9 @@
 """名册（锁版契约之外的读，ADR-0012）经真 API 在隔离栈上测。
 
-两个随机 tenant 的 scope，都用 provision.py --contract-version tkos.world/0.3 直接按 0.3 供给，控制面装 0.3 的材料、签凭证
+两个随机 tenant 的 scope，都用 provision.py --contract-version world/0.3 直接按 0.3 供给，控制面装 0.3 的材料、签凭证
 （同 test_world_event_search_db.py）。A 有公司、E&O 与一个没装激活策略的新域：CEO 两个域，E&O 的 DRI 带到期时间，Agent
 两个域，一位持只读凭证的 IC；另四位 IC 的处境用迁移所有者的 SQL 合成——指派被撤、已到期、还没生效、主体停用。B 只有公司域
-与它的 CEO。另有一个 bootstrap.seed_scope 播种的 legacy v0.2 scope，没有 tkos.world 的支持登记。
+与它的 CEO。另有一个 bootstrap.seed_scope 播种的 legacy v0.2 scope，没有 world 的支持登记。
 
 对照值不从被测函数推：生效指派取自供给时的 ids.json 与各人自己的 GET /v1/whoami，激活策略的摘要取自控制事件。
 装材料、签凭证与合成处境走控制面（迁移所有者），标 owner。
@@ -71,10 +71,10 @@ def _provision(tmp: Path, label: str, spec: dict, closed: tuple[str, ...] = ()) 
     ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))
     scope = ids["scope_id"]
     _run(control.install_profile, scope_id=scope, profile_json=str(DOCS / "contracts/world-profile-0.3.json"),
-         contract_file=str(DOCS / "contracts/tkos-world-0.3.md"),
+         contract_file=str(DOCS / "contracts/world-0.3.md"),
          world_registry_file=str(DOCS / "contracts/world-registry-0.3.json"))
     _run(control.install_policy, scope_id=scope, domain_id=None, content_json=str(out / "scope-policy.json"))
-    _run(control.set_registry, scope_id=scope, protocol_id="tkos.world", contract_version=V03,
+    _run(control.set_registry, scope_id=scope, protocol_id="world", contract_version=V03,
          content_json=str(DOCS / "runtime-world-support-0.3.json"))
     for key, domain_id in ids["domains"].items():
         if key not in closed:
@@ -264,7 +264,7 @@ def test_a_scope_without_world_support_answers_409(world):
 
 
 def test_a_scope_upgraded_from_0_2_reads_the_roster_whichever_version_s_registry_is_newest(world, tmp_path, monkeypatch):
-    """线上的 scope 都是按 0.2 供给、再 upgrade-world 到 0.3 的：升级后 tkos.world 最新的一条登记是冻结写入的 0.2。名册认
+    """线上的 scope 都是按 0.2 供给、再 upgrade-world 到 0.3 的：升级后 world 最新的一条登记是冻结写入的 0.2。名册认
     的是任一受支持版本的最新登记许读，所以之后只关掉 0.2 的读、0.3 仍许读时照旧 200。"""
     from fastapi.testclient import TestClient
     from memory_service_app.main import app
@@ -281,11 +281,11 @@ def test_a_scope_upgraded_from_0_2_reads_the_roster_whichever_version_s_registry
         control._begin(conn, scope)
         frozen = conn.execute(
             """SELECT content FROM gov_protocol_support_registry
-                WHERE scope_id=%s AND protocol_id='tkos.world' AND contract_version=%s
+                WHERE scope_id=%s AND protocol_id='world' AND contract_version=%s
                 ORDER BY registry_seq DESC LIMIT 1""", (scope, world_02.V02)).fetchone()["content"]
     read_off = tmp_path / "v02-read-off.json"
     read_off.write_text(json.dumps({**frozen, "can_read": False}), encoding="utf-8")
-    world_02._control(control.set_registry, scope, protocol_id="tkos.world", contract_version=world_02.V02,
+    world_02._control(control.set_registry, scope, protocol_id="world", contract_version=world_02.V02,
                       content_json=str(read_off))
     assert _roster(client)["scope"]["scope_id"] == scope
 

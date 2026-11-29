@@ -83,7 +83,7 @@ def plan(ids: dict, additions: object) -> tuple[dict, dict, list[str]]:
 def add(conn, ids: dict, listed: dict, new_domains: dict, new_grants: dict) -> tuple[dict, list[str], str]:
     """在调用方的事务里建域与角色指派，返回（追加后的 ids，库里还没有激活策略的域 id，scope 现在的默认契约）；不改
     入参。ids.json 指的 scope 与域必须已在这个库里，清单里已存在的域名称必须与库里一致；默认契约只认 0.2 与 0.3。"""
-    conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+    conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
     conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
     conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (ids["scope_id"],))
     # 只核 scope_id：tenant_id 是可改的内部标识（控制面 rename-tenant，A27），ids.json 里可能还是旧名。

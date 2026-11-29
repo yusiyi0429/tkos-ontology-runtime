@@ -28,9 +28,9 @@ from acceptance.protocol_a1_independent.support import private_json, public_json
 from acceptance.world_common.fixture import ROOT, WORLD_ROLES, owner_rows, uid
 from acceptance.world_v02.fixture import register_world_v02
 
-V01, V02, V03 = 'tkos.world/0.1', 'tkos.world/0.2', 'tkos.world/0.3'
+V01, V02, V03 = 'world/0.1', 'world/0.2', 'world/0.3'
 CONTRACTS = ROOT / 'docs/contracts'
-CONTRACT = CONTRACTS / 'tkos-world-0.3.md'
+CONTRACT = CONTRACTS / 'world-0.3.md'
 REGISTRY = CONTRACTS / 'world-registry-0.3.json'
 PROFILE_PATH = CONTRACTS / 'world-profile-0.3.json'
 SUPPORT = ROOT / 'docs/runtime-world-support-0.3.json'
@@ -83,7 +83,7 @@ def seed_scope(env, spec, label, private):
     f = {'scope_id': uid(), 'tenant_id': f'runtime-acceptance-world-v03-{label}-{uid()[:8]}', 'company_id': uid(),
          'domains': {key: uid() for key in spec['domains']}, 'actors': {}}
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (f['scope_id'],))
         conn.execute('INSERT INTO gov_scopes(scope_id,tenant_id,company_id) VALUES (%s,%s,%s)',
@@ -177,7 +177,7 @@ def console(h, source, case_id, arguments, *, expected_exit, expected_error_code
 def owner(env, scope_id=None, *, plane=True):
     """owner 连接（事务级打开控制面）；给 scope 时 RLS 限定到该 scope。退出时提交，除非调用方已回滚。"""
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane',%s,true)", ('on' if plane else 'off',))
         if scope_id is not None:
             conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (scope_id,))
@@ -190,7 +190,7 @@ def bind(conn, scope_id, object_id, version, contract_version, profile, register
         """INSERT INTO gov_object_protocol_bindings
            (scope_id, object_id, binding_version, protocol_id, contract_version, profile_id, profile_revision,
             profile_canonical_hash, record_origin, run_id, registered_by, receipt_id, detail)
-           VALUES (%s,%s,%s,'tkos.world',%s,%s,%s,%s,'synthetic',NULL,%s,NULL,'{}')""",
+           VALUES (%s,%s,%s,'world',%s,%s,%s,%s,'synthetic',NULL,%s,NULL,'{}')""",
         (scope_id, object_id, version, contract_version, profile['profile_id'], profile['revision'],
          profile['canonical_hash'], registered_by))
 
@@ -239,7 +239,7 @@ def probe_rebind(env, f, attempt, *, plane=True):
 def probe_rebind_as_app(env, f, attempt):
     """应用角色的回滚事务里做 attempt(conn)：声明写入能力、带上控制面设置（0018 对应用角色不认它）。"""
     with psycopg.connect(env.values['APP_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (f['scope_id'],))
         return probe(conn, attempt)

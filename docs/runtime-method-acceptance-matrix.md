@@ -2,7 +2,7 @@
 
 状态：**2026-09-11 本机独立 API 验收通过：18／18 组、98／98 条检查、8／8 个环境门槛**。最终运行使用 967 次真实 HTTP 请求，包含 60 个预期拒绝和 2 次受控事务故障。摘要及源码清单见 [method-summary.json](acceptance/method-summary.json) 和 [method-summary-source-sha256.json](acceptance/method-summary-source-sha256.json)。不得以测试脚本存在、建表、OpenAPI 或受控 Agent 文本替代实际 API 结果。
 
-基线为 M1A L4 revision 21、M1B L5 revision 837 和本轮用户批准的完整底座计划。新协议为 `tkos.method/0.1`；历史兼容基点为 `1b8cec9cc30e561e3570bc5dd010a09126f283c2`。机器可执行的检查清单位于 `acceptance/method_independent/matrix.py`，所有必需检查及环境门槛全部完成后，报告才允许给出 `method_api_accepted: true`。未执行、缺失、场景中途异常均不计通过。
+基线为 M1A L4 revision 21、M1B L5 revision 837 和本轮用户批准的完整底座计划。新协议为 `world.method/0.1`；历史兼容基点为 `1b8cec9cc30e561e3570bc5dd010a09126f283c2`。机器可执行的检查清单位于 `acceptance/method_independent/matrix.py`，所有必需检查及环境门槛全部完成后，报告才允许给出 `method_api_accepted: true`。未执行、缺失、场景中途异常均不计通过。
 
 | 编号 | 业务范围 | 必须观察的结果 |
 |---|---|---|

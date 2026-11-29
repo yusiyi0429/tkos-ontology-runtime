@@ -6,8 +6,8 @@
 
 | 文件 | 状态 | sha256 |
 | --- | --- | --- |
-| `0026_workspace_sources_v02.sql` | **已应用**（隔离库 `world_a1_method_68416bb966de4479`，replay 为空） | `9f643a4fec4cde3d3ed0eb205996d153ed2c9e5353ecf04660f17cb6d43f0ef9` |
-| `0028_workspace_v02_grant_repair.sql` | **已应用**（0026 授权镜像修复） | `6c6ccb898b7c421c9b53022adcae7b37020521b3a348d75996db5ac514c189cb` |
+| `0026_workspace_sources_v02.sql` | **已应用**（隔离库 `world_a1_method_68416bb966de4479`，replay 为空） | `5db5635896bbada582bf4b8a0767d16de119d3de9a5ba7079f757030bd416939` |
+| `0028_workspace_v02_grant_repair.sql` | **已应用**（0026 授权镜像修复） | `e02ac480b807351b5c3cb230b16032842523ce8f1cd5ce4441d017cf54ea7fc0` |
 
 - 与 pi#3 的 `0028_method_v04_contract_repin.sql` 共享数字前缀 0028（文件名不同，两者均已应用）。**保留已应用文件名，不重命名、不改写已应用迁移**；0029 及以后编号由 root 分配。
 - 迁移 replay（root）：fresh database create → 全部 migrations → replay 0 → drop，**1 passed**（`root-migration-replay-final.log`）；0029 及以后编号仍由 root 分配。
@@ -23,7 +23,7 @@
 | `workspace_v02_readers.py` | `4e357b08f67111905973b7ff081e646fa6e607482f2f2bc2d114b7fbadec0b03` |
 | `workspace_v02_service.py` | `93b4375688353a8effd4f3e37c6bcde751ab7fc7ae6ab0cd8f633706576e4d71` |
 | `acceptance/workspace_v02/run.py` | `47b1640e609b336e1b3c2bbd2602a5d9ab9f6d2a40e49a80e70693ab41dd21e2` |
-| `docs/runtime-workspace-v02-openapi.json` | `0adf16a6ac50c0540c061cb41c29f4eaeadef622781ba04d97d7fb783a54ffb2` |
+| `docs/runtime-workspace-v02-openapi.json` | `acff5d4389281ed57da4518deebad9a15bb5595f6035dd0cbddca47c3adc9e0a` |
 
 ## method_access.py 最小集成补丁（共享文件，已报告 root）
 

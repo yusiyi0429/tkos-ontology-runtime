@@ -47,11 +47,11 @@ def install_activation_policies(h, source, f):
 def probe_binding_gate(env, f, forged_contract_sha):
     """在回滚的 owner 事务里伪造一份 world profile（契约字节不对），看 world 绑定门是否拒绝。"""
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (f['scope_id'],))
         profile = json.loads((ROOT / 'docs/contracts/world-profile-0.1.json').read_text())
-        forged = {**profile, 'profile_id': 'urn:tkos:world:forged',
+        forged = {**profile, 'profile_id': 'urn:world:forged',
                   'action_contract_ref': {**profile['action_contract_ref'], 'content_sha256': forged_contract_sha}}
         object_id = uid()
         try:
@@ -66,7 +66,7 @@ def probe_binding_gate(env, f, forged_contract_sha):
             conn.execute('''INSERT INTO gov_object_protocol_bindings
                 (scope_id, object_id, binding_version, protocol_id, contract_version, profile_id, profile_revision,
                  profile_canonical_hash, record_origin, registered_by, detail)
-                VALUES (%s,%s,1,'tkos.world','tkos.world/0.1',%s,%s,%s,'synthetic','acceptance-probe','{}')''',
+                VALUES (%s,%s,1,'world','world/0.1',%s,%s,%s,'synthetic','acceptance-probe','{}')''',
                 (f['scope_id'], object_id, forged['profile_id'], forged['revision'], 'f' * 64))
         except psycopg.errors.CheckViolation as exc:
             conn.rollback()

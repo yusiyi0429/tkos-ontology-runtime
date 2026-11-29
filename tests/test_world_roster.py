@@ -30,7 +30,7 @@ def uid(n: int) -> str:
 SCOPE, COMPANY_ID = uid(0), uid(9)
 EO, COMPANY, FRESH = uid(1), uid(2), uid(3)
 AGENT, CEO, DRI, GONE, LEAVER = uid(11), uid(12), uid(13), uid(14), uid(15)
-POLICY = Activation(1, "tkos.world/0.3", AS_OF - 30 * DAY, "a" * 64, 35)
+POLICY = Activation(1, "world/0.3", AS_OF - 30 * DAY, "a" * 64, 35)
 
 
 def domain(domain_id: str, name: str, activation: Activation | None = POLICY) -> Domain:
@@ -131,14 +131,14 @@ def test_the_view_reads_back_utc_text_activation_state_and_the_contract_principa
                    as_of=AS_OF + timedelta(microseconds=123))
     selection = Selection(domain_ids=frozenset({FRESH, EO}))
     assert world_roster.view(value, selection) == {
-        "interface_version": "tkos.world-roster/0.1",
+        "interface_version": "world-roster/0.1",
         "scope": {"scope_id": SCOPE, "tenant_id": "tenant-roster-test", "company_id": COMPANY_ID},
         "as_of": "2026-11-10T02:00:00.000123Z",
         "status": "current",
         "filters": {"domain_ids": [EO, FRESH], "principal_ids": None},
         "domains": [
             {"domain_id": EO, "name": "E&O", "created_at": "2026-10-01T02:00:00Z",
-             "activation": {"status": "installed", "policy_seq": 1, "contract_version": "tkos.world/0.3",
+             "activation": {"status": "installed", "policy_seq": 1, "contract_version": "world/0.3",
                             "installed_at": "2026-10-11T02:00:00Z", "content_sha256": "a" * 64, "actions": 35}},
             {"domain_id": FRESH, "name": "数据平台", "created_at": "2026-10-01T02:00:00Z",
              "activation": {"status": "missing"}}],

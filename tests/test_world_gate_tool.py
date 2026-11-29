@@ -29,7 +29,7 @@ from memory_service_runtime.governed import world_v03_models as models
 from world_gate import cli
 from world_cli import user_agent
 
-V03 = "tkos.world/0.3"
+V03 = "world/0.3"
 TOKEN = "gate-test-credential-0123456789"
 PG = "11111111-1111-4111-8111-111111111111"
 LTG = "22222222-2222-4222-8222-222222222222"

@@ -443,7 +443,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "const": "tkos.method/0.1",
+                  "const": "world.method/0.1",
                   "type": "string"
                 },
                 {
@@ -3676,7 +3676,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "const": "tkos.method/0.1"
+                "const": "world.method/0.1"
               },
               {
                 "type": "null"

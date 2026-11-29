@@ -1,6 +1,6 @@
 """结构核心写库与控制面两条命令（ADR-0022 第 2 步），在隔离库上测。
 
-两个随机 tenant 的 scope，都用 provision.py --contract-version tkos.world/0.3 直接按 0.3 供给，控制面装 0.3 的材料。A 装
+两个随机 tenant 的 scope，都用 provision.py --contract-version world/0.3 直接按 0.3 供给，控制面装 0.3 的材料。A 装
 ADR-0022 的默认结构策略（交给结构核心），B 不装（三个旧脚本仍是写入方）。A：公司、E&O、运营三个域，公司域的 CEO、E&O
 的 DOMAIN_DRI、运营的一位 IC、公司域一个 Agent。B：公司域与它的 CEO。
 
@@ -33,7 +33,7 @@ from tests.test_world_v03_lifecycle_db import DOCS, _run
 
 pytestmark = [pytest.mark.db, pytest.mark.owner]
 WORLD_02 = Path(__file__).resolve().parents[1] / "deploy" / "world-02"
-V03 = "tkos.world/0.3"
+V03 = "world/0.3"
 EVERYTHING = ["add_principal", "grant_role", "revoke_role", "set_role_expiry", "create_domain"]
 
 
@@ -75,10 +75,10 @@ def _provision(tmp: Path, label: str, spec: dict, *, materials: bool = True) -> 
     if not materials:
         return ids
     _run(control.install_profile, scope_id=scope, profile_json=str(DOCS / "contracts/world-profile-0.3.json"),
-         contract_file=str(DOCS / "contracts/tkos-world-0.3.md"),
+         contract_file=str(DOCS / "contracts/world-0.3.md"),
          world_registry_file=str(DOCS / "contracts/world-registry-0.3.json"))
     _run(control.install_policy, scope_id=scope, domain_id=None, content_json=str(out / "scope-policy.json"))
-    _run(control.set_registry, scope_id=scope, protocol_id="tkos.world", contract_version=V03,
+    _run(control.set_registry, scope_id=scope, protocol_id="world", contract_version=V03,
          content_json=str(DOCS / "runtime-world-support-0.3.json"))
     for domain_id in ids["domains"].values():
         _run(control.install_activation_policy, scope_id=scope, domain_id=domain_id,

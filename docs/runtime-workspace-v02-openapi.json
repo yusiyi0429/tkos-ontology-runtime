@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "TKOS Memory Service — tkos.workspace/0.2 partner surface",
+    "title": "TKOS Memory Service — world.workspace/0.2 partner surface",
     "description": "Standalone governed Memory Service with a native API and a temporary Clark GraphKnowledge compatibility façade.",
     "version": "0.3.0"
   },
@@ -96,8 +96,8 @@
                 "discriminator": {
                   "propertyName": "contract_version",
                   "mapping": {
-                    "tkos.workspace/0.1": "#/components/schemas/WorkspaceCommand",
-                    "tkos.workspace/0.2": "#/components/schemas/SourceSceneCommand"
+                    "world.workspace/0.1": "#/components/schemas/WorkspaceCommand",
+                    "world.workspace/0.2": "#/components/schemas/SourceSceneCommand"
                   }
                 },
                 "title": "Command"
@@ -1121,10 +1121,10 @@
               {
                 "type": "string",
                 "enum": [
-                  "tkos.method/0.1",
-                  "tkos.method/0.2",
-                  "tkos.method/0.3",
-                  "tkos.method/0.4"
+                  "world.method/0.1",
+                  "world.method/0.2",
+                  "world.method/0.3",
+                  "world.method/0.4"
                 ]
               },
               {
@@ -2333,7 +2333,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version"
           },
           "scene_id": {
@@ -2506,7 +2506,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.2",
+            "const": "world.workspace/0.2",
             "title": "Contract Version"
           },
           "scene_id": {
@@ -2579,7 +2579,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.2",
+            "const": "world.workspace/0.2",
             "title": "Contract Version"
           },
           "context_id": {
@@ -2739,7 +2739,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.2",
+            "const": "world.workspace/0.2",
             "title": "Contract Version"
           },
           "scene_id": {
@@ -2919,7 +2919,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.2",
+            "const": "world.workspace/0.2",
             "title": "Contract Version"
           },
           "scene_id": {
@@ -3041,7 +3041,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.2",
+            "const": "world.workspace/0.2",
             "title": "Contract Version"
           },
           "scene_id": {
@@ -3654,7 +3654,7 @@
         "properties": {
           "contract_version": {
             "type": "string",
-            "const": "tkos.workspace/0.1",
+            "const": "world.workspace/0.1",
             "title": "Contract Version"
           },
           "scene_id": {

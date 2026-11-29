@@ -183,13 +183,13 @@ def test_the_0_3_document_keeps_the_0_2_order_and_adds_the_new_gates() -> None:
         if number not in examples.V03_STEPS:
             assert (title, intro) == (before[number][0], before[number][1].replace("接口清单", "0.2 清单"))
     text = examples.render({**RAW, "contract_version": examples.V03})
-    assert text.startswith("# tkos.world/0.3 给天枢的实测请求与返回示例")
+    assert text.startswith("# world/0.3 给天枢的实测请求与返回示例")
     assert "`docs/world-v03-tianshu-interface-changes.md`" in text and "`docs/world-v02-tianshu-examples.md`" in text
     headings = [line for line in text.splitlines() if line.startswith("## ")]
     assert headings[0] == examples.PERMISSIONS_V03[0]  # 「天枢能改什么」在准备之前，见下一条
     assert [h.split()[1].rstrip(".") for h in headings[2:-1]] == [str(n) for n in range(1, 14)]
     assert "| 12 | Task 计划确认之后的改动：确认 Task 改动、确认治理点变更 | 未跑 |" in text
-    assert examples.render(RAW).startswith("# tkos.world/0.2 给天枢的实测请求与返回示例")
+    assert examples.render(RAW).startswith("# world/0.2 给天枢的实测请求与返回示例")
 
 
 def test_the_0_3_document_says_what_tianshu_may_revise_by_itself_and_on_behalf() -> None:

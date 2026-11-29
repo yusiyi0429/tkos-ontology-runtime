@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.list_busy -= 1
             return self.answer(503, GovernedError("SERVICE_BUSY", retry_after=2).body(), {"Retry-After": "2"})
         if self.path.startswith("/v1/world/objects?"):
-            items = [] if principal == PEOPLE[EMPTY][2] else [{"object_id": OBJ, "contract_version": "tkos.world/0.3"}]
+            items = [] if principal == PEOPLE[EMPTY][2] else [{"object_id": OBJ, "contract_version": "world/0.3"}]
             return self.answer(200, {"items": items})
         if self.path == f"/v1/world/objects/{OBJ}" and self.server.evidence_down:
             return self.answer(503, GovernedError("EVIDENCE_UNAVAILABLE").body())
@@ -374,7 +374,7 @@ def test_record_preparation_returns_a_stable_command_without_committing(world) -
     result = anyio.run(prepare)
     assert result["status"] == "prepared"
     command = result["command"]
-    assert command["action_type"] == "world_record_event" and command["contract_version"] == "tkos.world/0.3"
+    assert command["action_type"] == "world_record_event" and command["contract_version"] == "world/0.3"
     assert command["params"] == fact and command["expected_versions"] == []
     assert 16 <= len(command["idempotency_key"]) <= 128
     assert [path for path, _, _ in api.seen if path.startswith("/v1/actions")] == ["/v1/actions/prepare"]
@@ -542,7 +542,7 @@ def test_the_personal_application_writes_a_state_snapshot_with_prepare_then_comm
     assert [path for path, _ in api.snapshot_requests] == ["/v1/actions/prepare", "/v1/actions"]
     prepared, committed = (request for _, request in api.snapshot_requests)
     assert committed == {**prepared, "expected_versions": []}
-    assert committed["action_type"] == "world_refresh_state" and committed["contract_version"] == "tkos.world/0.3"
+    assert committed["action_type"] == "world_refresh_state" and committed["contract_version"] == "world/0.3"
     assert committed["idempotency_key"] == snapshot["idempotency_key"] and committed["target"] is None
     assert committed["params"] == {"payload": snapshot["payload"], "declaration": snapshot["declaration"]}
 
@@ -558,7 +558,7 @@ def test_authorized_source_tools_forward_exact_requests_only_on_the_application_
               "version_scope": "authorized_increments", "target_task_ids": [OBJ], "audience": "current_scope_members",
               "read_evidence": {"kind": "own_material", "reference": "dialogue:read"},
               "transfer_evidence": {"kind": "source_owner_approval", "reference": "dialogue:transfer"}}
-    request = {"interface_version": "tkos.world-app-sources/0.1", "binding": {"scope_id": SCOPE, "principal_id": PEOPLE[FULL][2]},
+    request = {"interface_version": "world-app-sources/0.1", "binding": {"scope_id": SCOPE, "principal_id": PEOPLE[FULL][2]},
                "choice": choice, "request_key": "source-choice:protocol-one", "digest": "a" * 64}
     confirmation = {"mode": "current_dialogue", "decision": "confirm", "approved_digest": "a" * 64,
                     "text": "Allow these exact source increments into the displayed company and Tasks.",
@@ -685,7 +685,7 @@ def test_the_first_tools_list_of_each_session_is_logged_once_as_the_client_recei
         listed, called = next(lines for lines in sessions if lines[0]["principal"] == f"{SCOPE}/{PEOPLE[token][2]}")
         assert listed["event"] == "tools/list" and "tool" not in listed
         assert listed["tools"] == sorted(received[token]) and listed["tool_count"] == len(received[token])
-        assert listed["access_level"] == level and listed["contract_version"] == "tkos.world/0.3"
+        assert listed["access_level"] == level and listed["contract_version"] == "world/0.3"
         assert listed["client"] == {"name": "colleague-client", "version": "2.1.0"}
         assert called["tool"] == "world_get_object" and called["seq"] == 1 and called["session"] == listed["session"]
     writes = {"world_record_event", "world_refresh_state", "world_app_submit_task_change"}
@@ -921,7 +921,7 @@ def test_a_remembered_face_is_chosen_again_after_ten_minutes(tmp_path: Path) -> 
     def reply(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/world/objects":
             listed.append(request.headers["Authorization"])
-            return httpx.Response(200, json={"items": [{"object_id": OBJ, "contract_version": "tkos.world/0.3"}]})
+            return httpx.Response(200, json={"items": [{"object_id": OBJ, "contract_version": "world/0.3"}]})
         if request.url.path == CONNECTION:
             probed.append(request.headers["Authorization"])
         return httpx.Response(200, json={"object_id": OBJ})
@@ -950,7 +950,7 @@ def _probed(tmp_path: Path, level: str, answer) -> tuple[set[str], list[tuple[st
     def reply(request: httpx.Request) -> httpx.Response:
         seen.append((request.url.path, request.headers["Authorization"]))
         if request.url.path == "/v1/world/objects":
-            return httpx.Response(200, json={"items": [{"object_id": OBJ, "contract_version": "tkos.world/0.3"}]})
+            return httpx.Response(200, json={"items": [{"object_id": OBJ, "contract_version": "world/0.3"}]})
         if request.url.path == CONNECTION:
             return answer(request)
         return httpx.Response(404, json={"error": {"code": "NOT_FOUND", "message": request.url.path}})

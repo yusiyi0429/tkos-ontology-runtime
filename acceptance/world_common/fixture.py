@@ -46,7 +46,7 @@ def seed_authority(env: Environment, path: Path, label: str, *, b_seconds: float
                     'confirm_adjustment':['CEO','DOMAIN_DRI'],
                     'confirm_outcome':['CEO']}
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL']) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)",(f['scope_id'],))
         assert conn.execute('SELECT gov_control_plane_on()').fetchone()[0] is True
@@ -88,7 +88,7 @@ def seed_authority(env: Environment, path: Path, label: str, *, b_seconds: float
         conn.execute('INSERT INTO gov_role_assignments(assignment_id,scope_id,principal_id,domain_id,role) VALUES (%s,%s,%s,%s,%s)',
                      (f['a_secondary_ic_assignment'],f['scope_id'],f['actors']['a']['principal_id'],domains['a'],'IC'))
         for domain in domains.values():
-            policy={'version':'tkos.governed-policy/0.2','action_roles':action_roles,
+            policy={'version':'world.governed-policy/0.2','action_roles':action_roles,
                     'commitment_party_roles':{'BusinessCommitment':['CEO','DOMAIN_DRI'],
                                              'ExecutionCommitment':['DOMAIN_DRI','MISSION_DRI']},
                     'independent_verifier':True}
@@ -123,7 +123,7 @@ def seed_world(env, path: Path, label: str):
 def grant(env, f, principal, role, domain):
     """给已有身份再加一条角色指派（owner SQL，合成的控制面操作）。"""
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (f['scope_id'],))
         conn.execute('INSERT INTO gov_role_assignments(assignment_id,scope_id,principal_id,domain_id,role) VALUES (%s,%s,%s,%s,%s)',
@@ -136,7 +136,7 @@ def seed_actor(env, f, role, domain, principal_type='human'):
     principal, assignment, token = uid(), uid(), secrets.token_urlsafe(48)
     digest = hashlib.sha256(token.encode()).hexdigest()
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (f['scope_id'],))
         conn.execute("SELECT set_config('app.governed_credential_digest',%s,true)", (digest,))
@@ -154,7 +154,7 @@ def _seed_bystander(env, f):
     """本 scope 里一个启用的人，但没有任何角色指派：不算 scope 内有效的人（契约第 12 节）。"""
     principal = uid()
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (f['scope_id'],))
         conn.execute('INSERT INTO gov_principals(principal_id,scope_id,principal_type,display_name) VALUES (%s,%s,%s,%s)',
@@ -165,7 +165,7 @@ def _seed_bystander(env, f):
 def owner_rows(env, scope_id, statement, params=()):
     """独立观察（owner SQL，只读）：控制面写的表与 scope 的授权纪元。"""
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (scope_id,))
         return conn.execute(statement, params).fetchall()
@@ -174,7 +174,7 @@ def owner_rows(env, scope_id, statement, params=()):
 def revoke_assignment(env, f, assignment_id):
     """合成的权限变更（owner SQL）：撤掉一条角色指派，不写任何业务行或回执。"""
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (f['scope_id'],))
         conn.execute('SELECT scope_id FROM gov_scopes WHERE scope_id=%s FOR UPDATE', (f['scope_id'],))
@@ -192,11 +192,11 @@ def register_world(h, source, f):
     common = ['--scope-id', f['scope_id'], '--reason', 'Synthetic world 0.1 independent API acceptance']
     adapter.cli('world-profile-' + tag, [
         'install-profile', *common, '--profile-json', str(profile_path),
-        '--contract-file', str(ROOT / 'docs/contracts/tkos-world-0.1.md'),
+        '--contract-file', str(ROOT / 'docs/contracts/world-0.1.md'),
         '--world-registry-file', str(ROOT / 'docs/contracts/world-registry-0.1.json'),
     ], expected_exit=0)
     policy = {
-        'default_protocol': 'tkos.world', 'default_contract_version': 'tkos.world/0.1',
+        'default_protocol': 'world', 'default_contract_version': 'world/0.1',
         'allow_legacy_create': False, 'record_origin': 'synthetic',
         'default_profile_ref': {'profile_id': profile['profile_id'], 'revision': profile['revision']},
         'experimental': True, 'notes': 'Synthetic world 0.1 fixture; no production authorization',
@@ -205,7 +205,7 @@ def register_world(h, source, f):
     private_json(policy_file, policy)
     adapter.cli('world-policy-' + tag, ['install-policy', *common, '--content-json', str(policy_file)], expected_exit=0)
     adapter.cli('world-registry-' + tag, [
-        'set-registry', *common, '--protocol-id', 'tkos.world', '--contract-version', 'tkos.world/0.1',
+        'set-registry', *common, '--protocol-id', 'world', '--contract-version', 'world/0.1',
         '--content-json', str(ROOT / 'docs/runtime-world-support-0.1.json'),
     ], expected_exit=0)
     return profile

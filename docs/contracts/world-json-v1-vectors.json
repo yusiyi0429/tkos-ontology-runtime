@@ -1,5 +1,5 @@
 {
-  "scheme": "tkos-json-v1",
+  "scheme": "world-json-v1",
   "vectors": [
     {
       "name": "key-codepoint-order",

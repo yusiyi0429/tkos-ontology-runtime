@@ -1,4 +1,4 @@
-"""tkos.world/0.2 独立验收的取上下文补齐（票 #64，契约第 15.3 节与补 43）。
+"""world/0.2 独立验收的取上下文补齐（票 #64，契约第 15.3 节与补 43）。
 
 放在 Issue 之后、撤销 CEO 指派之前跑（要用 CEO 登记委托），对象都新建，不动前面场景的主干。单元 a 的 DRI 在主干的
 单元长期目标下建一条周期目标并承诺，CEO 给天枢登记门的委托，天枢代 CEO 确认；再在它下面建一条 Mission，DRI 指派
@@ -22,7 +22,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
-V02 = 'tkos.world/0.2'
+V02 = 'world/0.2'
 SECTIONS = ['## 六问指引', '## 为什么', '## 做什么', '## 谁负责', '## 现在怎样', '## 发生了什么', '## 凭什么']
 # 从周期目标出发一定有「形成时带入」一节（公司复盘或它的缺口），在六问指引之后。
 FORMING = SECTIONS[:1] + ['## 形成时带入'] + SECTIONS[1:]

@@ -24,7 +24,7 @@ def t(day: int, hour: int = 0) -> str:
 
 
 def lifecycle(object_id: str, event_id: str, action: str, at: str) -> dict:
-    return {"t": "lifecycle", "object_id": object_id, "event_id": event_id, "contract_version": "tkos.world/0.3",
+    return {"t": "lifecycle", "object_id": object_id, "event_id": event_id, "contract_version": "world/0.3",
             "action": action, "outcome": None, "disposition": None, "supersedes_event_id": None, "candidate": False,
             "guards": None, "recorded_at": at}
 
@@ -32,7 +32,7 @@ def lifecycle(object_id: str, event_id: str, action: str, at: str) -> dict:
 def event(event_id: str, by: str, at: str, subject: str = MISSION, *, refs: int = 1, artifacts: int = 0,
           category: str = "other", snapshot_subject: str | None = None) -> dict:
     return {"t": "event", "event_id": event_id, "receipt_id": f"r-{event_id}", "category": category,
-            "contract_version": "tkos.world/0.3", "principal_id": by, "recorded_at": at, "supersedes_event_id": None,
+            "contract_version": "world/0.3", "principal_id": by, "recorded_at": at, "supersedes_event_id": None,
             "subject_id": subject, "snapshot_subject_id": snapshot_subject, "refs": refs, "artifacts": artifacts}
 
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from memory_service_runtime.governed import artifacts, canon, profile
 
-PINNED_PROFILE_CORE_CANONICAL_HASH = "c1c4c5f6fbe84b7eb34897927b79624105f871f38ff643ef0fcb08efc69edcbd"
+PINNED_PROFILE_CORE_CANONICAL_HASH = "d1551c9a1788ea2d75fb18c4b871095c22b27abb6dd268bf06a35d85eb026435"
 
 
 def test_bundled_contract_bytes_match_pinned_sha():

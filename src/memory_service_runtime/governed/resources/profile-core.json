@@ -1,6 +1,6 @@
 {
-  "profile_core_schema_version": "tkos.profile-core/0.1",
-  "profile_id": "urn:tkos:experimental:method-profile:contract-a",
+  "profile_core_schema_version": "world.profile-core/0.1",
+  "profile_id": "urn:world:experimental:method-profile:contract-a",
   "revision": "0.1.0",
   "display_name": "契约包A实验方法策略 v0.1",
   "experimental": true,
@@ -78,7 +78,7 @@
     },
     {
       "source_id": "SRC-GLOSSARY",
-      "title": "TKOS Glossary",
+      "title": "World Glossary",
       "url": "https://example.feishu.cn/base/KC7VbhS0eatEbFsh8Ewc6gQWnRg",
       "native_revision": 36,
       "revision_kind": "feishu_base_table_rev",
@@ -109,91 +109,91 @@
   ],
   "concepts": [
     {
-      "concept_id": "urn:tkos:concept:responsibility_area",
+      "concept_id": "urn:world:concept:responsibility_area",
       "technical_label": "ResponsibilityArea",
       "meaning_in_this_experiment": "有明确责任边界的当前参与范围；参与名单由FormationRound决定；不是Method层级",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:period_company_result",
+      "concept_id": "urn:world:concept:period_company_result",
       "technical_label": "PeriodCompanyResult",
       "meaning_in_this_experiment": "本实验周期内由证据判断是否成立的公司结果",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:period_area_result",
+      "concept_id": "urn:world:concept:period_area_result",
       "technical_label": "PeriodAreaResult",
       "meaning_in_this_experiment": "本实验责任范围在该周期承诺达到的结果",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:area_commitment",
+      "concept_id": "urn:world:concept:area_commitment",
       "technical_label": "AreaCommitment",
       "meaning_in_this_experiment": "责任范围DRI提出并确认、参与公司组合的结果与Mission包",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:mission_unit",
+      "concept_id": "urn:world:concept:mission_unit",
       "technical_label": "MissionUnit",
       "meaning_in_this_experiment": "结果责任与验收可单独说明的经营结果单元",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:execution_commitment",
+      "concept_id": "urn:world:concept:execution_commitment",
       "technical_label": "ExecutionCommitment",
       "meaning_in_this_experiment": "DRI与不同自然人IC同版确认的What与边界",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:execution_plan",
+      "concept_id": "urn:world:concept:execution_plan",
       "technical_label": "ExecutionPlan",
       "meaning_in_this_experiment": "IC在已确认What与授权范围内形成的How",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:shared_reference",
+      "concept_id": "urn:world:concept:shared_reference",
       "technical_label": "SharedReference",
       "meaning_in_this_experiment": "已共享的公司侧建议；不是DRI已承担的经营承诺",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:submission",
+      "concept_id": "urn:world:concept:submission",
       "technical_label": "Submission",
       "meaning_in_this_experiment": "DRI确认并正式提交参与组合的版本",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:composition",
+      "concept_id": "urn:world:concept:composition",
       "technical_label": "Composition",
       "meaning_in_this_experiment": "完整成员、提交、约束、判断与签认要求的公司组合",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:operating_status_analysis",
+      "concept_id": "urn:world:concept:operating_status_analysis",
       "technical_label": "OperatingStatusAnalysis",
       "meaning_in_this_experiment": "不论是否有问题都持续形成的观察分析",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:attention_item",
+      "concept_id": "urn:world:concept:attention_item",
       "technical_label": "AttentionItem",
       "meaning_in_this_experiment": "需责任人介入的线索；不是已确认的公司问题",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:operating_issue",
+      "concept_id": "urn:world:concept:operating_issue",
       "technical_label": "OperatingIssue",
       "meaning_in_this_experiment": "对应有权人已确认的问题定义",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:agreement",
+      "concept_id": "urn:world:concept:agreement",
       "technical_label": "Agreement",
       "meaning_in_this_experiment": "针对问题的正式处置；与外部效果成功分开",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
     },
     {
-      "concept_id": "urn:tkos:concept:lesson",
+      "concept_id": "urn:world:concept:lesson",
       "technical_label": "Lesson",
       "meaning_in_this_experiment": "有来源、前提、范围和准入条件的候选可复用经验",
       "designation_status": "EXPERIMENTAL_TECHNICAL_CONCEPT_NOT_CORPORATE_ONTOLOGY_APPROVAL"
@@ -209,7 +209,7 @@
         "22"
       ],
       "candidate_concept_ids": [
-        "urn:tkos:concept:responsibility_area"
+        "urn:world:concept:responsibility_area"
       ],
       "unresolved_note": null,
       "mapping_status": "SOURCE_ALIAS_ONLY_PENDING_METHOD_CONFIRMATION",
@@ -223,7 +223,7 @@
         "page2"
       ],
       "candidate_concept_ids": [
-        "urn:tkos:concept:responsibility_area"
+        "urn:world:concept:responsibility_area"
       ],
       "unresolved_note": null,
       "mapping_status": "SOURCE_ALIAS_ONLY_PENDING_METHOD_CONFIRMATION",
@@ -237,7 +237,7 @@
         "recvtXaZSDsyHK"
       ],
       "candidate_concept_ids": [
-        "urn:tkos:concept:period_company_result"
+        "urn:world:concept:period_company_result"
       ],
       "unresolved_note": null,
       "mapping_status": "SOURCE_ALIAS_ONLY_PENDING_METHOD_CONFIRMATION",
@@ -251,7 +251,7 @@
         "recvtXaZSD1f0U"
       ],
       "candidate_concept_ids": [
-        "urn:tkos:concept:period_area_result"
+        "urn:world:concept:period_area_result"
       ],
       "unresolved_note": null,
       "mapping_status": "SOURCE_ALIAS_ONLY_PENDING_METHOD_CONFIRMATION",
@@ -265,7 +265,7 @@
         "page2"
       ],
       "candidate_concept_ids": [
-        "urn:tkos:concept:period_area_result"
+        "urn:world:concept:period_area_result"
       ],
       "unresolved_note": "责任范围、层级及与PDO/PCO的关系待Method确认；不自动迁移或声明等义",
       "mapping_status": "SOURCE_ALIAS_ONLY_PENDING_METHOD_CONFIRMATION",
@@ -303,7 +303,7 @@
         "page2"
       ],
       "candidate_concept_ids": [
-        "urn:tkos:concept:execution_commitment"
+        "urn:world:concept:execution_commitment"
       ],
       "unresolved_note": "与Glossary第二次握手采用实验性对齐；不是已批准的一一等价",
       "mapping_status": "SOURCE_ALIAS_ONLY_PENDING_METHOD_CONFIRMATION",
@@ -317,7 +317,7 @@
         "recvtXaZSDm2sx"
       ],
       "candidate_concept_ids": [
-        "urn:tkos:concept:execution_commitment"
+        "urn:world:concept:execution_commitment"
       ],
       "unresolved_note": null,
       "mapping_status": "SOURCE_ALIAS_ONLY_PENDING_METHOD_CONFIRMATION",
@@ -332,9 +332,9 @@
         "recvu405k4oz0n"
       ],
       "candidate_concept_ids": [
-        "urn:tkos:concept:operating_status_analysis",
-        "urn:tkos:concept:attention_item",
-        "urn:tkos:concept:agreement"
+        "urn:world:concept:operating_status_analysis",
+        "urn:world:concept:attention_item",
+        "urn:world:concept:agreement"
       ],
       "unresolved_note": "仅列候选关联，不自动把一个旧FeedbackThread拆成三个新对象",
       "mapping_status": "SOURCE_ALIAS_ONLY_PENDING_METHOD_CONFIRMATION",
@@ -530,9 +530,9 @@
     }
   ],
   "action_contract_ref": {
-    "contract_id": "tkos.contract-a",
+    "contract_id": "world.contract-a",
     "revision": "0.1",
-    "content_sha256": "fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4"
+    "content_sha256": "7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2"
   },
-  "canonical_hash": "c1c4c5f6fbe84b7eb34897927b79624105f871f38ff643ef0fcb08efc69edcbd"
+  "canonical_hash": "d1551c9a1788ea2d75fb18c4b871095c22b27abb6dd268bf06a35d85eb026435"
 }

@@ -1,4 +1,4 @@
-"""tkos.world/0.2 的内核接线：钉定、迁移 0039、协议分支、执行派发、请求信封与三层读投影（不连数据库）。"""
+"""world/0.2 的内核接线：钉定、迁移 0039、协议分支、执行派发、请求信封与三层读投影（不连数据库）。"""
 from __future__ import annotations
 
 import hashlib
@@ -12,13 +12,13 @@ import pytest
 from memory_service_runtime.governed import world_v02_profile as profile
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTRACT = ROOT / "docs/contracts/tkos-world-0.2.md"
+CONTRACT = ROOT / "docs/contracts/world-0.2.md"
 REGISTRY = ROOT / "docs/contracts/world-registry-0.2.json"
 PROFILE = ROOT / "docs/contracts/world-profile-0.2.json"
 SUPPORT = ROOT / "docs/runtime-world-support-0.2.json"
 MIGRATION = ROOT / "src/memory_service_app/migrations/0039_world_v02.sql"
 V01_REPIN = ROOT / "src/memory_service_app/migrations/0035_world_v01_gates_repin.sql"
-WORLD_V02 = ("tkos.world", "tkos.world/0.2")
+WORLD_V02 = ("world", "world/0.2")
 DOMAIN = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e01"
 
 
@@ -52,7 +52,7 @@ def test_a_bundled_registry_that_does_not_match_the_pin_fails_closed(monkeypatch
 
 def test_migration_0039_pins_the_same_bytes_as_the_profile_and_keeps_world_0_1_as_0035_pinned_it():
     sql = MIGRATION.read_text(encoding="utf-8")
-    assert "NEW.protocol_id = 'tkos.world' AND NEW.contract_version = 'tkos.world/0.2'" in sql
+    assert "NEW.protocol_id = 'world' AND NEW.contract_version = 'world/0.2'" in sql
     assert profile.CONTRACT_SHA256 in sql and profile.REGISTRY_SHA256 in sql
     assert f"prow.schema_version = '{profile.SCHEMA_VERSION}'" in sql
     assert f"prow.content->'world_registry_ref'->>'revision' = '{profile.REGISTRY_REVISION}'" in sql
@@ -60,7 +60,7 @@ def test_migration_0039_pins_the_same_bytes_as_the_profile_and_keeps_world_0_1_a
     def branch(text, version):
         start = text.index(f"NEW.contract_version = '{version}' THEN")
         return text[start:text.index("END IF;", start)]
-    assert branch(sql, "tkos.world/0.1") == branch(V01_REPIN.read_text(encoding="utf-8"), "tkos.world/0.1")
+    assert branch(sql, "world/0.1") == branch(V01_REPIN.read_text(encoding="utf-8"), "world/0.1")
 
 
 def test_migration_0039_allows_every_registered_event_kind_and_value():
@@ -81,12 +81,12 @@ def test_the_support_registry_lists_only_what_is_implemented():
     from memory_service_runtime.governed import world_v02_models as models
     assert support["actions"] == sorted(models.ACTION_PARAMS)
     assert support["object_types"] == sorted(models.CREATABLE)
-    assert support["readonly_compat"] == ["tkos.world/0.2"] and support["evidence_upload"] is False
+    assert support["readonly_compat"] == ["world/0.2"] and support["evidence_upload"] is False
 
 
 def test_the_image_ships_the_world_0_2_installation_material():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    for name in ("docs/contracts/world-profile-0.2.json", "docs/contracts/tkos-world-0.2.md",
+    for name in ("docs/contracts/world-profile-0.2.json", "docs/contracts/world-0.2.md",
                  "docs/contracts/world-registry-0.2.json", "docs/runtime-world-support-0.2.json"):
         assert name in dockerfile
 
@@ -101,23 +101,23 @@ def test_world_0_2_is_compiled_in_and_its_profile_belongs_to_it():
     assert core.validate_profile_core(profile.content()).profile_id == profile.PROFILE_ID
 
 
-def _binding_rows(contract="tkos.world/0.2"):
+def _binding_rows(contract="world/0.2"):
     from memory_service_runtime.governed import world_v01_profile
-    module = profile if contract == "tkos.world/0.2" else world_v01_profile
+    module = profile if contract == "world/0.2" else world_v01_profile
     content = module.content()
     installed = {"schema_version": module.SCHEMA_VERSION, "content": content, "canonical_hash": content["canonical_hash"]}
     registry_row = {"contract_version": contract, "content": {
         "can_read": True, "can_create": True, "can_write": True, "evidence_upload": False,
         "actions": ["world_create_object"], "object_types": ["Company"], "readonly_compat": [contract], "notes": "x"}}
-    binding = {"protocol_id": "tkos.world", "contract_version": contract, "profile_id": module.PROFILE_ID,
+    binding = {"protocol_id": "world", "contract_version": contract, "profile_id": module.PROFILE_ID,
                "profile_revision": module.PROFILE_REVISION, "profile_canonical_hash": content["canonical_hash"]}
     return installed, registry_row, binding
 
 
 def test_each_world_binding_is_interpreted_under_its_own_version():
     from memory_service_runtime.governed import protocol
-    assert protocol._binding_interpretation(*_binding_rows("tkos.world/0.2"))[0] == "world_v0_2"
-    assert protocol._binding_interpretation(*_binding_rows("tkos.world/0.1"))[0] == "world_v0_1"
+    assert protocol._binding_interpretation(*_binding_rows("world/0.2"))[0] == "world_v0_2"
+    assert protocol._binding_interpretation(*_binding_rows("world/0.1"))[0] == "world_v0_1"
 
 
 # ------------------------------------------------------------------ payloads
@@ -157,7 +157,7 @@ def test_a_company_payload_that_breaks_the_0_2_contract_is_refused(payload):
 
 
 # ------------------------------------------------------------------ envelope and dispatch
-def _create_company(contract="tkos.world/0.2", **overrides):
+def _create_company(contract="world/0.2", **overrides):
     body = {"action_type": "world_create_object", "target": None, "expected_versions": [],
             "idempotency_key": "world-v02-create-company-0001", "reason": "Synthetic world company root",
             "contract_version": contract,
@@ -171,7 +171,7 @@ def test_the_same_action_name_parses_under_the_version_it_declares():
     from memory_service_runtime.governed.world_v01_models import WorldCreateObjectParams as V01
     from memory_service_runtime.governed.world_v02_models import WorldV02CreateObjectParams as V02
     assert type(ActionRequest.model_validate(_create_company()).params) is V02
-    assert type(ActionRequest.model_validate(_create_company("tkos.world/0.1")).params) is V01
+    assert type(ActionRequest.model_validate(_create_company("world/0.1")).params) is V01
 
 
 @pytest.mark.parametrize("overrides", [
@@ -199,7 +199,7 @@ def test_a_0_2_request_reaches_the_0_2_executor():
 
 def test_world_0_2_receipts_are_told_apart_from_0_1_receipts_by_their_contract():
     from memory_service_runtime.governed import world_v02_readers
-    row = {"action_type": "world_create_object", "result": {"contract_version": "tkos.world/0.2"}}
+    row = {"action_type": "world_create_object", "result": {"contract_version": "world/0.2"}}
     assert world_v02_readers.is_receipt(row)
     assert not world_v02_readers.is_receipt({**row, "result": {}})
 

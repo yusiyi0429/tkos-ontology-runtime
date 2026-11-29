@@ -318,7 +318,7 @@ def _runs(summary: dict) -> list[str]:
 
 
 def render(summary: dict) -> str:
-    lines = ['# tkos.world/0.2 四种取法对照（含 RAG）实验报告', '',
+    lines = ['# world/0.2 四种取法对照（含 RAG）实验报告', '',
              '> 由 `experiments/world_v02/report.py` 从 summary.json 生成，不要手改。', '']
     if summary.get('rehearsal'):
         lines += [REHEARSAL, '']

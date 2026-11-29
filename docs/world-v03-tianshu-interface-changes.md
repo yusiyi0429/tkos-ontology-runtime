@@ -1,10 +1,10 @@
-# tkos.world/0.3 接口变化清单（给天枢）｜2026-10-15 锁版，同日 world 全部 scope 已切换
+# world/0.3 接口变化清单（给天枢）｜2026-10-15 锁版，同日 world 全部 scope 已切换
 
-对象：天枢服务端接入本体的工程师。用途：天枢原来按 0.2 接入；world 的 scope 已原地升级到 0.3，天枢要按本清单改接入。本清单只写相对 0.2 的变化；0.2 的约定见《tkos.world/0.2 接口变化清单（给天枢）》（`docs/world-v02-tianshu-interface-changes.md`），没提到的沿用。
+对象：天枢服务端接入本体的工程师。用途：天枢原来按 0.2 接入；world 的 scope 已原地升级到 0.3，天枢要按本清单改接入。本清单只写相对 0.2 的变化；0.2 的约定见《world/0.2 接口变化清单（给天枢）》（`docs/world-v02-tianshu-interface-changes.md`），没提到的沿用。
 
-依据：0.3 契约 `docs/contracts/tkos-world-0.3.md`（2026-10-15 锁版）与登记 `docs/contracts/world-registry-0.3.json`、ADR-0011（存量 scope 原地升级，2026-10-14 已接受）、规格 #129。**0.3 已于 2026-10-15 锁版**，经 #179 合入 main、随 v0.7.0 发布。下文「第 N 节」指 0.3 契约的章节。
+依据：0.3 契约 `docs/contracts/world-0.3.md`（2026-10-15 锁版）与登记 `docs/contracts/world-registry-0.3.json`、ADR-0011（存量 scope 原地升级，2026-10-14 已接受）、规格 #129。**0.3 已于 2026-10-15 锁版**，经 #179 合入 main、随 v0.7.0 发布。下文「第 N 节」指 0.3 契约的章节。
 
-**状态说明**：0.3 已锁版，动作名、参数、族 id、错误码与读侧形状以本清单与契约为准。**world 的五个 scope 已于 2026-10-15 10:25（北京时间）切换到 0.3**（实验、演示、测试、冒烟、集团正式），从那一刻起按 0.2 写入一律被拒（第八项）；读照常，形状见第七项。切换没有提前约时间，本清单随切换补发。实测示例见《tkos.world/0.3 给天枢的实测请求与返回示例》（`docs/world-v03-tianshu-examples.md`，#178），请求与返回的完整 JSON 以它为准。示例里的 id 都是占位。
+**状态说明**：0.3 已锁版，动作名、参数、族 id、错误码与读侧形状以本清单与契约为准。**world 的五个 scope 已于 2026-10-15 10:25（北京时间）切换到 0.3**（实验、演示、测试、冒烟、集团正式），从那一刻起按 0.2 写入一律被拒（第八项）；读照常，形状见第七项。切换没有提前约时间，本清单随切换补发。实测示例见《world/0.3 给天枢的实测请求与返回示例》（`docs/world-v03-tianshu-examples.md`，#178），请求与返回的完整 JSON 以它为准。示例里的 id 都是占位。
 
 **叫法对照**：0.2 清单里的「Mission Owner」就是方法里的 Mission DRI，「DRI」（Mission 的上一级）就是 RU DRI。本清单一律用方法的叫法：RU DRI、Mission DRI、Task DRI、Activity 责任人。
 
@@ -16,12 +16,12 @@
 | scope、对象 id、域 id、principal | 现有那一套 | 不变；升级不改 id，也不改写历史事件 |
 | 凭证 | 天枢服务主体 | 不变 |
 | 委托 | 已登记的门、指派、生命周期、议题四族 | 照常有效，到期照旧；0.3 新增的两族要另行登记（第五项） |
-| 请求信封 | `contract_version: "tkos.world/0.2"` | 这个 scope 切换之后一律 `"tkos.world/0.3"` |
+| 请求信封 | `contract_version: "world/0.2"` | 这个 scope 切换之后一律 `"world/0.3"` |
 | 写入流程 | prepare 再 commit、幂等键、回执 | 不变 |
 
 - 按 scope 切换，一个事务完成：切换之后这个 scope 的写入都按 0.3 判，没切的客户端写入会被拒（第八项）。
 - 切换用控制面命令 `upgrade-world`，先干跑：输出各类型、各 0.2 状态升级后成什么状态、各多少个，有几轮进行中、几个承诺带候选，以及每个对象怎么映射。升级期间这个 scope 的请求排队，等太久收到可重试的 503。
-- 2026-10-15 world 的干跑与升级结果：五个 scope 没有一个对象改变状态（没有已交付、调整中的对象），没有进行中的一轮，也没有带候选的承诺，所以读侧不会出现 `upgraded_from`。集团正式 scope 还没有对象，`auto` 一类按对象认版本的做法在那里认不出，请求信封写死 `"tkos.world/0.3"`。
+- 2026-10-15 world 的干跑与升级结果：五个 scope 没有一个对象改变状态（没有已交付、调整中的对象），没有进行中的一轮，也没有带候选的承诺，所以读侧不会出现 `upgraded_from`。集团正式 scope 还没有对象，`auto` 一类按对象认版本的做法在那里认不出，请求信封写死 `"world/0.3"`。
 - 升级前记的事件按记录时的 0.2 含义解释，不改写，照样可读。
 
 ## 二、完成规则：Task、Mission 由对象 DRI 确认完成；Activity 交付即关闭
@@ -50,7 +50,7 @@
 ```json
 {
   "action_type": "world_confirm_completion",
-  "contract_version": "tkos.world/0.3",
+  "contract_version": "world/0.3",
   "target": {"object_id": "<Task id>", "revision_id": "<当前修订 id>", "expected_version": 3},
   "expected_versions": [],
   "idempotency_key": "tianshu:task-complete:<天枢里这次确认的记录 id>",
@@ -84,7 +84,7 @@
 ```json
 {
   "action_type": "world_confirm_task_plan",
-  "contract_version": "tkos.world/0.3",
+  "contract_version": "world/0.3",
   "target": {"object_id": "<Task id>", "revision_id": "<当前修订 id>", "expected_version": 2},
   "expected_versions": [],
   "idempotency_key": "tianshu:task-plan-confirm:<记录 id>",
@@ -119,7 +119,7 @@
 ```json
 {
   "action_type": "world_confirm_checkpoint_change",
-  "contract_version": "tkos.world/0.3",
+  "contract_version": "world/0.3",
   "target": {"object_id": "<Task id>", "revision_id": "<当前修订 id>", "expected_version": 4},
   "expected_versions": [],
   "idempotency_key": "tianshu:checkpoint-change:<记录 id>",
@@ -237,7 +237,7 @@
 
 ## 八、切换前后：没切的客户端会怎样
 
-切换之后，用 `tkos.world/0.2` 写这个 scope 会被拒。判权在协议检查之前，错误码因路径而异（ADR-0011 决定 4）：
+切换之后，用 `world/0.2` 写这个 scope 会被拒。判权在协议检查之前，错误码因路径而异（ADR-0011 决定 4）：
 
 | 写入 | 拒绝 |
 |-|-|
@@ -255,7 +255,7 @@
 
 ## 九、天枢要改的，汇总
 
-1. 切换后请求信封带 `tkos.world/0.3`。
+1. 切换后请求信封带 `world/0.3`。
 2. 「执行事项完成」改记 Task 的确认完成，代 Task DRI 记，引用证据；Activity 的交付即关闭。
 3. 去掉验收、打回：打回改为提问题，已完成的改为重开（引用证据或问题）。
 4. Task 开始前先确认 Task 计划（代 Task DRI 记，门族）；删治理点、改判断人前先确认治理点变更；Task 改了工作结果、验收标准后由 Mission DRI 确认（都属门族）。

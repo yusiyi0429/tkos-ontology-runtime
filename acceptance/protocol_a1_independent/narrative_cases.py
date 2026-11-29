@@ -195,7 +195,7 @@ def run_narrative_cases(h, f: dict, *, source: Path, typed_fixture: dict,
             identity = conn.execute("SELECT current_user::text AS current,session_user::text AS session").fetchone()
             assert identity["current"] == identity["session"] == owner_info["user"]
             for key, value in (("app.governed_scope_id", scope), ("app.gov_control_plane", "on"),
-                               ("app.runtime_write_capability", "tkos-runtime-a1")):
+                               ("app.runtime_write_capability", "world-runtime-a1")):
                 conn.execute("SELECT set_config(%s,%s,true)", (key, value))
             conn.execute("SELECT scope_id FROM gov_scopes WHERE scope_id=%s FOR UPDATE", (scope,))
             seq = conn.execute("SELECT COALESCE(max(registry_seq),0)+1 AS next FROM gov_protocol_support_registry WHERE scope_id=%s AND protocol_id=%s",
@@ -274,7 +274,7 @@ def run_narrative_cases(h, f: dict, *, source: Path, typed_fixture: dict,
                 if label == "legacy_read_disabled":
                     content["can_read"] = False
                 else:
-                    version = "tkos.governed/independent-unsupported-" + uuid.uuid4().hex
+                    version = "world.governed/independent-unsupported-" + uuid.uuid4().hex
                 # Set before the call: if a post-commit independent oracle
                 # fails, restoration must still happen. A rolled-back rejected
                 # mutation may receive an explicit same-content restore append.

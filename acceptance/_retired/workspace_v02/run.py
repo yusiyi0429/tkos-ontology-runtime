@@ -1,4 +1,4 @@
-"""Real Runtime HTTP/PostgreSQL/MinIO acceptance for tkos.workspace/0.2.
+"""Real Runtime HTTP/PostgreSQL/MinIO acceptance for world.workspace/0.2.
 
 Independent runner: no implementation module is imported. Identities and
 activation policy are the only control-plane fixture; every source, version,
@@ -36,7 +36,7 @@ def now_iso():
 def deactivate_assignments(h, f, principal_name):
     """Control-plane identity fixture: revoke current appointment/binding."""
     with psycopg.connect(h.env.values["MIGRATION_DATABASE_URL"]) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (f["scope_id"],))
         conn.execute("SELECT scope_id FROM gov_scopes WHERE scope_id=%s FOR UPDATE", (f["scope_id"],))
@@ -55,7 +55,7 @@ class Scenes:
             client.close()
 
     def command(self, sid, event, version, key=None):
-        return {"contract_version": "tkos.workspace/0.2", "scene_id": sid,
+        return {"contract_version": "world.workspace/0.2", "scene_id": sid,
                 "expected_version": version, "idempotency_key": key or uid(),
                 "event": event}
 
@@ -189,7 +189,7 @@ class Scenes:
 
     def context(self, actor, sid, source_id, version_event_id, payload_hash, purpose, key=None):
         return self.clients[actor].json("POST", "/v1/workspace-sources/contexts", {
-            "contract_version": "tkos.workspace/0.2", "scene_id": sid,
+            "contract_version": "world.workspace/0.2", "scene_id": sid,
             "idempotency_key": key or uid(), "purpose": purpose,
             "items": [{"source_id": source_id, "version_event_id": version_event_id,
                        "payload_hash": payload_hash}]})
@@ -237,7 +237,7 @@ def run(h: MethodHarness, source: Path, output: Path, sources_dir: Path | None =
         check("non_member_reads_are_not_found", True)
         denial = scenes.clients["ceo"].request("GET", "/v1/workspace-sources/" + sid, expected=404)
         invalid = scenes.clients["a"].request("POST", "/v1/workspace-sources/contexts", {
-            "contract_version": "tkos.workspace/0.2", "scene_id": sid,
+            "contract_version": "world.workspace/0.2", "scene_id": sid,
             "idempotency_key": "short", "purpose": "x", "items": []}, expected=422)
         check("denial_and_validation_responses_no_store",
               denial.headers.get("cache-control") == "no-store"
@@ -289,7 +289,7 @@ def run(h: MethodHarness, source: Path, output: Path, sources_dir: Path | None =
         # Old generic Context snapshot is created BEFORE the artifact is linked.
         old_context = scenes.clients["ceo"].json("POST", "/v1/context-packs", {
             "object_ids": [evidence["object_id"]], "valid_at": when, "known_at": when,
-            "contract_version": "tkos.method/0.3", "stage": "general", "purpose": "general",
+            "contract_version": "world.method/0.3", "stage": "general", "purpose": "general",
             "include_drafts": True})
         check("prelink_context_can_select_unlinked_evidence",
               any(item["object_id"] == evidence["object_id"] for item in old_context["selected"]))
@@ -314,7 +314,7 @@ def run(h: MethodHarness, source: Path, output: Path, sources_dir: Path | None =
         scenes.clients["ceo"].json("GET", "/v1/action-receipts/" + upload["receipt_id"], expected=404)
         ceo_context = scenes.clients["ceo"].json("POST", "/v1/context-packs", {
             "object_ids": [evidence["object_id"]], "valid_at": when, "known_at": when,
-            "contract_version": "tkos.method/0.3", "stage": "general", "purpose": "general",
+            "contract_version": "world.method/0.3", "stage": "general", "purpose": "general",
             "include_drafts": True})
         check("domain_reader_cannot_bypass_source_fence",
               not any(item.get("object_id") == evidence["object_id"] for item in ceo_context["selected"])
@@ -354,7 +354,7 @@ def run(h: MethodHarness, source: Path, output: Path, sources_dir: Path | None =
                                            "kind": "external",
                                            "description": "Must not attach unshared private evidence",
                                            "source_refs": [evidence]}},
-                    "contract_version": "tkos.method/0.3"}
+                    "contract_version": "world.method/0.3"}
 
         signals_before = h.sql(f, "SELECT count(*) AS n FROM gov_objects WHERE scope_id=%s AND object_type='Signal'",
                                (f["scope_id"],))[0]["n"]
@@ -421,7 +421,7 @@ def run(h: MethodHarness, source: Path, output: Path, sources_dir: Path | None =
 
         def concurrent_context():
             return scenes.clients["a"].json("POST", "/v1/workspace-sources/contexts", {
-                "contract_version": "tkos.workspace/0.2", "scene_id": sid,
+                "contract_version": "world.workspace/0.2", "scene_id": sid,
                 "idempotency_key": context_key, "purpose": "concurrent identical context",
                 "items": [{"source_id": source_id, "version_event_id": v_event, "payload_hash": v_hash}]})
 
@@ -434,7 +434,7 @@ def run(h: MethodHarness, source: Path, output: Path, sources_dir: Path | None =
         check("context_replay_stable",
               replay_context["context_id"] == results[0]["context_id"]
               and replay_context["items"] == results[0]["items"])
-        bad_context = {"contract_version": "tkos.workspace/0.2", "scene_id": sid,
+        bad_context = {"contract_version": "world.workspace/0.2", "scene_id": sid,
                        "idempotency_key": context_key, "purpose": "different body",
                        "items": [{"source_id": source_id, "version_event_id": v_event, "payload_hash": v_hash}]}
         scenes.clients["a"].request("POST", "/v1/workspace-sources/contexts", bad_context, expected=409)

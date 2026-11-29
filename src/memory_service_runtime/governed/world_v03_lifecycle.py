@@ -1,4 +1,4 @@
-"""tkos.world/0.3 的生命周期推导与门准入（契约 0.3 第 1.2–1.4、10 至 13 节，ADR-0002、ADR-0011）：按登记的状态表运行的纯函数。
+"""world/0.3 的生命周期推导与门准入（契约 0.3 第 1.2–1.4、10 至 13 节，ADR-0002、ADR-0011）：按登记的状态表运行的纯函数。
 
 复制 0.2 的引擎（``world_v02_lifecycle``）再扩展，0.2 的模块一行不改（ADR-0011 决定 1）。登记以参数传入，不读文件、
 不读环境、不连数据库：``registry`` 是 0.3 的登记，``registry_02`` 是冻结的 0.2 登记（推导升级前的事件用）。各类对象的
@@ -54,7 +54,7 @@ from typing import Any
 
 from . import world_v02_lifecycle as v02
 
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 # 契约 0.3 第 1.3 节的对照表：(类型, 0.2 状态) → 0.3 状态；没列出的同名保留
 STATE_MAP = {("Activity", "delivered"): "closed", ("Activity", "adjusting"): "in_progress",
              ("Task", "delivered"): "in_progress", ("Task", "adjusting"): "in_progress",

@@ -1,7 +1,7 @@
 > 退役于 2026-11-11（#245）。最后可复跑的提交：5287601（2026-09-16 最后一次有记录的通过，53 项，`docs/acceptance/ontology-views/method-0.1.json`）；之后没有复跑记录。
 # 看板 0.1 真实数据只读验收
 
-对**显式隔离的** Method 0.1 数据集（例如升级演练 clone）执行 `tkos.dashboard/0.1`
+对**显式隔离的** Method 0.1 数据集（例如升级演练 clone）执行 `world.dashboard/0.1`
 读取模型，并以数据库前后表计数 oracle 证明浏览不写入。该 runner 以只读方式运行，
 不会改动原始运行库。
 

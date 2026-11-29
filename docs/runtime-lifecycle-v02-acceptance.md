@@ -30,7 +30,7 @@
 
 ## 交付与后续边界
 
-- [五列生命周期契约](contracts/tkos-method-0.2.md)、[接入说明](runtime-lifecycle-v02-integration.md)、[OpenAPI](runtime-lifecycle-v02-openapi.json)。
+- [五列生命周期契约](contracts/method-0.2.md)、[接入说明](runtime-lifecycle-v02-integration.md)、[OpenAPI](runtime-lifecycle-v02-openapi.json)。
 - [复跑步骤](../acceptance/lifecycle_v02/README.md)。
 - [ExampleCo Wiki 契约](https://example.feishu.cn/wiki/OR4GwPJONiQldPkJBGAc7nDKnuh)，已挂入 1.2.3 Engine & Ontology。
 

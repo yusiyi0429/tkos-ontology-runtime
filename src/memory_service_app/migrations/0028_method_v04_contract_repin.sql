@@ -1,4 +1,4 @@
--- 0028: re-pin the tkos.method/0.4 binding gate after the contract file's
+-- 0028: re-pin the world.method/0.4 binding gate after the contract file's
 -- status paragraph changed.  0027 remains applied history with its original
 -- literal; this replaces only the gate function with the current contract
 -- bytes pin.  No table or grant changes.
@@ -33,51 +33,51 @@ BEGIN
             NEW.profile_id, NEW.profile_revision, NEW.profile_canonical_hash
             USING ERRCODE = '23514';
     END IF;
-    IF NEW.protocol_id = 'tkos.legacy-governed' AND NEW.contract_version = 'tkos.governed/v0.2' THEN
-        IF (NEW.profile_id = 'urn:tkos:legacy:governed-v0.2'
+    IF NEW.protocol_id = 'world.legacy-governed' AND NEW.contract_version = 'world.governed/v0.2' THEN
+        IF (NEW.profile_id = 'urn:world:legacy:governed-v0.2'
                 AND NEW.profile_revision = '0.2.0'
-                AND NEW.profile_canonical_hash = '93c5278a70c70af453e2f86c6d2b298caefe15b1e14b736c006c817c8a182598'
-                AND prow.schema_version = 'tkos.legacy-interpretation-record/0.2') IS NOT TRUE THEN
+                AND NEW.profile_canonical_hash = 'b3e1d8eab1094ba24f22578f61a893ac4f8d50e90c048b09f9addf0ee196eac8'
+                AND prow.schema_version = 'world.legacy-interpretation-record/0.2') IS NOT TRUE THEN
             RAISE EXCEPTION 'legacy protocol bindings require the pinned legacy interpretation record'
                 USING ERRCODE = '23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.contract-a' AND NEW.contract_version = 'tkos.contract-a/0.1' THEN
-        IF (prow.schema_version = 'tkos.profile-core/0.1'
-                AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.contract-a'
+    ELSIF NEW.protocol_id = 'world.contract-a' AND NEW.contract_version = 'world.contract-a/0.1' THEN
+        IF (prow.schema_version = 'world.profile-core/0.1'
+                AND prow.content->'action_contract_ref'->>'contract_id' = 'world.contract-a'
                 AND prow.content->'action_contract_ref'->>'revision' = '0.1'
                 AND prow.content->'action_contract_ref'->>'content_sha256'
-                    = 'fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4') IS NOT TRUE THEN
+                    = '7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2') IS NOT TRUE THEN
             RAISE EXCEPTION 'contract-a bindings require a ProfileCore bound to the exact main contract bytes'
                 USING ERRCODE = '23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.method' AND NEW.contract_version = 'tkos.method/0.1' THEN
-        IF (prow.schema_version = 'tkos.method-profile/0.1'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.method'
+    ELSIF NEW.protocol_id = 'world.method' AND NEW.contract_version = 'world.method/0.1' THEN
+        IF (prow.schema_version = 'world.method-profile/0.1'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.1'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = 'b40b5be345ed56256ab5f13e330a091261d1b783f09beadb20e81ac969d44d4b'
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '31429aa8792270c4a864f0a989aec01a01583cd8b26ee6f44da867e9d2f53987'
             AND prow.content->>'m1a_source_revision' = '21'
             AND prow.content->>'m1b_source_revision' = '837') IS NOT TRUE THEN
             RAISE EXCEPTION 'method bindings require the independently frozen Method profile' USING ERRCODE='23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.method' AND NEW.contract_version = 'tkos.method/0.2' THEN
-        IF (prow.schema_version = 'tkos.method-profile/0.2'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.method'
+    ELSIF NEW.protocol_id = 'world.method' AND NEW.contract_version = 'world.method/0.2' THEN
+        IF (prow.schema_version = 'world.method-profile/0.2'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.2'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = 'b5d476a80fb46937e20402e1ab1f1ba9a077ed8eec5d31a843391447051ff5b8') IS NOT TRUE THEN
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '58979499345d9856ae58aecc4f03ffb9f0a870945075b56a79da9442e36bfd9f') IS NOT TRUE THEN
             RAISE EXCEPTION 'method 0.2 requires its exact lifecycle contract' USING ERRCODE='23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.method' AND NEW.contract_version = 'tkos.method/0.3' THEN
-        IF (prow.schema_version = 'tkos.method-profile/0.3'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.method'
+    ELSIF NEW.protocol_id = 'world.method' AND NEW.contract_version = 'world.method/0.3' THEN
+        IF (prow.schema_version = 'world.method-profile/0.3'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.3'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = '17f0896993ac91bf232aa8d60de618ccec9b61b1d81fa68f815414943574381d') IS NOT TRUE THEN
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '5a1f5f97f02ada857c1550fd3353273c1806963f2d974125d34f5a14ce0701dc') IS NOT TRUE THEN
             RAISE EXCEPTION 'method 0.3 requires its exact Anchor contract' USING ERRCODE='23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.method' AND NEW.contract_version = 'tkos.method/0.4' THEN
-        IF (prow.schema_version = 'tkos.method-profile/0.4'
-            AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.method'
+    ELSIF NEW.protocol_id = 'world.method' AND NEW.contract_version = 'world.method/0.4' THEN
+        IF (prow.schema_version = 'world.method-profile/0.4'
+            AND prow.content->'action_contract_ref'->>'contract_id' = 'world.method'
             AND prow.content->'action_contract_ref'->>'revision' = '0.4'
-            AND prow.content->'action_contract_ref'->>'content_sha256' = '984c3e09dc9771e29e26aea858d19bb4639bb3d93dc4df12841130ef4f8e44aa') IS NOT TRUE THEN
+            AND prow.content->'action_contract_ref'->>'content_sha256' = '8db99f91030887fa0e51409005849ddb39bf4031f4f55ccc648b496aed149ca9') IS NOT TRUE THEN
             RAISE EXCEPTION 'method 0.4 requires its exact formal-governance contract' USING ERRCODE='23514';
         END IF;
     ELSE

@@ -18,7 +18,7 @@ from .world_app_common import Binding, DialogueConfirmation, authorize_binding
 from .world_v03_models import ACTION_PARAMS
 
 
-INTERFACE_VERSION = "tkos.world-app-personal/0.1"
+INTERFACE_VERSION = "world-app-personal/0.1"
 SupportedAction = Literal[
     "world_create_object", "world_assign", "world_assign_strategy_round", "world_mark_core_battle",
     "world_commit_period_goal", "world_confirm_period_goal", "world_reconfirm_period_goal",
@@ -44,7 +44,7 @@ def _rejected(exc: ValidationError, *prefix: str) -> GovernedError:
 
 
 def _validate_personal_command(command):
-    if command.contract_version != "tkos.world/0.3" or command.action_type not in SUPPORTED:
+    if command.contract_version != "world/0.3" or command.action_type not in SUPPORTED:
         raise ValueError("This application accepts only its finite supported world0.3 personal operations.")
     params = command.params.model_dump(mode="json", exclude_none=True)
     if params.get("on_behalf_of") is not None:
@@ -187,7 +187,7 @@ def prepare_personal(body: PreparePersonalAction, token: Annotated[str, Depends(
         raise _rejected(exc, "params") from exc
     try:
         command = ActionRequest.model_validate({
-            "contract_version": "tkos.world/0.3", "action_type": body.action_type,
+            "contract_version": "world/0.3", "action_type": body.action_type,
             "target": body.target and body.target.model_dump(mode="json"), "expected_versions": [],
             "params": body.params, "idempotency_key": f"world-app-personal:{uuid4()}", "reason": body.reason,
         })

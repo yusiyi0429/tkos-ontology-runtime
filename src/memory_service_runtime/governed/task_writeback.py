@@ -30,7 +30,7 @@ def prepare_change(task: dict[str, Any], source: dict[str, Any], change: dict[st
         pending = source["classification"] in {"suggestion", "question"}
         return {"status": "pending_decision" if pending else "requires_confirmation", "source": deepcopy(source),
                 "before": before, "after": after, "action": None if pending else {
-                    "action_type": "world_relate", "contract_version": "tkos.world/0.3",
+                    "action_type": "world_relate", "contract_version": "world/0.3",
                     "target": {"object_id": business["object_id"], "revision_id": business["revision_id"],
                                "expected_version": business["object_version"]},
                     "params": {"field": "depends_on", "refs": after}}}
@@ -66,7 +66,7 @@ def prepare_change(task: dict[str, Any], source: dict[str, Any], change: dict[st
         "after": deepcopy(updated),
         "action": None if source["classification"] in {"suggestion", "question"} else {
             "action_type": "world_revise_object",
-            "contract_version": "tkos.world/0.3",
+            "contract_version": "world/0.3",
             "target": {"object_id": business["object_id"], "revision_id": business["revision_id"],
                        "expected_version": business["object_version"]},
             "params": {"payload": {"blocks": {change["block_id"]: {"components": [updated]}}}},

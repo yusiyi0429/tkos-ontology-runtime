@@ -1,4 +1,4 @@
-"""tkos.world/0.3 的内核接线：profile 钉定、随包登记、支持登记与镜像里的安装材料、迁移 0041（不连数据库）。
+"""world/0.3 的内核接线：profile 钉定、随包登记、支持登记与镜像里的安装材料、迁移 0041（不连数据库）。
 迁移在真库上的行为见 tests/test_migrations.py，共享代码的分派见 tests/test_world_v03_dispatch.py。"""
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import pytest
 from memory_service_runtime.governed import world_v03_profile as profile
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTRACT = ROOT / "docs/contracts/tkos-world-0.3.md"
+CONTRACT = ROOT / "docs/contracts/world-0.3.md"
 REGISTRY = ROOT / "docs/contracts/world-registry-0.3.json"
 REGISTRY_02 = ROOT / "docs/contracts/world-registry-0.2.json"
 PROFILE = ROOT / "docs/contracts/world-profile-0.3.json"
@@ -63,7 +63,7 @@ def test_the_support_registry_lists_only_what_is_implemented():
     support = json.loads((ROOT / "docs/runtime-world-support-0.3.json").read_text(encoding="utf-8"))
     assert support["actions"] == sorted(models.ACTION_PARAMS)
     assert support["object_types"] == sorted(models.CREATABLE)
-    assert support["readonly_compat"] == ["tkos.world/0.3"] and support["can_read"] is True
+    assert support["readonly_compat"] == ["world/0.3"] and support["can_read"] is True
     assert support["evidence_upload"] is False
     assert support["can_write"] is bool(models.ACTION_PARAMS) and support["can_create"] is bool(models.CREATABLE)
 
@@ -76,7 +76,7 @@ def test_the_list_filters_checked_against_0_2_hold_for_0_3():
 
 def test_the_image_ships_the_world_0_3_installation_material():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    for name in ("docs/contracts/world-profile-0.3.json", "docs/contracts/tkos-world-0.3.md",
+    for name in ("docs/contracts/world-profile-0.3.json", "docs/contracts/world-0.3.md",
                  "docs/contracts/world-registry-0.3.json", "docs/runtime-world-support-0.3.json"):
         assert name in dockerfile
 
@@ -111,7 +111,7 @@ def test_migration_0041_keeps_the_0039_gate_apart_from_the_0_3_branch_and_the_re
     gate = _gate(MIGRATION.read_text(encoding="utf-8"))
     gate = _cut(gate, "    prev record;\n", "BEGIN")
     gate = _cut(gate, "        -- 0041: a rebinding", "    ELSIF EXISTS (")
-    gate = _cut(gate, "    ELSIF NEW.protocol_id = 'tkos.world' AND NEW.contract_version = 'tkos.world/0.3' THEN",
+    gate = _cut(gate, "    ELSIF NEW.protocol_id = 'world' AND NEW.contract_version = 'world/0.3' THEN",
                 "    ELSE\n")
     assert gate == _gate(MIGRATION_02.read_text(encoding="utf-8"))
 
@@ -121,7 +121,7 @@ def test_the_rebinding_rule_allows_only_world_0_2_to_0_3_at_the_next_version():
     rule = gate[gate.index("-- 0041: a rebinding"):gate.index("    ELSIF EXISTS (")]
     assert "NEW.binding_version <> prev.binding_version + 1" in rule
     assert re.findall(r"(prev|NEW)\.contract_version = '([^']+)'", rule) == [
-        ("prev", "tkos.world/0.2"), ("NEW", "tkos.world/0.3")]
+        ("prev", "world/0.2"), ("NEW", "world/0.3")]
     assert rule.count("RAISE EXCEPTION") == 2
 
 
@@ -136,10 +136,10 @@ def test_migration_0041_allows_every_0_3_event_kind_and_value_and_holds_0_2_rows
     kinds02, kinds03 = ({item["kind"] for item in registry["event_kinds"]} for registry in (r02, r03))
     assert sorted(re.findall(r"DROP CONSTRAINT (\w+)", sql)) == ["ck_gov_world_event_contract", "ck_gov_world_event_kind"]
     contract = re.search(r"ck_gov_world_event_contract\s+CHECK \(contract_version IN \((.*?)\)\)", sql, re.S)[1]
-    assert _listed(contract) == ["tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3"]
+    assert _listed(contract) == ["world/0.1", "world/0.2", "world/0.3"]
     shared = re.search(r"ck_gov_world_event_kind CHECK \(kind IN \((.*?)\)\)", sql, re.S)[1]
     assert set(_listed(shared)) == kinds02 | kinds03
-    only02 = re.search(r"ck_gov_world_event_v02_kind CHECK \(contract_version <> 'tkos.world/0.2' OR kind IN \((.*?)\)\)",
+    only02 = re.search(r"ck_gov_world_event_v02_kind CHECK \(contract_version <> 'world/0.2' OR kind IN \((.*?)\)\)",
                        sql, re.S)[1]
     assert set(_listed(only02)) == kinds02
     for field in ("category", "outcome", "disposition"):  # 0041 不动这三条约束，0039 按 0.2 登记核过
@@ -149,7 +149,7 @@ def test_migration_0041_allows_every_0_3_event_kind_and_value_and_holds_0_2_rows
 def test_the_0_3_row_check_follows_the_0_3_registry():
     sql = MIGRATION.read_text(encoding="utf-8")
     registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
-    check = re.search(r"ck_gov_world_event_v03 CHECK \(contract_version <> 'tkos.world/0.3' OR \((.*?)\)\)\);", sql, re.S)[1]
+    check = re.search(r"ck_gov_world_event_v03 CHECK \(contract_version <> 'world/0.3' OR \((.*?)\)\)\);", sql, re.S)[1]
     outcomes = defaultdict(set)
     for action in registry["actions"]:
         outcomes[action["event_kind"]] |= set(action["outcomes"])

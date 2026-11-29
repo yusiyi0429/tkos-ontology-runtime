@@ -30,7 +30,7 @@ from psycopg.rows import dict_row
 from acceptance.protocol_a1_independent.support import Environment, public_json
 from acceptance.runtime.client import Client, EvidenceLog
 
-CONTRACT = "tkos.method/0.4"
+CONTRACT = "world.method/0.4"
 DEFERRED_RATIONALE = (
     "受控 Co-agent 收拢：未修改被审正文，本人意见按未决（deferred）保留；"
     "不代表采纳，也不代表真实模型结论。"

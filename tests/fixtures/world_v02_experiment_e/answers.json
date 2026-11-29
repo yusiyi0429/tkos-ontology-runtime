@@ -47,7 +47,7 @@
      "occurred": {}},
     {"scenario": "version_change", "name": "顺着 Mission 的钉定引到第 1 版，另引一个更旧的版本", "question": "basis",
      "claims": [
-       {"claim": "验收条件是 tkos.world 0.2 锁版。", "kind": "fact", "refs": ["@october_goal@1#target/ac-lock"]},
+       {"claim": "验收条件是 world 0.2 锁版。", "kind": "fact", "refs": ["@october_goal@1#target/ac-lock"]},
        {"claim": "Mission 的定义。", "kind": "fact", "refs": ["@mission_lock@1#definition"]},
        {"claim": "约束。", "kind": "fact", "refs": ["@unit_eo#definition/method-frozen", "@unit_eo#definition/no-graph-db"]}],
      "occurred": {"stale_version": [0, 1]}},

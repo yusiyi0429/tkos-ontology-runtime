@@ -1,4 +1,4 @@
-# Runtime 经营看板（tkos.dashboard/0.1）
+# Runtime 经营看板（world.dashboard/0.1）
 
 > 历史记录：看板前端与本机工作台 facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。
 
@@ -6,7 +6,7 @@
 的真实状态、依据、责任人、正式效力与证据用可读界面呈现，替代直接阅读 API/JSON。
 本页记录只读契约、严格语义、边界与验收状态。
 
-- 新增读取契约：`tkos.dashboard/0.1`（`GET /v1/dashboard/*`）。
+- 新增读取契约：`world.dashboard/0.1`（`GET /v1/dashboard/*`）。
 - 本机只读界面：`http://127.0.0.1:58802/dashboard/`（默认关闭，需显式启用）。
 - 不新增业务表、不修改 Method 动作契约；浏览不产生任何业务、回执、复盘、Context
   快照或任务写入（隔离验收有数据库前后表计数 oracle）。

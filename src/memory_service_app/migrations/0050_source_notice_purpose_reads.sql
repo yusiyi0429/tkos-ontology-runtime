@@ -20,7 +20,7 @@ BEGIN
         WHERE scope_id=(t.payload->>'scope_id')::uuid AND principal_id=(t.payload->>'principal_id')::uuid
           AND watch_id=(t.payload->>'watch_id')::uuid ORDER BY version DESC LIMIT 1;
     IF NOT FOUND OR w.task_id IS DISTINCT FROM v_task OR w.payload->>'enabled' IS DISTINCT FROM 'true' THEN RETURN NULL; END IF;
-    PERFORM set_config('app.runtime_write_capability','tkos-runtime-a1',true);
+    PERFORM set_config('app.runtime_write_capability','world-runtime-a1',true);
     PERFORM set_config('app.governed_scope_id',w.scope_id::text,true);
     PERFORM set_config('app.source_notice_scope',w.scope_id::text,true);
     PERFORM set_config('app.source_notice_person',w.principal_id::text,true);

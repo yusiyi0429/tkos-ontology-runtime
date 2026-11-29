@@ -23,7 +23,7 @@ import time
 from typing import Any
 import uuid
 
-LOGGER = logging.getLogger("tkos.runtime")
+LOGGER = logging.getLogger("world.runtime")
 REQUEST_ID: ContextVar[str | None] = ContextVar("tkos_request_id", default=None)
 # 给凭证使用采样与追踪（直调请求节点的 client，tracing.CLIENT_CHARS），不进运行日志，也不参与身份与权限判断。
 USER_AGENT: ContextVar[str | None] = ContextVar("tkos_user_agent", default=None)
@@ -62,7 +62,7 @@ def log(event: str, **fields: Any) -> None:
 
 
 def ensure_handler() -> None:
-    """进程没给 tkos.runtime 配日志时，挂一个写 stderr 的处理器（设了日志目录再加一个轮转文件），每行就是一条 JSON。"""
+    """进程没给 world.runtime 配日志时，挂一个写 stderr 的处理器（设了日志目录再加一个轮转文件），每行就是一条 JSON。"""
     if not LOGGER.handlers:
         handlers: list[logging.Handler] = [logging.StreamHandler(sys.stderr)]
         log_dir = os.environ.get("WORLD_RUNTIME_LOG_DIR", "").strip()

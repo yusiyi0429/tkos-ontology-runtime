@@ -12,8 +12,8 @@ import json
 from pathlib import Path
 
 
-P1_HASH = "c1c4c5f6fbe84b7eb34897927b79624105f871f38ff643ef0fcb08efc69edcbd"
-CONTRACT_HASH = "fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4"
+P1_HASH = "d1551c9a1788ea2d75fb18c4b871095c22b27abb6dd268bf06a35d85eb026435"
+CONTRACT_HASH = "7ac96e6f660da650356a9f880dc5daacca61ddb4464e2a471e061e2246e7c5d2"
 
 
 def canonical_hash(core: dict) -> str:
@@ -55,7 +55,7 @@ def cases(profile_file: Path) -> list[dict]:
     dangling_source["source_aliases"][0]["source_id"] = "MISSING-INDEPENDENT-SOURCE"
     mutations.append(("dangling_alias_source", dangling_source))
     dangling_concept = deepcopy(p1)
-    dangling_concept["source_aliases"][0]["candidate_concept_ids"] = ["urn:tkos:missing-independent-concept"]
+    dangling_concept["source_aliases"][0]["candidate_concept_ids"] = ["urn:world:missing-independent-concept"]
     mutations.append(("dangling_alias_concept", dangling_concept))
     for field in ("experimental", "corporate_approved"):
         for value, label in ((1 if field == "experimental" else 0, "integer"),
@@ -73,7 +73,7 @@ def cases(profile_file: Path) -> list[dict]:
     wrong_contract["action_contract_ref"]["content_sha256"] = "0" * 64
     mutations.append(("wrong_action_contract_with_valid_core_hash", wrong_contract))
     bad_schema = deepcopy(p1)
-    bad_schema["profile_core_schema_version"] = "tkos.profile-core/unknown"
+    bad_schema["profile_core_schema_version"] = "world.profile-core/unknown"
     mutations.append(("unknown_profile_schema", bad_schema))
     for name, item in mutations:
         # New identity avoids an early same-version content conflict masking a

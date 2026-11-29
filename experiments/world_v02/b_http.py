@@ -13,7 +13,7 @@ from pathlib import Path
 import urllib.error
 import urllib.request
 
-V02 = "tkos.world/0.2"
+V02 = "world/0.2"
 
 
 class TransportError(RuntimeError):

@@ -1,4 +1,4 @@
-"""tkos.world/0.2 的严格载荷与参数模型，由随包的 0.2 登记生成，块清单与组件类型不写死在代码里。
+"""world/0.2 的严格载荷与参数模型，由随包的 0.2 登记生成，块清单与组件类型不写死在代码里。
 
 载荷形状同 0.1：属性与关系引用字段在顶层，内容块在 ``blocks`` 下，登记里的每个块都出现，空块存 null。
 块值是 0.2 的四个字段 ``{text, components, refs, artifacts}``（契约第 4 节）；组件的类型须是所在块
@@ -22,7 +22,7 @@ from . import world_v02_registry as world_registry
 from .strict_types import CanonicalUUID, NEStr, PositiveInt, StrictModel
 from .world_common import Timestamp
 
-CONTRACT_VERSION = "tkos.world/0.2"
+CONTRACT_VERSION = "world/0.2"
 
 ArtifactUrl = Annotated[str, StringConstraints(pattern=r"^https?://\S+$", max_length=2048)]
 ShortText = Annotated[str, StringConstraints(pattern=r"\S", max_length=256)]

@@ -125,7 +125,7 @@ def run_creation_cases(h: Harness, f: dict, *, url: str, adapter, control, profi
                                                    "PROTOCOL_WRITE_DISABLED", check_storage=True))
         result["evidence_checks"]["disabled_a_and_legacy_evidence_before_s3"] = {"passed": True}
         registry("unknown-legacy-version-evidence", LEGACY_PROTOCOL,
-                 deepcopy(originals[LEGACY_PROTOCOL]["content"]), contract_version="tkos.governed/999-independent-evidence")
+                 deepcopy(originals[LEGACY_PROTOCOL]["content"]), contract_version="world.governed/999-independent-evidence")
         unknown = h.rejection(f, clients["ceo"], "/v1/evidence-assets", body, 409,
                               "PROTOCOL_NOT_SUPPORTED", check_storage=True)
         result["evidence_checks"]["unknown_protocol_evidence_before_s3"] = {"passed": True, "evidence": unknown}

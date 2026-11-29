@@ -23,7 +23,7 @@ def uid():
 def seed_authority(env, path: Path, label: str, *, reviewer_seconds=None):
     f = seed_a2_authority(env, path, label)
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (f['scope_id'],))
         conn.execute('SELECT scope_id FROM gov_scopes WHERE scope_id=%s FOR UPDATE', (f['scope_id'],))
@@ -92,7 +92,7 @@ def invalidate_execution_epoch(h, f, object_id: str):
     confirmation, work receipt, success receipt, or new assignee.
     """
     with psycopg.connect(h.env.values['MIGRATION_DATABASE_URL']) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (f['scope_id'],))
         conn.execute('SELECT scope_id FROM gov_scopes WHERE scope_id=%s FOR UPDATE', (f['scope_id'],))
         result = conn.execute('''UPDATE gov_execution_state

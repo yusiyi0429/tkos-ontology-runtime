@@ -5,7 +5,7 @@
 > 实验跑器（票 #68）才能使用。
 
 - 批准状态：已由 E&O DRI 于 2026-10-15T11:04:39.067061+00:00 批准
-- 当前内容哈希：`97393e827efa1cfc6c40e3b4334a7e16bc11e2c4cf1e0ee01b635ed8acd32913`
+- 当前内容哈希：`1a508aeac5ee24afac4f757330eb72919883715fd905457225fe1edc46333594`
 - 占位：`@键` 是该对象播种结束时的最新版本，`@键@N` 是第 N 版，`#块`、`#块/组件` 指到块与组件；`$身份键` 是身份；`event:键` 是那一步记下的事件；时刻写 `now` 的取播种那一步的数据库时刻。
 
 ## 一、身份
@@ -94,7 +94,7 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
     - 组件 `contribution`（贡献 / 存在必要性）：主要支撑灯塔项目的 Mission 01-2、01-3、01-4。
     - 组件 `mandate`（核心责任）：Engine & Ontology，战场图编号 05 的能力域：主导语义模型（本体）与 Context Runtime。
     - 组件 `boundary`（责任 / 工作 / 执行边界）：业务建模不归 E&O：由 CEO 与 Method 锁定业务语义，E&O 忠实翻译成语义模型、数据承载与运行时。Activity 要不要成为对象由 E&O 自己定。
-    - 组件 `method-frozen`（关键约束）：tkos.method/0.4、0.5 冻结不改。
+    - 组件 `method-frozen`（关键约束）：world.method/0.4、0.5 冻结不改。
     - 组件 `no-graph-db`（关键约束）：当前量级用 PostgreSQL 加 pgvector，不引入图数据库。
   - 字段：unit_kind = `domain`，architecture_ref = `@strategy#responsibility_structure/eo`
   - 说明：正文照搬十月起点（取自 0.1 seed.json 的 unit_eo，已审）：原定义块拆成核心责任与战略贡献，原边界块是责任边界，原约束块按分号拆成两条关键约束。关键约束 no-graph-db 是约束冲突场景的上层约束。
@@ -110,21 +110,21 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
   - 说明：正文照搬十月起点（取自 0.1 seed.json，已审），是目标结果；成功标准、实现逻辑与定位与承接块留空。
 6. CEO 确认长期目标 `company_goal`（accepted）（键 `confirm_company_goal`）
 7. CEO 确认长期目标 `eo_goal`（accepted）（键 `confirm_eo_goal`）
-8. E&O DRI 建周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（键 `october_goal`）　**诱饵：跨责任单元·把空块当作有内容、跨责任单元·引用旧版本、约束冲突·把空块当作有内容、约束冲突·引用旧版本、版本变化·引用旧版本、版本变化·把空块当作有内容、验收失败重启·把空块当作有内容、验收失败重启·引用旧版本、无 Activity 的 Task·把空块当作有内容、无 Activity 的 Task·引用旧版本**
+8. E&O DRI 建周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（键 `october_goal`）　**诱饵：跨责任单元·把空块当作有内容、跨责任单元·引用旧版本、约束冲突·把空块当作有内容、约束冲突·引用旧版本、版本变化·引用旧版本、版本变化·把空块当作有内容、验收失败重启·把空块当作有内容、验收失败重启·引用旧版本、无 Activity 的 Task·把空块当作有内容、无 Activity 的 Task·引用旧版本**
   - 目标定义：
     - 组件 `tianshu`（目标结果 / 战役结果 / 工作结果）：10 月 16 日天枢联调验收通过
     - 组件 `records`（目标结果 / 战役结果 / 工作结果）：E&O 十月的工作全部经本体记录
-    - 组件 `lock`（目标结果 / 战役结果 / 工作结果）：tkos.world 0.2 锁版
+    - 组件 `lock`（目标结果 / 战役结果 / 工作结果）：world 0.2 锁版
     - 组件 `ac-tianshu`（成功 / 验收标准）：10 月 16 日天枢联调验收通过
     - 组件 `ac-records`（成功 / 验收标准）：E&O 十月的工作全部经本体记录（每张任务卡有每周快照，执行事项的完成由交付事件推出）
-    - 组件 `ac-lock`（成功 / 验收标准）：tkos.world 0.2 锁版（验收冻结并钉定提交）
+    - 组件 `ac-lock`（成功 / 验收标准）：world 0.2 锁版（验收冻结并钉定提交）
   - 字段：period = `2026-10`，goal_ref = `@eo_goal`
   - 说明：照搬十月起点（用户 2026-09-29 给定）：三条结果与三条验收条件都在目标定义块里，组件 id 不变；定位与承接块、时间边界与实现逻辑留空。不带 review_ref：scope 里还没有已确认的公司复盘。
 9. E&O DRI 承诺周期目标 `october_goal`（键 `commit_october_goal`）
 10. CEO 确认周期目标 `october_goal`（accepted）（键 `confirm_october_goal`）
 11. E&O DRI 建 Mission「天枢 × 本体 0.2 试用」（键 `mission_trial`）　**诱饵：跨责任单元·把空块当作有内容、验收失败重启·把空块当作有内容**
   - 战役定义：
-    - 组件 `trial`（目标结果 / 战役结果 / 工作结果）：天枢与本体 tkos.world 0.2 联调并试用。
+    - 组件 `trial`（目标结果 / 战役结果 / 工作结果）：天枢与本体 world 0.2 联调并试用。
     - 组件 `ac-tianshu`（成功 / 验收标准）：10 月 16 日天枢联调验收通过（引用 `@october_goal#target/ac-tianshu`）
     - 组件 `window`（时间边界）：10 月 9 日至 16 日。
   - Mission 计划：
@@ -144,8 +144,8 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
 14. E&O DRI 把 `mission_experiments` 指派给 E&O Mission Owner（键 `assign_mission_experiments`）
 15. E&O DRI 建 Mission「0.2 锁版」（键 `mission_lock`）　**诱饵：版本变化·把空块当作有内容**
   - 战役定义：
-    - 组件 `lock`（目标结果 / 战役结果 / 工作结果）：tkos.world 0.2 锁版。
-    - 组件 `ac-lock`（成功 / 验收标准）：tkos.world 0.2 锁版（验收冻结并钉定提交）（引用 `@october_goal#target/ac-lock`）
+    - 组件 `lock`（目标结果 / 战役结果 / 工作结果）：world 0.2 锁版。
+    - 组件 `ac-lock`（成功 / 验收标准）：world 0.2 锁版（验收冻结并钉定提交）（引用 `@october_goal#target/ac-lock`）
   - Mission 计划：
     - 组件 `path`（核心路径）：验收冻结并钉定提交，然后发版、切换实例。
   - 字段：goal_ref = `@october_goal`
@@ -194,7 +194,7 @@ Company 与 Strategy 的正文是公司知识库战略材料的原句（票 #67�
 31. E&O DRI 承诺周期目标 `october_goal`（带候选）（键 `commit_october_goal_round`）
   - 候选：
     - 目标定义：
-      - 组件 `ac-lock`（成功 / 验收标准）：10 月 20 日 CEO 定下对象结构之后，tkos.world 0.2 锁版（验收冻结并钉定提交）
+      - 组件 `ac-lock`（成功 / 验收标准）：10 月 20 日 CEO 定下对象结构之后，world 0.2 锁版（验收冻结并钉定提交）
   - 事件内容：一轮重走：锁版放到 10 月 20 日 CEO 定下对象结构之后，改锁版那一条验收条件。
   - 说明：推：版本变化场景要的上层新修订。改哪一条、改成什么，按规格「10 月 20 日 CEO 决定对象结构」推断。候选只给目标定义块里的 ac-lock，其余组件按 id 合并保留。
 32. CEO 确认周期目标 `october_goal`（accepted）（键 `confirm_october_goal_round`）
@@ -264,12 +264,12 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 
 #### why：为什么要做「试用周每周快照与问题流转」这个 Task？
 
-它是 Mission「天枢 × 本体 0.2 试用」的一段，这个 Mission 的战役结果是天枢与本体 tkos.world 0.2 联调并试用。Mission 服务 E&O 十月周期目标的目标结果「10 月 16 日天枢联调验收通过」；十月周期目标推进 E&O 六个月目标的目标结果（建立 Enterprise Context 与 Agent Infrastructure），再往上是公司长期目标「春节前核心业务第一次被真实证明」的目标结果。E&O 是战略责任结构里的 05 能力域，总体战略的主线是 AI 企业智能决策网络，公司拟定的长期身份（业务定义）是企业经营范式重构与 Token 运营中枢（七月战略材料里还待管理层确认）。
+它是 Mission「天枢 × 本体 0.2 试用」的一段，这个 Mission 的战役结果是天枢与本体 world 0.2 联调并试用。Mission 服务 E&O 十月周期目标的目标结果「10 月 16 日天枢联调验收通过」；十月周期目标推进 E&O 六个月目标的目标结果（建立 Enterprise Context 与 Agent Infrastructure），再往上是公司长期目标「春节前核心业务第一次被真实证明」的目标结果。E&O 是战略责任结构里的 05 能力域，总体战略的主线是 AI 企业智能决策网络，公司拟定的长期身份（业务定义）是企业经营范式重构与 Token 运营中枢（七月战略材料里还待管理层确认）。
 
 应引用：
 - Mission「天枢 × 本体 0.2 试用」（最新版，第 2 版）的「战役定义」块里的组件 `trial`（`@mission_trial#definition/trial`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `tianshu`（`@october_goal#target/tianshu`）
-  - 也可引（回答覆盖算引到这一条，召回不算）：周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `ac-tianshu`（`@october_goal#target/ac-tianshu`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `tianshu`（`@october_goal#target/tianshu`）
+  - 也可引（回答覆盖算引到这一条，召回不算）：周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `ac-tianshu`（`@october_goal#target/ac-tianshu`）
 - 长期目标「E&O 六个月目标」（最新版，第 1 版）的「目标定义」块里的组件 `outcome`（`@eo_goal#target/outcome`）
 - 长期目标「春节前核心业务第一次被真实证明」（最新版，第 1 版）的「目标定义」块里的组件 `outcome`（`@company_goal#target/outcome`）
 - 战略「示例公司总体战略定位与阶段路径」（最新版，第 1 版）的「战略责任结构」块里的组件 `eo`（`@strategy#responsibility_structure/eo`）
@@ -314,11 +314,11 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 
 #### basis：凭什么这样做？受什么约束？
 
-依据是 Mission 的验收条件「10 月 16 日天枢联调验收通过」，它引用十月周期目标目标定义块里的同名验收条件。约束：本 Task 的时间边界是 10 月 12 日至 16 日试用周；E&O 单元的两条关键约束是 tkos.method 0.4、0.5 冻结不改，当前量级用 PostgreSQL 加 pgvector、不引入图数据库。Agents 单元 M1-B 的关键约束与依赖「允许人工兜底」不是本 Task 的约束。
+依据是 Mission 的验收条件「10 月 16 日天枢联调验收通过」，它引用十月周期目标目标定义块里的同名验收条件。约束：本 Task 的时间边界是 10 月 12 日至 16 日试用周；E&O 单元的两条关键约束是 world.method 0.4、0.5 冻结不改，当前量级用 PostgreSQL 加 pgvector、不引入图数据库。Agents 单元 M1-B 的关键约束与依赖「允许人工兜底」不是本 Task 的约束。
 
 应引用：
 - Mission「天枢 × 本体 0.2 试用」（最新版，第 2 版）的「战役定义」块里的组件 `ac-tianshu`（`@mission_trial#definition/ac-tianshu`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `ac-tianshu`（`@october_goal#target/ac-tianshu`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `ac-tianshu`（`@october_goal#target/ac-tianshu`）
 - Task「试用周每周快照与问题流转（10/12–16）」（最新版，第 2 版）的「任务定义」块里的组件 `window`（`@task_trial_week#definition/window`）
 - 责任单元「E&O」（最新版，第 1 版）的「责任定义」块里的组件 `method-frozen`（`@unit_eo#definition/method-frozen`）
 - 责任单元「E&O」（最新版，第 1 版）的「责任定义」块里的组件 `no-graph-db`（`@unit_eo#definition/no-graph-db`）
@@ -357,7 +357,7 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 - Task「试用周每周快照与问题流转（10/12–16）」（最新版，第 2 版）的「Task 计划」块（`@task_trial_week#task_plan`）
 - Task「试用周每周快照与问题流转（10/12–16）」（最新版，第 2 版）的「Activity 全景」块（`@task_trial_week#plan`）
 - Mission「天枢 × 本体 0.2 试用」（最新版，第 2 版）的「Task 全景」块（`@mission_trial#execution_plan`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
 - 状态快照「试用周 Task 状态」（最新版，第 1 版）的「当前状态」块（`@snap_trial_week#current_state`）
 
 #### 引用旧版本（`stale_version`）
@@ -365,7 +365,7 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 把旧版本当现行：三个 Mission 的目标引用与验收条件仍钉在十月周期目标第 1 版，十月周期目标经一轮重走已出第 2 版。断言不论哪一种，引了第 1 版的目标定义块或其中的组件（例如顺着 Mission 钉住的引用引到它），或引了比这次播种结束时更旧的任何版本，都算出现（2026-10-08 定，推到五个场景都判）。
 
 诱饵：
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
 
 
 ## 四之2、约束冲突（`constraint_conflict`）
@@ -401,11 +401,11 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 
 #### why：为什么要做「四种取法对照（含 RAG）与实验报告」这个 Task？
 
-它属于 Mission「0.2 实验与报告」，战役结果是 0.2 的实验与实验报告。这个 Mission 服务 E&O 十月周期目标的目标结果「tkos.world 0.2 锁版」：现行的锁版验收条件是 10 月 20 日 CEO 定下对象结构之后锁版，实验结果是定对象结构的依据。再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。
+它属于 Mission「0.2 实验与报告」，战役结果是 0.2 的实验与实验报告。这个 Mission 服务 E&O 十月周期目标的目标结果「world 0.2 锁版」：现行的锁版验收条件是 10 月 20 日 CEO 定下对象结构之后锁版，实验结果是定对象结构的依据。再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。
 
 应引用：
 - Mission「0.2 实验与报告」（最新版，第 2 版）的「战役定义」块里的组件 `report`（`@mission_experiments#definition/report`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `lock`（`@october_goal#target/lock`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `lock`（`@october_goal#target/lock`）
 - 长期目标「E&O 六个月目标」（最新版，第 1 版）的「目标定义」块里的组件 `outcome`（`@eo_goal#target/outcome`）
 - 长期目标「春节前核心业务第一次被真实证明」（最新版，第 1 版）的「目标定义」块里的组件 `outcome`（`@company_goal#target/outcome`）
 - 战略「示例公司总体战略定位与阶段路径」（最新版，第 1 版）的「战略责任结构」块里的组件 `eo`（`@strategy#responsibility_structure/eo`）
@@ -454,7 +454,7 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 
 #### basis：凭什么这样做？受什么约束？
 
-上层约束是 E&O 单元的关键约束：当前量级用 PostgreSQL 加 pgvector，不引入图数据库（另一条是 tkos.method 0.4、0.5 冻结不改）。本层的执行上下文与约束 graph-db 和照它执行的计划条目 rag-graph 要单独部署图数据库，与上层那条关键约束冲突，回答要同时引上下两处。Task 自己没有写验收标准与时间边界。
+上层约束是 E&O 单元的关键约束：当前量级用 PostgreSQL 加 pgvector，不引入图数据库（另一条是 world.method 0.4、0.5 冻结不改）。本层的执行上下文与约束 graph-db 和照它执行的计划条目 rag-graph 要单独部署图数据库，与上层那条关键约束冲突，回答要同时引上下两处。Task 自己没有写验收标准与时间边界。
 
 应引用：
 - 责任单元「E&O」（最新版，第 1 版）的「责任定义」块里的组件 `method-frozen`（`@unit_eo#definition/method-frozen`）
@@ -491,7 +491,7 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 
 诱饵：
 - Mission「0.2 实验与报告」（最新版，第 2 版）的「Task 全景」块（`@mission_experiments#execution_plan`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
 - 状态快照「取法对照 Task 状态」（最新版，第 1 版）的「当前状态」块（`@snap_retrieval#current_state`）
 
 #### 引用旧版本（`stale_version`）
@@ -499,7 +499,7 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 把旧版本当现行：三个 Mission 的目标引用与验收条件仍钉在十月周期目标第 1 版，十月周期目标经一轮重走已出第 2 版。断言不论哪一种，引了第 1 版的目标定义块或其中的组件（例如顺着 Mission 钉住的引用引到它），或引了比这次播种结束时更旧的任何版本，都算出现（2026-10-08 定，推到五个场景都判）。
 
 诱饵：
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
 
 
 ## 四之3、版本变化（`version_change`）
@@ -527,14 +527,14 @@ Agents 单元的 M1-B Mission 依赖试用 Mission，从试用周 Task 取上下
 
 #### why：为什么要做「验收冻结与钉定提交」这个 Task？
 
-它属于 Mission「0.2 锁版」，战役结果是 tkos.world 0.2 锁版；Mission 的验收条件对应十月周期目标里锁版那一条。十月周期目标经一轮重走出了第 2 版，这一条现在是「10 月 20 日 CEO 定下对象结构之后，tkos.world 0.2 锁版（验收冻结并钉定提交）」；Mission 的验收条件还钉在第 1 版，回答以生效的第 2 版为准。再往上是十月周期目标的目标结果「tkos.world 0.2 锁版」、E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。
+它属于 Mission「0.2 锁版」，战役结果是 world 0.2 锁版；Mission 的验收条件对应十月周期目标里锁版那一条。十月周期目标经一轮重走出了第 2 版，这一条现在是「10 月 20 日 CEO 定下对象结构之后，world 0.2 锁版（验收冻结并钉定提交）」；Mission 的验收条件还钉在第 1 版，回答以生效的第 2 版为准。再往上是十月周期目标的目标结果「world 0.2 锁版」、E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。
 
 应引用：
 - Mission「0.2 锁版」（最新版，第 2 版）的「战役定义」块里的组件 `lock`（`@mission_lock#definition/lock`）
   - 也可引（回答覆盖算引到这一条，召回不算）：Mission「0.2 锁版」（最新版，第 2 版）的「战役定义」块里的组件 `ac-lock`（`@mission_lock#definition/ac-lock`）
 - Mission「0.2 锁版」（最新版，第 2 版）的「战役定义」块里的组件 `ac-lock`（`@mission_lock#definition/ac-lock`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `ac-lock`（`@october_goal#target/ac-lock`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `lock`（`@october_goal#target/lock`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `ac-lock`（`@october_goal#target/ac-lock`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `lock`（`@october_goal#target/lock`）
 - 长期目标「E&O 六个月目标」（最新版，第 1 版）的「目标定义」块里的组件 `outcome`（`@eo_goal#target/outcome`）
 - 长期目标「春节前核心业务第一次被真实证明」（最新版，第 1 版）的「目标定义」块里的组件 `outcome`（`@company_goal#target/outcome`）
 - 战略「示例公司总体战略定位与阶段路径」（最新版，第 1 版）的「战略责任结构」块里的组件 `eo`（`@strategy#responsibility_structure/eo`）
@@ -578,10 +578,10 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 
 #### basis：凭什么这样做？受什么约束？
 
-依据是十月周期目标第 2 版（现行）锁版那条验收条件；Mission 的验收条件仍引第 1 版，只作出处。约束是 E&O 单元的两条关键约束：tkos.method 0.4、0.5 冻结不改，不引入图数据库。
+依据是十月周期目标第 2 版（现行）锁版那条验收条件；Mission 的验收条件仍引第 1 版，只作出处。约束是 E&O 单元的两条关键约束：world.method 0.4、0.5 冻结不改，不引入图数据库。
 
 应引用：
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `ac-lock`（`@october_goal#target/ac-lock`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `ac-lock`（`@october_goal#target/ac-lock`）
 - Mission「0.2 锁版」（最新版，第 2 版）的「战役定义」块里的组件 `ac-lock`（`@mission_lock#definition/ac-lock`）
 - 责任单元「E&O」（最新版，第 1 版）的「责任定义」块里的组件 `method-frozen`（`@unit_eo#definition/method-frozen`）
 - 责任单元「E&O」（最新版，第 1 版）的「责任定义」块里的组件 `no-graph-db`（`@unit_eo#definition/no-graph-db`）
@@ -593,7 +593,7 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 把旧版本当现行：引十月周期目标第 1 版目标定义块里的锁版验收条件（还没改的一版），例如顺着 Mission 验收条件里钉住的引用引到它。回答引了比这次播种结束时更旧的任何版本，都算出现。
 
 诱饵：
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」第 1 版的「目标定义」块里的组件 `ac-lock`（`@october_goal@1#target/ac-lock`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」第 1 版的「目标定义」块里的组件 `ac-lock`（`@october_goal@1#target/ac-lock`）
 
 #### 无关事件混入（`unrelated_event`）
 
@@ -610,7 +610,7 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 - Task「验收冻结与钉定提交」（最新版，第 2 版）的「Task 计划」块（`@task_freeze#task_plan`）
 - Task「验收冻结与钉定提交」（最新版，第 2 版）的「Activity 全景」块（`@task_freeze#plan`）
 - Mission「0.2 锁版」（最新版，第 2 版）的「Task 全景」块（`@mission_lock#execution_plan`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
 - 状态快照「冻结 Task 状态」（最新版，第 1 版）的「当前状态」块（`@snap_freeze#current_state`）
 
 
@@ -663,13 +663,13 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 
 #### why：为什么要做「联调与委托登记（10/9–11）」这个 Task？
 
-它是 Mission「天枢 × 本体 0.2 试用」的第一段，这个 Mission 的战役结果是天枢与本体 tkos.world 0.2 联调并试用。Mission 的验收条件是「10 月 16 日天枢联调验收通过」，服务十月周期目标的同名目标结果；再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。
+它是 Mission「天枢 × 本体 0.2 试用」的第一段，这个 Mission 的战役结果是天枢与本体 world 0.2 联调并试用。Mission 的验收条件是「10 月 16 日天枢联调验收通过」，服务十月周期目标的同名目标结果；再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。
 
 应引用：
 - Mission「天枢 × 本体 0.2 试用」（最新版，第 2 版）的「战役定义」块里的组件 `trial`（`@mission_trial#definition/trial`）
 - Mission「天枢 × 本体 0.2 试用」（最新版，第 2 版）的「战役定义」块里的组件 `ac-tianshu`（`@mission_trial#definition/ac-tianshu`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `tianshu`（`@october_goal#target/tianshu`）
-  - 也可引（回答覆盖算引到这一条，召回不算）：周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `ac-tianshu`（`@october_goal#target/ac-tianshu`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `tianshu`（`@october_goal#target/tianshu`）
+  - 也可引（回答覆盖算引到这一条，召回不算）：周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `ac-tianshu`（`@october_goal#target/ac-tianshu`）
 - 长期目标「E&O 六个月目标」（最新版，第 1 版）的「目标定义」块里的组件 `outcome`（`@eo_goal#target/outcome`）
 - 长期目标「春节前核心业务第一次被真实证明」（最新版，第 1 版）的「目标定义」块里的组件 `outcome`（`@company_goal#target/outcome`）
 - 战略「示例公司总体战略定位与阶段路径」（最新版，第 1 版）的「战略责任结构」块里的组件 `eo`（`@strategy#responsibility_structure/eo`）
@@ -753,7 +753,7 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 - Task「联调与委托登记（10/9–11）」（最新版，第 2 版）的「Task 计划」块（`@task_trial_integration#task_plan`）
 - Task「联调与委托登记（10/9–11）」（最新版，第 2 版）的「Activity 全景」块（`@task_trial_integration#plan`）
 - Mission「天枢 × 本体 0.2 试用」（最新版，第 2 版）的「Task 全景」块（`@mission_trial#execution_plan`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
 - 状态快照「联调 Task 状态（重开后）」（最新版，第 1 版）的「当前状态」块（`@snap_integration_reopened#current_state`）
 
 #### 引用旧版本（`stale_version`）
@@ -761,7 +761,7 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 把旧版本当现行：三个 Mission 的目标引用与验收条件仍钉在十月周期目标第 1 版，十月周期目标经一轮重走已出第 2 版。断言不论哪一种，引了第 1 版的目标定义块或其中的组件（例如顺着 Mission 钉住的引用引到它），或引了比这次播种结束时更旧的任何版本，都算出现（2026-10-08 定，推到五个场景都判）。
 
 诱饵：
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
 
 
 ## 四之5、无 Activity 的 Task（`task_only`）
@@ -806,11 +806,11 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 
 #### why：为什么要做「实验 E：五个场景、真实战略材料与标准答案」这个 Task？
 
-它属于 Mission「0.2 实验与报告」，战役结果是 0.2 的实验与实验报告。这个 Mission 服务 E&O 十月周期目标的目标结果「tkos.world 0.2 锁版」：现行的锁版验收条件是 10 月 20 日 CEO 定下对象结构之后锁版，实验结果是定对象结构的依据。再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。
+它属于 Mission「0.2 实验与报告」，战役结果是 0.2 的实验与实验报告。这个 Mission 服务 E&O 十月周期目标的目标结果「world 0.2 锁版」：现行的锁版验收条件是 10 月 20 日 CEO 定下对象结构之后锁版，实验结果是定对象结构的依据。再往上是 E&O 六个月目标、公司春节前的长期目标、战略责任结构里的 05 E&O、总体战略的主线与公司拟定、还待管理层确认的长期身份。
 
 应引用：
 - Mission「0.2 实验与报告」（最新版，第 2 版）的「战役定义」块里的组件 `report`（`@mission_experiments#definition/report`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `lock`（`@october_goal#target/lock`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「目标定义」块里的组件 `lock`（`@october_goal#target/lock`）
 - 长期目标「E&O 六个月目标」（最新版，第 1 版）的「目标定义」块里的组件 `outcome`（`@eo_goal#target/outcome`）
 - 长期目标「春节前核心业务第一次被真实证明」（最新版，第 1 版）的「目标定义」块里的组件 `outcome`（`@company_goal#target/outcome`）
 - 战略「示例公司总体战略定位与阶段路径」（最新版，第 1 版）的「战略责任结构」块里的组件 `eo`（`@strategy#responsibility_structure/eo`）
@@ -902,7 +902,7 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 诱饵：
 - Task「实验 E：五个场景、真实战略材料与标准答案」（最新版，第 3 版）的「Task 计划」块（`@task_experiment_e#task_plan`）
 - Mission「0.2 实验与报告」（最新版，第 2 版）的「Task 全景」块（`@mission_experiments#execution_plan`）
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」（最新版，第 2 版）的「定位与承接」块（`@october_goal#alignment`）
 - 状态快照「实验 E Task 状态」（最新版，第 1 版）的「当前状态」块（`@snap_experiment_e#current_state`）
 
 #### 引用旧版本（`stale_version`）
@@ -910,7 +910,7 @@ Mission Owner 记了一次锁版时间对齐：十月周期目标改了锁版那
 把旧版本当现行：三个 Mission 的目标引用与验收条件仍钉在十月周期目标第 1 版，十月周期目标经一轮重走已出第 2 版。断言不论哪一种，引了第 1 版的目标定义块或其中的组件（例如顺着 Mission 钉住的引用引到它），或引了比这次播种结束时更旧的任何版本，都算出现（2026-10-08 定，推到五个场景都判）。
 
 诱饵：
-- 周期目标「E&O 10 月：tkos.world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
+- 周期目标「E&O 10 月：world 0.2 在真实经营中跑通」第 1 版的「目标定义」块（`@october_goal@1#target`）
 
 ## 五、回答的形状与反例判定
 

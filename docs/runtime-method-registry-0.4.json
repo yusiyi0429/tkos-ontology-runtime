@@ -64,7 +64,7 @@
     "StrategyUpdateProposal"
   ],
   "readonly_compat": [
-    "tkos.method/0.4"
+    "world.method/0.4"
   ],
   "notes": "Method 0.4 formal human governance; explicit per-scope registration required."
 }

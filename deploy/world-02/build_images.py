@@ -154,7 +154,7 @@ def check_image_name(image: str, version: str, arch: str, commit: str) -> None:
 # 镜像里必须带上、且与提交源码逐字节一致的 0.2 安装材料（install-profile、set-registry 要读）。
 WORLD_02_DOCS = {
     "/opt/world-ontology/docs/contracts/world-profile-0.2.json": "docs/contracts/world-profile-0.2.json",
-    "/opt/world-ontology/docs/contracts/tkos-world-0.2.md": "docs/contracts/tkos-world-0.2.md",
+    "/opt/world-ontology/docs/contracts/world-0.2.md": "docs/contracts/world-0.2.md",
     "/opt/world-ontology/docs/contracts/world-registry-0.2.json": "docs/contracts/world-registry-0.2.json",
     "/opt/world-ontology/docs/runtime-world-support-0.2.json": "docs/runtime-world-support-0.2.json",
 }
@@ -163,7 +163,7 @@ PROBE = """
 import hashlib, json, sys
 from memory_service_runtime.governed.protocol import SUPPORTED_PROTOCOL_CONTRACTS
 print(json.dumps({"docs": {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sys.argv[1:]},
-                  "world_0_2_supported": ("tkos.world", "tkos.world/0.2") in SUPPORTED_PROTOCOL_CONTRACTS}))
+                  "world_0_2_supported": ("world", "world/0.2") in SUPPORTED_PROTOCOL_CONTRACTS}))
 """
 
 
@@ -340,7 +340,7 @@ def main() -> None:
         if saver.wait():
             raise RuntimeError("DOCKER_SAVE_FAILED")
 
-    manifest = {"schema_version": "tkos.world-ontology-build/3", "release": args.release, "commit": commit, "tag": tag,
+    manifest = {"schema_version": "world-ontology-build/3", "release": args.release, "commit": commit, "tag": tag,
                 "architecture": args.arch,
                 "version": version, "build_date": build_date, "images": images,
                 "world_0_2_docs_sha256": expected, "world_0_2_supported": True,

@@ -47,7 +47,7 @@ def packet(flow, complete, *, partial=True):
     if partial and complete < len(flow.customer_ids):
         events.append({'event_id': uid(), 'client_id': flow.customer_ids[complete],
                        'event_type': 'onboarding_completion_event', 'occurred_at': occurred})
-    return {'schema_version': 'tkos.synthetic.customer-events/0.1', 'record_origin': 'synthetic',
+    return {'schema_version': 'world.synthetic.customer-events/0.1', 'record_origin': 'synthetic',
             'company_reference_ref': deepcopy(flow.company_ref), 'period_id': flow.f['period_id'], 'events': events}
 
 

@@ -1,4 +1,4 @@
-"""tkos.world/0.2 的指派与 Task、Activity 生命周期动作（票 #53，契约第 9、10.5、10.6、11 节；不连数据库）。
+"""world/0.2 的指派与 Task、Activity 生命周期动作（票 #53，契约第 9、10.5、10.6、11 节；不连数据库）。
 
 HTTP 路径（每格一条、拒绝与库快照、Agent 验收、撤回）在 acceptance/world_v02 的 assign_lifecycle 场景里。
 """
@@ -73,7 +73,7 @@ def test_a_lifecycle_action_outside_its_parameters_is_refused(params):
 
 
 # ------------------------------------------------------------------ 请求信封
-def _request(action, params, contract="tkos.world/0.2", target=True):
+def _request(action, params, contract="world/0.2", target=True):
     body = {"action_type": action, "idempotency_key": "world-v02-lifecycle-0001", "reason": "Synthetic lifecycle",
             "contract_version": contract, "params": params, "expected_versions": []}
     if target:
@@ -88,7 +88,7 @@ def test_a_lifecycle_action_lands_on_a_target_and_parses_under_0_2(action):
     with pytest.raises(ValueError):
         ActionRequest.model_validate(_request(action, {}, target=False))
     with pytest.raises(ValueError):  # 0.1 没有这些动作
-        ActionRequest.model_validate(_request(action, {}, contract="tkos.world/0.1"))
+        ActionRequest.model_validate(_request(action, {}, contract="world/0.1"))
 
 
 def test_an_assignment_parses_under_the_version_it_declares():
@@ -97,4 +97,4 @@ def test_an_assignment_parses_under_the_version_it_declares():
     assert type(ActionRequest.model_validate(_request("world_assign", {"principal_id": PID})).params) \
         is models.WorldV02AssignParams
     assert type(ActionRequest.model_validate(_request("world_assign", {"principal_id": PID},
-                                                      contract="tkos.world/0.1")).params) is V01
+                                                      contract="world/0.1")).params) is V01

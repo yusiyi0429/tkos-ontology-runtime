@@ -281,23 +281,23 @@ CONTROL = {"lab": " --entrypoint world-control migrate ", "app": " control "}
 
 @pytest.mark.parametrize("target", ["lab", "app"])
 def test_the_install_step_installs_the_materials_of_the_version_asked_for(tmp_path, target) -> None:
-    code, calls, output = install_step(tmp_path, "tkos.world/0.3", "", contract="tkos.world/0.3", target=target)
+    code, calls, output = install_step(tmp_path, "world/0.3", "", contract="world/0.3", target=target)
     assert code == 0, output
     installs = [call.split(CONTROL[target], 1)[1] for call in calls if CONTROL[target] in call and " status " not in call]
     assert [call.split()[0] for call in installs] == ["install-profile", "install-policy", "set-registry",
                                                       "install-activation-policy"]
-    assert all("world-02（tkos.world/0.3）：T" in call for call in installs)
-    assert "contracts/world-profile-0.3.json" in installs[0] and "contracts/tkos-world-0.3.md" in installs[0]
+    assert all("world-02（world/0.3）：T" in call for call in installs)
+    assert "contracts/world-profile-0.3.json" in installs[0] and "contracts/world-0.3.md" in installs[0]
     assert "contracts/world-registry-0.3.json" in installs[0]
-    assert ("--contract-version tkos.world/0.3 --content-json /opt/world-ontology/docs/runtime-world-support-0.3.json"
+    assert ("--contract-version world/0.3 --content-json /opt/world-ontology/docs/runtime-world-support-0.3.json"
             in installs[2])
 
 
 @pytest.mark.parametrize(("recorded", "status_default", "contract", "says"), [
-    ("tkos.world/0.2", "tkos.world/0.2", "tkos.world/0.3", "两者不一致"),        # ids.json 记的不是这次要装的
-    ("tkos.world/0.2", "tkos.world/0.3", None, "多半已用 upgrade-world 升级"),   # 升级过的 scope 重跑第 5 步
-    ("tkos.world/0.2", "tkos.world/0.3", "tkos.world/0.3", "两者不一致"),
-    ("tkos.world/0.2", "", "tkos.world/0.4", "只能是"),
+    ("world/0.2", "world/0.2", "world/0.3", "两者不一致"),        # ids.json 记的不是这次要装的
+    ("world/0.2", "world/0.3", None, "多半已用 upgrade-world 升级"),   # 升级过的 scope 重跑第 5 步
+    ("world/0.2", "world/0.3", "world/0.3", "两者不一致"),
+    ("world/0.2", "", "world/0.4", "只能是"),
 ])
 @pytest.mark.parametrize("target", ["lab", "app"])
 def test_the_install_step_refuses_to_switch_a_scope_back_or_sideways(tmp_path, recorded, status_default, contract,
@@ -310,14 +310,14 @@ def test_the_install_step_refuses_to_switch_a_scope_back_or_sideways(tmp_path, r
 @pytest.mark.parametrize("target", ["lab", "app"])
 def test_added_domains_are_installed_with_the_version_their_policy_names(tmp_path, target) -> None:
     pending = {"D3": {"action_roles": {"world_start": ["CEO"]}, "notes": "n"},
-               "D4": {"action_roles": {"world_start": ["CEO"]}, "contract_version": "tkos.world/0.3", "notes": "n"}}
-    code, calls, output = install_step(tmp_path, "tkos.world/0.2", "", pending=pending, script="add-domains.sh",
+               "D4": {"action_roles": {"world_start": ["CEO"]}, "contract_version": "world/0.3", "notes": "n"}}
+    code, calls, output = install_step(tmp_path, "world/0.2", "", pending=pending, script="add-domains.sh",
                                        target=target)
     assert code == 0, output
     installs = [call for call in calls if " install-activation-policy " in call]
     assert all(CONTROL[target] in call for call in installs)
-    assert [call.rsplit("--reason ", 1)[1] for call in installs] == ["world-02（tkos.world/0.2）：T：追加域",
-                                                                     "world-02（tkos.world/0.3）：T：追加域"]
+    assert [call.rsplit("--reason ", 1)[1] for call in installs] == ["world-02（world/0.2）：T：追加域",
+                                                                     "world-02（world/0.3）：T：追加域"]
 
 
 # 四个运维脚本：在一次性 migrate 容器里跑的 Python 脚本、清单的变量名，以及它们接着调的控制面子命令（按顺序）。
@@ -328,7 +328,7 @@ OPS = {
     "add-domains.sh": ("add_domains.py", "ADD", ["install-activation-policy"]),
     "change-roles.sh": ("change_roles.py", "CHANGE", []),
 }
-OPS_IDS = {"scope_id": "S", "tenant_id": "T", "contract_version": "tkos.world/0.2", "domains": {"company": "D1"},
+OPS_IDS = {"scope_id": "S", "tenant_id": "T", "contract_version": "world/0.2", "domains": {"company": "D1"},
            "principals": {"ceo": {"principal_id": "P", "type": "human"}}}
 LAB_ENV = "POSTGRES_DB=db\nPOSTGRES_OWNER_USER=owner\nPOSTGRES_OWNER_PASSWORD=pw\n"
 
@@ -483,13 +483,13 @@ def test_the_scope_policy_for_0_3_is_what_the_upgrade_command_switches_a_0_2_one
     fresh = provision.scope_policy(load("0.3"), "n")
     switched = world_v03_upgrade.creation_policy(provision.scope_policy(load("0.2"), "n"))
     assert {k: v for k, v in fresh.items() if k != "notes"} == {k: v for k, v in switched.items() if k != "notes"}
-    assert (fresh["default_contract_version"], fresh["default_profile_ref"]["revision"]) == ("tkos.world/0.3", "0.3.0")
+    assert (fresh["default_contract_version"], fresh["default_profile_ref"]["revision"]) == ("world/0.3", "0.3.0")
 
 
 def test_the_scope_policy_defaults_to_world_0_2_and_pins_its_profile() -> None:
     profile = json.loads((ROOT / "docs/contracts/world-profile-0.2.json").read_text(encoding="utf-8"))
     policy = provision.scope_policy(profile, "n")
-    assert (policy["default_protocol"], policy["default_contract_version"]) == ("tkos.world", "tkos.world/0.2")
+    assert (policy["default_protocol"], policy["default_contract_version"]) == ("world", "world/0.2")
     assert policy["default_profile_ref"] == {"profile_id": profile["profile_id"], "revision": profile["revision"]}
     assert policy["allow_legacy_create"] is False and policy["experimental"] is True
     with pytest.raises(ValueError):
@@ -545,12 +545,12 @@ def smoke_for(tmp_path, recorded=None, items=()):
 
 
 @pytest.mark.parametrize(("recorded", "items", "given", "expected"), [
-    ("tkos.world/0.2", ["tkos.world/0.3"], None, "tkos.world/0.3"),   # 升级过的 scope：按对象绑定的版本
-    ("tkos.world/0.2", ["tkos.world/0.2"], None, "tkos.world/0.2"),
-    ("tkos.world/0.3", [], None, "tkos.world/0.3"),                   # 刚按 0.3 供给、还没有对象：ids.json
-    (None, [], None, "tkos.world/0.2"),                                # 以前的 ids.json 都是 0.2
-    ("tkos.world/0.2", [], "tkos.world/0.3", "tkos.world/0.3"),       # 升级过、还没有对象：要写明
-    ("tkos.world/0.2", ["tkos.world/0.3"], "tkos.world/0.3", "tkos.world/0.3"),
+    ("world/0.2", ["world/0.3"], None, "world/0.3"),   # 升级过的 scope：按对象绑定的版本
+    ("world/0.2", ["world/0.2"], None, "world/0.2"),
+    ("world/0.3", [], None, "world/0.3"),                   # 刚按 0.3 供给、还没有对象：ids.json
+    (None, [], None, "world/0.2"),                                # 以前的 ids.json 都是 0.2
+    ("world/0.2", [], "world/0.3", "world/0.3"),       # 升级过、还没有对象：要写明
+    ("world/0.2", ["world/0.3"], "world/0.3", "world/0.3"),
 ])
 def test_the_full_smoke_follows_the_scope_contract_version(tmp_path, recorded, items, given, expected) -> None:
     run, asked = smoke_for(tmp_path, recorded, items)
@@ -558,9 +558,9 @@ def test_the_full_smoke_follows_the_scope_contract_version(tmp_path, recorded, i
     assert asked == [("GET", "/v1/world/objects?limit=1", "ceo")]
 
 
-@pytest.mark.parametrize(("items", "given"), [(["tkos.world/0.3"], "tkos.world/0.2"), (["tkos.world/0.1"], None)])
+@pytest.mark.parametrize(("items", "given"), [(["world/0.3"], "world/0.2"), (["world/0.1"], None)])
 def test_the_full_smoke_stops_on_a_version_it_cannot_follow(tmp_path, items, given) -> None:
-    run, _ = smoke_for(tmp_path, "tkos.world/0.2", items)
+    run, _ = smoke_for(tmp_path, "world/0.2", items)
     with pytest.raises(SystemExit):
         run.follow_scope(given)
 
@@ -591,7 +591,7 @@ from world_mcp.tools_v03 import TOOLS as V03_TOOLS
 
 
 async def list_tools(ctx, params):
-    names = V03_TOOLS if version == "tkos.world/0.3" else V02_TOOLS
+    names = V03_TOOLS if version == "world/0.3" else V02_TOOLS
     return types.ListToolsResult(tools=[types.Tool(name=name, input_schema={"type": "object"}) for name in names])
 
 
@@ -613,8 +613,8 @@ anyio.run(serve)
 
 
 def test_the_mcp_cli_part_has_the_cli_and_the_mcp_server_follow_the_scope(tmp_path, monkeypatch) -> None:
-    run, _ = smoke_for(tmp_path, "tkos.world/0.3", ["tkos.world/0.3"])
-    assert run.follow_scope() == "tkos.world/0.3"
+    run, _ = smoke_for(tmp_path, "world/0.3", ["world/0.3"])
+    assert run.follow_scope() == "world/0.3"
     activity = "00000000-0000-4000-8000-0000000000a1"
 
     def answer(method, path, body=None, who=None):
@@ -634,7 +634,7 @@ def test_the_mcp_cli_part_has_the_cli_and_the_mcp_server_follow_the_scope(tmp_pa
     launches = tmp_path / "launches.jsonl"
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_LAUNCHES", str(launches))
-    monkeypatch.setenv("FAKE_SCOPE_VERSION", "tkos.world/0.3")
+    monkeypatch.setenv("FAKE_SCOPE_VERSION", "world/0.3")
     run.mcp_cli(activity)  # 每一项检查都过；不过就以 1 退出
     assert [json.loads(line) for line in launches.read_text(encoding="utf-8").splitlines()] == [
         *[{"program": "world", "contract_version": "auto"}] * 3,

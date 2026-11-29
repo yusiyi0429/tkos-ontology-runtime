@@ -20,9 +20,9 @@ V05_ACTIONS = list(json.loads((ROOT / 'docs/runtime-method-registry-0.5.json').r
 
 def seed_v05(env, path: Path, label: str):
     fixture = seed_v04(env, path, label)
-    fixture['contract_version'] = 'tkos.method/0.5'
+    fixture['contract_version'] = 'world.method/0.5'
     with psycopg.connect(env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (fixture['scope_id'],))
         conn.execute('SELECT scope_id FROM gov_scopes WHERE scope_id=%s FOR UPDATE', (fixture['scope_id'],))
@@ -57,11 +57,11 @@ def register_v05(h, source, f):
     common = ['--scope-id', f['scope_id'], '--reason', 'Synthetic Method 0.5 independent API acceptance']
     adapter.cli('method-v05-profile-' + tag, [
         'install-profile', *common, '--profile-json', str(profile_path),
-        '--contract-file', str(ROOT / 'docs/contracts/tkos-method-0.5.md'),
+        '--contract-file', str(ROOT / 'docs/contracts/method-0.5.md'),
         '--ontology-registry-file', str(ROOT / 'docs/contracts/ontology-registry-0.7.json'),
     ], expected_exit=0)
     policy = {
-        'default_protocol': 'tkos.method', 'default_contract_version': 'tkos.method/0.5',
+        'default_protocol': 'world.method', 'default_contract_version': 'world.method/0.5',
         'allow_legacy_create': False, 'record_origin': 'synthetic',
         'default_profile_ref': {'profile_id': profile['profile_id'], 'revision': profile['revision']},
         'experimental': True, 'notes': 'Synthetic Method 0.5 fixture; no production authorization',
@@ -70,7 +70,7 @@ def register_v05(h, source, f):
     private_json(policy_file, policy)
     adapter.cli('method-v05-policy-' + tag, ['install-policy', *common, '--content-json', str(policy_file)], expected_exit=0)
     adapter.cli('method-v05-registry-' + tag, [
-        'set-registry', *common, '--protocol-id', 'tkos.method',
-        '--contract-version', 'tkos.method/0.5', '--content-json', str(registry_path),
+        'set-registry', *common, '--protocol-id', 'world.method',
+        '--contract-version', 'world.method/0.5', '--content-json', str(registry_path),
     ], expected_exit=0)
     return profile

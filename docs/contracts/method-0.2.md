@@ -1,4 +1,4 @@
-# tkos.method/0.2 — 生命周期与页面阶段对照契约
+# world.method/0.2 — 生命周期与页面阶段对照契约
 
 状态：实现与独立验收中；不是已发布能力。来源为 2026-09-15 读取的 [四张生命周期图](https://example.feishu.cn/docx/Jzb2drkZOopQk9x2vipcde9HnFc)及本轮用户确认。Clark 由伙伴维护，本仓只交付 Runtime、契约和验收材料。
 
@@ -25,7 +25,7 @@
 | 轻量材料充分 | ResearchBrief / StrategicIssue | m1a_confirm_brief | CEO 本人 | 指定材料可进入会议，修改后失效 |
 | 深入研究 | Memo / Plan / Report | 既有澄清、计划、报告、退回和预审动作 | 沿用 DRI、CEO、Agent 职责 | 分析与质量检查 |
 | 准备及多轮会议 | MeetingRound | m1a_open_meeting | 已指派 DRI 本人 | 锁定轻量已确认材料或深入研究已预审报告 |
-| 已阅、开会、结束、发布单份会议稿 | tkos.workspace 场景 | read / meeting_start / meeting_finish / meeting_publish | 场景授权人员/负责人 | formal_effect=none |
+| 已阅、开会、结束、发布单份会议稿 | world.workspace 场景 | read / meeting_start / meeting_finish / meeting_publish | 场景授权人员/负责人 | formal_effect=none |
 | 双 Agent 纪要、差异核对 | MeetingMinutes | 既有 publish/reconcile/confirm_minutes | Agent 起草收拢；DRI 本人确认 | 精确最终纪要，不自动形成 Agreement |
 | Agreement | StrategicAgreement | m1a_confirm_agreement | CEO 本人 | 正式共识；后续战略更新必须另行确认 |
 | 事实记录与修正 | BusinessFact | m1b_record_fact / m1b_correct_fact | 现有授权身份 | 事实与修正关系，原始证据不改写 |

@@ -13,7 +13,7 @@ from uuid import uuid4
 from memory_service_runtime.governed import control
 from tests.test_world_v03_lifecycle_db import DOCS, World, _run
 
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 
 
 def upgrade(ids: dict, tmp: Path | None = None) -> list[str]:

@@ -19,7 +19,7 @@ from memory_service_runtime.governed import world_v03_upgrade as upgrade
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 _spec = importlib.util.spec_from_file_location("world_02_provision", ROOT / "deploy" / "world-02" / "provision.py")
 provision = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(provision)
@@ -50,14 +50,14 @@ def test_the_activation_policy_follows_the_provisioning_rule_and_names_0_3():
 
 
 def test_a_creation_policy_switches_only_its_default_contract_and_profile():
-    previous = {"default_protocol": "tkos.world", "default_contract_version": V02, "allow_legacy_create": False,
+    previous = {"default_protocol": "world", "default_contract_version": V02, "allow_legacy_create": False,
                 "record_origin": "synthetic", "experimental": True, "notes": "world-02",
-                "default_profile_ref": {"profile_id": "urn:tkos:world", "revision": "0.2.0"}}
+                "default_profile_ref": {"profile_id": "urn:world", "revision": "0.2.0"}}
     switched = upgrade.creation_policy(previous)
     assert {key for key in previous if switched[key] != previous[key]} == {
         "default_contract_version", "default_profile_ref", "notes"}
     assert switched["default_contract_version"] == V03
-    assert switched["default_profile_ref"] == {"profile_id": "urn:tkos:world", "revision": "0.3.0"}
+    assert switched["default_profile_ref"] == {"profile_id": "urn:world", "revision": "0.3.0"}
     assert switched["notes"].startswith("world-02；")
     assert upgrade.creation_policy({**previous, "notes": ""})["notes"] == f"upgrade-world 原地升级到 {V03}"
     protocol.PolicyContent.model_validate(switched)
@@ -111,5 +111,5 @@ def test_the_command_line_is_the_one_fixed_by_the_contract(monkeypatch, capsys):
 
 def test_only_0_3_is_a_target():
     with pytest.raises(control.ControlError) as refused:
-        control.upgrade_world(None, SimpleNamespace(scope_id="s-1", to="tkos.world/0.4", dry_run=True, actor="test"))
+        control.upgrade_world(None, SimpleNamespace(scope_id="s-1", to="world/0.4", dry_run=True, actor="test"))
     assert refused.value.code == "PROTOCOL_NOT_SUPPORTED"

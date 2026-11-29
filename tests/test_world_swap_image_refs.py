@@ -48,7 +48,7 @@ def new_manifest(path: Path, release: str = "20261112.1", *, version: str | None
         images[role] = {"tag": f"{repository}:{tag}", "id": image_id,
                         "reference": f"{repository}:{tag}@{image_id}" if by_version else f"{repository}@{image_id}",
                         "architecture": "amd64", "version": version}
-    manifest = {"schema_version": "tkos.world-ontology-build/3", "release": release,
+    manifest = {"schema_version": "world-ontology-build/3", "release": release,
                 "tag": f"{release}-amd64", "architecture": "amd64", "images": images}
     if version is not None:
         manifest["version"] = version
@@ -57,10 +57,10 @@ def new_manifest(path: Path, release: str = "20261112.1", *, version: str | None
 
 
 def legacy_manifest(path: Path, release: str = "20261111.2") -> Path:
-    """11/11 那版 build_images.py 写的清单（tkos.world-02-build/2），线上现在跑的就是它。"""
+    """11/11 那版 build_images.py 写的清单（world-02-build/2），线上现在跑的就是它。"""
     images = {role: {"tag": f"world-ontology/ontology-{role}:world-02-{release}-amd64", "id": image_id, "architecture": "amd64"}
               for role, image_id in (("runtime", RUNTIME_ID), ("worker", WORKER_ID))}
-    path.write_text(json.dumps({"schema_version": "tkos.world-02-build/2", "release": release,
+    path.write_text(json.dumps({"schema_version": "world-02-build/2", "release": release,
                                 "tag": f"world-02-{release}-amd64", "architecture": "amd64", "images": images}),
                     encoding="utf-8")
     return path

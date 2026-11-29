@@ -1,4 +1,4 @@
-"""world-mcp 的 0.3 Agent 面（票 #175）：WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时，用 mcp 客户端
+"""world-mcp 的 0.3 Agent 面（票 #175）：WORLD_CONTRACT_VERSION 选 world/0.3 或 auto 时，用 mcp 客户端
 经 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同的五读八写）另加锁版契约之外的读：事件
@@ -29,7 +29,7 @@ from world_mcp import tools_v02, tools_v03  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = json.loads((ROOT / "docs/contracts/world-registry-0.3.json").read_text())
 REGISTRY_V02 = json.loads((ROOT / "docs/contracts/world-registry-0.2.json").read_text())
-V01, V02, V03, AUTO = "tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3", "auto"
+V01, V02, V03, AUTO = "world/0.1", "world/0.2", "world/0.3", "auto"
 DELIVERED = "dc5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 # 升级时停在已交付、此后还没有 0.3 的事件：生命周期按对照表是进行中，带 upgraded_from（契约 0.3 第 1.3 节）。
 UPGRADED = {"status": "in_progress", "display_name": "进行中", "event_id": DELIVERED,
@@ -45,7 +45,7 @@ OUTSIDE = {item["action"] for item in REGISTRY["actions"] if not item["agent_fac
 # 契约之外的非业务写入工具（ADR-0012），只在 0.3 的面上。
 BEYOND = {"world_find_events", "world_pending_gates", "world_get_connection", "world_prepare_record", "world_get_action_receipt",
           "world_get_company_context", "world_get_roster"}
-COMPANY_CONTEXT = {"interface_version": "tkos.world-company-context/0.1", "scope": {"scope_id": AGENT},
+COMPANY_CONTEXT = {"interface_version": "world-company-context/0.1", "scope": {"scope_id": AGENT},
                    "observed_at": "2026-11-02T01:00:00Z",
                    "context_pack": {"markdown": "跨人进展正文；普通快照未经确认。", "chars": 19, "max_chars": 60000,
                                     "materials": [{"ref": f"{TASK}@3", "title": "真实读到的 Task", "blocks": [
@@ -96,7 +96,7 @@ class FakeApi(FakeApiV02):
         if path == "/v1/world/company-context":
             return 200, COMPANY_CONTEXT
         if path == "/v1/world/roster":
-            return 200, {"interface_version": "tkos.world-roster/0.1", "domains": [], "principals": [], "assignments": []}
+            return 200, {"interface_version": "world-roster/0.1", "domains": [], "principals": [], "assignments": []}
         if path == f"/v1/action-receipts/{EVENT}":
             return 200, {"receipt": {"receipt_id": EVENT, "action_type": "world_record_event", "status": "committed",
                                      "actor_id": AGENT, "result": {"event_id": EVENT}}, "effects": []}
@@ -344,7 +344,7 @@ def test_auto_checks_the_credential_before_it_asks_for_the_scope_version(api, tm
 
 
 @pytest.mark.parametrize("listed, said", [
-    ((200, {"items": [], "next_cursor": None}), "no object bound to tkos.world/0.2 or tkos.world/0.3"),
+    ((200, {"items": [], "next_cursor": None}), "no object bound to world/0.2 or world/0.3"),
     ((200, {"items": [{**HEADER, "contract_version": V01}], "next_cursor": None}), "no object bound to"),
     ((200, "not json"), "no object bound to"),
     ((404, {"detail": "Not Found"}), "answered HTTP 404"),
@@ -371,7 +371,7 @@ def test_a_pinned_version_does_not_ask_for_the_scope_version(api, tmp_path, vers
     assert len(tools) == count and api.requests == []
 
 
-@pytest.mark.parametrize("version", ["tkos.world/0.4", "AUTO", "Auto", "0.3", "tkos.world/auto"])
+@pytest.mark.parametrize("version", ["world/0.4", "AUTO", "Auto", "0.3", "world/auto"])
 def test_an_unknown_contract_version_stops_the_server_at_start(version, tmp_path):
     run = _start("http://127.0.0.1:9", tmp_path, version)
     assert run.returncode == 2, run.stderr[-500:]

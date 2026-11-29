@@ -79,8 +79,8 @@ def read_corpus(client) -> dict[str, Any]:
             break
     objects, events = [], {}
     for head in heads:
-        if head['contract_version'] != 'tkos.world/0.2':
-            raise ValueError(f"only tkos.world/0.2 objects are read, not {head['contract_version']}")
+        if head['contract_version'] != 'world/0.2':
+            raise ValueError(f"only world/0.2 objects are read, not {head['contract_version']}")
         objects.append(client.json('GET', f"/v1/world/objects/{head['object_id']}"))
         for event in client.json('GET', f"/v1/world/objects/{head['object_id']}/events")['events']:
             events[event['event_id']] = event

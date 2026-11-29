@@ -1,4 +1,4 @@
-"""tkos.world/0.2 的取上下文（票 #56、#64、#70，契约第 15.3 节）：组件级引用与事件引用，0.2 的生命周期、正式内容、快照外壳
+"""world/0.2 的取上下文（票 #56、#64、#70，契约第 15.3 节）：组件级引用与事件引用，0.2 的生命周期、正式内容、快照外壳
 与责任人；六问覆盖、检索计划与落表沿用 0.1（票 #25）。#64 第一段：单元长期目标沿 goal_ref 多取一跳到
 公司级长期目标，Why 追到公司级长期目标、Strategy 与 Company；Markdown 开头是六问指引、以六问为节；事件行写出
 记录者、被代记的人与被指派者。#70：默认预算 100000 字符；裁剪保护 Why 链（补 48）；每对象事件上限不计当前对象
@@ -27,7 +27,7 @@ from memory_service_runtime.governed import world_v02_registry as registry
 from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.world_common import WorldContextRequest, moment
 
-V02 = "tkos.world/0.2"
+V02 = "world/0.2"
 
 
 # ------------------------------------------------------------ pure: coverage
@@ -1216,7 +1216,7 @@ def test_the_context_endpoint_serves_each_object_under_the_contract_it_is_bound_
     target 分派（scope 没有读策略）。"""
     from memory_service_runtime.governed import db, routes, world_read_policy, world_v03_readers
     v01, v02, elsewhere = uid(101), uid(102), uid(103)
-    bound = {v01: "tkos.world/0.1", v02: V02}
+    bound = {v01: "world/0.1", v02: V02}
 
     @contextmanager
     def transaction(token):

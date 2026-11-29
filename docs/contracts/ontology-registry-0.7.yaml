@@ -1,27 +1,27 @@
-# TKOS 本体登记（草案）v0.7
-# 把《TKOS 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》写成机器可读：一级对象、关系、人工门、不进矩阵的项、待定问题。
-# 0.7.1：为 tkos.method/0.5 补 runtime_0_5（交付后的目标状态），JSON 导出后钉进 method-profile-0.5.json 的 ontology_registry_ref。
+# World 本体登记（草案）v0.7
+# 把《World 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》写成机器可读：一级对象、关系、人工门、不进矩阵的项、待定问题。
+# 0.7.1：为 world.method/0.5 补 runtime_0_5（交付后的目标状态），JSON 导出后钉进 method-profile-0.5.json 的 ontology_registry_ref。
 # 用途：① 文档的 A1 / A2 / 表 B 以后从这里生成；② 测试断言它与运行时模型、数据库 CHECK 约束一致；
 #       ③ 0.5 契约的关系投影表按这里的 relations 派生。它不改变任何运行时语义。
 # 冻结方式：status 改为 frozen，用 scripts/export_ontology_registry.py 导出 JSON，钉的是导出文件字节的 SHA-256
-#（不是 tkos-json-v1 规范化摘要），写进 method-profile-0.5.json（即 gov_method_profile_revisions.content）的 ontology_registry_ref。
-registry_id: tkos.ontology-registry
+#（不是 world-json-v1 规范化摘要），写进 method-profile-0.5.json（即 gov_method_profile_revisions.content）的 ontology_registry_ref。
+registry_id: world.ontology-registry
 revision: "0.7.1"
 status: draft
 checked_date: "2026-09-22"
 based_on:
-  section: 《TKOS 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》，docx KuU8d7rq6oozKDxtZqkcHI0nnJa，revision 3；前一版第八节 v0.6 留在评审汇总 docx NpMCdkhOKoYIsPxOXfUcqnOQnPf（revision 190），会上评论附在那里
-  inventory: TKOS Method Artifact Master Inventory v0.8（方法负责人确认即 v0.8.1），wiki bitable V3sTbyCzPaKhIUs8GOacVcXSnec，六页签
+  section: 《World 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》，docx KuU8d7rq6oozKDxtZqkcHI0nnJa，revision 3；前一版第八节 v0.6 留在评审汇总 docx NpMCdkhOKoYIsPxOXfUcqnOQnPf（revision 190），会上评论附在那里
+  inventory: World Method Artifact Master Inventory v0.8（方法负责人确认即 v0.8.1），wiki bitable V3sTbyCzPaKhIUs8GOacVcXSnec，六页签
   methods: [M1-A v3.1, M1-B v5.1, M2 v3.1, M3 v1.2, MF v1.1]
-  discussion_draft: 《TKOS 本体业务语义与数据对象讨论稿》v0.3，docx V9QTdbEAuokgohxSJSvcGwGPn6b，revision 9
+  discussion_draft: 《World 本体业务语义与数据对象讨论稿》v0.3，docx V9QTdbEAuokgohxSJSvcGwGPn6b，revision 9
   meeting: 9/22 14:00 内部对齐会（斯一、方法负责人、研发负责人），妙记 obcn_example_minutes_id；会上评审汇总文档的评论 7688238641633561572（方法负责人，PCO 补 Expected LT Progress Advance）与 7688240234856827849 / 7688241714342988728 / 7688242121442069468 / 7688242588582824910（斯一）
   product_spec: 《M1B L5 需求文档》3.1 到 3.13，只取字段形状；方法负责人 9/22 会上说产品 L5 目前没有，不作为对齐对象
-  runtime_contract: tkos.method/0.4（对照用，登记不改它）
+  runtime_contract: world.method/0.4（对照用，登记不改它）
 conventions:
   ids: 对象与关系的 id 用英文，说明用中文；doc_name / doc 三元组与 CEO 对齐稿 A2 / 表 B / 附 1 原文逐字一致，供文档一致性检查。
   m1_scope: this_period 本期落地 | reference_only 本期只读入 | optional 可选 | later 本期不做（标所属方法）
   runtime_status: exists 已有 | partial 部分（字段或语义有差） | missing 没有 | product_mechanism 产品或运行机制，不是经营对象
-  runtime_0_5: tkos.method/0.5 交付后的目标状态；tests/test_ontology_registry.py 核对其 fields 都在 method_v05_models.PAYLOAD_MODELS 上
+  runtime_0_5: world.method/0.5 交付后的目标状态；tests/test_ontology_registry.py 核对其 fields 都在 method_v05_models.PAYLOAD_MODELS 上
   pinned_ref: 引用是否钉到确切版本（object_id + revision_id + payload_hash）；Operating State 的引用改为主体加起止时间
   doc_columns: 文档 A2 只列 大白话 / 属性 / 边界 / 谁确认 / 更新节奏 / 本期；总表页签（inventory_tab）与默认承载（carrier_default）按 9/22 会议不进文档，只留在登记里
 
@@ -61,7 +61,7 @@ objects:
     content_dimensions: [使命, 愿景, 价值观与原则, 商业模式, 客户定义, 产品与服务定义, 组织角色与决策权定义, 必要的稳定政策与口径]
     boundary: [不等于 Strategy, 不把短期经营现实写进公司定义]
     carrier_default: 一个 Company 对象整合稳定公司 Context，各内容项可分别版本化
-    runtime_0_4: {status: partial, object_type: CompanyReference, notes: 属于 tkos.contract-a 协议（A2），逐条陈述 title/statement/period/terms；公司本身是 gov_scopes 的 scope}
+    runtime_0_4: {status: partial, object_type: CompanyReference, notes: 属于 world.contract-a 协议（A2），逐条陈述 title/statement/period/terms；公司本身是 gov_scopes 的 scope}
     runtime_0_5: {status: partial, object_type: CompanyReference, notes: 与 0.4 相同，稳定公司陈述走 A2 CompanyReference}
   - id: Strategy
     doc_name: Strategy

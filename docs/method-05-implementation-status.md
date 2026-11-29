@@ -4,7 +4,7 @@
 
 ## 依据
 
-《TKOS 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》（docx KuU8d7rq6oozKDxtZqkcHI0nnJa）、本体登记 tkos.ontology-registry 0.7.1（docs/contracts/ontology-registry-0.7.json，SHA256 53074404215f8548fbd914fabbbb19e1f50460ecf5413f4791edc2b7f318a733）、契约 docs/contracts/tkos-method-0.5.md（SHA256 c1b7fddf65c39abd3e6191048501829c1ee43dd93636907557c0f26f1ad13262）。
+《TKOS 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》（docx KuU8d7rq6oozKDxtZqkcHI0nnJa）、本体登记 world.ontology-registry 0.7.1（docs/contracts/ontology-registry-0.7.json，SHA256 68a5d0a8447afb246276b6f8e6582f7d3d7dd538783fd6d9dd60b8e338662518）、契约 docs/contracts/method-0.5.md（SHA256 9b96d8fa99f7ed883e8efec676f2fbe7996fb1f77c717cf36fbcd0cd24a5e172）。
 
 ## 已交付
 

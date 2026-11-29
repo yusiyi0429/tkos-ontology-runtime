@@ -95,7 +95,7 @@ def plan(ids: dict, changes: object) -> tuple[dict, dict, list[str]]:
 def apply(conn, ids: dict, grants: dict, revokes: dict) -> tuple[dict, set[str]]:
     """在调用方的事务里停用与新建角色指派、推进 auth_epoch，返回（调整后的 ids，撤之前已经到期的指派 id）；不改入参。
     ids.json 指的 scope 与域必须已在这个库里，要撤的每条指派在库里必须还没停用（到期了也算没停用）。"""
-    conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+    conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
     conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
     conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (ids["scope_id"],))
     # 只核 scope_id：tenant_id 是可改的内部标识（控制面 rename-tenant，A27），ids.json 里可能还是旧名。

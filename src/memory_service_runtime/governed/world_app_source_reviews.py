@@ -42,7 +42,7 @@ def _review_reason(conn, ctx, reference, row, active_sources,reader=None, *, dir
         return "review_context_mismatch"
     request = saved["payload"].get("request")
     submission = saved["payload"].get("submission")
-    if not request or request["interface_version"] != "tkos.world-app/0.1" or not (
+    if not request or request["interface_version"] != "world-app/0.1" or not (
             submission and submission["request"]["digest"] == request["digest"] or direct_request_digest == request["digest"]):
         return "review_request_unverified"
     field = row["affected_field"]

@@ -36,7 +36,7 @@ RUN=$(date +%Y%m%d-%H%M%S)
 | 组 | 检查 |
 | --- | --- |
 | 1 登录 | 错登录码 / 不存在的用户 → 401 `LOGIN_FAILED`，不发 cookie；对的登录码 → 会话 cookie（HttpOnly、SameSite=Strict、Path=/dashboard/）+ CSRF 令牌，响应里没有 Runtime 凭证 |
-| 2 待办与 0.5 绑定 | CEO 的 Method 待办列出 0.5 的 LTCO 草稿、复盘；「我的待办」列出 0.5 复核窗口（`0.5 人工确认事项`）；窗口视图 `monthly` 为 null、无场景、绑定 `tkos.method/0.5` / `method_v0_5`，动作一律 0.5、不出现 0.3 |
+| 2 待办与 0.5 绑定 | CEO 的 Method 待办列出 0.5 的 LTCO 草稿、复盘；「我的待办」列出 0.5 复核窗口（`0.5 人工确认事项`）；窗口视图 `monthly` 为 null、无场景、绑定 `world.method/0.5` / `method_v0_5`，动作一律 0.5、不出现 0.3 |
 | 3 人工门与正式回执 | CEO 经 prepare + commit 整组激活候选集合：发出与保存的信封都是 0.5，回执正式；候选集合 pending→confirmed、版本 +1，成员按候选版本生效，Mission 记 Owner 生效记录，窗口 confirmed，无执行授权 |
 | 4 业务拒绝 | DRI 整组激活、CEO 确认范围约束 → 403 `FORBIDDEN`（不是 401），业务表不变、会话仍有效、不留命令 |
 | 5 CSRF | 缺令牌 / 错令牌 → 403 `CSRF_TOKEN_INVALID`，业务表不变、命令仍是 prepared；重读 `GET /session` 的令牌后提交成功 |

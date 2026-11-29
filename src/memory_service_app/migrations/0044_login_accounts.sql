@@ -114,7 +114,7 @@ CREATE FUNCTION gov_login_open(p_scope uuid) RETURNS void LANGUAGE plpgsql
 SET search_path=pg_catalog,public,pg_temp AS $$
 BEGIN
     PERFORM set_config('app.login_service','on',true);
-    PERFORM set_config('app.runtime_write_capability','tkos-runtime-a1',true);
+    PERFORM set_config('app.runtime_write_capability','world-runtime-a1',true);
     PERFORM set_config('app.governed_scope_id',COALESCE(p_scope::text,''),true);
 END
 $$;
@@ -358,7 +358,7 @@ BEGIN
     INSERT INTO public.gov_credentials(credential_id,scope_id,principal_id,credential_digest,label,access_level,
                                       expires_at,issued_to,purpose)
         VALUES (v_credential,v_code.scope_id,v_code.principal_id,p_credential_digest,'remote-mcp',
-                v_link.access_level,v_expires,v_issued_to,'tkos-world 远程 MCP 登录');
+                v_link.access_level,v_expires,v_issued_to,'world 远程 MCP 登录');
     INSERT INTO public.gov_protocol_control_events(scope_id,event_type,detail,actor)
         VALUES (v_code.scope_id,'credential_login_issued',jsonb_build_object('credential_id',v_credential,
             'principal_id',v_code.principal_id,'account_id',v_code.account_id,'client_id',v_code.client_id,

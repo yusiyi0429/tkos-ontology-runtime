@@ -25,12 +25,12 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from acceptance.isolated_db.database import CONTAINER, grants, same_instance, socket_sql
+from acceptance.isolated_db.database import CONTAINER, baseline_source, grants, same_instance, socket_sql
 from acceptance.protocol_a1_independent.database import source_migrate
 from acceptance.protocol_a1_independent.support import Environment, private_json, public_json
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE_COMMIT = '556f4a7fc3537513fdb5680de4d5819c061e79e8'
+BASE_COMMIT = 'HEAD'  # 基线取本源码已提交的 0001–0029，理由见 acceptance/isolated_db/database.py 与 ADR-0031
 BASELINE = '0029_method_v05.sql'
 DATABASE = re.compile(r'world_a1_world_[a-f0-9]{16}')
 
@@ -60,7 +60,7 @@ def create(env_file: Path, private: Path, output: Path) -> dict:
     private.mkdir(parents=True, mode=0o700)
     source_root = private / 'base-source'
     source_root.mkdir()
-    extract(BASE_COMMIT, source_root)
+    base_commit = baseline_source(source_root, BASELINE)
     database = 'world_a1_world_' + uuid.uuid4().hex[:16]
     assert DATABASE.fullmatch(database)
     socket_sql(CONTAINER, 'postgres', sql.SQL('CREATE DATABASE {} OWNER {};').format(
@@ -83,7 +83,7 @@ def create(env_file: Path, private: Path, output: Path) -> dict:
     second = source_migrate(env, source_root / 'src', output / 'base-migrate-repeat.json')
     assert first['applied'][-1] == BASELINE and second['applied'] == [], (first['applied'][-1:], second)
     grants(env)
-    result = {'database': database, 'base_commit': BASE_COMMIT, 'private_environment': str(env_path),
+    result = {'database': database, 'base_commit': base_commit, 'private_environment': str(env_path),
               'baseline_last_migration': first['applied'][-1], 'repeat_applied': second['applied'],
               'existing_databases_modified': False, 'containers_modified': False}
     public_json(output / 'database.json', result)

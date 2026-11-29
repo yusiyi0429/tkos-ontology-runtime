@@ -190,7 +190,7 @@ def _prepare_task_change(body: PrepareChange, token: str, *, append_fact=False, 
             card = {"status": "pending_decision" if pending else "requires_confirmation",
                     "source": body.source.model_dump(mode="json") | {"occurred_at": event["occurred_at"]},
                     "before": _written_block(previous), "after": after, "action": None if pending else {
-                        "action_type": "world_refresh_state", "contract_version": "tkos.world/0.3", "target": None,
+                        "action_type": "world_refresh_state", "contract_version": "world/0.3", "target": None,
                         "params": {"payload": {"subject_ref": baseline["subject_ref"], "title": STATE_TITLE,
                                                "as_of": datetime.now(timezone.utc).isoformat(), "payload_type": "execution_state",
                                                "source_event_refs": [body.source.event_ref], "blocks": {body.change.block_id: patch}},

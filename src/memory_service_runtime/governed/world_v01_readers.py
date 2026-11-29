@@ -1,4 +1,4 @@
-"""tkos.world/0.1 的读投影与回执授权。
+"""world/0.1 的读投影与回执授权。
 
 读权限按契约第 12 节：scope 内有任一生效角色指派的责任主体可读该 scope 的全部
 world 对象，不走域级 read 策略。非 world 对象经 world 端点一律 NOT_FOUND，不透露
@@ -77,7 +77,7 @@ def world_head(conn: Any, ctx: Any, object_id: str) -> dict[str, Any]:
     row = conn.execute("SELECT * FROM gov_objects WHERE scope_id=%s AND object_id=%s",
                        (ctx.scope_id, object_id)).fetchone()
     binding = protocol.current_binding(conn, ctx.scope_id, object_id) if row is not None else None
-    if row is None or binding is None or binding["protocol_id"] != "tkos.world":
+    if row is None or binding is None or binding["protocol_id"] != "world":
         raise GovernedError("NOT_FOUND")
     return db.jsonable(row)
 
@@ -87,7 +87,7 @@ def readable(conn: Any, ctx: Any, object_id: str) -> tuple[dict[str, Any], dict[
     # 共享的读支持闸门服务于其他协议的读取器，不接受 world；world 在这里自己核对解释状态。
     metadata = protocol.read_metadata(conn, ctx.scope_id, head["object_id"])
     if metadata["interpretation_status"] != "world_v0_1":
-        raise GovernedError("PROTOCOL_NOT_SUPPORTED", "The object is not read under tkos.world/0.1.", status=409)
+        raise GovernedError("PROTOCOL_NOT_SUPPORTED", "The object is not read under world/0.1.", status=409)
     return head, metadata
 
 

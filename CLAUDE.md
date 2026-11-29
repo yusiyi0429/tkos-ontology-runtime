@@ -62,7 +62,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 ### 并存协议，语义各自独立
 
-`SUPPORTED_PROTOCOL_CONTRACTS`（`governed/protocol.py`）是本进程编译期支持的 `(protocol_id, contract_version)` 全集——legacy v0.2、Contract-A 与 world 0.2、0.3（当前清单以该常量为准）。控制面登记**不能**扩大这个集合；新增协议支持必须改代码并发版。`tkos.world/0.1` 的写入已退役（#245），不在这个集合里；它的读历史还要按原契约解读（0.3、0.2 的读侧依赖它，ADR-0011），所以另列在 `READ_ONLY_PROTOCOL_CONTRACTS`，读解释与名册按两者之并判，写入门一律按 `RETIRED_PROTOCOL_CONTRACTS` 拒。Method 0.1–0.5 也已退役（#245）：写入门同样按 `RETIRED_PROTOCOL_CONTRACTS` 拒，控制面按 `RETIRED_PROFILE_SCHEMAS` 不装 `tkos.method-profile/*`；Method 历来没有写入，没有读历史要留，所以不进 `READ_ONLY_PROTOCOL_CONTRACTS`，读侧不再解释 Method 绑定。
+`SUPPORTED_PROTOCOL_CONTRACTS`（`governed/protocol.py`）是本进程编译期支持的 `(protocol_id, contract_version)` 全集——legacy v0.2、Contract-A 与 world 0.2、0.3（当前清单以该常量为准）。控制面登记**不能**扩大这个集合；新增协议支持必须改代码并发版。`world/0.1` 的写入已退役（#245），不在这个集合里；它的读历史还要按原契约解读（0.3、0.2 的读侧依赖它，ADR-0011），所以另列在 `READ_ONLY_PROTOCOL_CONTRACTS`，读解释与名册按两者之并判，写入门一律按 `RETIRED_PROTOCOL_CONTRACTS` 拒。Method 0.1–0.5 也已退役（#245）：写入门同样按 `RETIRED_PROTOCOL_CONTRACTS` 拒，控制面按 `RETIRED_PROFILE_SCHEMAS` 不装 `world.method-profile/*`；Method 历来没有写入，没有读历史要留，所以不进 `READ_ONLY_PROTOCOL_CONTRACTS`，读侧不再解释 Method 绑定。
 
 对应的执行类都继承 `service.ActionExecution`：
 
@@ -85,13 +85,13 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 
 ### 规范化、证据与效果
 
-- `canon.py` 实现 `tkos-json-v1`（键按码点排序、紧凑分隔符、禁 NaN/Infinity/孤立 surrogate，SHA-256）。`canonical_hash`/`manifest_hash` 字段本身不进入自己的摘要输入。不声称符合 RFC 8785。
+- `canon.py` 实现 `world-json-v1`（键按码点排序、紧凑分隔符、禁 NaN/Infinity/孤立 surrogate，SHA-256）。`canonical_hash`/`manifest_hash` 字段本身不进入自己的摘要输入。不声称符合 RFC 8785。
 - `evidence.py`：原始字节进版本化 S3/MinIO（≤2 MiB），数据库只保存 hash 与对象版本；存储不可用返回 `EVIDENCE_UNAVAILABLE`(503)，不降级写库。
 - `memory_service_runtime/`：`repository.py` 是持久队列（claim/lease/retry/heartbeat，幂等键冲突显式报错），`worker.py` 单进程租约消费，`handlers.py` 是**白名单**任务类型，`governed/effects.py` 的外部派发会在独立连接上**重新校验**当前 scope、receipt 与 principal 权限，并依赖接收端对 `Idempotency-Key` 做持久去重。授权发生在动作提交时，执行发生在之后——不要假设两者之间权限没变。
 
 ### 迁移
 
-`src/memory_service_app/migrations/` 严格 append-only，`migrate.py` 按文件名排序、记录在 `schema_migrations` 表里各应用一次。`tests/test_migrations.py` 硬断言完整文件清单，**新增 `NNNN_*.sql` 必须同步更新该列表**。新迁移取目录里下一个未用的编号；前缀并不唯一（已有两个 `0028_*`），执行顺序按完整文件名。
+`src/memory_service_app/migrations/` 严格 append-only（ADR-0031 的改名是唯一例外），`migrate.py` 按文件名排序、记录在 `schema_migrations` 表里各应用一次。`tests/test_migrations.py` 硬断言完整文件清单，**新增 `NNNN_*.sql` 必须同步更新该列表**。新迁移取目录里下一个未用的编号；前缀并不唯一（已有两个 `0028_*`），执行顺序按完整文件名。
 
 ## 治理内核以外
 
@@ -117,7 +117,7 @@ python3 acceptance/runtime/infra.py run --migration -- .venv/bin/python -m pytes
 ## 写代码时容易踩的约束
 
 - 测试数据一律用随机 tenant/organization scope，禁止 `local/local-org`；业务记录必须经治理路径播种。
-- 不重写已应用的迁移；包名 `world-ontology`、模块名与 CLI 名保持兼容。
+- 不重写已应用的迁移；包名 `world-ontology`、模块名与 CLI 名保持兼容。2026-11 去掉旧前缀的改名是唯一一次例外：原地改写了全部迁移与契约、重钉了哈希，改名前建的库不能用改名后的代码升级（ADR-0031）。
 - 不打印或提交凭据、`.runtime-acceptance/`、原始验收产物。
 - 按对象查事件走 `governed/world_event_subjects.mentions`（表 `gov_world_event_subjects`，迁移 0061，由 `gov_world_events` 上的触发器随事件写入）；不要在读侧用 `subject_refs @>`、`subject_refs->N->>'object_id' =` 当筛选：应用角色在 RLS 下 jsonb 运算符不是 leakproof，推不到安全屏障下面，会扫整个 scope 的事件。`tests/test_world_event_by_object_access.py` 守着，新增例外要写原因。
 - 已交给结构核心的 scope（`gov_structure_policies` 里有它的行）上，`gov_principals`、`gov_role_assignments`、`gov_domains` 只能经 `governed/world_structure.commit` 写（结构接口与 `world-control structure-apply` 都调它）：迁移 0063 的触发器拒绝本事务没有声明 `app.structure_change_id`、或声明的不是本事务记下的变更的写入（SQLSTATE 55000）。没交接的 scope 上三个旧脚本照旧，触发器只记 `gov_roster_history`。新的写入方不要绕开 `commit` 自己设这个 GUC。

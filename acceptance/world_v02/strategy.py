@@ -1,4 +1,4 @@
-"""tkos.world/0.2 独立验收的 Strategy 门：指定本轮、Agreement、确认生效与再确认（票 #59，契约第 9、10.1、11、12、14 节，
+"""world/0.2 独立验收的 Strategy 门：指定本轮、Agreement、确认生效与再确认（票 #59，契约第 9、10.1、11、12、14 节，
 决 13）。
 
 放在列对象之后、撤销 CEO 指派之前跑，用主干上的 Strategy：它此前一直是草稿，责任单元 a 的架构引用钉在它的版本 1，
@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 from acceptance.world_common.fixture import uid
 from .fixture import REGISTRY
 
-V02 = 'tkos.world/0.2'
+V02 = 'world/0.2'
 EVENT_KINDS = {item['kind']: item for item in json.loads(REGISTRY.read_text())['event_kinds']}
 
 

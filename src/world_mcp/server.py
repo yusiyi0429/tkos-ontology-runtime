@@ -34,7 +34,7 @@ read_event_ids，只以引用形式出现的不算）；写入另记幂等键，
 world update，较新说不用处理。服务端没提供客户端、拒绝、不可达或清单不成形都不提示，最多等 5 秒，不影响启动。
 
 环境变量：WORLD_API_URL（HTTP 面的地址）、WORLD_AGENT_TOKEN（凭证；没有就取 WORLD_TOKEN）、
-WORLD_CONTRACT_VERSION（契约版本，tkos.world/0.1、tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto）、
+WORLD_CONTRACT_VERSION（契约版本，world/0.1、world/0.2、world/0.3 或 auto，默认 auto）、
 WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）、WORLD_MCP_LOG_RETENTION_DAYS（运行日志留几天，
 默认 30，与 Langfuse 一致；启动时删掉最后写入早于这个天数的文件）。追踪（发到 Langfuse，默认关）的开关与凭证见
 tracing 模块；开了的，运行日志那一行另记 trace_id，转给 HTTP 面的请求带 X-Request-ID（就是这个 trace id）。
@@ -68,8 +68,8 @@ from .read_content import _UUID, _content, _event_ids
 from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 from .tracing import Span, Tracer
 
-CONTRACT_VERSION = "tkos.world/0.1"
-CONTRACT_VERSIONS = (CONTRACT_VERSION, "tkos.world/0.2", "tkos.world/0.3")
+CONTRACT_VERSION = "world/0.1"
+CONTRACT_VERSIONS = (CONTRACT_VERSION, "world/0.2", "world/0.3")
 REASON = "Agent write through world-mcp"
 # 写入的两跳：同一条命令先 prepare 再提交。
 PREPARE, COMMIT = "/v1/actions/prepare", "/v1/actions"
@@ -156,17 +156,17 @@ class Face:
     posts: dict[str, str] = field(default_factory=dict)
 
 
-FACE = Face(CONTRACT_VERSION, TOOLS, _READS, _REF, None, "tkos.world/0.1 业务世界：四读三写，写入须带三项声明。")
+FACE = Face(CONTRACT_VERSION, TOOLS, _READS, _REF, None, "world/0.1 业务世界：四读三写，写入须带三项声明。")
 
 
 def face_for(version: str) -> Face | None:
     """按契约版本取 Agent 面：0.1 在本模块，0.2 在 tools_v02，0.3 在 tools_v03；不认识的版本（含 auto）为 None。"""
     if version == CONTRACT_VERSION:
         return FACE
-    if version == "tkos.world/0.2":
+    if version == "world/0.2":
         from .tools_v02 import FACE as v02
         return v02
-    if version == "tkos.world/0.3":
+    if version == "world/0.3":
         from .tools_v03 import FACE as v03
         return v03
     return None
@@ -239,9 +239,9 @@ def follow(http: httpx.Client) -> Face:
         _refuse(f"cannot reach WORLD_API_URL to tell the scope's contract version ({exc.__class__.__name__}).")
     if version is None:
         why = (f"GET /v1/world/objects answered HTTP {response.status_code}" if response.status_code != 200
-               else "no object bound to tkos.world/0.2 or tkos.world/0.3 was listed")
+               else "no object bound to world/0.2 or world/0.3 was listed")
         _refuse(f"WORLD_CONTRACT_VERSION=auto could not tell this scope's contract version ({why}); "
-                "set it to tkos.world/0.2 or tkos.world/0.3.")
+                "set it to world/0.2 or world/0.3.")
     print(f"world-mcp: WORLD_CONTRACT_VERSION=auto: this scope is on {version}.", file=sys.stderr)
     return face_for(version)
 

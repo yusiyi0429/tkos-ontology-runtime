@@ -27,7 +27,7 @@ def _owner(h, f):
         raise ValueError("binding negative fixtures require the one-off A1 database")
     conn = psycopg.connect(h.env.values["MIGRATION_DATABASE_URL"], row_factory=dict_row)
     for name, value in (("app.governed_scope_id", f["scope_id"]), ("app.gov_control_plane", "on"),
-                        ("app.runtime_write_capability", "tkos-runtime-a1")):
+                        ("app.runtime_write_capability", "world-runtime-a1")):
         conn.execute("SELECT set_config(%s,%s,true)", (name, value))
     return conn
 
@@ -105,7 +105,7 @@ def _nullable_profile_binding_probes(h, f, a_fields):
                         conn.execute("""INSERT INTO gov_method_profile_revisions
                             (scope_id,profile_id,revision,schema_version,canonical_hash,action_contract_ref,
                              record_origin,experimental,content,installed_by,install_reason)
-                            VALUES(%s,%s,%s,'tkos.profile-core/0.1',%s,%s,'synthetic',true,%s,
+                            VALUES(%s,%s,%s,'world.profile-core/0.1',%s,%s,'synthetic',true,%s,
                                    'independent-raw-db-invariant','temporary rollback-only malformed Profile')""",
                             (f["scope_id"], core["profile_id"], core["revision"], core["canonical_hash"],
                              Jsonb(core["action_contract_ref"]), Jsonb(core)))
@@ -145,7 +145,7 @@ def run_binding_cases(h: Harness, f: dict, *, url: str, typed_fixture: dict, leg
     clients = h.clients(url, f)
     output = {"checks": {}, "probes": [], "contract_a1_accepted": False}
     try:
-        unknown = "tkos.independent-unknown-" + uuid.uuid4().hex
+        unknown = "world.independent-unknown-" + uuid.uuid4().hex
         probes = [
             ("missing_binding_denied", "missing", None, None, "PROTOCOL_BINDING_MISSING", ["23514"]),
             ("unsupported_profile_denied", "missing_profile", {**legacy_fields, "profile_revision": "not-installed"},
@@ -183,7 +183,7 @@ def run_binding_cases(h: Harness, f: dict, *, url: str, typed_fixture: dict, leg
         # implemented handler. Restore by appending the prior registry content,
         # never by overwriting its audit history.
         old_registry = registry_rows[0]
-        version = "tkos.governed/999-independent"
+        version = "world.governed/999-independent"
         changed_registry = {"protocol_id": LEGACY_PROTOCOL, "contract_version": version,
                             "registry_seq": old_registry["registry_seq"] + 1, "content": deepcopy(old_registry["content"])}
         attempted = None

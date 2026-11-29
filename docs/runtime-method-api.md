@@ -1,10 +1,10 @@
-# M1A＋M1B 底座 API：tkos.method/0.1
+# M1A＋M1B 底座 API：world.method/0.1
 
 本轮实现基线是 M1A L4 revision 21 与 M1B L5 revision 837。服务使用现有 PostgreSQL、不可变原始证据存储和治理事务，没有新增基础设施或生产依赖。是否完成验收以 `docs/runtime-method-acceptance-report.md` 和对应机器报告为准。
 
 ## 契约与安装
 
-- 冻结规则：`docs/contracts/tkos-method-0.1.md`。
+- 冻结规则：`docs/contracts/method-0.1.md`。
 - 严格联合 Profile：`docs/contracts/method-profile.json`。
 - 显式支持注册表：`docs/runtime-method-registry.json`。
 - 新迁移：`0021_method_foundation.sql`。迁移不回填历史，不创建业务成功，不安装身份，不修改旧 Profile。
@@ -12,7 +12,7 @@
 
 新对象由服务端域创建策略选择协议；客户端 `contract_version` 只是其理解的命令格式。新 Method 域须经现有 owner 控制面安装上述 Profile、创建策略及支持注册表。严格 Profile 只接受冻结来源版本和契约 hash。真实身份接入另行安排；样例 Profile 的 `record_origin=synthetic`、`experimental=true`、`corporate_approved=false` 明示验收性质。
 
-控制面沿用 `python -m memory_service_runtime.governed.control`，使用 `MIGRATION_DATABASE_URL`；普通应用角色不能安装 Profile 或个人 Agent 身份绑定。安装时传 `install-profile --scope-id ... --profile-json docs/contracts/method-profile.json --contract-file docs/contracts/tkos-method-0.1.md --reason "Install the frozen Method baseline"`；随后按该专用域安装策略，再 `set-registry --scope-id ... --protocol-id tkos.method --contract-version tkos.method/0.1 --content-json docs/runtime-method-registry.json --reason "Enable the reviewed Method API"`。完整合成配置与受控安装可参考 `acceptance/method_independent/fixture.py`，不应把合成授权复制为生产授权。
+控制面沿用 `python -m memory_service_runtime.governed.control`，使用 `MIGRATION_DATABASE_URL`；普通应用角色不能安装 Profile 或个人 Agent 身份绑定。安装时传 `install-profile --scope-id ... --profile-json docs/contracts/method-profile.json --contract-file docs/contracts/method-0.1.md --reason "Install the frozen Method baseline"`；随后按该专用域安装策略，再 `set-registry --scope-id ... --protocol-id world.method --contract-version world.method/0.1 --content-json docs/runtime-method-registry.json --reason "Enable the reviewed Method API"`。完整合成配置与受控安装可参考 `acceptance/method_independent/fixture.py`，不应把合成授权复制为生产授权。
 
 ## 命令信封
 
@@ -21,7 +21,7 @@
 ```json
 {
   "action_type": "m1b_confirm_candidates",
-  "contract_version": "tkos.method/0.1",
+  "contract_version": "world.method/0.1",
   "target": {
     "object_id": "11111111-1111-4111-8111-111111111111",
     "revision_id": "22222222-2222-4222-8222-222222222222",
@@ -88,7 +88,7 @@ Mission 只有一个 Owner，可与成果 DRI 同人，并可通过多条 `suppo
 
 | 接口 | 用途 |
 |---|---|
-| GET /v1/object-types?contract_version=tkos.method/0.1 | 新版业务类型 schema；不带参数保留旧目录契约 |
+| GET /v1/object-types?contract_version=world.method/0.1 | 新版业务类型 schema；不带参数保留旧目录契约 |
 | GET /v1/objects?domain_id=…&object_type=… | 域权限内对象列表，带服务端协议元数据 |
 | GET /v1/objects/{id} | 最新/有效内容、Method 状态及影响提示 |
 | GET /v1/objects/{id}/revisions[/{revision_id}] | 不可变版本与历史，仍检查当前权限 |
@@ -107,7 +107,7 @@ Mission 只有一个 Owner，可与成果 DRI 同人，并可通过多条 `suppo
 
 Method 集合支持 `domain_id`、`after` 与 `limit`（1–100），返回 `next_after`。单条对象对有限授权者不返回其无权访问的其他版本正文。原始证据沿用上传/下载接口，读取精确存储版本并复核 hash；对象内容与原始字节分离。
 
-Context 请求在已有 `object_ids、valid_at、known_at` 上增加 `contract_version="tkos.method/0.1"、stage、purpose、include_drafts`。声明 Method 协议时 `stage` 与 `purpose` 均必填。阶段支持 general、research、meeting、strategic_update、planning、review、confirmation、period_review、handoff；用途支持 general、analysis、review、decision、handoff。未识别词会明确记录 general fallback 与 selection_notes。材料选择依据请求时点的不可变状态事件和实际生效事件；不会把后来确认的草稿当成过去正式依据。返回每个采用版本、材料性质、协作记录及排除原因。正文来源仍逐条做授权，窗口授权不扩大来源访问范围。
+Context 请求在已有 `object_ids、valid_at、known_at` 上增加 `contract_version="world.method/0.1"、stage、purpose、include_drafts`。声明 Method 协议时 `stage` 与 `purpose` 均必填。阶段支持 general、research、meeting、strategic_update、planning、review、confirmation、period_review、handoff；用途支持 general、analysis、review、decision、handoff。未识别词会明确记录 general fallback 与 selection_notes。材料选择依据请求时点的不可变状态事件和实际生效事件；不会把后来确认的草稿当成过去正式依据。返回每个采用版本、材料性质、协作记录及排除原因。正文来源仍逐条做授权，窗口授权不扩大来源访问范围。
 
 运行关联动作是 `method_open_run、method_attach_run、method_pause_run、method_resume_run、method_record_attempt`。新运行是独立根，不接受嵌套 `run_ref`；新业务根可在信封显式传 `run_ref` 三元组与 `step_key`。已有对象的后续动作继承其目标运行。历史分析来源不使下一周期自动继承旧运行，也不因旧运行暂停而失去可引用性。暂停阻止关联业务写；恢复先读取当前状态，再 prepare 合法下一步。失败调用本身不冒充已持久化步骤：应用可通过 record_attempt 记录失败原因或放弃，成功业务步骤与回执在同一事务记录。底座不自建业务编排引擎。
 

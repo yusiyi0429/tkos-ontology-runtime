@@ -13,7 +13,7 @@ def _saved_work(conn, ctx, reference, action_key=None, request_digest=None,reade
     proof = payload.get("result") or payload.get("verification") or {}
     held = payload.get("request") or {}
     effective_key = action_key or (held.get("command", {}).get("action", {}).get("idempotency_key")
-                                  if held.get("interface_version") == "tkos.world-app/0.1" else None)
+                                  if held.get("interface_version") == "world-app/0.1" else None)
     effective_digest = request_digest or held.get("digest")
     receipt = None if reader else conn.execute("""SELECT receipt_id,request_hash FROM gov_action_receipts
         WHERE scope_id=%s AND principal_id=%s AND

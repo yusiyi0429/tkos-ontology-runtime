@@ -1,4 +1,4 @@
-"""tkos.world/0.2 的动作执行，复用内核的授权、乐观并发、回执与同事务写入。
+"""world/0.2 的动作执行，复用内核的授权、乐观并发、回执与同事务写入。
 
 执行工厂按请求声明的契约版本先认领 0.2（0.1 只认动作名）。每个 world 动作在同一事务里写
 对象修订、恰好一条 world 事件与回执（契约第 8.1 节）；0.2 的事件行写明契约版本，回执结果也写明，
@@ -122,7 +122,7 @@ class WorldExecution(ActionExecution):
         policy = protocol.creation_policy(self.conn, self.ctx.scope_id, self.domain_id)
         if policy is None or (policy["content"].get("default_protocol"), policy["content"].get(
                 "default_contract_version")) != (world_profile.PROTOCOL_ID, models.CONTRACT_VERSION):
-            _fail("PROTOCOL_NOT_SUPPORTED", "tkos.world/0.2 is not enabled for this domain.", 409)
+            _fail("PROTOCOL_NOT_SUPPORTED", "world/0.2 is not enabled for this domain.", 409)
         # 状态快照只经 world_refresh_state 写入（契约第 7 节），先于支持登记判。
         if object_type == "StateSnapshot":
             _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL", "A state snapshot is written by world_refresh_state.")
@@ -359,7 +359,7 @@ class WorldExecution(ActionExecution):
         policy = protocol.creation_policy(self.conn, self.ctx.scope_id, self.domain_id)
         if policy is None or (policy["content"].get("default_protocol"), policy["content"].get(
                 "default_contract_version")) != (world_profile.PROTOCOL_ID, models.CONTRACT_VERSION):
-            _fail("PROTOCOL_NOT_SUPPORTED", "tkos.world/0.2 is not enabled for this domain.", 409)
+            _fail("PROTOCOL_NOT_SUPPORTED", "world/0.2 is not enabled for this domain.", 409)
         self.creation_fields = protocol.resolve_creation(
             self.conn, self.ctx.scope_id, self.domain_id, object_type, self.request.contract_version,
             action_type=self.kind)

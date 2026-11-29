@@ -108,7 +108,7 @@ def _components(view: dict, block_id: str) -> dict[str, dict]:
 
 def test_milestones_and_resource_commitments_read_back_on_the_mission(world):
     view = world.w.read(world.made["mission"])
-    assert view["protocol"]["contract_version"] == "tkos.world/0.3"
+    assert view["protocol"]["contract_version"] == "world/0.3"
     plan = _components(view, "mission_plan")
     assert plan["ms-1"]["attributes"] == {"target_date": "2041-01-20", "window_start": "2041-01-10"}
     assert plan["res-1"]["attributes"]["committed_by"] == world.pid["dri"]

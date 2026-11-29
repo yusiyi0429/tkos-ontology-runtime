@@ -35,13 +35,13 @@ FOLDER = Path(__file__).resolve().parent
 ROOT = FOLDER.parents[1]
 SEED = FOLDER / 'seed.json'
 GOLD = FOLDER / 'gold.json'
-CONTRACT = 'tkos.world/0.1'
-REASON = 'E&O September replay seeding (tkos.world/0.1 experiment)'
+CONTRACT = 'world/0.1'
+REASON = 'E&O September replay seeding (world/0.1 experiment)'
 
 
 def _declare(conn, scope_id: str) -> None:
     """owner 连接在本事务里声明写能力、打开控制面并设 scope（与验收夹具相同的合成控制面操作）。"""
-    conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+    conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
     conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
     conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (scope_id,))
 

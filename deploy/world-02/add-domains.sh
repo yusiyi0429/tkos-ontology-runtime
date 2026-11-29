@@ -25,7 +25,7 @@ SCOPE=$(ids "print(ids['scope_id'])")
 T=$(ids "print(ids['tenant_id'])")
 while read -r d; do
   [ -n "$d" ] || continue
-  V=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('contract_version', 'tkos.world/0.2'))" \
+  V=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('contract_version', 'world/0.2'))" \
       "$OUT/activation-$d.json")
   ctl install-activation-policy --scope-id "$SCOPE" --domain-id "$d" --content-json "/ops/out/activation-$d.json" \
     --reason "world-02（${V}）：${T}：追加域"

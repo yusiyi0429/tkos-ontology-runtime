@@ -146,7 +146,7 @@ def prepare_candidate(event_id: UUID, token: Annotated[str, Depends(bearer)]):
         if item.operation is not None:
             target = world_v03_readers.read_object(conn, ctx, str(candidate["target_ref"]).split("@", 1)[0])
             incoming = _personal_proposal(target, item, candidate["event_ref"], candidate["source_binding"])
-            proposed_command = ActionRequest.model_validate({**incoming.model_dump(mode="json"), "contract_version": "tkos.world/0.3",
+            proposed_command = ActionRequest.model_validate({**incoming.model_dump(mode="json"), "contract_version": "world/0.3",
                 "expected_versions": [], "idempotency_key": "service-candidate-authority-check"})
             _, personal_baseline, _ = personal._target_state(conn, ctx, proposed_command)
             baseline = personal_baseline.model_dump(mode="json")

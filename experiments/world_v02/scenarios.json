@@ -1,7 +1,7 @@
 {
   "format": "tkos-world-scenarios/0.2",
   "title": "实验 E：E&O 十月的五个场景",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "notes": "五个场景共用 E&O 十月主干（base），各场景只建、只改自己的对象（owns 列出它要改的主干对象）。主干取自换任务卡之前的十月计划 experiments/world_v02/b_source-2026-10.json（公司层正文取自 0.1 审过的 experiments/world_v01/seed.json；Company 与 Strategy 的正文 2026-09-30 换成公司知识库《总体战略定位与阶段路径》（2026-07）的原句，#67，逐条原句与页码见 experiments/world_v02/strategy_material.json），只改两处：Strategy 的责任结构块加 Agents 的责任单元条目组件；十月周期目标多走一轮重走（版本变化场景要的上层新修订）。2026-09-30 按方法侧 Content Pact 换成新块（#82，映射表 docs/world-v02-content-pact-mapping.md）：主干与 b_source 一起改，旧块的正文按意思放进新块的组件，只在分号、冒号处拆开，不改写字句；约束不再单独成块，成了带约束角色的组件（责任单元的关键约束、Mission 的关键约束与依赖、Task 的执行上下文与约束等），公司、长期目标与周期目标没有约束。不播委托与天枢主体。外部事件与状态快照的时刻写 now：取播种那一步的数据库时刻，按记录顺序即发生顺序。2026-10-08 补回 0.1 的诱饵（#99）：主干末尾在 E&O 单元上记一条与五个场景的 Task 都无关的外部事件；跨责任单元场景加 M1-B 的状态快照与一条无关事件；验收失败重启场景交付后那条快照补上问题块与材料块。",
   "domains": {"company": "公司", "eo": "E&O", "agents": "Agents"},
   "identities": {
@@ -84,7 +84,7 @@
            {"id": "contribution", "type": "contribution", "text": "主要支撑灯塔项目的 Mission 01-2、01-3、01-4。"},
            {"id": "mandate", "type": "mandate", "text": "Engine & Ontology，战场图编号 05 的能力域：主导语义模型（本体）与 Context Runtime。"},
            {"id": "boundary", "type": "scope_boundary", "text": "业务建模不归 E&O：由 CEO 与 Method 锁定业务语义，E&O 忠实翻译成语义模型、数据承载与运行时。Activity 要不要成为对象由 E&O 自己定。"},
-           {"id": "method-frozen", "type": "key_constraint", "text": "tkos.method/0.4、0.5 冻结不改。"},
+           {"id": "method-frozen", "type": "key_constraint", "text": "world.method/0.4、0.5 冻结不改。"},
            {"id": "no-graph-db", "type": "key_constraint", "text": "当前量级用 PostgreSQL 加 pgvector，不引入图数据库。"}]}}},
        "note": "正文照搬十月起点（取自 0.1 seed.json 的 unit_eo，已审）：原定义块拆成核心责任与战略贡献，原边界块是责任边界，原约束块按分号拆成两条关键约束。关键约束 no-graph-db 是约束冲突场景的上层约束。"},
       {"key": "company_goal", "do": "create", "by": "ceo", "type": "LongTermGoal", "domain": "company",
@@ -102,14 +102,14 @@
       {"key": "confirm_eo_goal", "do": "gate", "by": "ceo", "target": "eo_goal", "action": "world_confirm_long_term_goal",
        "params": {"outcome": "accepted"}},
       {"key": "october_goal", "do": "create", "by": "eo_dri", "type": "PeriodGoal", "domain": "eo",
-       "payload": {"title": "E&O 10 月：tkos.world 0.2 在真实经营中跑通", "period": "2026-10", "goal_ref": "@eo_goal", "blocks": {
+       "payload": {"title": "E&O 10 月：world 0.2 在真实经营中跑通", "period": "2026-10", "goal_ref": "@eo_goal", "blocks": {
          "target": {"components": [
            {"id": "tianshu", "type": "outcome", "text": "10 月 16 日天枢联调验收通过"},
            {"id": "records", "type": "outcome", "text": "E&O 十月的工作全部经本体记录"},
-           {"id": "lock", "type": "outcome", "text": "tkos.world 0.2 锁版"},
+           {"id": "lock", "type": "outcome", "text": "world 0.2 锁版"},
            {"id": "ac-tianshu", "type": "acceptance_criterion", "text": "10 月 16 日天枢联调验收通过"},
            {"id": "ac-records", "type": "acceptance_criterion", "text": "E&O 十月的工作全部经本体记录（每张任务卡有每周快照，执行事项的完成由交付事件推出）"},
-           {"id": "ac-lock", "type": "acceptance_criterion", "text": "tkos.world 0.2 锁版（验收冻结并钉定提交）"}]}}},
+           {"id": "ac-lock", "type": "acceptance_criterion", "text": "world 0.2 锁版（验收冻结并钉定提交）"}]}}},
        "note": "照搬十月起点（用户 2026-09-29 给定）：三条结果与三条验收条件都在目标定义块里，组件 id 不变；定位与承接块、时间边界与实现逻辑留空。不带 review_ref：scope 里还没有已确认的公司复盘。"},
       {"key": "commit_october_goal", "do": "gate", "by": "eo_dri", "target": "october_goal", "action": "world_commit_period_goal",
        "params": {}},
@@ -118,7 +118,7 @@
       {"key": "mission_trial", "do": "create", "by": "eo_dri", "type": "Mission", "domain": "eo",
        "payload": {"title": "天枢 × 本体 0.2 试用", "goal_ref": "@october_goal", "blocks": {
          "definition": {"components": [
-           {"id": "trial", "type": "outcome", "text": "天枢与本体 tkos.world 0.2 联调并试用。"},
+           {"id": "trial", "type": "outcome", "text": "天枢与本体 world 0.2 联调并试用。"},
            {"id": "ac-tianshu", "type": "acceptance_criterion", "text": "10 月 16 日天枢联调验收通过", "refs": ["@october_goal#target/ac-tianshu"]},
            {"id": "window", "type": "time_boundary", "text": "10 月 9 日至 16 日。"}]},
          "mission_plan": {"components": [
@@ -138,8 +138,8 @@
       {"key": "mission_lock", "do": "create", "by": "eo_dri", "type": "Mission", "domain": "eo",
        "payload": {"title": "0.2 锁版", "goal_ref": "@october_goal", "blocks": {
          "definition": {"components": [
-           {"id": "lock", "type": "outcome", "text": "tkos.world 0.2 锁版。"},
-           {"id": "ac-lock", "type": "acceptance_criterion", "text": "tkos.world 0.2 锁版（验收冻结并钉定提交）", "refs": ["@october_goal#target/ac-lock"]}]},
+           {"id": "lock", "type": "outcome", "text": "world 0.2 锁版。"},
+           {"id": "ac-lock", "type": "acceptance_criterion", "text": "world 0.2 锁版（验收冻结并钉定提交）", "refs": ["@october_goal#target/ac-lock"]}]},
          "mission_plan": {"components": [
            {"id": "path", "type": "core_path", "text": "验收冻结并钉定提交，然后发版、切换实例。"}]}}},
        "note": "照搬十月起点：原定义块按冒号拆成战役结果与核心路径。验收条件钉在十月周期目标第 1 版；主干末尾的一轮重走之后，它就是版本变化场景的旧版本出处。"},
@@ -180,7 +180,7 @@
          "definition": {"components": [{"id": "outcome", "type": "outcome", "text": "按钉定的提交发版，实例切换到发版的版本。"}]}}}},
       {"key": "commit_october_goal_round", "do": "gate", "by": "eo_dri", "target": "october_goal", "action": "world_commit_period_goal",
        "params": {"payload": {"blocks": {"target": {"components": [
-         {"id": "ac-lock", "type": "acceptance_criterion", "text": "10 月 20 日 CEO 定下对象结构之后，tkos.world 0.2 锁版（验收冻结并钉定提交）"}]}}},
+         {"id": "ac-lock", "type": "acceptance_criterion", "text": "10 月 20 日 CEO 定下对象结构之后，world 0.2 锁版（验收冻结并钉定提交）"}]}}},
          "content": {"text": "一轮重走：锁版放到 10 月 20 日 CEO 定下对象结构之后，改锁版那一条验收条件。"}},
        "note": "推：版本变化场景要的上层新修订。改哪一条、改成什么，按规格「10 月 20 日 CEO 决定对象结构」推断。候选只给目标定义块里的 ac-lock，其余组件按 id 合并保留。"},
       {"key": "confirm_october_goal_round", "do": "gate", "by": "ceo", "target": "october_goal", "action": "world_confirm_period_goal",

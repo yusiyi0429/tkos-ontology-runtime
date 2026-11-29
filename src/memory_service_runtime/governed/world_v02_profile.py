@@ -1,6 +1,6 @@
-"""tkos.world/0.2 的 profile 身份，与 world 0.1 和所有 Method profile 无关。
+"""world/0.2 的 profile 身份，与 world 0.1 和所有 Method profile 无关。
 
-world 0.2 profile 钉定契约正文（docs/contracts/tkos-world-0.2.md）与 world 0.2 登记
+world 0.2 profile 钉定契约正文（docs/contracts/world-0.2.md）与 world 0.2 登记
 （docs/contracts/world-registry-0.2.json）的原始字节。2026-09-30 锁版（ADR-0009）：修订 0.2.0
 与迁移 0039 一起冻结。之后契约或登记的任何改动都新增迁移、重钉这里与
 docs/contracts/world-profile-0.2.json，profile 与登记各出新修订号，不再改写 0039。
@@ -9,17 +9,17 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, StrictStr
 from . import canon
 
-PROTOCOL_ID = "tkos.world"
+PROTOCOL_ID = "world"
 CONTRACT_REVISION = "0.2"
-CONTRACT_VERSION = "tkos.world/0.2"
-SCHEMA_VERSION = "tkos.world-profile/0.2"
-PROFILE_ID = "urn:tkos:world"
+CONTRACT_VERSION = "world/0.2"
+SCHEMA_VERSION = "world-profile/0.2"
+PROFILE_ID = "urn:world"
 PROFILE_REVISION = "0.2.0"
 DISPLAY_NAME = "World 0.2 business world model 2026-09-30"
-CONTRACT_SHA256 = "aac8b40d6f3310d55667dfc41f3225fb95f6649495c6c919f3a8ef694e7dc6ef"
-REGISTRY_ID = "tkos.world-registry"
+CONTRACT_SHA256 = "9c39ecd8c1568878386c63179ecfa648a3cabfc2e7e7ededcd8908f833f1039c"
+REGISTRY_ID = "world-registry"
 REGISTRY_REVISION = "0.2.0"
-REGISTRY_SHA256 = "1d5731ce51596d932be1e4fdff8a6c62c9f5bd64b48f11aa7fc36081ac729d1d"
+REGISTRY_SHA256 = "b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480"
 
 
 class ContractRef(BaseModel):

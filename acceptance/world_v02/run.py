@@ -1,4 +1,4 @@
-"""tkos.world/0.2 独立 API 验收（票 #49 起逐票追加，票 #65 汇总成矩阵，#86 锁版）：真 API 进程、隔离库、
+"""world/0.2 独立 API 验收（票 #49 起逐票追加，票 #65 汇总成矩阵，#86 锁版）：真 API 进程、隔离库、
 真 HTTP 与 PostgreSQL。
 
 业务成功只来自 /v1/actions/prepare 与 /v1/actions；SQL 只用于播种身份与独立核对。每个拒绝用例都在它能到达的
@@ -42,7 +42,7 @@ from .strategy import strategy_gates
 from .fixture import (CONTRACT, PROFILE, REGISTRY, SUPPORT, action_roles, install_activation_policies,
                       owner, owner_rows, probe_binding_gate, probe_event_row, register_world_v02)
 
-V01, V02 = 'tkos.world/0.1', 'tkos.world/0.2'
+V01, V02 = 'world/0.1', 'world/0.2'
 MIGRATION = '0039_world_v02.sql'
 SCENARIOS = ['migration', 'control_plane', 'company', 'objects', 'rejections', 'coexistence', 'references',
              'revise_relate', 'state_events', 'assign_lifecycle', 'gates', 'context_packs', 'mission_lifecycle',
@@ -54,12 +54,12 @@ PAYLOADS = {item['id']: item for item in json.loads(REGISTRY.read_text())['state
 COMPONENTS = json.loads(REGISTRY.read_text())['components']
 TYPES = ['Company', 'Strategy', 'ResponsibilityUnit', 'LongTermGoal', 'PeriodGoal', 'Mission', 'Task', 'Activity']
 # 锁版钉定的文件（docs/world-v02-freeze-checkpoint.md 的「钉定哈希」），钉提交时逐个记下 SHA256。
-FROZEN = ('docs/contracts/tkos-world-0.2.md', 'docs/contracts/world-registry-0.2.json',
+FROZEN = ('docs/contracts/world-0.2.md', 'docs/contracts/world-registry-0.2.json',
           'docs/contracts/world-profile-0.2.json', 'docs/runtime-world-support-0.2.json',
           'src/memory_service_app/migrations/0039_world_v02.sql',
           'src/memory_service_runtime/governed/resources/world-registry-0.2.json',
           'src/memory_service_runtime/governed/world_v02_profile.py')
-SCOPE = (f"tkos.world/0.2 APIs (frozen: profile {PROFILE['profile_id']} {PROFILE['revision']} canonical_hash "
+SCOPE = (f"world/0.2 APIs (frozen: profile {PROFILE['profile_id']} {PROFILE['revision']} canonical_hash "
          f"{PROFILE['canonical_hash']}, contract sha256 {PROFILE['action_contract_ref']['content_sha256']}, "
          f"registry {PROFILE['world_registry_ref']['revision']} sha256 {PROFILE['world_registry_ref']['content_sha256']})")
 
@@ -194,7 +194,7 @@ def control_plane(book, h, source, f):
           and [r for r in rows('SELECT event_type FROM gov_protocol_control_events WHERE scope_id=%s')
                if r['event_type'] == 'install_profile'] == [])
     # 0.2 profile 同时钉契约与登记：契约字节不符同样整体拒绝（#103 补 0.1 的 W02-02）。
-    other = h.private / f'tkos-world-0.2-other-{uid()[:8]}.md'
+    other = h.private / f'world-0.2-other-{uid()[:8]}.md'
     other.write_bytes(CONTRACT.read_bytes() + b'\n')
     register_world_v02(h, source, scope, contract=other, expected_exit=2, expected_error_code='PROFILE_CONTENT_CONFLICT')
     check('a_profile_install_with_other_contract_bytes_is_refused_and_nothing_is_left_behind',
@@ -207,15 +207,15 @@ def control_plane(book, h, source, f):
     installed = profiles()
     check('install_profile_records_the_0_2_profile_pinned_to_the_contract_and_registry_bytes',
           [(r['schema_version'], r['revision'], r['canonical_hash']) for r in installed]
-          == [('tkos.world-profile/0.2', PROFILE['revision'], PROFILE['canonical_hash'])]
+          == [('world-profile/0.2', PROFILE['revision'], PROFILE['canonical_hash'])]
           and installed[0]['content']['action_contract_ref']['content_sha256'] == hashlib.sha256(CONTRACT.read_bytes()).hexdigest()
           and installed[0]['content']['world_registry_ref']['content_sha256'] == hashlib.sha256(REGISTRY.read_bytes()).hexdigest())
     policy = rows('SELECT * FROM gov_protocol_policies WHERE scope_id=%s AND domain_id IS NULL ORDER BY policy_seq')[-1]
     check('the_new_scope_defaults_to_world_0_2',
-          (policy['content']['default_protocol'], policy['content']['default_contract_version']) == ('tkos.world', V02)
+          (policy['content']['default_protocol'], policy['content']['default_contract_version']) == ('world', V02)
           and policy['content']['default_profile_ref'] == {'profile_id': PROFILE['profile_id'], 'revision': PROFILE['revision']})
     support = json.loads(SUPPORT.read_text())
-    registered = rows("SELECT * FROM gov_protocol_support_registry WHERE scope_id=%s AND protocol_id='tkos.world'")
+    registered = rows("SELECT * FROM gov_protocol_support_registry WHERE scope_id=%s AND protocol_id='world'")
     check('the_0_2_support_registry_lists_only_the_implemented_actions_and_types',
           [(r['contract_version'], r['content']['actions'], r['content']['object_types']) for r in registered]
           == [(V02, support['actions'], support['object_types'])]
@@ -287,7 +287,7 @@ def company(book, h, f, flow):
     binding = flow.rows('SELECT * FROM gov_object_protocol_bindings WHERE scope_id=%s AND object_id=%s',
                         (f['scope_id'], made['object_id']))
     check('the_binding_pins_the_0_2_profile_through_the_world_gate',
-          len(binding) == 1 and (binding[0]['protocol_id'], binding[0]['contract_version']) == ('tkos.world', V02)
+          len(binding) == 1 and (binding[0]['protocol_id'], binding[0]['contract_version']) == ('world', V02)
           and binding[0]['profile_canonical_hash'] == PROFILE['canonical_hash'])
 
     check('an_identity_assigned_only_in_another_domain_reads_the_company_by_the_world_rule',

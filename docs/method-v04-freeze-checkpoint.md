@@ -15,9 +15,9 @@
 | `src/memory_service_runtime/governed/protocol.py` | `e5a871e58569e336392016878b9f6d4c7e2782ad34413d56a10f9aae948b1023` |
 | `src/memory_service_runtime/governed/models.py` | `20775c9ce219b3d7deafcce654421dc9a8c5601cea8b1d60c8077f1c6613f78c` |
 | `src/memory_service_runtime/governed/routes.py` | `e40faa2a7928ca6dff996e6732e36dc5df105a3550cfdf7de92cafd21ba98443` |
-| `docs/contracts/tkos-method-0.4.md` | `984c3e09dc9771e29e26aea858d19bb4639bb3d93dc4df12841130ef4f8e44aa` |
-| `docs/contracts/method-profile-0.4.json` | `fe22a04b4e164efd369ec198c4fbd0739e579c18588c9177d9dec4a5e9280fc3` |
-| `docs/runtime-method-registry-0.4.json` | `c1679cd25641d9a57f6c57964240489411baf74089478ee1b2efa947cde2a8d7` |
+| `docs/contracts/method-0.4.md` | `8db99f91030887fa0e51409005849ddb39bf4031f4f55ccc648b496aed149ca9` |
+| `docs/contracts/method-profile-0.4.json` | `78e6bcc6cc3b3d3aa4d23ec3d3b3171b419bb51df7c766e4eb36db80adf1dc7a` |
+| `docs/runtime-method-registry-0.4.json` | `704949d28a8850f0dd26171a24c12b5f456b408991ea1e213de02d31d12cdd5f` |
 | `workbench/dashboard/src/MethodActions.tsx` | `f5550f60a090e7d210fb26bf77c02d0c7c2b69c9f16ccae0a6be4df06661ce8c` |
 | `workbench/dashboard/src/lib/ontology.ts` | `958a03351415a6bb5cc5d9cfb5b79cc9d9d528caf4c9d702f66913f698ed5b39` |
 | `workbench/dashboard/src/lib/urlState.ts` | `baec45aa6cb25e0e8e27bc65d58a82d4da40957bf238cd1033dd1b5b1a84dd5d` |
@@ -31,7 +31,7 @@
 | `tests/test_method_v04_models.py` | `a3f90ac7e49cd59a7f67cc041693934c26c462cd7474257da1906fed3af6375d` |
 | `acceptance/method_v04/browser_fixture.py` | `e5e48d11c5894ef4f9a5f2958ba5146863b0ce684d0d2862db7a09d2806a4836` |
 | `acceptance/method_v04/run.py` | `ce59986ec58a8502f0c81bba8797ae356dcafe3619bd2334d82a4268f5a97938` |
-| `acceptance/method_v04/consolidate_browser.py` | `8526f121529192b4da2632dd9aff8c33606192a9935dfe15bec51451cf80e19a` |
+| `acceptance/method_v04/consolidate_browser.py` | `69baf350ceedd95cf88d28ec495b92d244a350aa414d538f5a15531c7c38d96b` |
 | `src/memory_service_app/dashboard_dist/asset-manifest.json` | `c7c9084c53fd915e367dc3800ba82bdddfbaacca2254585ca1a8e2a65712d706` |
 | `src/memory_service_app/dashboard_dist/index.html` | `cf4a48448aadfeb673e1d6a386a8f9d579b63f6f6b9254193c444f1511ea7e9c` |
 | `src/memory_service_app/dashboard_dist/assets/geist-cyrillic-ext-wght-normal-DjL33-gN.woff2` | `2317fa4bb293c9c0b110e18315d529235c47a0ddd3338cea3d8c7955e927899e` |

@@ -70,7 +70,7 @@ BEGIN
     PERFORM set_config('app.source_notice_internal','on',true);
     SELECT * INTO r FROM public.gov_world_source_notice_oauth WHERE state_digest=p_digest ORDER BY version DESC LIMIT 1;
     IF NOT FOUND OR r.expires_at<=clock_timestamp() OR r.payload->>'status' IS DISTINCT FROM 'pending' THEN RETURN NULL; END IF;
-    PERFORM set_config('app.runtime_write_capability','tkos-runtime-a1',true);
+    PERFORM set_config('app.runtime_write_capability','world-runtime-a1',true);
     PERFORM set_config('app.governed_scope_id',r.scope_id::text,true);
     PERFORM 1 FROM public.gov_scopes WHERE scope_id=r.scope_id FOR UPDATE;
     SELECT * INTO r FROM public.gov_world_source_notice_oauth WHERE state_digest=p_digest ORDER BY version DESC LIMIT 1;
@@ -87,7 +87,7 @@ BEGIN
     PERFORM set_config('app.source_notice_internal','on',true);
     SELECT * INTO r FROM public.gov_world_source_notice_oauth WHERE state_digest=p_digest ORDER BY version DESC LIMIT 1;
     IF NOT FOUND THEN RETURN false; END IF;
-    PERFORM set_config('app.runtime_write_capability','tkos-runtime-a1',true);
+    PERFORM set_config('app.runtime_write_capability','world-runtime-a1',true);
     PERFORM set_config('app.governed_scope_id',r.scope_id::text,true);
     PERFORM 1 FROM public.gov_scopes WHERE scope_id=r.scope_id FOR UPDATE;
     SELECT * INTO r FROM public.gov_world_source_notice_oauth WHERE state_digest=p_digest ORDER BY version DESC LIMIT 1;
@@ -145,7 +145,7 @@ BEGIN
         WHERE watch_id=(t.payload->>'watch_id')::uuid AND scope_id=(t.payload->>'scope_id')::uuid
           AND principal_id=(t.payload->>'principal_id')::uuid ORDER BY version DESC LIMIT 1;
     IF NOT FOUND OR w.task_id IS DISTINCT FROM p_task THEN RETURN NULL; END IF;
-    PERFORM set_config('app.runtime_write_capability','tkos-runtime-a1',true);
+    PERFORM set_config('app.runtime_write_capability','world-runtime-a1',true);
     PERFORM set_config('app.governed_scope_id',w.scope_id::text,true);
     PERFORM 1 FROM public.gov_scopes WHERE scope_id=w.scope_id AND tenant_id=t.tenant_id AND company_id=t.organization_id FOR UPDATE;
     IF NOT FOUND THEN RETURN NULL; END IF;

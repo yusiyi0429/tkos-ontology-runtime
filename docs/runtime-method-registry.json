@@ -79,7 +79,7 @@
     "StrategyUpdateProposal"
   ],
   "readonly_compat": [
-    "tkos.method/0.1"
+    "world.method/0.1"
   ],
   "notes": "M1A r21 and M1B r837 independent support; synthetic acceptance registration."
 }

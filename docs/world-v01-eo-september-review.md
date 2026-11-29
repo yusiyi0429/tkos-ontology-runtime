@@ -5,7 +5,7 @@
 > 实验（票 #29）才能使用。
 
 - 批准状态：已由 E&O DRI 于 2026-09-24T11:09:58.229681+00:00 批准
-- 当前内容哈希：`b159d67ac3bfa9e38dd391a47fbdb16870e3820b1c6c18da870a6865ac5ff84b`
+- 当前内容哈希：`2b0ff3e39f5aaba0c98e84da92b08ff779247ae70abcebdd6d79105ed2f2bf6d`
 
 ## 一、身份
 
@@ -41,7 +41,7 @@
 3. CEO 建 责任单元「E&O」（键 `unit_eo`）
   - 定义：Engine & Ontology，战场图编号 05 的能力域：主导语义模型（本体）与 Context Runtime，主要支撑灯塔项目的 Mission 01-2、01-3、01-4。（链接 https://feishu.example/docx/battlefield-map-v1）
   - 边界：业务建模不归 E&O：由 CEO 与 Method 锁定业务语义，E&O 忠实翻译成语义模型、数据承载与运行时。Activity 要不要成为对象由 E&O 自己定。（链接 https://feishu.example/docx/tkos-business-world-framework-v01）
-  - 约束：tkos.method/0.4、0.5 冻结不改；当前量级用 PostgreSQL 加 pgvector，不引入图数据库。
+  - 约束：world.method/0.4、0.5 冻结不改；当前量级用 PostgreSQL 加 pgvector，不引入图数据库。
   - 字段：unit_kind = `domain`，architecture_ref = `@strategy#responsibility_structure`
   - 说明：来源：战场图 V1、框架稿 p4/p14/p15、方案 v0.1（确）；pgvector 一句出自 9/22 17:37 会的讨论（推）。
 4. CEO 建 责任单元「Agents」（键 `unit_agents`）
@@ -87,7 +87,7 @@
   - 说明：第 1 版是 9/22 的口径（旧版本诱饵），见下面的修订。名称原话是「TKOS 业务实验建模方案设计」（确 9/23 会 01:06）。
 19. E&O Mission Owner 建 Task「数据环境准备」（键 `task_data`）
   - 定义：与业务建模并行，准备并搭建数据环境：数据库随一二级分类重构，出计划；对应方案里的「数据承载」。（链接 https://feishu.example/docx/tkos-world-plan-v01）
-  - 约束：method 0.4、0.5 冻结，不迁移、不建桥；迁移只追加；播种经治理路径且可清。（链接 https://repo.example/tkos-ontology-runtime/blob/d5b158e/docs/contracts/tkos-world-0.1.md）
+  - 约束：method 0.4、0.5 冻结，不迁移、不建桥；迁移只追加；播种经治理路径且可清。（链接 https://repo.example/tkos-ontology-runtime/blob/d5b158e/docs/contracts/world-0.1.md）
   - 字段：parent_ref = `@mission`
   - 说明：来源：9/23 会 01:14、01:56–01:58（确）；正式验收标准材料里没有，留空。
 20. E&O Mission Owner 把 `task_design` 指派给 方案 Task 责任人（键 `assign_design`）
@@ -172,7 +172,7 @@
   - 内容：方案 v0.1 提交给 CEO 对齐。（链接 https://feishu.example/docx/tkos-world-plan-v01）
   - 说明：材料里没有提交的时间、方式与 CEO 回应，时刻是占位（请你确认）。
 43. 数据 Task 责任人 写状态快照「数据 Task 9/24 晚状态」，时点 2026-09-24T17:40:00+08:00（键 `snap_data_0924b`）
-  - 进展：tkos.world/0.1 冻结验收通过：12/12 组、248/248 项、4/4 个环境门槛。
+  - 进展：world/0.1 冻结验收通过：12/12 组、248/248 项、4/4 个环境门槛。
   - 产物：world 0.1 验收报告（链接 https://repo.example/tkos-ontology-runtime/blob/d5b158e/docs/world-v01-acceptance-report.md）
   - 字段：subject_ref = `@task_data`，as_of = `2026-09-24T17:40:00+08:00`
   - 说明：来源：仓库提交 d5b158e（确）。
@@ -191,7 +191,7 @@
 47. E&O Mission Owner 写状态快照「Mission 9/24 状态」，时点 2026-09-24T18:00:00+08:00（键 `snap_mission_0924`）
   - 进展：方案 v0.1 已成稿并提交对齐；契约定稿，world 0.1 实现与冻结验收完成。
   - 问题：方案还没有 CEO 反馈记录；内容块正式清单未到。
-  - 产物：方案 v0.1；world 0.1 契约；验收报告（链接 https://feishu.example/docx/tkos-world-plan-v01, https://repo.example/tkos-ontology-runtime/blob/d5b158e/docs/contracts/tkos-world-0.1.md, https://repo.example/tkos-ontology-runtime/blob/d5b158e/docs/world-v01-acceptance-report.md）
+  - 产物：方案 v0.1；world 0.1 契约；验收报告（链接 https://feishu.example/docx/tkos-world-plan-v01, https://repo.example/tkos-ontology-runtime/blob/d5b158e/docs/contracts/world-0.1.md, https://repo.example/tkos-ontology-runtime/blob/d5b158e/docs/world-v01-acceptance-report.md）
   - 字段：subject_ref = `@mission`，as_of = `2026-09-24T18:00:00+08:00`
   - 说明：「方案对齐中」。来源：仓库提交记录、契约第 13 节（确）；「没有 CEO 反馈」依据文档无评论（推）。
 48. 方案 Task 责任人 写状态快照「方案 Task 9/24 状态：方案对齐中」，时点 2026-09-24T18:00:00+08:00（键 `snap_design_0924`）

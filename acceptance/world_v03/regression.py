@@ -150,12 +150,12 @@ def regression(book, w):
     rows, unchanged = footprint(w, w.control), w.h.snapshot(w.control)
     install = adapter.cli('world-v01-profile-after-retirement', [
         'install-profile', '--scope-id', w.control['scope_id'], '--reason', 'Synthetic world 0.1 install after its retirement',
-        '--profile-json', str(CONTRACTS / 'world-profile-0.1.json'), '--contract-file', str(CONTRACTS / 'tkos-world-0.1.md'),
+        '--profile-json', str(CONTRACTS / 'world-profile-0.1.json'), '--contract-file', str(CONTRACTS / 'world-0.1.md'),
         '--world-registry-file', str(CONTRACTS / 'world-registry-0.1.json')],
         expected_exit=2, expected_error_code='PROTOCOL_NOT_SUPPORTED')
     book.metadata['refusal_of_the_0_1_profile'] = install['response']['error']
     check('installing_the_world_0_1_profile_is_refused_pointing_to_0_3_and_writes_nothing',
-          'tkos.world/0.3' in install['response']['error']['message']
+          'world/0.3' in install['response']['error']['message']
           and footprint(w, w.control) == rows and w.h.snapshot(w.control) == unchanged)
 
     # 声明 0.1 的写入只看声明的版本就拒：写到 0.2 的对照 scope 还是升级过的演练 scope、目标在不在，答复都一样。

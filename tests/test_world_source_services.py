@@ -18,7 +18,7 @@ def _context():
 
 def _action():
     subject = f"{uuid4()}@1"
-    return ActionRequest.model_validate({"action_type": "world_record_event", "contract_version": "tkos.world/0.3",
+    return ActionRequest.model_validate({"action_type": "world_record_event", "contract_version": "world/0.3",
         "target": None, "expected_versions": [], "idempotency_key": "synthetic-source-service-key", "reason": "Synthetic source fact",
         "params": {"category": "meeting", "subject_refs": [subject], "occurred_at": "2026-01-01T00:00:00Z",
                    "content": {"text": "Synthetic meeting evidence."},

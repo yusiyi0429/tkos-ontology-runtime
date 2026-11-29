@@ -2,7 +2,7 @@
 
 > 远程 `/mcp` 已于 2026-11-18 19:22（UTC+8）下线，本机 MCP 的旧凭证 2026-11-20 18:00 吊销，成员改用 world 插件（`/app/mcp`），接法见[接入说明](world-onboarding.md)。本页留作维护参考。
 
-`world-mcp` 是 tkos.world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope，`WORLD_CONTRACT_VERSION` 也可以钉死 tkos.world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
+`world-mcp` 是 world 的 stdio MCP server，暴露所选契约版本的 Agent 面：默认 `auto` 跟随 scope，`WORLD_CONTRACT_VERSION` 也可以钉死 world/0.2 或 0.3（见[选 0.2](#选-02)、[选 0.3](#选-03)、[auto](#auto跟随-scope)）。它持一个 Agent 身份的凭证，把工具调用转发到现有 HTTP 面；不连数据库、不判权、不做事务（ADR-0004）。写入内容与三项声明由 HTTP 面校验，拒绝原样返回。
 
 ## 远程 MCP（0.9.0 起，`/mcp` 2026-11-18 下线）
 
@@ -27,7 +27,7 @@ pip install 'world-ontology[mcp]'     # 从 wheel 安装
 |-|-|-|
 | `WORLD_API_URL` | 是 | HTTP 面的地址，例如 `http://127.0.0.1:8010` |
 | `WORLD_AGENT_TOKEN` | 是 | Agent 身份的 Bearer 凭证；该身份须在 scope 内有生效的角色指派，写快照还须在主体所在域持 AGENT 角色。启动时会核对它是谁的，见[启动自检](#启动自检) |
-| `WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，启动时跟随 scope，见 [auto](#auto跟随-scope)）、`tkos.world/0.3`、`tkos.world/0.2`，或 `tkos.world/0.1`（写入已退役，#245），只认这几个写法；其余取值启动即退出（退出码 2） |
+| `WORLD_CONTRACT_VERSION` | 否 | 契约版本：`auto`（不设或为空时的默认，启动时跟随 scope，见 [auto](#auto跟随-scope)）、`world/0.3`、`world/0.2`，或 `world/0.1`（写入已退役，#245），只认这几个写法；其余取值启动即退出（退出码 2） |
 | `WORLD_MCP_LOG_DIR` | 否 | 运行日志目录，默认 `artifacts/world-mcp-runs`（相对启动目录，本地产物，不入库） |
 | `WORLD_MCP_LOG_RETENTION_DAYS` | 否 | 运行日志留几天，默认 `30`。日志按 UTC 日一个文件（`YYYY-MM-DD.jsonl`），启动时删掉最后写入早于这个天数的文件；只认 1–9999 的整数，其余取值启动即退出（退出码 2） |
 
@@ -60,11 +60,11 @@ WORLD_API_URL = "http://127.0.0.1:8010"
 WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 ```
 
-直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.world.env]` 里另加 `WORLD_CONTRACT_VERSION = "tkos.world/0.2"`（0.3 写 `"tkos.world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 `auto`。
+直接指向虚拟环境里的脚本，不经 `uv run`：启动时不会顺带重新同步依赖。启动 Codex 前在 shell 里 `export WORLD_AGENT_TOKEN=...`。接 0.2 时在 `[mcp_servers.world.env]` 里另加 `WORLD_CONTRACT_VERSION = "world/0.2"`（0.3 写 `"world/0.3"`，跟着 scope 切换写 `"auto"`）；不写即 `auto`。
 
 ## 工具
 
-下面是 0.1 的七个工具（显式选 `tkos.world/0.1` 时；读照旧，写入由 HTTP 面答 409 `PROTOCOL_NOT_SUPPORTED`，#245）；选 0.2 时的工具见[选 0.2](#选-02)。名称与参数和 HTTP 面一一对应；门动作（承诺、确认、标核心战役）、指派与建关系不暴露，只走 HTTP（契约第 9 节写的是工作台或 HTTP，但本机治理工作台目前不办理 world 的动作），调用不在清单里的工具在发请求之前就返回 `INVALID_ARGUMENTS`。
+下面是 0.1 的七个工具（显式选 `world/0.1` 时；读照旧，写入由 HTTP 面答 409 `PROTOCOL_NOT_SUPPORTED`，#245）；选 0.2 时的工具见[选 0.2](#选-02)。名称与参数和 HTTP 面一一对应；门动作（承诺、确认、标核心战役）、指派与建关系不暴露，只走 HTTP（契约第 9 节写的是工作台或 HTTP，但本机治理工作台目前不办理 world 的动作），调用不在清单里的工具在发请求之前就返回 `INVALID_ARGUMENTS`。
 
 | 工具 | HTTP | 参数 |
 |-|-|-|
@@ -91,7 +91,7 @@ WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 ## 选 0.2
 
-`WORLD_CONTRACT_VERSION=tkos.world/0.2` 时，工具是契约第 9.3 节的 Agent 面，五读八写：
+`WORLD_CONTRACT_VERSION=world/0.2` 时，工具是契约第 9.3 节的 Agent 面，五读八写：
 
 | 工具 | HTTP | 参数 |
 |-|-|-|
@@ -112,7 +112,7 @@ WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 与 0.1 的差别：
 
 - 读的端点不变，HTTP 面按对象绑定的契约版本出形状。0.2 对象分三组：`business`（类型、版本与修订 id、`object_version`、属性、关系、块与组件、组件台账、正式内容指针、进行中的一轮）、`identity`（责任人、当前有效的委托）、`records`（生命周期与推出它的事件、最新状态快照、主受影响对象是它且还没处置的问题 `open_issues`）。修订、开始、交付的 `target` 取 `business` 组里的 `object_id`、`revision_id` 与 `object_version`（作 `expected_version`）。
-- 写入的 `contract_version` 是 `tkos.world/0.2`；多了开始、交付与问题的提出、路由、退回形成。`declaration` 的 `scene` 可以是任一业务对象（0.1 只认 Mission 或 Task）。Agent 修订有门对象只能改活动块与活动属性；触及正式块或正式属性时，声明必须要求人工验收并给出验收人。Agent 记的 Activity 交付由 Task 的责任人验收。
+- 写入的 `contract_version` 是 `world/0.2`；多了开始、交付与问题的提出、路由、退回形成。`declaration` 的 `scene` 可以是任一业务对象（0.1 只认 Mission 或 Task）。Agent 修订有门对象只能改活动块与活动属性；触及正式块或正式属性时，声明必须要求人工验收并给出验收人。Agent 记的 Activity 交付由 Task 的责任人验收。
 - 门、指派、建关系、建对象、关注标记、问题的承接与处置、代记一律不暴露：调用这些工具，或给写工具带 `on_behalf_of`，在发请求之前就返回 `INVALID_ARGUMENTS`。代记只走 HTTP（契约第 14 节）。
 - 问题（#61，契约第 13 节）：问题是主受影响对象某条状态快照 `issues` 块里的问题组件，身份是（主受影响对象，组件 id），后续快照带同一个 id 是同一个问题。三个问题工具不带 `target`，以 `issue_ref` 指明问题；Agent 作为 MF（在主受影响对象所在域持 AGENT）提出、路由与退回形成。正在处理的问题不能重复提出，已处置的不再提出（复发用新 id 并在 `content` 里引用原问题）；承接与处置由承接人本人经 HTTP 记。
 - 多了列对象（#63）：返回 `{"items": [对象头…], "next_cursor"}`，对象头是 id、类型、类别、标题、版本（`version`、`revision_id`、`object_version`）、生命周期、域、外部引用与契约版本，不带块与组件；要内容时再取对象。周期口径、外部引用查找与分页见《接口变化清单》第十项。
@@ -121,7 +121,7 @@ WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 ## 选 0.3
 
-`WORLD_CONTRACT_VERSION=tkos.world/0.3` 时，契约 Agent 面上的工具与选 0.2 完全相同：五读八写，名字与参数一个不差（契约 0.3 第 9.3 节，登记 `agent_face` 两版相同）；另多两个读工具，都在锁版契约之外：事件检索 `world_find_events` 与等我记的门 `world_pending_gates`（见下）。写入的 `contract_version` 是 `tkos.world/0.3`，几个工具的说明按 0.3 改了：
+`WORLD_CONTRACT_VERSION=world/0.3` 时，契约 Agent 面上的工具与选 0.2 完全相同：五读八写，名字与参数一个不差（契约 0.3 第 9.3 节，登记 `agent_face` 两版相同）；另多两个读工具，都在锁版契约之外：事件检索 `world_find_events` 与等我记的门 `world_pending_gates`（见下）。写入的 `contract_version` 是 `world/0.3`，几个工具的说明按 0.3 改了：
 
 - `world_deliver`：交付即完成，Activity 直接进入已关闭，不再由人验收；人工把关靠计划内的治理点，Task DRI 要纠正就提问题或重开。撤回自己记的交付，Activity 回到进行中。
 - `world_get_object`、`world_list_objects`：生命周期没有已交付、调整中；scope 升级时停在这两个状态、此后还没有新状态的对象，生命周期另带 `upgraded_from`（升级前的契约版本、0.2 状态与中文名、推出它的事件），否则为 `null`。`protocol.contract_version`、对象头的 `contract_version` 是对象绑定的版本。
@@ -167,10 +167,10 @@ WORLD_MCP_LOG_DIR = "artifacts/world-mcp-runs"
 
 ## auto：跟随 scope
 
-一个 scope 原地升级到 0.3 是一个事务：它的全部 world 对象一起切过去，切换后这个 scope 的写入一律要带 `tkos.world/0.3`，还声明 0.2 的写入被拒（契约 0.3 第 1.1、1.2、1.6 节）。`WORLD_CONTRACT_VERSION=auto` 时：
+一个 scope 原地升级到 0.3 是一个事务：它的全部 world 对象一起切过去，切换后这个 scope 的写入一律要带 `world/0.3`，还声明 0.2 的写入被拒（契约 0.3 第 1.1、1.2、1.6 节）。`WORLD_CONTRACT_VERSION=auto` 时：
 
-- 启动自检（whoami）通过后，`GET /v1/world/objects?limit=1`，取第一项的 `contract_version`：是 `tkos.world/0.2` 就暴露 0.2 的面，是 `tkos.world/0.3` 就暴露 0.3 的面，stderr 打一行选了哪版；然后照常按凭证的访问级别收窄（只读凭证只留读工具）。这一次探测用的是现有的列对象端点，不是新接口。
-- 认不出就拒绝启动（退出码 2），不猜、不回退：列对象被拒（例如服务端早于 0.2，没有这个端点）、scope 里还没有对象、第一项是 0.1 的。这时显式写 `tkos.world/0.2` 或 `tkos.world/0.3`。
+- 启动自检（whoami）通过后，`GET /v1/world/objects?limit=1`，取第一项的 `contract_version`：是 `world/0.2` 就暴露 0.2 的面，是 `world/0.3` 就暴露 0.3 的面，stderr 打一行选了哪版；然后照常按凭证的访问级别收窄（只读凭证只留读工具）。这一次探测用的是现有的列对象端点，不是新接口。
+- 认不出就拒绝启动（退出码 2），不猜、不回退：列对象被拒（例如服务端早于 0.2，没有这个端点）、scope 里还没有对象、第一项是 0.1 的。这时显式写 `world/0.2` 或 `world/0.3`。
 - 只在启动时选一次，不进运行日志。scope 在进程运行中途升级的，之前起的进程还按 0.2 声明，写入被 HTTP 面拒绝（`PROTOCOL_BINDING_CONFLICT`、`PROTOCOL_NOT_SUPPORTED`、`PROTOCOL_WRITE_DISABLED`，什么都不写），重启后就是 0.3 的面。`codex exec` 与定时任务每次运行通常起新进程。
 - 显式写了版本的不探测，照写的版本出面。
 
@@ -178,7 +178,7 @@ scope 升级到 0.3 时同事要做的：
 
 1. 升级之前：`world update` 装上支持 0.3 的版本（旧版本不认 `auto`，MCP 会起不来），把 MCP 配置里的 `WORLD_CONTRACT_VERSION` 改成 `auto`（shell 配置里也设了的一起改），彻底重启 Codex 与 Claude Code。这时 scope 还在 0.2，`auto` 选的是 0.2 的面。
 2. 升级那天：不改配置；升级前就开着的会话重启一次。
-3. 没改成 `auto`、还写死 `tkos.world/0.2` 的：升级之后每次写入都被拒，改成 `auto`（或 `tkos.world/0.3`）再重启。
+3. 没改成 `auto`、还写死 `world/0.2` 的：升级之后每次写入都被拒，改成 `auto`（或 `world/0.3`）再重启。
 
 ## 参数传成 JSON 字符串时
 

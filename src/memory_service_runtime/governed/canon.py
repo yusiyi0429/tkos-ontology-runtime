@@ -1,4 +1,4 @@
-"""tkos-json-v1 规范化与摘要（从已验收契约校验器抽取，语义不变）。
+"""world-json-v1 规范化与摘要（从已验收契约校验器抽取，语义不变）。
 
 规则（服务器固定）：
 - UTF-8 编码；
@@ -19,11 +19,11 @@ import json
 import math
 from typing import Any
 
-HASH_SCHEME = "tkos-json-v1"
+HASH_SCHEME = "world-json-v1"
 
 
 class CanonError(ValueError):
-    """输入无法按 tkos-json-v1 规范化（如 NaN/Infinity、孤立 surrogate、重复键）。"""
+    """输入无法按 world-json-v1 规范化（如 NaN/Infinity、孤立 surrogate、重复键）。"""
 
 
 def _check_string(value: str, path: str) -> None:
@@ -58,7 +58,7 @@ def _check_value(value: Any, path: str) -> None:
 
 
 def canonicalize(value: Any) -> bytes:
-    """返回 tkos-json-v1 规范字节。"""
+    """返回 world-json-v1 规范字节。"""
     _check_value(value, "$")
     text = json.dumps(
         value,

@@ -76,7 +76,7 @@ CREATE TRIGGER index_subjects AFTER INSERT ON gov_world_events
 
 -- 回填：属主在 FORCE RLS 下要走控制面通道才看得见全部 scope 的行（同 0018 的登记回填）。
 SELECT set_config('app.gov_control_plane', 'on', true);
-SELECT set_config('app.runtime_write_capability', 'tkos-runtime-a1', true);
+SELECT set_config('app.runtime_write_capability', 'world-runtime-a1', true);
 INSERT INTO gov_world_event_subjects (scope_id, event_id, ordinal, object_id)
 SELECT e.scope_id, e.event_id, (item.position - 1)::smallint, item.ref->>'object_id'
   FROM gov_world_events e

@@ -71,7 +71,7 @@ def test_the_offline_bundle_has_only_the_two_runtime_images_and_the_external_fil
     assert all((RELEASE / name).is_file() for name in bundle.DEPLOY_FILES)
     assert bundle.ENV_TEMPLATE == "external.env.example"
     plan = json.loads((RELEASE / "images.json").read_text(encoding="utf-8"))
-    assert plan == {"schema_version": "tkos.offline-images/2", "release": plan["release"]}
+    assert plan == {"schema_version": "world.offline-images/2", "release": plan["release"]}
     assert re.fullmatch(r"v\d+\.\d+\.\d+", plan["release"])
 
 

@@ -56,8 +56,8 @@ confirm any Task mutation. There is no whole-meeting approval operation.
 
 ## Frozen contract
 
-The application interface is named `tkos.task-writeback/0.1`, separate from
-`tkos.world/0.3`. It does not add fields/actions to the frozen world models,
+The application interface is named `world.task-writeback/0.1`, separate from
+`world/0.3`. It does not add fields/actions to the frozen world models,
 registry, profile or MCP Agent face. Its only business effects are existing
 world actions, admitted by the existing authorization and lifecycle code.
 

@@ -16,7 +16,7 @@ pytestmark = [pytest.mark.db, pytest.mark.owner]
 
 def record_command(world, *, refs=()):
     w, task = world.w, world.made["T_assigned"]
-    command = {"action_type": "world_record_event", "contract_version": "tkos.world/0.3", "target": None,
+    command = {"action_type": "world_record_event", "contract_version": "world/0.3", "target": None,
                "expected_versions": [], "idempotency_key": "manual-record-" + uuid4().hex,
                "reason": "Agent write through world-mcp", "params": {
                    "category": "other", "subject_refs": [w.ref(task)],

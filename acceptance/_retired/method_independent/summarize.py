@@ -22,7 +22,7 @@ def summarize(report_path: Path, output: Path):
     manifest = json.loads((report_path.parent / 'source-before.json').read_text())
     assert manifest == json.loads((report_path.parent / 'source-after.json').read_text())
     result = {
-        'scope': 'tkos.method/0.1 APIs', 'sources': SOURCES,
+        'scope': 'world.method/0.1 APIs', 'sources': SOURCES,
         'status': 'independently_accepted_locally', 'method_api_accepted': True,
         'completed_at': report['updated_at'], 'mandatory_cases': len(MATRIX),
         'passed_cases': report['passed'], 'mandatory_checks': sum(map(len, MATRIX.values())),

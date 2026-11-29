@@ -69,7 +69,7 @@ DECLARE
     v_replaced jsonb;
 BEGIN
     PERFORM set_config('app.credential_claim','on',true);
-    PERFORM set_config('app.runtime_write_capability','tkos-runtime-a1',true);
+    PERFORM set_config('app.runtime_write_capability','world-runtime-a1',true);
     IF (p_invite_digest ~ '^[0-9a-f]{64}$' AND p_credential_digest ~ '^[0-9a-f]{64}$'
         AND p_requester_digest ~ '^[0-9a-f]{64}$') IS NOT TRUE THEN
         RETURN jsonb_build_object('error','INVITE_UNAVAILABLE');

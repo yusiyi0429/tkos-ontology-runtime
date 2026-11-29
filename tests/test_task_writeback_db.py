@@ -44,7 +44,7 @@ def _state(w, task, event_id, text, seconds):
 
 def _guard(action, baseline, event_id):
     """Build the documented public envelope, including its exact fingerprint."""
-    command = {"interface_version": "tkos.task-writeback/0.1", "baseline": baseline,
+    command = {"interface_version": "world.task-writeback/0.1", "baseline": baseline,
                "source": {"event_ref": f"event:{event_id}", "conclusion_id": "synthetic-state", "source_version": "synthetic@1",
                           "classification": "fact", "quote": "Synthetic meeting progress.", "locator": None},
                "action": ActionRequest.model_validate(action).model_dump(mode="json")}

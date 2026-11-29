@@ -1,4 +1,4 @@
-"""world-mcp 的 0.2 Agent 面（票 #57、#63）：WORLD_CONTRACT_VERSION 选 tkos.world/0.2 时，用 mcp 客户端经
+"""world-mcp 的 0.2 Agent 面（票 #57、#63）：WORLD_CONTRACT_VERSION 选 world/0.2 时，用 mcp 客户端经
 stdio 拉起 server 子进程，让它打一个假的 HTTP 面。
 
 断言工具清单等于契约第 9.3 节的 Agent 面（登记 agent_face：五读八写，Issue 的提出、路由、退回形成随 #61 加入），
@@ -26,7 +26,7 @@ from world_mcp import tools_v02  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = json.loads((ROOT / "docs/contracts/world-registry-0.2.json").read_text())
-V01, V02 = "tkos.world/0.1", "tkos.world/0.2"
+V01, V02 = "world/0.1", "world/0.2"
 TOKEN = "fake-agent-token-for-v02-tests-only"
 REASON = "Agent write through world-mcp"
 TASK = "0c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -429,7 +429,7 @@ def test_an_explicit_0_1_keeps_the_0_1_face(api, tmp_path):
     assert {r["body"]["contract_version"] for r in api.requests} == {V01} and not results[0].is_error
 
 
-@pytest.mark.parametrize("version", ["tkos.world/0.4", "0.2", "tkos.method/0.5", "TKOS.WORLD/0.2"])
+@pytest.mark.parametrize("version", ["world/0.4", "0.2", "world.method/0.5", "WORLD/0.2"])
 def test_an_unknown_contract_version_stops_the_server_at_start(version, tmp_path):
     run = subprocess.run([sys.executable, "-m", "world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
                          timeout=60, env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin",

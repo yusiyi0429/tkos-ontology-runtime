@@ -150,7 +150,7 @@ def test_a_policy_must_name_its_mode():
 
 
 @pytest.mark.parametrize(("key", "value"), [
-    ("schema_version", "tkos.read-policy/0.2"),
+    ("schema_version", "world.read-policy/0.2"),
     ("upstream_level", "full"),  # 公司域对全员最高开到 formal
     ("confirmed_company_review_roles", []),
     ("confirmed_company_review_roles", ["CEO", "CEO"]),
@@ -197,17 +197,17 @@ CTX = SimpleNamespace(scope_id="scope", principal_id="me")
 
 def _target(object_type="Mission", judged=None) -> Target:
     head = {"object_id": "object-1", "domain_id": UNIT_B, "object_type": object_type, "effective_revision_id": None}
-    return Target(head, "tkos.world/0.3", judged)
+    return Target(head, "world/0.3", judged)
 
 
 def test_without_a_policy_a_reading_queries_nothing_and_passes_everything_through(monkeypatch):
     logged = []
     monkeypatch.setattr(policy.observability, "log", lambda *args, **kwargs: logged.append(args))
     monkeypatch.setattr(policy.readers, "head_and_binding",
-                        lambda conn, ctx, object_id: ({"object_id": object_id}, {"contract_version": "tkos.world/0.2"}))
+                        lambda conn, ctx, object_id: ({"object_id": object_id}, {"contract_version": "world/0.2"}))
     open_read = Reading(_Conn(), CTX, None, "test")
     target = open_read.target("object-1")
-    assert (target.contract, target.judgment) == ("tkos.world/0.2", None)
+    assert (target.contract, target.judgment) == ("world/0.2", None)
     view = {"events": [{"cited_by": [{"event_id": "e"}]}]}
     assert open_read.read("events", target, lambda: view) is view
     assert open_read.event_views(view["events"]) is view["events"]
@@ -223,7 +223,7 @@ def test_without_a_policy_a_reading_queries_nothing_and_passes_everything_throug
 def test_an_object_bound_to_an_older_contract_needs_full(monkeypatch):
     monkeypatch.setattr(policy, "participation", lambda conn, ctx, scope: {})  # 静态给不到 full，才查参与
     monkeypatch.setattr(policy.readers, "head_and_binding", lambda conn, ctx, object_id: (
-        {"object_id": object_id, "domain_id": COMPANY, "object_type": "Strategy"}, {"contract_version": "tkos.world/0.2"}))
+        {"object_id": object_id, "domain_id": COMPANY, "object_type": "Strategy"}, {"contract_version": "world/0.2"}))
     with pytest.raises(GovernedError) as refused:
         Reading(_Conn(), CTX, _scope(members=[UNIT_A]), "test").target("strategy")
     assert (refused.value.code, refused.value.message) == ("NOT_FOUND", GovernedError("NOT_FOUND").message)
@@ -329,7 +329,7 @@ class _Rows:
 def test_formal_reads_the_revision_of_the_formal_pointer_and_an_other_version_is_a_not_found():
     head = {"object_id": "ltg", "domain_id": COMPANY, "object_type": "LongTermGoal",
             "effective_revision_id": "rev-2", "latest_revision_id": "rev-3"}
-    formal = Target(head, "tkos.world/0.3", Judgment(Access.FORMAL, "upstream"))
+    formal = Target(head, "world/0.3", Judgment(Access.FORMAL, "upstream"))
     conn = _Rows({"rev-2": 2, "rev-3": 3})
     enforce = Reading(conn, CTX, _scope(members=[UNIT_A]), "test")
     assert enforce.formal_version(formal, None) == 2 and enforce.formal_version(formal, 2) == 2
@@ -340,10 +340,10 @@ def test_formal_reads_the_revision_of_the_formal_pointer_and_an_other_version_is
     assert shadow.formal_version(formal, 3) == 3 and shadow.formal_version(formal, None) is None
     assert shadow.denied == ["ltg"]
     # 还没有正式内容的只读最新修订；full 的照请求，不查库。
-    draft = Target({**head, "effective_revision_id": None}, "tkos.world/0.3", Judgment(Access.FORMAL, "upstream"))
+    draft = Target({**head, "effective_revision_id": None}, "world/0.3", Judgment(Access.FORMAL, "upstream"))
     assert enforce.formal_version(draft, None) == 3
     asked = list(conn.asked)
-    full = Target(head, "tkos.world/0.3", Judgment(Access.FULL, "member"))
+    full = Target(head, "world/0.3", Judgment(Access.FULL, "member"))
     assert enforce.formal_version(full, 1) == 1 and conn.asked == asked
 
 
@@ -457,7 +457,7 @@ def test_a_refused_write_that_names_an_invisible_object_becomes_a_not_found(monk
     monkeypatch.setattr(policy, "participation", lambda conn, ctx, scope: {})
     monkeypatch.setattr(Reading, "_heads", lambda self, ids: [_head(UNIT_B, object_id=hidden)] if hidden in ids else [])
     request = ActionRequest.model_validate({
-        "action_type": "world_revise_object", "contract_version": "tkos.world/0.3", "expected_versions": [],
+        "action_type": "world_revise_object", "contract_version": "world/0.3", "expected_versions": [],
         "target": {"object_id": hidden, "revision_id": hidden, "expected_version": 1},
         "idempotency_key": "refusal-test-0001", "reason": "读隔离测试（合成数据）", "params": {"payload": {"title": "x"}}})
 

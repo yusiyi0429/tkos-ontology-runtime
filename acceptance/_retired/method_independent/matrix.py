@@ -5,7 +5,7 @@ implementation plan. This module must not import the implementation under test.
 """
 
 SOURCES = {
-    'protocol': 'tkos.method/0.1',
+    'protocol': 'world.method/0.1',
     'm1a': {'level': 'L4', 'revision': 21},
     'm1b': {'level': 'L5', 'revision': 837},
     'legacy_base_commit': '1b8cec9cc30e561e3570bc5dd010a09126f283c2',

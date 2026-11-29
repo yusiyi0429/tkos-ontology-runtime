@@ -22,7 +22,7 @@ PERSON = "10000000-0000-4000-8000-000000000002"
 
 def test_work_items_forward_exact_bodies_and_separate_path_arguments_from_serialized_host_values(tmp_path):
     received = []
-    request = {"interface_version": "tkos.world-app/0.1", "binding": {"principal_id": PERSON}, "digest": "exact-request"}
+    request = {"interface_version": "world-app/0.1", "binding": {"principal_id": PERSON}, "digest": "exact-request"}
     confirmation = {"mode": "current_dialogue", "decision": "confirm", "approved_digest": "a" * 64,
                     "text": "Confirm this exact operation.", "confirmed_at": "2026-10-28T12:00:00Z"}
     pending = {"summary": "Locate the source.", "reason": "target_unknown"}

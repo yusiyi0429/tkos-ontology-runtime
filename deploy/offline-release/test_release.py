@@ -123,7 +123,7 @@ def synthetic_bundle(root: Path, aliases: list[str], archive_tags: list[list[str
     components = {"runtime_api": {"tag": RUNTIME_TAG, "aliases": aliases, "id": "sha256:" + "a" * 64},
                   "runtime_worker": {"tag": WORKER_TAG, "aliases": [], "id": "sha256:" + "b" * 64}}
     payload = sorted(p for p in root.rglob("*") if p.is_file())
-    manifest = {"schema_version": "tkos.offline-bundle/2", "release": "v0.12.2", "source_ref": "1" * 40,
+    manifest = {"schema_version": "world.offline-bundle/2", "release": "v0.12.2", "source_ref": "1" * 40,
                 "os": "linux", "architecture": "arm64", "component_count": 2, "components": components,
                 "files": {str(p.relative_to(root)): {"bytes": p.stat().st_size,
                                                      "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}

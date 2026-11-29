@@ -66,7 +66,7 @@ def test_continuous_history_cannot_be_omitted_or_changed_under_an_older_confirma
     existing_ids = {item["selection_id"] for item in client.get("/v1/world-app/sources").json()["items"]}
     choice = _unbounded_choice(task, local)
     # Simulate an older caller constructing a valid Source request without the history step.
-    request = {"interface_version": "tkos.world-app-sources/0.1",
+    request = {"interface_version": "world-app-sources/0.1",
         "binding": {"scope_id": world.ids["scope_id"], "principal_id": world.pid["ic"]},
         "choice": SourceChoice.model_validate(choice).model_dump(mode="json"), "request_key": "history:synthetic-missing"}
     request["digest"] = canon.digest(request)
@@ -198,7 +198,7 @@ def test_a_committed_legacy_cloud_item_and_its_original_digest_survive_without_n
 
     w, client, task = world.w, world.w.clients["ic"], world.made["T_prog"]
     choice = SourceChoice.model_validate(_unbounded_choice(task, False)).model_dump(mode="json")
-    request = {"interface_version": "tkos.world-app-sources/0.1",
+    request = {"interface_version": "world-app-sources/0.1",
         "binding": {"scope_id": world.ids["scope_id"], "principal_id": world.pid["ic"]},
         "choice": choice, "request_key": "history:synthetic-committed-legacy-cloud"}
     request["digest"] = canon.digest(request)

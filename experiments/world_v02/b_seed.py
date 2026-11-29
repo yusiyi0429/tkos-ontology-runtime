@@ -346,7 +346,7 @@ def provision(h, source: Path, spec: dict, line_name: str, out: Path) -> dict:
            "domains": {key: str(uuid.uuid4()) for key in spec["domains"]}, "principals": {}}
     tokens = {}
     with psycopg.connect(h.env.values["MIGRATION_DATABASE_URL"], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (ids["scope_id"],))
         conn.execute("INSERT INTO gov_scopes(scope_id,tenant_id,company_id) VALUES (%s,%s,%s)",

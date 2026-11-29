@@ -1,4 +1,4 @@
-"""tkos.world/0.1 契约正文、world 登记与 profile 钉定。
+"""world/0.1 契约正文、world 登记与 profile 钉定。
 
 期望值逐条取自规格 #17「一、语义模型」与 2026-09-24 的补充决定，不从登记本身推导。
 """
@@ -16,7 +16,7 @@ from memory_service_runtime.governed import world_v01_profile as profile
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = ROOT / "docs/contracts/world-registry-0.1.json"
-CONTRACT_PATH = ROOT / "docs/contracts/tkos-world-0.1.md"
+CONTRACT_PATH = ROOT / "docs/contracts/world-0.1.md"
 PROFILE_PATH = ROOT / "docs/contracts/world-profile-0.1.json"
 
 NINE_TYPES = ["Company", "Strategy", "ResponsibilityUnit", "LongTermGoal", "PeriodGoal",
@@ -36,7 +36,7 @@ def test_registry_is_canonical_json_naming_the_nine_first_class_object_types():
     assert text == json.dumps(json.loads(text), ensure_ascii=False, sort_keys=True, indent=1) + "\n"
     data = registry()
     assert (data["registry_id"], data["revision"], data["protocol_id"], data["contract_version"]) == (
-        "tkos.world-registry", "0.1.4", "tkos.world", "tkos.world/0.1")
+        "world-registry", "0.1.4", "world", "world/0.1")
     assert [item["type"] for item in data["objects"]] == NINE_TYPES
     assert {t for t, item in objects().items() if item["stub"]} == {"Company", "Strategy"}
     assert {t for t, item in objects().items() if item["gated"]} == {"LongTermGoal", "PeriodGoal", "Mission"}
@@ -312,7 +312,7 @@ def test_lifecycle_state_machines_edges_and_withdrawal_rules():
 
 def test_profile_pins_the_exact_contract_and_registry_bytes():
     assert (profile.PROTOCOL_ID, profile.CONTRACT_VERSION, profile.SCHEMA_VERSION) == (
-        "tkos.world", "tkos.world/0.1", "tkos.world-profile/0.1")
+        "world", "world/0.1", "world-profile/0.1")
     assert sha256(CONTRACT_PATH.read_bytes()).hexdigest() == profile.CONTRACT_SHA256
     assert sha256(REGISTRY_PATH.read_bytes()).hexdigest() == profile.REGISTRY_SHA256
     assert registry()["revision"] == profile.REGISTRY_REVISION
@@ -347,8 +347,8 @@ def test_contract_text_names_everything_the_registry_declares():
 
 @pytest.mark.parametrize("change", [
     {"display_name": "World 0.1 changed"},
-    {"world_registry_ref": {"registry_id": "tkos.world-registry", "revision": "0.1.4", "content_sha256": "0" * 64}},
-    {"action_contract_ref": {"contract_id": "tkos.world", "revision": "0.1", "content_sha256": "0" * 64}},
+    {"world_registry_ref": {"registry_id": "world-registry", "revision": "0.1.4", "content_sha256": "0" * 64}},
+    {"action_contract_ref": {"contract_id": "world", "revision": "0.1", "content_sha256": "0" * 64}},
 ])
 def test_profile_rejects_changed_content_and_foreign_pins(change):
     with pytest.raises(ValidationError):

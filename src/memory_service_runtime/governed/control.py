@@ -162,7 +162,7 @@ def install_profile(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
                   else profile.CONTRACT_A_MAIN_CONTRACT_SHA256)
     if core.action_contract_ref.content_sha256 != pinned_sha:
         _fail("PROFILE_CONTENT_CONFLICT",
-              "The compiled tkos.contract-a/0.1 support is bound to the pinned main-contract "
+              "The compiled world.contract-a/0.1 support is bound to the pinned main-contract "
               "SHA256; changed contract bytes require a new contract revision.")
     if world_profile is not None:
         if not args.world_registry_file:
@@ -352,7 +352,7 @@ def freeze_writes(conn: psycopg.Connection, args: argparse.Namespace) -> dict[st
     """Kill switch: append a registry entry disabling create/write/evidence upload.
 
     Reads and historical receipt replay are unaffected.  For the per-version
-    protocols (tkos.method, tkos.world) --contract-version freezes that one
+    protocols (world.method, world) --contract-version freezes that one
     version only; without it every registered version of the protocol is frozen.
     """
     scope_id = args.scope_id
@@ -365,7 +365,7 @@ def freeze_writes(conn: psycopg.Connection, args: argparse.Namespace) -> dict[st
     # A protocol-wide kill switch must freeze every installed version of a
     # per-version protocol (the gates read the latest row per contract_version).
     # Append revocations; never let the per-version reader revive an older row.
-    if args.protocol_id in ("tkos.method", "tkos.world"):
+    if args.protocol_id in ("world.method", "world"):
         if contract_version is None:
             versions = conn.execute("""SELECT DISTINCT ON (contract_version) * FROM gov_protocol_support_registry
                 WHERE scope_id=%s AND protocol_id=%s ORDER BY contract_version,registry_seq DESC""",
@@ -483,7 +483,7 @@ def backfill_legacy(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
            VALUES (%s,%s,%s,%s,%s,NULL,'legacy',false,%s,%s,%s)
            ON CONFLICT (scope_id, profile_id, revision) DO NOTHING""",
         (scope_id, profile.LEGACY_PROFILE_ID, profile.LEGACY_PROFILE_REVISION,
-         "tkos.legacy-interpretation-record/0.2", profile.LEGACY_PROFILE_CANONICAL_HASH,
+         "world.legacy-interpretation-record/0.2", profile.LEGACY_PROFILE_CANONICAL_HASH,
          Jsonb(profile.LEGACY_PROFILE_CONTENT), args.actor, args.reason),
     )
     conn.execute(
@@ -536,7 +536,7 @@ def backfill_legacy(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
 
 
 def upgrade_world(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
-    """把一个 tkos.world/0.2 的 scope 原地升级到 0.3（契约 0.3 第 1.1 节、第 19.2 节决 0.3-7，ADR-0011 决定 2）。
+    """把一个 world/0.2 的 scope 原地升级到 0.3（契约 0.3 第 1.1 节、第 19.2 节决 0.3-7，ADR-0011 决定 2）。
 
     一个事务：先推进 auth_epoch 锁住 scope，与在途的已授权事务串行，盘点之后到提交之前没有新写入；任何一步失败全部回滚。
     1. 装 0.3 的 profile（核随包登记的字节与钉定）与 0.3 的支持登记，材料都随包（world_v03_upgrade），不带文件参数；
@@ -544,7 +544,7 @@ def upgrade_world(conn: psycopg.Connection, args: argparse.Namespace) -> dict[st
     3. 每个绑定在 0.2 的 world 对象追加绑定到 0.3（binding_version 加一）；已在 0.3 的跳过，0.1 的不动，只计数；
     4. 0.2 的支持登记照旧列出动作，只关掉写开关；
     5. 记一条控制面事件 upgrade_world，内容即输出（计数与各步装了什么）。
-    只升级 0.2 的 scope：创建策略须都默认 tkos.world/0.2，0.2 的支持登记须在；升级过的（有 upgrade_world 事件）拒绝，
+    只升级 0.2 的 scope：创建策略须都默认 world/0.2，0.2 的支持登记须在；升级过的（有 upgrade_world 事件）拒绝，
     WORLD_ALREADY_UPGRADED。--dry-run 做同样的检查与计算、不写库，另列每个对象会映射成什么。
     """
     from . import world_v03_profile, world_v03_registry, world_v03_upgrade as upgrade
@@ -568,10 +568,10 @@ def upgrade_world(conn: psycopg.Connection, args: argparse.Namespace) -> dict[st
         (scope_id,)).fetchall()
     defaults = sorted({f"{row['content'].get('default_protocol')} {row['content'].get('default_contract_version')}"
                        for row in policies})
-    if defaults != [f"tkos.world {v02}"]:
+    if defaults != [f"world {v02}"]:
         _fail("PROTOCOL_NOT_SUPPORTED", f"upgrade-world upgrades a {v02} scope; every creation policy must default "
                                         f"to {v02} (found: {', '.join(defaults) or 'none'}).")
-    support_02 = protocol.current_registry(conn, scope_id, "tkos.world", v02)
+    support_02 = protocol.current_registry(conn, scope_id, "world", v02)
     if support_02 is None:
         _fail("PROTOCOL_NOT_SUPPORTED", f"The scope has no {v02} support registry entry.")
     try:
@@ -601,20 +601,20 @@ def upgrade_world(conn: psycopg.Connection, args: argparse.Namespace) -> dict[st
         return {**report, "dry_run": True, "control_event_id": None, "mapping": upgrade.mapping(objects)}
     if not present:
         _insert_profile(conn, scope_id, core, args.actor, upgrade.REASON)
-    report["registries"][v03] = _append_registry(conn, scope_id, "tkos.world", v03, support_03, args.actor)
+    report["registries"][v03] = _append_registry(conn, scope_id, "world", v03, support_03, args.actor)
     for item, row in zip(report["creation_policies"], policies):
         content = protocol.PolicyContent.model_validate(upgrade.creation_policy(row["content"]))
         item["policy_seq"] = _append_policy(conn, scope_id, item["domain_id"], content, args.actor, upgrade.REASON)
     for item in report["activation_policies"]:
         item["policy_seq"] = _append_activation_policy(conn, scope_id, item["domain_id"], activation)[1]
-    fields = {"protocol_id": "tkos.world", "contract_version": v03, "profile_id": core.profile_id,
+    fields = {"protocol_id": "world", "contract_version": v03, "profile_id": core.profile_id,
               "profile_revision": core.revision, "profile_canonical_hash": core.canonical_hash}
     for item in objects:
         protocol.insert_binding(conn, scope_id, item["object_id"], {**fields, "record_origin": item["record_origin"]},
                                 registered_by=args.actor, detail={"registration": "upgrade_world", "from": v02},
                                 binding_version=item["binding_version"] + 1)
     frozen = protocol.RegistryContent.model_validate({**support_02["content"], "can_write": False})
-    report["registries"][v02] = _append_registry(conn, scope_id, "tkos.world", v02, frozen, args.actor)
+    report["registries"][v02] = _append_registry(conn, scope_id, "world", v02, frozen, args.actor)
     event_id = _audit(conn, scope_id, "upgrade_world", {**report, "contract_version": v03, "reason": upgrade.REASON},
                       args.actor)
     return {**report, "dry_run": False, "control_event_id": event_id}
@@ -748,7 +748,7 @@ def _uuid_arg(value: str, flag: str) -> str:
 def install_read_policy(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     """给本 scope 装一版读策略（ADR-0029）：第一次装就是这个 scope 开了读隔离，mode 定 shadow（只算不拦）还是 enforce。
 
-    只追加，policy_seq 为上一版加一；先推进 auth_epoch，与在途的已授权事务串行，之后才核前提。只接受已是 tkos.world/0.3 的
+    只追加，policy_seq 为上一版加一；先推进 auth_epoch，与在途的已授权事务串行，之后才核前提。只接受已是 world/0.3 的
     scope：有 0.3 的支持登记，绑在 world 上的对象当前都绑在 0.3，否则 PROTOCOL_NOT_SUPPORTED（先 upgrade-world）。
     enforce 另要本进程的每个读面都已接上读策略（world_read_policy.UNWIRED 为空），否则 READ_SURFACES_UNWIRED：还有读面
     按 scope 全读时开 enforce，那些读面照样越界。回退不换镜像、不迁移：再装一版 mode 为 shadow 的。
@@ -765,17 +765,17 @@ def install_read_policy(conn: psycopg.Connection, args: argparse.Namespace) -> d
         _fail("READ_SURFACES_UNWIRED", "enforce needs every read surface wired through the read policy; still unwired: "
               + ", ".join(f"{method} {path}" for method, path in sorted(UNWIRED)))
     _read_terms(args)
-    scope_id, v03 = args.scope_id, "tkos.world/0.3"
+    scope_id, v03 = args.scope_id, "world/0.3"
     _begin(conn, scope_id)
     _require_scope(conn, scope_id)
     epoch = _advance_epoch(conn, scope_id)
-    if protocol.current_registry(conn, scope_id, "tkos.world", v03) is None:
+    if protocol.current_registry(conn, scope_id, "world", v03) is None:
         _fail("PROTOCOL_NOT_SUPPORTED", f"Read isolation needs a {v03} scope; this scope has no {v03} support registry.")
     stale = conn.execute(
         """SELECT contract_version, count(*) AS objects FROM (
                SELECT DISTINCT ON (object_id) protocol_id, contract_version FROM gov_object_protocol_bindings
                 WHERE scope_id=%s ORDER BY object_id, binding_version DESC, recorded_at DESC, binding_id DESC) b
-            WHERE protocol_id='tkos.world' AND contract_version <> %s
+            WHERE protocol_id='world' AND contract_version <> %s
             GROUP BY contract_version ORDER BY contract_version""", (scope_id, v03)).fetchall()
     if stale:
         found = ", ".join(f"{row['objects']} at {row['contract_version']}" for row in stale)
@@ -950,14 +950,14 @@ def status(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]
     ).fetchall()
     # 各契约版本当前生效的写开关：按版本登记的协议每版取最新一行，其余协议整体取最新一行（同 protocol.current_registry）。
     write_switches = conn.execute(
-        """SELECT DISTINCT ON (protocol_id, CASE WHEN protocol_id IN ('tkos.method','tkos.world')
+        """SELECT DISTINCT ON (protocol_id, CASE WHEN protocol_id IN ('world.method','world')
                                                  THEN contract_version END)
                   protocol_id, contract_version, registry_seq,
                   (content->>'can_create')::boolean AS can_create,
                   (content->>'can_write')::boolean AS can_write,
                   (content->>'evidence_upload')::boolean AS evidence_upload
            FROM gov_protocol_support_registry WHERE scope_id=%s
-           ORDER BY protocol_id, CASE WHEN protocol_id IN ('tkos.method','tkos.world') THEN contract_version END,
+           ORDER BY protocol_id, CASE WHEN protocol_id IN ('world.method','world') THEN contract_version END,
                     registry_seq DESC""", (scope_id,),
     ).fetchall()
     bindings = conn.execute(
@@ -1196,7 +1196,7 @@ def configure_source_service(conn: psycopg.Connection, args: argparse.Namespace)
             target = conn.execute("SELECT object_type FROM gov_objects WHERE scope_id=%s AND object_id=%s", (args.scope_id, object_id)).fetchone()
             binding = protocol.current_binding(conn, args.scope_id, str(object_id)) if target else None
             if (target is None or target["object_type"] != kind or binding is None
-                    or binding["protocol_id"] != "tkos.world" or binding["contract_version"] != "tkos.world/0.3"):
+                    or binding["protocol_id"] != "world" or binding["contract_version"] != "world/0.3"):
                 _fail("INVALID_REQUEST", "Each target must be an existing world0.3 Task or Mission of this company.")
     if not args.reason.strip():
         _fail("INVALID_REQUEST", "Retain the reason for this exact source service authorization.")
@@ -1722,16 +1722,16 @@ def main() -> None:
     p.add_argument("--scope-id", required=True)
     p.add_argument("--reason", required=True)
 
-    p = base("upgrade-world", help="把一个 tkos.world/0.2 的 scope 原地升级到 0.3，一个事务；--dry-run 只算不写")
+    p = base("upgrade-world", help="把一个 world/0.2 的 scope 原地升级到 0.3，一个事务；--dry-run 只算不写")
     p.add_argument("--scope", dest="scope_id", required=True)
-    p.add_argument("--to", required=True, help="目标契约版本，只能是 tkos.world/0.3")
+    p.add_argument("--to", required=True, help="目标契约版本，只能是 world/0.3")
     p.add_argument("--dry-run", action="store_true", help="同样的检查与计算，不写库，另列每个对象会映射成什么")
 
     text = ("装一版 scope 的结构策略（谁凭哪个位置可以加人、改角色、建域）。第一次装就是把这个 scope 交给结构核心："
             "之后三个旧脚本 add_principals.py、change_roles.py、add_domains.py 在它上面被库拒绝")
     p = base("install-structure-policy", help=text, description=text)
     p.add_argument("--scope-id", required=True)
-    p.add_argument("--content-json", required=True, help="结构策略内容（tkos.world-structure-policy/0.1）")
+    p.add_argument("--content-json", required=True, help="结构策略内容（world-structure-policy/0.1）")
     p.add_argument("--reason", required=True)
 
     text = ("经控制面办一次结构变更（加人、改角色、建域），只在已装结构策略的 scope 上。要能安全重试，先 --dry-run "
@@ -1744,11 +1744,11 @@ def main() -> None:
     p.add_argument("--reason", help="与 --change-json 一起给：为什么改，5–2000 字")
     p.add_argument("--dry-run", action="store_true", help="只准备：输出请求与这一片改之前、改之后的名册，不写库")
 
-    text = ("装一版 scope 的读策略（tkos.read-policy/0.1）；第一次装就是开了读隔离。只接受对象全部绑在 tkos.world/0.3 的 "
+    text = ("装一版 scope 的读策略（world.read-policy/0.1）；第一次装就是开了读隔离。只接受对象全部绑在 world/0.3 的 "
             "scope；回退是再装一版 mode 为 shadow 的")
     p = base("install-read-policy", help=text, description=text)
     p.add_argument("--scope-id", required=True)
-    p.add_argument("--content-json", required=True, help="读策略内容；schema_version（tkos.read-policy/0.1）与 mode（shadow 或 enforce）必填，其余不写取默认")
+    p.add_argument("--content-json", required=True, help="读策略内容；schema_version（world.read-policy/0.1）与 mode（shadow 或 enforce）必填，其余不写取默认")
     p.add_argument("--reason", required=True)
 
     text = "给一个主体发一条读授权：整个 scope、一个域或一个对象，到期时刻必填"

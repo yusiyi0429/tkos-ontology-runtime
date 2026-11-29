@@ -1,7 +1,7 @@
 {
   "format": "tkos-world-02-seed/0.1",
   "title": "E&O 十月起点",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "event_text": "E&O 十月起点播种",
   "notes": "world-02 实验 scope（spec.eo.example.json 的键）的 E&O 十月起点，2026-09-29 按天枢里 E&O 的个人任务重播（#73）。公司层照旧：正文取 experiments/world_v01/seed.json（E&O 九月回放），2026-09-30 按方法侧 Content Pact 的块与组件重排（#81，映射表 docs/world-v02-content-pact-mapping.md）：原有正文按意思放进最合适的新组件，不另写新内容，没有原文的组件留空，两个长期目标由 CEO 确认；同日 Company 与 Strategy 的正文换成公司知识库《总体战略定位与阶段路径》（2026-07）的原句（#67，逐条原句与页码见 experiments/world_v02/strategy_material.json，Strategy 的责任结构块照旧）；E&O 责任单元建时就带外部引用 capability:05（system tianshu），由播种写好。十月周期目标沿用原草案，十月周期目标的结果与验收标准同在目标定义块（target）；三个 Mission 取天枢里 E&O 的三个个人任务（目标写成战役定义块 definition 里的战役结果组件、每条验收一个成功 / 验收标准组件，同在战役定义块；Mission 计划块 mission_plan 不预写；人名换成角色名），都只建、指派 Owner，不承诺、不确认：月度计划签发（DRI 承诺、CEO 确认）与任务卡确认（Owner 承诺、DRI 确认）的门留给天枢按委托代记。不建 Task：执行事项由天枢先写成 Mission 执行计划块里的计划条目，E&O 再建 Task。Mission 的外部引用不预写：天枢的个人任务编号带人名，不进仓库，由天枢第一批自己以修订写入（system tianshu，id mission:<编号>）；Mission 有门，外部引用是活动属性，天枢可以直接修订。三个人各给天枢登记委托：门、指派、生命周期、议题，至 2026-10-31T23:59:59+08:00。占位：@键 是该步建出的对象的当前版本，后面可带 #块 与 /组件。after 按五段顺序写，比 0.2 的守卫严（见 README）。换任务卡之前的原计划（33 步，含 Task 与门）原样存为 experiments/world_v02/b_source-2026-10.json，是对照实验 B 的源数据。",
   "steps": [
@@ -65,7 +65,7 @@
          {"id": "contribution", "type": "contribution", "text": "主要支撑灯塔项目的 Mission 01-2、01-3、01-4。"},
          {"id": "mandate", "type": "mandate", "text": "Engine & Ontology，战场图编号 05 的能力域：主导语义模型（本体）与 Context Runtime。"},
          {"id": "boundary", "type": "scope_boundary", "text": "业务建模不归 E&O：由 CEO 与 Method 锁定业务语义，E&O 忠实翻译成语义模型、数据承载与运行时。Activity 要不要成为对象由 E&O 自己定。"},
-         {"id": "method-frozen", "type": "key_constraint", "text": "tkos.method/0.4、0.5 冻结不改。"},
+         {"id": "method-frozen", "type": "key_constraint", "text": "world.method/0.4、0.5 冻结不改。"},
          {"id": "no-graph-db", "type": "key_constraint", "text": "当前量级用 PostgreSQL 加 pgvector，不引入图数据库。"}]}}},
      "note": "正文取自 seed.json 的 unit_eo，都进责任定义块：原定义一句拆成核心责任（能力域与它主导的事）与战略贡献（支撑哪些 Mission），原边界块是责任边界，原约束块按分号拆成两条关键约束。组件的 id 与放法和实验 E 的主干（experiments/world_v02/b_source-2026-10.json）一致。architecture_ref 在 0.2 是指到责任单元条目的组件引用。外部引用由播种写好：责任单元没有门，天枢也不是它的责任人，不能以 Agent 身份修订它（#72 实测 403）。"},
     {"key": "company_goal", "by": "ceo", "do": "create", "after": ["company"], "type": "LongTermGoal", "domain": "company",
@@ -87,14 +87,14 @@
      "to": "tianshu", "families": ["gate", "assign", "lifecycle", "issue"], "domains": ["company", "eo"], "valid_until": "2026-10-31T23:59:59+08:00",
      "note": "CEO 那段的最后一步。"},
     {"key": "october_goal", "by": "eo-dri", "do": "create", "after": ["confirm_company_goal", "confirm_eo_goal"], "type": "PeriodGoal", "domain": "eo",
-     "payload": {"title": "E&O 10 月：tkos.world 0.2 在真实经营中跑通", "period": "2026-10", "goal_ref": "@eo_goal", "blocks": {
+     "payload": {"title": "E&O 10 月：world 0.2 在真实经营中跑通", "period": "2026-10", "goal_ref": "@eo_goal", "blocks": {
        "target": {"components": [
          {"id": "tianshu", "type": "outcome", "text": "10 月 16 日天枢联调验收通过"},
          {"id": "records", "type": "outcome", "text": "E&O 十月的工作全部经本体记录"},
-         {"id": "lock", "type": "outcome", "text": "tkos.world 0.2 锁版"},
+         {"id": "lock", "type": "outcome", "text": "world 0.2 锁版"},
          {"id": "ac-tianshu", "type": "acceptance_criterion", "text": "10 月 16 日天枢联调验收通过"},
          {"id": "ac-records", "type": "acceptance_criterion", "text": "E&O 十月的工作全部经本体记录（每张任务卡有每周快照，执行事项的完成由交付事件推出）"},
-         {"id": "ac-lock", "type": "acceptance_criterion", "text": "tkos.world 0.2 锁版（验收冻结并钉定提交）"}]}}},
+         {"id": "ac-lock", "type": "acceptance_criterion", "text": "world 0.2 锁版（验收冻结并钉定提交）"}]}}},
      "note": "正文沿用原草案：原结果块与验收标准块的组件原样进目标定义块（target），组件 id 不变；定位与承接块（责任范围、本周期必要性、预计长期目标推进）与时间边界、实现逻辑没有原文，留空，周期由属性 period 承担。只建不承诺、不确认，月度计划签发（DRI 承诺、CEO 确认）由天枢代记。不带 review_ref：scope 里还没有已确认的公司复盘，承诺时形成锚定放行。"},
     {"key": "mission_grounding", "by": "eo-dri", "do": "create", "after": ["october_goal"], "type": "Mission", "domain": "eo",
      "payload": {"title": "Ontology & Data Grounding", "goal_ref": "@october_goal", "blocks": {

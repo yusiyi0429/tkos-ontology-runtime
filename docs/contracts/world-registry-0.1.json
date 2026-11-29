@@ -179,7 +179,7 @@
   "refs",
   "artifacts"
  ],
- "contract_version": "tkos.world/0.1",
+ "contract_version": "world/0.1",
  "event_attribute_values": {
   "category": [
    {
@@ -1322,8 +1322,8 @@
    "type": "StateSnapshot"
   }
  ],
- "protocol_id": "tkos.world",
- "registry_id": "tkos.world-registry",
+ "protocol_id": "world",
+ "registry_id": "world-registry",
  "relations": [
   {
    "carriers": [

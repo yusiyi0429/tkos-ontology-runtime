@@ -132,7 +132,7 @@ class Runner:
         self.legacy_result = self.flow.build(include_negatives=True)
         registration = self.adapter.full_registration_coverage(f)
         bindings = {oid: self.adapter.binding(f, oid) for oid in self.flow.objects}
-        assert all(row["protocol_id"] == "tkos.legacy-governed" and row["contract_version"] == "tkos.governed/v0.2"
+        assert all(row["protocol_id"] == "world.legacy-governed" and row["contract_version"] == "world.governed/v0.2"
                    for row in bindings.values())
         assert len(self.legacy_result["negative_results"]) == 7
         work = self.flow.object(self.legacy_result["work_item"])
@@ -253,7 +253,7 @@ class Runner:
         policy_seq = h.sql(f, "SELECT COALESCE(max(policy_seq),0)+1 AS n FROM gov_protocol_policies WHERE scope_id=%s AND domain_id=%s",
                           (f["scope_id"], f["domain_id"]))[0]["n"]
         registry_seq = h.sql(f, "SELECT COALESCE(max(registry_seq),0)+1 AS n FROM gov_protocol_support_registry WHERE scope_id=%s AND protocol_id=%s",
-                            (f["scope_id"], "tkos.contract-a"))[0]["n"]
+                            (f["scope_id"], "world.contract-a"))[0]["n"]
         spec = build_control_spec(f["scope_id"], f["domain_id"], oid, self.args.profile,
             existing_binding=binding, policy_seq=policy_seq, registry_seq=registry_seq)
         result = run_control_plane_probes(self.args.env_file, spec, execute=True)

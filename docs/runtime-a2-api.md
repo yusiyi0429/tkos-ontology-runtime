@@ -6,7 +6,7 @@
 落到具体 HTTP 字段、JSON 形状、表名与登记命令；与冻结文本冲突时以冻结文本为准，
 本文件不构成改契约/Profile 的授权。
 
-协议身份：`protocol_id="tkos.contract-a"`、`contract_version="tkos.contract-a/0.1"`。
+协议身份：`protocol_id="world.contract-a"`、`contract_version="world.contract-a/0.1"`。
 全部 6 个动作与 2 个受控输入写动作沿用现有 `POST /v1/actions` 与
 `POST /v1/actions/prepare` 信封（`action_type / target / expected_versions /
 idempotency_key / reason / params / contract_version`）。
@@ -16,7 +16,7 @@ idempotency_key / reason / params / contract_version`）。
 ### 0.1 信封与 contract_version
 
 - 6 个 A2 动作与 A2 输入对象的 `create_object`/`propose_revision` 必须显式携带
-  `contract_version="tkos.contract-a/0.1"`；缺省 → `PROTOCOL_UPGRADE_REQUIRED`(409)，
+  `contract_version="world.contract-a/0.1"`；缺省 → `PROTOCOL_UPGRADE_REQUIRED`(409)，
   写成 legacy 值同样 409（沿用 `_declared_mismatch` 冻结矩阵）。
 - 未知 `action_type`（含 `withdraw_composition_confirmation`、profile 迁移、暂停、
   A3 动作名）在信封模型层即 422 `INVALID_REQUEST`；A2 不实现撤回/迁移/暂停，
@@ -25,7 +25,7 @@ idempotency_key / reason / params / contract_version`）。
   （review 12）：编译集合不扩大，registry 不含即 409；A1 默认 Contract-A
   metadata-only registry 完全不变，无静默激活。
 - 请求哈希沿用 `request.model_dump(mode="json", exclude_none=True)` +
-  [tkos-json-v1](contracts/tkos-json-v1.md) SHA-256；幂等重放、IDEMPOTENCY_CONFLICT(409) 语义不变。
+  [world-json-v1](contracts/world-json-v1.md) SHA-256；幂等重放、IDEMPOTENCY_CONFLICT(409) 语义不变。
   重放只在**当前**读取权下返回原回执，不恢复任何现行授权。
 
 ### 0.2 公司身份与 Round 归属域（review 1）
@@ -137,7 +137,7 @@ hash 字段必须 64 位小写 hex；进入 hash 的 UUID 必须规范小写）�
 
 ```json
 "governance": {
-  "contract_version": "tkos.contract-a/0.1",
+  "contract_version": "world.contract-a/0.1",
   "method_profile_ref": {"profile_id": "...", "revision": "0.1.0", "canonical_hash": "<64 hex>"},
   "actor_assignment_ids": ["<uuid>"],
   "dependency_versions": [{"object_id": "<uuid>", "object_version": 3}]
@@ -155,7 +155,7 @@ hash 字段必须 64 位小写 hex；进入 hash 的 UUID 必须规范小写）�
   "expected_versions": [],
   "idempotency_key": "open-round-p01-0001",
   "reason": "open P01 formation round",
-  "contract_version": "tkos.contract-a/0.1",
+  "contract_version": "world.contract-a/0.1",
   "params": {
     "company_id": "11111111-1111-4111-8111-111111111111",
     "company_domain_id": "<company 域 uuid>",
@@ -163,7 +163,7 @@ hash 字段必须 64 位小写 hex；进入 hash 的 UUID 必须规范小写）�
     "period_id": "22222222-2222-4222-8222-222222222222",
     "period_window": {"start": "2026-10-01T00:00:00+08:00", "end": "2026-10-15T00:00:00+08:00"},
     "method_profile_ref": {
-      "profile_id": "urn:tkos:experimental:method-profile:contract-a",
+      "profile_id": "urn:world:experimental:method-profile:contract-a",
       "revision": "0.1.0"
     },
     "company_reference_ref": {"object_id": "<uuid>", "revision_id": "<uuid>", "payload_hash": "<64 hex>"},
@@ -207,7 +207,7 @@ result：
   "expected_versions": [{"object_id": "<新 reference>", "expected_version": 2}],
   "idempotency_key": "amend-round-0001",
   "reason": "add domain C to the formation",
-  "contract_version": "tkos.contract-a/0.1",
+  "contract_version": "world.contract-a/0.1",
   "params": {
     "expected_member_set_version": 1,
     "members": [
@@ -243,7 +243,7 @@ result：`{"round_object_id","round_revision_id","member_set_version":2,
   "expected_versions": [{"object_id": "<capacity 来源对象>", "expected_version": 2}],
   "idempotency_key": "publish-b-r1-0001",
   "reason": "formal submission for domain B",
-  "contract_version": "tkos.contract-a/0.1",
+  "contract_version": "world.contract-a/0.1",
   "params": {
     "domain_id": "<uuid-B>",
     "dri_assignment_id": "<uuid>",
@@ -337,7 +337,7 @@ result：`{"round_object_id","submission_object_id","submission_revision_id",
   "expected_versions": [],
   "idempotency_key": "form-c1-0001",
   "reason": "form composition candidate C1",
-  "contract_version": "tkos.contract-a/0.1",
+  "contract_version": "world.contract-a/0.1",
   "params": {
     "expected_member_set_version": 1,
     "expected_input_set_version": 3,
@@ -367,7 +367,7 @@ DB 时钟有效期、观察新鲜度、发布授权覆盖 company＋全部成员
 任何 `blocking=true` 或服务器判定的确定性容量冲突都使 confirm/activate 返回
 `COMPOSITION_NOT_READY`；确定性冲突由服务器附加，不接受客户端自报代替。
 票权永不跨候选继承，即使另一候选 manifest 字节完全相同。
-manifest 构造（冻结 schema `tkos.composition-manifest/0.1`；排序/唯一性同冻结
+manifest 构造（冻结 schema `world.composition-manifest/0.1`；排序/唯一性同冻结
 校验器）：成员按 domain_id、签认人按 principal_id、依赖按服务端生成的
 `dependency_id` 升序；`required_signers` = 1 个 `company_decider`（Round 定义中
 的精确 CEO assignment）＋每成员域指定 DRI，全部不同自然人；
@@ -377,7 +377,7 @@ manifest 构造（冻结 schema `tkos.composition-manifest/0.1`；排序/唯一�
 （严格整数，reserved ≤ available，否则 409）；`constraint.period_id` 必须等于
 Round period。
 效果：创建 `CompanyComposition`（status `formed`，归属 company 域）＋不可变
-manifest revision（`manifest_hash` = 剔除自身后 tkos-json-v1 SHA-256，不含签认
+manifest revision（`manifest_hash` = 剔除自身后 world-json-v1 SHA-256，不含签认
 进度/回执/头 CAS）＋创建事件（detail 含 unresolved_conflicts 与确定性冲突）。
 result：`{"composition_object_id","composition_revision_id","manifest_hash",
 "member_set_version","input_set_version","required_signers":[...],
@@ -393,7 +393,7 @@ result：`{"composition_object_id","composition_revision_id","manifest_hash",
   "expected_versions": [{"object_id": "<round>", "expected_version": 5}],
   "idempotency_key": "confirm-c1-ceo-0001",
   "reason": "confirm composition C1 as CEO",
-  "contract_version": "tkos.contract-a/0.1",
+  "contract_version": "world.contract-a/0.1",
   "params": {
     "composition_ref": {"object_id": "<composition>", "revision_id": "<manifest revision>",
                         "manifest_hash": "<64 hex>"},
@@ -429,7 +429,7 @@ result：`{"composition_object_id","composition_revision_id","manifest_hash",
   "expected_versions": [{"object_id": "<round>", "expected_version": 5}],
   "idempotency_key": "activate-c3-0001",
   "reason": "activate composition C3",
-  "contract_version": "tkos.contract-a/0.1",
+  "contract_version": "world.contract-a/0.1",
   "params": {
     "composition_ref": {"object_id": "<composition>", "revision_id": "<manifest revision>",
                         "manifest_hash": "<64 hex>"},
@@ -497,7 +497,7 @@ result：`{"composition_object_id","composition_revision_id","manifest_hash",
 ## 5. 受控输入写（支持路径，不是额外审批动作）
 
 仅两个类型对 Contract-A 开放通用写（review 12），且须 registry 已显式安装 A2
-支持、对象绑定为 Contract-A、请求带 `contract_version="tkos.contract-a/0.1"`：
+支持、对象绑定为 Contract-A、请求带 `contract_version="world.contract-a/0.1"`：
 
 - `create_object` + `object_type="CompanyReference"`，payload：
   ```json
@@ -574,10 +574,10 @@ A2 支持必须显式安装；A1 的 Contract-A registry（只读元数据）保
 默认激活。安装顺序（控制面 CLI，`MIGRATION_DATABASE_URL` owner DSN）：
 
 1. `install-profile`（既有命令）安装冻结 P1 profile-core。
-2. 对参与域 `install-policy`：`default_protocol=tkos.contract-a`、
-   `default_contract_version=tkos.contract-a/0.1`、`allow_legacy_create=false`、
+2. 对参与域 `install-policy`：`default_protocol=world.contract-a`、
+   `default_contract_version=world.contract-a/0.1`、`allow_legacy_create=false`、
    `record_origin=synthetic`、`default_profile_ref` 指向 P1。
-3. `set-registry --protocol-id tkos.contract-a --contract-version tkos.contract-a/0.1`
+3. `set-registry --protocol-id world.contract-a --contract-version world.contract-a/0.1`
    安装 A2 registry 内容（新 `registry_seq` 追加；规范 JSON 为
    `docs/runtime-a2-registry.json`，与代码内编译常量一致）：
 
@@ -591,7 +591,7 @@ A2 支持必须显式安装；A1 的 Contract-A registry（只读元数据）保
   "object_types": ["CompanyReference", "CapacityObservation", "FormationRound",
                    "DomainSubmission", "CompanyComposition", "Mission",
                    "DomainCommitment"],
-  "readonly_compat": ["tkos.contract-a/0.1"],
+  "readonly_compat": ["world.contract-a/0.1"],
   "notes": "Contract-A A2 company composition support; generic create/propose limited to CompanyReference/CapacityObservation; actions/types also compiled-allowlisted."
 }
 ```

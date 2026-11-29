@@ -42,12 +42,12 @@ def _hold_fence(scope_id: str) -> psycopg.Connection:
 
 
 def _lines(caplog, event: str) -> list[dict]:
-    lines = [json.loads(r.getMessage()) for r in caplog.records if r.name == "tkos.runtime"]
+    lines = [json.loads(r.getMessage()) for r in caplog.records if r.name == "world.runtime"]
     return [line for line in lines if line["event"] == event]
 
 
 def test_a_request_waiting_on_a_held_scope_fence_gives_up_with_a_retryable_503(seeded, monkeypatch, caplog):
-    caplog.set_level(logging.INFO, logger="tkos.runtime")
+    caplog.set_level(logging.INFO, logger="world.runtime")
     monkeypatch.setenv("GOVERNED_LOCK_TIMEOUT_MS", "300")
     holder = _hold_fence(seeded["scope_id"])
     try:
@@ -107,7 +107,7 @@ def test_a_statement_over_the_statement_timeout_is_a_retryable_503(seeded, monke
 
 
 def test_a_committed_transaction_records_pool_wait_lock_wait_and_hold(seeded, caplog):
-    caplog.set_level(logging.INFO, logger="tkos.runtime")
+    caplog.set_level(logging.INFO, logger="world.runtime")
     with db.transaction(seeded["actors"]["ceo"]["token"]) as (conn, ctx):
         assert conn.execute("SELECT current_setting('lock_timeout') AS v").fetchone()["v"] == "5s"
         assert conn.execute("SELECT current_setting('statement_timeout') AS v").fetchone()["v"] == "30s"

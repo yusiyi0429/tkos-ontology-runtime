@@ -158,13 +158,13 @@ def world_object_list(request: Request, response: Response, token: Annotated[str
 
 
 # 0.2 读侧读 0.1 对象（票 #63，契约第 15.4 节）：默认仍给 0.1 的形状；显式带这一参数时按 0.2 读投影的三组给出。
-WorldView = Annotated[Literal["tkos.world/0.2"] | None, Query()]
+WorldView = Annotated[Literal["world/0.2"] | None, Query()]
 
 
 @router.get("/world/objects/{object_id}")
 def world_object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)],
                      version: Annotated[int | None, Query(ge=1)] = None, view: WorldView = None):
-    """取对象：按对象绑定的契约版本出形状，0.1 对象仍是 0.1 形状；带 view=tkos.world/0.2 时 0.1 对象按 0.2 的三组读。
+    """取对象：按对象绑定的契约版本出形状，0.1 对象仍是 0.1 形状；带 view=world/0.2 时 0.1 对象按 0.2 的三组读。
     判级与整形见 world_read_policy（装了读策略的 scope）。"""
     from . import world_read_policy, world_v01_readers, world_v02_legacy, world_v02_readers, world_v03_readers
     with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "world_object_get") as reading:

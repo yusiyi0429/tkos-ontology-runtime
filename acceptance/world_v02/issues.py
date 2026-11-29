@@ -1,4 +1,4 @@
-"""tkos.world/0.2 独立验收的 Issue：问题组件的提出、路由、承接、处置与退回形成（票 #61，契约第 8、9、11、13、15.1 节）。
+"""world/0.2 独立验收的 Issue：问题组件的提出、路由、承接、处置与退回形成（票 #61，契约第 8、9、11、13、15.1 节）。
 
 放在列对象之后、撤销 CEO 指派之前跑，对象都新建，不动前面场景的主干：单元 a 里一条已开始的 Mission（Owner 是 owner_a，
 DRI 是单元 a 的 DRI），其下一条指派给 ic_a 的 Task。单元里的 Co-Agent（agent_a，在单元 a 持 AGENT，即 MF）先记一条
@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 
 from acceptance.world_common.fixture import uid
 
-V02 = 'tkos.world/0.2'
+V02 = 'world/0.2'
 AGENTS = {'agent', 'agent_a', 'agent_company', 'agent_ceo_a', 'tianshu'}
 DISPOSITIONS = [('no_action_close', 'disposed'), ('current_layer_action', 'disposed'), ('roll_forward', 'disposed'),
                 ('immediate_reopen', 'disposed'), ('route_escalate', 'pending_routing'), ('pushback', 'forming')]

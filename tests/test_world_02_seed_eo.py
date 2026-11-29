@@ -287,7 +287,7 @@ def test_the_october_goal_and_the_three_missions_are_the_ones_asked_for() -> Non
     assert "review_ref" not in goal and list(goal["blocks"]) == ["target"]
     assert goal["blocks"]["target"]["components"] == before["blocks"]["target"]["components"]
     assert (goal["title"], goal["period"], goal["goal_ref"]) == (
-        "E&O 10 月：tkos.world 0.2 在真实经营中跑通", "2026-10", "@eo_goal")
+        "E&O 10 月：world 0.2 在真实经营中跑通", "2026-10", "@eo_goal")
     missions = {key: STEPS[key]["payload"] for key in MISSIONS}
     assert [STEPS[key]["type"] for key in MISSIONS] == ["Mission"] * 3
     assert [payload["title"] for payload in missions.values()] == [
@@ -491,7 +491,7 @@ def test_an_empty_scope_takes_the_given_version_or_the_one_ids_json_recorded(wor
     ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))
     (out / "ids.json").write_text(json.dumps({**ids, "contract_version": seed.V03}), encoding="utf-8")
     run(out, "ceo", "eo-dri")  # 刚按 0.3 供给、还没有对象：取 ids.json 记的版本
-    assert sent_versions(fake) == {seed.V03} and "契约版本 tkos.world/0.3（取自ids.json" in capsys.readouterr().out
+    assert sent_versions(fake) == {seed.V03} and "契约版本 world/0.3（取自ids.json" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         run(out, "eo-dri", contract=seed.V02)  # 有对象了：给的版本与它们绑定的不一致就停下
 

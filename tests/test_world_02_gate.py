@@ -17,7 +17,7 @@ spec = importlib.util.spec_from_file_location("world_02_gate", ROOT / "deploy" /
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 MISSION = "7c1f2a3b-4d5e-4f60-8a71-92b3c4d5e6f7"
 SHOT = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 REVISION = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b"
@@ -243,11 +243,11 @@ def test_the_requests_declare_the_version_the_object_is_bound_to(tmp_path, contr
     assert any(f"prepare 通过：world_commit_mission（{contract}）" in line for line in said)
 
 
-@pytest.mark.parametrize("contract", ["tkos.world/0.1", None])
+@pytest.mark.parametrize("contract", ["world/0.1", None])
 def test_an_object_bound_to_another_version_is_refused_before_anything_is_prepared(tmp_path, contract):
     service = Service(mission_view(contract=contract), materials_text())
     runner, _ = make(tmp_path, service)
-    with pytest.raises(gate.GateError, match="只认 tkos.world/0.2、tkos.world/0.3"):
+    with pytest.raises(gate.GateError, match="只认 world/0.2、world/0.3"):
         runner.commit(MISSION, from_snapshot=True, candidate_file=None, note=None)
     with pytest.raises(gate.GateError, match=f"契约版本是 {contract}"):
         runner.confirm(MISSION, outcome="accepted", note=None)

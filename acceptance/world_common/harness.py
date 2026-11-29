@@ -37,7 +37,7 @@ def immutable_owner_probe(h,f,*, table: str, column: str, key_column: str, key: 
     before=h.snapshot(f);failure=None
     conn=psycopg.connect(h.env.values['MIGRATION_DATABASE_URL'])
     try:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)",(f['scope_id'],))
         count=conn.execute(sql.SQL('SELECT count(*) FROM {} WHERE scope_id=%s AND {}=%s').format(

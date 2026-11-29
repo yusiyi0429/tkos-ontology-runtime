@@ -19,7 +19,7 @@ from memory_service_runtime.governed.errors import GovernedError
 pytestmark = [pytest.mark.db, pytest.mark.owner]
 
 ROOT = Path(__file__).resolve().parents[1]
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 SUPPORT = {V02: ROOT / "docs/runtime-world-support-0.2.json", V03: ROOT / "docs/runtime-world-support-0.3.json"}
 ACTION = "world_record_event"  # 两版的支持登记都列出、且不落在对象上的写动作
 
@@ -34,7 +34,7 @@ def _writable(conn, scope_id: str, version: str) -> bool:
 
 
 def _readable(conn, scope_id: str, version: str) -> bool:
-    return protocol.current_registry(conn, scope_id, "tkos.world", version)["content"]["can_read"] is True
+    return protocol.current_registry(conn, scope_id, "world", version)["content"]["can_read"] is True
 
 
 @pytest.mark.parametrize("frozen_version, expected", [
@@ -52,12 +52,12 @@ def test_freeze_writes_freezes_only_the_named_world_version(monkeypatch, frozen_
     try:
         for version in (V03, V02):
             control.set_registry(conn, SimpleNamespace(
-                scope_id=scope_id, protocol_id="tkos.world", contract_version=version,
+                scope_id=scope_id, protocol_id="world", contract_version=version,
                 content_json=str(SUPPORT[version]), reason="t102", actor="test"))
         assert {v: _writable(conn, scope_id, v) for v in (V03, V02)} == {V03: True, V02: True}
 
         report = control.freeze_writes(conn, SimpleNamespace(
-            scope_id=scope_id, protocol_id="tkos.world", contract_version=frozen_version,
+            scope_id=scope_id, protocol_id="world", contract_version=frozen_version,
             reason="t102 freeze", actor="test"))
         frozen = sorted(v for v, ok in expected.items() if not ok)
         assert report["frozen"] is True and sorted(report["versions"]) == frozen
@@ -73,7 +73,7 @@ def test_freeze_writes_freezes_only_the_named_world_version(monkeypatch, frozen_
 
         switches = {(s["protocol_id"], s["contract_version"]): s["can_write"]
                     for s in control.status(conn, SimpleNamespace(scope_id=scope_id, actor="test"))["write_switches"]}
-        assert {v: switches[("tkos.world", v)] for v in (V03, V02)} == expected
+        assert {v: switches[("world", v)] for v in (V03, V02)} == expected
     finally:
         conn.rollback()
         conn.close()
@@ -88,11 +88,11 @@ def test_freeze_writes_rejects_a_version_without_registry(monkeypatch):
     conn = control._connect()
     try:
         control.set_registry(conn, SimpleNamespace(
-            scope_id=scope_id, protocol_id="tkos.world", contract_version=V03,
+            scope_id=scope_id, protocol_id="world", contract_version=V03,
             content_json=str(SUPPORT[V03]), reason="t102", actor="test"))
         with pytest.raises(control.ControlError) as caught:
             control.freeze_writes(conn, SimpleNamespace(
-                scope_id=scope_id, protocol_id="tkos.world", contract_version=V02,
+                scope_id=scope_id, protocol_id="world", contract_version=V02,
                 reason="t102 freeze", actor="test"))
         assert caught.value.code == "PROTOCOL_NOT_SUPPORTED"
     finally:

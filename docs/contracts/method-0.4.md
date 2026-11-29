@@ -1,4 +1,4 @@
-# tkos.method/0.4 — 正式业务规则增量契约（M1A / Architecture / M1B / State）
+# world.method/0.4 — 正式业务规则增量契约（M1A / Architecture / M1B / State）
 
 状态：**契约文字已定稿并经用户逐条确认；Runtime 启用由独立的 0.4 实施增量交付**。0.4 只有在协议注册表显式登记、且支持状态为本进程编译支持后才可调用；未启用前任何 0.4 请求返回 `PROTOCOL_NOT_SUPPORTED`，不产生业务成功。启用进度以 `protocol.SUPPORTED_PROTOCOL_CONTRACTS` 与各 scope 的注册表行为为准，不以文档或 profile 文件存在推断可用。0.1／0.2／0.3 的解释、绑定、历史回执与回归保持不变；不自动迁移旧对象，不做跨版本放宽。
 
@@ -8,7 +8,7 @@
 
 - 每个隔离 scope 显式选择业务规则版本。0.4 使用独立的新 scope 启用；旧 scope 继续按原绑定解释，不新增跨版本依赖、不就地重解释历史。
 - 版本由服务器对象绑定/创建政策决定；请求声明只说明客户端理解的格式，不授予任何权限。
-- `tkos.workspace/0.2` 与 `tkos.method/0.4` 同批启用但彼此独立：0.4 的正式动作不依赖 workspace 场景，workspace/0.2 的独立来源场景不产生正式业务效力。
+- `world.workspace/0.2` 与 `world.method/0.4` 同批启用但彼此独立：0.4 的正式动作不依赖 workspace 场景，workspace/0.2 的独立来源场景不产生正式业务效力。
 - 新版本新增的正式规则必须通过 Runtime 治理工作台可办理（preview / submit / receipt / retry），不能只提供脚本。浏览器不承担 Agent 凭据，也不提供 Agent 身份选择器。
 - 未实现的动作、对象与读取在注册表和目录中明确标注为未启用，不以空对象、空成功或占位动作冒充。
 
@@ -108,4 +108,4 @@
 - 公司／Battlefield／Domain 聚合 State 与自动 RAG 汇总。
 - 跨版本接续、旧对象自动升级。
 - Clark 与真实模型编排；伙伴负责连接器、身份同步与真实送达。
-- `tkos.workspace/0.2` 独立来源场景的正式业务效力（见 workspace 契约）。
+- `world.workspace/0.2` 独立来源场景的正式业务效力（见 workspace 契约）。

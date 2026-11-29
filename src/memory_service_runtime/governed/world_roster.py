@@ -20,7 +20,7 @@ from . import canon, db, protocol
 from .errors import GovernedError
 from .world_common import utc_text
 
-INTERFACE_VERSION = "tkos.world-roster/0.1"
+INTERFACE_VERSION = "world-roster/0.1"
 QUERY = frozenset({"domain_id", "principal_id", "status"})
 
 Status = Literal["current", "all"]
@@ -194,7 +194,7 @@ def _digest(roster: Roster, sliced: Slice) -> str:
 
 
 def digest(roster: Roster, selection: Selection) -> str:
-    """这一片的内容摘要（tkos-json-v1）。只覆盖改了就该让审过的人重新看的字段：域的 id、名称与激活策略的状态、契约
+    """这一片的内容摘要（world-json-v1）。只覆盖改了就该让审过的人重新看的字段：域的 id、名称与激活策略的状态、契约
     版本、内容摘要；主体的 id、类型、显示名、启用与处境；指派的 id、主体、域、角色、到期时间与状态。不含 as_of、
     created_at、valid_from、installed_at、policy_seq：两次读之间什么都没变，摘要相同；一条指派到期或被撤，摘要不同。"""
     return _digest(roster, _slice(roster, selection))
@@ -275,10 +275,10 @@ def load(conn: Any, scope: ScopeRef) -> Roster:
 
 
 def _world_readable(conn: Any, scope_id: str) -> bool:
-    """本 scope 有没有哪个受支持（含只读）的 tkos.world 版本许读。各版本看自己最新的一条支持登记，同各道协议门的取法：
+    """本 scope 有没有哪个受支持（含只读）的 world 版本许读。各版本看自己最新的一条支持登记，同各道协议门的取法：
     原地升级之后最新的一条是冻结写入的旧版本，不能只看全协议最新的那一条。"""
     for protocol_id, contract_version in protocol.SUPPORTED_PROTOCOL_CONTRACTS | protocol.READ_ONLY_PROTOCOL_CONTRACTS:
-        if protocol_id == "tkos.world":
+        if protocol_id == "world":
             registry = protocol.current_registry(conn, scope_id, protocol_id, contract_version)
             if registry is not None and registry["content"].get("can_read") is True:
                 return True
@@ -286,12 +286,12 @@ def _world_readable(conn: Any, scope_id: str) -> bool:
 
 
 def read(conn: Any, ctx: db.AuthContext, selection: Selection) -> dict[str, Any]:
-    """GET /v1/world/roster：调用者在 scope 内没有生效指派是 403；本 scope 没有任何受支持的 tkos.world 版本许读是 409
+    """GET /v1/world/roster：调用者在 scope 内没有生效指派是 403；本 scope 没有任何受支持的 world 版本许读是 409
     PROTOCOL_NOT_SUPPORTED，legacy v0.2、Contract-A 的 scope 按域判读权限，名册在那里不开；之后事务只读；点了名的域
     或主体不在本 scope 是 404。不经 db.require_write，只读凭证、Agent 凭证都能读。"""
     db._assignments(conn, ctx)
     if not _world_readable(conn, ctx.scope_id):
-        raise GovernedError("PROTOCOL_NOT_SUPPORTED", "The roster is read in a scope that supports tkos.world.",
+        raise GovernedError("PROTOCOL_NOT_SUPPORTED", "The roster is read in a scope that supports world.",
                             status=409)
     conn.execute("SET TRANSACTION READ ONLY")
     roster = load(conn, ctx)

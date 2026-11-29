@@ -85,7 +85,7 @@
     "StrategyUpdateProposal"
   ],
   "readonly_compat": [
-    "tkos.method/0.2"
+    "world.method/0.2"
   ],
   "notes": "Lifecycle 0.2 isolated acceptance; explicit registration required."
 }

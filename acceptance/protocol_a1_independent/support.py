@@ -269,7 +269,7 @@ class Harness:
         # reviewed connection capability explicitly without importing any guard.
         # This option is never put in the environment/DSN passed to old code.
         with psycopg.connect(self.env.values["APP_DATABASE_URL"], row_factory=dict_row,
-                             options="-c app.runtime_write_capability=tkos-runtime-a1") as conn:
+                             options="-c app.runtime_write_capability=world-runtime-a1") as conn:
             yield conn
 
     def snapshot(self, fixture: dict) -> dict:

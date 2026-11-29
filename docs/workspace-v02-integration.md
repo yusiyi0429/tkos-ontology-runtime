@@ -1,7 +1,7 @@
-# tkos.workspace/0.2 独立来源协作接入（B2）
+# world.workspace/0.2 独立来源协作接入（B2）
 
 基线：Runtime 工作区 `codex/method-04-realignment`，迁移 `0026_workspace_sources_v02.sql`。
-本契约与 `tkos.workspace/0.1` 并行存在：0.1 场景仍必须绑定精确 Method 锚点；0.2 独立来源场景**没有也不要求业务锚点**，不产生正式业务效力，不创建 MethodRun / Issue / Method 对象 / 任务。
+本契约与 `world.workspace/0.1` 并行存在：0.1 场景仍必须绑定精确 Method 锚点；0.2 独立来源场景**没有也不要求业务锚点**，不产生正式业务效力，不创建 MethodRun / Issue / Method 对象 / 任务。
 
 本文同时作为 B5 工作台接入的接口清单。0.1 的页面、请求与错误处理保持不变。
 
@@ -17,12 +17,12 @@
 - 场景成员：`owner_principal_id` 与 `participant_principal_ids`，必须都是当前有效的人类 principal。
 - `agent_bindings`：`{agent_principal_id, owner_principal_id}`；Agent 只继承其显式绑定人类成员的当前可见性，不能成为成员，不能代替人类确认/决策。绑定在创建时核对当前 `gov_method_agent_bindings`。
 - 写入 `POST /v1/workspace-scenes/events`，body 以 `contract_version` 判别：
-  - `tkos.workspace/0.1` → 既有 `WorkspaceCommand`（不变）。
-  - `tkos.workspace/0.2` → `SourceSceneCommand`。
+  - `world.workspace/0.1` → 既有 `WorkspaceCommand`（不变）。
+  - `world.workspace/0.2` → `SourceSceneCommand`。
 
 ```json
 {
-  "contract_version": "tkos.workspace/0.2",
+  "contract_version": "world.workspace/0.2",
   "scene_id": "<UUID>",
   "expected_version": 0,
   "idempotency_key": "<16..128>",
@@ -39,7 +39,7 @@
 ```json
 { "receipt_id": "…", "action_type": "workspace_v02.source_version", "actor_id": "…",
   "auth_epoch": 7, "status": "committed",
-  "result": {"contract_version": "tkos.workspace/0.2", "scene_id": "…", "event_id": "…",
+  "result": {"contract_version": "world.workspace/0.2", "scene_id": "…", "event_id": "…",
              "version": 4, "kind": "source_version", "payload_hash": "<64hex>",
              "source_id": "…", "evidence_linked": true, "formal_effect": "none"},
   "object_versions": [], "effect_task_ids": [], "recorded_at": "…" }
@@ -105,7 +105,7 @@
 Context 快照：
 
 ```json
-{"contract_version": "tkos.workspace/0.2", "scene_id": "…",
+{"contract_version": "world.workspace/0.2", "scene_id": "…",
  "idempotency_key": "<16..128>", "purpose": "…",
  "items": [{"source_id": "…", "version_event_id": "…", "payload_hash": "<64hex>"}]}
 ```

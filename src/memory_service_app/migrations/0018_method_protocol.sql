@@ -1,7 +1,7 @@
 -- 0018_method_protocol: A1 server-side protocol attribution and write fences.
 --
 -- Contract basis: tkos Contract-A v0.1 (action_contract_ref content_sha256
--- fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4).  This
+-- b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89).  This
 -- migration only registers protocol ownership; it implements no A2 composition
 -- or A3 handover business action.
 --
@@ -35,7 +35,7 @@
 --      binding by commit.  Pre-A1 writers never insert bindings and fail.
 --   2. gov_require_runtime_capability(): writes to governed business tables
 --      and governance.dispatch task enqueue/claim require the transaction
---      capability app.runtime_write_capability='tkos-runtime-a1', which only
+--      capability app.runtime_write_capability='world-runtime-a1', which only
 --      current runtime code sets.
 --   3. RESTRICTIVE SELECT policies on gov_scopes / gov_principals /
 --      gov_role_assignments / gov_credentials additionally require
@@ -262,7 +262,7 @@ LANGUAGE sql
 STABLE
 AS $gov_runtime_capable$
     SELECT NULLIF(current_setting('app.runtime_write_capability', true), '')
-        IS NOT DISTINCT FROM 'tkos-runtime-a1'
+        IS NOT DISTINCT FROM 'world-runtime-a1'
 $gov_runtime_capable$;
 
 -- ---------------------------------------------------------------------------
@@ -348,7 +348,7 @@ LANGUAGE plpgsql
 AS $gov_require_runtime_capability$
 BEGIN
     IF gov_runtime_capable() IS NOT TRUE THEN
-        RAISE EXCEPTION 'governed writes require runtime write capability tkos-runtime-a1; pre-A1 binaries cannot write governed state'
+        RAISE EXCEPTION 'governed writes require runtime write capability world-runtime-a1; pre-A1 binaries cannot write governed state'
             USING ERRCODE = '55000';
     END IF;
     RETURN NEW;
@@ -417,24 +417,24 @@ BEGIN
             NEW.profile_id, NEW.profile_revision, NEW.profile_canonical_hash
             USING ERRCODE = '23514';
     END IF;
-    IF NEW.protocol_id = 'tkos.legacy-governed' AND NEW.contract_version = 'tkos.governed/v0.2' THEN
+    IF NEW.protocol_id = 'world.legacy-governed' AND NEW.contract_version = 'world.governed/v0.2' THEN
         -- IS NOT TRUE: any NULL operand (defensive; these columns are NOT
         -- NULL) must reject, never skip the guard (B08).
-        IF (NEW.profile_id = 'urn:tkos:legacy:governed-v0.2'
+        IF (NEW.profile_id = 'urn:world:legacy:governed-v0.2'
                 AND NEW.profile_revision = '0.2.0'
-                AND NEW.profile_canonical_hash = '93c5278a70c70af453e2f86c6d2b298caefe15b1e14b736c006c817c8a182598'
-                AND prow.schema_version = 'tkos.legacy-interpretation-record/0.2') IS NOT TRUE THEN
+                AND NEW.profile_canonical_hash = 'b3e1d8eab1094ba24f22578f61a893ac4f8d50e90c048b09f9addf0ee196eac8'
+                AND prow.schema_version = 'world.legacy-interpretation-record/0.2') IS NOT TRUE THEN
             RAISE EXCEPTION 'legacy protocol bindings require the pinned legacy interpretation record'
                 USING ERRCODE = '23514';
         END IF;
-    ELSIF NEW.protocol_id = 'tkos.contract-a' AND NEW.contract_version = 'tkos.contract-a/0.1' THEN
+    ELSIF NEW.protocol_id = 'world.contract-a' AND NEW.contract_version = 'world.contract-a/0.1' THEN
         -- IS NOT TRUE: a missing/JSON-null action_contract_ref field yields
         -- SQL NULL and must reject, never skip the guard (B08).
-        IF (prow.schema_version = 'tkos.profile-core/0.1'
-                AND prow.content->'action_contract_ref'->>'contract_id' = 'tkos.contract-a'
+        IF (prow.schema_version = 'world.profile-core/0.1'
+                AND prow.content->'action_contract_ref'->>'contract_id' = 'world.contract-a'
                 AND prow.content->'action_contract_ref'->>'revision' = '0.1'
                 AND prow.content->'action_contract_ref'->>'content_sha256'
-                    = 'fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4') IS NOT TRUE THEN
+                    = 'b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89') IS NOT TRUE THEN
             RAISE EXCEPTION 'contract-a bindings require a ProfileCore bound to the exact main contract bytes'
                 USING ERRCODE = '23514';
         END IF;
@@ -491,7 +491,7 @@ DECLARE
     bound_count integer;
 BEGIN
     PERFORM set_config('app.gov_control_plane', 'on', true);
-    PERFORM set_config('app.runtime_write_capability', 'tkos-runtime-a1', true);
+    PERFORM set_config('app.runtime_write_capability', 'world-runtime-a1', true);
     FOR scope_row IN SELECT scope_id FROM gov_scopes ORDER BY scope_id LOOP
         PERFORM set_config('app.governed_scope_id', scope_row.scope_id::text, true);
 
@@ -501,11 +501,11 @@ BEGIN
              action_contract_ref, record_origin, experimental, content,
              installed_by, install_reason)
         VALUES (scope_row.scope_id,
-                'urn:tkos:legacy:governed-v0.2', '0.2.0',
-                'tkos.legacy-interpretation-record/0.2',
-                '93c5278a70c70af453e2f86c6d2b298caefe15b1e14b736c006c817c8a182598',
+                'urn:world:legacy:governed-v0.2', '0.2.0',
+                'world.legacy-interpretation-record/0.2',
+                'b3e1d8eab1094ba24f22578f61a893ac4f8d50e90c048b09f9addf0ee196eac8',
                 NULL, 'legacy', false,
-                '{"contract_version": "tkos.governed/v0.2", "corporate_approved": false, "display_name": "Legacy governed runtime v0.2 interpretation record", "experimental": false, "profile_id": "urn:tkos:legacy:governed-v0.2", "profile_kind": "tkos.legacy-interpretation-record", "protocol_id": "tkos.legacy-governed", "record_origin": "legacy", "revision": "0.2.0", "semantics": "Pre-contract-A governed runtime semantics. MISSION_DRI retains its legacy meaning; no IC handover, company composition or MethodProfile interpretation is implied. Historical payloads, receipts and hashes are preserved unchanged.", "source": "runtime baseline 3cd9109d726a9a9069a7960a2f2665ce677785d2 behavior"}'::jsonb,
+                '{"contract_version": "world.governed/v0.2", "corporate_approved": false, "display_name": "Legacy governed runtime v0.2 interpretation record", "experimental": false, "profile_id": "urn:world:legacy:governed-v0.2", "profile_kind": "world.legacy-interpretation-record", "protocol_id": "world.legacy-governed", "record_origin": "legacy", "revision": "0.2.0", "semantics": "Pre-contract-A governed runtime semantics. MISSION_DRI retains its legacy meaning; no IC handover, company composition or MethodProfile interpretation is implied. Historical payloads, receipts and hashes are preserved unchanged.", "source": "runtime baseline 3cd9109d726a9a9069a7960a2f2665ce677785d2 behavior"}'::jsonb,
                 'migration-0018',
                 'A1 migration legacy registration backfill')
         ON CONFLICT (scope_id, profile_id, revision) DO NOTHING;
@@ -514,7 +514,7 @@ BEGIN
         INSERT INTO gov_protocol_policies
             (scope_id, domain_id, policy_seq, content, recorded_by, reason)
         VALUES (scope_row.scope_id, NULL, 1,
-                '{"allow_legacy_create": true, "default_contract_version": "tkos.governed/v0.2", "default_profile_ref": {"profile_id": "urn:tkos:legacy:governed-v0.2", "revision": "0.2.0"}, "default_protocol": "tkos.legacy-governed", "experimental": false, "notes": "Pre-A1 scope registered as legacy by migration 0018 or controlled bootstrap.", "record_origin": "legacy"}'::jsonb,
+                '{"allow_legacy_create": true, "default_contract_version": "world.governed/v0.2", "default_profile_ref": {"profile_id": "urn:world:legacy:governed-v0.2", "revision": "0.2.0"}, "default_protocol": "world.legacy-governed", "experimental": false, "notes": "Pre-A1 scope registered as legacy by migration 0018 or controlled bootstrap.", "record_origin": "legacy"}'::jsonb,
                 'migration-0018',
                 'A1 migration legacy registration backfill')
         ON CONFLICT (scope_id, policy_seq) WHERE domain_id IS NULL DO NOTHING;
@@ -524,15 +524,15 @@ BEGIN
         -- write).
         INSERT INTO gov_protocol_support_registry
             (scope_id, protocol_id, contract_version, registry_seq, content, recorded_by)
-        VALUES (scope_row.scope_id, 'tkos.legacy-governed', 'tkos.governed/v0.2', 1,
-                '{"actions": ["accept_commitment", "accept_feedback", "accept_work_item", "activate_commitment", "confirm_adjustment", "confirm_closure", "confirm_decision", "confirm_outcome", "create_object", "investigate_feedback", "propose_revision", "record_acceptance", "record_outcome_assessment", "reopen_feedback", "request_feedback_acceptance", "review_deliverable", "revoke_assignment", "route_feedback", "submit_deliverable"], "can_create": true, "can_read": true, "can_write": true, "evidence_upload": true, "notes": "Legacy v0.2 handlers remain the only executable business handlers in A1.", "object_types": ["BusinessCommitment", "CompanyOutcome", "Decision", "Deliverable", "EvidenceAsset", "ExecutionCommitment", "FeedbackThread", "ManagementAdjustment", "MetricObservation", "WorkItem"], "readonly_compat": ["tkos.governed/v0.2"]}'::jsonb,
+        VALUES (scope_row.scope_id, 'world.legacy-governed', 'world.governed/v0.2', 1,
+                '{"actions": ["accept_commitment", "accept_feedback", "accept_work_item", "activate_commitment", "confirm_adjustment", "confirm_closure", "confirm_decision", "confirm_outcome", "create_object", "investigate_feedback", "propose_revision", "record_acceptance", "record_outcome_assessment", "reopen_feedback", "request_feedback_acceptance", "review_deliverable", "revoke_assignment", "route_feedback", "submit_deliverable"], "can_create": true, "can_read": true, "can_write": true, "evidence_upload": true, "notes": "Legacy v0.2 handlers remain the only executable business handlers in A1.", "object_types": ["BusinessCommitment", "CompanyOutcome", "Decision", "Deliverable", "EvidenceAsset", "ExecutionCommitment", "FeedbackThread", "ManagementAdjustment", "MetricObservation", "WorkItem"], "readonly_compat": ["world.governed/v0.2"]}'::jsonb,
                 'migration-0018')
         ON CONFLICT (scope_id, protocol_id, registry_seq) DO NOTHING;
 
         INSERT INTO gov_protocol_support_registry
             (scope_id, protocol_id, contract_version, registry_seq, content, recorded_by)
-        VALUES (scope_row.scope_id, 'tkos.contract-a', 'tkos.contract-a/0.1', 1,
-                '{"actions": [], "can_create": false, "can_read": true, "can_write": false, "evidence_upload": true, "notes": "Contract-A protocol registered. A1 provides metadata/read support only; business writes are rejected with ACTION_NOT_SUPPORTED_FOR_PROTOCOL.", "object_types": [], "readonly_compat": ["tkos.contract-a/0.1"]}'::jsonb,
+        VALUES (scope_row.scope_id, 'world.contract-a', 'world.contract-a/0.1', 1,
+                '{"actions": [], "can_create": false, "can_read": true, "can_write": false, "evidence_upload": true, "notes": "Contract-A protocol registered. A1 provides metadata/read support only; business writes are rejected with ACTION_NOT_SUPPORTED_FOR_PROTOCOL.", "object_types": [], "readonly_compat": ["world.contract-a/0.1"]}'::jsonb,
                 'migration-0018')
         ON CONFLICT (scope_id, protocol_id, registry_seq) DO NOTHING;
 
@@ -542,9 +542,9 @@ BEGIN
              profile_id, profile_revision, profile_canonical_hash, record_origin,
              run_id, registered_by, receipt_id, detail)
         SELECT o.scope_id, o.object_id, 1,
-               'tkos.legacy-governed', 'tkos.governed/v0.2',
-               'urn:tkos:legacy:governed-v0.2', '0.2.0',
-               '93c5278a70c70af453e2f86c6d2b298caefe15b1e14b736c006c817c8a182598',
+               'world.legacy-governed', 'world.governed/v0.2',
+               'urn:world:legacy:governed-v0.2', '0.2.0',
+               'b3e1d8eab1094ba24f22578f61a893ac4f8d50e90c048b09f9addf0ee196eac8',
                'legacy', NULL, 'migration-0018', NULL,
                '{"registration": "legacy_backfill", "migration": "0018_method_protocol"}'::jsonb
           FROM gov_objects o

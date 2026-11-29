@@ -9,7 +9,7 @@ from memory_service import working
 from memory_service_app.contracts import HealthReport
 from memory_service_app.settings import Settings
 
-LOGGER = logging.getLogger("tkos.memory.health")
+LOGGER = logging.getLogger("world.memory.health")
 
 
 def build_health_report(settings: Settings) -> HealthReport:

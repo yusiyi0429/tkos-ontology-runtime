@@ -5,10 +5,10 @@
 """
 
 SOURCES = {
-    'protocol': 'tkos.world/0.1',
+    'protocol': 'world/0.1',
     'spec': 'GitHub issue #17（测试决定：主缝）',
     'ticket': 'GitHub issue #27',
-    'contract': 'docs/contracts/tkos-world-0.1.md',
+    'contract': 'docs/contracts/world-0.1.md',
     'base_commit': 'ef31b02',
 }
 

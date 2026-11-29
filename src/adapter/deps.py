@@ -11,7 +11,7 @@ from pgvector.psycopg import register_vector
 
 from adapter.settings import Settings, get_settings
 
-LOGGER = logging.getLogger("tkos.adapter")
+LOGGER = logging.getLogger("world.adapter")
 
 
 def get_conn(

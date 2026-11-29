@@ -70,7 +70,7 @@ def legacy_identity():
                                       f"runtime-acceptance-narrative-org-{label}")
         with conn.transaction():
             conn.execute("SELECT set_config('app.governed_scope_id', %s, true)", (seeded["scope_id"],))
-            conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+            conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
             previous = conn.execute(
                 "SELECT * FROM gov_activation_policies WHERE scope_id=%s AND domain_id=%s",
                 (seeded["scope_id"], seeded["domain_id"]),
@@ -196,7 +196,7 @@ def ledger_counts(rig):
     with psycopg.connect(DATABASE_URL) as conn:
         conn.execute("SET TRANSACTION READ ONLY")
         conn.execute("SELECT set_config('app.governed_scope_id', %s, true)", (identity["scope_id"],))
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         counts = {}
         for table in ("gov_objects", "gov_object_revisions", "gov_lifecycle_events",
                       "gov_action_receipts", "gov_context_snapshots"):

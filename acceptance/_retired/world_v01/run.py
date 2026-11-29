@@ -1,4 +1,4 @@
-"""tkos.world/0.1 的独立 API 验收矩阵（票 #19 到 #27）：真 API 进程、隔离库、真 HTTP 与 PostgreSQL。
+"""world/0.1 的独立 API 验收矩阵（票 #19 到 #27）：真 API 进程、隔离库、真 HTTP 与 PostgreSQL。
 
 业务成功只来自 /v1/actions/prepare 与 /v1/actions；SQL 只用于播种身份与独立核对。每个拒绝用例都在它能到达的
 入口上核对整个 scope 的库快照不变。每条检查记进冻结矩阵（matrix.py），只有全部检查与环境门槛通过、且源码钉在
@@ -79,7 +79,7 @@ def control_plane(book, h, source, f):
     profile 的契约或登记字节与钉定不符时整体拒绝、什么都不留。第四步（激活策略）见 activation_policy_control。"""
     check = _checker(book)
     scope = f['scope_id']
-    contract, registry = ROOT / 'docs/contracts/tkos-world-0.1.md', ROOT / 'docs/contracts/world-registry-0.1.json'
+    contract, registry = ROOT / 'docs/contracts/world-0.1.md', ROOT / 'docs/contracts/world-registry-0.1.json'
     support = json.loads((ROOT / 'docs/runtime-world-support-0.1.json').read_text())
 
     def rows(statement, *params):
@@ -101,17 +101,17 @@ def control_plane(book, h, source, f):
           == [PROFILE['canonical_hash']])
     policy = rows('SELECT * FROM gov_protocol_policies WHERE scope_id=%s AND domain_id IS NULL ORDER BY policy_seq')[-1]
     check('install_policy_makes_world_the_default_protocol_of_the_scope',
-          policy['content']['default_protocol'] == 'tkos.world'
-          and policy['content']['default_contract_version'] == 'tkos.world/0.1'
+          policy['content']['default_protocol'] == 'world'
+          and policy['content']['default_contract_version'] == 'world/0.1'
           and policy['content']['default_profile_ref'] == {'profile_id': PROFILE['profile_id'], 'revision': PROFILE['revision']}
           and [e['default_protocol'] for e in audited('install_policy')
-               if e['domain_id'] is None and e['policy_seq'] == policy['policy_seq']] == ['tkos.world'])
-    registered = rows("SELECT * FROM gov_protocol_support_registry WHERE scope_id=%s AND protocol_id='tkos.world'")
+               if e['domain_id'] is None and e['policy_seq'] == policy['policy_seq']] == ['world'])
+    registered = rows("SELECT * FROM gov_protocol_support_registry WHERE scope_id=%s AND protocol_id='world'")
     check('set_registry_lists_the_implemented_world_actions_and_types',
-          len(registered) == 1 and registered[0]['contract_version'] == 'tkos.world/0.1'
+          len(registered) == 1 and registered[0]['contract_version'] == 'world/0.1'
           and registered[0]['content']['actions'] == support['actions']
           and registered[0]['content']['object_types'] == support['object_types']
-          and [e['registry_seq'] for e in audited('set_registry') if e['protocol_id'] == 'tkos.world'] == [1])
+          and [e['registry_seq'] for e in audited('set_registry') if e['protocol_id'] == 'world'] == [1])
 
     adapter = ControlAdapter(h, source, 'memory_service_runtime.governed.control')
     before = (profiles(), rows('SELECT * FROM gov_protocol_control_events WHERE scope_id=%s ORDER BY recorded_at, event_id'))
@@ -154,7 +154,7 @@ def company_root(book, h, f, flow):
           view['formal']['lifecycle_status'] == 'recorded'
           and view['formal']['effective_revision_id'] == company['revision_id']
           and view['protocol']['interpretation_status'] == 'world_v0_1'
-          and view['protocol']['contract_version'] == 'tkos.world/0.1')
+          and view['protocol']['contract_version'] == 'world/0.1')
 
     events = flow.rows('SELECT * FROM gov_world_events WHERE scope_id=%s', (f['scope_id'],))
     check('exactly_one_object_created_event_points_back_to_its_receipt',
@@ -169,8 +169,8 @@ def company_root(book, h, f, flow):
     binding = flow.rows('SELECT * FROM gov_object_protocol_bindings WHERE scope_id=%s AND object_id=%s',
                         (f['scope_id'], company['object_id']))
     check('the_binding_pins_the_world_profile_through_the_world_gate',
-          len(binding) == 1 and binding[0]['protocol_id'] == 'tkos.world'
-          and binding[0]['contract_version'] == 'tkos.world/0.1'
+          len(binding) == 1 and binding[0]['protocol_id'] == 'world'
+          and binding[0]['contract_version'] == 'world/0.1'
           and binding[0]['profile_id'] == PROFILE['profile_id']
           and binding[0]['profile_canonical_hash'] == PROFILE['canonical_hash'])
 
@@ -215,7 +215,7 @@ def company_root(book, h, f, flow):
     flow.deny('ceo', stale, codes={'VERSION_CONFLICT'}, prepare=False)
     check('a_wrong_expected_version_is_refused')
     flow.deny('ceo', flow.command('m1b_confirm_constraint', {'statement': 'A Method action aimed at a world object.'})
-              | {'contract_version': 'tkos.method/0.5',
+              | {'contract_version': 'world.method/0.5',
                  'target': {'object_id': company['object_id'], 'revision_id': company['revision_id'],
                             'expected_version': 1}},
               codes={'PROTOCOL_NOT_SUPPORTED', 'PROTOCOL_BINDING_CONFLICT'})
@@ -1561,7 +1561,7 @@ def mcp_end_to_end(book, h, f, flow, made, url, source):
     # 同样的命令直接打 HTTP 面，拒绝的错误体应与经 MCP 拿到的逐字相同。
     direct = []
     for name, arguments in undeclared:
-        body = {'action_type': name, 'contract_version': 'tkos.world/0.1', 'target': arguments.get('target'),
+        body = {'action_type': name, 'contract_version': 'world/0.1', 'target': arguments.get('target'),
                 'expected_versions': [], 'idempotency_key': 'acceptance-direct-' + uid(), 'reason': 'Direct refusal probe',
                 'params': {k: v for k, v in arguments.items() if k != 'target'}}
         direct.append(flow.clients['agent_a'].json('POST', '/v1/actions/prepare', body, expected=422))

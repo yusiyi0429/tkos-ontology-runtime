@@ -13,7 +13,7 @@ from .world_app_source_timing import note_submission, note_outcome
 from .errors import GovernedError
 
 
-INTERFACE_VERSION = "tkos.world-app/0.1"
+INTERFACE_VERSION = "world-app/0.1"
 
 
 class TaskRequest(BaseModel):

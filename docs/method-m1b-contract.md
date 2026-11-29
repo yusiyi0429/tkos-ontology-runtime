@@ -1,6 +1,6 @@
 # M1B L5 revision 837：底座契约
 
-本契约属于 `tkos.method/0.1`，与历史 Contract-A 0.1、A2 公司组合和 A3 执行交接分别解释。来源为 [M1B L5](https://example.feishu.cn/wiki/LsO5wvXW5iM8wPkfImTcJCoEnOf) revision 837。下面描述实现规则；HTTP、并发、恢复和兼容是否验收通过，以独立验收报告为准。
+本契约属于 `world.method/0.1`，与历史 Contract-A 0.1、A2 公司组合和 A3 执行交接分别解释。来源为 [M1B L5](https://example.feishu.cn/wiki/LsO5wvXW5iM8wPkfImTcJCoEnOf) revision 837。下面描述实现规则；HTTP、并发、恢复和兼容是否验收通过，以独立验收报告为准。
 
 ## 对象和效力
 

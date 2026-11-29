@@ -10,7 +10,7 @@ from . import world_v03_models
 from .models import ActionRequest
 
 
-INTERFACE_VERSION = "tkos.task-writeback/0.1"
+INTERFACE_VERSION = "world.task-writeback/0.1"
 
 
 class SnapshotBaseline(BaseModel):
@@ -48,7 +48,7 @@ class GuardedStateAction(BaseModel):
 
     @model_validator(mode="after")
     def snapshot_action(self):
-        if self.action.action_type != "world_refresh_state" or self.action.contract_version != "tkos.world/0.3":
+        if self.action.action_type != "world_refresh_state" or self.action.contract_version != "world/0.3":
             raise ValueError("This adapter accepts only an existing world0.3 state-refresh action.")
         if self.action.params.model_dump(mode="json")["payload"].get("subject_ref") != self.baseline.subject_ref:
             raise ValueError("The snapshot subject must match its explicit baseline.")
@@ -117,7 +117,7 @@ class GuardedTaskAction(BaseModel):
 
     @model_validator(mode="after")
     def one_operation(self):
-        if self.action.contract_version != "tkos.world/0.3" or self.action.action_type not in {
+        if self.action.contract_version != "world/0.3" or self.action.action_type not in {
             "world_revise_object", "world_relate", "world_refresh_state",
         }:
             raise ValueError("The application offers Task component, dependency and state changes only.")

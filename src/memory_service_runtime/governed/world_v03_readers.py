@@ -1,4 +1,4 @@
-"""tkos.world/0.3 的读投影与回执授权。
+"""world/0.3 的读投影与回执授权。
 
 照 0.2 的读侧（world_v02_readers）复制，0.2 的模块一行不改（ADR-0011 决定 1）；与 0.2 的差别（逐处由
 tests/test_world_v03_copies.py 核对，其余与 0.2 相同）：
@@ -59,7 +59,7 @@ def head_and_binding(conn: Any, ctx: Any, object_id: str) -> tuple[dict[str, Any
     row = conn.execute("SELECT * FROM gov_objects WHERE scope_id=%s AND object_id=%s",
                        (ctx.scope_id, object_id)).fetchone()
     binding = protocol.current_binding(conn, ctx.scope_id, object_id) if row is not None else None
-    if row is None or binding is None or binding["protocol_id"] != "tkos.world":
+    if row is None or binding is None or binding["protocol_id"] != "world":
         raise GovernedError("NOT_FOUND")
     return db.jsonable(row), binding
 
@@ -73,7 +73,7 @@ def readable(conn: Any, ctx: Any, object_id: str) -> tuple[dict[str, Any], dict[
     head, binding = head_and_binding(conn, ctx, object_id)
     metadata = protocol.read_metadata(conn, ctx.scope_id, head["object_id"])
     if binding["contract_version"] != CONTRACT_VERSION or metadata["interpretation_status"] != "world_v0_3":
-        raise GovernedError("PROTOCOL_NOT_SUPPORTED", "The object is not read under tkos.world/0.3.", status=409)
+        raise GovernedError("PROTOCOL_NOT_SUPPORTED", "The object is not read under world/0.3.", status=409)
     return head, metadata
 
 

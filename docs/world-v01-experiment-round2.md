@@ -1,4 +1,4 @@
-# tkos.world/0.1 静态截面实验·第二轮：按建议调整后的四组对照
+# world/0.1 静态截面实验·第二轮：按建议调整后的四组对照
 
 票 #32 批次 D。第一轮（#29）的报告见 [world-v01-experiment-report.md](world-v01-experiment-report.md)。
 
@@ -137,7 +137,7 @@ F 的召回与 B 相同，逐问都是满分。
 
 ## 人工核验材料
 
-- **文件**：[world-v01-round2-review-material.json](experiments/world-v01-round2-review-material.json)，SHA256 `b7ed305f002e633dd76135370ca6fbd917d7483cae68156de68723f881afc864`。由 `python -m experiments.world_v01.review` 从这次的实验输出生成。
+- **文件**：[world-v01-round2-review-material.json](experiments/world-v01-round2-review-material.json)，SHA256 `89fc62213b19e7e4f06699c14ee845f6599c12d6d76a726126acf6d908280824`。由 `python -m experiments.world_v01.review` 从这次的实验输出生成。
 - **挑选**：每问、每个作答组（F、A、A0）取第 1 次尝试里有效的那次运行，共 18 份。这次每组的第 1 次尝试都有效。
 - **内容**：
   - 标准答案、期望引用，以及每份回答的断言与引用；

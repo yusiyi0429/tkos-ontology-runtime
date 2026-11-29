@@ -1,6 +1,6 @@
 # Clark 生命周期接入：Method 0.2
 
-日期：2026-09-15。Runtime 独立工作区扩展 v0.2.1；Clark 页面、BFF、模型调用由伙伴维护。正式规则见 `contracts/tkos-method-0.2.md`；现有 0.1 不自动迁移。本文为 API 接入说明，不代表 Clark 已接线、真实模型通过或生产部署。
+日期：2026-09-15。Runtime 独立工作区扩展 v0.2.1；Clark 页面、BFF、模型调用由伙伴维护。正式规则见 `contracts/method-0.2.md`；现有 0.1 不自动迁移。本文为 API 接入说明，不代表 Clark 已接线、真实模型通过或生产部署。
 
 ## 读取与事件映射
 
@@ -14,7 +14,7 @@
 | DRI 正式 Mission | collection=missions | effective_revision、handoff、awaiting_execution_handoff；执行授权为空 |
 | 评论/收拢/确认/重开 | POST /v1/actions/prepare → POST /v1/actions | 仅正式 committed 回执表示成功，立即刷新 |
 | 页面阅读、核对、周复盘和会议发布 | 既有 /v1/workspace-scenes/events | 场景回执 formal_effect=none，不产生正式决定 |
-| 对话 Context | POST /v1/context-packs，contract_version=tkos.method/0.2 | Signal 从显式与递归引用中剔除；不接受 purpose=research |
+| 对话 Context | POST /v1/context-packs，contract_version=world.method/0.2 | Signal 从显式与递归引用中剔除；不接受 purpose=research |
 | 研究 Context | POST /v1/method/research-context-packs | Agent 自身会话、研究 run_ref、已绑定的根对象；可纳入授权 Signal |
 | 研究快照恢复 | GET /v1/method/research-context-packs/{snapshot_id} | 同一 Agent、当前授权和 running 状态重新核验；普通快照入口拒绝研究快照 |
 
@@ -24,7 +24,7 @@ PCO 复盘聚合：`GET /v1/method/pcos/{object_id}/review-materials` 返回当�
 
 ## 写入格式和恢复
 
-新动作统一声明 `contract_version: "tkos.method/0.2"`，采用现有 ActionRequest 信封。`target` 包含 object_id、revision_id、expected_version；无 target 的创建动作在 params 中提供 domain_id。准备请求获得 expected_versions，再将原请求加上该集合提交。精确业务引用是 object_id、revision_id、payload_hash；引用必须取自授权读取或回执。
+新动作统一声明 `contract_version: "world.method/0.2"`，采用现有 ActionRequest 信封。`target` 包含 object_id、revision_id、expected_version；无 target 的创建动作在 params 中提供 domain_id。准备请求获得 expected_versions，再将原请求加上该集合提交。精确业务引用是 object_id、revision_id、payload_hash；引用必须取自授权读取或回执。
 
 示例 params（外层信封与现有 Method 相同）：
 

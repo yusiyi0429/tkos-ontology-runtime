@@ -38,28 +38,28 @@ def _fail(code: str, message: str = "") -> None:
 SUPPORTED_PROTOCOL_CONTRACTS = frozenset(
     {
         (profile.LEGACY_PROTOCOL_ID, profile.LEGACY_CONTRACT_VERSION),
-        ("tkos.world", "tkos.world/0.2"),
-        ("tkos.world", "tkos.world/0.3"),
+        ("world", "world/0.2"),
+        ("world", "world/0.3"),
         (profile.CONTRACT_A_PROTOCOL_ID, profile.CONTRACT_A_CONTRACT_VERSION),
     }
 )
 
 # 已退役（#245）：编译期不再支持；拒绝时告诉调用方改用什么（X2）。
 RETIRED_PROTOCOL_CONTRACTS: dict[tuple[str, str], str] = {
-    ("tkos.world", "tkos.world/0.1"): ("tkos.world/0.1 is retired (#245) and no longer accepted by this server; "
-                                       "write with contract_version tkos.world/0.3 through the world API."),
-    **{("tkos.method", version): (f"{version} is retired (#245) and no longer accepted by this server; "
-                                  "write with contract_version tkos.world/0.3 through the world API.")
-       for version in ("tkos.method/0.1", "tkos.method/0.2", "tkos.method/0.3", "tkos.method/0.4", "tkos.method/0.5")},
+    ("world", "world/0.1"): ("world/0.1 is retired (#245) and no longer accepted by this server; "
+                                       "write with contract_version world/0.3 through the world API."),
+    **{("world.method", version): (f"{version} is retired (#245) and no longer accepted by this server; "
+                                  "write with contract_version world/0.3 through the world API.")
+       for version in ("world.method/0.1", "world.method/0.2", "world.method/0.3", "world.method/0.4", "world.method/0.5")},
 }
 
 # A3 执行交接沿用 legacy 的动作名，退的是 Contract-A 下的这几类对象，所以按 (protocol_id, object_type) 记；A3 在 A2 的
 # CompanyReference 上另有成果评估这一个动作，按 (protocol_id, object_type, action_type) 记。A2 公司组合同样按它的七类
 # 对象记；它自己的六个动作名不在请求模型里，到不了这里。
 _A3_RETIRED = ("(A3 execution handover) is retired (#245) and no longer accepted by this server; "
-               "write with contract_version tkos.world/0.3 through the world API.")
+               "write with contract_version world/0.3 through the world API.")
 _A2_RETIRED = ("(A2 company composition) is retired (#245) and no longer accepted by this server; "
-               "write with contract_version tkos.world/0.3 through the world API.")
+               "write with contract_version world/0.3 through the world API.")
 RETIRED_OBJECT_TYPES: dict[tuple[str, str], str] = {
     **{(profile.CONTRACT_A_PROTOCOL_ID, object_type):
        f"{object_type} under {profile.CONTRACT_A_CONTRACT_VERSION} {_A3_RETIRED}"
@@ -88,16 +88,16 @@ def _refuse_retired(registry: RegistryContent, protocol_id: str, object_type: st
 
 
 # 写入已退役、读历史仍按原契约解读的组合：0.3、0.2 的读侧还要读 0.1 的对象（ADR-0011）。
-READ_ONLY_PROTOCOL_CONTRACTS = frozenset({("tkos.world", "tkos.world/0.1")})
+READ_ONLY_PROTOCOL_CONTRACTS = frozenset({("world", "world/0.1")})
 
 # 已退役组合的 profile 结构版本：控制面装这类 profile 时直接回退役信息，不走逐字段校验。
 RETIRED_PROFILE_SCHEMAS: dict[str, tuple[str, str]] = {
-    "tkos.world-profile/0.1": ("tkos.world", "tkos.world/0.1"),
-    "tkos.method-profile/0.1": ("tkos.method", "tkos.method/0.1"),
-    "tkos.method-profile/0.2": ("tkos.method", "tkos.method/0.2"),
-    "tkos.method-profile/0.3": ("tkos.method", "tkos.method/0.3"),
-    "tkos.method-profile/0.4": ("tkos.method", "tkos.method/0.4"),
-    "tkos.method-profile/0.5": ("tkos.method", "tkos.method/0.5"),
+    "world-profile/0.1": ("world", "world/0.1"),
+    "world.method-profile/0.1": ("world.method", "world.method/0.1"),
+    "world.method-profile/0.2": ("world.method", "world.method/0.2"),
+    "world.method-profile/0.3": ("world.method", "world.method/0.3"),
+    "world.method-profile/0.4": ("world.method", "world.method/0.4"),
+    "world.method-profile/0.5": ("world.method", "world.method/0.5"),
 }
 
 
@@ -131,7 +131,7 @@ def installed_profile(conn: Any, scope_id: str, profile_id: str, revision: str) 
 
 
 def current_registry(conn: Any, scope_id: str, protocol_id: str, contract_version: str | None = None) -> dict[str, Any] | None:
-    if protocol_id in ("tkos.method", "tkos.world") and contract_version is not None:
+    if protocol_id in ("world.method", "world") and contract_version is not None:
         row = conn.execute(
             """SELECT * FROM gov_protocol_support_registry
                WHERE scope_id=%s AND protocol_id=%s AND contract_version=%s
@@ -243,10 +243,10 @@ def _check_registry(conn: Any, scope_id: str, protocol_id: str,
 def world_models(contract_version: str) -> Any:
     """world 各版本的请求模型模块：动作参数与目标表按版本取，各版本的同名动作互不借用。每个版本都写明，
     不认识的版本拒绝。"""
-    if contract_version == "tkos.world/0.3":
+    if contract_version == "world/0.3":
         from . import world_v03_models
         return world_v03_models
-    if contract_version == "tkos.world/0.2":
+    if contract_version == "world/0.2":
         from . import world_v02_models
         return world_v02_models
     _fail("PROTOCOL_NOT_SUPPORTED")
@@ -255,7 +255,7 @@ def world_models(contract_version: str) -> Any:
 def gate_world_action(conn: Any, scope_id: str, action_type: str, contract_version: str) -> str:
     """不落在某个对象上的 world 动作（外部事件）：该版本的支持登记列出该动作且可写。声明的契约已由请求信封
     限定为 world。"""
-    registry = _check_registry(conn, scope_id, "tkos.world", contract_version)
+    registry = _check_registry(conn, scope_id, "world", contract_version)
     if action_type not in registry.actions:
         _fail("ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
     if not registry.can_write:
@@ -288,7 +288,7 @@ def gate_target_action(conn: Any, scope_id: str, target_object_id: str,
         _fail("PROTOCOL_BINDING_MISSING")
     registry = _check_registry(conn, scope_id, binding["protocol_id"], binding["contract_version"])
     _check_binding_profile(conn, scope_id, binding)
-    if binding["protocol_id"] == "tkos.world":
+    if binding["protocol_id"] == "world":
         WORLD_ACTION_TARGETS = world_models(binding["contract_version"]).ACTION_TARGETS
         if declared != binding["contract_version"]:
             _fail("PROTOCOL_BINDING_CONFLICT")
@@ -355,7 +355,7 @@ def resolve_creation(conn: Any, scope_id: str, domain_id: str, object_type: str,
     refuse_retired(policy.default_contract_version)
     if (policy.default_protocol, policy.default_contract_version) not in SUPPORTED_PROTOCOL_CONTRACTS:
         _fail("PROTOCOL_NOT_SUPPORTED")
-    if policy.default_protocol == "tkos.world":
+    if policy.default_protocol == "world":
         world = world_models(policy.default_contract_version)
         if for_evidence:
             # world 不收证据上传：artifacts 只是 URL（0.1 契约第 13 节、0.2 契约第 20 节）。
@@ -513,13 +513,13 @@ def _binding_interpretation(installed: dict[str, Any] | None,
     if not read_supported:
         return "read_unsupported", ("The current support registry does not grant read interpretation "
                                     "for this protocol/contract version; no legacy meaning is attached.")
-    if binding["protocol_id"] == "tkos.world" and binding["contract_version"] == "tkos.world/0.3":
+    if binding["protocol_id"] == "world" and binding["contract_version"] == "world/0.3":
         return "world_v0_3", ("World 0.3 draft; 0.2 read in three groups, events interpreted under the contract "
                               "version they were recorded with, lifecycle replayed across an in-place upgrade.")
-    if binding["protocol_id"] == "tkos.world" and binding["contract_version"] == "tkos.world/0.2":
+    if binding["protocol_id"] == "world" and binding["contract_version"] == "world/0.2":
         return "world_v0_2", ("World 0.2 draft; objects read in three groups (business objects, identity "
                               "projection, time records) with an append-only event log.")
-    if binding["protocol_id"] == "tkos.world" and binding["contract_version"] == "tkos.world/0.1":
+    if binding["protocol_id"] == "world" and binding["contract_version"] == "world/0.1":
         return "world_v0_1", ("World 0.1; business world objects with content blocks, pinned references, "
                               "an append-only event log and lifecycle derived from events.")
     if binding["protocol_id"] == profile.LEGACY_PROTOCOL_ID:

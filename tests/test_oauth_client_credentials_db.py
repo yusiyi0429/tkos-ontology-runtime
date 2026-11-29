@@ -321,7 +321,7 @@ def test_the_login_service_sets_revoked_at_once_and_cannot_touch_a_revoked_crede
     _run(control.revoke_credential, scope_id=seeded["scope_id"], credential_id=revoked["credential_id"])
     at = _credential(seeded, seeded["actors"]["ceo"]["token"])["revoked_at"]
     with psycopg.connect(os.environ["MIGRATION_DATABASE_URL"]) as conn:
-        for name, value in (("app.login_service", "on"), ("app.runtime_write_capability", "tkos-runtime-a1"),
+        for name, value in (("app.login_service", "on"), ("app.runtime_write_capability", "world-runtime-a1"),
                             ("app.governed_scope_id", seeded["scope_id"])):
             conn.execute("SELECT set_config(%s, %s, true)", (name, value))
         update = "UPDATE gov_credentials SET revoked_at={} WHERE credential_id=%s"

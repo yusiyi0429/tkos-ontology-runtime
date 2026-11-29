@@ -72,7 +72,7 @@ def plan(ids: dict, additions: object) -> tuple[dict, list[str]]:
 
 def add(conn, ids: dict, new: dict) -> dict:
     """在调用方的事务里建主体与角色指派，返回追加后的 ids（不改入参）。ids.json 指的 scope 与域必须已在这个库里。"""
-    conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+    conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
     conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
     conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (ids["scope_id"],))
     # 只核 scope_id：tenant_id 是可改的内部标识（控制面 rename-tenant，A27），ids.json 里可能还是旧名。

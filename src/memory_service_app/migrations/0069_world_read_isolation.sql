@@ -1,8 +1,8 @@
 -- 0069: 读隔离第一步的控制面底座（ADR-0029，#163）：读策略、读授权与读授权的撤销。不动任何业务表，也不改任何读面。
 --
--- 三张表都只追加，ENABLE + FORCE ROW LEVEL SECURITY；scope 内可读，只有控制面能写（tkos-governed-control 的
+-- 三张表都只追加，ENABLE + FORCE ROW LEVEL SECURITY；scope 内可读，只有控制面能写（world-control 的
 -- install-read-policy、grant-read、revoke-read）：
---   * gov_read_policies：一个 scope 的读策略（tkos.read-policy/0.1），policy_seq 最大的一版生效。一个 scope 有没有这张表的
+--   * gov_read_policies：一个 scope 的读策略（world.read-policy/0.1），policy_seq 最大的一版生效。一个 scope 有没有这张表的
 --     行，就是它开没开读隔离，同 0063 的 gov_structure_policies。没有行的 scope 照旧：scope 内有生效指派就能读全部。
 --   * gov_read_grants：发给一个主体的显式读授权，范围是整个 scope、一个域或一个对象，到期时间必填。范围用两列各带外键，
 --     库里就拒绝指向别的 scope、不存在的域或对象的授权。read_as（代读）只给 scope 级授权。

@@ -67,7 +67,7 @@ def accepted(action: str, params: dict[str, Any]) -> bool:
     target = {"object_id": OBJ, "revision_id": REV, "expected_version": 1} if ACTION_TARGETS[action] else None
     try:
         command = ActionRequest.model_validate({
-            "contract_version": "tkos.world/0.3", "action_type": action, "target": target, "expected_versions": [],
+            "contract_version": "world/0.3", "action_type": action, "target": target, "expected_versions": [],
             "params": params, "idempotency_key": "world-app-personal:fixed-key", "reason": "personal operation"})
         _validate_personal_command(command)
     except ValueError:

@@ -99,7 +99,7 @@ DAY = date(2026, 11, 18)
 NEXT, PREV = DAY + timedelta(days=1), DAY - timedelta(days=1)
 NOW = datetime(2026, 11, 19, 6, 0, tzinfo=SG)
 PLUGIN = ("path:plugin", "world-plugin/0.12.7")
-TOOL_TAGS = ("path:plugin", "tkos.world/0.3", "channel:remote", "client:world-plugin")
+TOOL_TAGS = ("path:plugin", "world/0.3", "channel:remote", "client:world-plugin")
 
 
 def tool(trace: str, start: str, name: str, *, client: dict | None = None, **kwargs) -> dict:

@@ -49,7 +49,7 @@ def validate_image_set(path: Path, release: str, source_ref: str, arch: str) -> 
     data = json.loads(path.read_text(encoding="utf-8"))
     if (data.get("schema_version"), data.get("release"), data.get("source_ref"),
             data.get("os"), data.get("architecture")) != (
-            "tkos.offline-image-set/2", release, source_ref, "linux", arch):
+            "world.offline-image-set/2", release, source_ref, "linux", arch):
         raise RuntimeError("IMAGE_SET_HEADER_MISMATCH")
     if set(data.get("images", {})) != COMPONENTS:
         raise RuntimeError("IMAGE_SET_COMPONENTS_MISMATCH")
@@ -164,7 +164,7 @@ def main() -> None:
         for path in sorted(expanded.rglob("*")) if path.is_file()
     }
     manifest = {
-        "schema_version": "tkos.offline-bundle/2",
+        "schema_version": "world.offline-bundle/2",
         "release": args.release,
         "source_ref": args.source_ref,
         "deployment_source_ref": run(["git", "rev-parse", "HEAD"], cwd=HERE),

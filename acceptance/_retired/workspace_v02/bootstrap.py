@@ -1,4 +1,4 @@
-"""Verify/apply the tkos.workspace/0.2 migrations on the isolated root DB.
+"""Verify/apply the world.workspace/0.2 migrations on the isolated root DB.
 
 The root-provided database may already have 0026 and 0028 applied by the
 coordinated migration run. This helper is idempotent: it applies only pending

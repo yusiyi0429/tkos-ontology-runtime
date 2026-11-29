@@ -20,7 +20,7 @@ def run_scope_and_function_catalog(h, f, *, foreign_fixture, source, catalog):
     with h.app_connection() as conn, conn.transaction():
         conn.execute("SET TRANSACTION READ ONLY")
         for name, value in (("app.governed_scope_id", f["scope_id"]), ("app.gov_control_plane", "on"),
-                            ("app.runtime_write_capability", "tkos-runtime-a1")):
+                            ("app.runtime_write_capability", "world-runtime-a1")):
             conn.execute("SELECT set_config(%s,%s,true)", (name, value))
         assert conn.execute("SELECT gov_control_plane_on() AS allowed").fetchone()["allowed"] is False
         for table in tables:

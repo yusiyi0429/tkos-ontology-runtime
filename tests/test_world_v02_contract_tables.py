@@ -1,4 +1,4 @@
-"""tkos.world/0.2 契约里由登记生成的表：与登记逐字一致，改登记不重生成即失败。
+"""world/0.2 契约里由登记生成的表：与登记逐字一致，改登记不重生成即失败。
 
 生成脚本 scripts/render_world_v02_tables.py 以登记 JSON 为唯一来源；这里对真契约与真登记跑一遍，
 再各改一处，确认漂移被发现、重生成能恢复。
@@ -16,7 +16,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "render_world_v02_tables.py"
-CONTRACT = ROOT / "docs" / "contracts" / "tkos-world-0.2.md"
+CONTRACT = ROOT / "docs" / "contracts" / "world-0.2.md"
 REGISTRY = ROOT / "docs" / "contracts" / "world-registry-0.2.json"
 
 spec = importlib.util.spec_from_file_location("render_world_v02_tables", SCRIPT)

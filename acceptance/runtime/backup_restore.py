@@ -216,7 +216,7 @@ def restore_backup() -> dict:
         wait_ready(env["WORLD_OBJECT_STORE_ENDPOINT"])
 
     infra.run(["docker", "volume", "create", "--label", f"com.docker.compose.project={infra.PROJECT}",
-               "--label", "tkos.acceptance.component=restore", restored_volume])
+               "--label", "world.acceptance.component=restore", restored_volume])
     infra.run(["docker", "run", "--rm", "--pull=never", "--network=none",
                "--mount", f"type=volume,src={restored_volume},dst=/target",
                "--mount", f"type=bind,src={folder},dst=/backup,readonly", TAR_IMAGE,
@@ -227,8 +227,8 @@ def restore_backup() -> dict:
     minio_env = folder / "minio.env"
     infra.private_write(minio_env, f"MINIO_ROOT_USER={private['MINIO_ROOT_USER']}\nMINIO_ROOT_PASSWORD={private['MINIO_ROOT_PASSWORD']}\n")
     infra.run(["docker", "run", "-d", "--pull=never", "--name", restored_container,
-               "--label", "tkos.acceptance.project=" + infra.PROJECT,
-               "--label", "tkos.acceptance.component=restore", "--env-file", str(minio_env),
+               "--label", "world.acceptance.project=" + infra.PROJECT,
+               "--label", "world.acceptance.component=restore", "--env-file", str(minio_env),
                "--mount", f"type=volume,src={restored_volume},dst=/data",
                "-p", f"127.0.0.1:{restored_port}:9000", MINIO_IMAGE,
                "server", "/data", "--console-address", ":9001"])

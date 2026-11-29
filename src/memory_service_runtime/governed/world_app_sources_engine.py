@@ -285,7 +285,7 @@ def _record_command(current, item):
     key = "source-event:" + canon.digest({"selection": str(current["selection_id"]), "version": current["selection_version"],
                                           "item": item.item_id, "item_version": item.item_version})
     links = list(dict.fromkeys([*item.links, *([source["locator"]] if source["locator"].startswith(("https://", "http://")) else [])]))
-    command = {"contract_version": "tkos.world/0.3", "action_type": "world_record_event", "target": None,
+    command = {"contract_version": "world/0.3", "action_type": "world_record_event", "target": None,
         "expected_versions": [], "idempotency_key": key, "reason": "获准来源必要增量，尚无字段业务批准",
         "params": {"category": "meeting" if source.get("service") else "other", "subject_refs": [item.target_ref], "occurred_at": item.occurred_at.isoformat(),
                    "content": {"text": canon.canonicalize(_source_content(source, item)).decode("utf-8"), "refs": [], "artifacts": links},
@@ -424,7 +424,7 @@ def _prepare_change(import_id, token):
     if service_source:
         card = task_writeback._prepare_task_change(incoming, token, append_fact=True,
             replace_fragment=current["payload"].get("replaces_fragment"))
-        request = {"interface_version": "tkos.world-app/0.1", "binding": {
+        request = {"interface_version": "world-app/0.1", "binding": {
             "principal_id": ctx.principal_id, "scope_id": ctx.scope_id}, "command": card["command"]} if card["command"] else None
         if request:
             request["digest"] = canon.digest(request)

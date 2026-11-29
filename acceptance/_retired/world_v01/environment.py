@@ -24,7 +24,7 @@ from acceptance.world_v01.database import BASE_COMMIT, extract
 
 ROOT = Path(__file__).resolve().parents[3]
 HARNESS = 'acceptance'  # world 验收还导入 method_independent、protocol_a1_independent 等目录里的共享助手
-DOCS = ('docs/contracts/tkos-world-0.1.md', 'docs/contracts/world-registry-0.1.json',
+DOCS = ('docs/contracts/world-0.1.md', 'docs/contracts/world-registry-0.1.json',
         'docs/contracts/world-profile-0.1.json', 'docs/runtime-world-support-0.1.json')
 WORLD_TABLES = {'gov_world_events', 'gov_world_context_packs'}
 
@@ -65,7 +65,7 @@ def frozen_files(root: Path, sha: str) -> dict[str, str]:
 def scopes(h) -> int:
     """库里已有的 scope 数（owner 经控制面可见全部 scope）；新建的验收库在播种前为 0。"""
     with psycopg.connect(h.env.values['MIGRATION_DATABASE_URL'], row_factory=dict_row) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         return conn.execute('SELECT count(*) AS n FROM gov_scopes').fetchone()['n']
 

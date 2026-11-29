@@ -179,19 +179,19 @@ def test_target_action_binding_missing():
 
 
 def test_target_action_unknown_pair_rejected_even_if_registry_claims_writable():
-    binding = binding_row("tkos.unknown", "tkos.unknown/9.9",
+    binding = binding_row("world.unknown", "world.unknown/9.9",
                           profile.LEGACY_PROFILE_ID, profile.LEGACY_PROFILE_REVISION,
                           profile.LEGACY_PROFILE_CANONICAL_HASH)
     conn = FakeConn(bindings={OID: binding},
                     profiles={(profile.LEGACY_PROFILE_ID, profile.LEGACY_PROFILE_REVISION):
                               legacy_profile_row()},
-                    registries={"tkos.unknown": registry_row("tkos.unknown/9.9")})
+                    registries={"world.unknown": registry_row("world.unknown/9.9")})
     expect("PROTOCOL_NOT_SUPPORTED",
            protocol.gate_target_action, conn, SCOPE, OID, "propose_revision", None)
 
 
 def test_target_action_registry_version_mismatch():
-    conn = legacy_env(registries={profile.LEGACY_PROTOCOL_ID: registry_row("tkos.governed/v9.9")})
+    conn = legacy_env(registries={profile.LEGACY_PROTOCOL_ID: registry_row("world.governed/v9.9")})
     expect("PROTOCOL_NOT_SUPPORTED",
            protocol.gate_target_action, conn, SCOPE, OID, "propose_revision", None)
 
@@ -207,13 +207,13 @@ def test_target_action_contract_a_declared_matrix():
            protocol.gate_target_action, conn, SCOPE, OID, "propose_revision",
            profile.CONTRACT_A_CONTRACT_VERSION)
     expect("PROTOCOL_NOT_SUPPORTED",
-           protocol.gate_target_action, conn, SCOPE, OID, "propose_revision", "tkos.other/9")
+           protocol.gate_target_action, conn, SCOPE, OID, "propose_revision", "world.other/9")
 
 
 def test_target_action_legacy_declared_unknown_version():
     conn = legacy_env()
     expect("PROTOCOL_NOT_SUPPORTED",
-           protocol.gate_target_action, conn, SCOPE, OID, "propose_revision", "tkos.other/9")
+           protocol.gate_target_action, conn, SCOPE, OID, "propose_revision", "world.other/9")
 
 
 def test_target_action_legacy_write_disabled_and_action_withdrawn():
@@ -277,8 +277,8 @@ def test_resolve_creation_matrix():
     expect("PROTOCOL_POLICY_MISSING",
            protocol.resolve_creation, FakeConn(), SCOPE, DOMAIN, "WorkItem", None)
 
-    bad_policy = policy_row(default_protocol="tkos.unknown",
-                            default_contract_version="tkos.unknown/9.9")
+    bad_policy = policy_row(default_protocol="world.unknown",
+                            default_contract_version="world.unknown/9.9")
     expect("PROTOCOL_NOT_SUPPORTED",
            protocol.resolve_creation, FakeConn(scope_policy=bad_policy),
            SCOPE, DOMAIN, "WorkItem", None)
@@ -342,7 +342,7 @@ def _says_retired_use_world(error, object_type):
     body = error.body()["error"]
     assert body["code"] == "PROTOCOL_NOT_SUPPORTED"
     assert object_type in body["message"] and "retired" in body["message"]
-    assert "contract_version tkos.world/0.3" in body["message"]
+    assert "contract_version world/0.3" in body["message"]
 
 
 @pytest.mark.parametrize("object_type", ["ExecutionCommitment", "WorkItem"])
@@ -477,7 +477,7 @@ def test_read_support_matrix():
 
     # Registry row naming a different contract version is not read support.
     conn = legacy_env(registries={profile.LEGACY_PROTOCOL_ID:
-                                  registry_row("tkos.governed/v9.9")})
+                                  registry_row("world.governed/v9.9")})
     expect("PROTOCOL_NOT_SUPPORTED", protocol.require_read_support, conn, SCOPE, OID)
 
 
@@ -561,8 +561,8 @@ def _installed_registry(name):
 def _says_a2_retired_use_world(error, object_type):
     body = error.body()["error"]
     assert body["code"] == "PROTOCOL_NOT_SUPPORTED"
-    assert body["message"].startswith(f"{object_type} under tkos.contract-a/0.1 (A2 company composition) is retired")
-    assert "contract_version tkos.world/0.3" in body["message"]
+    assert body["message"].startswith(f"{object_type} under world.contract-a/0.1 (A2 company composition) is retired")
+    assert "contract_version world/0.3" in body["message"]
 
 
 @pytest.mark.parametrize("registry", ["runtime-a2-registry.json", "runtime-a3-registry.json"])
@@ -599,7 +599,7 @@ def test_a_registry_with_a2_and_a3_names_each_family_in_its_own_refusal():
                           object_types={OID: "CompanyReference"})
     error = expect("PROTOCOL_NOT_SUPPORTED", protocol.gate_target_action, conn, SCOPE, OID,
                    "record_outcome_assessment", profile.CONTRACT_A_CONTRACT_VERSION)
-    assert error.message.startswith("record_outcome_assessment on CompanyReference under tkos.contract-a/0.1 "
+    assert error.message.startswith("record_outcome_assessment on CompanyReference under world.contract-a/0.1 "
                                     "(A3 execution handover) is retired")
     error = expect("PROTOCOL_NOT_SUPPORTED", protocol.gate_target_action, conn, SCOPE, OID, "propose_revision",
                    profile.CONTRACT_A_CONTRACT_VERSION)
@@ -708,15 +708,15 @@ def test_a_receipt_of_a_retired_a2_composition_action_is_no_longer_served(monkey
 
 # ------------------------------------------------- Method 0.1–0.5 retired (#245)
 
-METHOD_VERSIONS = ("tkos.method/0.1", "tkos.method/0.2", "tkos.method/0.3", "tkos.method/0.4", "tkos.method/0.5")
-METHOD_PROFILES = {"tkos.method/0.1": "method-profile.json", "tkos.method/0.2": "method-profile-0.2.json",
-                   "tkos.method/0.3": "method-profile-0.3.json", "tkos.method/0.4": "method-profile-0.4.json",
-                   "tkos.method/0.5": "method-profile-0.5.json"}
+METHOD_VERSIONS = ("world.method/0.1", "world.method/0.2", "world.method/0.3", "world.method/0.4", "world.method/0.5")
+METHOD_PROFILES = {"world.method/0.1": "method-profile.json", "world.method/0.2": "method-profile-0.2.json",
+                   "world.method/0.3": "method-profile-0.3.json", "world.method/0.4": "method-profile-0.4.json",
+                   "world.method/0.5": "method-profile-0.5.json"}
 CONTRACTS = Path(__file__).resolve().parents[2] / "docs/contracts"
 
 
 def _says_method_retired_use_world(message, version):
-    assert f"{version} is retired" in message and "contract_version tkos.world/0.3" in message
+    assert f"{version} is retired" in message and "contract_version world/0.3" in message
 
 
 def _method_env(version, **kwargs):
@@ -726,19 +726,19 @@ def _method_env(version, **kwargs):
     content = copy.deepcopy(profile.LEGACY_REGISTRY_CONTENT)
     content.update(readonly_compat=[version], actions=["create_object", "propose_revision"],
                    object_types=["Strategy", "EvidenceAsset"])
-    env = {"bindings": {OID: binding_row("tkos.method", version, core["profile_id"], core["revision"],
+    env = {"bindings": {OID: binding_row("world.method", version, core["profile_id"], core["revision"],
                                          core["canonical_hash"], record_origin="synthetic")},
            "profiles": {(core["profile_id"], core["revision"]):
                         profile_row(core["profile_core_schema_version"], core, core["canonical_hash"],
                                     core["profile_id"], core["revision"])},
-           "registries": {"tkos.method": {"contract_version": version, "content": content}},
+           "registries": {"world.method": {"contract_version": version, "content": content}},
            "object_types": {OID: "Strategy"}}
     env.update(kwargs)
     return FakeConn(**env), core
 
 
 @pytest.mark.parametrize("version", METHOD_VERSIONS)
-@pytest.mark.parametrize("declared", [None, "same", "tkos.world/0.3"])
+@pytest.mark.parametrize("declared", [None, "same", "world/0.3"])
 def test_a_write_touching_a_method_bound_object_is_retired_whatever_it_declares(version, declared):
     conn, _ = _method_env(version)
     declared = version if declared == "same" else declared
@@ -752,10 +752,10 @@ def test_a_write_touching_a_method_bound_object_is_retired_whatever_it_declares(
 @pytest.mark.parametrize("version", METHOD_VERSIONS)
 def test_creating_or_uploading_evidence_in_a_domain_whose_policy_defaults_to_method_is_retired(version):
     conn, core = _method_env(version)
-    conn.scope_policy = policy_row(default_protocol="tkos.method", default_contract_version=version,
+    conn.scope_policy = policy_row(default_protocol="world.method", default_contract_version=version,
                                    allow_legacy_create=False, record_origin="synthetic",
                                    default_profile_ref={"profile_id": core["profile_id"], "revision": core["revision"]})
-    for declared in (None, version, "tkos.world/0.3"):
+    for declared in (None, version, "world/0.3"):
         error = expect("PROTOCOL_NOT_SUPPORTED", protocol.resolve_creation, conn, SCOPE, DOMAIN, "Strategy",
                        declared)
         _says_method_retired_use_world(error.message, version)
@@ -800,11 +800,11 @@ def _method_shaped_commands():
                 "reason": "retired Method command"}
     ref = {"object_id": OID, "revision_id": OID, "payload_hash": "0" * 64}
     return [
-        {**envelope, "action_type": "m1a_create_issue", "target": None, "contract_version": "tkos.method/0.1",
+        {**envelope, "action_type": "m1a_create_issue", "target": None, "contract_version": "world.method/0.1",
          "params": {"domain_id": DOMAIN, "payload": {"title": "issue"}}},
-        {**envelope, "action_type": "method_open_run", "target": None, "contract_version": "tkos.method/0.5",
+        {**envelope, "action_type": "method_open_run", "target": None, "contract_version": "world.method/0.5",
          "params": {"domain_id": DOMAIN, "payload": {"title": "run"}}},
-        {**envelope, "action_type": "m1b_confirm_constraint", "contract_version": "tkos.method/0.5",
+        {**envelope, "action_type": "m1b_confirm_constraint", "contract_version": "world.method/0.5",
          "target": {"object_id": OID, "revision_id": OID, "expected_version": 1},
          "params": {"statement": "constraint", "source_refs": [ref]}},
     ]
@@ -815,7 +815,7 @@ def test_method_commands_over_http_401_without_bearer_then_422_before_any_lookup
     from memory_service_app.main import app
 
     client = TestClient(app)
-    for body in _method_shaped_commands() + _generic_commands_declaring("tkos.method/0.5"):
+    for body in _method_shaped_commands() + _generic_commands_declaring("world.method/0.5"):
         for path in ("/v1/actions", "/v1/actions/prepare"):
             response = client.post(path, json=body)
             assert response.status_code == 401
@@ -828,7 +828,7 @@ def test_method_commands_over_http_401_without_bearer_then_422_before_any_lookup
 
 # 退役前写下的 world-app 记录请求：命令按 model_dump(mode="json") 存，带着 Method 0.1 的 run_ref、step_key 两个 null。
 STORED_RECORD_REQUEST = {
-    "interface_version": "tkos.world-app-record/0.1",
+    "interface_version": "world-app-record/0.1",
     "binding": {"scope_id": "00000000-0000-0000-0000-000000000001", "principal_id": "00000000-0000-0000-0000-000000000009"},
     "command": {
         "action_type": "world_record_event", "target": None, "expected_versions": [],
@@ -842,9 +842,9 @@ STORED_RECORD_REQUEST = {
             "declaration": {"scene": "00000000-0000-0000-0000-00000000004d@1",
                             "trigger": "Explicit request to record this ordinary fact",
                             "human_acceptance": {"required": False, "acceptor": None}}},
-        "contract_version": "tkos.world/0.3", "run_ref": None, "step_key": None},
+        "contract_version": "world/0.3", "run_ref": None, "step_key": None},
     "source_events": [],
-    "digest": "f46ee0595500a1b392156fa772f9a4471b70ef2baa4eaa0329149e64ac82d77f",
+    "digest": "76bc65c4622e2f720076ea0bdc7d8c30cd88a3ce9f1f57c461e868c9dcb9bab7",
 }
 
 
@@ -865,7 +865,7 @@ def test_a_context_pack_request_spelling_out_the_non_method_defaults_is_still_ac
     base = {"object_ids": ["00000000-0000-0000-0000-00000000004d"], "valid_at": "2026-11-01T00:00:00Z",
             "known_at": "2026-11-01T00:00:00Z"}
     ContextRequest.model_validate({**base, "contract_version": None, "stage": None, "purpose": None, "include_drafts": False})
-    for method_field in ({"contract_version": "tkos.method/0.5"}, {"stage": "diagnose"}, {"purpose": "research"},
+    for method_field in ({"contract_version": "world.method/0.5"}, {"stage": "diagnose"}, {"purpose": "research"},
                          {"include_drafts": True}, {"include_drafts": 0}):
         with pytest.raises(ValidationError):
             ContextRequest.model_validate({**base, **method_field})

@@ -26,7 +26,7 @@ def run_target_fences(harness: Harness, fixture: dict, *, url: str, sentinel_id:
                 ("omitted", ..., "PROTOCOL_UPGRADE_REQUIRED"),
                 ("explicit_null", None, "PROTOCOL_UPGRADE_REQUIRED"),
                 ("legacy", LEGACY_CONTRACT, "PROTOCOL_UPGRADE_REQUIRED"),
-                ("unknown", "tkos.contract-a/999", "PROTOCOL_NOT_SUPPORTED"),
+                ("unknown", "world.contract-a/999", "PROTOCOL_NOT_SUPPORTED"),
                 ("exact", A_CONTRACT, "ACTION_NOT_SUPPORTED_FOR_PROTOCOL")):
             command = deepcopy(base)
             command["idempotency_key"] = "a1-protocol-fence-" + random_id()
@@ -58,12 +58,12 @@ def run_target_fences(harness: Harness, fixture: dict, *, url: str, sentinel_id:
                 checked = harness.rejection(fixture, clients[actor], path, command, 409, "ACTION_NOT_SUPPORTED_FOR_PROTOCOL")
                 rows.append({"id": "existing_action_" + kind, "path": path, **checked})
         for field, value in (("method_profile_ref", {"profile_id": "forged", "revision": "forged"}),
-                             ("protocol_id", "tkos.legacy-governed"), ("actor_id", random_id())):
+                             ("protocol_id", "world.legacy-governed"), ("actor_id", random_id())):
             command = {**deepcopy(base), field: value, "contract_version": A_CONTRACT}
             for path in ("/v1/actions/prepare", "/v1/actions"):
                 checked = harness.rejection(fixture, clients["ceo"], path, command, 422, "INVALID_REQUEST")
                 rows.append({"id": "unknown_field_" + field, "path": path, **checked})
-        for declared in (A_CONTRACT, "tkos.contract-a/999"):
+        for declared in (A_CONTRACT, "world.contract-a/999"):
             command = {**deepcopy(base), "contract_version": declared}
             for path in ("/v1/actions/prepare", "/v1/actions"):
                 checked = harness.rejection(fixture, clients["outsider"], path, command, 404, "NOT_FOUND")

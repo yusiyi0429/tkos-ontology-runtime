@@ -269,7 +269,7 @@ def test_traversal_runs_the_mcp_server_on_contract_02_and_the_other_groups_get_n
     traverse = experiment.codex_command('gpt-6-sol', 'medium', tmp_path, tmp_path / 's.json', tmp_path / 'a.json',
                                         'http://127.0.0.1:8010', tmp_path / 'mcp', '问题', experiment.GROUPS['traverse'])
     env = next(arg for arg in traverse if arg.startswith('mcp_servers.world.env='))
-    assert 'WORLD_CONTRACT_VERSION = "tkos.world/0.2"' in env and 'TOKEN' not in env
+    assert 'WORLD_CONTRACT_VERSION = "world/0.2"' in env and 'TOKEN' not in env
     assert ('mcp_servers.world.enabled_tools=["world_get_object", "world_get_events", "world_get_state", '
             '"world_list_objects"]') in traverse
     assert '--ignore-user-config' in traverse and ['-s', 'read-only'] == traverse[traverse.index('-s'):traverse.index('-s') + 2]
@@ -835,9 +835,9 @@ def test_the_review_material_labels_each_groups_first_valid_answer_against_the_g
     assert 'Clark 叙述兼容' in unrelated['refs'][0]['label']
     labels = review.Labels(json.loads((FOLDER / 'scenarios.json').read_text()), world['manifest'])
     old = labels.cited(concrete('@october_goal@1#target/ac-lock', world['manifest']))
-    assert old['key'] == '@october_goal@1#target/ac-lock' and old['label'].endswith('：tkos.world 0.2 锁版（验收冻结并钉定提交）')
+    assert old['key'] == '@october_goal@1#target/ac-lock' and old['label'].endswith('：world 0.2 锁版（验收冻结并钉定提交）')
     assert labels.cited(concrete('@october_goal#target/ac-lock', world['manifest']))['label'].endswith(
-        '：10 月 20 日 CEO 定下对象结构之后，tkos.world 0.2 锁版（验收冻结并钉定提交）')  # 第 2 版的正文
+        '：10 月 20 日 CEO 定下对象结构之后，world 0.2 锁版（验收冻结并钉定提交）')  # 第 2 版的正文
     assert labels.cited('99999999-9999-4999-8999-999999999999@1#instruction')['label'] == '（本 scope 里没有这个对象）'
     assert labels.cited('event:99999999-9999-4999-8999-999999999999')['label'] == '（本 scope 里没有这条事件）'
 

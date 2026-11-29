@@ -1,12 +1,12 @@
-"""world-02 实验实例的供给：按 spec 建 scope、域、主体与角色指派，并生成控制面装 tkos.world 要用的策略文件。
+"""world-02 实验实例的供给：按 spec 建 scope、域、主体与角色指派，并生成控制面装 world 要用的策略文件。
 
 用 owner 连接串（migrate 服务的 DATABASE_URL）运行，和验收夹具、实验播种一样的合成控制面写法；只用于实验实例，
 不是生产身份管理工具。凭证不在这里签，用 world-control issue-credential。
 DATABASE_URL 取自 compose 的 environment：自带库是 owner，外接库（ADR-0019）是 POSTGRES_MIGRATION_URL 映射来的迁移身份
 （库属主），都不经命令行（见 compose-target.sh）。
 
-用法：python provision.py <spec.json> <输出目录> [--contract-version tkos.world/0.3]
---contract-version 是 scope 的默认契约，默认 tkos.world/0.2；给 tkos.world/0.3 就直接按 0.3 供给，策略与原地升级
+用法：python provision.py <spec.json> <输出目录> [--contract-version world/0.3]
+--contract-version 是 scope 的默认契约，默认 world/0.2；给 world/0.3 就直接按 0.3 供给，策略与原地升级
 （world-control upgrade-world）装的一致（契约 0.3 第 1.1 节）。
 输出：ids.json（scope、域、主体 id；contract_version 记供给时的版本）、scope-policy.json（默认契约就是这个版本，钉
 同版本的 profile）、每个域一份 activation-<域id>.json：
@@ -40,10 +40,10 @@ import uuid
 from memory_service_runtime.governed.world_structure_models import WORLD_ROLES, role_fits
 
 DOCS = Path("/opt/world-ontology/docs")
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 CONTRACTS = (V02, V03)
 # profile 的（结构版本，契约修订）-> 它属于的契约版本
-PROFILES = {("tkos.world-profile/0.2", "0.2"): V02, ("tkos.world-profile/0.3", "0.3"): V03}
+PROFILES = {("world-profile/0.2", "0.2"): V02, ("world-profile/0.3", "0.3"): V03}
 KEY = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")  # 主体键也是凭证文件名 out/<键>.token
 
 
@@ -190,7 +190,7 @@ def domain_activation(contract: str, key: str) -> dict:
     """域 key 的激活策略，notes 写域键。0.2 按 DOCS 里 0.2 的登记与支持登记生成（activation_policy，内容同以前）；0.3
     就是升级命令给各域装的那一版（world_v03_upgrade.activation_policy，写明 contract_version），不另抄规则，只换 notes。
     0.3 的模块在用到时才导入：0.2 的供给不要求镜像带 0.3。"""
-    note = (f"world-02 {key}：{contract.removeprefix('tkos.world/')} 已实现的动作，门动作按登记门表，"
+    note = (f"world-02 {key}：{contract.removeprefix('world/')} 已实现的动作，门动作按登记门表，"
             "其余对全部 world 角色开放")
     if contract == V03:
         from memory_service_runtime.governed import world_v03_upgrade
@@ -200,12 +200,12 @@ def domain_activation(contract: str, key: str) -> dict:
 
 
 def scope_policy(profile: dict, notes: str) -> dict:
-    """scope 默认策略：默认协议 tkos.world，默认契约是 profile 所属的版本（0.2 或 0.3），钉这个 profile。0.3 的与升级命令
+    """scope 默认策略：默认协议 world，默认契约是 profile 所属的版本（0.2 或 0.3），钉这个 profile。0.3 的与升级命令
     换上的创建策略（world_v03_upgrade.creation_policy）除 notes 外相同。"""
     version = PROFILES.get((profile.get("profile_core_schema_version"), profile["action_contract_ref"].get("revision")))
     if version is None:
-        raise ValueError("profile 不是 tkos.world 0.2 或 0.3 的 profile")
-    return {"default_protocol": "tkos.world", "default_contract_version": version,
+        raise ValueError("profile 不是 world 0.2 或 0.3 的 profile")
+    return {"default_protocol": "world", "default_contract_version": version,
             "allow_legacy_create": False, "record_origin": "synthetic",
             "default_profile_ref": {"profile_id": profile["profile_id"], "revision": profile["revision"]},
             "experimental": True, "notes": notes}
@@ -227,7 +227,7 @@ def main() -> None:
     parser.add_argument("spec", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--contract-version", choices=CONTRACTS, default=V02,
-                        help="scope 的默认契约；默认 tkos.world/0.2，tkos.world/0.3 直接按 0.3 供给")
+                        help="scope 的默认契约；默认 world/0.2，world/0.3 直接按 0.3 供给")
     args = parser.parse_args()
     spec, out, contract = json.loads(args.spec.read_text(encoding="utf-8")), args.out, args.contract_version
     if (out / "ids.json").exists():
@@ -235,7 +235,7 @@ def main() -> None:
               "重建要换空库：自带库是 compose down -v，外接库由数据库负责人另建）")
         return
     check_spec(spec)
-    profile = json.loads((DOCS / f"contracts/world-profile-{contract.removeprefix('tkos.world/')}.json")
+    profile = json.loads((DOCS / f"contracts/world-profile-{contract.removeprefix('world/')}.json")
                          .read_text(encoding="utf-8"))
     policy = scope_policy(profile, spec.get("notes", "world-02"))
     ids = {"scope_id": str(uuid.uuid4()), "tenant_id": spec["tenant_id"], "company_id": str(uuid.uuid4()),
@@ -247,7 +247,7 @@ def main() -> None:
 
     out.mkdir(parents=True, exist_ok=True)
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',true)")
         conn.execute("SELECT set_config('app.gov_control_plane','on',true)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,true)", (ids["scope_id"],))
         conn.execute("INSERT INTO gov_scopes(scope_id,tenant_id,company_id) VALUES (%s,%s,%s)",

@@ -4,7 +4,7 @@
 
 ## 固定契约与存储
 
-新对象显式使用 `tkos.method/0.3`。参见 [冻结规则](contracts/tkos-method-0.3.md)、[Profile](contracts/method-profile-0.3.json)、[动作注册表](runtime-method-registry-0.3.json)、[实际应用 OpenAPI](runtime-anchors-v03-openapi.json)。0.1/0.2 对象继续按原绑定解释和写入，禁止普通引用跨版本接续。
+新对象显式使用 `world.method/0.3`。参见 [冻结规则](contracts/method-0.3.md)、[Profile](contracts/method-profile-0.3.json)、[动作注册表](runtime-method-registry-0.3.json)、[实际应用 OpenAPI](runtime-anchors-v03-openapi.json)。0.1/0.2 对象继续按原绑定解释和写入，禁止普通引用跨版本接续。
 
 Architecture 的实际类型为 `StrategicArchitecture`，整体版本化；Battlefield/Capability 是 `units` 中稳定的 `unit_id`，不新建独立生命周期表。内容保存定义、边界、interfaces、strategic_basis 和 domain_id。State 和 Problem 分别为 `OperatingState`、`OperatingProblem`，内容、revision、关系、治理状态、审计与回执复用既有存储。迁移 0025 仅补充类型约束、0.3 绑定门禁及 `gov_method_state_keys`、`gov_method_problem_keys` 身份唯一索引表，使用强制 RLS 和不可变键。
 

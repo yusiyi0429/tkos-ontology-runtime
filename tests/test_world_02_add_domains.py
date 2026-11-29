@@ -41,7 +41,7 @@ ADD_EXAMPLE = json.loads((DEPLOY / "domains-add.example.json").read_text(encodin
 def ids_for(spec: dict) -> dict:
     """provision.py 写出的 ids.json 的形状，id 随机。"""
     return {"scope_id": str(uuid4()), "tenant_id": spec["tenant_id"], "company_id": str(uuid4()),
-            "contract_version": "tkos.world/0.2", "domains": {key: str(uuid4()) for key in spec["domains"]},
+            "contract_version": "world/0.2", "domains": {key: str(uuid4()) for key in spec["domains"]},
             "principals": {key: {"principal_id": str(uuid4()), "type": p["type"], "display_name": p["display_name"],
                                  "assignments": [{"domain": domain, "role": role, "assignment_id": str(uuid4())}
                                                  for domain, roles in p["roles"].items() for role in roles]}
@@ -324,7 +324,7 @@ def test_an_ids_json_for_a_scope_this_database_does_not_have_is_refused(provisio
 
 # ---- #178：0.3 的 scope（原地升级的，与直接按 0.3 供给的） ----
 
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 
 
 def _control(handler, scope_id: str, **kwargs):
@@ -341,12 +341,12 @@ def _install_world(out: Path, version: str) -> dict:
     from memory_service_runtime.governed import control
 
     ids = json.loads((out / "ids.json").read_text(encoding="utf-8"))
-    scope, n, docs = ids["scope_id"], version.removeprefix("tkos.world/"), ROOT / "docs"
+    scope, n, docs = ids["scope_id"], version.removeprefix("world/"), ROOT / "docs"
     _control(control.install_profile, scope, profile_json=str(docs / f"contracts/world-profile-{n}.json"),
-             contract_file=str(docs / f"contracts/tkos-world-{n}.md"),
+             contract_file=str(docs / f"contracts/world-{n}.md"),
              world_registry_file=str(docs / f"contracts/world-registry-{n}.json"))
     _control(control.install_policy, scope, domain_id=None, content_json=str(out / "scope-policy.json"))
-    _control(control.set_registry, scope, protocol_id="tkos.world", contract_version=version,
+    _control(control.set_registry, scope, protocol_id="world", contract_version=version,
              content_json=str(docs / f"runtime-world-support-{n}.json"))
     for domain_id in ids["domains"].values():
         _control(control.install_activation_policy, scope, domain_id=domain_id,
@@ -379,7 +379,7 @@ def _latest(scope_id: str) -> dict:
                               " ORDER BY policy_seq DESC LIMIT 1", (scope_id,)).fetchone()["content"]
         registries = {row["contract_version"]: row["content"] for row in conn.execute(
             """SELECT DISTINCT ON (contract_version) contract_version, content FROM gov_protocol_support_registry
-                WHERE scope_id=%s AND protocol_id='tkos.world' ORDER BY contract_version, registry_seq DESC""",
+                WHERE scope_id=%s AND protocol_id='world' ORDER BY contract_version, registry_seq DESC""",
             (scope_id,)).fetchall()}
         activation = {str(row["domain_id"]): row["content"] for row in conn.execute(
             """SELECT DISTINCT ON (domain_id) domain_id, content FROM gov_activation_policies WHERE scope_id=%s
@@ -456,7 +456,7 @@ def test_on_a_scope_upgraded_to_0_3_added_domains_get_the_policy_the_upgrade_ins
 @pytest.mark.db
 @pytest.mark.owner
 def test_a_scope_provisioned_as_0_3_carries_what_the_upgrade_installs(tmp_path, monkeypatch) -> None:
-    """直接按 0.3 供给（provision.py --contract-version tkos.world/0.3 加第 5 步按 0.3 装）的 scope，与按 0.2 供给再
+    """直接按 0.3 供给（provision.py --contract-version world/0.3 加第 5 步按 0.3 装）的 scope，与按 0.2 供给再
     原地升级的 scope 相比：scope 级创建策略（除 notes）、0.3 的支持登记、各域激活策略（除 notes）与 0.3 的 profile 都
     一样；没有 0.2 的材料。再加域，新域按 0.3。"""
     from memory_service_runtime.governed import control, db

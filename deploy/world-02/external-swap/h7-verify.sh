@@ -179,7 +179,7 @@ for _ in range(3):
         status, result = exc.code, {}
     timings.append(round((time.monotonic() - started) * 1000))
 scope = (result.get("scope") or {}).get("scope_id")
-ok = status == 200 and result.get("interface_version") == "tkos.world-company-context/0.1" and scope == smoke_scope
+ok = status == 200 and result.get("interface_version") == "world-company-context/0.1" and scope == smoke_scope
 print(json.dumps({"ok": ok, "reader": ops_reader.KEY, "status": status, "elapsed_ms": timings, "budget_ms": 1500,
                   "within_budget": max(timings) <= 1500, "scope_matches_smoke": scope == smoke_scope}, ensure_ascii=False))
 sys.exit(0 if ok else 1)

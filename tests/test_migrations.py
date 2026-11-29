@@ -332,7 +332,7 @@ def test_0040_gives_existing_credentials_full_access_and_accepts_only_full_or_re
     scope, principal = str(uuid.uuid4()), str(uuid.uuid4())
 
     def control_plane(conn):
-        conn.execute("SELECT set_config('app.runtime_write_capability', 'tkos-runtime-a1', true)")
+        conn.execute("SELECT set_config('app.runtime_write_capability', 'world-runtime-a1', true)")
         conn.execute("SELECT set_config('app.gov_control_plane', 'on', true)")
         conn.execute("SELECT set_config('app.governed_scope_id', %s, true)", (scope,))
 
@@ -393,7 +393,7 @@ def test_0042_preserves_existing_credentials_and_does_not_invent_usage_or_recipi
 # 0041（#167）：world 0.3 的绑定门与事件约束。临时库里以控制面身份直接写行，profile 取 0.2、0.3 的正式内容。
 
 def _as_control_plane(conn, scope: str, *, plane: bool = True) -> None:
-    conn.execute("SELECT set_config('app.runtime_write_capability', 'tkos-runtime-a1', true)")
+    conn.execute("SELECT set_config('app.runtime_write_capability', 'world-runtime-a1', true)")
     conn.execute("SELECT set_config('app.gov_control_plane', %s, true)", ("on" if plane else "off",))
     conn.execute("SELECT set_config('app.governed_scope_id', %s, true)", (scope,))
 
@@ -413,8 +413,8 @@ def _bind(conn, scope: str, object_id: str, version: int, profile: dict) -> None
     conn.execute("""INSERT INTO gov_object_protocol_bindings
                     (scope_id, object_id, binding_version, protocol_id, contract_version, profile_id,
                      profile_revision, profile_canonical_hash, record_origin, registered_by)
-                    VALUES (%s,%s,%s,'tkos.world',%s,%s,%s,%s,'synthetic','test')""",
-                 (scope, object_id, version, "tkos.world/" + profile["action_contract_ref"]["revision"],
+                    VALUES (%s,%s,%s,'world',%s,%s,%s,%s,'synthetic','test')""",
+                 (scope, object_id, version, "world/" + profile["action_contract_ref"]["revision"],
                   profile["profile_id"], profile["revision"], profile["canonical_hash"]))
 
 
@@ -470,8 +470,8 @@ def test_0041_binds_world_0_3_and_rebinds_world_objects_only_from_0_2_to_0_3(scr
                                  FROM gov_object_protocol_bindings WHERE scope_id=%s AND object_id = ANY(%s)
                                 ORDER BY object_id, binding_version""",
                             (scope, [upgraded, native, plain])).fetchall()
-    assert sorted(rows) == sorted([(upgraded, 1, "tkos.world/0.2"), (upgraded, 2, "tkos.world/0.3"),
-                                   (native, 1, "tkos.world/0.3"), (plain, 1, "tkos.world/0.2")])
+    assert sorted(rows) == sorted([(upgraded, 1, "world/0.2"), (upgraded, 2, "world/0.3"),
+                                   (native, 1, "world/0.3"), (plain, 1, "world/0.2")])
 
 
 def test_0041_accepts_0_3_events_and_holds_0_2_rows_to_their_kinds(scratch):
@@ -495,16 +495,16 @@ def test_0041_accepts_0_3_events_and_holds_0_2_rows_to_their_kinds(scratch):
                 (scope, kind, outcome, person, supersedes, version, delegate if on_behalf else None,
                  "external-1" if on_behalf else None, "2020-01-01T00:00:00Z" if on_behalf else None)).fetchone()[0]
 
-        done = event("tkos.world/0.3", "complete")
-        event("tkos.world/0.3", "complete", outcome="withdrawn", supersedes=done)
+        done = event("world/0.3", "complete")
+        event("world/0.3", "complete", outcome="withdrawn", supersedes=done)
         for kind in ("plan.confirmed", "checkpoint_change.confirmed", "task_change.confirmed", "reconfirm"):
-            event("tkos.world/0.3", kind)
-        event("tkos.world/0.3", "object.created", on_behalf=True)  # 0.3 加了「建对象」族
-        event("tkos.world/0.2", "accept")
-        refused = [("tkos.world/0.3", "accept", {}), ("tkos.world/0.3", "reject", {}),
-                   ("tkos.world/0.3", "plan.confirmed", {"outcome": "withdrawn", "supersedes": done}),
-                   ("tkos.world/0.2", "complete", {}), ("tkos.world/0.2", "object.created", {"on_behalf": True}),
-                   ("tkos.world/0.4", "complete", {})]
+            event("world/0.3", kind)
+        event("world/0.3", "object.created", on_behalf=True)  # 0.3 加了「建对象」族
+        event("world/0.2", "accept")
+        refused = [("world/0.3", "accept", {}), ("world/0.3", "reject", {}),
+                   ("world/0.3", "plan.confirmed", {"outcome": "withdrawn", "supersedes": done}),
+                   ("world/0.2", "complete", {}), ("world/0.2", "object.created", {"on_behalf": True}),
+                   ("world/0.4", "complete", {})]
         for version, kind, extra in refused:
             with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
                 event(version, kind, **extra)
@@ -595,7 +595,7 @@ def _seed_event(conn, scope: str, principal: str, subject_refs: list, *, kind: s
     return str(conn.execute(
         """INSERT INTO gov_world_events (scope_id, kind, subject_refs, principal_id, occurred_at, recorded_at,
                                          action_id, contract_version, content)
-           VALUES (%s,%s,%s,%s,now(),now(),%s,'tkos.world/0.3',%s) RETURNING event_id""",
+           VALUES (%s,%s,%s,%s,now(),now(),%s,'world/0.3',%s) RETURNING event_id""",
         (scope, kind, Jsonb(subject_refs), principal, receipt, content and Jsonb(content))).fetchone()[0])
 
 

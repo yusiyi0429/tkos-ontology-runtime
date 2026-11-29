@@ -1,4 +1,4 @@
-"""#168、#169：共享代码显式认出 tkos.world/0.3，真实库（隔离栈）。
+"""#168、#169：共享代码显式认出 world/0.3，真实库（隔离栈）。
 
 供给与播种同 tests/test_world_v03_lifecycle_db.py：一个随机 tenant 的 0.2 scope，经 HTTP 推出各状态的对象。然后照原地
 升级的做法动其中两个 Task（升级命令在 #174）：控制面装 0.3 的 profile（CLI 的 install_profile，核契约与登记字节）与
@@ -28,7 +28,7 @@ from memory_service_runtime.governed import control, db, protocol, world_v03_pro
 from tests.test_world_v03_lifecycle_db import DOCS, SPEC, World, _install, _run, _seed, provision
 
 pytestmark = [pytest.mark.db, pytest.mark.owner]
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 CONTRACTS = DOCS / "contracts"
 UPGRADED = ("T_deliv", "T_adj")
 
@@ -36,11 +36,11 @@ UPGRADED = ("T_deliv", "T_adj")
 def _upgrade_two_tasks(scope: str, made: dict[str, str], ic: str) -> str:
     """装 0.3 的 profile 与支持登记，把两个 Task 追加绑定到 0.3；给 T_adj 记一条 0.3 的确认完成，返回事件 id。"""
     _run(control.install_profile, scope_id=scope, profile_json=str(CONTRACTS / "world-profile-0.3.json"),
-         contract_file=str(CONTRACTS / "tkos-world-0.3.md"), world_registry_file=str(CONTRACTS / "world-registry-0.3.json"))
-    _run(control.set_registry, scope_id=scope, protocol_id="tkos.world", contract_version=V03,
+         contract_file=str(CONTRACTS / "world-0.3.md"), world_registry_file=str(CONTRACTS / "world-registry-0.3.json"))
+    _run(control.set_registry, scope_id=scope, protocol_id="world", contract_version=V03,
          content_json=str(DOCS / "runtime-world-support-0.3.json"))
     content = world_v03_profile.content()
-    fields = {"protocol_id": "tkos.world", "contract_version": V03, "profile_id": content["profile_id"],
+    fields = {"protocol_id": "world", "contract_version": V03, "profile_id": content["profile_id"],
               "profile_revision": content["revision"], "profile_canonical_hash": content["canonical_hash"],
               "record_origin": "synthetic"}
     with control._connect() as conn:
@@ -95,12 +95,12 @@ def test_the_0_3_profile_installs_through_the_control_plane_only_with_the_pinned
     with control._connect() as conn:
         control._begin(conn, world.ids["scope_id"])
         row = conn.execute("""SELECT canonical_hash FROM gov_method_profile_revisions
-                               WHERE scope_id=%s AND profile_id='urn:tkos:world' AND revision='0.3.0'""",
+                               WHERE scope_id=%s AND profile_id='urn:world' AND revision='0.3.0'""",
                            (world.ids["scope_id"],)).fetchone()
     assert row["canonical_hash"] == world_v03_profile.content()["canonical_hash"]
     with pytest.raises(control.ControlError) as refused:
         _run(control.install_profile, scope_id=world.ids["scope_id"], profile_json=str(CONTRACTS / "world-profile-0.3.json"),
-             contract_file=str(CONTRACTS / "tkos-world-0.3.md"), world_registry_file=str(CONTRACTS / "world-registry-0.2.json"))
+             contract_file=str(CONTRACTS / "world-0.3.md"), world_registry_file=str(CONTRACTS / "world-registry-0.2.json"))
     assert refused.value.code == "PROFILE_CONTENT_CONFLICT"
 
 
@@ -165,7 +165,7 @@ def test_a_write_declaring_0_1_is_refused_after_authentication_and_says_to_use_0
     """拒绝只看声明的版本：目标在不在，答复都一样，什么都不写；没认证的照旧先拿 401。"""
     from fastapi.testclient import TestClient
     from memory_service_app.main import app
-    V01 = "tkos.world/0.1"
+    V01 = "world/0.1"
 
     def body(action, params, target=None):
         return {"action_type": action, "contract_version": V01, "target": target, "expected_versions": [],
@@ -191,8 +191,8 @@ def test_a_write_declaring_0_1_is_refused_after_authentication_and_says_to_use_0
             error = response.json()["error"]
             assert error["code"] == "PROTOCOL_NOT_SUPPORTED"
             answers.add(error["message"])
-    assert answers == {protocol.RETIRED_PROTOCOL_CONTRACTS[("tkos.world", V01)]}
-    assert "tkos.world/0.3" in answers.pop()
+    assert answers == {protocol.RETIRED_PROTOCOL_CONTRACTS[("world", V01)]}
+    assert "world/0.3" in answers.pop()
     assert _receipts(world) == before
     for headers in ({}, {"Authorization": "Bearer not-a-credential"}):
         response = TestClient(app, headers=headers).post("/v1/actions", json=bodies[0])
@@ -202,13 +202,13 @@ def test_a_write_declaring_0_1_is_refused_after_authentication_and_says_to_use_0
 def test_the_control_plane_no_longer_installs_a_0_1_profile(world):
     with pytest.raises(control.ControlError) as refused:
         _run(control.install_profile, scope_id=world.ids["scope_id"], profile_json=str(CONTRACTS / "world-profile-0.1.json"),
-             contract_file=str(CONTRACTS / "tkos-world-0.1.md"), world_registry_file=str(CONTRACTS / "world-registry-0.1.json"))
+             contract_file=str(CONTRACTS / "world-0.1.md"), world_registry_file=str(CONTRACTS / "world-registry-0.1.json"))
     assert refused.value.code == "PROTOCOL_NOT_SUPPORTED"
-    assert "tkos.world/0.3" in refused.value.message
+    assert "world/0.3" in refused.value.message
 
 
-@pytest.mark.parametrize("version", ["tkos.method/0.1", "tkos.method/0.2", "tkos.method/0.3", "tkos.method/0.4",
-                                     "tkos.method/0.5"])
+@pytest.mark.parametrize("version", ["world.method/0.1", "world.method/0.2", "world.method/0.3", "world.method/0.4",
+                                     "world.method/0.5"])
 def test_a_write_declaring_a_method_version_is_refused_after_authentication_and_says_to_use_0_3(world, version):
     """拒绝只看声明的版本：目标是 world 对象、不存在，答复都一样，什么都不写；没认证的照旧先拿 401。"""
     from fastapi.testclient import TestClient
@@ -238,8 +238,8 @@ def test_a_write_declaring_a_method_version_is_refused_after_authentication_and_
             error = response.json()["error"]
             assert error["code"] == "PROTOCOL_NOT_SUPPORTED"
             answers.add(error["message"])
-    assert answers == {protocol.RETIRED_PROTOCOL_CONTRACTS[("tkos.method", version)]}
-    assert f"{version} is retired" in next(iter(answers)) and "tkos.world/0.3" in next(iter(answers))
+    assert answers == {protocol.RETIRED_PROTOCOL_CONTRACTS[("world.method", version)]}
+    assert f"{version} is retired" in next(iter(answers)) and "world/0.3" in next(iter(answers))
     assert _receipts(world) == before
     for headers in ({}, {"Authorization": "Bearer not-a-credential"}):
         response = TestClient(app, headers=headers).post("/v1/actions", json=bodies[0])

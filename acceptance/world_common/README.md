@@ -18,6 +18,6 @@
 搬家时不改行为，所以下面这些没动；动它们会改变播种出的 scope 或被测的进程，应当单独做。
 
 - `seed_authority` 的激活策略列着 A2 的动作名，显示名是 `Synthetic A2 ...`。world 的激活策略在它之上合并，不是替换。
-- `register_world` 装的是 world 0.1 的 profile：读 `docs/contracts/world-profile-0.1.json`、`tkos-world-0.1.md`、`world-registry-0.1.json` 与 `docs/runtime-world-support-0.1.json`。world 0.2 的验收用它给对照 scope 装 0.1（0.1 的写入退役（#245）以后，这一步只在锁版副本上的同库回归里成立）；world 0.3 的验收不再建 0.1 的 scope，拿前三个文件核控制面装不进 0.1。所以这四个文件还得留着。
-- `Flow` 的 `CONTRACT` 是 `tkos.world/0.1`；world 0.2、0.3 的跑器继承它（`V01Flow`）并改写命令声明的版本。
+- `register_world` 装的是 world 0.1 的 profile：读 `docs/contracts/world-profile-0.1.json`、`world-0.1.md`、`world-registry-0.1.json` 与 `docs/runtime-world-support-0.1.json`。world 0.2 的验收用它给对照 scope 装 0.1（0.1 的写入退役（#245）以后，这一步只在锁版副本上的同库回归里成立）；world 0.3 的验收不再建 0.1 的 scope，拿前三个文件核控制面装不进 0.1。所以这四个文件还得留着。
+- `Flow` 的 `CONTRACT` 是 `world/0.1`；world 0.2、0.3 的跑器继承它（`V01Flow`）并改写命令声明的版本。
 - `api_process.py` 登记的检查点名里有 A2、A3、Method、Workspace 的（`after_first_member_activation`、`after_a3_*`、`after_method_*`、`workspace_before_receipt`）。world 的验收不用它们；对应的服务端钩子随家族退役时，名单可以一起收。

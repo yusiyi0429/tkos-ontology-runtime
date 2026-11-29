@@ -502,7 +502,7 @@ class ScriptedLine:
 
 
 RECEIPT = {"status": "committed", "receipt_id": "rc1", "recorded_at": "2026-10-12T09:00:00Z",
-           "result": {"contract_version": "tkos.world/0.2", "event_id": "ev1"}}
+           "result": {"contract_version": "world/0.2", "event_id": "ev1"}}
 PREPARED = (200, {"expected_versions": [{"object_id": "o", "expected_version": 3}]})
 
 

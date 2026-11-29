@@ -15,7 +15,7 @@ from . import canon, list_query, world_read_policy, world_v03_list, world_v03_re
 from .errors import GovernedError
 
 
-INTERFACE_VERSION = "tkos.world-company-context/0.1"
+INTERFACE_VERSION = "world-company-context/0.1"
 _ENDPOINT = "world_company_context"
 _FILTERS = dict.fromkeys(("unit_id", "domain_id", "type", "period", "external_system", "external_id"))
 

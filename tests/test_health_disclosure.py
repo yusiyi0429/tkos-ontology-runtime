@@ -25,7 +25,7 @@ def test_the_health_report_names_the_failure_without_connection_details(caplog):
     assert report.db is False and report.ok is False
     text = " ".join(report.warnings)
     assert "数据库不可达" in text and not any(detail in text for detail in DETAILS)
-    logged = [record.getMessage() for record in caplog.records if record.name == "tkos.memory.health"]
+    logged = [record.getMessage() for record in caplog.records if record.name == "world.memory.health"]
     assert logged == ["health check could not reach the database error=OperationalError"]
 
 
@@ -44,8 +44,8 @@ def test_a_malformed_password_never_reaches_the_server_log(caplog, url):
     with pytest.raises(HTTPException):
         next(get_conn(AdapterSettings(memory_tenant="t", memory_org="o", database_url=url, db_connect_timeout=1)))
     logged = [(record.name, record.getMessage()) for record in caplog.records
-              if record.name in {"tkos.memory.health", "tkos.adapter"}]
-    assert [name for name, _ in logged] == ["tkos.memory.health", "tkos.adapter"]
+              if record.name in {"world.memory.health", "world.adapter"}]
+    assert [name for name, _ in logged] == ["world.memory.health", "world.adapter"]
     assert all(re.fullmatch(r"(health check could not reach the database|memory_service database unreachable)"
                             r" error=[A-Za-z]+", message) for _, message in logged), logged
 

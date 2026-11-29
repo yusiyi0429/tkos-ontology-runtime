@@ -1,4 +1,4 @@
-"""tkos.world/0.3 的列对象与按外部引用查找（契约 0.3 第 15.2 节，同 0.2；ADR-0011 决定 1）。
+"""world/0.3 的列对象与按外部引用查找（契约 0.3 第 15.2 节，同 0.2；ADR-0011 决定 1）。
 
 照 0.2 的列对象（world_v02_list）复制，0.2 的模块不动。``GET /v1/world/objects`` 在有对象绑定在 0.3 的 scope 分派到
 这里（``applies``）：原地升级把 scope 里每个 world 对象都追加绑定到 0.3，按 0.3 供给的 scope 只建 0.3 的对象，所以
@@ -32,8 +32,8 @@ from .errors import GovernedError
 from .world_v03_models import CONTRACT_VERSION
 
 ENDPOINT = "world_objects"  # 同 0.2：scope 升级前签出的游标升级后照样能接着翻
-_LIFECYCLE = {CONTRACT_VERSION: v03.lifecycle, v02.CONTRACT_VERSION: v02.lifecycle, "tkos.world/0.1": v01.lifecycle}
-_REGISTRY = {CONTRACT_VERSION: world_registry, v02.CONTRACT_VERSION: v02_registry, "tkos.world/0.1": v01_registry}
+_LIFECYCLE = {CONTRACT_VERSION: v03.lifecycle, v02.CONTRACT_VERSION: v02.lifecycle, "world/0.1": v01.lifecycle}
+_REGISTRY = {CONTRACT_VERSION: world_registry, v02.CONTRACT_VERSION: v02_registry, "world/0.1": v01_registry}
 
 
 def _invalid(message: str) -> GovernedError:
@@ -44,7 +44,7 @@ def applies(conn: Any, ctx: Any) -> bool:
     """这个 scope 有 world 对象绑定在 0.3。"""
     return conn.execute(
         """SELECT EXISTS (SELECT 1 FROM gov_object_protocol_bindings
-                           WHERE scope_id=%s AND protocol_id='tkos.world' AND contract_version=%s) AS bound""",
+                           WHERE scope_id=%s AND protocol_id='world' AND contract_version=%s) AS bound""",
         (ctx.scope_id, CONTRACT_VERSION)).fetchone()["bound"]
 
 
@@ -110,7 +110,7 @@ def list_objects(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor:
                JOIN LATERAL (SELECT protocol_id, contract_version FROM gov_object_protocol_bindings
                               WHERE scope_id=o.scope_id AND object_id=o.object_id
                               ORDER BY binding_version DESC, recorded_at DESC, binding_id DESC LIMIT 1) b ON true
-              WHERE o.scope_id=%s AND b.protocol_id='tkos.world'"""
+              WHERE o.scope_id=%s AND b.protocol_id='world'"""
     params: list[Any] = [ctx.scope_id]
     if domain is not None:
         sql += " AND o.domain_id=%s"

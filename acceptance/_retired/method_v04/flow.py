@@ -22,7 +22,7 @@ class Flow(BaseFlow):
 
     def command(self, kind, params, *, oid=None, actor='ceo', key=None, run=None):
         body = Client.command(kind, deepcopy(params), target=self.target(oid, actor) if oid else None, key=key)
-        body['contract_version'] = 'tkos.method/0.4'
+        body['contract_version'] = 'world.method/0.4'
         if run is not None:
             body['run_ref'] = run
         return body

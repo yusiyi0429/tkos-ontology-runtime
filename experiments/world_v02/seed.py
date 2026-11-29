@@ -28,8 +28,8 @@ FOLDER = Path(__file__).resolve().parent
 ROOT = FOLDER.parents[1]
 SCENARIOS = FOLDER / 'scenarios.json'
 GOLD = FOLDER / 'gold.json'
-CONTRACT = 'tkos.world/0.2'
-REASON = 'Experiment E scenario seeding (tkos.world/0.2)'
+CONTRACT = 'world/0.2'
+REASON = 'Experiment E scenario seeding (world/0.2)'
 LABEL = 'v02-e'  # 随机 tenant 的前缀：experiment-world-v02-e-<随机>
 READER = 'ceo'  # 回放检查与版本读取用的身份：scope 内有生效指派的人都能读全部 world 对象
 
@@ -48,7 +48,7 @@ def install(h, source: Path, scope: dict) -> None:
     for domain_id in scope['domains'].values():
         tag = uuid.uuid4().hex[:8]
         path = h.private / f'activation-{tag}.json'
-        private_json(path, {'action_roles': action_roles(), 'notes': 'Experiment E scenarios (tkos.world/0.2)'})
+        private_json(path, {'action_roles': action_roles(), 'notes': 'Experiment E scenarios (world/0.2)'})
         adapter.cli('experiment-e-activation-' + tag, [
             'install-activation-policy', '--scope-id', scope['scope_id'], '--domain-id', domain_id,
             '--content-json', str(path), '--reason', REASON], expected_exit=0)

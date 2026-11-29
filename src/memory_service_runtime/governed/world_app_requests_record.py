@@ -13,13 +13,13 @@ from .world_app_common import Binding, authorize_binding
 from .world_app_sources_guards import assert_managed_record_source
 
 
-INTERFACE_VERSION = "tkos.world-app-record/0.1"
+INTERFACE_VERSION = "world-app-record/0.1"
 
 
 class RecordCommand(ActionRequest):
     @model_validator(mode="after")
     def ordinary_record_only(self):
-        if self.action_type != "world_record_event" or self.contract_version != "tkos.world/0.3" or self.target is not None:
+        if self.action_type != "world_record_event" or self.contract_version != "world/0.3" or self.target is not None:
             raise ValueError("Only the original world0.3 ordinary record command is accepted.")
         if self.expected_versions:
             raise ValueError("Ordinary record references are immutable; the original expected_versions must be empty.")

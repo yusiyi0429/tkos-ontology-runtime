@@ -44,7 +44,7 @@
 
 ## 3. workspace/0.2 来源场景事件
 
-核心 `POST /v1/workspace-scenes/events`（`contract_version=tkos.workspace/0.2`）；会话 facade 提供其中的人类事件（`scene_create`、`source_add/version/correct/withdraw/share/unshare`、`followup_draft`、`draft_decision`）。`agent_run` 属于 Agent 契约，不在人类 facade。
+核心 `POST /v1/workspace-scenes/events`（`contract_version=world.workspace/0.2`）；会话 facade 提供其中的人类事件（`scene_create`、`source_add/version/correct/withdraw/share/unshare`、`followup_draft`、`draft_decision`）。`agent_run` 属于 Agent 契约，不在人类 facade。
 
 | UI 事件 | event.kind | 结果与注意 |
 | --- | --- | --- |

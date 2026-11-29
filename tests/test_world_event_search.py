@@ -72,7 +72,7 @@ def test_each_filter_reaches_the_search_in_canonical_form(api):
 
 @pytest.mark.parametrize("query", [
     {"since": "2026-10-20T00:00:00Z"}, {"object_id": uid(1)}, {"kind": "event.recorded"}, {"type": "Mission"},
-    {"view": "tkos.world/0.3"},                                          # 不认识的参数不静默忽略（取事件的 since 也不认）
+    {"view": "world/0.3"},                                          # 不认识的参数不静默忽略（取事件的 since 也不认）
     [("category", "meeting"), ("category", "review")],                  # 重复的参数
     {"category": "Meeting"}, {"category": "issue"}, {"category": ""},   # 不是登记里的六类之一
     {"occurred_from": "2026-10-20T08:00:00"}, {"occurred_to": "2026-10-20"}, {"occurred_from": "yesterday"},  # 不带时区

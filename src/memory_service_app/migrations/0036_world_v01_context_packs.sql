@@ -1,4 +1,4 @@
--- 0036: tkos.world/0.1 context packs (ticket #25).
+-- 0036: world/0.1 context packs (ticket #25).
 -- Every get-context call over /v1/world/objects/{id}/context records one row:
 -- the question, the context pack (layered blocks, snapshots and events, all
 -- with pinned citations, plus the rendered Markdown), the retrieval plan, the

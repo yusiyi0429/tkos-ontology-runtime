@@ -16,7 +16,7 @@ from tests import legacy_protocol_fixture
 # Frozen Contract-A main-contract SHA256 (literal pin, not imported from the
 # implementation under test).
 CONTRACT_A_MAIN_CONTRACT_SHA256 = (
-    "fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4")
+    "b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89")
 
 
 DOMAIN = str(uuid.uuid4())
@@ -89,30 +89,30 @@ def _as_contract_a(sql, args):
             return []
         return [{"scope_id": IDENTITY.scope_id, "object_id": FACT["object_id"],
                  "binding_id": "00000000-0000-0000-0000-0000000000b2", "binding_version": 2,
-                 "protocol_id": "tkos.contract-a", "contract_version": "tkos.contract-a/0.1",
-                 "profile_id": "urn:tkos:profile:a-test", "profile_revision": "0.1.0",
+                 "protocol_id": "world.contract-a", "contract_version": "world.contract-a/0.1",
+                 "profile_id": "urn:world:profile:a-test", "profile_revision": "0.1.0",
                  "profile_canonical_hash": "b" * 64, "record_origin": "synthetic",
                  "run_id": None, "registered_by": "unit-fixture", "receipt_id": None,
                  "detail": {}, "recorded_at": "2026-09-10T00:00:00+00:00"}]
     if legacy_protocol_fixture.PROFILE_TABLE in sql:
-        if args[1] == "urn:tkos:profile:a-test" and args[2] == "0.1.0":
-            return [{"scope_id": IDENTITY.scope_id, "profile_id": "urn:tkos:profile:a-test",
-                     "revision": "0.1.0", "schema_version": "tkos.profile-core/0.1",
+        if args[1] == "urn:world:profile:a-test" and args[2] == "0.1.0":
+            return [{"scope_id": IDENTITY.scope_id, "profile_id": "urn:world:profile:a-test",
+                     "revision": "0.1.0", "schema_version": "world.profile-core/0.1",
                      "canonical_hash": "b" * 64, "action_contract_ref": None,
                      "record_origin": "synthetic", "experimental": True,
                      "content": {"action_contract_ref": {
-                         "contract_id": "tkos.contract-a", "revision": "0.1",
+                         "contract_id": "world.contract-a", "revision": "0.1",
                          "content_sha256": CONTRACT_A_MAIN_CONTRACT_SHA256}},
                      "installed_by": "unit-fixture", "install_reason": "b09 test",
                      "recorded_at": "2026-09-10T00:00:00+00:00"}]
         return []
     if legacy_protocol_fixture.REGISTRY_TABLE in sql:
-        if args[1] == "tkos.contract-a":
-            return [{"scope_id": IDENTITY.scope_id, "protocol_id": "tkos.contract-a",
-                     "contract_version": "tkos.contract-a/0.1", "registry_seq": 1,
+        if args[1] == "world.contract-a":
+            return [{"scope_id": IDENTITY.scope_id, "protocol_id": "world.contract-a",
+                     "contract_version": "world.contract-a/0.1", "registry_seq": 1,
                      "content": {"can_read": True, "can_create": False, "can_write": False,
                                  "evidence_upload": True, "actions": [], "object_types": [],
-                                 "readonly_compat": ["tkos.contract-a/0.1"], "notes": "test"},
+                                 "readonly_compat": ["world.contract-a/0.1"], "notes": "test"},
                      "recorded_by": "unit-fixture", "recorded_at": "2026-09-10T00:00:00+00:00"}]
         return []
     return None

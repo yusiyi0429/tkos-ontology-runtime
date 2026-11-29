@@ -15,7 +15,7 @@ from .world_app_common import Binding, DialogueConfirmation
 from .world_v03_models import EventRefText, ObjectRefText
 
 
-INTERFACE_VERSION = "tkos.world-app-sources/0.1"
+INTERFACE_VERSION = "world-app-sources/0.1"
 Identifier = Annotated[StrictStr, Field(pattern=IDENTIFIER_PATTERN, max_length=200)]
 Fingerprint = Annotated[StrictStr, Field(pattern="^[0-9a-f]{64}$")]
 REFERENCE_PATTERN = r"^[a-z][a-z0-9+.-]*:[A-Za-z0-9._:/@%+~#?&=,-]+$"

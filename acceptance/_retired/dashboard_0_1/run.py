@@ -1,4 +1,4 @@
-"""Read-only acceptance of tkos.dashboard/0.1 against a real Method 0.1 dataset.
+"""Read-only acceptance of world.dashboard/0.1 against a real Method 0.1 dataset.
 
 Runs the dashboard read models in-process against an isolated clone database
 created by the upgrade rehearsal (or any explicit acceptance database) and
@@ -59,7 +59,7 @@ def _token(identity_file: Path, actor: str) -> str:
 def _counts(dsn: str, scope_id: str) -> dict[str, int]:
     with psycopg.connect(dsn, row_factory=dict_row) as conn:
         conn.execute("SET TRANSACTION READ ONLY")
-        conn.execute("SELECT set_config('app.runtime_write_capability','tkos-runtime-a1',false)")
+        conn.execute("SELECT set_config('app.runtime_write_capability','world-runtime-a1',false)")
         conn.execute("SELECT set_config('app.governed_scope_id',%s,false)", (scope_id,))
         result = {}
         for table in READ_ONLY_TABLES:
@@ -188,7 +188,7 @@ def run(env_file: Path, identity_file: Path, actor: str, output: Path) -> dict[s
         check("browsing_wrote_nothing", before == after)
 
     result = {
-        "scope": "read-only tkos.dashboard/0.1 acceptance on an explicit isolated dataset",
+        "scope": "read-only world.dashboard/0.1 acceptance on an explicit isolated dataset",
         "contract_version": dashboard.SCHEMA_VERSION,
         "actor": actor,
         "passed": len(checks),

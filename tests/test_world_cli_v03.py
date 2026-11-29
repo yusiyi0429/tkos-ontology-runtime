@@ -1,4 +1,4 @@
-"""world 的 0.3 Agent 面（票 #175）：WORLD_CONTRACT_VERSION 选 tkos.world/0.3 或 auto 时打一个假的 HTTP 面。
+"""world 的 0.3 Agent 面（票 #175）：WORLD_CONTRACT_VERSION 选 world/0.3 或 auto 时打一个假的 HTTP 面。
 
 断言子命令与 act 的动作清单等于契约 0.3 第 9.3 节的 Agent 面（登记 agent_face，与 0.2 相同），另有两个锁版契约
 之外的读：事件检索 find-events（#201，ADR-0012，筛选原样作查询参数）与等我记的门 gates（#204，ADR-0013）；确认完成、
@@ -21,7 +21,7 @@ from world_cli.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = json.loads((ROOT / "docs/contracts/world-registry-0.3.json").read_text())
-V01, V02, V03, AUTO = "tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3", "auto"
+V01, V02, V03, AUTO = "world/0.1", "world/0.2", "world/0.3", "auto"
 OUTSIDE = {item["action"] for item in REGISTRY["actions"] if not item["agent_face"]} | {"world_accept", "world_reject"}
 RECORD = {"category": "meeting", "subject_refs": [f"{OBJ}@3"], "occurred_at": "2026-10-14T01:00:00Z",
           "content": {"text": "周会"}, "declaration": DECLARATION}
@@ -224,7 +224,7 @@ def test_auto_that_finds_no_0_2_or_0_3_object_writes_nothing(api, capsys, monkey
     api.listed = listed(scope)
     assert main(act("world_record_event", RECORD)) == 2
     err = capsys.readouterr().err
-    assert "no object bound to tkos.world/0.2 or tkos.world/0.3" in err and "Nothing written" in err
+    assert "no object bound to world/0.2 or world/0.3" in err and "Nothing written" in err
     assert [r["path"] for r in api.requests] == ["/v1/world/objects"]
 
 
@@ -242,7 +242,7 @@ def test_a_pinned_0_3_act_does_not_ask_for_the_scope_version(api):
     assert [r["path"] for r in api.requests] == ["/v1/actions/prepare", "/v1/actions"]
 
 
-@pytest.mark.parametrize("value", ["tkos.world/0.4", "AUTO", "Auto", "0.3", "tkos.world/auto"])
+@pytest.mark.parametrize("value", ["world/0.4", "AUTO", "Auto", "0.3", "world/auto"])
 def test_an_unknown_contract_version_is_a_usage_error_before_any_http_call(api, capsys, monkeypatch, value):
     monkeypatch.setenv("WORLD_CONTRACT_VERSION", value)
     assert main(["get", OBJ]) == 2

@@ -1,6 +1,6 @@
 -- A27: people see the company's name, not the internal tenant_id, on the
 -- login page's "选公司" and in world_get_connection. The name is scope
--- metadata kept by the control plane (tkos-governed-control set-company-name),
+-- metadata kept by the control plane (world-control set-company-name),
 -- read before any credential exists; tenant_id and company_id are unchanged
 -- and stay the identifiers. NULL means not set yet: callers show tenant_id.
 ALTER TABLE gov_scopes ADD COLUMN company_name text,

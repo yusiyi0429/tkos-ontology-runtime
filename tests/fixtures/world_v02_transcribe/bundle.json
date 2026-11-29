@@ -906,10 +906,10 @@
     "protocol": {
      "registration_status": "registered",
      "interpretation_status": "world_v0_2",
-     "protocol_id": "tkos.world",
-     "contract_version": "tkos.world/0.2",
+     "protocol_id": "world",
+     "contract_version": "world/0.2",
      "method_profile_ref": {
-      "profile_id": "urn:tkos:world",
+      "profile_id": "urn:world",
       "revision": "0.2.0",
       "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
      },
@@ -936,7 +936,7 @@
      "version": 1,
      "revision_id": "2a280590-4c2c-4ce6-a26d-8b4045be3d72",
      "object_version": 3,
-     "title": "E&O 10 月：tkos.world 0.2 在真实经营中跑通",
+     "title": "E&O 10 月：world 0.2 在真实经营中跑通",
      "attributes": {
       "period": "2026-10",
       "external_refs": []
@@ -1010,7 +1010,7 @@
          {
           "id": "lock",
           "refs": [],
-          "text": "tkos.world 0.2 锁版",
+          "text": "world 0.2 锁版",
           "type": "outcome",
           "scope": null,
           "artifacts": [],
@@ -1040,7 +1040,7 @@
          {
           "id": "ac-lock",
           "refs": [],
-          "text": "tkos.world 0.2 锁版（验收冻结并钉定提交）",
+          "text": "world 0.2 锁版（验收冻结并钉定提交）",
           "type": "acceptance_criterion",
           "scope": null,
           "artifacts": [],
@@ -1075,7 +1075,7 @@
         {
          "id": "lock",
          "refs": [],
-         "text": "tkos.world 0.2 锁版",
+         "text": "world 0.2 锁版",
          "type": "outcome",
          "scope": null,
          "artifacts": [],
@@ -1105,7 +1105,7 @@
         {
          "id": "ac-lock",
          "refs": [],
-         "text": "tkos.world 0.2 锁版（验收冻结并钉定提交）",
+         "text": "world 0.2 锁版（验收冻结并钉定提交）",
          "type": "acceptance_criterion",
          "scope": null,
          "artifacts": [],
@@ -1271,10 +1271,10 @@
     "protocol": {
      "registration_status": "registered",
      "interpretation_status": "world_v0_2",
-     "protocol_id": "tkos.world",
-     "contract_version": "tkos.world/0.2",
+     "protocol_id": "world",
+     "contract_version": "world/0.2",
      "method_profile_ref": {
-      "profile_id": "urn:tkos:world",
+      "profile_id": "urn:world",
       "revision": "0.2.0",
       "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
      },
@@ -1790,10 +1790,10 @@
     "protocol": {
      "registration_status": "registered",
      "interpretation_status": "world_v0_2",
-     "protocol_id": "tkos.world",
-     "contract_version": "tkos.world/0.2",
+     "protocol_id": "world",
+     "contract_version": "world/0.2",
      "method_profile_ref": {
-      "profile_id": "urn:tkos:world",
+      "profile_id": "urn:world",
       "revision": "0.2.0",
       "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
      },
@@ -2261,10 +2261,10 @@
      "protocol": {
       "registration_status": "registered",
       "interpretation_status": "world_v0_2",
-      "protocol_id": "tkos.world",
-      "contract_version": "tkos.world/0.2",
+      "protocol_id": "world",
+      "contract_version": "world/0.2",
       "method_profile_ref": {
-       "profile_id": "urn:tkos:world",
+       "profile_id": "urn:world",
        "revision": "0.2.0",
        "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
       },
@@ -2737,10 +2737,10 @@
      "protocol": {
       "registration_status": "registered",
       "interpretation_status": "world_v0_2",
-      "protocol_id": "tkos.world",
-      "contract_version": "tkos.world/0.2",
+      "protocol_id": "world",
+      "contract_version": "world/0.2",
       "method_profile_ref": {
-       "profile_id": "urn:tkos:world",
+       "profile_id": "urn:world",
        "revision": "0.2.0",
        "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
       },
@@ -3252,10 +3252,10 @@
      "protocol": {
       "registration_status": "registered",
       "interpretation_status": "world_v0_2",
-      "protocol_id": "tkos.world",
-      "contract_version": "tkos.world/0.2",
+      "protocol_id": "world",
+      "contract_version": "world/0.2",
       "method_profile_ref": {
-       "profile_id": "urn:tkos:world",
+       "profile_id": "urn:world",
        "revision": "0.2.0",
        "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
       },
@@ -3523,10 +3523,10 @@
     "protocol": {
      "registration_status": "registered",
      "interpretation_status": "world_v0_2",
-     "protocol_id": "tkos.world",
-     "contract_version": "tkos.world/0.2",
+     "protocol_id": "world",
+     "contract_version": "world/0.2",
      "method_profile_ref": {
-      "profile_id": "urn:tkos:world",
+      "profile_id": "urn:world",
       "revision": "0.2.0",
       "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
      },
@@ -3785,10 +3785,10 @@
      "protocol": {
       "registration_status": "registered",
       "interpretation_status": "world_v0_2",
-      "protocol_id": "tkos.world",
-      "contract_version": "tkos.world/0.2",
+      "protocol_id": "world",
+      "contract_version": "world/0.2",
       "method_profile_ref": {
-       "profile_id": "urn:tkos:world",
+       "profile_id": "urn:world",
        "revision": "0.2.0",
        "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
       },
@@ -4052,10 +4052,10 @@
      "protocol": {
       "registration_status": "registered",
       "interpretation_status": "world_v0_2",
-      "protocol_id": "tkos.world",
-      "contract_version": "tkos.world/0.2",
+      "protocol_id": "world",
+      "contract_version": "world/0.2",
       "method_profile_ref": {
-       "profile_id": "urn:tkos:world",
+       "profile_id": "urn:world",
        "revision": "0.2.0",
        "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
       },
@@ -4266,10 +4266,10 @@
     "protocol": {
      "registration_status": "registered",
      "interpretation_status": "world_v0_2",
-     "protocol_id": "tkos.world",
-     "contract_version": "tkos.world/0.2",
+     "protocol_id": "world",
+     "contract_version": "world/0.2",
      "method_profile_ref": {
-      "profile_id": "urn:tkos:world",
+      "profile_id": "urn:world",
       "revision": "0.2.0",
       "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
      },
@@ -4471,10 +4471,10 @@
      "protocol": {
       "registration_status": "registered",
       "interpretation_status": "world_v0_2",
-      "protocol_id": "tkos.world",
-      "contract_version": "tkos.world/0.2",
+      "protocol_id": "world",
+      "contract_version": "world/0.2",
       "method_profile_ref": {
-       "profile_id": "urn:tkos:world",
+       "profile_id": "urn:world",
        "revision": "0.2.0",
        "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
       },
@@ -4681,10 +4681,10 @@
      "protocol": {
       "registration_status": "registered",
       "interpretation_status": "world_v0_2",
-      "protocol_id": "tkos.world",
-      "contract_version": "tkos.world/0.2",
+      "protocol_id": "world",
+      "contract_version": "world/0.2",
       "method_profile_ref": {
-       "profile_id": "urn:tkos:world",
+       "profile_id": "urn:world",
        "revision": "0.2.0",
        "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
       },
@@ -5092,10 +5092,10 @@
     "protocol": {
      "registration_status": "registered",
      "interpretation_status": "world_v0_2",
-     "protocol_id": "tkos.world",
-     "contract_version": "tkos.world/0.2",
+     "protocol_id": "world",
+     "contract_version": "world/0.2",
      "method_profile_ref": {
-      "profile_id": "urn:tkos:world",
+      "profile_id": "urn:world",
       "revision": "0.2.0",
       "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
      },
@@ -5494,10 +5494,10 @@
      "protocol": {
       "registration_status": "registered",
       "interpretation_status": "world_v0_2",
-      "protocol_id": "tkos.world",
-      "contract_version": "tkos.world/0.2",
+      "protocol_id": "world",
+      "contract_version": "world/0.2",
       "method_profile_ref": {
-       "profile_id": "urn:tkos:world",
+       "profile_id": "urn:world",
        "revision": "0.2.0",
        "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
       },
@@ -5901,10 +5901,10 @@
      "protocol": {
       "registration_status": "registered",
       "interpretation_status": "world_v0_2",
-      "protocol_id": "tkos.world",
-      "contract_version": "tkos.world/0.2",
+      "protocol_id": "world",
+      "contract_version": "world/0.2",
       "method_profile_ref": {
-       "profile_id": "urn:tkos:world",
+       "profile_id": "urn:world",
        "revision": "0.2.0",
        "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
       },
@@ -8824,10 +8824,10 @@
    "protocol": {
     "registration_status": "registered",
     "interpretation_status": "world_v0_2",
-    "protocol_id": "tkos.world",
-    "contract_version": "tkos.world/0.2",
+    "protocol_id": "world",
+    "contract_version": "world/0.2",
     "method_profile_ref": {
-     "profile_id": "urn:tkos:world",
+     "profile_id": "urn:world",
      "revision": "0.2.0",
      "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
     },
@@ -8966,10 +8966,10 @@
    "protocol": {
     "registration_status": "registered",
     "interpretation_status": "world_v0_2",
-    "protocol_id": "tkos.world",
-    "contract_version": "tkos.world/0.2",
+    "protocol_id": "world",
+    "contract_version": "world/0.2",
     "method_profile_ref": {
-     "profile_id": "urn:tkos:world",
+     "profile_id": "urn:world",
      "revision": "0.2.0",
      "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
     },
@@ -9080,10 +9080,10 @@
    "protocol": {
     "registration_status": "registered",
     "interpretation_status": "world_v0_2",
-    "protocol_id": "tkos.world",
-    "contract_version": "tkos.world/0.2",
+    "protocol_id": "world",
+    "contract_version": "world/0.2",
     "method_profile_ref": {
-     "profile_id": "urn:tkos:world",
+     "profile_id": "urn:world",
      "revision": "0.2.0",
      "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
     },
@@ -9240,10 +9240,10 @@
    "protocol": {
     "registration_status": "registered",
     "interpretation_status": "world_v0_2",
-    "protocol_id": "tkos.world",
-    "contract_version": "tkos.world/0.2",
+    "protocol_id": "world",
+    "contract_version": "world/0.2",
     "method_profile_ref": {
-     "profile_id": "urn:tkos:world",
+     "profile_id": "urn:world",
      "revision": "0.2.0",
      "canonical_hash": "88c07eafc1d1d006d7d9482385888820e7068664b596daadf349c7ec3dd51081"
     },

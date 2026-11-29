@@ -14,7 +14,7 @@ class Empty(SourceModel):
 
 
 class BindingRequest(SourceModel):
-    interface_version: Literal["tkos.world-source-notifications/0.1"]
+    interface_version: Literal["world-source-notifications/0.1"]
     challenge_id: UUID
     binding: Binding
     app_id: Annotated[StrictStr, Field(pattern=r"^cli_[A-Za-z0-9_]{1,100}$")]

@@ -1,8 +1,8 @@
-# tkos.world/0.2 接口变化清单（给天枢）｜2026-09-29
+# world/0.2 接口变化清单（给天枢）｜2026-09-29
 
 对象：天枢服务端接入本体的工程师。用途：10 月 12 日至 16 日的试用走 0.2，天枢在此之前把接入从 0.1 改到 0.2。本清单只写相对 0.1 的变化；0.1 的调用约定见《Agent 接入对接说明》（rev 31），没提到的沿用。
 
-依据：0.2 契约 `docs/contracts/tkos-world-0.2.md` 与登记 `docs/contracts/world-registry-0.2.json`（分支 `world/0.2`，2026-09-30 锁版）。下文「第 N 节」指该契约的章节。
+依据：0.2 契约 `docs/contracts/world-0.2.md` 与登记 `docs/contracts/world-registry-0.2.json`（分支 `world/0.2`，2026-09-30 锁版）。下文「第 N 节」指该契约的章节。
 
 **状态说明**：0.2 契约已于 9 月 30 日锁版。实验实例 9 月 29 日上线；最近一次重建在 9 月 30 日晚，按 v0.6.0（锁版版本）的离线包重建，含议题代记族与 Content Pact 新块与组件，并按天枢个人任务重播了十月起点。此前的凭证、对象 id 与 scope 已随重建作废。10 月 3 日原地换到 v0.6.1（读面补齐，见下条），没有重建，数据、scope、凭证与 id 都不变。本清单写到的动作与读取都已可调，实测示例见 `docs/world-v02-tianshu-examples.md`。本清单里的动作名、字段名与规则按契约写，是天枢可以开始改的依据；请求与返回的完整 JSON 以交付时附的实测示例为准。标「可能变」的若再改，走契约的新修订，改了会单独通知。示例里的 id 都是占位。
 
@@ -17,7 +17,7 @@
 | 实例 | `https://world-lab.example.com` | `https://world-02.example.com`（9 月 29 日已上线）；world-lab 已于 10 月 8 日停用（只停容器、数据保留，天枢已确认不再调用） |
 | scope、对象 id、域 id、principal 表 | world-lab 那一套 | 新实例上重新播种，清单随实例一起给；0.1 的 id 不能带过来 |
 | 凭证 | 天枢服务主体一枚 | 新实例另发一枚，同样在公司域与各责任单元域持 AGENT；另用于代记（第八项） |
-| 请求信封 | `contract_version: "tkos.world/0.1"` | `contract_version: "tkos.world/0.2"` |
+| 请求信封 | `contract_version: "world/0.1"` | `contract_version: "world/0.2"` |
 | 写入流程 | prepare 再 commit、幂等键、回执 | 不变 |
 
 - 实验实例可以清空重建：9 月 30 日晚切到 Content Pact 时已重建库，对象 id 已变；之后换版本仍可能重建。天枢的同步表请能按实例整批作废重来。
@@ -173,7 +173,7 @@ Company 与 Strategy 的快照没有 `progress` 块：0.1 能给这两类写进�
 ```json
 {
   "action_type": "world_dispose_issue",
-  "contract_version": "tkos.world/0.2",
+  "contract_version": "world/0.2",
   "target": null,
   "expected_versions": [],
   "idempotency_key": "tianshu:issue-dispose:<天枢里这次处置的记录 id>",
@@ -236,7 +236,7 @@ Company 与 Strategy 的快照没有 `progress` 块：0.1 能给这两类写进�
       "lifecycle": {"status": "in_progress", "display_name": "进行中", "event_id": "…"},
       "domain_id": "…",
       "external_refs": [{"system": "tianshu", "id": "mission:<编号>", "url": null}],
-      "contract_version": "tkos.world/0.2"
+      "contract_version": "world/0.2"
     }
   ],
   "next_cursor": "…"
@@ -247,7 +247,7 @@ Company 与 Strategy 的快照没有 `progress` 块：0.1 能给这两类写进�
 - `lifecycle` 与取对象的 `records.lifecycle` 相同；没有生命周期的类型（Company、责任单元、状态快照）为 null。
 - `next_cursor` 为 null 即最后一页。
 - 错误：`unit_id` 与 `domain_id` 同给、`unit_id` 不是责任单元、`period` 或 `type` 取值不对、`limit` 越界、游标不对（换了筛选或凭证）是 `422 INVALID_REQUEST`；`unit_id`、`domain_id` 不在本 scope（含别的 scope 的）是 `404 NOT_FOUND`；凭证在 scope 内没有任何生效角色是 `403 FORBIDDEN`。
-- 同一 scope 里若有 0.1 对象（实验实例上没有），也会列出，`contract_version` 为 `tkos.world/0.1`，生命周期按 0.1 的状态机，`external_refs` 为空。
+- 同一 scope 里若有 0.1 对象（实验实例上没有），也会列出，`contract_version` 为 `world/0.1`，生命周期按 0.1 的状态机，`external_refs` 为空。
 
 **取对象的返回改为三组**（第 15.1 节）：
 
@@ -266,7 +266,7 @@ Company 与 Strategy 的快照没有 `progress` 块：0.1 能给这两类写进�
 
 状态快照的读回里没有 `object_version`；以快照为目标的写入（复盘确认 `world_confirm_review`）从列对象的对象头里取 `revision_id` 与 `object_version`。
 
-**读 0.1 对象**（第 15.4 节，实验实例上用不到，写在这里备查）：取对象、取状态对 0.1 对象默认仍给 0.1 的形状；带 `view=tkos.world/0.2` 时按上面的三组给出，内容仍按 0.1 契约解释（块、属性按 0.1 登记，生命周期按 0.1 的状态机），0.1 的引用读成 0.2 的对象或块形式，0.1 快照按只读的 `legacy_0_1` payload 给出（`progress`、`issue`、`artifacts` 三块，生成者是写它的人，没有来源事件）。0.2 对象带不带这个参数都一样；`view` 只认 `tkos.world/0.2`，其余取值 422。
+**读 0.1 对象**（第 15.4 节，实验实例上用不到，写在这里备查）：取对象、取状态对 0.1 对象默认仍给 0.1 的形状；带 `view=world/0.2` 时按上面的三组给出，内容仍按 0.1 契约解释（块、属性按 0.1 登记，生命周期按 0.1 的状态机），0.1 的引用读成 0.2 的对象或块形式，0.1 快照按只读的 `legacy_0_1` payload 给出（`progress`、`issue`、`artifacts` 三块，生成者是写它的人，没有来源事件）。0.2 对象带不带这个参数都一样；`view` 只认 `world/0.2`，其余取值 422。
 
 **取事件**：按发生时刻升序；每条带 `class`（门、生命周期、记录）、记录者、被代记的人与外部确认记录、迟记标记（补记过去时刻时）、被更正与被撤回的关系。
 
@@ -291,7 +291,7 @@ Company 与 Strategy 的快照没有 `progress` 块：0.1 能给这两类写进�
 
 ## 十二、天枢要改的，汇总
 
-1. 切到新实例、新 scope、新凭证，信封版本改 `tkos.world/0.2`；同步表能按实例整批重来。
+1. 切到新实例、新 scope、新凭证，信封版本改 `world/0.2`；同步表能按实例整批重来。
 2. 每周进展：先记来源外部事件，再写带 `payload_type`、`source_event_refs` 的快照；进展与议题改为组件，组件 id 用天枢 id；`artifacts` 块改 `materials`。
 3. 执行事项完成改记 Task 的 `world_deliver`（代记执行人），不再只记交付类外部事件。
 4. 月度计划签发、任务卡确认、指派经代记写入，带 `on_behalf_of`；请参与的人先登记委托。

@@ -62,7 +62,7 @@ import urllib.request
 
 from world_cli import user_agent
 
-CONTRACT = "tkos.world/0.3"
+CONTRACT = "world/0.3"
 KEY_PREFIX = "world-gate:"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 PINNED = re.compile(rf"^({UUID})@([1-9][0-9]*)$")

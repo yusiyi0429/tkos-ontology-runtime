@@ -97,7 +97,7 @@ def seed_scope(conn: psycopg.Connection, tenant_id: str, company_id: str) -> dic
             )
             actors[name] = {"principal_id": principal_id, "assignment_id": assignment_id, "token": token}
         policy = {
-            "version": "tkos.governed-policy/0.2", "action_roles": ACTION_ROLES,
+            "version": "world.governed-policy/0.2", "action_roles": ACTION_ROLES,
             "commitment_party_roles": {"BusinessCommitment": ["CEO", "DOMAIN_DRI"],
                                        "ExecutionCommitment": ["DOMAIN_DRI", "MISSION_DRI"]},
             "independent_verifier": True,
@@ -147,7 +147,7 @@ def seed_scope(conn: psycopg.Connection, tenant_id: str, company_id: str) -> dic
                 installed_by, install_reason)
                VALUES (%s,%s,%s,%s,%s,NULL,'legacy',false,%s,%s,%s)""",
             (scope_id, profile.LEGACY_PROFILE_ID, profile.LEGACY_PROFILE_REVISION,
-             "tkos.legacy-interpretation-record/0.2", profile.LEGACY_PROFILE_CANONICAL_HASH,
+             "world.legacy-interpretation-record/0.2", profile.LEGACY_PROFILE_CANONICAL_HASH,
              Jsonb(profile.LEGACY_PROFILE_CONTENT), "bootstrap",
              "controlled acceptance scope legacy registration"),
         )

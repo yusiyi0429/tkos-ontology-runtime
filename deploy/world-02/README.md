@@ -1,4 +1,4 @@
-# world：tkos.world 实例（公开版存根）
+# world：world 实例（公开版存根）
 
 这个目录是 world 实例（原代号 world-02）的部署脚本与样例：供给与安装（`provision.py`、`provision-and-install.sh`）、
 本人授权写入（`gate.py`）、代理模板（`proxy.py`、`proxy-templates/`）、给天枢的实测示例（`examples.py`）、冒烟

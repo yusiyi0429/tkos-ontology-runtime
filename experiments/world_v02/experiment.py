@@ -68,7 +68,7 @@ from . import counterexamples, gold, metrics, retrieval, spec, triggers
 
 ROOT = Path(__file__).resolve().parents[2]
 MCP = ROOT / '.venv/bin/world-mcp'
-CONTRACT = 'tkos.world/0.2'
+CONTRACT = 'world/0.2'
 AGENT = 'eo_agent'
 SERVER = 'world'
 # 0.2 Agent 面的读工具里除取上下文以外的四个（同 0.1 的 A0：纯模型遍历）。

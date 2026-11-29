@@ -1,4 +1,4 @@
-"""Export the focused tkos.workspace/0.2 partner API contract.
+"""Export the focused world.workspace/0.2 partner API contract.
 
 Only the paths a partner needs for standalone source collaboration are
 included, with transitively referenced schemas. No database or secret is
@@ -55,7 +55,7 @@ def build(source_root: Path) -> dict:
         _collect_refs(full["paths"][path], schemas, full["components"], set())
     return {
         "openapi": full["openapi"],
-        "info": {**full["info"], "title": full["info"]["title"] + " — tkos.workspace/0.2 partner surface"},
+        "info": {**full["info"], "title": full["info"]["title"] + " — world.workspace/0.2 partner surface"},
         "paths": {path: full["paths"][path] for path in PATHS},
         "components": {"schemas": dict(sorted(schemas.items()))},
     }

@@ -1,4 +1,4 @@
-"""tkos.world/0.2 有门对象的承诺与确认、候选与写回（票 #54，契约第 9、10.2–10.4、11、12 节；不连数据库）。
+"""world/0.2 有门对象的承诺与确认、候选与写回（票 #54，契约第 9、10.2–10.4、11、12 节；不连数据库）。
 
 HTTP 路径（三类对象走门、带候选写回、一轮重走、守卫、块类别的修订规则、拒绝与库快照）在 acceptance/world_v02 的
 gates 场景里；这里只测请求模型、候选的形状与写回内容的计算。
@@ -130,7 +130,7 @@ def test_a_long_term_goal_confirmation_carries_a_candidate_only_when_it_accepts(
 
 
 # ------------------------------------------------------------------ 请求信封
-def _request(action, params, contract="tkos.world/0.2"):
+def _request(action, params, contract="world/0.2"):
     return {"action_type": action, "idempotency_key": "world-v02-gates-0001", "reason": "Synthetic gate",
             "contract_version": contract, "params": params, "expected_versions": [],
             "target": {"object_id": OID, "revision_id": RID, "expected_version": 1}}
@@ -143,7 +143,7 @@ def test_a_gate_parses_under_the_version_it_declares(action):
     params = {"outcome": "accepted"} if action in CONFIRMS else {}
     assert type(ActionRequest.model_validate(_request(action, params)).params) is models.ACTION_PARAMS[action]
     v01 = {**params, "phase": "initiation"} if action.endswith("_mission") else params
-    assert type(ActionRequest.model_validate(_request(action, v01, contract="tkos.world/0.1")).params) \
+    assert type(ActionRequest.model_validate(_request(action, v01, contract="world/0.1")).params) \
         is world_v01_models.ACTION_PARAMS[action]
     with pytest.raises(ValueError):  # 门落在对象上
         ActionRequest.model_validate({**_request(action, params), "target": None})

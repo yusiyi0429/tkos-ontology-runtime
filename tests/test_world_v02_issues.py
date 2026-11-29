@@ -1,4 +1,4 @@
-"""tkos.world/0.2 的 Issue：问题组件的提出、路由、承接、处置与退回形成（票 #61，契约第 8、9、13、15.1 节；不连数据库）。
+"""world/0.2 的 Issue：问题组件的提出、路由、承接、处置与退回形成（票 #61，契约第 8、9、13、15.1 节；不连数据库）。
 
 HTTP 路径（状态表每一格、六类处置、各类拒绝与库快照不变、事件与回执、业务对象的生命周期不变、读投影
 records.open_issues、更正指向 Issue 事件）在 acceptance/world_v02 的 issues 场景里；这里只测请求模型、它们和登记的
@@ -179,7 +179,7 @@ def test_owning_and_disposing_take_no_declaration(action):
 
 
 # ------------------------------------------------------------------ 请求信封
-def _request(action, params, contract="tkos.world/0.2", target=None):
+def _request(action, params, contract="world/0.2", target=None):
     return {"action_type": action, "idempotency_key": "world-v02-issues-0001", "reason": "Synthetic issue",
             "contract_version": contract, "params": params, "expected_versions": [], "target": target}
 
@@ -192,7 +192,7 @@ def test_an_issue_action_parses_under_0_2_without_a_target_and_nowhere_else(acti
         ActionRequest.model_validate(_request(action, MINIMAL[action],
                                               target={"object_id": OID, "revision_id": RID, "expected_version": 1}))
     with pytest.raises(ValueError):  # 0.1 没有 Issue 动作
-        ActionRequest.model_validate(_request(action, MINIMAL[action], contract="tkos.world/0.1"))
+        ActionRequest.model_validate(_request(action, MINIMAL[action], contract="world/0.1"))
 
 
 # ------------------------------------------------------------------ 读投影

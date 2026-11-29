@@ -1,7 +1,7 @@
 -- 0019_company_composition: A2 company composition (Contract-A) schema.
 --
 -- Contract basis: tkos Contract-A v0.1 (action_contract_ref content_sha256
--- fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4) and
+-- b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89) and
 -- docs/runtime-a2-api.md (interface spec incl. the 14 interface-review
 -- corrections).  This migration adds the seven A2 object types, the 'formed'
 -- lifecycle status, and the five composition tables.  It implements no

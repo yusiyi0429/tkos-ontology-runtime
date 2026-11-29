@@ -1,4 +1,4 @@
-"""Offline golden tests for tkos-json-v1 canonicalization (no database)."""
+"""Offline golden tests for world-json-v1 canonicalization (no database)."""
 from __future__ import annotations
 
 import hashlib
@@ -10,7 +10,7 @@ import pytest
 
 from memory_service_runtime.governed import canon
 
-VECTORS = json.loads((Path(__file__).resolve().parents[2] / "docs/contracts/tkos-json-v1-vectors.json")
+VECTORS = json.loads((Path(__file__).resolve().parents[2] / "docs/contracts/world-json-v1-vectors.json")
                      .read_text(encoding="utf-8"))
 
 

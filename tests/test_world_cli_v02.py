@@ -1,4 +1,4 @@
-"""world 的 0.2 Agent 面（票 #57、#63）：WORLD_CONTRACT_VERSION 选 tkos.world/0.2 时打一个假的 HTTP 面。
+"""world 的 0.2 Agent 面（票 #57、#63）：WORLD_CONTRACT_VERSION 选 world/0.2 时打一个假的 HTTP 面。
 
 断言子命令与 act 的动作清单等于契约第 9.3 节的 Agent 面（登记 agent_face：Issue 的提出、路由、退回形成随 #61 加入），
 面外的动作、取子对象与代记（--params 带 on_behalf_of）在发请求之前就以用法错误拒绝；每个读与写的请求形状、契约
@@ -18,7 +18,7 @@ from world_cli.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = json.loads((ROOT / "docs/contracts/world-registry-0.2.json").read_text())
-V01, V02 = "tkos.world/0.1", "tkos.world/0.2"
+V01, V02 = "world/0.1", "world/0.2"
 OBJ = "0c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 REV = "1c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 EVENT = "2c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -155,7 +155,7 @@ def test_on_behalf_recording_is_refused_before_any_http_call(api, capsys, action
     assert api.requests == []
 
 
-@pytest.mark.parametrize("value", ["tkos.world/0.4", "0.2", "tkos.method/0.5", "TKOS.WORLD/0.2"])
+@pytest.mark.parametrize("value", ["world/0.4", "0.2", "world.method/0.5", "WORLD/0.2"])
 def test_an_unknown_contract_version_is_a_usage_error_before_any_http_call(api, capsys, monkeypatch, value):
     monkeypatch.setenv("WORLD_CONTRACT_VERSION", value)
     assert main(["get", OBJ]) == 2

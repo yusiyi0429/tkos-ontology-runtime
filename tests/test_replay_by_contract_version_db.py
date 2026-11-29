@@ -21,7 +21,7 @@ from memory_service_runtime.governed import bootstrap, control, db
 from memory_service_runtime.governed.errors import GovernedError
 
 pytestmark = [pytest.mark.db, pytest.mark.owner]
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 ACTION = "confirm_outcome"  # bootstrap 的激活策略里只有 CEO 能做；后装的几版都不列它
 
 

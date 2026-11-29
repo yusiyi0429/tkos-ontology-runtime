@@ -1426,7 +1426,7 @@
    }
   ]
  },
- "contract_version": "tkos.world/0.3",
+ "contract_version": "world/0.3",
  "delegation": {
   "declaration": false,
   "families": [
@@ -3973,7 +3973,7 @@
    "object": "Task"
   }
  ],
- "protocol_id": "tkos.world",
+ "protocol_id": "world",
  "recorders": [
   {
    "description": "对象的责任人（第 3.3 节）",
@@ -4046,7 +4046,7 @@
    "written": "event:<事件 id>"
   }
  ],
- "registry_id": "tkos.world-registry",
+ "registry_id": "world-registry",
  "relations": [
   {
    "carriers": [
@@ -4396,7 +4396,7 @@
     "issue",
     "artifacts"
    ],
-   "contract_version": "tkos.world/0.1",
+   "contract_version": "world/0.1",
    "payload_type": "legacy_0_1"
   },
   "payload_types": [

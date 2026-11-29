@@ -1,4 +1,4 @@
-# 看板字段 → 来源映射（tkos.dashboard/0.1）
+# 看板字段 → 来源映射（world.dashboard/0.1）
 
 > 历史记录：看板前端与本机工作台 facade 已随 #147 拆除，最后可运行的版本见 tag `dashboard-frontend-last`。
 

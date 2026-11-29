@@ -38,7 +38,7 @@ class _ChatRecordParams(_UpstreamModel):
 
 class _ChatRecordRequest(_UpstreamModel):
     action_type: Literal["world_record_event"]
-    contract_version: Literal["tkos.world/0.3"]
+    contract_version: Literal["world/0.3"]
     params: _ChatRecordParams
 
 

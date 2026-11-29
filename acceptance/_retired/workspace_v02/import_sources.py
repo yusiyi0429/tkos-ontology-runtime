@@ -1,4 +1,4 @@
-"""Private source import driver for tkos.workspace/0.2.
+"""Private source import driver for world.workspace/0.2.
 
 The two real meeting snapshots are private. This module may read their bytes
 only to (a) compute their sha256 fingerprint, (b) derive bounded speaker/text

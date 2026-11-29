@@ -62,7 +62,7 @@ def test_objects_title_comes_from_latest_revision_and_paginates(readable_domains
     item_protocol = page1["items"][0]["protocol"]
     assert item_protocol["registration_status"] == "registered"
     assert item_protocol["interpretation_status"] == "legacy_v0_2"
-    assert item_protocol["protocol_id"] == "tkos.legacy-governed"
+    assert item_protocol["protocol_id"] == "world.legacy-governed"
     page2 = workbench.objects(conn, CTX, uid(1), None, 1, page1["next_cursor"])
     assert [item["title"] for item in page2["items"]] == ["决策乙"]
     assert page2["items"][0]["effective_revision_id"] is None  # latest 与 effective 分开

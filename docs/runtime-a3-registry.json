@@ -33,7 +33,7 @@
     "Deliverable"
   ],
   "readonly_compat": [
-    "tkos.contract-a/0.1"
+    "world.contract-a/0.1"
   ],
   "notes": "Contract-A A2 composition plus A3 normal DRI-IC handover, mandatory execution plan, independent appointment and synthetic outcome assessment. Compiled object/action allowlists apply; no external dispatch."
 }

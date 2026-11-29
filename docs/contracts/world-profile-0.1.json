@@ -1,20 +1,20 @@
 {
-  "profile_core_schema_version": "tkos.world-profile/0.1",
-  "profile_id": "urn:tkos:world",
+  "profile_core_schema_version": "world-profile/0.1",
+  "profile_id": "urn:world",
   "revision": "0.1.5",
   "display_name": "World 0.1 business world model 2026-09-24",
   "record_origin": "synthetic",
   "experimental": true,
   "corporate_approved": false,
   "action_contract_ref": {
-    "contract_id": "tkos.world",
+    "contract_id": "world",
     "revision": "0.1",
-    "content_sha256": "1a56c60a7210732f51f1bec3d566e725ff27414970ade369bd43aa2fb7792209"
+    "content_sha256": "75b4fa00528423b9dfbbaf9ae33daa691b35684c469bde4f7ddf1904d1e4e8fc"
   },
   "world_registry_ref": {
-    "registry_id": "tkos.world-registry",
+    "registry_id": "world-registry",
     "revision": "0.1.4",
-    "content_sha256": "be6559996c8aa10be130758cbdfbf72e8940b01f6bb2d8f6dbd3a1b54062cefd"
+    "content_sha256": "7838b195dce252fcf812253462fb9087d91b90b508284b16694b5615412b7cd2"
   },
-  "canonical_hash": "079e4d9a6d150c3e7c3f72dda3a0e23234b0b558be887ff187bab2b8600a3d2a"
+  "canonical_hash": "7e88d6000dfc9acfac948008145ab918ed38f072877bb05cf066799042354883"
 }

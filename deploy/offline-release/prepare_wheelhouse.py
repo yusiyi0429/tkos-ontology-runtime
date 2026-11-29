@@ -132,7 +132,7 @@ def main() -> None:
     if sum(item["project"] for item in records) != 1:
         raise RuntimeError("PROJECT_WHEEL_MISMATCH")
     manifest = {
-        "schema_version": "tkos.wheelhouse/1",
+        "schema_version": "world.wheelhouse/1",
         "architecture": args.arch,
         "release": args.release,
         "source_ref": args.source_ref,

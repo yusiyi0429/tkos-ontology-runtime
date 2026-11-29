@@ -35,7 +35,7 @@
 环境变量：
 - WORLD_API_URL：HTTP 面的内部地址；
 - WORLD_PUBLIC_URL：对外地址，例如 https://world.example.com。受保护资源是 <对外地址>/app/mcp，授权服务是对外地址本身；
-- WORLD_CONTRACT_VERSION：tkos.world/0.2、tkos.world/0.3 或 auto，默认 auto；
+- WORLD_CONTRACT_VERSION：world/0.2、world/0.3 或 auto，默认 auto；
 - WORLD_MCP_LOG_DIR：运行日志目录，默认 artifacts/world-mcp-runs；
 - WORLD_MCP_LOG_RETENTION_DAYS：运行日志留几天，默认 30；
 - WORLD_MCP_HOST、WORLD_MCP_PORT：监听地址，默认 127.0.0.1:8020；
@@ -283,7 +283,7 @@ class RemoteTools:
             if busy:
                 raise WorldUnavailable("listing objects answered busy", busy)
             selected = face_for((listed is not None and listed_contract(listed)) or "")
-        selected = application_face(selected) if selected and selected.contract_version == "tkos.world/0.3" else None
+        selected = application_face(selected) if selected and selected.contract_version == "world/0.3" else None
         if selected is None:
             return None
         selected = narrowed(selected, level)
@@ -325,7 +325,7 @@ class RemoteTools:
             text = json.dumps(_busy(exc.retry_after), ensure_ascii=False)
             return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
         if tools is None:
-            text = _error("CONTRACT_UNKNOWN", "Could not tell this scope's contract version (tkos.world/0.2 or 0.3); "
+            text = _error("CONTRACT_UNKNOWN", "Could not tell this scope's contract version (world/0.2 or 0.3); "
                                               "the scope may have no objects yet.")
             return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=True)
         return await tools.call_tool(ctx, params, session=self.session(ctx, params))

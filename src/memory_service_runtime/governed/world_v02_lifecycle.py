@@ -1,4 +1,4 @@
-"""tkos.world/0.2 的生命周期推导与门准入（契约第 10 至 13 节、ADR-0002）：按登记的状态表运行的纯函数。
+"""world/0.2 的生命周期推导与门准入（契约第 10 至 13 节、ADR-0002）：按登记的状态表运行的纯函数。
 
 登记以参数传入，不读文件、不读环境、不连数据库。各类对象的状态表取自 ``lifecycles``，Issue 的取自
 ``issue.lifecycle``。每条输入事件带 event_id、action（产生它的动作）、outcome、disposition、

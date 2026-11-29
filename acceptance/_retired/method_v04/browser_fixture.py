@@ -1,4 +1,4 @@
-"""Human-UI browser fixture for tkos.method/0.4.
+"""Human-UI browser fixture for world.method/0.4.
 
 Creates fresh isolated 0.4 scopes with current appointments (no revocations)
 using only identity bootstrap SQL plus legal HTTP actions from the same Flow the

@@ -282,7 +282,7 @@ def _check_ref(world: World, ref: str, where: str, *, versions: dict[str, int] |
 
 def validate(scenarios: dict) -> None:
     """格式、身份与域、步骤顺序与引用、场景归属：每一步只引用已经存在的对象、事件与身份，场景只改自己的对象。"""
-    if scenarios.get('format') != 'tkos-world-scenarios/0.2' or scenarios.get('contract_version') != 'tkos.world/0.2':
+    if scenarios.get('format') != 'tkos-world-scenarios/0.2' or scenarios.get('contract_version') != 'world/0.2':
         raise SeedError('unknown scenarios format')
     domains = scenarios['domains']
     for name, identity in scenarios['identities'].items():

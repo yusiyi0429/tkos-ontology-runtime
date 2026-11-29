@@ -29,7 +29,7 @@ def summarize(report_path: Path, summary_path: Path, checkpoint_path: Path) -> d
     assert before == json.loads((report_path.parent / 'source-after.json').read_text())
     manifest_sha256 = _sha256(json.dumps(before, sort_keys=True, separators=(',', ':')).encode())
     summary = {
-        'scope': 'tkos.world/0.1 APIs', 'sources': SOURCES, 'status': 'independently_accepted_locally',
+        'scope': 'world/0.1 APIs', 'sources': SOURCES, 'status': 'independently_accepted_locally',
         'world_api_accepted': True, 'source_commit': report['source_commit'], 'completed_at': report['updated_at'],
         'groups': len(MATRIX), 'passed_groups': report['passed'], 'mandatory_checks': total,
         'passed_checks': report['checks_passed'],

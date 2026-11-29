@@ -11,8 +11,8 @@ world-02-gate-state.json）。
 只用标准库；凭证不进命令行参数、不打印。只支持 Mission 与周期目标（两者承诺、确认的参数形状相同）；长期目标与 Strategy
 的门另有形状，不在这里。门只由人记：用你本人的凭证，谁有权记由服务端判。
 
-契约版本跟随对象：请求声明目标对象绑定的版本（读回的 protocol.contract_version），只认 tkos.world/0.2 与
-tkos.world/0.3，别的就停下。这四个门动作的名字与参数在两版里相同；world-02 原地升级到 0.3（ADR-0011）之后，声明 0.2
+契约版本跟随对象：请求声明目标对象绑定的版本（读回的 protocol.contract_version），只认 world/0.2 与
+world/0.3，别的就停下。这四个门动作的名字与参数在两版里相同；world-02 原地升级到 0.3（ADR-0011）之后，声明 0.2
 的写入会被拒。
 
 候选的写法（契约第 7 节：Agent 起草的候选放在快照的材料块里；材料块不收组件，候选写在它的 text 里）：
@@ -46,7 +46,7 @@ import sys
 import urllib.error
 import urllib.request
 
-CONTRACTS = ("tkos.world/0.2", "tkos.world/0.3")
+CONTRACTS = ("world/0.2", "world/0.3")
 KEY_PREFIX = "world-02-gate:"
 ACTIONS = {"Mission": {"commit": "world_commit_mission", "confirm": "world_confirm_mission"},
            "PeriodGoal": {"commit": "world_commit_period_goal", "confirm": "world_confirm_period_goal"}}

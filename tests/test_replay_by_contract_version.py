@@ -26,8 +26,8 @@ CTX = db.AuthContext(uid(0), "tenant", "company", uid(9), "human", 7, [{"assignm
 
 
 @pytest.mark.parametrize("reader, action, result, version", [
-    (world_v03_readers, "world_confirm_completion", {"contract_version": "tkos.world/0.3"}, "tkos.world/0.3"),
-    (world_v02_readers, "world_accept", {"contract_version": "tkos.world/0.2"}, "tkos.world/0.2"),
+    (world_v03_readers, "world_confirm_completion", {"contract_version": "world/0.3"}, "world/0.3"),
+    (world_v02_readers, "world_accept", {"contract_version": "world/0.2"}, "world/0.2"),
     (world_v01_readers, "world_record_event", {}, None),  # 0.1 的回执不写版本：照旧取最新一版
 ])
 def test_replay_hands_the_reader_a_context_carrying_the_receipt_contract_version(monkeypatch, reader, action, result,

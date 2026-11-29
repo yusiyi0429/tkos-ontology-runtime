@@ -52,7 +52,7 @@ def create_typed_fixtures(h: Harness, f: dict, *, profile_id: str, profile_revis
         role = conn.execute("SELECT current_user::text AS current, session_user::text AS session").fetchone()
         assert role["current"] == role["session"] == conninfo_to_dict(h.env.values["MIGRATION_DATABASE_URL"])["user"]
         for name, value in (("app.governed_scope_id", f["scope_id"]), ("app.gov_control_plane", "on"),
-                            ("app.runtime_write_capability", "tkos-runtime-a1")):
+                            ("app.runtime_write_capability", "world-runtime-a1")):
             conn.execute("SELECT set_config(%s,%s,true)", (name, value))
         profile = conn.execute("SELECT canonical_hash FROM gov_method_profile_revisions WHERE scope_id=%s AND profile_id=%s AND revision=%s",
                                (f["scope_id"], profile_id, profile_revision)).fetchone()

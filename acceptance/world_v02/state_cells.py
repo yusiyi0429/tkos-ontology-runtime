@@ -1,4 +1,4 @@
-"""tkos.world/0.2 独立验收的状态表逐格（票 #65）：按登记 ``lifecycles`` 与 ``issue.lifecycle`` 的每一行各走一遍。
+"""world/0.2 独立验收的状态表逐格（票 #65）：按登记 ``lifecycles`` 与 ``issue.lifecycle`` 的每一行各走一遍。
 
 每一行一个新主体（对象，或 Issue 的一个新问题组件），经 HTTP 推到这一行的起始状态，然后三条检查：
 - 拒绝：同一动作由不是这一行「谁记」的人记，FORBIDDEN，prepare 与 commit 两个入口上 scope 的库快照都不变；

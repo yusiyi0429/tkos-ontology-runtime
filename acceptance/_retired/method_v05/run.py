@@ -1,4 +1,4 @@
-"""Real HTTP+PG acceptance of the tkos.method/0.5 ontology-alignment chain.
+"""Real HTTP+PG acceptance of the world.method/0.5 ontology-alignment chain.
 
 Happy path and the negative matrix both run through /v1/actions/prepare +
 /v1/actions. SQL is used only for independent assertions and identity fixture
@@ -213,7 +213,7 @@ def happy_path(h, f, flow):
                     by_object[mission_a['object_id']], pco_state, review, next_pco]
     check('object_reads_carry_method_v0_5_interpretation',
           all(flow.object(ref['object_id'])['protocol']['interpretation_status'] == 'method_v0_5'
-              and flow.object(ref['object_id'])['protocol']['contract_version'] == 'tkos.method/0.5'
+              and flow.object(ref['object_id'])['protocol']['contract_version'] == 'world.method/0.5'
               for ref in read_objects))
     # 本 scope 经 HTTP 产生的每个对象都有一条 0.5 绑定行，钉定 0.5 profile 身份；这些行是真实 INSERT，
     # 且绑定表上生效的 trg_gov_binding_insert_gate 就是 0029 版（含 0.5 分支与契约、本体登记两个 SHA）。
@@ -227,10 +227,10 @@ def happy_path(h, f, flow):
     gate = h.sql(f, """SELECT t.tgenabled, p.prosrc FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
                        WHERE t.tgrelid = 'gov_object_protocol_bindings'::regclass
                          AND t.tgname = 'trg_gov_binding_insert_gate'""")
-    pinned = (1, 'tkos.method', 'tkos.method/0.5', profile['profile_id'], profile['revision'], profile['canonical_hash'])
+    pinned = (1, 'world.method', 'world.method/0.5', profile['profile_id'], profile['revision'], profile['canonical_hash'])
     check('real_0_5_binding_rows_passed_the_0029_insert_gate',
           len(gate) == 1 and gate[0]['tgenabled'] == 'O'
-          and "'tkos.method/0.5'" in gate[0]['prosrc']
+          and "'world.method/0.5'" in gate[0]['prosrc']
           and profile['action_contract_ref']['content_sha256'] in gate[0]['prosrc']
           and profile['ontology_registry_ref']['content_sha256'] in gate[0]['prosrc']
           and bindings and {str(b['object_id']) for b in bindings} == {str(o['object_id']) for o in objects}

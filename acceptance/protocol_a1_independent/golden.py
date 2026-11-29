@@ -154,7 +154,7 @@ def generate(old_source: Path, output: Path) -> dict:
     for rel in ("memory_service_runtime/governed/models.py", "memory_service_runtime/governed/service.py"):
         path = old_source / rel
         source_files[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
-    document = {"format": "tkos.a1.legacy-request-golden/1", "legacy_git_head":
+    document = {"format": "world.a1.legacy-request-golden/1", "legacy_git_head":
                 "3cd9109d726a9a9069a7960a2f2665ce677785d2", "source_files_sha256": source_files,
                 "generated_by": "isolated subprocess importing exported pre-A1 models only",
                 "canonicalization": "existing service json.dumps(sort_keys=True, ensure_ascii=False, separators=(',', ':'), allow_nan=False)",

@@ -1,4 +1,4 @@
-"""tkos.world/0.3 的原地升级（契约 0.3 第 1.1–1.4、1.6 节，第 19.2 节决 0.3-7，ADR-0011 决定 2）：升级装的材料，与一个
+"""world/0.3 的原地升级（契约 0.3 第 1.1–1.4、1.6 节，第 19.2 节决 0.3-7，ADR-0011 决定 2）：升级装的材料，与一个
 0.2 scope 里每个对象带进 0.3 的起点。控制面命令 ``world-control upgrade-world``（control.upgrade_world）用它们，
 写库都在那里，一个 scope 一个事务；本模块不写库。
 
@@ -22,7 +22,7 @@ from . import world_v02_registry, world_v03_lifecycle as lifecycle, world_v03_mo
 from . import world_v03_profile, world_v03_readers, world_v03_registry, world_v03_strategy
 from .world_v03_lifecycle import V02, V03
 
-V01 = "tkos.world/0.1"
+V01 = "world/0.1"
 # 全部 world 角色：激活策略里不是门动作的都对它们开放（同 world-02 供给与 world 各版验收）
 WORLD_ROLES = ["AGENT", "CEO", "DOMAIN_DRI", "IC", "MISSION_DRI", "OWNER", "VERIFIER"]
 # 升级在策略与 profile 上记的原因
@@ -68,7 +68,7 @@ def survey(conn: Any, scope_id: str) -> dict[str, Any]:
              FROM gov_objects o
              JOIN LATERAL (SELECT x.protocol_id, x.contract_version, x.binding_version, x.record_origin
                              FROM gov_object_protocol_bindings x WHERE x.scope_id=o.scope_id AND x.object_id=o.object_id
-                            ORDER BY x.binding_version DESC LIMIT 1) b ON b.protocol_id='tkos.world'
+                            ORDER BY x.binding_version DESC LIMIT 1) b ON b.protocol_id='world'
             WHERE o.scope_id=%s ORDER BY o.created_at, o.object_id""", (scope_id,)).fetchall()
     registry_02 = world_v02_registry.registry()
     scope = SimpleNamespace(scope_id=scope_id)  # 取事件行只用到 scope

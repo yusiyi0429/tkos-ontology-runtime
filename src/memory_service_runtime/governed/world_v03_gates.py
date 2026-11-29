@@ -131,9 +131,9 @@ def _require_v03(conn: Any, ctx: Any) -> None:
     这里不判，是 409 PROTOCOL_NOT_SUPPORTED，不给一张看似为空的清单。"""
     if conn.execute(
             "SELECT 1 FROM gov_objects o " + _BINDING
-            + " WHERE o.scope_id=%s AND b.protocol_id='tkos.world' AND b.contract_version<>%s LIMIT 1",
+            + " WHERE o.scope_id=%s AND b.protocol_id='world' AND b.contract_version<>%s LIMIT 1",
             (ctx.scope_id, CONTRACT_VERSION)).fetchone() is not None:
-        raise GovernedError("PROTOCOL_NOT_SUPPORTED", "Pending gates are read in a scope on tkos.world/0.3.",
+        raise GovernedError("PROTOCOL_NOT_SUPPORTED", "Pending gates are read in a scope on world/0.3.",
                             status=409)
 
 
@@ -147,7 +147,7 @@ def _objects(conn: Any, ctx: Any) -> list[dict[str, Any]]:
              FROM gov_objects o
              JOIN gov_object_revisions r ON r.scope_id=o.scope_id AND r.revision_id=o.latest_revision_id
              """ + _BINDING + """
-            WHERE o.scope_id=%s AND b.protocol_id='tkos.world' AND b.contract_version=%s AND o.object_type = ANY(%s)
+            WHERE o.scope_id=%s AND b.protocol_id='world' AND b.contract_version=%s AND o.object_type = ANY(%s)
               AND (o.object_type <> 'StateSnapshot' OR r.payload->>'payload_type' = 'company_review')
             ORDER BY o.created_at, o.object_id""",
         (ctx.scope_id, CONTRACT_VERSION, sorted(set(GATE_ACTIONS.values())))).fetchall()]

@@ -96,7 +96,7 @@
    "MF v1.1"
   ],
   "product_spec": "《M1B L5 需求文档》3.1 到 3.13，只取字段形状；方法负责人 9/22 会上说产品 L5 目前没有，不作为对齐对象",
-  "runtime_contract": "tkos.method/0.4（对照用，登记不改它）",
+  "runtime_contract": "world.method/0.4（对照用，登记不改它）",
   "section": "《TKOS 本体结构 v0.7（M1 范围）｜CEO 对齐稿 2026-09-22》，docx KuU8d7rq6oozKDxtZqkcHI0nnJa，revision 3；前一版第八节 v0.6 留在评审汇总 docx NpMCdkhOKoYIsPxOXfUcqnOQnPf（revision 190），会上评论附在那里"
  },
  "checked_date": "2026-09-22",
@@ -105,7 +105,7 @@
   "ids": "对象与关系的 id 用英文，说明用中文；doc_name / doc 三元组与 CEO 对齐稿 A2 / 表 B / 附 1 原文逐字一致，供文档一致性检查。",
   "m1_scope": "this_period 本期落地 | reference_only 本期只读入 | optional 可选 | later 本期不做（标所属方法）",
   "pinned_ref": "引用是否钉到确切版本（object_id + revision_id + payload_hash）；Operating State 的引用改为主体加起止时间",
-  "runtime_0_5": "tkos.method/0.5 交付后的目标状态；tests/test_ontology_registry.py 核对其 fields 都在 method_v05_models.PAYLOAD_MODELS 上",
+  "runtime_0_5": "world.method/0.5 交付后的目标状态；tests/test_ontology_registry.py 核对其 fields 都在 method_v05_models.PAYLOAD_MODELS 上",
   "runtime_status": "exists 已有 | partial 部分（字段或语义有差） | missing 没有 | product_mechanism 产品或运行机制，不是经营对象"
  },
  "discussion_draft_answers": [
@@ -450,7 +450,7 @@
    "label": "公司是谁、为什么存在",
    "m1_scope": "reference_only",
    "runtime_0_4": {
-    "notes": "属于 tkos.contract-a 协议（A2），逐条陈述 title/statement/period/terms；公司本身是 gov_scopes 的 scope",
+    "notes": "属于 world.contract-a 协议（A2），逐条陈述 title/statement/period/terms；公司本身是 gov_scopes 的 scope",
     "object_type": "CompanyReference",
     "status": "partial"
    },
@@ -1609,7 +1609,7 @@
    "text": "与运行时 0.4 相悖、本期不动：Mission 由 Owner commit；Mission 缺贡献与依赖字段；Operating State 走 propose 加 confirm；没有 Period Review 确认动作；没有 Constraint 类型；确认记录未区分正式决定与意见处理；Operating State 只有 as_of 没有起始时间"
   }
  ],
- "registry_id": "tkos.ontology-registry",
+ "registry_id": "world.ontology-registry",
  "relations": [
   {
    "cardinality": "1:n",

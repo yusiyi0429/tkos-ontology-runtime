@@ -413,7 +413,7 @@ class ActionRequest(StrictModel):
             # world 动作只属于实现了它的 world 契约版本，world 契约下也只有该版本的 world 动作。
             targets = WORLD_TARGETS.get(self.contract_version, {})
             if self.action_type not in targets:
-                raise ValueError("world actions require a tkos.world contract version that implements them")
+                raise ValueError("world actions require a world contract version that implements them")
             if bool(targets[self.action_type]) != (self.target is not None):
                 raise ValueError("world action target does not match its typed contract")
         elif (self.action_type in {"create_object", "revoke_assignment"}) != (self.target is None):

@@ -1,4 +1,4 @@
-"""tkos.world/0.2 Mission 的执行生命周期与关注标记（票 #55，契约第 9、10.4、11、12 节；不连数据库）。
+"""world/0.2 Mission 的执行生命周期与关注标记（票 #55，契约第 9、10.4、11、12 节；不连数据库）。
 
 HTTP 路径（状态表每一格、Owner 的 Agent 开始、判权、撤回、关注标记、上层不改变下层、各段的一轮重走与终态的修订
 规则）在 acceptance/world_v02 的 mission_lifecycle 场景里；生命周期引擎按登记逐格穷举在 test_world_v02_lifecycle.py。
@@ -65,7 +65,7 @@ def test_a_mark_outside_its_parameters_is_refused(params):
 
 
 # ------------------------------------------------------------------ 请求信封
-def _request(action, params, contract="tkos.world/0.2"):
+def _request(action, params, contract="world/0.2"):
     return {"action_type": action, "idempotency_key": "world-v02-mission-0001", "reason": "Synthetic mission",
             "contract_version": contract, "params": params, "expected_versions": [],
             "target": {"object_id": OID, "revision_id": RID, "expected_version": 1}}
@@ -75,5 +75,5 @@ def test_a_mark_parses_under_the_version_it_declares():
     from memory_service_runtime.governed.models import ActionRequest
     from memory_service_runtime.governed.world_v01_models import ACTION_PARAMS as V01
     assert type(ActionRequest.model_validate(_request(MARK, {})).params) is models.ACTION_PARAMS[MARK]
-    assert type(ActionRequest.model_validate(_request(MARK, {}, contract="tkos.world/0.1")).params) is V01[MARK]
+    assert type(ActionRequest.model_validate(_request(MARK, {}, contract="world/0.1")).params) is V01[MARK]
     assert models.ACTION_PARAMS[MARK] is not V01[MARK]

@@ -41,7 +41,7 @@ Clark 已有 `src/lib/ontology/narrative.ts` 读取 `POST /v1/context-graph/narr
 伙伴接线须使用：
 
 1. 本人服务端会话绑定 `/v1/identity`，CEO/DRI 页面读取 `/v1/workspaces/{ceo|dri}` 和 `/v1/workspace-scenes`。
-2. 独立 Agent 使用 `/v1/context-packs`，明确 `contract_version=tkos.method/0.1`；草稿审阅使用 `stage=review`、`purpose=analysis`、`include_drafts=true`。
+2. 独立 Agent 使用 `/v1/context-packs`，明确 `contract_version=world.method/0.1`；草稿审阅使用 `stage=review`、`purpose=analysis`、`include_drafts=true`。
 3. 评论及 CEO 决定使用正式 `prepare → actions`；个人核对等使用场景事件接口。不得把当前共享演示访问码或固定 CEO Agent 凭据作为所有人的业务身份。
 
 Clark CEO 战场和 `/dri` 暂无上述工作面调用代码，当前页面仍为样例。**本次不是 Clark 浏览器业务闭环，也未执行真实模型收拢。** 若需保留旧 narrative 客户端并读取 Method，应另做有明确版本、效力和授权语义的 Runtime 兼容投影；当前没有绕过已有协议边界。

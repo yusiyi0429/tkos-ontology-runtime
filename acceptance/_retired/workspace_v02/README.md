@@ -1,5 +1,5 @@
 > 退役于 2026-11-11（#245）。最后可复跑的提交：5a731b4（2026-09-17 qa-final-workspace 64 项通过，代码落在 5a731b4，`docs/workspace02-implementation-status.md`）；第 4 步依赖的私有库从 #147 起就没有了，之后没有复跑。
-# tkos.workspace/0.2 独立验收
+# world.workspace/0.2 独立验收
 
 验收对象：Runtime HTTP API + 隔离 PostgreSQL + MinIO。无 Clark、无真实模型、无外部系统。身份与激活策略是唯一控制面预置；所有来源、版本、共享、Context、Agent run 与 draft 都来自合法 HTTP 动作。SQL 只做只读观察。
 

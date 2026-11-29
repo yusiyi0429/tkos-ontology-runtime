@@ -31,7 +31,7 @@ class Scenes:
         return self.flow.clients[actor].json("GET", "/v1/workspace-scenes/" + sid)
 
     def command(self, sid, event, actor="a", version=None):
-        return {"contract_version": "tkos.workspace/0.1", "scene_id": sid,
+        return {"contract_version": "world.workspace/0.1", "scene_id": sid,
                 "expected_version": version if version is not None else self.get(sid, actor)["version"],
                 "idempotency_key": uid(), "event": event}
 
@@ -110,7 +110,7 @@ def run(h, source, output):
         when = datetime.now(timezone.utc).isoformat()
         context = flow.clients["co_agent"].json("POST", "/v1/context-packs", {
             "object_ids": [targets[k]["object_id"] for k in ("window", "pco", "mission")], "valid_at": when, "known_at": when,
-            "contract_version": "tkos.method/0.1", "stage": "review", "purpose": "analysis", "include_drafts": True})
+            "contract_version": "world.method/0.1", "stage": "review", "purpose": "analysis", "include_drafts": True})
         check("coagent_context_uses_own_identity_and_complete_roots", context["context_request"]["actor_id"] == f["actors"]["co_agent"]["principal_id"]
               and {targets[k]["object_id"] for k in ("window", "pco", "mission")} <= {item["object_id"] for item in context["selected"]})
         incomplete = flow.resolution_params(targets)

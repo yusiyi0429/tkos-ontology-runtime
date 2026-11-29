@@ -36,7 +36,7 @@ class Flow(MethodFlow):
         if kind in {'m1b_open_window','m1b_reopen_window','m1b_reopen_candidates'}:
             (p['payload'] if kind=='m1b_open_window' else p).setdefault('feedback_deadline',(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat())
         body=BaseFlow.command(self,kind,p,**kwargs)
-        body['contract_version']='tkos.method/0.3'
+        body['contract_version']='world.method/0.3'
         if kind=='m1a_open_potential_issue': body['run_ref']=self.intake_run
         return body
 

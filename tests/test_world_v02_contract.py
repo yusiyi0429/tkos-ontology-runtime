@@ -1,4 +1,4 @@
-"""tkos.world/0.2 契约正文与 world 登记（#103 补 0.1 的 UT-01、UT-02）。
+"""world/0.2 契约正文与 world 登记（#103 补 0.1 的 UT-01、UT-02）。
 
 期望值逐条抄自契约正文里不由登记生成的部分（第 3.1、3.3、6、7、8.1、8.2 取值、9.3、10、11、14 节的文字），不从登记
 本身推导。契约里由登记生成的 13 张表（块清单、组件、payload、事件词表、动作、各状态表与处置）与登记逐字一致，由
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = ROOT / "docs/contracts/world-registry-0.2.json"
-CONTRACT_PATH = ROOT / "docs/contracts/tkos-world-0.2.md"
+CONTRACT_PATH = ROOT / "docs/contracts/world-0.2.md"
 SUPPORT_PATH = ROOT / "docs/runtime-world-support-0.2.json"
 
 # 第 3.1 节的类型表，加第 7 节的状态快照（时间记录）。
@@ -33,7 +33,7 @@ def test_the_registry_is_canonical_json_naming_the_types_of_the_contract():
     assert text == json.dumps(json.loads(text), ensure_ascii=False, sort_keys=True, indent=1) + "\n"
     data = registry()
     assert (data["registry_id"], data["revision"], data["protocol_id"], data["contract_version"], data["status"]) == (
-        "tkos.world-registry", "0.2.0", "tkos.world", "tkos.world/0.2", "frozen")
+        "world-registry", "0.2.0", "world", "world/0.2", "frozen")
     assert [item["type"] for item in data["objects"]] == [*TYPES, "StateSnapshot"]
     assert {t: item["display_name"] for t, item in objects().items() if t in TYPES} == TYPES
     # 有门类型（第 3.1、12 节）；Activity 是正式类型，各类型都不是候选（第 3.1 节）。
@@ -256,6 +256,6 @@ INHERITED_FROM_0_1 = ["StateSnapshot", "advances", "contributes_to", "decomposed
 
 def test_contract_text_names_everything_the_registry_declares():
     assert terms_missing_from(CONTRACT_PATH.read_text(encoding="utf-8")) == INHERITED_FROM_0_1
-    v01 = (ROOT / "docs/contracts/tkos-world-0.1.md").read_text(encoding="utf-8")
+    v01 = (ROOT / "docs/contracts/world-0.1.md").read_text(encoding="utf-8")
     assert [name for name in INHERITED_FROM_0_1
             if not re.search(rf"(?<![A-Za-z0-9_.]){re.escape(name)}(?![A-Za-z0-9_])", v01)] == []

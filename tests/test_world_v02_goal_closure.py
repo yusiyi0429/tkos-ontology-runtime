@@ -1,4 +1,4 @@
-"""tkos.world/0.2 长期目标与周期目标的收口：再确认、复盘确认、取消与终止、形成锚定（票 #60，契约第 6、7、10.2、10.3、
+"""world/0.2 长期目标与周期目标的收口：再确认、复盘确认、取消与终止、形成锚定（票 #60，契约第 6、7、10.2、10.3、
 11、14 节；不连数据库）。
 
 HTTP 路径（再确认不出修订、returns_to 只作记录、复盘确认的两种作用与撤回规则、取消与终止、形成锚定的放行与拒绝、
@@ -145,7 +145,7 @@ def test_a_review_confirmation_outside_its_parameters_is_refused(params):
 
 
 # ------------------------------------------------------------------ 请求信封
-def _request(action, params, contract="tkos.world/0.2", target=True):
+def _request(action, params, contract="world/0.2", target=True):
     return {"action_type": action, "idempotency_key": "world-v02-closure-0001", "reason": "Synthetic closure",
             "contract_version": contract, "params": params, "expected_versions": [],
             "target": {"object_id": OID, "revision_id": RID, "expected_version": 1} if target else None}
@@ -155,7 +155,7 @@ def _request(action, params, contract="tkos.world/0.2", target=True):
 def test_the_new_gates_parse_under_0_2_on_a_target_and_are_not_0_1_actions(action):
     from memory_service_runtime.governed.models import ActionRequest
     assert type(ActionRequest.model_validate(_request(action, {})).params) is models.ACTION_PARAMS[action]
-    for refused in (_request(action, {}, target=False), _request(action, {}, contract="tkos.world/0.1")):
+    for refused in (_request(action, {}, target=False), _request(action, {}, contract="world/0.1")):
         with pytest.raises(ValueError):
             ActionRequest.model_validate(refused)
 

@@ -13,8 +13,8 @@ from importlib.resources import files
 from . import profile
 
 PROFILE_CORE_FILE = "profile-core.json"
-PROFILE_CORE_SHA256 = "0ee6eef6fd01d2fe55dfb11fdf906d6b84c0b4ac9aa14df654748b2dba8243f4"
-CONTRACT_FILE = "tkos-contract-a-0.1.md"
+PROFILE_CORE_SHA256 = "7150dec776786493b6a272a6c28f49f4296937de24e1e953d7bae809386becfb"
+CONTRACT_FILE = "contract-a-0.1.md"
 
 
 def _read(name: str, expected_sha256: str) -> bytes:

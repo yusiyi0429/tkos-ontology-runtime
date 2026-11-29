@@ -154,7 +154,7 @@ def test_the_swap_kit_accepts_what_the_build_writes(tmp_path):
     # 构建清单写出来的样子，换版套件的 image_refs.py new 直接给出同一个引用（h6 写进 .env 的就是它）
     images = build_images.with_aliases(built_images(), "amd64", "0.13.0", COMMIT)
     manifest = tmp_path / "build-manifest.json"
-    manifest.write_text(json.dumps({"schema_version": "tkos.world-ontology-build/3", "release": "20261120.1",
+    manifest.write_text(json.dumps({"schema_version": "world-ontology-build/3", "release": "20261120.1",
                                     "commit": COMMIT, "tag": build_images.release_tag("20261120.1", "amd64"),
                                     "architecture": "amd64", "version": "0.13.0", "images": images}), encoding="utf-8")
     for role in ("runtime", "worker", "mcp"):

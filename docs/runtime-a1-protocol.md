@@ -8,18 +8,18 @@
 
 | 项 | 值 |
 | --- | --- |
-| legacy 协议对 | `tkos.legacy-governed` / `tkos.governed/v0.2` |
-| Contract-A 协议对 | `tkos.contract-a` / `tkos.contract-a/0.1` |
-| legacy Profile | `urn:tkos:legacy:governed-v0.2` rev `0.2.0`，canonical hash `93c5278a…182598` |
-| legacy schema_version | `tkos.legacy-interpretation-record/0.2` |
-| ProfileCore schema_version | `tkos.profile-core/0.1` |
-| 主契约字节 SHA256 | `fff438ca5eb3b2c709d9911929bc0d8d393a27b42f0af62d48767a2f65388fd4` |
-| 冻结 profile-core.json 文件 SHA256 | `0ee6eef6fd01d2fe55dfb11fdf906d6b84c0b4ac9aa14df654748b2dba8243f4` |
-| 写能力 GUC | `app.runtime_write_capability='tkos-runtime-a1'` |
+| legacy 协议对 | `world.legacy-governed` / `world.governed/v0.2` |
+| Contract-A 协议对 | `world.contract-a` / `world.contract-a/0.1` |
+| legacy Profile | `urn:world:legacy:governed-v0.2` rev `0.2.0`，canonical hash `93c5278a…182598` |
+| legacy schema_version | `world.legacy-interpretation-record/0.2` |
+| ProfileCore schema_version | `world.profile-core/0.1` |
+| 主契约字节 SHA256 | `b5d4cc0f0f79adc33749dcf4b0ba63a7673c2bbbe6643e0512a1361d8677dd89` |
+| 冻结 profile-core.json 文件 SHA256 | `7150dec776786493b6a272a6c28f49f4296937de24e1e953d7bae809386becfb` |
+| 写能力 GUC | `app.runtime_write_capability='world-runtime-a1'` |
 | 控制面 GUC | `app.gov_control_plane='on'`（且 session_user 必须真是数据库 owner/成员） |
 
-常量集中在 `governed/profile.py`；规范化与摘要（tkos-json-v1）在 `governed/canon.py`。
-字节规则与固定向量见 [tkos-json-v1 规范](contracts/tkos-json-v1.md)。
+常量集中在 `governed/profile.py`；规范化与摘要（world-json-v1）在 `governed/canon.py`。
+字节规则与固定向量见 [world-json-v1 规范](contracts/world-json-v1.md)。
 冻结工件（profile-core.json、主契约精确字节）随包携带于
 `governed/resources/`，由 `governed/artifacts.py` 装载并在装载时校验钉住 SHA256；
 运行时不解析任何 Semantica 目录绝对路径。
@@ -109,9 +109,9 @@ register-sentinel（ProtocolSentinel，无业务语义）、backfill-legacy（�
 
 freeze-writes 按契约版本冻结（#102）：
 
-- 写门按版本取支持登记（`tkos.method`、`tkos.world` 每个契约版本各取最新一行），冻结就是给该版本追加一行 can_create/can_write/evidence_upload 全关、其余照抄的登记。读不受影响。
-- `--contract-version tkos.world/0.2` 只冻这一版，另一版照常写；该版本在本 scope 没有登记时报 `PROTOCOL_NOT_SUPPORTED`。
-- 不带 `--contract-version` 时冻结该协议在本 scope 登记过的全部版本。`tkos.method` 一直如此；`tkos.world` 原先只冻 registry_seq 最大的那一版，现在与 `tkos.method` 一致。其余协议不按版本登记，不带版本时行为不变；带版本时必须等于当前登记的版本。
+- 写门按版本取支持登记（`world.method`、`world` 每个契约版本各取最新一行），冻结就是给该版本追加一行 can_create/can_write/evidence_upload 全关、其余照抄的登记。读不受影响。
+- `--contract-version world/0.2` 只冻这一版，另一版照常写；该版本在本 scope 没有登记时报 `PROTOCOL_NOT_SUPPORTED`。
+- 不带 `--contract-version` 时冻结该协议在本 scope 登记过的全部版本。`world.method` 一直如此；`world` 原先只冻 registry_seq 最大的那一版，现在与 `world.method` 一致。其余协议不按版本登记，不带版本时行为不变；带版本时必须等于当前登记的版本。
 - 每冻一个版本记一条 `freeze_writes` 控制事件，`detail.contract_version` 是被冻的版本；指定了版本的另记 `requested_contract_version`。
 - 解冻用 `set-registry --contract-version <版本>` 追加一行可写的登记，也只动这一版。
 - `status` 的 `write_switches` 列出每个协议、每个版本当前生效的 can_create/can_write/evidence_upload；`recent_control_events` 带上事件里的 contract_version。
@@ -132,15 +132,15 @@ freeze-writes 按契约版本冻结（#102）：
 
 #174 追加的命令（world/0.3 分支，随 0.3 锁版）：
 
-- **upgrade-world**：`upgrade-world --scope <scope_id> --to tkos.world/0.3 [--dry-run]`，把一个 tkos.world/0.2 的 scope 原地升级到 0.3（world 0.3 契约第 1.1 节、决 0.3-7，ADR-0011 决定 2）。
-  - 一个事务：先推进 `auth_epoch` 锁住 scope；装 0.3 的 profile 与支持登记（材料随包，不带文件参数）；已有的创建策略默认契约改成 0.3；有激活策略的域换上 0.3 的一版（已实现的动作，门动作按登记的门表，其余对全部 world 角色开放，内容写明 `contract_version: tkos.world/0.3`）；绑定在 0.2 的 world 对象追加绑定到 0.3（已在 0.3 的跳过、0.1 的不动，只计数）；0.2 的支持登记照旧列出动作、只关写开关；记一条 `upgrade_world` 控制事件，内容即输出。
+- **upgrade-world**：`upgrade-world --scope <scope_id> --to world/0.3 [--dry-run]`，把一个 world/0.2 的 scope 原地升级到 0.3（world 0.3 契约第 1.1 节、决 0.3-7，ADR-0011 决定 2）。
+  - 一个事务：先推进 `auth_epoch` 锁住 scope；装 0.3 的 profile 与支持登记（材料随包，不带文件参数）；已有的创建策略默认契约改成 0.3；有激活策略的域换上 0.3 的一版（已实现的动作，门动作按登记的门表，其余对全部 world 角色开放，内容写明 `contract_version: world/0.3`）；绑定在 0.2 的 world 对象追加绑定到 0.3（已在 0.3 的跳过、0.1 的不动，只计数）；0.2 的支持登记照旧列出动作、只关写开关；记一条 `upgrade_world` 控制事件，内容即输出。
   - 输出：`objects`、`states`（每个类型、0.2 状态、0.3 状态的个数，没有生命周期的类型状态为 null）、`open_rounds`、`formation_candidates`、`not_rebound`，以及装了什么（profile、各策略与登记的序号、`auth_epoch`）和 `control_event_id`。`--dry-run` 做同样的检查与计算、不写库，序号与事件 id 为 null，另列 `mapping`（每个对象会映射成什么）。
-  - 拒绝：`--to` 不是 0.3 或 scope 的创建策略不都默认 tkos.world/0.2、没有 0.2 的支持登记，是 `PROTOCOL_NOT_SUPPORTED`；已经升级过（有 `upgrade_world` 事件）的是 `WORLD_ALREADY_UPGRADED`，干跑也一样。
-  - 重放回执按回执里的契约版本判权：重放时 `db.authorize_domain` 取写明这个版本、或没写版本的最新一版激活策略，所以升级前提交的 0.2 命令升级后重试照样拿到原回执，0.3 的策略里已经没有的验收通过、退回也是；不是重放的判权照旧取最新一版。升级之后手工装激活策略要写明 `contract_version: tkos.world/0.3`，否则 0.2 回执的重放会按它判。
+  - 拒绝：`--to` 不是 0.3 或 scope 的创建策略不都默认 world/0.2、没有 0.2 的支持登记，是 `PROTOCOL_NOT_SUPPORTED`；已经升级过（有 `upgrade_world` 事件）的是 `WORLD_ALREADY_UPGRADED`，干跑也一样。
+  - 重放回执按回执里的契约版本判权：重放时 `db.authorize_domain` 取写明这个版本、或没写版本的最新一版激活策略，所以升级前提交的 0.2 命令升级后重试照样拿到原回执，0.3 的策略里已经没有的验收通过、退回也是；不是重放的判权照旧取最新一版。升级之后手工装激活策略要写明 `contract_version: world/0.3`，否则 0.2 回执的重放会按它判。
 
 ADR-0022 第 2 步追加的命令（结构核心，不开 HTTP）：
 
-- **install-structure-policy**：`install-structure-policy --scope-id <scope_id> --content-json <文件> --reason <理由> [--actor <名字>]`，给 scope 装一版结构策略（`tkos.world-structure-policy/0.1`：凭哪个域的哪个角色可以做哪几种结构步骤，可收窄到持有人自己的域、限定可授的角色），ADR-0022 决定二。
+- **install-structure-policy**：`install-structure-policy --scope-id <scope_id> --content-json <文件> --reason <理由> [--actor <名字>]`，给 scope 装一版结构策略（`world-structure-policy/0.1`：凭哪个域的哪个角色可以做哪几种结构步骤，可收窄到持有人自己的域、限定可授的角色），ADR-0022 决定二。
   - 一个事务：推进 `auth_epoch` 锁住 scope；每条授权的持有位置必须是本 scope 的域，否则 `DOMAIN_NOT_FOUND`；`gov_structure_policies` 追加一行，`policy_seq` 为上一版加一；记一条 `install_structure_policy` 控制事件（`policy_seq`、`content_sha256`、`auth_epoch`、`reason`）。
   - 第一次装就是把这个 scope 交给结构核心：之后它的主体、角色指派与域只经结构核心写，`deploy/world-02/` 的 `add_principals.py`、`change_roles.py`、`add_domains.py` 在它上面被库拒绝（迁移 0063 的栅栏，SQLSTATE 55000）。没装的 scope 照旧由三个脚本写。
   - 输出另列每条授权此刻有哪些人坐着（主体 id 与显示名）；没人坐也照装：初始名册先装策略，再用 `structure-apply` 把管家加进来。应用角色对这张表只有 SELECT。

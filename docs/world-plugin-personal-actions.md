@@ -19,7 +19,7 @@
 
 准备参数为 `action_type`、准确 `target`（创建与委托为 null/省略）、原模型 `params` 与可选 `reason`。返回原 request 及其本人/公司绑定、before、proposed、impact、required_authority。目标仍须是当前准确修订及并发版本；准备不会悄悄升级旧版本。除原目标并发版本，针对已有目标还钉住其读投影摘要与关联事件数量，以免准备后状态、材料或相关记录变化被旧确认认可。
 
-`PersonalRequest` 形状：`{interface_version,binding,command,baseline,digest}`，版本为 `tkos.world-app-personal/0.1`；无目标时 baseline 为 null。`PersonalSubmission` 为 `{request,confirmation}`，confirmation 复用 #279 的 `DialogueConfirmation`，仅接受 current_dialogue / confirm、匹配摘要、非空原话与带时区时刻。摘要用于准确关联，不能证明自然人作出决定。
+`PersonalRequest` 形状：`{interface_version,binding,command,baseline,digest}`，版本为 `world-app-personal/0.1`；无目标时 baseline 为 null。`PersonalSubmission` 为 `{request,confirmation}`，confirmation 复用 #279 的 `DialogueConfirmation`，仅接受 current_dialogue / confirm、匹配摘要、非空原话与带时区时刻。摘要用于准确关联，不能证明自然人作出决定。
 
 执行只使用原 command 与原键，将报送确认信息附入原动作 reason 进入同一业务审计事务。在该事务内重新鉴权；新写入经过原动作权限、版本与守卫，再检查准备时目标投影/状态基线。退回、重开、取消沿现有 `world-gate` 要求在 content.text 说明理由，不增加普遍的改动理由政策。
 

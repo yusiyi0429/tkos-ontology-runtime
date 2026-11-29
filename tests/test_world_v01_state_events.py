@@ -1,4 +1,4 @@
-"""tkos.world/0.1 的状态快照写入与外部事件参数（票 #22），不连数据库。"""
+"""world/0.1 的状态快照写入与外部事件参数（票 #22），不连数据库。"""
 from __future__ import annotations
 
 import pytest

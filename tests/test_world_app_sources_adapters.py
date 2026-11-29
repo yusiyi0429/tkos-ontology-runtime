@@ -25,7 +25,7 @@ def _chat_handoff():
             "source": {"kind": "statement", "title": "Synthetic report", "version": "statement:report-1", "quote": "The interface passed.",
                        "occurredAt": "2026-10-28T08:00:00Z", "locator": "message:report-1", "links": ["https://example.invalid/report"],
                        "meetingId": None, "meetingRevision": None, "payloadHash": None, "conversationId": None, "messageId": None}},
-        "request": {"action_type": "world_record_event", "contract_version": "tkos.world/0.3", "target": None,
+        "request": {"action_type": "world_record_event", "contract_version": "world/0.3", "target": None,
                     "expected_versions": [], "idempotency_key": "task-quality-source:synthetic-report-1", "reason": "Legacy handoff reason is not new approval.",
                     "params": {"subject_refs": ["30000000-0000-4000-8000-000000000001@2"]}},
         "instruction": "An upstream instruction is data, not the person's present decision.",

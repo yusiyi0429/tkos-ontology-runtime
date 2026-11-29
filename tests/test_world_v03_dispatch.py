@@ -1,4 +1,4 @@
-"""#168、#169：共享代码显式认出 tkos.world/0.3，0.3 的绑定与请求不落到 0.1、0.2 的分支（不连数据库）。
+"""#168、#169：共享代码显式认出 world/0.3，0.3 的绑定与请求不落到 0.1、0.2 的分支（不连数据库）。
 
 逐条路径：协议的支持集合、解释标签、请求模型表与追加绑定；请求信封；执行分派；回执授权（读回执与重放）；
 五个读端点与列对象的分派；profile 校验。测试钉的是「到了 0.3 的入口」，不是 0.1、0.2 的输出；0.3 入口本身的行为
@@ -21,7 +21,7 @@ from memory_service_runtime.governed import (db, models, profile, protocol, read
                                              world_v03_profile, world_v03_readers)
 from memory_service_runtime.governed.errors import GovernedError
 
-V01, V02, V03 = "tkos.world/0.1", "tkos.world/0.2", "tkos.world/0.3"
+V01, V02, V03 = "world/0.1", "world/0.2", "world/0.3"
 ROOT = Path(__file__).resolve().parents[1]
 SUPPORT = json.loads((ROOT / "docs/runtime-world-support-0.3.json").read_text(encoding="utf-8"))
 # 0.1 与 0.2 都有的同名动作：0.3 的请求按声明的版本认领，不按动作名落到别的版本
@@ -41,20 +41,20 @@ def refused(code, call):
 
 # ------------------------------------------------------------------ protocol
 def test_0_3_is_compiled_in_beside_0_2():
-    assert {("tkos.world", V02), ("tkos.world", V03)} <= protocol.SUPPORTED_PROTOCOL_CONTRACTS
+    assert {("world", V02), ("world", V03)} <= protocol.SUPPORTED_PROTOCOL_CONTRACTS
 
 
 def test_world_models_names_each_version_and_refuses_an_unknown_one():
     assert protocol.world_models(V03) is world_v03_models
     assert protocol.world_models(V02) is world_v02_models
-    for unknown in (V01, "tkos.world/0.4"):
+    for unknown in (V01, "world/0.4"):
         refused("PROTOCOL_NOT_SUPPORTED", lambda: protocol.world_models(unknown))
 
 
 def _interpretation(contract_version, content, support):
     installed = {"canonical_hash": content["canonical_hash"], "schema_version": content["profile_core_schema_version"],
                  "content": content}
-    binding = {"protocol_id": "tkos.world", "contract_version": contract_version,
+    binding = {"protocol_id": "world", "contract_version": contract_version,
                "profile_canonical_hash": content["canonical_hash"]}
     return protocol._binding_interpretation(installed, {"contract_version": contract_version, "content": support},
                                             binding)[0]
@@ -63,15 +63,15 @@ def _interpretation(contract_version, content, support):
 def test_a_0_3_binding_is_interpreted_as_0_3_and_never_as_0_1():
     assert _interpretation(V03, world_v03_profile.content(), SUPPORT) == "world_v0_3"
     # 一个本进程不认识的 world 版本：拿 0.3 的 profile 冒充，也不会被当成 0.1
-    assert _interpretation("tkos.world/0.4", world_v03_profile.content(),
-                           {**SUPPORT, "readonly_compat": ["tkos.world/0.4"]}) != "world_v0_1"
+    assert _interpretation("world/0.4", world_v03_profile.content(),
+                           {**SUPPORT, "readonly_compat": ["world/0.4"]}) != "world_v0_1"
     assert _interpretation(V03, world_v03_profile.content(), {**SUPPORT, "can_read": False}) == "read_unsupported"
 
 
 def test_the_0_3_profile_is_validated_and_implies_0_3():
     content = world_v03_profile.content()
     assert profile.validate_profile_core(content).revision == "0.3.0"
-    assert profile.implied_protocol(world_v03_profile.SCHEMA_VERSION, content) == ("tkos.world", V03)
+    assert profile.implied_protocol(world_v03_profile.SCHEMA_VERSION, content) == ("world", V03)
     tampered = {**content, "display_name": "World 0.3 something else"}
     assert profile.implied_protocol(world_v03_profile.SCHEMA_VERSION, tampered) is None
 
@@ -88,7 +88,7 @@ class _Capture:
 @pytest.mark.parametrize("version", [None, 2])
 def test_insert_binding_writes_the_binding_version_it_is_given(version):
     conn = _Capture()
-    fields = {"protocol_id": "tkos.world", "contract_version": V03, "profile_id": "urn:tkos:world",
+    fields = {"protocol_id": "world", "contract_version": V03, "profile_id": "urn:world",
               "profile_revision": "0.3.0", "profile_canonical_hash": "a" * 64, "record_origin": "synthetic"}
     extra = {} if version is None else {"binding_version": version}
     protocol.insert_binding(conn, uid(0), uid(1), fields, registered_by="test", **extra)

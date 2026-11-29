@@ -133,7 +133,7 @@
    "who": "tianshu",
    "body": {
     "action_type": "world_commit_mission",
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "target": {
      "object_id": "1c7c1cb8-5918-5a2d-a1d2-ae4d642a0d52",
      "revision_id": "40df712e-0601-5ad3-8d8c-1c39becc946d",
@@ -181,7 +181,7 @@
      "required_assignment_ids": [
       "0c6f4542-a789-53f4-9d93-8de50c950d52"
      ],
-     "contract_version": "tkos.world/0.2"
+     "contract_version": "world/0.2"
     },
     "recorded_at": "2026-10-12T07:30:05.123456+00:00"
    }
@@ -320,7 +320,7 @@
    "who": "eo-owner",
    "body": {
     "action_type": "world_create_object",
-    "contract_version": "tkos.world/0.2",
+    "contract_version": "world/0.2",
     "target": null,
     "params": {
      "object_type": "Task",

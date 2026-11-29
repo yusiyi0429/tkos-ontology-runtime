@@ -1,6 +1,6 @@
 {
-  "profile_core_schema_version": "tkos.method-profile/0.1",
-  "profile_id": "urn:tkos:method:m1a-m1b",
+  "profile_core_schema_version": "world.method-profile/0.1",
+  "profile_id": "urn:world:method:m1a-m1b",
   "revision": "0.1.0",
   "display_name": "M1A L4 r21 + M1B L5 r837",
   "record_origin": "synthetic",
@@ -9,9 +9,9 @@
   "m1a_source_revision": 21,
   "m1b_source_revision": 837,
   "action_contract_ref": {
-    "contract_id": "tkos.method",
+    "contract_id": "world.method",
     "revision": "0.1",
-    "content_sha256": "b40b5be345ed56256ab5f13e330a091261d1b783f09beadb20e81ac969d44d4b"
+    "content_sha256": "31429aa8792270c4a864f0a989aec01a01583cd8b26ee6f44da867e9d2f53987"
   },
-  "canonical_hash": "a642307530a441f5cd210418be4810d5a8d6c03a4d23304de691caa48af5afae"
+  "canonical_hash": "c72eea2e0d29765dfcbe476b43740c9e90ee76ce6770713850df17367e977112"
 }

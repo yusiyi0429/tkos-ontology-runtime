@@ -18,7 +18,7 @@ date: 2026-11-10
 
 ## 决定
 
-**决定一：新增结构接口 `tkos.world-structure/0.1`，放在应用通道。**
+**决定一：新增结构接口 `world-structure/0.1`，放在应用通道。**
 - HTTP 在 `/v1/world-app/structure` 下，MCP 工具只进 `/app/mcp`，不进锁版的 0.3 Agent 面。
 - 它不是 world 业务动作。0.3 的登记、profile、绑定门都不改，`SUPPORTED_PROTOCOL_CONTRACTS` 不加东西。
 - 流程照本人动作：准备、本人在对话里明说确认、提交、读回。准备不写任何东西。确认的原话进记录。

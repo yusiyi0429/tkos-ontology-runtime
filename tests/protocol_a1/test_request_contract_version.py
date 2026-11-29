@@ -50,9 +50,9 @@ def test_absent_and_null_contract_version_share_legacy_hash():
 
 def test_explicit_contract_version_is_part_of_new_format_request():
     request = ActionRequest.model_validate(
-        _envelope(contract_version="tkos.contract-a/0.1"))
+        _envelope(contract_version="world.contract-a/0.1"))
     dumped = request.model_dump(mode="json", exclude_none=True)
-    assert dumped["contract_version"] == "tkos.contract-a/0.1"
+    assert dumped["contract_version"] == "world.contract-a/0.1"
     assert _legacy_hash(request) != _legacy_hash(ActionRequest.model_validate(
         {**_envelope(), "idempotency_key": request.idempotency_key,
          "params": request.params.model_dump(mode="json")}))

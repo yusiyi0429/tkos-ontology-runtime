@@ -126,20 +126,20 @@ def exercise_protocols(base: str, installed: dict) -> dict:
     # 0.5 的 scope 同样授权了这个动作（0.5 沿用 0.4 的 M1A），但没装 0.4，在协议层拒绝。0.4 的成功路径由
     # Method 0.4 独立验收覆盖。
     report["method-0.4"] = {
-        "installed_scope": _outcome(*prepare(base, m04["ceo_token"], "tkos.method/0.4", "m1a_create_issue",
+        "installed_scope": _outcome(*prepare(base, m04["ceo_token"], "world.method/0.4", "m1a_create_issue",
                                              {"domain_id": m04["domain_id"], "payload": issue})),
-        "scope_without_0_4": _outcome(*prepare(base, m05["ceo_token"], "tkos.method/0.4", "m1a_create_issue",
+        "scope_without_0_4": _outcome(*prepare(base, m05["ceo_token"], "world.method/0.4", "m1a_create_issue",
                                                {"domain_id": m05["domain_id"], "payload": issue}))}
     payload = {"title": "Candidate company constraint", "applies_to": {"kind": "company"}, "architecture_ref": None,
                "statement": "Only two engineers are available in this period.", "constraint_type": "people",
                "effective": period, "source": "Synthetic headcount plan", "authority": "CEO", "severity": "hard",
                "evidence_refs": []}
-    status, receipt = act(base, m05["ceo_token"], "tkos.method/0.5", "m1b_record_constraint",
+    status, receipt = act(base, m05["ceo_token"], "world.method/0.5", "m1b_record_constraint",
                           {"domain_id": m05["domain_id"], "payload": payload})
     result = {"record_constraint": _outcome(status, receipt)}
     if status == 200:
         object_id = receipt["result"]["object_id"]
-        status, receipt = act(base, m05["ceo_token"], "tkos.method/0.5", "m1b_confirm_constraint",
+        status, receipt = act(base, m05["ceo_token"], "world.method/0.5", "m1b_confirm_constraint",
                               {"statement": "The CEO confirms this exact company constraint."},
                               _target(base, m05["ceo_token"], object_id))
         result["confirm_constraint"] = _outcome(status, receipt)
@@ -150,7 +150,7 @@ def exercise_protocols(base: str, installed: dict) -> dict:
         result.update(contract_version=(view.get("protocol") or {}).get("contract_version"),
                       phase=(view.get("method_state") or {}).get("phase"))
     report["method-0.5"] = result
-    status, receipt = act(base, world["ceo_token"], "tkos.world/0.1", "world_create_object",
+    status, receipt = act(base, world["ceo_token"], "world/0.1", "world_create_object",
                           {"domain_id": world["domain_id"], "object_type": "Company",
                            "payload": {"title": "Candidate company"}})
     view = (http(base, "GET", f"/v1/world/objects/{receipt['result']['object_id']}", world["ceo_token"])[1]
@@ -165,7 +165,7 @@ def exercise_world_v02(base: str, world: dict) -> dict:
     声明的场景须是本 scope 已有的 0.2 业务对象（契约第 9.3 节），新 scope 里建第一个对象时没有可引用的场景；
     人建对象不强制声明（只对 Agent 强制），所以声明放在第二个写入上，场景钉 Company 第 1 版；回执里的场景是
     钉定结构，另带业务形式 ref，ref 应就是交上去的场景。"""
-    status, receipt = act(base, world["ceo_token"], "tkos.world/0.2", "world_create_object",
+    status, receipt = act(base, world["ceo_token"], "world/0.2", "world_create_object",
                           {"domain_id": world["domain_id"], "object_type": "Company",
                            "payload": {"title": "Candidate company", "blocks": {}}})
     result = {"create_company": _outcome(status, receipt)}
@@ -177,7 +177,7 @@ def exercise_world_v02(base: str, world: dict) -> dict:
     result.update(object_type=business.get("object_type"),
                   contract_version=(view.get("protocol") or {}).get("contract_version"))
     declaration = {"scene": scene, "trigger": "Delivery candidate check", "human_acceptance": {"required": False}}
-    status, receipt = act(base, world["ceo_token"], "tkos.world/0.2", "world_revise_object",
+    status, receipt = act(base, world["ceo_token"], "world/0.2", "world_revise_object",
                           {"payload": {"blocks": {"identity": {"text": "Delivery candidate check."}}},
                            "declaration": declaration},
                           {"object_id": company, "revision_id": business.get("revision_id"),
@@ -197,10 +197,10 @@ def protocols_work(report: dict) -> bool:
             and str(m04["scope_without_0_4"]["error"].get("code")).startswith("PROTOCOL_")
             and m05["record_constraint"]["status"] == 200 and m05.get("confirm_constraint", {}).get("status") == 200
             and m05.get("read_own_receipt") == 200
-            and m05.get("contract_version") == "tkos.method/0.5" and m05.get("phase") == "confirmed"
+            and m05.get("contract_version") == "world.method/0.5" and m05.get("phase") == "confirmed"
             and world["create_company"]["status"] == 200 and world["object_type"] == "Company"
             and w02["create_company"]["status"] == 200 and w02.get("object_type") == "Company"
-            and w02.get("contract_version") == "tkos.world/0.2"
+            and w02.get("contract_version") == "world/0.2"
             and w02.get("declared_revision", {}).get("status") == 200 and w02.get("declared_scene_pinned") is True)
 
 
@@ -227,7 +227,7 @@ class Candidate:
         self.project = f"tkos-candidate-{self.stamp}"
         self.tag = f"v{self.version}-candidate-{ARCH}"
         self.secrets: set[str] = set()
-        self.manifest: dict = {"schema_version": "tkos.delivery-candidate/1", "commit": self.commit,
+        self.manifest: dict = {"schema_version": "world.delivery-candidate/1", "commit": self.commit,
                                "version": self.version, "architecture": ARCH,
                                "started_at": datetime.now(timezone.utc).isoformat(), "checks": {},
                                "not_covered": ["数据库测试（CI 的 python-db 与本机隔离栈另跑）",

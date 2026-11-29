@@ -1,4 +1,4 @@
-"""tkos.world/0.2 的代记：委托的登记与撤销、代记写入的参数（票 #62，契约第 8.1、9、14 节；不连数据库）。
+"""world/0.2 的代记：委托的登记与撤销、代记写入的参数（票 #62，契约第 8.1、9、14 节；不连数据库）。
 
 HTTP 路径（登记与撤销、按被代记的人判权的通过与各类拒绝、库快照不变、事件与回执、本人撤回、读投影 identity 的
 当前有效委托、重放）在 acceptance/world_v02 的 delegation 场景里；这里测请求模型与它们和登记的对齐，以及议题族
@@ -177,7 +177,7 @@ def test_an_action_outside_the_delegable_families_does_not_take_on_behalf_of(act
 
 
 # ------------------------------------------------------------------ 请求信封
-def _request(action, params, contract="tkos.world/0.2", target=False):
+def _request(action, params, contract="world/0.2", target=False):
     body = {"action_type": action, "idempotency_key": "world-v02-delegation-0001", "reason": "Synthetic delegation",
             "contract_version": contract, "params": params, "expected_versions": [], "target": None}
     if target:
@@ -195,7 +195,7 @@ def test_granting_and_revoking_parse_under_0_2_without_a_target(action, params, 
     with pytest.raises(ValueError):
         ActionRequest.model_validate(_request(action, params, target=True))
     with pytest.raises(ValueError):  # 0.1 没有代记
-        ActionRequest.model_validate(_request(action, params, contract="tkos.world/0.1"))
+        ActionRequest.model_validate(_request(action, params, contract="world/0.1"))
 
 
 def test_a_command_without_on_behalf_of_hashes_as_before():
@@ -257,7 +257,7 @@ def _judging(monkeypatch, action, *, grants=(ISSUE_GRANT,), route_to=PERSON, cal
 
     monkeypatch.setattr(db, "_assignments", lambda conn, ctx: assignments[ctx.principal_id])
     monkeypatch.setattr(world_v02, "head_and_binding", lambda conn, ctx, object_id: (
-        {"object_id": object_id, "object_type": "StateSnapshot", "domain_id": DOMAIN_A}, {"protocol_id": "tkos.world"}))
+        {"object_id": object_id, "object_type": "StateSnapshot", "domain_id": DOMAIN_A}, {"protocol_id": "world"}))
     monkeypatch.setattr(world_v02, "delegations_in_force", in_force)
     monkeypatch.setattr(world_v02, "issue_events", lambda conn, ctx, primary_id, component_id: events)
     monkeypatch.setattr(protocol, "gate_world_action", lambda conn, scope_id, kind, version: version)

@@ -1,4 +1,4 @@
-# tkos.world/0.2 独立 API 验收矩阵
+# world/0.2 独立 API 验收矩阵
 
 合成身份的真实 HTTP／PostgreSQL 验收：真 API 进程、隔离库、控制面 CLI 安装、prepare 与 commit 驱动每个动作。业务成功只来自 `/v1/actions/prepare` 与 `/v1/actions`，SQL 只用于播种身份与独立核对；每个拒绝用例都在它能到达的入口上核对 scope 的库快照不变。不运行真实模型。
 
@@ -17,7 +17,7 @@
 ## 实际驱动的路径
 
 - 迁移：0039 作为升级的一步应用、重复为空，它是最新的迁移；库里的 world 迁移逐个对得上这份源码（文件名与 SHA256，取库的迁移记录），本次升级应用的就是源码里排在库原有迁移之后的那些（#103）；事件表带上 0.2 的全部字段；库里已有的事件（同库回归时是 0.1 验收留下的）都是 0.1 行，且没有任何 0.2 字段。
-- 控制面：0.2 scope 的每个域装激活策略；0.2 profile 的登记字节或契约字节（#103）与钉定不符时整体拒绝、什么都不留；装上的 profile 钉住契约与登记字节，scope 默认契约为 `tkos.world/0.2`，支持登记只列已实现的动作与类型。另一 scope 装 0.1 作对照。
+- 控制面：0.2 scope 的每个域装激活策略；0.2 profile 的登记字节或契约字节（#103）与钉定不符时整体拒绝、什么都不留；装上的 profile 钉住契约与登记字节，scope 默认契约为 `world/0.2`，支持登记只列已实现的动作与类型。另一 scope 装 0.1 作对照。
 - #49 Company：
   - CEO 经 HTTP 以 0.2 建 Company，回执写明契约版本。
   - 取对象按 `business`、`identity`、`records` 三组读回：类别、块类别、「企业身份与长期意图」块里的组件（业务定义、愿景）与组件台账、外部引用、正式内容指针，没有投影项；责任人按角色 CEO 解析；Company 的记录层为空。解释状态为 `world_v0_2`。块与组件按方法侧 Content Pact（#79、#80，`docs/world-v02-content-pact-mapping.md`），Company 没有约束块，空块标准句在 #50 按登记逐块核对。
@@ -96,7 +96,7 @@
   - 代记拒绝（`FORBIDDEN`，库快照不变，并核对拒绝说明是委托不在还是记录者不符）：委托已过期（到期后读投影不再列它）、已撤销、动作族不在范围（CEO 只委托了门，代他指派责任单元）、域不在范围（代 CEO 确认公司域的长期目标）、委托人不再是 scope 内有效的人（撤掉他唯一的指派后读投影不再列它）、被代记的人自己无权（代 Task 的责任人验收 Task）；记录者是人、不是受托人的 Agent、代一位没有委托给它的人。代记带写入声明、外部确认时刻在将来、给不可代记的动作（修订）带 `on_behalf_of` 是 `INVALID_REQUEST`。
   - 本人撤回：Task 的责任人本人撤回代他记的交付，回到进行中，撤回事件的记录者是他、不带代记信息；之后再代记交付，Mission 的 Owner 本人验收关闭——生命周期按被代记的人算。
   - 议题族（#71，补 49）：单元 a 的 Co-Agent 在代记 Mission 的执行状态快照里提出一个问题、路由给 ic_a。ic_a 只委托了生命周期族时，天枢代他承接是 `FORBIDDEN`（委托不在，库快照不变）；天枢以自己的身份承接也是 `FORBIDDEN`（承接只由人记）。ic_a 给天枢登记单元 a 的议题族委托后，天枢代他承接（已路由到已承接）、退回形成（已承接到形成中）；再提出、路由后 ic_a 本人承接，天枢代他处置（本层处理，进入已处置）。三条代记事件的记录者是天枢，被代记的人、外部记录 id 与外部确认时刻按请求写入，发生时刻等于记录时刻；回执带被代记的人、外部确认记录与那条议题族委托，用到的是 ic_a 的指派；读投影 `records.open_issues` 给出每一步的状态、推出它的事件与承接人，处置后不再列出；取事件给出记录者与被代记的人。处置的同键重放返回原回执、只有一条事件。
-- #57 MCP 端到端（放在 #62 之后跑，对象都新建）：`world-mcp` 经安装后的命令入口启动，`WORLD_CONTRACT_VERSION=tkos.world/0.2`，以单元里 Agent（`agent_a`）的凭证打真 API；场景是新确认的周期目标下一条已成立的 Mission、其下指派给 IC 的 Task（两条验收条件）与指派给该 Agent 的 Activity。
+- #57 MCP 端到端（放在 #62 之后跑，对象都新建）：`world-mcp` 经安装后的命令入口启动，`WORLD_CONTRACT_VERSION=world/0.2`，以单元里 Agent（`agent_a`）的凭证打真 API；场景是新确认的周期目标下一条已成立的 Mission、其下指派给 IC 的 Task（两条验收条件）与指派给该 Agent 的 Activity。
   - 工具清单恰好是 0.2 Agent 面的五读八写（列对象随 #63 加入，提出问题、路由问题、退回形成随 #61 加入；下面的四读指取对象、取事件、取状态、取上下文，五写指经 MCP 驱动的五个）。
   - 四读：取对象分三组、写明契约版本 0.2；取事件列出经 MCP 记的开始、外部事件与交付；取状态返回经 MCP 写的快照及其来源事件；取上下文只交出包 id、Markdown、覆盖与预算四项，包按 id 在落表的那一行里核对（记录者是 Agent、契约版本 0.2、Markdown 逐字相同）。
   - 五写经 prepare 再 commit，每次写之前重新取对象、目标取 `business` 组：Agent 开始 Activity、记一条以 Activity 与 Task 验收条件（组件形式）为主体的外部事件、写一条以它为来源事件的执行状态快照（带问题组件）、修订 Activity 的执行指令（触及正式块，声明要求人工验收）、交付 Activity，再作为 Owner 的 Agent 开始 Mission。回执与事件的记录者都是 Agent、契约版本 0.2、事件种类逐条对上；Activity 读回已交付、Mission 读回进行中，推出它们的正是这两条事件。
@@ -108,7 +108,7 @@
   - 分页：单元 a 的全部对象按 `limit=7` 顺着 `next_cursor` 取完，顺序与 SQL 一致、不漏不重，每页 7 条、最后一页余数；游标换了筛选、换了凭证或乱写都是 `INVALID_REQUEST`。
   - 拒绝：`unit_id` 与 `domain_id` 同给、`unit_id` 不是责任单元、坏的 `period`、`type`、只给 `external_id`、不认识的参数、`limit` 越界是 `INVALID_REQUEST`；随机或别的 scope 的 `unit_id`、别的 scope 的 `domain_id` 是 `NOT_FOUND`；别的 scope 里按本 scope 的外部系统查不到东西。
   - 外部引用唯一（按各对象的最新修订）：另建一个带同一 `(system, id)` 的 Task、修订另一个 Task 加上它，都是 `INVALID_STATE`，错误信息写出已占用它的对象，prepare 与 commit 两个入口上库快照不变；同一对象的列表里同一对写两次是 `INVALID_REQUEST`。Mission 被指派出新修订后按外部引用仍只查回它一个；Mission 修订去掉它之后，另一个 Task 修订加上它成功，查找随之改指。
-  - 0.1 视图（另一 scope，装 0.1）：0.1 的 CEO 经 HTTP 建一条公司级长期目标（块内引用 Company）与它的一条快照。默认读仍是 0.1 形状（取对象、取快照、取状态都不变）；带 `view=tkos.world/0.2` 时按三组给出：`business` 的键同 0.2（含 #79 的 `projection`，0.1 视图为 null；#93 的 `referenced_by`、`supersedes`；0.2 对象的对象头核对时另核 `business` 的键集合），内容按 0.1 登记（属性、三个块，块类别为 null、没有组件与台账），0.1 的引用读成 0.2 的对象形式（钉定结构补上 `component: null`），`identity` 是按角色解析的 CEO、没有委托，`records` 的生命周期等于 0.1 读到的、推出它的是 0.1 的 `object.created`；最新快照是只读的 `legacy_0_1`（`progress`、`issue`、`artifacts` 三块，生成者是写它的 CEO，没有来源事件，未经确认）。按 id 读快照、取状态（含按时点取到空）都给同一个视图，`version` 参数照常；0.2 对象带不带参数读到的相同；`view` 取别的值是 `INVALID_REQUEST`。列对象在 0.1 的 scope 里列出这三个 0.1 对象，契约版本 0.1，长期目标的生命周期按 0.1。之后 0.1 的 CEO 把长期目标修订一次（#93）：0.1 视图的 `supersedes` 与 `referenced_by` 同 0.1 自己读到的（版本 1 为空、版本 2 钉到版本 1，补上 `component: null`；没有指向它的跨链关系）。
+  - 0.1 视图（另一 scope，装 0.1）：0.1 的 CEO 经 HTTP 建一条公司级长期目标（块内引用 Company）与它的一条快照。默认读仍是 0.1 形状（取对象、取快照、取状态都不变）；带 `view=world/0.2` 时按三组给出：`business` 的键同 0.2（含 #79 的 `projection`，0.1 视图为 null；#93 的 `referenced_by`、`supersedes`；0.2 对象的对象头核对时另核 `business` 的键集合），内容按 0.1 登记（属性、三个块，块类别为 null、没有组件与台账），0.1 的引用读成 0.2 的对象形式（钉定结构补上 `component: null`），`identity` 是按角色解析的 CEO、没有委托，`records` 的生命周期等于 0.1 读到的、推出它的是 0.1 的 `object.created`；最新快照是只读的 `legacy_0_1`（`progress`、`issue`、`artifacts` 三块，生成者是写它的 CEO，没有来源事件，未经确认）。按 id 读快照、取状态（含按时点取到空）都给同一个视图，`version` 参数照常；0.2 对象带不带参数读到的相同；`view` 取别的值是 `INVALID_REQUEST`。列对象在 0.1 的 scope 里列出这三个 0.1 对象，契约版本 0.1，长期目标的生命周期按 0.1。之后 0.1 的 CEO 把长期目标修订一次（#93）：0.1 视图的 `supersedes` 与 `referenced_by` 同 0.1 自己读到的（版本 1 为空、版本 2 钉到版本 1，补上 `component: null`；没有指向它的跨链关系）。
 - #61 Issue（`issues.py`，放在 #63 之后跑，对象都新建）：单元 a 里一条已开始的 Mission（Owner 是 `owner_a`）与它下面指派给 `ic_a` 的 Task；单元里的 Co-Agent（`agent_a`，MF）先记一条每周同步的外部事件，再以它为来源事件写 Mission 的三条执行状态快照，问题组件都在 `issues` 块里，身份是（Mission，组件 id）。
   - 状态表的十三格经 HTTP 各走一条，每步核对回执给出的 Issue 状态与读投影 `records.open_issues`（状态、推出它的事件、当前路由的承接人、已承接的承接人）：MF 提出（未提出→待路由）、MF 路由给人、Mission 的 Owner 改路由（已路由自环，推出它的事件不变）、承接人本人承接、承接人退回（已承接→形成中）、Owner 不带声明再提出（形成中→待路由）、MF 作为路由者退回（已路由→形成中）；六类处置各一条，`no_action_close`、`current_layer_action`、`roll_forward`、`immediate_reopen` 进入已处置、`route_escalate` 回到待路由、`pushback` 进入形成中，事件带 `disposition` 与理由。
   - 事件与回执：每个动作恰好一条 0.2 的 Issue 记录事件，`subject_refs` 是问题组件的组件引用与 Mission 当前版本的对象引用，发生时刻等于记录时刻，路由的 `detail` 写承接人，内容里的引用已钉定；回执不带目标、不改任何对象版本；同键重放返回原回执、只有一条事件。取事件：Mission 的事件列出全部 Issue 事件（带产生它的动作与处置），快照的事件列出指向它组件的那几条。

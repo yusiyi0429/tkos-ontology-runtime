@@ -1,4 +1,4 @@
-"""tkos.world/0.2 的列对象与按外部引用查找（票 #63，契约第 3.4、15.2 节，补 2、42）。
+"""world/0.2 的列对象与按外部引用查找（票 #63，契约第 3.4、15.2 节，补 2、42）。
 
 ``GET /v1/world/objects`` 列本 scope 的 world 对象（业务对象与状态快照；0.2 读侧兼容读 0.1 对象，0.1 对象同样列出，
 对象头写明契约版本），每项给对象头：id、类型、类别、标题、最新版本（修订序号与修订 id，另给对象行的并发版本，写入时作
@@ -112,7 +112,7 @@ def list_objects(conn: Any, ctx: Any, given: dict[str, Any], limit: int, cursor:
                JOIN LATERAL (SELECT protocol_id, contract_version FROM gov_object_protocol_bindings
                               WHERE scope_id=o.scope_id AND object_id=o.object_id
                               ORDER BY binding_version DESC, recorded_at DESC, binding_id DESC LIMIT 1) b ON true
-              WHERE o.scope_id=%s AND b.protocol_id='tkos.world'"""
+              WHERE o.scope_id=%s AND b.protocol_id='world'"""
     params: list[Any] = [ctx.scope_id]
     if domain is not None:
         sql += " AND o.domain_id=%s"

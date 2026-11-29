@@ -29,7 +29,7 @@ class MethodBook(CaseBook):
             'started_at': self.started_at, 'updated_at': now(),
             'matrix_passed': matrix_passed, 'method_api_accepted': accepted,
             'all_selected_scenarios_completed': scenarios_complete,
-            'runtime_acceptance_scope': 'tkos.method/0.1 APIs', 'released': False, 'deployed': False,
+            'runtime_acceptance_scope': 'world.method/0.1 APIs', 'released': False, 'deployed': False,
             'excluded_capabilities': EXCLUDED, 'mandatory_cases': len(MATRIX),
             'mandatory_checks': total_checks, 'passed': passed, 'failed': failed,
             'checks_passed': done_checks, 'not_complete': len(MATRIX) - passed - failed,

@@ -1,4 +1,4 @@
-"""Real HTTP+PG acceptance of the tkos.method/0.4 formal governance chain.
+"""Real HTTP+PG acceptance of the world.method/0.4 formal governance chain.
 
 Happy path and the negative/rollback/replay matrix all run through
 /v1/actions/prepare + /v1/actions. SQL is used only for independent assertions
@@ -703,7 +703,7 @@ def negatives(h, f, flow, ctx):
     scene_id = str(uuid4())
 
     def source_command(actor, version, event):
-        body = {'contract_version': 'tkos.workspace/0.2', 'scene_id': scene_id,
+        body = {'contract_version': 'world.workspace/0.2', 'scene_id': scene_id,
                 'expected_version': version,
                 'idempotency_key': 'acceptance-v04-source-' + uuid4().hex[:20], 'event': event}
         return flow.clients[actor].json('POST', '/v1/workspace-scenes/events', body)

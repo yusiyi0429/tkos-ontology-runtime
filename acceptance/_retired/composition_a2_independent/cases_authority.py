@@ -54,7 +54,7 @@ def signer_negatives(flow,book):
     book.check('A2-08','old_manifest_rejected',True,evidence=proof)
     unknown=Client.command('withdraw_composition_confirmation',{'confirmation_id':ceo_receipt['result']['confirmation_id']},
                            target=flow.target(c1['object_id']))
-    unknown['contract_version']='tkos.contract-a/0.1'
+    unknown['contract_version']='world.contract-a/0.1'
     proof=rejected(flow,'ceo',unknown,'INVALID_REQUEST',422)
     book.check('A2-09','unknown_withdrawal_rejected',True,evidence={**proof,'withdrawal_implemented':False})
     return c1

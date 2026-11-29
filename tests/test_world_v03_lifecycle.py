@@ -1,4 +1,4 @@
-"""tkos.world/0.3 生命周期引擎（world_v03_lifecycle）的纯函数测试，不连数据库：多守卫、合成记录者、分段重放（ADR-0011）。
+"""world/0.3 生命周期引擎（world_v03_lifecycle）的纯函数测试，不连数据库：多守卫、合成记录者、分段重放（ADR-0011）。
 
 由原地升级的可行性验证迁来（原型已删），引擎与登记都换成正式的：0.3 登记取 ``docs/contracts/world-registry-0.3.json``。
 事件带 ``contract_version``；0.2 段由冻结的 0.2 引擎推导，结果按契约 0.3 第 1.3 节映射一次作种子，再按 0.3 登记重放
@@ -533,7 +533,7 @@ def test_a_0_2_row_after_a_0_3_row_fails_closed():
 
 
 def test_an_unknown_or_missing_contract_version_fails_closed():
-    for version in ("tkos.world/0.1", None):
+    for version in ("world/0.1", None):
         with pytest.raises(EraOrder):
             derive03("Task", [created(), ev("world_assign", version=version)])
     unversioned = {key: value for key, value in ev("world_assign").items() if key != "contract_version"}
@@ -545,7 +545,7 @@ def test_a_new_event_is_admitted_only_under_0_3():
     events = history02("Task", "assigned")
     cancel = ev3("world_cancel", by={"parent"})
     assert admit03("Task", events, cancel)["status"] == "cancelled"
-    for version in (V02, "tkos.world/0.1", None):
+    for version in (V02, "world/0.1", None):
         with pytest.raises(EraOrder):
             admit03("Task", events, {**cancel, "contract_version": version})
     with pytest.raises(EraOrder):

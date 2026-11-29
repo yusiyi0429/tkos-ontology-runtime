@@ -51,7 +51,7 @@ BEGIN
     INSERT INTO public.gov_credentials(credential_id,scope_id,principal_id,credential_digest,label,access_level,
                                       expires_at,issued_to,purpose)
         VALUES (v_credential,v_code.scope_id,v_code.principal_id,p_credential_digest,'remote-mcp',
-                v_link.access_level,NULL,v_issued_to,'tkos-world 远程 MCP 登录');
+                v_link.access_level,NULL,v_issued_to,'world 远程 MCP 登录');
     INSERT INTO public.gov_protocol_control_events(scope_id,event_type,detail,actor)
         VALUES (v_code.scope_id,'credential_login_issued',jsonb_build_object('credential_id',v_credential,
             'principal_id',v_code.principal_id,'account_id',v_code.account_id,'client_id',v_code.client_id,

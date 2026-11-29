@@ -54,7 +54,7 @@ class NoticeReader:
     def task_fields(self,row,task_id,version=None):
         data=self._data("task_fields",str(row["import_id"]),version=version)
         binding=data["binding"]
-        if str(task_id)!=data["task_id"] or not binding or binding["protocol_id"]!="tkos.world" or binding["contract_version"]!="tkos.world/0.3":
+        if str(task_id)!=data["task_id"] or not binding or binding["protocol_id"]!="world" or binding["contract_version"]!="world/0.3":
             raise GovernedError("NOT_FOUND")
         status,_=protocol._binding_interpretation(data["profile"],data["registry"],binding)
         if status!="world_v0_3":

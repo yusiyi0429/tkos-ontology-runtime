@@ -23,7 +23,7 @@ proxy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proxy)
 TEMPLATES = ROOT / "deploy" / "world-02" / "proxy-templates"
 
-V02, V03 = "tkos.world/0.2", "tkos.world/0.3"
+V02, V03 = "world/0.2", "world/0.3"
 SCOPE = "5c1d2e3f-4a5b-4c6d-8e7f-90a1b2c3d4e5"
 CEO = "c0c0c0c0-1111-4222-8333-444455556666"
 OPERATOR = "0e0e0e0e-1111-4222-8333-444455556666"
@@ -426,13 +426,13 @@ def test_revise_and_assign_declare_the_version_the_object_is_bound_to_and_so_do_
     assert f"prepare 通过：world_revise_object（{contract}）。" in said
 
 
-@pytest.mark.parametrize("contract", ["tkos.world/0.1", None])
+@pytest.mark.parametrize("contract", ["world/0.1", None])
 def test_an_object_bound_to_another_version_is_refused_before_anything_is_prepared(tmp_path, contract):
     service = Service({MISSION: mission_view(contract=contract), GOAL: goal_view()})
     p, _ = make(tmp_path, service)
-    with pytest.raises(proxy.ProxyError, match=f"契约版本是 {contract}：这个脚本只认 tkos.world/0.2、tkos.world/0.3"):
+    with pytest.raises(proxy.ProxyError, match=f"契约版本是 {contract}：这个脚本只认 world/0.2、world/0.3"):
         p.revise(MISSION, 3, PATCH, SOURCE, "method-dri")
-    with pytest.raises(proxy.ProxyError, match="只认 tkos.world/0.2、tkos.world/0.3"):
+    with pytest.raises(proxy.ProxyError, match="只认 world/0.2、world/0.3"):
         p.assign(MISSION, 3, "method-dri", SOURCE, "method-dri")
     assert service.posts("/v1/actions/prepare") == [] and not (tmp_path / "proxy-state.json").exists()
 
@@ -464,8 +464,8 @@ def test_a_create_whose_given_version_differs_from_the_scopes_is_refused(tmp_pat
     service = Service({MISSION: mission_view(contract=V02), GOAL: goal_view(version=3)})
     p, _ = make(tmp_path, service)
     payload = template("mission-create.json")
-    with pytest.raises(proxy.ProxyError, match="--contract-version 给的是 tkos.world/0.3，scope 里的对象绑定在 "
-                                               "tkos.world/0.2：两者不一致"):
+    with pytest.raises(proxy.ProxyError, match="--contract-version 给的是 world/0.3，scope 里的对象绑定在 "
+                                               "world/0.2：两者不一致"):
         p.create("Mission", "method", payload, SOURCE, "method-dri", V03)
     assert service.posts("/v1/actions/prepare") == []
     p.create("Mission", "method", payload, SOURCE, "method-dri", V02)  # 一致就照常
@@ -473,9 +473,9 @@ def test_a_create_whose_given_version_differs_from_the_scopes_is_refused(tmp_pat
 
 
 def test_a_create_in_a_scope_bound_to_another_version_is_refused(tmp_path):
-    service = Service({MISSION: mission_view()}, items=[{"object_id": GOAL, "contract_version": "tkos.world/0.1"}])
+    service = Service({MISSION: mission_view()}, items=[{"object_id": GOAL, "contract_version": "world/0.1"}])
     p, _ = make(tmp_path, service)
-    with pytest.raises(proxy.ProxyError, match="scope 里的对象绑定在 tkos.world/0.1：这个脚本只认"):
+    with pytest.raises(proxy.ProxyError, match="scope 里的对象绑定在 world/0.1：这个脚本只认"):
         p.create("Company", "method", {"title": "合成公司", "blocks": {}}, SOURCE, "method-dri", V02)
     assert service.posts("/v1/actions/prepare") == []
 
@@ -512,7 +512,7 @@ def test_only_create_takes_a_contract_version_and_only_0_2_or_0_3(tmp_path, caps
     create = ["create", "Mission", "--domain", "method", "--payload", "p.json", "--source", SOURCE, "--for",
               "method-dri"]
     with pytest.raises(SystemExit) as stopped:
-        proxy.main(common + create + ["--contract-version", "tkos.world/0.1"])
+        proxy.main(common + create + ["--contract-version", "world/0.1"])
     assert stopped.value.code == 2 and "invalid choice" in capsys.readouterr().err
     with pytest.raises(SystemExit) as stopped:
         proxy.main(common + ["revise", MISSION, "--base", "3", "--payload", "p.json", "--source", SOURCE, "--for",
@@ -547,7 +547,7 @@ def test_the_local_check_uses_the_models_of_the_declared_version():
     body["params"]["on_behalf_of"] = {"principal_id": DRI, "external_record_id": "tianshu-1",
                                       "external_confirmed_at": "2026-10-15T08:00:00+00:00"}
     local.check(body)
-    with pytest.raises(proxy.ProxyError, match="本地校验不过（tkos.world/0.2 参数模型"):
+    with pytest.raises(proxy.ProxyError, match="本地校验不过（world/0.2 参数模型"):
         local.check({**body, "contract_version": V02})
 
 

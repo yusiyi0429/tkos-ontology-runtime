@@ -8,7 +8,7 @@ This repository owns the TKOS governance Runtime; Clark is maintained separately
 - `src/memory_service_runtime/`: persistent task queue and Worker.
 - `src/memory_service_app/`: FastAPI entry point, configuration, and append-only SQL migrations in `migrations/`.
 - `src/memory_service/` and `src/adapter/`: memory core and Clark compatibility interfaces.
-- `src/world_mcp/` and `src/world_cli/`: the `world-mcp` server and the `world` CLI for tkos.world clients.
+- `src/world_mcp/` and `src/world_cli/`: the `world-mcp` server and the `world` CLI for world clients.
 - `tests/`: Python regressions; `acceptance/`: independent HTTP/database/storage scenarios.
 - `experiments/`: world 0.1 and 0.2 seeding and experiment runners.
 - `docs/`, `contracts/`, and `deploy/`: specifications, API snapshots, and environment-specific deployment tools.

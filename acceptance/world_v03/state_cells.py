@@ -1,4 +1,4 @@
-"""tkos.world/0.3 的状态表逐格（票 #176 场景 7）：按 0.3 登记 ``lifecycles`` 与 ``issue.lifecycle`` 的每一行各走一遍，定义同 0.2
+"""world/0.3 的状态表逐格（票 #176 场景 7）：按 0.3 登记 ``lifecycles`` 与 ``issue.lifecycle`` 的每一行各走一遍，定义同 0.2
 （acceptance/world_v02/state_cells.py，照它复制再改）。
 
 每一行一个新主体（对象，或 Issue 的一个新问题组件），在升级后的演练 scope 里按 0.3 新建、经 HTTP 推到这一行的起始状态，然后
@@ -185,7 +185,7 @@ def state_cells(book, h, w):
         else:
             producer = receipt['result']['event_id']
         check(name('enter'), after == {'status': row['to'], 'event_id': producer} and entered(receipt)
-              and receipt['result']['contract_version'] == 'tkos.world/0.3')
+              and receipt['result']['contract_version'] == 'world/0.3')
 
         replay = flow.commit(right, deepcopy(prepared))
         replayed = replay['receipt_id'] == receipt['receipt_id'] and len(events_of(receipt)) == 1 and read() == after

@@ -254,9 +254,9 @@ def test_unconfirmed_candidates_are_not_authoritative_facts(store, kind):
     protocol_meta = excluded["protocol"]
     assert protocol_meta["registration_status"] == "registered"
     assert protocol_meta["interpretation_status"] == "legacy_v0_2"
-    assert protocol_meta["protocol_id"] == "tkos.legacy-governed"
-    assert protocol_meta["contract_version"] == "tkos.governed/v0.2"
-    assert protocol_meta["method_profile_ref"]["profile_id"] == "urn:tkos:legacy:governed-v0.2"
+    assert protocol_meta["protocol_id"] == "world.legacy-governed"
+    assert protocol_meta["contract_version"] == "world.governed/v0.2"
+    assert protocol_meta["method_profile_ref"]["profile_id"] == "urn:world:legacy:governed-v0.2"
 
 
 def test_new_unconfirmed_draft_keeps_exact_old_effective_revision(store):

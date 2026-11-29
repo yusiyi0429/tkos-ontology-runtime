@@ -7,6 +7,6 @@
               "world_commit_period_goal", "world_commit_mission", "world_confirm_long_term_goal", "world_confirm_period_goal",
               "world_confirm_mission", "world_confirm_mission_core_battle", "world_mark_core_battle"],
   "object_types": ["Company", "Strategy", "ResponsibilityUnit", "LongTermGoal", "PeriodGoal", "Mission", "Task", "Activity", "StateSnapshot"],
-  "readonly_compat": ["tkos.world/0.1"],
+  "readonly_compat": ["world/0.1"],
   "notes": "World 0.1 support registry content; lists only the actions and object types implemented so far."
 }

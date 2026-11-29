@@ -1,13 +1,13 @@
-# tkos.world/0.1 API 独立验收报告
+# world/0.1 API 独立验收报告
 
-2026-09-24，`tkos.world/0.1` 的 API 在本地隔离环境通过独立验收：**12/12 组、248/248 项必需检查、4/4 个环境门槛**，`world_api_accepted: true`。验收钉在提交 `0a6736ac19eca29ad2bca14099792b3d4adac133`：API 进程、迁移、控制面 CLI 与 MCP server 都跑该提交 `git archive` 出的源码。
+2026-09-24，`world/0.1` 的 API 在本地隔离环境通过独立验收：**12/12 组、248/248 项必需检查、4/4 个环境门槛**，`world_api_accepted: true`。验收钉在提交 `0a6736ac19eca29ad2bca14099792b3d4adac133`：API 进程、迁移、控制面 CLI 与 MCP server 都跑该提交 `git archive` 出的源码。
 
 这是合成身份、受控 Agent 输入下的真实 HTTP、PostgreSQL 验收，不含真实模型与 Codex CLI，也不含部署。「通过」只说明契约规定的行为在这份源码上成立。上下文的质量指标（召回、可追溯、预算、确定性）由票 #29 的实验回答。
 
 ## 基线与源码
 
 - 规格：GitHub issue #17（「测试决定」主缝）；本票：issue #27。
-- 契约 `docs/contracts/tkos-world-0.1.md`、world 登记 0.1.4、profile 0.1.5。
+- 契约 `docs/contracts/world-0.1.md`、world 登记 0.1.4、profile 0.1.5。
 - 隔离库以 `ef31b02`（含 method 0.5）为基线新建，迁移到 `0029_method_v05.sql`。world 迁移 `0030` 到 `0036` 作为升级单独应用，两次重复迁移都为空。
 - 冻结检查点见 [world-v01-freeze-checkpoint.md](world-v01-freeze-checkpoint.md)，列出以下文件的逐个 SHA256：
   - 相对基线改动过的 26 个 `src/` 文件；

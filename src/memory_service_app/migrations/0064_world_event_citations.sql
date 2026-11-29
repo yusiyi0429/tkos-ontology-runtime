@@ -66,7 +66,7 @@ CREATE TRIGGER index_citations AFTER INSERT ON gov_world_events
     FOR EACH ROW EXECUTE FUNCTION gov_world_event_index_citations();
 
 SELECT set_config('app.gov_control_plane', 'on', true);
-SELECT set_config('app.runtime_write_capability', 'tkos-runtime-a1', true);
+SELECT set_config('app.runtime_write_capability', 'world-runtime-a1', true);
 INSERT INTO gov_world_event_citations (scope_id, event_id, cited_event_id)
 SELECT DISTINCT e.scope_id, e.event_id, ref->>'event_id'
   FROM gov_world_events e

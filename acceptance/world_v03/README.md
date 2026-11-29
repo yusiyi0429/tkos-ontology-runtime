@@ -1,8 +1,8 @@
-# tkos.world/0.3 独立 API 验收矩阵
+# world/0.3 独立 API 验收矩阵
 
 合成身份的真实 HTTP／PostgreSQL 验收（票 #176）：真 API 进程、隔离库、控制面命令、prepare 与 commit 驱动每个动作。业务成功只来自 `/v1/actions/prepare` 与 `/v1/actions`；SQL 只用于播种身份、独立核对与回滚的数据库探针；原地升级用控制面命令 `world-control upgrade-world`（经安装后的命令入口）。每个拒绝用例都在它能到达的入口上核对 scope 的库快照不变。不运行真实模型。
 
-参照 0.2 的独立矩阵（`acceptance/world_v02/`，锁版时的执行记录，本目录只导入它的安装函数，不改它）。契约以 `docs/contracts/tkos-world-0.3.md` 为准，原地升级以 ADR-0011 为准。是否锁版按登记的 `status` 判（`frozen` 为已锁版），钉定的修订与哈希一律从 `docs/contracts/world-profile-0.3.json` 与登记读，不写死。
+参照 0.2 的独立矩阵（`acceptance/world_v02/`，锁版时的执行记录，本目录只导入它的安装函数，不改它）。契约以 `docs/contracts/world-0.3.md` 为准，原地升级以 ADR-0011 为准。是否锁版按登记的 `status` 判（`frozen` 为已锁版），钉定的修订与哈希一律从 `docs/contracts/world-profile-0.3.json` 与登记读，不写死。
 
 ## 判定规则
 
@@ -32,7 +32,7 @@
 11. `agent_face`（#175）：MCP 设 `auto`，工具清单是登记 `agent_face` 的五读八写（升级后另有锁版契约之外的读，清单是 `agent_face.py` 的 `BEYOND`：事件检索 `world_find_events`，#201、ADR-0012；等我记的门 `world_pending_gates`，#204、ADR-0013；以及之后各票加的读），升级前写入声明 0.2、升级后 0.3，读到升级前的状态，执行 Agent 交付即关闭；命令行设 `auto` 读写都是 0.3；写死 0.2 的命令行写外部事件 `PROTOCOL_WRITE_DISABLED`、MCP 开始 `PROTOCOL_BINDING_CONFLICT`，库快照不变。
 12. `state_cells`：0.3 状态表 73 行逐格（照 0.2 的走法复制再改：一行可以带多个守卫、重开与确认治理点变更是 `self_or_parent`、Task 开始与确认治理点变更前先确认计划、确认 Task 改动前先改工作结果），每个动作第一次出现时另核错期望版本、目标不是最新修订、内容引用不存在的版本。
 13. `replay`：0.3 的命令同键重放返回原回执、同键不同请求 `IDEMPOTENCY_CONFLICT`、记录者失去指派后重放被拒；升级前提交的 0.2 命令（开始、三条验收通过、三条退回）升级后同键重放返回原回执、不写第二条；代记的那条在委托被 0.3 撤销后被拒。
-14. `regression`：一直留在 0.2 的对照 scope 照常接受 0.2 的写入（含验收通过、退回）、照旧按 0.2 读、拒绝 0.3 的请求。0.1 的写入已退役（#245）：控制面给对照 scope 装 0.1 的 world profile 被拒（`PROTOCOL_NOT_SUPPORTED`，信息说 0.1 已退役、改用 `tkos.world/0.3`），控制面各表与库快照不变；对照 scope 与演练 scope 上声明 `tkos.world/0.1` 的建对象与修订（含不存在的目标），prepare 与 commit 都拿到同一个答复：409 `PROTOCOL_NOT_SUPPORTED`，信息说 0.1 不再接受、改用 `tkos.world/0.3`，库快照不变；不带凭证、带假凭证仍是 401。同库回归时另核 0.2 验收留下的 0.1 scope：声明 0.1 的建对象与修订、声明 0.3 的修订都拿到同一个退役答复，声明 0.3 的建对象 409 `PROTOCOL_NOT_SUPPORTED`（这个域没启用 0.3），库快照不变；`upgrade-world` 拒它（`PROTOCOL_NOT_SUPPORTED`，创建策略不默认 0.2），什么都不写；它的绑定都是 0.1，取对象与取事件读回与锁版副本逐字相同。新建库上没有这个 scope，这三条为空真，报告的「未验证」写明。开跑前已有 scope 的行跑完后逐个对得上，给了 `--regress-reads` 时再逐个比锁版副本升级前读回的取对象与取事件。
+14. `regression`：一直留在 0.2 的对照 scope 照常接受 0.2 的写入（含验收通过、退回）、照旧按 0.2 读、拒绝 0.3 的请求。0.1 的写入已退役（#245）：控制面给对照 scope 装 0.1 的 world profile 被拒（`PROTOCOL_NOT_SUPPORTED`，信息说 0.1 已退役、改用 `world/0.3`），控制面各表与库快照不变；对照 scope 与演练 scope 上声明 `world/0.1` 的建对象与修订（含不存在的目标），prepare 与 commit 都拿到同一个答复：409 `PROTOCOL_NOT_SUPPORTED`，信息说 0.1 不再接受、改用 `world/0.3`，库快照不变；不带凭证、带假凭证仍是 401。同库回归时另核 0.2 验收留下的 0.1 scope：声明 0.1 的建对象与修订、声明 0.3 的修订都拿到同一个退役答复，声明 0.3 的建对象 409 `PROTOCOL_NOT_SUPPORTED`（这个域没启用 0.3），库快照不变；`upgrade-world` 拒它（`PROTOCOL_NOT_SUPPORTED`，创建策略不默认 0.2），什么都不写；它的绑定都是 0.1，取对象与取事件读回与锁版副本逐字相同。新建库上没有这个 scope，这三条为空真，报告的「未验证」写明。开跑前已有 scope 的行跑完后逐个对得上，给了 `--regress-reads` 时再逐个比锁版副本升级前读回的取对象与取事件。
 
 ## 没有驱动的路径与口径
 

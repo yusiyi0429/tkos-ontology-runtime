@@ -96,7 +96,7 @@ def verify(root: Path, load: bool) -> dict:
     if (manifest.get("schema_version"), manifest.get("os"), arch,
             manifest.get("component_count"), manifest.get("contains_clark"),
             manifest.get("contains_secrets"), manifest.get("contains_database_dump")) != (
-            "tkos.offline-bundle/2", "linux", arch, len(COMPONENTS), False, False, False):
+            "world.offline-bundle/2", "linux", arch, len(COMPONENTS), False, False, False):
         raise RuntimeError("BUNDLE_HEADER_MISMATCH")
     if arch not in {"amd64", "arm64"} or set(manifest.get("components", {})) != COMPONENTS or not all(
             isinstance(recorded.get("aliases"), list) for recorded in manifest["components"].values()):

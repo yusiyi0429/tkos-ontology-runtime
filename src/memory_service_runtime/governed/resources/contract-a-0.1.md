@@ -4,7 +4,7 @@
 
 业务范围保持统一核心＋一个业务域先落地；第二个模拟参与域用于验证公司组合。规则与验收由 Codex 负责，契约校验工具和后续 Runtime 实现由 Kimi Code 开发，Clark 伙伴负责业务应用。
 
-前置依据：[六项治理研究](../tkos-runtime-governance-research-20260910/研究结论与技术决策.md)、[Method 评估](../tkos-method-runtime-review-20260910/评估与推进方案.md)。本机 Runtime HEAD `3cd9109d726a9a9069a7960a2f2665ce677785d2`、Clark HEAD `82a94e0a60d6fc946029710288eec77f84bcd3e3`；两者均有既有未提交修改，本轮不覆盖。部署状态未检查。
+前置依据：[六项治理研究](../world-runtime-governance-research-20260910/研究结论与技术决策.md)、[Method 评估](../tkos-method-runtime-review-20260910/评估与推进方案.md)。本机 Runtime HEAD `3cd9109d726a9a9069a7960a2f2665ce677785d2`、Clark HEAD `82a94e0a60d6fc946029710288eec77f84bcd3e3`；两者均有既有未提交修改，本轮不覆盖。部署状态未检查。
 
 ## 1. 本包固定的规则和实验假设
 
@@ -57,11 +57,11 @@ A3 第一批只支持正常交接；替岗、暂停、正式调整等未实现�
 
 Profile 安装与 namespace 策略是受控初始化／管理操作。本包不开放任何用户都能改绑现有对象、声明正式 Profile 或恢复旧写入的公共 API。演练基础身份与协议配置可受控初始化；签认、组合生效和交付结果必须通过真实业务 API 产生。
 
-本包 ProfileCore 以 `action_contract_ref={contract_id:"tkos.contract-a", revision:"0.1", content_sha256}` 绑定本主契约的确切内容；content_sha256 为本文件原始 UTF-8 字节 SHA256，本机路径不进入核心。Profile 的来源清单还保留观察到的视觉工件摘要与表定位信息。仅生成引用不代表已安装或正式批准；后续改规则须发布新的契约／Profile 版本，不能修改旧版本再沿用旧 hash。
+本包 ProfileCore 以 `action_contract_ref={contract_id:"world.contract-a", revision:"0.1", content_sha256}` 绑定本主契约的确切内容；content_sha256 为本文件原始 UTF-8 字节 SHA256，本机路径不进入核心。Profile 的来源清单还保留观察到的视觉工件摘要与表定位信息。仅生成引用不代表已安装或正式批准；后续改规则须发布新的契约／Profile 版本，不能修改旧版本再沿用旧 hash。
 
 ### 3.2 新旧请求共存
 
-新增请求字段拟为 `contract_version="tkos.contract-a/0.1"`，其作用是声明客户端理解的动作格式。它不决定服务端对象实际归属。
+新增请求字段拟为 `contract_version="world.contract-a/0.1"`，其作用是声明客户端理解的动作格式。它不决定服务端对象实际归属。
 
 | 请求情况 | 处理 |
 | --- | --- |
@@ -109,7 +109,7 @@ Submission 至少包含本域结果标准、结构化 PDO 与 `missions[]` 定�
 ### 4.2 CompositionManifest 的最小字段
 
 ```text
-manifest_schema_version = "tkos.composition-manifest/0.1"
+manifest_schema_version = "world.composition-manifest/0.1"
 scope_id, company_id, round_id, period_id
 method_profile_ref = {profile_id, revision, canonical_hash}
 member_set_version, input_set_version
@@ -120,7 +120,7 @@ binding_dependencies[] = {dependency_id, relation_type, source_ref,
                           constraint:{kind,resource_id,period_id,unit,required,available}}
 judgments = {coverage, coherence, feasibility, tradeoff}
 required_signers[] = {principal_id, assignment_id, responsibility_role}
-hash_scheme = "tkos-json-v1"
+hash_scheme = "world-json-v1"
 manifest_hash
 ```
 

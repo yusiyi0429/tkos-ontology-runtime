@@ -38,7 +38,7 @@ def api_identity_checks() -> list[str]:
                 assert "set_config" not in statements[1].lower()
 
     for label, old, capability in (("old_no_capability", True, None), ("old_empty_capability", True, ""),
-                                   ("current_observes_capability_without_setting_it", False, "tkos-runtime-a1")):
+                                   ("current_observes_capability_without_setting_it", False, "world-runtime-a1")):
         row = {**base, "runtime_write_capability": capability}
         assert observe(row, old=old) == row
         checks.append("api_identity_" + label)
@@ -46,7 +46,7 @@ def api_identity_checks() -> list[str]:
                  ("bypassrls", {**base, "rolbypassrls": True}),
                  ("database_owner", {**base, "is_db_owner": True}),
                  ("changed_session_role", {**base, "session_user": "synthetic_other"}),
-                 ("old_capability", {**base, "runtime_write_capability": "tkos-runtime-a1"}),
+                 ("old_capability", {**base, "runtime_write_capability": "world-runtime-a1"}),
                  ("missing_role_row", None)]
     for label, row in negatives:
         try:
@@ -61,7 +61,7 @@ def api_identity_checks() -> list[str]:
 def revision_page_checks() -> list[str]:
     from .read_projection_cases import _metadata, _validate_revision_page
 
-    expected = {"protocol_id": "tkos.contract-a", "contract_version": "tkos.contract-a/0.1",
+    expected = {"protocol_id": "world.contract-a", "contract_version": "world.contract-a/0.1",
                 "binding_version": 1, "record_origin": "synthetic",
                 "method_profile_ref": {"profile_id": "synthetic-profile", "revision": "fixed-v1", "canonical_hash": "a" * 64}}
     metadata = {**expected, "registration_status": "registered", "interpretation_status": "contract_a_metadata_read_only"}
@@ -77,7 +77,7 @@ def revision_page_checks() -> list[str]:
     missing = deepcopy(page)
     del missing["protocol"]  # Correct row metadata cannot rescue a missing envelope.
     wrong_envelope = deepcopy(page)
-    wrong_envelope["protocol"]["protocol_id"] = "tkos.legacy-governed"
+    wrong_envelope["protocol"]["protocol_id"] = "world.legacy-governed"
     wrong_profile = deepcopy(page)
     wrong_profile["protocol"]["method_profile_ref"]["canonical_hash"] = "b" * 64
     wrong_owner = deepcopy(page)

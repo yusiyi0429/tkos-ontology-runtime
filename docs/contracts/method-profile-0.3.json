@@ -1,6 +1,6 @@
 {
-  "profile_core_schema_version": "tkos.method-profile/0.3",
-  "profile_id": "urn:tkos:method:m1a-m1b",
+  "profile_core_schema_version": "world.method-profile/0.3",
+  "profile_id": "urn:world:method:m1a-m1b",
   "revision": "0.3.0",
   "display_name": "Anchor and Agent intake 2026-09-15",
   "record_origin": "synthetic",
@@ -9,9 +9,9 @@
   "m1a_source_revision": 21,
   "m1b_source_revision": 837,
   "action_contract_ref": {
-    "contract_id": "tkos.method",
+    "contract_id": "world.method",
     "revision": "0.3",
-    "content_sha256": "17f0896993ac91bf232aa8d60de618ccec9b61b1d81fa68f815414943574381d"
+    "content_sha256": "5a1f5f97f02ada857c1550fd3353273c1806963f2d974125d34f5a14ce0701dc"
   },
-  "canonical_hash": "c29044dcace33e33030f634485d0d471b41925fe2a648874e7f8488a710f4087"
+  "canonical_hash": "cd5c302967ad78eb6e1627cafac14faac4a0bd78a0402ee41e6a6116bc0a4ab2"
 }

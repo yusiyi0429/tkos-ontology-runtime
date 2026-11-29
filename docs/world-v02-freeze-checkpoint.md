@@ -3,8 +3,8 @@
 - 锁版日期：2026-09-30（#86；ADR-0009 的「锁版记录」）
 - 时间（UTC）: 2026-09-30T09:15:07Z
 - 钉定提交: `c26253433fec8f9ab12b5a7842c38c66552c8505`（分支 `world/0.2-lock`）。本页在其后的提交里写，没有改任何钉定文件
-- profile：`urn:tkos:world` 修订 0.2.0，结构版本 `tkos.world-profile/0.2`，显示名 `World 0.2 business world model 2026-09-30`，`canonical_hash` `a0ab401d435353bc21748ba955cc5c1629e119b3533cb3494eaaa6dc0f9a57b6`
-- 登记：`tkos.world-registry` 0.2.0，`status: frozen`
+- profile：`urn:world` 修订 0.2.0，结构版本 `world-profile/0.2`，显示名 `World 0.2 business world model 2026-09-30`，`canonical_hash` `66bd6ddde5310d938b382d09aeb1df10aa4ec69e701801c2c4838a281c82010c`
+- 登记：`world-registry` 0.2.0，`status: frozen`
 - 迁移：`0039_world_v02.sql` 冻结，之后不可重写
 - 验收：验证门 2026-09-30 跑完，已跑的各项全部通过；A1 完整 runner、A2、A3 未重跑，默认库未重建（见最后一节）；0.2 独立矩阵钉在 `7cda4d5`（分支 `world/0.2-gate`，只比 `a790d19` 多了验收跑器的钉提交开关，钉定文件逐字节未变）写出 `world_v02_accepted: true`
 
@@ -14,13 +14,13 @@
 
 | 文件 | SHA256 |
 |---|---|
-| `docs/contracts/tkos-world-0.2.md` | `aac8b40d6f3310d55667dfc41f3225fb95f6649495c6c919f3a8ef694e7dc6ef` |
-| `docs/contracts/world-registry-0.2.json` | `1d5731ce51596d932be1e4fdff8a6c62c9f5bd64b48f11aa7fc36081ac729d1d` |
-| `docs/contracts/world-profile-0.2.json` | `2840ca2debaf50b69452c0c8a33ba94908c77db20dc0c1319615cb4801e4a1a9` |
-| `docs/runtime-world-support-0.2.json` | `0ec325a1a1e3afc4a305b2f40d3457863b512831987160b394d9dc960865a389` |
-| `src/memory_service_app/migrations/0039_world_v02.sql` | `659802a93ef27e5674ea1d8ec5e68452ab98b1101d584b092be105816a1c527a` |
-| `src/memory_service_runtime/governed/resources/world-registry-0.2.json` | `1d5731ce51596d932be1e4fdff8a6c62c9f5bd64b48f11aa7fc36081ac729d1d` |
-| `src/memory_service_runtime/governed/world_v02_profile.py` | `1c0c783d1a597be70348264d2ff42830a56f182191e22071d629daaa3fb04617` |
+| `docs/contracts/world-0.2.md` | `0654e530c4425dc21feb9b5f631d5f298e728983a8c74fa6c797fce0c79a0d61` |
+| `docs/contracts/world-registry-0.2.json` | `b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480` |
+| `docs/contracts/world-profile-0.2.json` | `ee069a963daf9d3601e8f6b7ae4623da9f7066dda523dd3c2575342387e81f1c` |
+| `docs/runtime-world-support-0.2.json` | `9d22609f413b9bfeacabc5ad362ecd86a723b4f72dc6f7e9e9eb9c13c8326c78` |
+| `src/memory_service_app/migrations/0039_world_v02.sql` | `82728ebf84195cf72253d9e30f076f4be251ad5b4af92f82a957c4c4e710cccc` |
+| `src/memory_service_runtime/governed/resources/world-registry-0.2.json` | `b1b430ecae68774c4f1a11dc5bf15a10e3c03eb670b660ee5144623d596b6480` |
+| `src/memory_service_runtime/governed/world_v02_profile.py` | `d1de3aff3d630ad721659cf0d103c486d72b8664a136f413ed67ca55f5f19831` |
 
 ## 待决项的最终落稿
 
@@ -89,7 +89,7 @@
 4. 升级后 `db-admin verify`：80 表、51 张 gov 表 FORCE RLS、应用角色无特权。
 5. API、Worker 在新镜像上 running 且 healthy，PostgreSQL、MinIO 仍是 v0.5.0 的基础镜像。
 6. 升级前的对象、证据原始字节（逐字节相同）与回执（`committed`）用升级前签发的凭证仍可读。
-另外三项：world 0.1 的 Company 与事件用升级前的凭证可读，事件行都读作 `tkos.world/0.1`；用升级前的凭证再跑一遍冒烟，9 项全过（Company 已存在，建对象那一步按脚本改为取已有的）；新镜像里 `/opt/world-ontology/docs` 的 0.2 契约、登记、profile 与支持登记的 SHA256 与本页钉定的一致。第 6 项第一次核对失败，是测试脚本把回执响应（`{receipt, effects}`）当成了回执本身，改正后重跑通过，不是产品问题。临时栈、数据卷与目录已清理。只在 arm64 上做了，amd64 没做。
+另外三项：world 0.1 的 Company 与事件用升级前的凭证可读，事件行都读作 `world/0.1`；用升级前的凭证再跑一遍冒烟，9 项全过（Company 已存在，建对象那一步按脚本改为取已有的）；新镜像里 `/opt/world-ontology/docs` 的 0.2 契约、登记、profile 与支持登记的 SHA256 与本页钉定的一致。第 6 项第一次核对失败，是测试脚本把回执响应（`{receipt, effects}`）当成了回执本身，改正后重跑通过，不是产品问题。临时栈、数据卷与目录已清理。只在 arm64 上做了，amd64 没做。
 
 **A1、A2、A3 没有完整重跑的原因（读代码判断，未实跑）。**
 - A1：完整 runner 要 2026-09-10 那一轮的输入：导出的旧源码（`/tmp/tkos-a1-legacy-3cd9109d` 已不在）、迁移到 0017 的旧历史库与 preupgrade 证据、worker-r2 切换报告、带 P1 的最终 wheel、仓外的契约包文件；README 说明它由 root 按轮次执行、是那一轮的执行记录。只跑了不访问数据库的三项。

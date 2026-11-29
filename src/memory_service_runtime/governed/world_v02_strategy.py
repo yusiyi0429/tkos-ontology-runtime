@@ -1,4 +1,4 @@
-"""tkos.world/0.2 Strategy 的一轮（契约第 10.1、12 节，决 13，补 20、21）：谁被指定、谁的 Agreement 还算数。
+"""world/0.2 Strategy 的一轮（契约第 10.1、12 节，决 13，补 20、21）：谁被指定、谁的 Agreement 还算数。
 
 Strategy 的生命周期段、开轮与写回由生命周期引擎按登记推导（world_v02_lifecycle）；引擎只按记录者类别与守卫事实判，
 不知道本轮指定了谁。本模块按记录顺序重放 Strategy 自己的事件，算出当前的一轮，供服务判记录者类别 ``designated``

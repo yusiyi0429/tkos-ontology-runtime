@@ -12,7 +12,9 @@
 
 改完以后按链重算钉定值，直到不再变化：
 - 某个文件的内容变了，仓库里写着它旧 sha256 的地方都换成新值；
-- 带顶层 canonical_hash 的 JSON（profile），按 canon.digest_excluding 重算，旧值全仓库替换。
+- 带顶层 canonical_hash 的 JSON（profile），按 canon.digest_excluding 重算，旧值全仓库替换；
+- DERIVED 里按内容算的值（旧版 profile 的 canonical_hash、存档请求的自摘要、两份实验批准的内容哈希），
+  声明值与算出值不同就全仓库替换。注意：实验批准的哈希换成重算值，等于把 DRI 的批准记录跟着改了名。
 """
 from __future__ import annotations
 
@@ -77,6 +79,17 @@ GROUPS: dict[str, list[Rule]] = {
         (r"tkos-world02", "world02"),
         (r"tkos_memory_test_", "world_test_"),
     ],
+    # 协议、契约与 schema id、规范化方案、URN、库内 GUC 值与契约文件名；钉定文件只在本组整体改
+    "protocol": [
+        (r"tkos\.world", "world"),
+        (r"TKOS\.WORLD", "WORLD"),
+        (r"tkos\.", "world."),
+        (r"tkos-json-v1", "world-json-v1"),
+        (r"urn:tkos:world(?![\w-])", "urn:world"),
+        (r"urn:tkos:", "urn:world:"),
+        (r"tkos-runtime-a1", "world-runtime-a1"),
+        (r"(?<![\w-])tkos-(world|method|workspace|contract-a)-(?=\d+\.\d|\$|\{)", r"\1-"),
+    ],
 }
 
 # 归某一组整体改的路径：只在开了那一组时处理，并且一次套上全部各组的规则。
@@ -102,6 +115,32 @@ PROTECT = re.compile(
     r"|DEV_PIN|MODE|MODEL_MOCK|SEARCH_PROVIDER|PERSIST|DATA_DIR|RUNTIME_ENABLED|RUNTIME_BASE_URL"
     r"|RUNTIME_CLARK_ORIGIN|RUNTIME_IDENTITIES_FILE|ACCESS_PASSWORD|ACCESS_SECRET)\b|\btkos_runtime_session\b")
 HEX64 = re.compile(r"\b[0-9a-f]{64}\b")
+
+# 不是文件 sha256、而是按内容算出来的钉定值：各打印一行「声明值 算出值」。在子进程里跑，每轮重新 import。
+DERIVED = r'''
+import copy, importlib.util, re, sys
+from pathlib import Path
+sys.path[:0] = ["src", "tests", "tests/protocol_a1", "."]
+from memory_service_runtime.governed import canon, profile
+pinned = re.search(r'LEGACY_PROFILE_CANONICAL_HASH == \(\s*"([0-9a-f]{64})"\)',
+                   Path("tests/protocol_a1/test_profile_model.py").read_text()).group(1)
+print(pinned, profile.LEGACY_PROFILE_CANONICAL_HASH)
+spec = importlib.util.spec_from_file_location("matrix", "tests/protocol_a1/test_protocol_matrix.py")
+matrix = importlib.util.module_from_spec(spec); spec.loader.exec_module(matrix)
+stored = copy.deepcopy(matrix.STORED_RECORD_REQUEST); declared = stored.pop("digest")
+print(declared, canon.digest(stored))
+from experiments.world_v01 import gold as g1
+from experiments.world_v02 import gold as g2
+for g in (g1, g2):
+    answers, other = g._read(g.GOLD)
+    print(answers["approval"]["content_sha256"], g.content_sha256(answers, other))
+'''
+
+
+def derived() -> list[tuple[str, str]]:
+    out = subprocess.run([sys.executable, "-c", DERIVED], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    pairs = [line.split() for line in out.splitlines() if line.strip()]
+    return [(a, b) for a, b in pairs]
 
 
 def tracked() -> list[str]:
@@ -219,6 +258,10 @@ def main(argv: list[str]) -> int:
             pair = canonical_hash(p)
             if pair and pair[0] != pair[1] and p not in stale_canon:
                 replace_everywhere(texts, pair[0], pair[1])
+                changed = True
+        for declared, computed in derived():
+            if declared != computed:
+                replace_everywhere(texts, declared, computed)
                 changed = True
         for p in paths:
             now = sha(p)

@@ -1,6 +1,6 @@
-"""world-mcp 的 tkos.world/0.2 Agent 面（票 #57，契约第 9.3 节、登记 agent_face）。
+"""world-mcp 的 world/0.2 Agent 面（票 #57，契约第 9.3 节、登记 agent_face）。
 
-WORLD_CONTRACT_VERSION=tkos.world/0.2 时启用。读与 0.1 是同样四个端点：HTTP 面按对象绑定的契约版本出形状，
+WORLD_CONTRACT_VERSION=world/0.2 时启用。读与 0.1 是同样四个端点：HTTP 面按对象绑定的契约版本出形状，
 0.2 对象分 business、identity、records 三组，读请求本身不带契约版本。写是契约第 9.3 节 Agent 面的八个动作：
 记外部事件（含更正）、写状态快照、修订、开始（Mission 作为 Owner 的 Agent，Activity 作为其责任人）、交付（Activity
 作为其责任人），以及提出问题、路由问题、退回形成（#61，作为 MF 即在主受影响对象所在域持 AGENT 的 Agent；以 issue_ref
@@ -21,7 +21,7 @@ from typing import Any
 from .read_content import COMPONENT, REF
 from .server import _KEY, _OBJECT_ID, _READS, TOOLS as TOOLS_V01, Face, _schema
 
-CONTRACT_VERSION = "tkos.world/0.2"
+CONTRACT_VERSION = "world/0.2"
 
 _DECLARATION = {"type": ["object", "null"], "description": "写入声明三项：scene（任一业务对象的对象形式引用 <id>@<版本>）、"
                 "trigger（触发事件的文字）、human_acceptance（{required, acceptor}）。Agent 写入必须带齐，缺一项由 HTTP 面拒绝。"}
@@ -136,5 +136,5 @@ READS = {**_READS, "world_list_objects": ("GET", "/v1/world/objects", (
     "unit_id", "domain_id", "type", "period", "external_system", "external_id", "limit", "cursor"))}
 
 FACE = Face(CONTRACT_VERSION, TOOLS, READS, REF, COMPONENT,
-            "tkos.world/0.2 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
+            "world/0.2 业务世界：五读（取对象、取上下文、取事件、取状态、列对象）八写（记外部事件、写状态快照、修订、"
             "开始、交付、提出问题、路由问题、退回形成），写入须带三项声明。回答「为什么」按主干逐层引到公司。")

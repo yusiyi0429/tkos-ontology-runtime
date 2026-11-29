@@ -1,4 +1,4 @@
-# tkos.method/0.3 — Anchor 与 Agent 立项契约
+# world.method/0.3 — Anchor 与 Agent 立项契约
 
 冻结日期：2026-09-15。0.1、0.2 的解释、绑定和历史回执保持不变。仅新隔离 scope 显式启用；跨版本采用不在本轮。
 

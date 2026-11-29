@@ -25,7 +25,7 @@ def task():
                 }],
             }}],
         },
-        "protocol": {"contract_version": "tkos.world/0.3"},
+        "protocol": {"contract_version": "world/0.3"},
     }
 
 

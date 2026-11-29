@@ -73,14 +73,14 @@ def _rebind_company(scope: str) -> str:
     """装 0.3 的 profile（控制面，核契约与登记字节），把 Company 追加绑定到 0.3；返回它的 id。"""
     contracts = DOCS / "contracts"
     _run(control.install_profile, scope_id=scope, profile_json=str(contracts / "world-profile-0.3.json"),
-         contract_file=str(contracts / "tkos-world-0.3.md"), world_registry_file=str(contracts / "world-registry-0.3.json"))
+         contract_file=str(contracts / "world-0.3.md"), world_registry_file=str(contracts / "world-registry-0.3.json"))
     content = world_v03_profile.content()
     with control._connect() as conn:
         control._begin(conn, scope)
         company = conn.execute("SELECT object_id::text AS object_id FROM gov_objects WHERE scope_id=%s"
                                " AND object_type='Company'", (scope,)).fetchone()["object_id"]
         protocol.insert_binding(conn, scope, company, {
-            "protocol_id": "tkos.world", "contract_version": V03, "profile_id": content["profile_id"],
+            "protocol_id": "world", "contract_version": V03, "profile_id": content["profile_id"],
             "profile_revision": content["revision"], "profile_canonical_hash": content["canonical_hash"],
             "record_origin": "synthetic"}, registered_by="test-before-the-upgrade", binding_version=2)
     return company
@@ -173,7 +173,7 @@ def test_the_dry_run_matches_the_feasibility_counts(world):
     assert {item["object_type"]: item["count"] for item in dry["states"] if item["from_status"] is None} == {
         "Company": 1, "ResponsibilityUnit": 1}
     assert dry["objects"] == len(dry["mapping"]) == sum(DRY_RUN.values()) + 2
-    assert dry["not_rebound"] == {"tkos.world/0.1": 0, V03: 0}
+    assert dry["not_rebound"] == {"world/0.1": 0, V03: 0}
 
 
 def test_a_dry_run_writes_nothing(world):
@@ -189,7 +189,7 @@ def test_the_upgrade_counts_what_the_dry_run_computed_and_records_one_control_ev
     assert {key: report[key] for key in COUNTS} == {key: world.dry_again[key] for key in COUNTS}
     assert report["dry_run"] is False and "mapping" not in report
     # 升级前已经绑在 0.3 的 Company 跳过，只计数
-    assert (report["objects"], report["not_rebound"]) == (world.dry["objects"] - 1, {"tkos.world/0.1": 0, V03: 1})
+    assert (report["objects"], report["not_rebound"]) == (world.dry["objects"] - 1, {"world/0.1": 0, V03: 1})
     assert world.company not in {item["object_id"] for item in world.dry_again["mapping"]}
     assert {item["object_type"]: item["count"] for item in report["states"] if item["from_status"] is None} == {
         "ResponsibilityUnit": 1}
@@ -247,8 +247,8 @@ def test_the_whole_scope_is_switched_to_0_3(world):
         for domain_id in world.ids["domains"].values():
             content = protocol.creation_policy(conn, scope, domain_id)["content"]
             assert (content["default_contract_version"], content["default_profile_ref"]["revision"]) == (V03, "0.3.0")
-        support_03 = protocol.current_registry(conn, scope, "tkos.world", V03)["content"]
-        support_02 = protocol.current_registry(conn, scope, "tkos.world", V02)["content"]
+        support_03 = protocol.current_registry(conn, scope, "world", V03)["content"]
+        support_02 = protocol.current_registry(conn, scope, "world", V02)["content"]
     activation = {row["domain_id"]: row["content"] for row in _owner_rows(
         scope, """SELECT DISTINCT ON (domain_id) domain_id::text AS domain_id, content FROM gov_activation_policies
                    WHERE scope_id=%s ORDER BY domain_id, policy_seq DESC""")}
@@ -280,7 +280,7 @@ def test_a_scope_that_is_not_on_0_2_is_refused(monkeypatch):
     for dry_run in (True, False):
         with pytest.raises(control.ControlError) as refused:
             _upgrade(scope, dry_run=dry_run)
-        assert refused.value.code == "PROTOCOL_NOT_SUPPORTED" and "tkos.legacy-governed" in refused.value.message
+        assert refused.value.code == "PROTOCOL_NOT_SUPPORTED" and "world.legacy-governed" in refused.value.message
     assert _footprint(scope) == before
 
 

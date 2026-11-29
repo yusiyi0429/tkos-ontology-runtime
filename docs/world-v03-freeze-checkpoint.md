@@ -3,8 +3,8 @@
 - 锁版日期：2026-10-15（#177；ADR-0011 的「锁版记录」，做法照 ADR-0009）
 - 时间（UTC）: 2026-10-14T17:59:01Z
 - 钉定提交: `4b7813f5c466b692543b0274f024f3a010fd8a33`（分支 `world/0.3`）。本页在其后的提交里写，没有改任何钉定文件
-- profile：`urn:tkos:world` 修订 0.3.0，结构版本 `tkos.world-profile/0.3`，显示名 `World 0.3 business world model 2026-10-15`，`canonical_hash` `cdf2e8cee4c5b2b9a762f4cd54fd48e760a8be5ccaa64b40ac05729203ae7e7d`
-- 登记：`tkos.world-registry` 0.3.0，`status: frozen`
+- profile：`urn:world` 修订 0.3.0，结构版本 `world-profile/0.3`，显示名 `World 0.3 business world model 2026-10-15`，`canonical_hash` `87a8af3381fcd1ec31d7db609d88fb2ade9af94423c6f1184707f71d4e3850ec`
+- 登记：`world-registry` 0.3.0，`status: frozen`
 - 迁移：`0041_world_v03.sql` 冻结，之后不可重写
 - 验收：验证门 2026-10-15 在钉定提交的干净检出上跑完，已跑的各项全部通过。0.3 独立矩阵钉在 `4b7813f`，新建库与同库回归两次运行都写出 `world_v03_accepted: true`。离线包升级、A1 完整 runner、A2、A3 没有跑，见最后一节
 
@@ -14,13 +14,13 @@
 
 | 文件 | SHA256 |
 |---|---|
-| `docs/contracts/tkos-world-0.3.md` | `31aaec838722aa8f3c04bc0a523238bc171d33ccfe26db4d85915569876e8ead` |
-| `docs/contracts/world-registry-0.3.json` | `259ab7e25892635ffcf96ca2352ae742bb960a3043f8a36604f367683a0fe638` |
-| `docs/contracts/world-profile-0.3.json` | `e6e9af92beae3e813c569a9d7cf94b5f39900e4f4cbbe0c4bbfed65f3f814660` |
-| `docs/runtime-world-support-0.3.json` | `7847409ba450d8317dc9a792a9c009e4393ae481c94082851c3ce6ea8826bdbb` |
-| `src/memory_service_app/migrations/0041_world_v03.sql` | `489c7ea8377d59f08a2a0eb4ccacb84ba0074f94a6c49a74650d9145e9ce1803` |
-| `src/memory_service_runtime/governed/resources/world-registry-0.3.json` | `259ab7e25892635ffcf96ca2352ae742bb960a3043f8a36604f367683a0fe638` |
-| `src/memory_service_runtime/governed/world_v03_profile.py` | `53091a578129a4891d4e26091ada1e02007e04ec18a259349ce2675f5593e11b` |
+| `docs/contracts/world-0.3.md` | `fddc6bde5465bf1185b45cf6e0fb6977dacfd7ccf60a05ffb01c67ab42d7595c` |
+| `docs/contracts/world-registry-0.3.json` | `7e9d12267147e185ab0fb64fa28cb6bd497917d1c8efdaa2f0f510b89aee6100` |
+| `docs/contracts/world-profile-0.3.json` | `94bbfca390151e212e33ac917ce7b64ea13fa55b57ee1158c48427d5c04d1893` |
+| `docs/runtime-world-support-0.3.json` | `8f7696e6f2849581a4e8aaec228dcc0628b8c5d100fcfa04f0e952ef96771709` |
+| `src/memory_service_app/migrations/0041_world_v03.sql` | `d50539d5d407fea510d49e7af30cf912d62dad3dbbc045a0bab4791542ad6646` |
+| `src/memory_service_runtime/governed/resources/world-registry-0.3.json` | `7e9d12267147e185ab0fb64fa28cb6bd497917d1c8efdaa2f0f510b89aee6100` |
+| `src/memory_service_runtime/governed/world_v03_profile.py` | `34859cfcc6d832c3e4d3ecb5c3db81fbfecc3a17387e2dfd2dcc87b31c698a49` |
 
 ## 0.3 的决定
 

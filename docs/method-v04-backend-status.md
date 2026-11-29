@@ -2,12 +2,12 @@
 
 状态：**运行时可验收 — 真实 HTTP/PG 0.4 链已在隔离库跑通 happy path＋negative 矩阵（run-26 全 PASS）；等待 Codex/root 在稳定 source checkpoint 上独立复跑与浏览器人工验收。B0–B5 整体不算完成：B1 UI/catalog 集成、B5 工作台/OpenAPI、最终 source manifest 证据仍待交付。**
 
-范围：`tkos.method/0.4` Method 后端（M1A＋Architecture＋Agreement＋M1B＋State＋Problem transfer），
+范围：`world.method/0.4` Method 后端（M1A＋Architecture＋Agreement＋M1B＋State＋Problem transfer），
 不含 dashboard map/UI（B1）与 workspace/0.2 业务实现（B2，reading fence 已协作接入）。
 
 ## 已交付
 
-- **契约与注册**：`method_v04_profile.py`（SHA 绑定 `docs/contracts/tkos-method-0.4.md`）、
+- **契约与注册**：`method_v04_profile.py`（SHA 绑定 `docs/contracts/method-0.4.md`）、
   `docs/contracts/method-profile-0.4.json`、`docs/runtime-method-registry-0.4.json`（41 actions / 15 object types 含 EvidenceAsset）。
 - **严格模型** `method_v04_models.py`：Agreement 全体签署、Battlefield **与** Domain 均可作 Primary
   Scope（各自可带显式 `auth_domain_id`/`current_dri_principal_id` 映射；Required Capability 仍只归 Domain）、
@@ -99,7 +99,7 @@
   ActionRequest 分发；本批 run 证据只覆盖 B3+B4 后端。
 - `browser_fixture.py` 暂存的两个 scope 与 `acceptance/method_v04/run.py` 的验收 scope 均为
   synthetic 隔离 scope，不写入公司数据。
-- B1 的 catalog/map 尚未把已编译的 `tkos.method/0.4` 加进 `dashboard.ONTOLOGY_CONTRACT_VERSIONS`
+- B1 的 catalog/map 尚未把已编译的 `world.method/0.4` 加进 `dashboard.ONTOLOGY_CONTRACT_VERSIONS`
   （B1/Codex 集成项；method map 目前仍报 `documented_not_compiled`）。
 - `fact_refs` 在 0.4 明确不支持；若未来启用 BusinessFact，需要新的契约 pin/迁移由 root 执行。
 - 本批不产生执行/验收/Outcome 副作用；0.1–0.3 历史行为保持冻结。

@@ -303,9 +303,11 @@ class WorldExecution(ActionExecution):
                     LIMIT 1""",
                 (self.ctx.scope_id, Jsonb([{"system": ref["system"], "id": ref["id"]}]), object_id)).fetchone()
             if row is not None:
-                # 装了 enforce 读策略、占着它的对象调用者看不见：只说有冲突，不写是哪个对象（ADR-0029）。
+                # 装了 enforce 读策略、调用者不能 full 读占着它的对象：只说有冲突，不写是哪个对象（ADR-0029）。外部引用是
+                # 活动属性，formal 级看不到，同列对象按外部引用查找只找能 full 读的。
                 reads = self.reads()
-                holder = "another object" if reads is not None and reads.unseen(row) else f"object {row['object_id']}"
+                hidden = reads is not None and reads.judge(row).level is not world_read_policy.Access.FULL
+                holder = "another object" if hidden else f"object {row['object_id']}"
                 _fail("INVALID_STATE", f"The external reference ({ref['system']}, {ref['id']}) already points to "
                                        f"{holder} in this scope.")
 

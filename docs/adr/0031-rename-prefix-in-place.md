@@ -12,7 +12,7 @@ date: 2026-11-29
 旧前缀不只是显示名，它写在库里、也算进了钉定哈希：
 
 - 协议与契约 id（如 `world/0.3` 的前身）写在协议绑定、支持登记、策略内容、回执与事件的 `contract_version` 里；迁移 0039、0041 的 CHECK 约束写死了这些值。
-- 规范化方案 id、profile 的 URN、库内 GUC `app.runtime_write_capability` 的值都带旧前缀，GUC 值还写在迁移 0018 的 restrictive policy 和 0044、0049、0061 的函数体里。
+- 规范化方案 id、profile 的 URN、库内 GUC `app.runtime_write_capability` 的值都带旧前缀，GUC 值还写在迁移 0018 的 restrictive policy 和 0018、0043、0044、0049、0050、0061、0064 的函数体里。
 - 契约 md、登记 json、profile json 的 sha256 与 `canonical_hash` 钉在 `*_profile.py`、`profile.py` 和迁移 0018–0041 里。`migrate.py` 记每个已应用迁移的 sha256，文件改过就拒绝升级。
 
 只追加迁移，旧迁移文件里的旧前缀永远还在；要改库里的值，还得放开不可变表的触发器，回执里的 `request_hash` 从此算不回来。

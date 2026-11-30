@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import time
 from types import SimpleNamespace
 import uuid
@@ -18,6 +19,7 @@ from memory_service_runtime.repository import (
     IdempotencyConflict,
     claim_task,
     enqueue_task,
+    fail_task,
     get_task,
     record_worker_heartbeat,
     recover_expired_tasks,
@@ -544,6 +546,73 @@ def test_the_worker_backs_off_expired_leases_with_jitter_under_the_cap(runtime_s
     assert all(8 - 0.01 <= wait < 10 + 0.01 for wait in first_waits)  # 10·1⁴
     assert all(80 - 0.01 <= wait < 100 + 0.01 for wait in third_waits)  # 10·3⁴ = 810，按上限 100
     assert len(set(first_waits)) > 1 and len(set(third_waits)) > 1
+
+
+@pytest.mark.db
+def test_health_reports_queue_depth_and_the_oldest_waiting_task(runtime_scope) -> None:
+    """#24：探针给出各状态的任务数，和到期最早、没人领的那条等了多久；退避中、延后入队的不算在等。"""
+    tenant, organization = runtime_scope
+    scope = {(tenant, organization)}
+
+    def claim():
+        _enqueue(tenant, organization, key=f"queue-{uuid.uuid4()}")
+        with connect() as conn:
+            claimed = claim_task(conn, worker_id="queue-worker", lease_seconds=30, scopes=scope)
+        assert claimed is not None
+        return claimed
+
+    def health():
+        with connect() as conn:
+            healthy, report = worker_is_healthy(
+                conn,
+                tenant_id=tenant,
+                organization_id=organization,
+                worker_id="queue-worker",
+                max_age_seconds=30,
+                unclaimed_after_seconds=60,
+                scopes=scope,
+            )
+        return healthy, json.loads(json.dumps(report))  # 探针原样打印这份报告
+
+    failing = claim()
+    with connect() as conn:
+        assert fail_task(conn, failing, error_code="boom", retryable=False, retry_delay_seconds=0) == "failed"
+    backing_off = [claim().task_id for _ in range(2)]
+    _expire_leases(*backing_off)
+    with connect() as conn:
+        assert recover_expired_tasks(conn, retry_base_seconds=60, retry_max_seconds=60, scopes=scope).retryable == 2
+    for _ in range(4):
+        claim()
+    for task in [claim() for _ in range(5)]:
+        with connect() as conn:
+            assert succeed_task(conn, task, result={"ok": True}) is True
+    for _ in range(2):
+        with connect() as conn:
+            enqueue_task(conn, tenant_id=tenant, organization_id=organization, task_type="system.noop",
+                         idempotency_key=f"later-{uuid.uuid4()}", delay_seconds=3600)
+    with connect() as conn:
+        record_worker_heartbeat(
+            conn, tenant_id=tenant, organization_id=organization, worker_id="queue-worker", status="running"
+        )
+
+    healthy, report = health()
+    assert healthy is True
+    assert report["queue"] == {"queued": 2, "inProgress": 4, "retryable": 2, "succeeded": 5, "failed": 1,
+                               "oldestWaitingSeconds": None}
+
+    digest = request_sha256(tenant, organization, "system.noop", {}, 5)
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO runtime_tasks
+                 (tenant_id, organization_id, task_type, idempotency_key, request_sha256, available_at)
+               VALUES (%s, %s, 'system.noop', %s, %s, now() - interval '120 seconds')""",
+            (tenant, organization, f"waiting-{uuid.uuid4()}", digest),
+        )
+    healthy, report = health()
+    waiting = report["queue"].pop("oldestWaitingSeconds")
+    assert report["queue"] == {"queued": 3, "inProgress": 4, "retryable": 2, "succeeded": 5, "failed": 1}
+    assert 120 <= waiting < 150
+    assert healthy is False and report["unclaimedTasks"] == 1
 
 
 def test_an_unexpected_handler_error_logs_only_its_class(monkeypatch, caplog) -> None:

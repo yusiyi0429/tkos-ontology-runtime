@@ -399,8 +399,30 @@ def worker_is_healthy(
 ) -> tuple[bool, dict[str, Any]]:
     """Check the exact worker row, and that no task has waited past ``unclaimed_after_seconds`` unclaimed.
 
-    心跳只说明进程活着；到期任务排着没人领（领错了 scope、卡住了）要看队列本身。"""
+    心跳只说明进程活着；到期任务排着没人领（领错了 scope、卡住了）要看队列本身。
+    报告的 ``queue`` 是队列的样子（#24）：各状态的任务数，和到期最早、还没人领的那条已经等了多少秒
+    （``oldestWaitingSeconds``，没有到期的是 null；退避中、延后入队还没到点的不算在等）。"""
+    scope_sql, scope_params = _scope_filter(scopes)
     with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT count(*) FILTER (WHERE state='queued') AS queued,
+                      count(*) FILTER (WHERE state='in_progress') AS "inProgress",
+                      count(*) FILTER (WHERE state='retryable') AS retryable,
+                      count(*) FILTER (WHERE state='succeeded') AS succeeded,
+                      count(*) FILTER (WHERE state='failed') AS failed,
+                      extract(epoch FROM clock_timestamp() - min(available_at) FILTER (
+                          WHERE state IN ('queued', 'retryable') AND available_at <= clock_timestamp()
+                      ))::float8 AS "oldestWaitingSeconds",
+                      count(*) FILTER (
+                          WHERE state IN ('queued', 'retryable')
+                            AND available_at <= clock_timestamp() - make_interval(secs => %s)
+                      ) AS unclaimed
+                 FROM runtime_tasks WHERE TRUE"""
+            + scope_sql,
+            (unclaimed_after_seconds, *scope_params),
+        )
+        queue = cur.fetchone()
+        unclaimed = queue.pop("unclaimed")
         cur.execute(
             """SELECT worker_id, status, current_task_id, heartbeat_at,
                       heartbeat_at > clock_timestamp() - make_interval(secs => %s) AS fresh
@@ -416,15 +438,8 @@ def worker_is_healthy(
             "organizationId": organization_id,
             "workerId": worker_id,
             "code": "worker_not_registered",
+            "queue": queue,
         }
-    scope_sql, scope_params = _scope_filter(scopes)
-    unclaimed = conn.execute(
-        """SELECT count(*) FROM runtime_tasks
-            WHERE state IN ('queued', 'retryable')
-              AND available_at <= clock_timestamp() - make_interval(secs => %s)"""
-        + scope_sql,
-        (unclaimed_after_seconds, *scope_params),
-    ).fetchone()[0]
     healthy = row["status"] == "running" and bool(row["fresh"]) and unclaimed == 0
     report = {
         "ok": healthy,
@@ -436,6 +451,7 @@ def worker_is_healthy(
         "currentTaskId": str(row["current_task_id"]) if row["current_task_id"] else None,
         "heartbeatAt": row["heartbeat_at"].isoformat(),
         "unclaimedTasks": unclaimed,
+        "queue": queue,
     }
     if unclaimed:
         report["code"] = "tasks_unclaimed"

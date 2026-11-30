@@ -545,7 +545,8 @@ def test_the_worker_backs_off_expired_leases_with_jitter_under_the_cap(runtime_s
         first_waits, third_waits = waits(first), waits(third)
     assert all(8 - 0.01 <= wait < 10 + 0.01 for wait in first_waits)  # 10·1⁴
     assert all(80 - 0.01 <= wait < 100 + 0.01 for wait in third_waits)  # 10·3⁴ = 810，按上限 100
-    assert len(set(first_waits)) > 1 and len(set(third_waits)) > 1
+    # 两次 clock_timestamp() 本身差几微秒，按 0.01 秒比才看得出有没有抖动。
+    assert len({round(wait, 2) for wait in first_waits}) > 1 and len({round(wait, 2) for wait in third_waits}) > 1
 
 
 @pytest.mark.db

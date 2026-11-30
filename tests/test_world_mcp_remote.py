@@ -553,12 +553,15 @@ def test_a_tool_outside_the_selected_toolsets_is_refused_before_any_request(worl
     assert not [path for path, _, _ in api.seen if path.startswith("/v1/task-writeback")]
 
 
-@pytest.mark.parametrize("query, headers, named", [("?toolsets=core,nope", {}, "nope"),
-                                                   ("?toolsets=core", {toolsets.HEADER: "core"}, "not both")],
-                         ids=["unknown", "both"])
+@pytest.mark.parametrize("query, headers, named", [("?toolsets=core,nope", [], "nope"),
+                                                   ("?toolsets=core", [(toolsets.HEADER, "core")], "not both"),
+                                                   ("?toolsets=nope&toolsets=core", [], "not repeated"),
+                                                   ("", [(toolsets.HEADER, "core"), (toolsets.HEADER, "nope")],
+                                                    "not repeated")],
+                         ids=["unknown", "both", "repeated query", "repeated header"])
 def test_a_wrong_toolsets_selection_is_refused_with_400_before_authentication(world, query, headers, named) -> None:
     _, public, _ = world
-    response = httpx.post(f"{public}/app/mcp{query}", headers={"Accept": "application/json, text/event-stream", **headers},
+    response = httpx.post(f"{public}/app/mcp{query}", headers=[("Accept", "application/json, text/event-stream"), *headers],
                           json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert response.status_code == 400
     error = response.json()["error"]

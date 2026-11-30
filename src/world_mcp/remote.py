@@ -236,12 +236,11 @@ class _Toolsets:
 
     async def __call__(self, scope, receive, send) -> None:
         request = Request(scope)
-        given = [raw for raw in (request.query_params.get(toolsets.QUERY), request.headers.get(toolsets.HEADER))
-                 if raw is not None]
+        given = request.query_params.getlist(toolsets.QUERY) + request.headers.getlist(toolsets.HEADER)
         try:
             if len(given) > 1:
-                raise toolsets.InvalidToolsets(f"give toolsets either as ?{toolsets.QUERY}= or in the "
-                                               f"{toolsets.HEADER} header, not both.")
+                raise toolsets.InvalidToolsets(f"give toolsets once, either as ?{toolsets.QUERY}= or in the "
+                                               f"{toolsets.HEADER} header, not both and not repeated.")
             scope[SELECTED] = toolsets.parse(given[0] if given else None)
         except toolsets.InvalidToolsets as exc:
             response = JSONResponse({"error": {"code": "INVALID_TOOLSETS", "message": str(exc)}}, status_code=400)

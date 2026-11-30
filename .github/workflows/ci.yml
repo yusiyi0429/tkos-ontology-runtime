@@ -48,6 +48,31 @@ jobs:
       - name: 迁移相对 PR 基线只许追加，新编号排在基线最大号之后
         if: github.event_name == 'pull_request'
         run: uv run --frozen python scripts/check_migrations_append_only.py --base HEAD^1 --head HEAD
+      # 对外契约（#20）：入库的契约等于应用导出由上面的无库测试守；这里拿它和 HEAD^1（事件发生时的 main）上的比。
+      # 有意的破坏性变更把报出的那一条写进 contracts/openapi-breaking-accepted.txt（格式见文件头），随 PR 一起审；
+      # contracts/oasdiff-levels.txt 把删响应里的 optional 字段也算作破坏性。oasdiff 用 release 二进制，钉版本与 sha256。
+      - name: 对外契约相对 PR 基线没有未确认的破坏性变更
+        if: github.event_name == 'pull_request'
+        env:
+          OASDIFF_VERSION: 1.38.0
+          OASDIFF_SHA256: 613037fd6a1d3362a1b742d6d86c338c0eb5ab3511f4942ce3948e78720ea2da   # oasdiff_1.38.0_linux_amd64.tar.gz
+        run: |
+          contract=contracts/world-service-openapi.json
+          base="$RUNNER_TEMP/base-openapi.json"
+          if git cat-file -e "HEAD^1:$contract" 2>/dev/null; then
+            git show "HEAD^1:$contract" > "$base"
+          else
+            echo "基线上还没有 $contract：拿它自己比，只核 oasdiff 能跑"
+            cp "$contract" "$base"
+          fi
+          tarball="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          mkdir "$RUNNER_TEMP/oasdiff"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/$tarball"
+          echo "$OASDIFF_SHA256  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/oasdiff"
+          "$RUNNER_TEMP/oasdiff/oasdiff" breaking "$base" "$contract" --fail-on ERR \
+            --severity-levels contracts/oasdiff-levels.txt --err-ignore contracts/openapi-breaking-accepted.txt \
+            --format githubactions
       - name: 静态检查（最小规则集：语法错误与未定义名称）
         run: uvx ruff@0.16.7 check --select E9,F63,F7,F82 --output-format github src tests acceptance scripts deploy experiments
 

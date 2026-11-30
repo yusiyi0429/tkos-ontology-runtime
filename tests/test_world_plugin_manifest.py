@@ -80,6 +80,18 @@ def test_one_mcp_server_key_world_in_every_config_and_all_point_at_one_url():
     assert {servers["world"]["url"] for servers in configs.values()} == {"https://world.example.com/app/mcp"}
 
 
+def test_only_the_agent_plugins_config_codex_reads_selects_the_default_toolsets():
+    """#25：根目录有 Agent Plugins 的 plugin.json 时 Codex 读根目录的 mcp.json，工具定义按 64,000 字节的预算计；
+    Claude Code 读 .mcp.json，没有这条限制。所以只有 mcp.json 带请求头选默认组，.mcp.json 不带，照旧拿全部工具。
+    选组放在请求头而不放进地址：Codex 按服务名与地址存登录令牌（请求头不算），World Capture 也按这个地址找令牌。"""
+    from world_mcp import toolsets
+
+    root = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))
+    assert root["$schema"].startswith("https://agent-plugins.org/")
+    assert _servers(PLUGIN / "mcp.json")["world"]["headers"] == {toolsets.HEADER: "default"}
+    assert "headers" not in _servers(PLUGIN / ".mcp.json")["world"]
+
+
 CAPTURE_EVENTS = ["SessionStart", "Stop", "SessionEnd"]
 
 

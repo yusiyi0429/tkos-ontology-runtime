@@ -7,7 +7,7 @@
 ## 安装或连接
 
 - 支持 Agent Plugins 的宿主可加载根目录 `plugin.json` 和 `mcp.json`。
-- Codex：运行 `codex plugin marketplace add example-org/world-plugin`，再运行 `codex plugin add world@world`；包内附兼容清单。然后运行 `codex mcp login world` 登录（会打开浏览器）。也可在 MCP 连接界面添加 `https://world.example.com/app/mcp`，选择 HTTP/Streamable HTTP，并通过 Authenticate 登录。
+- Codex：运行 `codex plugin marketplace add example-org/world-plugin`，再运行 `codex plugin add world@world`；包内附兼容清单。然后运行 `codex mcp login world` 登录（会打开浏览器）。Codex 按根目录 `mcp.json` 连接，带请求头 `X-World-Toolsets: default` 只拿默认组（各技能用到的工具都在，不含来源提醒），放得进 Codex 给插件工具的字节预算；Claude Code 照旧拿全部工具。也可在 MCP 连接界面添加 `https://world.example.com/app/mcp`，选择 HTTP/Streamable HTTP，并通过 Authenticate 登录。
 - Claude Code：运行 `claude plugin install world --marketplace example-org/world-plugin`，再运行 `claude mcp login plugin:world:world` 完成 world 的 OAuth 登录（会打开浏览器），也可在 MCP 管理界面登录。
 - Grok 或其他兼容 Agent 可在其 MCP 连接/登录界面使用同一地址。标准连接能力开放；本包未声明 Grok 支持与 Codex/Claude 相同的插件安装格式。
 

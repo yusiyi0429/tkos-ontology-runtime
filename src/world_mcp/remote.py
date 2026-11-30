@@ -21,6 +21,10 @@
   认不出 scope 的版本时这次没有工具，调用报 CONTRACT_UNKNOWN；列对象时
   HTTP 面答忙，调用报 SERVICE_BUSY 并带要等的秒数。这两种都不记，下次列工具或调用时再认。服务端和 MCP 是同一个版本，
   不比客户端版本（#233 的提示只给本机入口）。
+- 选组（#25，toolsets 模块）：查询参数 toolsets 或请求头 X-World-Toolsets 给逗号分隔的组名，不给是全部。每个请求进
+  /app/mcp 时解析一次，组名不认识或两处都给就答 400 INVALID_TOOLSETS，不进 MCP；选出的面（按凭证记的那份）再按组过滤，
+  所以换组不用重选面。world 插件给 Codex 的 mcp.json 带请求头选 default，地址不变：Codex 按服务名与地址存登录令牌，
+  改地址要重新登录，World Capture 的后台轮也按这个地址找令牌。
 - 追踪的 sessionId（Langfuse 的会话分组，D5、O4）：tools/call 的 _meta 带 threadId（Codex 有，同一次对话不变；没有
   就看 x-codex-turn-metadata.thread_id）的，取 sha256(<scope>/<主体>、threadId) 的前 16 位，原始 threadId 不往外写；
   都没有的（Claude Code），同一主体、同一客户端，距上一次调用不超过 15 分钟（SESSION_GAP_SECONDS）沿用上一个，
@@ -76,7 +80,7 @@ from memory_service_runtime.governed.errors import GovernedError
 from world_cli import user_agent
 from world_cli.cli import AUTO, listed_contract
 
-from . import tracing
+from . import toolsets, tracing
 from .server import (CONTRACT_VERSIONS, LOG_RETENTION_DAYS, Face, WorldTools, _error, face_for, log_retention_days,
                      narrowed, prune_run_logs)
 from .application import (NOTIFICATION_CONNECTION, ApplicationRunLog, ApplicationTools, face as application_face,
@@ -221,6 +225,29 @@ def _token(ctx: ServerRequestContext) -> AccessToken:
     return user.access_token
 
 
+SELECTED = "world.toolsets"  # 请求 scope 里放 _Toolsets 解析出的选组
+
+
+class _Toolsets:
+    """/app/mcp 的入口：选组在这里解析一次，放进请求的 scope；写错了答 400，不进 MCP。"""
+
+    def __init__(self, app: Starlette) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        request = Request(scope)
+        given = request.query_params.getlist(toolsets.QUERY) + request.headers.getlist(toolsets.HEADER)
+        try:
+            if len(given) > 1:
+                raise toolsets.InvalidToolsets(f"give toolsets once, either as ?{toolsets.QUERY}= or in the "
+                                               f"{toolsets.HEADER} header, not both and not repeated.")
+            scope[SELECTED] = toolsets.parse(given[0] if given else None)
+        except toolsets.InvalidToolsets as exc:
+            response = JSONResponse({"error": {"code": "INVALID_TOOLSETS", "message": str(exc)}}, status_code=400)
+            return await response(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
 class RemoteTools:
     """按 Connection 分派：每个 Connection 第一次用到时建 ApplicationTools，之后沿用，Connection 没了随之回收。
     选面结果按凭证、追踪的 sessionId 按主体加客户端，各记在进程级的表里（clock 给这两张表计时，测试换成假的）。"""
@@ -258,6 +285,7 @@ class RemoteTools:
             self.tokens.agents[token.client_id] = agent
         http = _Bearer(self.http, token.token, agent)
         face = await self.face(http, token.client_id, (token.claims or {}).get("access_level"))
+        face = face and toolsets.selected(face, ctx.request.scope.get(SELECTED))
         self.prune()
         tools = face and ApplicationTools(http, ApplicationRunLog(self.log_dir, face, principal=token.subject),  # type: ignore[arg-type]
                                           face, tracer=self.tracer, channel="app",
@@ -394,7 +422,7 @@ def create_app(api_url: str, public_url: str, log_dir: Path, version: str = AUTO
             yield
 
     return Starlette(routes=[
-        Route("/app/mcp", application, methods=["GET", "POST", "DELETE"]),
+        Route("/app/mcp", _Toolsets(application), methods=["GET", "POST", "DELETE"]),
         Route("/.well-known/oauth-protected-resource/app/mcp", application, methods=["GET"]),
     ], lifespan=lifespan)
 

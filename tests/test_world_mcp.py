@@ -212,12 +212,12 @@ def api():
 
 
 def run_session(api: FakeApi, log_dir: Path, calls: list[tuple[str, dict]], url: str | None = None,
-                token_var: str = "WORLD_AGENT_TOKEN") -> tuple[dict, list]:
-    """经命令入口拉起 server 子进程，列工具、依次调用，返回工具（按名）与每次调用的结果。"""
+                token_var: str = "WORLD_AGENT_TOKEN", **env: str) -> tuple[dict, list]:
+    """经命令入口拉起 server 子进程，列工具、依次调用，返回工具（按名）与每次调用的结果。env 另加环境变量。"""
     params = StdioServerParameters(command=sys.executable, args=["-m", "world_mcp.cli"], cwd=str(ROOT),
                                    env={"PYTHONPATH": str(ROOT / "src"), "WORLD_API_URL": url or api.url,
                                         token_var: TOKEN, "WORLD_MCP_LOG_DIR": str(log_dir),
-                                        "WORLD_CONTRACT_VERSION": "world/0.1"})
+                                        "WORLD_CONTRACT_VERSION": "world/0.1", **env})
 
     async def main():
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
@@ -472,13 +472,13 @@ def test_only_the_0_2_and_0_3_faces_ask_for_why_answers_layer_by_layer():
 
 # -- 启动自检（#161 R3）------------------------------------------------------------
 
-def _start(api_url: str, tmp_path: Path) -> subprocess.CompletedProcess:
-    """直接起命令入口：该拒绝启动的情形应当很快以退出码 2 结束，不进入 stdio 会话。"""
+def _start(api_url: str, tmp_path: Path, **env: str) -> subprocess.CompletedProcess:
+    """直接起命令入口：该拒绝启动的情形应当很快以退出码 2 结束，不进入 stdio 会话。env 另加环境变量。"""
     return subprocess.run([sys.executable, "-m", "world_mcp.cli"], cwd=ROOT, capture_output=True, text=True,
                           timeout=60, stdin=subprocess.DEVNULL,
                           env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "WORLD_API_URL": api_url,
                                "WORLD_AGENT_TOKEN": TOKEN, "WORLD_MCP_LOG_DIR": str(tmp_path),
-                               "WORLD_CONTRACT_VERSION": "world/0.2"})
+                               "WORLD_CONTRACT_VERSION": "world/0.2", **env})
 
 
 def test_the_server_asks_who_the_credential_belongs_to_before_offering_tools(api, tmp_path):
@@ -495,6 +495,23 @@ def test_a_read_only_credential_gets_only_the_read_tools_and_writes_never_reach_
     assert not results[0].is_error and results[1].is_error
     assert json.loads(text(results[1]))["error"]["code"] == "INVALID_ARGUMENTS"
     assert [r["path"] for r in api.requests] == [f"/v1/world/objects/{OBJ}"]
+
+
+def test_world_mcp_toolsets_keeps_only_the_selected_groups_and_refuses_the_rest_before_http(api, tmp_path):
+    """#25：WORLD_MCP_TOOLSETS 选组，按凭证收窄之后再过滤；面外的工具不发请求就答 INVALID_ARGUMENTS。"""
+    tools, results = run_session(api, tmp_path, [
+        ("world_get_object", {"object_id": OBJ}),
+        ("world_revise_object", {"target": {"object_id": OBJ, "revision_id": REV, "expected_version": 1},
+                                 "payload": {}, "declaration": DECLARATION})], WORLD_MCP_TOOLSETS="core")
+    assert set(tools) == TOOLS - {"world_revise_object"}
+    assert not results[0].is_error and json.loads(text(results[1]))["error"]["code"] == "INVALID_ARGUMENTS"
+    assert [r["path"] for r in api.requests] == [f"/v1/world/objects/{OBJ}"]
+
+
+def test_an_unknown_toolset_stops_the_server_before_the_self_check(api, tmp_path):
+    run = _start(api.url, tmp_path, WORLD_MCP_TOOLSETS="core,nope")
+    assert run.returncode == 2 and "WORLD_MCP_TOOLSETS: unknown toolsets nope" in run.stderr, run.stderr[-500:]
+    assert api.whoami == [] and "Traceback" not in run.stderr
 
 
 def test_a_persons_own_credential_gets_the_full_face(api, tmp_path):

@@ -36,7 +36,8 @@ world update，较新说不用处理。服务端没提供客户端、拒绝、�
 环境变量：WORLD_API_URL（HTTP 面的地址）、WORLD_AGENT_TOKEN（凭证；没有就取 WORLD_TOKEN）、
 WORLD_CONTRACT_VERSION（契约版本，world/0.1、world/0.2、world/0.3 或 auto，默认 auto）、
 WORLD_MCP_LOG_DIR（运行日志目录，默认 artifacts/world-mcp-runs）、WORLD_MCP_LOG_RETENTION_DAYS（运行日志留几天，
-默认 30，与 Langfuse 一致；启动时删掉最后写入早于这个天数的文件）。追踪（发到 Langfuse，默认关）的开关与凭证见
+默认 30，与 Langfuse 一致；启动时删掉最后写入早于这个天数的文件）、WORLD_MCP_TOOLSETS（选组，逗号分隔的组名，
+不设是全部，组名不认识启动即退出，见 toolsets 模块；按凭证收窄之后再过滤）。追踪（发到 Langfuse，默认关）的开关与凭证见
 tracing 模块；开了的，运行日志那一行另记 trace_id，转给 HTTP 面的请求带 X-Request-ID（就是这个 trace id）。
 """
 from __future__ import annotations
@@ -63,7 +64,7 @@ from mcp.server.stdio import stdio_server
 from world_cli import update, user_agent
 from world_cli.cli import AUTO, scope_contract
 
-from . import tracing
+from . import toolsets, tracing
 from .read_content import _UUID, _content, _event_ids
 from .source_logging import SOURCE_TOOL_PREFIX, source_log_arguments
 from .tracing import Span, Tracer
@@ -616,12 +617,17 @@ def main() -> None:
         print(f"world-mcp: WORLD_CONTRACT_VERSION must be {' or '.join((*CONTRACT_VERSIONS, AUTO))}, "
               f"not {version[:40]!r}.", file=sys.stderr)
         raise SystemExit(2)
+    try:
+        groups = toolsets.parse(os.environ.get(toolsets.ENV))
+    except toolsets.InvalidToolsets as exc:
+        print(f"world-mcp: {toolsets.ENV}: {exc}", file=sys.stderr)
+        raise SystemExit(2)
     keep_days = log_retention_days()
     with httpx.Client(base_url=url.rstrip("/"), headers={"Authorization": f"Bearer {token}",
                       "User-Agent": user_agent("world-mcp")}, timeout=30) as http:
         level, name = access_level(http)  # 先认凭证，再比客户端版本；auto 再认 scope 的版本；最后按访问级别收窄
         note = client_note(http)
-        selected = narrowed(follow(http) if version == AUTO else selected, level)
+        selected = toolsets.selected(narrowed(follow(http) if version == AUTO else selected, level), groups)
     log_dir = Path(os.environ.get("WORLD_MCP_LOG_DIR") or "artifacts/world-mcp-runs")
     try:
         log_dir.mkdir(parents=True, exist_ok=True)

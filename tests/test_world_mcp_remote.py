@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -35,9 +36,14 @@ from starlette.applications import Starlette  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 
 from memory_service_runtime.governed.errors import RETRY, GovernedError  # noqa: E402
-from world_mcp import source_notifications, tracing  # noqa: E402
+from world_mcp import source_notifications, toolsets, tracing  # noqa: E402
 from world_mcp.remote import FACE_SECONDS, RemoteTools, create_app  # noqa: E402
 from world_mcp.server import LOG_RETENTION_DAYS  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("mcp_tool_budget", ROOT / "scripts/mcp_tool_budget.py")
+budget = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(budget)
 
 OBJ = "0b5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
 SCOPE = "7c5a7e2c-7d4f-4c1e-9a55-3a4f1c2d9e06"
@@ -485,38 +491,81 @@ def test_the_personal_application_is_a_separate_channel_and_forwards_exact_reque
     assert metadata["resource"] == f"{public}/app/mcp" and metadata["authorization_servers"] == [public]
 
 
-# Codex 把插件（根目录带 plugin.json）的 MCP 工具按名字顺序计入 64,000 字节的总预算，单个上限 8,000，超出的静默隐藏
-# （openai/codex#44308，0.167 已核）；initialize 的 instructions 还会摊进每个工具。下面按紧凑 UTF-8 JSON 量，和 Codex
-# 自己的计量不完全一样：11/17 用本机 Codex 实测，这么量 66,917 字节时 62 个工具全在，只剩约 1.5 KB 余量。
-# 所以这里只许不涨：加工具或加长说明之前先删减别处，再用 Codex 实测一遍，才能调这个数。
-# 公司没配飞书适配时少列 11 个提醒工具（A29），另守一份上限，取的是改后的实测值。这份余量只在提醒没配置时有：配置好提醒的
-# 清单仍贴着上面那个数，不能拿它加工具或加长说明。
-APP_TOOLS_BUDGET, APP_TOOL_MAX = 67_000, 7_000
-UNCONFIGURED_TOOLS_BUDGET = 60_164
+# Codex 0.167 给 Agent Plugin 的 MCP 工具记账：单个工具超过 8,000 字节、或按名字顺序累加超过 64,000 字节的，都静默
+# 隐藏（openai/codex#44308）；initialize 的 instructions 会摊进每个工具。scripts/mcp_tool_budget.py 照 Codex 的源码算
+# 每个工具的字节，和本机 Codex 0.167 实测逐字节对上（#25）。world 插件给 Codex 的 mcp.json 带请求头选默认组，这里用
+# 同一个请求头列工具、按同样的算法量。
+# 余量 8,000 字节，就是 Codex 单个工具的上限：默认组再多一个 Codex 收得下的工具，或者同一会话里别的 Agent Plugin
+# 先占去同样多的预算，默认组也还放得下。碰到这条线时把不常用的组移出 toolsets.DEFAULT，或删减说明，不要调这个数。
+CODEX_MARGIN = 8_000
 
 
-@pytest.mark.parametrize("notifications, budget", [("unverified", APP_TOOLS_BUDGET),
-                                                   ("not_configured", UNCONFIGURED_TOOLS_BUDGET)],
-                         ids=["notifications-configured", "notifications-not-configured"])
-def test_the_personal_application_fits_the_codex_plugin_tool_budget(world, notifications, budget) -> None:
+async def _listing(public: str, token: str = FULL, query: str = "", headers: dict[str, str] | None = None):
+    async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}", **(headers or {})}) as http:
+        async with streamable_http_client(f"{public}/app/mcp{query}", http_client=http) as (read, write):
+            async with ClientSession(read, write) as session:
+                initialized = await session.initialize()
+                return initialized.instructions, (await session.list_tools()).tools
+
+
+@pytest.mark.parametrize("notifications", ["unverified", "not_configured"])
+def test_the_default_toolsets_the_plugin_gives_codex_fit_its_budget_with_a_margin(world, notifications) -> None:
     api, public, _ = world
     api.notifications = notifications
-
-    async def listing():
-        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
-            async with streamable_http_client(f"{public}/app/mcp", http_client=http) as (read, write):
-                async with ClientSession(read, write) as session:
-                    initialized = await session.initialize()
-                    return initialized.instructions, (await session.list_tools()).tools
-
-    instructions, tools = anyio.run(listing)
+    headers = json.loads((ROOT / "plugins/world/mcp.json").read_text(encoding="utf-8"))["mcpServers"]["world"]["headers"]
+    instructions, tools = anyio.run(lambda: _listing(public, headers=headers))
+    _, everything = anyio.run(lambda: _listing(public))
     assert not instructions
-    sizes = {tool.name: len(json.dumps({"name": tool.name, "description": tool.description,
-                                        "inputSchema": tool.input_schema},
-                                       ensure_ascii=False, separators=(",", ":")).encode()) for tool in tools}
-    assert {"world_get_connection", "world_app_submit_work_item", "world_refresh_state"} <= set(sizes)
-    assert sum(sizes.values()) <= budget, sum(sizes.values())
-    assert max(sizes.values()) <= APP_TOOL_MAX, max(sizes, key=sizes.get)
+    sizes = {tool.name: budget.codex_spec_bytes(tool.name, tool.description, tool.input_schema) for tool in tools}
+    assert set(sizes) == {tool.name for tool in everything} - NOTIFICATIONS
+    # 插件技能提到的工具都在默认组里：Codex 用户用哪个技能都不缺工具
+    assert set(budget.skills_by_tool({tool.name for tool in everything})) <= set(sizes)
+    assert max(sizes.values()) <= budget.CODEX_TOOL_BYTES, max(sizes, key=sizes.get)
+    assert sum(sizes.values()) <= budget.CODEX_TOTAL_BYTES - CODEX_MARGIN, sum(sizes.values())
+
+
+def test_no_toolsets_or_all_lists_every_tool_and_toolsets_narrow_the_list_by_query_or_header(world) -> None:
+    api, public, _ = world
+    api.notifications = "unverified"
+    _, everything = anyio.run(lambda: _listing(public))
+    names = [tool.name for tool in everything]
+    assert len(names) == 62
+    for query, headers in (("?toolsets=all", None), ("", {toolsets.HEADER: "all"}), ("?toolsets=", None)):
+        assert [tool.name for tool in anyio.run(lambda: _listing(public, query=query, headers=headers))[1]] == names
+    _, core = anyio.run(lambda: _listing(public, query="?toolsets=core"))
+    assert [tool.name for tool in core] == [name for name in names if name in toolsets.TOOLSETS["core"]]
+    _, picked = anyio.run(lambda: _listing(public, headers={toolsets.HEADER: "tasks, notifications"}))
+    assert {tool.name for tool in picked} == set(toolsets.TOOLSETS["tasks"]) | NOTIFICATIONS
+
+
+def test_a_tool_outside_the_selected_toolsets_is_refused_before_any_request(world) -> None:
+    api, public, _ = world
+
+    async def call():
+        async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {FULL}"}) as http:
+            async with streamable_http_client(f"{public}/app/mcp?toolsets=core", http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    return await session.call_tool("world_app_get_task", {"task_id": OBJ})
+
+    refused = anyio.run(call)
+    assert refused.is_error and json.loads(refused.content[0].text)["error"]["code"] == "INVALID_ARGUMENTS"
+    assert not [path for path, _, _ in api.seen if path.startswith("/v1/task-writeback")]
+
+
+@pytest.mark.parametrize("query, headers, named", [("?toolsets=core,nope", [], "nope"),
+                                                   ("?toolsets=core", [(toolsets.HEADER, "core")], "not both"),
+                                                   ("?toolsets=nope&toolsets=core", [], "not repeated"),
+                                                   ("", [(toolsets.HEADER, "core"), (toolsets.HEADER, "nope")],
+                                                    "not repeated")],
+                         ids=["unknown", "both", "repeated query", "repeated header"])
+def test_a_wrong_toolsets_selection_is_refused_with_400_before_authentication(world, query, headers, named) -> None:
+    _, public, _ = world
+    response = httpx.post(f"{public}/app/mcp{query}", headers=[("Accept", "application/json, text/event-stream"), *headers],
+                          json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_TOOLSETS" and named in error["message"]
 
 
 def test_the_personal_application_writes_a_state_snapshot_with_prepare_then_commit_and_not_on_a_read_only_credential(world) -> None:

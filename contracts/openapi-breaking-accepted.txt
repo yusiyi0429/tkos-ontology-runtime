@@ -1,0 +1,16 @@
+# contracts/world-service-openapi.json 的破坏性变更确认（CI 里 oasdiff 的 --err-ignore）。
+#
+# CI 在 PR 上拿 main 上的这份契约当基线跑 oasdiff breaking，有破坏性变更就失败。确认是有意的，就把 CI 报出的那一条
+# 抄成一行加到本文件末尾，和改契约放在同一个 PR 里，由审 PR 的人一起看。一行写：日期、PR 或票号、方法与路径、
+# oasdiff 报的那句描述，例如（尖括号处换成实际值）：
+#   2026-12-01 #<PR> <方法> /v1/<路径> removed the optional property `<字段>` from the response with the `200` status
+# oasdiff 要一行里同时有「方法 路径」和那句描述才算匹配，只匹配这一个接口的这一条变更；以 # 开头的说明行匹配不到。
+# 合进 main 以后基线就是新契约，这些行不再匹配任何变更，留在这里当记录，不用删。
+#
+# 级别：oasdiff 默认的 ERR 之外，contracts/oasdiff-levels.txt 把删响应里的 optional 字段也提到 ERR（那个文件不许写注释）：
+# 响应模型里带默认值的字段在 schema 里是 optional，但服务总会返回，删了一样弄坏读它的客户端（产品标准 X1）。
+#
+# 本机复现 CI（oasdiff 用 mise 装精确版本，版本与 .github/workflows/ci.yml 一致）：
+#   git show origin/main:contracts/world-service-openapi.json > /tmp/base-openapi.json
+#   mise exec github:oasdiff/oasdiff@1.38.0 -- oasdiff breaking /tmp/base-openapi.json contracts/world-service-openapi.json \
+#     --fail-on ERR --severity-levels contracts/oasdiff-levels.txt --err-ignore contracts/openapi-breaking-accepted.txt

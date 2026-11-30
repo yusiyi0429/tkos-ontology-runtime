@@ -1,6 +1,9 @@
 """Real PostgreSQL acceptance for the isolated infrastructure worker queue."""
 from __future__ import annotations
 
+import dataclasses
+import json
+import time
 from types import SimpleNamespace
 import uuid
 
@@ -16,6 +19,7 @@ from memory_service_runtime.repository import (
     IdempotencyConflict,
     claim_task,
     enqueue_task,
+    fail_task,
     get_task,
     record_worker_heartbeat,
     recover_expired_tasks,
@@ -251,7 +255,10 @@ def test_retry_then_success_and_stale_lease_is_fenced(runtime_scope) -> None:
                 WHERE task_id=%s""",
             (leased.task_id,),
         )
-        recovered = recover_expired_tasks(conn, scopes={(tenant, organization)})
+        # 这条只核旧租约被挡；退避设成 0，回收后马上能再领。
+        recovered = recover_expired_tasks(
+            conn, retry_base_seconds=0, retry_max_seconds=0, scopes={(tenant, organization)}
+        )
     assert recovered.retryable == 1
     with connect() as conn:
         new_claim = claim_task(
@@ -461,6 +468,154 @@ def test_health_is_unhealthy_while_due_tasks_wait_unclaimed(runtime_scope) -> No
     assert health(0)[0] is True
 
 
+def _expire_leases(*task_ids: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            """UPDATE runtime_tasks SET lease_expires_at=clock_timestamp() - interval '1 second'
+                WHERE task_id = ANY(%s::uuid[])""",
+            (list(task_ids),),
+        )
+
+
+def _insert_expired(tenant: str, organization: str, *, attempt: int) -> str:
+    """一条已经领了 attempt 次、这次又没在租约内做完的任务。状态触发器只管 UPDATE，直接插。"""
+    digest = request_sha256(tenant, organization, "system.noop", {}, 5)
+    with connect() as conn:
+        row = conn.execute(
+            """INSERT INTO runtime_tasks
+                 (tenant_id, organization_id, task_type, idempotency_key, request_sha256,
+                  state, attempt, lease_owner, lease_token, lease_expires_at, started_at)
+               VALUES (%s, %s, 'system.noop', %s, %s, 'in_progress', %s, 'gone-worker', gen_random_uuid(),
+                       now() - interval '1 second', now() - interval '1 minute')
+               RETURNING task_id""",
+            (tenant, organization, f"expired-{uuid.uuid4()}", digest, attempt),
+        ).fetchone()
+    return str(row[0])
+
+
+def _backoff_seconds(task) -> float:
+    """放回那一刻（updated_at）到再次可领（available_at）之间的秒数，两者是同一条 UPDATE 里取的时刻。"""
+    return (task.available_at - task.updated_at).total_seconds()
+
+
+@pytest.mark.db
+def test_a_task_whose_lease_keeps_expiring_waits_longer_each_time(runtime_scope) -> None:
+    """#24：同一任务租约连续过期，每次放回后要等 base·attempt⁴ 乘 [0.8, 1)，等够之前谁都领不到。"""
+    tenant, organization = runtime_scope
+    scope = {(tenant, organization)}
+    base = 0.1
+    task = _enqueue(tenant, organization, key=f"backoff-{uuid.uuid4()}", max_attempts=4).task
+    waits = []
+    for attempt in (1, 2, 3):
+        deadline = time.monotonic() + 10
+        while True:
+            with connect() as conn:
+                claimed = claim_task(conn, worker_id="hung-worker", lease_seconds=30, scopes=scope)
+            if claimed is not None:
+                break
+            assert time.monotonic() < deadline, "退避过了还领不到"
+            time.sleep(0.05)
+        assert claimed.task_id == task.task_id and claimed.attempt == attempt
+        _expire_leases(task.task_id)
+        with connect() as conn:
+            recovered = recover_expired_tasks(conn, retry_base_seconds=base, retry_max_seconds=3600, scopes=scope)
+            assert recovered.retryable == 1
+            assert claim_task(conn, worker_id="next-worker", lease_seconds=30, scopes=scope) is None
+            current = get_task(conn, task.task_id, tenant_id=tenant, organization_id=organization)
+        wait = _backoff_seconds(current)
+        assert 0.8 * base * attempt**4 - 0.01 <= wait < base * attempt**4 + 0.01
+        waits.append(wait)
+    assert waits[0] < waits[1] < waits[2]
+
+
+@pytest.mark.db
+def test_the_worker_backs_off_expired_leases_with_jitter_under_the_cap(runtime_scope) -> None:
+    """Worker 按配置的 base、max 退避：同一尝试次数的任务彼此错开（抖动），算出来超过 max 的按 max。"""
+    tenant, organization = runtime_scope
+    first = [_insert_expired(tenant, organization, attempt=1) for _ in range(5)]
+    third = [_insert_expired(tenant, organization, attempt=3) for _ in range(5)]
+    config = dataclasses.replace(_config(tenant, organization), retry_base_seconds=10, retry_max_seconds=100)
+
+    assert RuntimeWorker(config).run_once() is False  # 全部放回了，都还在退避，这一轮没有可领的
+
+    with connect() as conn:
+        def waits(task_ids):
+            return [_backoff_seconds(get_task(conn, task_id, tenant_id=tenant, organization_id=organization))
+                    for task_id in task_ids]
+        first_waits, third_waits = waits(first), waits(third)
+    assert all(8 - 0.01 <= wait < 10 + 0.01 for wait in first_waits)  # 10·1⁴
+    assert all(80 - 0.01 <= wait < 100 + 0.01 for wait in third_waits)  # 10·3⁴ = 810，按上限 100
+    # 两次 clock_timestamp() 本身差几微秒，按 0.01 秒比才看得出有没有抖动。
+    assert len({round(wait, 2) for wait in first_waits}) > 1 and len({round(wait, 2) for wait in third_waits}) > 1
+
+
+@pytest.mark.db
+def test_health_reports_queue_depth_and_the_oldest_waiting_task(runtime_scope) -> None:
+    """#24：探针给出各状态的任务数，和到期最早、没人领的那条等了多久；退避中、延后入队的不算在等。"""
+    tenant, organization = runtime_scope
+    scope = {(tenant, organization)}
+
+    def claim():
+        _enqueue(tenant, organization, key=f"queue-{uuid.uuid4()}")
+        with connect() as conn:
+            claimed = claim_task(conn, worker_id="queue-worker", lease_seconds=30, scopes=scope)
+        assert claimed is not None
+        return claimed
+
+    def health():
+        with connect() as conn:
+            healthy, report = worker_is_healthy(
+                conn,
+                tenant_id=tenant,
+                organization_id=organization,
+                worker_id="queue-worker",
+                max_age_seconds=30,
+                unclaimed_after_seconds=60,
+                scopes=scope,
+            )
+        return healthy, json.loads(json.dumps(report))  # 探针原样打印这份报告
+
+    failing = claim()
+    with connect() as conn:
+        assert fail_task(conn, failing, error_code="boom", retryable=False, retry_delay_seconds=0) == "failed"
+    backing_off = [claim().task_id for _ in range(2)]
+    _expire_leases(*backing_off)
+    with connect() as conn:
+        assert recover_expired_tasks(conn, retry_base_seconds=60, retry_max_seconds=60, scopes=scope).retryable == 2
+    for _ in range(4):
+        claim()
+    for task in [claim() for _ in range(5)]:
+        with connect() as conn:
+            assert succeed_task(conn, task, result={"ok": True}) is True
+    for _ in range(2):
+        with connect() as conn:
+            enqueue_task(conn, tenant_id=tenant, organization_id=organization, task_type="system.noop",
+                         idempotency_key=f"later-{uuid.uuid4()}", delay_seconds=3600)
+    with connect() as conn:
+        record_worker_heartbeat(
+            conn, tenant_id=tenant, organization_id=organization, worker_id="queue-worker", status="running"
+        )
+
+    healthy, report = health()
+    assert healthy is True
+    assert report["queue"] == {"queued": 2, "inProgress": 4, "retryable": 2, "succeeded": 5, "failed": 1,
+                               "oldestWaitingSeconds": None}
+
+    digest = request_sha256(tenant, organization, "system.noop", {}, 5)
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO runtime_tasks
+                 (tenant_id, organization_id, task_type, idempotency_key, request_sha256, available_at)
+               VALUES (%s, %s, 'system.noop', %s, %s, now() - interval '120 seconds')""",
+            (tenant, organization, f"waiting-{uuid.uuid4()}", digest),
+        )
+    healthy, report = health()
+    waiting = report["queue"].pop("oldestWaitingSeconds")
+    assert report["queue"] == {"queued": 3, "inProgress": 4, "retryable": 2, "succeeded": 5, "failed": 1}
+    assert 120 <= waiting < 150
+    assert healthy is False and report["unclaimedTasks"] == 1
+
+
 def test_an_unexpected_handler_error_logs_only_its_class(monkeypatch, caplog) -> None:
     import contextlib
     import logging as _logging
@@ -479,7 +634,7 @@ def test_an_unexpected_handler_error_logs_only_its_class(monkeypatch, caplog) ->
         return "retryable"
 
     monkeypatch.setattr(worker_module.db, "set_write_capability", lambda conn: None)
-    monkeypatch.setattr(worker_module, "recover_expired_tasks", lambda conn, scopes: SimpleNamespace(retryable=0, failed=0))
+    monkeypatch.setattr(worker_module, "recover_expired_tasks", lambda conn, **kwargs: SimpleNamespace(retryable=0, failed=0))
     monkeypatch.setattr(worker_module, "claim_task", lambda conn, **kwargs: task)
     monkeypatch.setattr(worker_module, "record_worker_heartbeat", lambda conn, **kwargs: None)
     monkeypatch.setattr(worker_module, "fail_task", fail_task)

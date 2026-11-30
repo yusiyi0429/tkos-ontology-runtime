@@ -69,7 +69,12 @@ class RuntimeWorker:
             # may UPDATE expired governance.dispatch rows, which 0018 fences
             # behind the runtime capability.
             db.set_write_capability(conn)
-            recovery = recover_expired_tasks(conn, scopes=self.config.claim_scopes)
+            recovery = recover_expired_tasks(
+                conn,
+                retry_base_seconds=self.config.retry_base_seconds,
+                retry_max_seconds=self.config.retry_max_seconds,
+                scopes=self.config.claim_scopes,
+            )
             if recovery.retryable or recovery.failed:
                 LOGGER.info(
                     "recovered expired runtime tasks retryable=%d failed=%d",

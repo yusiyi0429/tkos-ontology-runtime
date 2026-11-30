@@ -197,15 +197,24 @@ def get_task(
 def recover_expired_tasks(
     conn: psycopg.Connection,
     *,
+    retry_base_seconds: float,
+    retry_max_seconds: float,
     scopes: Collection[ScopePair] | None = None,
 ) -> RecoveryResult:
-    """Fence expired owners; only non-terminal operational work may be retried."""
+    """Fence expired owners; only non-terminal operational work may be retried.
+
+    租约过期说明上一个 Worker 崩了或卡住了，放回 retryable 时按尝试次数退避（#24），不让它立刻被再领：
+    min(retry_max_seconds, retry_base_seconds·attempt⁴) 秒（attempt⁴ 参照 River），再乘 [0.8, 1) 的随机数，
+    一起过期的任务错开再领，也不超过上限。"""
     scope_sql, scope_params = _scope_filter(scopes)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """UPDATE runtime_tasks
                   SET state = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'retryable' END,
-                      available_at = clock_timestamp(),
+                      available_at = CASE WHEN attempt >= max_attempts THEN clock_timestamp()
+                          ELSE clock_timestamp() + make_interval(
+                              secs => least(%s, %s * power(attempt, 4)) * (0.8 + 0.2 * random()))
+                      END,
                       lease_owner = NULL,
                       lease_token = NULL,
                       lease_expires_at = NULL,
@@ -220,7 +229,7 @@ def recover_expired_tasks(
                 WHERE state='in_progress' AND lease_expires_at <= clock_timestamp()"""
             + scope_sql
             + " RETURNING state",
-            scope_params,
+            (retry_max_seconds, retry_base_seconds, *scope_params),
         )
         rows = cur.fetchall()
     return RecoveryResult(

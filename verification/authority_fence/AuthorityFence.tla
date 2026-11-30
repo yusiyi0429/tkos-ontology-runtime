@@ -206,6 +206,8 @@ FrzCommit ==
 (* 自己开的连接）、收尾事务是三个独立事务。                                   *)
 
 \* repository.recover_expired_tasks：租约过期的 in_progress 回 retryable，到上限记 failed。
+\* 代码给 retryable 的 available_at 加了按尝试次数的退避（#24）。模型不计时间，放回后 Claim 随时可接上，
+\* 比代码宽：代码的交错都在模型里，退避也有上限，弱公平下照样会被再领。
 Recover(w) ==
     /\ WorkerRecovers
     /\ wk[w].pc = "idle"

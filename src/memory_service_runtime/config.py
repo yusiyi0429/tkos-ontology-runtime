@@ -87,6 +87,8 @@ class RuntimeConfig:
     db_connect_timeout: int = 5
     poll_seconds: float = 1.0
     lease_seconds: int = 30
+    # 两条重试路径共用这一对：处理失败按 base·2^(attempt-1)（RuntimeWorker._retry_delay），
+    # 租约过期按 base·attempt⁴ 带抖动（repository.recover_expired_tasks），都不超过 max。
     retry_base_seconds: int = 2
     retry_max_seconds: int = 60
     default_max_attempts: int = 5

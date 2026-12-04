@@ -378,8 +378,8 @@ def _update_one(conn: Any, sql: str, params: tuple) -> None:
 # gov_login_enrollment_link 拒绝的原因。前三种是提交时才知道的状态，整个变更回滚、重新准备；STRUCTURE_CHANGE_REQUIRED
 # 说明 commit 没在本事务记下这一步就调了它，是实现缺陷。
 _LOGIN_REFUSED = {
-    "PRINCIPAL_NOT_ELIGIBLE": "this person has had a credential or a login in this scope; reset or link it through "
-                              "the control plane.",
+    "PRINCIPAL_NOT_ELIGIBLE": "this principal is not an active person of this scope, or has had a credential or a "
+                              "login link in this scope; reset or link it through the control plane.",
     "ENROLLMENT_UNAVAILABLE": "no unused, unexpired first-use enrollment matches this email and pairing code; the "
                               "person enrolls again at /oauth/enroll and passes on the new code.",
     "EMAIL_HAS_ACCOUNT": "this email already has a world login account, which is never overwritten here; link it with "

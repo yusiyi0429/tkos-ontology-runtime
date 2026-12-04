@@ -307,7 +307,8 @@ def test_the_application_role_cannot_read_accounts_codes_or_clients(seeded, tmp_
     _setup_and_log_in(seeded, tmp_path, client, client_id)
     with psycopg.connect(os.environ["APP_DATABASE_URL"]) as conn:
         for table in ("gov_login_accounts", "gov_login_account_principals", "gov_login_tickets", "gov_oauth_clients",
-                      "gov_oauth_codes", "gov_login_secrets", "gov_login_feishu_links", "gov_login_feishu_states"):
+                      "gov_oauth_codes", "gov_login_secrets", "gov_login_feishu_links", "gov_login_feishu_states",
+                      "gov_login_enrollments"):
             assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute("INSERT INTO gov_oauth_clients(client_id, client_info) VALUES ('x', '{}')")

@@ -330,6 +330,19 @@ def test_an_email_that_already_has_an_account_is_refused_and_the_account_is_unto
 
 
 @pytest.mark.owner
+def test_a_wrong_code_for_an_email_that_has_an_account_is_refused_as_a_wrong_enrollment(world):
+    email = _email()
+    _apply(world.a, change=_intent(_newcomer(world, {"email": email, "pairing_code": _enrolled(email)},
+                                             name="Synthetic holder of the email")), reason="这个邮箱先有了账号")
+    account = _account(email)
+    # 申请先判（ENROLLMENT_UNAVAILABLE）：手里没有这个邮箱配对码的人，借这一步探不出它有没有账号
+    refused = _refused(world, _newcomer(world, {"email": email, "pairing_code": _code()}), "配对码不对、邮箱又已有账号")
+    assert refused.code == "INVALID_STATE" and "/oauth/enroll" in refused.message
+    assert "issue-invite" not in refused.message
+    assert _account(email) == account
+
+
+@pytest.mark.owner
 def test_an_account_with_a_self_reported_email_is_neither_reused_nor_bound_to_feishu_by_email(world, monkeypatch,
                                                                                                request):
     a = world.a

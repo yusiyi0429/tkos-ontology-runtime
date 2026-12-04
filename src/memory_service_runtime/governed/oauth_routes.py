@@ -8,7 +8,8 @@ provider，加上四张页：登录（/oauth/login）、凭邀请码设密码（
 - 发出的令牌就是一枚 world 凭证，不过期（ADR-0028），没有刷新令牌。同一人经同一 client 再登录，库在同一事务里吊销这个 client
   先前签给他的凭证（迁移 0056），别的 client 与控制面签的不动；所以每台设备登记一个长期 client，不累积有效的旧凭证。
 - 登记的跳转地址是回环 IP 字面量（http://127.0.0.1、http://[::1]）时，授权请求可以换任意端口（RFC 8252 §7.3；
-  1–65535、无前导零），其余部分逐字一致；localhost 与别的地址照旧逐字比；没登记跳转地址的客户端哪儿都跳不了。令牌交换仍按授权时实际用的地址逐字核对（库做）。
+  1–65535、无前导零），其余部分逐字一致；localhost 与别的地址照旧逐字比（CIMD 客户端的 localhost 例外，见末条）；
+  没登记跳转地址的客户端哪儿都跳不了。令牌交换仍按授权时实际用的地址逐字核对（库做）。
 - /revoke（RFC 7009）只吊销呈交的这一枚，且须是这个 client 领的；未知、已吊销或别人的令牌也答 200。public client
   不带 client_secret（元数据的吊销认证方式含 none），CORS 同 /token。控制面 revoke-credential 照旧可用。
 - 登录、设密码、第一次使用、选公司页只有表单（本人 2026-11-09 定，ADR-0017 补记）。跳转地址不是本机的（回环 IP 字面量与 localhost 之外），
@@ -22,6 +23,10 @@ provider，加上四张页：登录（/oauth/login）、凭邀请码设密码（
   核过 state 与同名 cookie、向飞书取身份，库里用掉 state、交回存的待办与票据，之后和密码登录走同一段。飞书的 state 与
   Agent 的 state 同名：callback 的查询串只取飞书的 code 与 state，待办只从库里取。查询串不进访问日志。
 - 资源只认整个 world、/mcp 与独立本人应用 /app/mcp：令牌的受众是整个 world（ADR-0017 决定五、ADR-0018）。
+- Client ID Metadata Documents（#42，ADR-0017 2026-12-04 补记）：client_id 是白名单主机（cimd.hosts()）上的 https 地址的，
+  /authorize 先过 _authorization 那一层：库里的缓存过期了才抓文档（cimd.fetch，同一 URL 10 秒内只抓一次），抓到就写库；
+  不合格、抓不到又没有可用的旧行，直接答 400 invalid_client、不跳转（草案 §6.1）。get_client 只读库，/token、/revoke 不外连。
+  CIMD 客户端登记的 http://localhost 可以换端口；本机跳转也出确认页，页上多一行 client_id 的主机，本机地址的警示换成本机提醒。
 """
 from __future__ import annotations
 
@@ -31,7 +36,7 @@ import html
 import re
 import secrets
 import time
-from typing import Any
+from typing import Any, ClassVar
 import unicodedata
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
@@ -53,7 +58,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route, request_response
 
-from . import feishu_login, login_accounts
+from . import cimd, feishu_login, login_accounts
 from .errors import GovernedError
 from .world_structure_models import Email
 
@@ -85,11 +90,16 @@ async def _off_loop(function, *args):
 # 迁移 0056 的 gov_oauth_redirect_ok 用同一个端口式子；tests/test_oauth_loopback_revocation.py 的 RAW_CASES 按原始字符串同时核两边。
 _PORT = r"(?::(?:6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?"
 _LOOPBACK = re.compile(rf"^http://(127\.0\.0\.1|\[::1\]){_PORT}([/?#].*)$", re.DOTALL)
+# CIMD 客户端（#42）另外放宽原样小写的 localhost；迁移 0071 的三参 gov_oauth_redirect_ok 同一个式子，
+# tests/test_oauth_loopback_revocation.py 的 CIMD_RAW_CASES 同时核两边。
+_LOOPBACK_OR_LOCALHOST = re.compile(rf"^http://(127\.0\.0\.1|\[::1\]|localhost){_PORT}([/?#].*)$", re.DOTALL)
 
 
-def loopback_redirect_matches(registered: str, requested: str) -> bool:
-    """RFC 8252 §7.3：登记的是回环 IP 的 http 地址时，请求可以用任意端口，主机与端口之后的部分逐字相同。"""
-    left, right = _LOOPBACK.match(registered), _LOOPBACK.match(requested)
+def loopback_redirect_matches(registered: str, requested: str, *, localhost: bool = False) -> bool:
+    """RFC 8252 §7.3：登记的是回环 IP 的 http 地址时，请求可以用任意端口，主机与端口之后的部分逐字相同。
+    localhost=True（CIMD 客户端）时 http://localhost 也一样。"""
+    pattern = _LOOPBACK_OR_LOCALHOST if localhost else _LOOPBACK
+    left, right = pattern.match(registered), pattern.match(requested)
     return bool(left and right and left.groups() == right.groups())
 
 
@@ -154,12 +164,19 @@ def destination(uri: str) -> str:
 
 class WorldClient(OAuthClientInformationFull):
     """库在 /authorize 按登记值逐字核对 redirect_uri；这里只多放过回环 IP 的端口差别。"""
+    localhost: ClassVar[bool] = False
 
     def validate_redirect_uri(self, redirect_uri: AnyUrl | None) -> AnyUrl:
         if redirect_uri is not None and redirect_uri not in (self.redirect_uris or []) and any(
-                loopback_redirect_matches(str(registered), str(redirect_uri)) for registered in self.redirect_uris or []):
+                loopback_redirect_matches(str(registered), str(redirect_uri), localhost=self.localhost)
+                for registered in self.redirect_uris or []):
             return redirect_uri
         return super().validate_redirect_uri(redirect_uri)
+
+
+class CimdClient(WorldClient):
+    """CIMD 客户端（#42）：登记的 http://localhost 也可以换端口（Claude Code 的文档登记的是不带端口的那个）。"""
+    localhost: ClassVar[bool] = True
 
 
 class WorldProvider:
@@ -168,10 +185,38 @@ class WorldProvider:
     def __init__(self, public: str) -> None:
         self.public = public
         self.resources = {public, f"{public}/mcp", f"{public}/app/mcp"}
+        self.throttle = cimd.Throttle()
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
+        """只读库，从不抓取：/token、/revoke 经这里取客户端也不外连。https 的 client_id 不在白名单里就当没有。"""
+        cimd_client = client_id.startswith("https://")
+        if cimd_client and cimd.client_id_url(client_id, self.public) is None:
+            return None
         info = await _off_loop(login_accounts.client, client_id)
-        return WorldClient.model_validate(info) if info else None
+        if not info:
+            return None
+        return CimdClient.model_validate(info) if cimd_client else WorldClient.model_validate(info)
+
+    async def cimd_ready(self, client_id: str) -> bool:
+        """/authorize 之前，给白名单里的 CIMD 客户端备好库里的那一行：缓存没过期就用；过期了抓一次，抓到就写库；
+        偶发失败照用旧行。同一 URL 的请求在锁里排队，10 秒内只抓一次：这期间有旧行就用旧行，上次是确定失败的除外。
+        库不可用抛 GovernedError。"""
+        async with self.throttle.hold(client_id):
+            row = await _off_loop(login_accounts.cimd_client, client_id)
+            if row and row["fresh"]:
+                return True
+            if not self.throttle.take(client_id):
+                return row is not None and not self.throttle.refused(client_id)
+            fetched = await cimd.fetch(client_id, self.public)
+            if isinstance(fetched, cimd.Document):
+                saved = await _off_loop(login_accounts.cimd_upsert, client_id, fetched.client_info, fetched.cache_seconds)
+                if "error" not in saved:
+                    return True
+                self.throttle.refuse(client_id)  # 库按形状拒收，和文档不合格一样算确定失败
+                return False
+            if not fetched.transient:
+                self.throttle.refuse(client_id)
+            return fetched.transient and row is not None
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         # MCP 规范 2026-07-28 安全 §Communication Security 2：跳转地址只能是本机或 https。只看主机（AnyUrl 已转小写、
@@ -253,10 +298,27 @@ def _revocation(provider: WorldProvider):
 
 def _authorization(provider: WorldProvider, issuer: str):
     """/authorize 用库的 AuthorizationHandler；它把错误跳回客户端时（RFC 6749 §4.1.2.1，查询串带 error）补上 iss（RFC 9207）。
-    跳到本服务登录页的那一跳和直接答 400 的错误不动。"""
+    跳到本服务登录页的那一跳和直接答 400 的错误不动。
+    client_id 是 https 地址的（CIMD，#42）先备好库里的那一行；不在白名单、文档不合格或抓不到，直接答 400 invalid_client，
+    不跳往客户端（草案 §6.1）。库的处理器之后经 get_client 读到的就是这一行。表单由 Starlette 缓存，处理器再读一次没事。"""
     handler = AuthorizationHandler(provider)
+    headers = {"Cache-Control": "no-store"}
+
+    def invalid_client(description: str) -> Response:
+        return JSONResponse({"error": "invalid_client", "error_description": description}, 400, headers)
 
     async def authorize(request: Request) -> Response:
+        params = request.query_params if request.method == "GET" else await request.form()
+        client_id = params.get("client_id")
+        if isinstance(client_id, str) and client_id.startswith("https://"):
+            if cimd.client_id_url(client_id, issuer) is None:
+                return invalid_client("This client_id URL is not accepted by this server.")
+            try:
+                ready = await provider.cimd_ready(client_id)
+            except GovernedError:
+                return JSONResponse({"error": "temporarily_unavailable"}, 503, headers)
+            if not ready:
+                return invalid_client("The client metadata document could not be fetched or is not valid.")
         response = await handler.handle(request)
         location = urlsplit(response.headers.get("location", ""))
         if "error" in parse_qs(location.query):
@@ -293,6 +355,7 @@ p{margin:0}
 .label{display:block;color:var(--muted)}
 .address{font-weight:600;overflow-wrap:anywhere}
 .destination .address{display:block;margin-top:2px;font-size:16px;line-height:1.45}
+.destination+.destination{margin-top:8px}
 .client{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;font-weight:normal;color:var(--text);
 background:var(--chip);border:1px solid var(--chip-line);border-radius:6px;padding:1px 6px;
 overflow-wrap:anywhere;unicode-bidi:isolate;-webkit-box-decoration-break:clone;box-decoration-break:clone}
@@ -434,11 +497,11 @@ async def _failed(pending: dict[str, str], csrf: str, result: dict) -> HTMLRespo
 
 
 async def _finish(request: Request, pending: dict[str, str], ticket: str, scope_id: str, csrf: str) -> Response:
-    """票据换授权码，跳回客户端；跳转地址不是本机的，先换一张确认票据、出确认页。库不可用答 503。"""
+    """票据换授权码，跳回客户端；跳转地址不是本机的、或客户端是 CIMD 的（#42），先换一张确认票据、出确认页。库不可用答 503。"""
     if not pending.get("client_id") or not pending.get("code_challenge"):
         return _page("已登录", "<p>这次登录不是从 Codex 或 Claude Code 发起的，没有要跳回的地方。</p>", csrf)
     try:
-        if not loopback_redirect(pending.get("redirect_uri", "")):
+        if pending["client_id"].startswith("https://") or not loopback_redirect(pending.get("redirect_uri", "")):
             result = await _off_loop(login_accounts.consent_prepare, ticket, *_request(pending, scope_id),
                                      pending.get("state", ""))
             return await _failed(pending, csrf, result) if "error" in result else _consent_form(pending, scope_id, result, csrf)
@@ -449,14 +512,24 @@ async def _finish(request: Request, pending: dict[str, str], ticket: str, scope_
 
 
 _LEVELS = {"full": "full，可读可写", "read": "read，只读"}
+# 只有本机跳转地址的客户端，本机上的任何程序都能冒用它的名义（MCP 安全规范 §Localhost Redirect URI Risks 的 SHOULD）。
+# 确认页上的本机地址只来自 CIMD 客户端：DCR 客户端的本机跳转不出确认页。
+_LOCAL_WARNING = "本机地址：这台电脑上的任何程序都能借这个客户端的名义发起登录"
 
 
 def _consent_form(pending: dict[str, str], scope_id: str, prepared: dict, csrf: str) -> HTMLResponse:
+    """确认页。CIMD 客户端（#42）在地址前多一行 client_id 的主机：world 抓过、核过，比自报的名字可信（草案 §10.6）。"""
     name = html.escape(client_label({"client_name": prepared.get("client_name")}, pending["client_id"]))
     level = html.escape(_LEVELS.get(str(prepared.get("access_level")), str(prepared.get("access_level"))))
     shown = html.escape(destination(pending["redirect_uri"]))
-    body = f"""<div class="context"><p class="destination"><span class="label">授权码将送到</span><strong class="address">{shown}</strong></p>
-<p class="warn">{_WARN}<span>不是本机地址</span></p></div>
+    requester = ""
+    if pending["client_id"].startswith("https://"):
+        host = html.escape(urlsplit(pending["client_id"]).hostname or pending["client_id"])
+        requester = (f'<p class="destination"><span class="label">发起请求的客户端</span>'
+                     f'<strong class="address">{host}</strong></p>')
+    warning = _LOCAL_WARNING if loopback_redirect(pending["redirect_uri"]) else "不是本机地址"
+    body = f"""<div class="context">{requester}<p class="destination"><span class="label">授权码将送到</span><strong class="address">{shown}</strong></p>
+<p class="warn">{_WARN}<span>{warning}</span></p></div>
 <p class="lead"><span class="client">{name}</span> 请求以你的身份访问 world（权限：{level}）。不认识上面的地址就拒绝。</p>
 <form method="post" action="/oauth/login/consent">{_hidden({**pending, "csrf": csrf, "consent": prepared["consent"],
                                                             "scope_id": scope_id})}
@@ -752,11 +825,15 @@ def routes(public_url: str) -> list[Route]:
     auth = create_auth_routes(provider, issuer_url=issuer, client_registration_options=registration,
                               revocation_options=revocation)
     # 换掉库的三处：元数据的吊销认证方式补上 public client 用的 none，授权方式只留 authorization_code（不发刷新令牌，
-    # ADR-0028），声明授权响应带 iss；/authorize 换成 _authorization，/revoke 换成 _revocation。
+    # ADR-0028），声明授权响应带 iss，宣告 CIMD；/authorize 换成 _authorization，/revoke 换成 _revocation。
     metadata = build_metadata(issuer, None, registration, revocation)
     metadata.revocation_endpoint_auth_methods_supported = ["client_secret_post", "client_secret_basic", "none"]
     metadata.grant_types_supported = ["authorization_code"]
     metadata.authorization_response_iss_parameter_supported = True
+    # CIMD（#42）：白名单不空才宣告；客户端要同时看到认证方式里有 none 才走 CIMD。/register 不看这一项，DCR 照旧。
+    if cimd.hosts():
+        metadata.client_id_metadata_document_supported = True
+        metadata.token_endpoint_auth_methods_supported = ["client_secret_post", "client_secret_basic", "none"]
     # 授权响应的 iss 与元数据的 issuer 逐字相同（RFC 9207 §2）：取同一个值。
     _SETTINGS["issuer"] = str(metadata.issuer)
     replaced = {AUTHORIZATION_PATH, REVOCATION_PATH, METADATA_PATH}

@@ -116,6 +116,8 @@ ADDRESSES = [
     ("2001:0:4136:e378:8000:63bf:3fff:fdd2", False),
     ("::127.0.0.1", False), ("::8.8.8.8", False), ("::ffff:0:a00:1", False), ("::ffff:0:808:808", False),
     ("64:ff9b::a00:1", False), ("64:ff9b::808:808", False), ("64:ff9b:1::a00:1", False),
+    # IPv6 只认全局单播 2000::/3：废弃的站点本地、SRv6 等段 is_global 也会放过（#46 核验发现）。
+    ("fec0::1", False), ("fec0::a00:1", False), ("5f00::1", False), ("4000::1", False), ("2a00:1450:4001::1", True),
 ]
 
 
@@ -137,6 +139,9 @@ GOOD = [
     (document(scope="openid world:read"), stored(scope="openid world:read")),
     *((document(scope=value), stored()) for value in (["x"], 1, "", "  ", "a\nb", "\u00e9", "x" * 1001)),
     (document(client_name="Claude\x00 Code\n\u0085"), stored()),
+    (document(client_name="Claude\u202e Code\u200b"), stored()),  # 方向控制、零宽这类格式符也去掉
+    # 草案 §5：写了 token_endpoint_auth_methods_supported 就要从里面选得出 none。
+    *((document(token_endpoint_auth_methods_supported=value), stored()) for value in (["none"], ["none", "private_key_jwt"])),
     (document(client_name="  长" * 150), stored(name=("  长" * 150).strip()[:200])),
     (document(redirect_uris=["https://claude.ai/api/mcp/auth_callback", "http://[::1]:3118/cb", "http://LOCALHOST/cb"]),
      stored(redirects=("https://claude.ai/api/mcp/auth_callback", "http://[::1]:3118/cb", "http://localhost/cb"))),
@@ -167,6 +172,9 @@ BAD = [
     *(body(document(token_endpoint_auth_method=method))
       for method in ("client_secret_basic", "client_secret_post", "private_key_jwt", "tls_client_auth", None, "")),
     body(document(client_secret="s")), body(document(client_secret=None)), body(document(client_secret_expires_at=0)),
+    # 草案 §4.1、§5：复数的认证方式里不许有共享密钥一类，也得选得出 none。
+    *(body(document(token_endpoint_auth_methods_supported=value)) for value in (
+        ["client_secret_basic"], ["private_key_jwt"], ["none", "client_secret_post"], [], "none", None, [None])),
     *(body(document(grant_types=value)) for value in (["refresh_token"], [], "authorization_code", None)),
     *(body(document(response_types=value)) for value in (["token"], [], "code", None)),
 ]
@@ -519,3 +527,13 @@ def test_a_real_tls_fetch_is_pinned_to_the_checked_address_verifies_the_name_and
     # 默认的地址规则拦下回环，连接之前就停了。
     assert fetch(resolve=resolver([("127.0.0.1", port)]), verify=trusted) == cimd.Failure(False, "address")
     assert len(seen) == 1
+
+
+def test_throttle_remembers_a_definite_failure_for_its_window():
+    now = [0.0]
+    throttle = cimd.Throttle(clock=lambda: now[0])
+    assert throttle.take(CLAUDE) and not throttle.refused(CLAUDE)
+    throttle.refuse(CLAUDE)
+    assert throttle.refused(CLAUDE) and not throttle.take(CLAUDE)
+    now[0] = 10.0
+    assert not throttle.refused(CLAUDE) and throttle.take(CLAUDE) and not throttle.refused(CLAUDE)

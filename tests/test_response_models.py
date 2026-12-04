@@ -51,7 +51,7 @@ UNTYPED = frozenset({
     ("POST", "/v1/world-app/work-items/{item_id}/recover"), ("POST", "/v1/world-app/work-items/{item_id}/reject"),
     ("POST", "/v1/world-app/work-items/{item_id}/request"), ("GET", "/v1/world-app/work-items/{item_id}/result"),
     ("POST", "/v1/world-app/work-items/{item_id}/retry"), ("POST", "/v1/world-app/work-items/{item_id}/submit"),
-    ("GET", "/v1/world/client"), ("GET", "/v1/world/client/wheel"), ("POST", "/v1/world/company-context"),
+    ("GET", "/v1/world/client"), ("GET", "/v1/world/client/wheel"),
     ("GET", "/v1/world/events"), ("GET", "/v1/world/gates/pending"), ("GET", "/v1/world/objects"),
     ("GET", "/v1/world/objects/{object_id}"), ("GET", "/v1/world/objects/{object_id}/children"),
     ("POST", "/v1/world/objects/{object_id}/context"), ("GET", "/v1/world/objects/{object_id}/events"),

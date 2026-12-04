@@ -50,6 +50,42 @@
         "title": "AcceptanceCriterion",
         "type": "object"
       },
+      "AccessWithheldGap": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "enum": [
+              "none",
+              "stub",
+              "formal",
+              "full"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "reason": {
+            "const": "access_withheld",
+            "title": "Reason",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "withheld_count": {
+            "title": "Withheld Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ref",
+          "reason",
+          "access",
+          "withheld_count"
+        ],
+        "title": "AccessWithheldGap",
+        "type": "object"
+      },
       "ActionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -792,6 +828,35 @@
         "title": "CalendarException",
         "type": "object"
       },
+      "CharacterBudgetGap": {
+        "additionalProperties": false,
+        "properties": {
+          "omitted_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Omitted Refs",
+            "type": "array"
+          },
+          "reason": {
+            "const": "character_budget",
+            "title": "Reason",
+            "type": "string"
+          },
+          "retrieve": {
+            "const": "world_get_context",
+            "title": "Retrieve",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "omitted_refs",
+          "retrieve"
+        ],
+        "title": "CharacterBudgetGap",
+        "type": "object"
+      },
       "CheckpointExplanation": {
         "additionalProperties": false,
         "description": "治理点变更的四项说明（契约 0.3 第 9.1、10.5 节）：原始目的、实际证据、剩余风险、替代或恢复措施，各是非空文字。",
@@ -937,6 +1002,114 @@
         "title": "CommitmentPayload",
         "type": "object"
       },
+      "CompanyContext": {
+        "additionalProperties": false,
+        "properties": {
+          "context_pack": {
+            "$ref": "#/components/schemas/CompanyContextPack"
+          },
+          "gaps": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "access_withheld": "#/components/schemas/AccessWithheldGap",
+                  "character_budget": "#/components/schemas/CharacterBudgetGap",
+                  "company_page_only": "#/components/schemas/CompanyPageGap",
+                  "event_limit": "#/components/schemas/EventLimitGap",
+                  "no_recorded_state": "#/components/schemas/ObjectRecordGap",
+                  "responsible_unknown": "#/components/schemas/ObjectRecordGap",
+                  "unsupported_contract": "#/components/schemas/UnsupportedContractGap"
+                },
+                "propertyName": "reason"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/UnsupportedContractGap"
+                },
+                {
+                  "$ref": "#/components/schemas/AccessWithheldGap"
+                },
+                {
+                  "$ref": "#/components/schemas/EventLimitGap"
+                },
+                {
+                  "$ref": "#/components/schemas/ObjectRecordGap"
+                },
+                {
+                  "$ref": "#/components/schemas/CompanyPageGap"
+                },
+                {
+                  "$ref": "#/components/schemas/CharacterBudgetGap"
+                }
+              ]
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "interface_version": {
+            "const": "world-company-context/0.1",
+            "title": "Interface Version",
+            "type": "string"
+          },
+          "observed_at": {
+            "title": "Observed At",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "retrieval": {
+            "$ref": "#/components/schemas/CompanyContextRetrieval"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CompanyContextScope"
+          }
+        },
+        "required": [
+          "interface_version",
+          "scope",
+          "observed_at",
+          "question",
+          "context_pack",
+          "retrieval",
+          "gaps"
+        ],
+        "title": "CompanyContext",
+        "type": "object"
+      },
+      "CompanyContextPack": {
+        "additionalProperties": false,
+        "properties": {
+          "chars": {
+            "title": "Chars",
+            "type": "integer"
+          },
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          },
+          "materials": {
+            "items": {
+              "$ref": "#/components/schemas/CompanyMaterial"
+            },
+            "title": "Materials",
+            "type": "array"
+          },
+          "max_chars": {
+            "title": "Max Chars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "markdown",
+          "chars",
+          "max_chars",
+          "materials"
+        ],
+        "title": "CompanyContextPack",
+        "type": "object"
+      },
       "CompanyContextRequest": {
         "additionalProperties": false,
         "properties": {
@@ -991,6 +1164,317 @@
           "question"
         ],
         "title": "CompanyContextRequest",
+        "type": "object"
+      },
+      "CompanyContextRetrieval": {
+        "additionalProperties": false,
+        "properties": {
+          "events_occurred_from": {
+            "title": "Events Occurred From",
+            "type": "string"
+          },
+          "events_occurred_to": {
+            "title": "Events Occurred To",
+            "type": "string"
+          },
+          "external_materials": {
+            "const": "not_read_by_this_endpoint",
+            "title": "External Materials",
+            "type": "string"
+          },
+          "included_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Included Refs",
+            "type": "array"
+          },
+          "inventory_complete": {
+            "title": "Inventory Complete",
+            "type": "boolean"
+          },
+          "inventory_range": {
+            "const": "visible",
+            "title": "Inventory Range",
+            "type": "string"
+          },
+          "max_events_per_object": {
+            "title": "Max Events Per Object",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "page_materials_complete": {
+            "title": "Page Materials Complete",
+            "type": "boolean"
+          },
+          "read_objects": {
+            "title": "Read Objects",
+            "type": "integer"
+          },
+          "scanned_headers": {
+            "title": "Scanned Headers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "inventory_complete",
+          "page_materials_complete",
+          "scanned_headers",
+          "read_objects",
+          "included_refs",
+          "next_cursor",
+          "events_occurred_from",
+          "events_occurred_to",
+          "max_events_per_object",
+          "external_materials"
+        ],
+        "title": "CompanyContextRetrieval",
+        "type": "object"
+      },
+      "CompanyContextScope": {
+        "additionalProperties": false,
+        "properties": {
+          "company_id": {
+            "title": "Company Id",
+            "type": "string"
+          },
+          "scope_id": {
+            "title": "Scope Id",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope_id",
+          "tenant_id",
+          "company_id"
+        ],
+        "title": "CompanyContextScope",
+        "type": "object"
+      },
+      "CompanyMaterial": {
+        "additionalProperties": false,
+        "description": "一个对象的材料；access、withheld 只在装了读策略、取对象按级整形过时才有。",
+        "properties": {
+          "access": {
+            "enum": [
+              "none",
+              "stub",
+              "formal",
+              "full"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/CompanyMaterialBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "formal": {
+            "additionalProperties": true,
+            "title": "Formal",
+            "type": "object"
+          },
+          "latest_state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest State"
+          },
+          "lifecycle": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lifecycle"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "open_issues": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Open Issues",
+            "type": "array"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "referenced_by": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Referenced By",
+            "type": "array"
+          },
+          "relations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "responsible": {
+            "additionalProperties": true,
+            "title": "Responsible",
+            "type": "object"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "withheld": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Withheld",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ref",
+          "object_id",
+          "version",
+          "revision_id",
+          "object_type",
+          "title",
+          "domain_id",
+          "responsible",
+          "lifecycle",
+          "formal",
+          "relations",
+          "referenced_by",
+          "blocks",
+          "latest_state",
+          "open_issues",
+          "events"
+        ],
+        "title": "CompanyMaterial",
+        "type": "object"
+      },
+      "CompanyMaterialBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "title": "Class",
+            "type": "string"
+          },
+          "empty": {
+            "title": "Empty",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "ref",
+          "kind",
+          "class",
+          "text",
+          "empty",
+          "value"
+        ],
+        "title": "CompanyMaterialBlock",
+        "type": "object"
+      },
+      "CompanyPageGap": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "const": "company_page_only",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "message"
+        ],
+        "title": "CompanyPageGap",
         "type": "object"
       },
       "ComponentChange": {
@@ -1972,6 +2456,32 @@
         "title": "Enable",
         "type": "object"
       },
+      "EventLimitGap": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "const": "event_limit",
+            "title": "Reason",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "retrieve": {
+            "const": "world_get_events",
+            "title": "Retrieve",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "reason",
+          "retrieve"
+        ],
+        "title": "EventLimitGap",
+        "type": "object"
+      },
       "EvidenceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2813,6 +3323,29 @@
           "plan_confirmation"
         ],
         "title": "ObjectBusinessState",
+        "type": "object"
+      },
+      "ObjectRecordGap": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "enum": [
+              "no_recorded_state",
+              "responsible_unknown"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "reason"
+        ],
+        "title": "ObjectRecordGap",
         "type": "object"
       },
       "ObservationPayload": {
@@ -7243,6 +7776,31 @@
           "command"
         ],
         "title": "UnresolvedChangeCard",
+        "type": "object"
+      },
+      "UnsupportedContractGap": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "reason": {
+            "const": "unsupported_contract",
+            "title": "Reason",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "reason",
+          "contract_version"
+        ],
+        "title": "UnsupportedContractGap",
         "type": "object"
       },
       "ValidationError": {
@@ -15707,7 +16265,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyContext"
+                }
               }
             },
             "description": "Successful Response"

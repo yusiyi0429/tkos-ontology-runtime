@@ -9,32 +9,13 @@ import json
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-
 from . import canon, list_query, world_read_policy, world_v03_list, world_v03_readers as readers
 from .errors import GovernedError
+from .world_company_context_models import INTERFACE_VERSION, CompanyContextRequest
 
 
-INTERFACE_VERSION = "world-company-context/0.1"
 _ENDPOINT = "world_company_context"
 _FILTERS = dict.fromkeys(("unit_id", "domain_id", "type", "period", "external_system", "external_id"))
-
-
-class CompanyContextRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    question: str = Field(min_length=1, max_length=2000)
-    max_chars: int = Field(default=60000, ge=4000, le=200000)
-    object_limit: int = Field(default=50, ge=1, le=100)
-    recent_days: int = Field(default=30, ge=1, le=365)
-    max_events_per_object: int = Field(default=5, ge=1, le=20)
-    cursor: str | None = Field(default=None, max_length=list_query.MAX_CURSOR_LENGTH)
-
-    @field_validator("question")
-    @classmethod
-    def concrete_question(cls, value):
-        if not value.strip():
-            raise ValueError("Ask a concrete meeting or collaboration question.")
-        return value
 
 
 def _events(conn, ctx, object_id, since, until, limit):

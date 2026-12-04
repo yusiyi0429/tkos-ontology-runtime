@@ -32,14 +32,16 @@ import secrets
 import time
 from typing import Any
 import unicodedata
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 import anyio
 from mcp.server.auth.middleware.client_auth import AuthenticationError, ClientAuthenticator
+from mcp.server.auth.handlers.authorize import AuthorizationHandler
 from mcp.server.auth.provider import (AccessToken, AuthorizationCode, AuthorizationParams, AuthorizeError,
                                       RegistrationError, TokenError, construct_redirect_uri)
 from mcp.server.auth.handlers.metadata import MetadataHandler
-from mcp.server.auth.routes import REVOCATION_PATH, build_metadata, cors_middleware, create_auth_routes
+from mcp.server.auth.routes import (AUTHORIZATION_PATH, REVOCATION_PATH, build_metadata, cors_middleware,
+                                    create_auth_routes)
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE, RequestBodyLimitMiddleware
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -247,6 +249,23 @@ def _revocation(provider: WorldProvider):
                           allow_origins="*", allow_methods=["POST", "OPTIONS"], allow_headers=[MCP_PROTOCOL_VERSION_HEADER])
 
 
+def _authorization(provider: WorldProvider, issuer: str):
+    """/authorize 用库的 AuthorizationHandler；它把错误跳回客户端时（RFC 6749 §4.1.2.1，查询串带 error）补上 iss（RFC 9207）。
+    跳到本服务登录页的那一跳和直接答 400 的错误不动。"""
+    handler = AuthorizationHandler(provider)
+
+    async def authorize(request: Request) -> Response:
+        response = await handler.handle(request)
+        location = urlsplit(response.headers.get("location", ""))
+        if "error" in parse_qs(location.query):
+            query = "&".join(filter(None, (location.query, urlencode({"iss": issuer}))))
+            response.headers["location"] = urlunsplit(location._replace(query=query))
+        return response
+
+    # 同库的 /authorize：不开 CORS，限请求体大小。
+    return RequestBodyLimitMiddleware(request_response(authorize), DEFAULT_MAX_REQUEST_BODY_SIZE)
+
+
 # 页面样式：配色取自 World Capture 桌面组件（packages/world-capture-host/app/style.css），系统是深色时换深色一套。
 # CSP 只放行内联样式，所以不加载字体、图片与脚本，标识与图标是内联 SVG。
 # 确认页上地址加粗、客户端名放进不加粗的灰框（等宽字、方向隔离），见 _consent_form。
@@ -341,7 +360,7 @@ def _page(title: str, body: str, csrf: str, status: int = 200, head: str = "") -
     return response
 
 
-_SETTINGS: dict[str, Any] = {}  # routes() 设一次：对外地址是 https 时 cookie 带 Secure
+_SETTINGS: dict[str, Any] = {}  # routes() 设一次：对外地址是 https 时 cookie 带 Secure；issuer 给成功跳转带 iss
 
 
 def _hidden(values: dict[str, str]) -> str:
@@ -397,7 +416,8 @@ def _request(pending: dict[str, str], scope_id: str) -> tuple:
 
 
 def _redirect(pending: dict[str, str], code: str, csrf: str) -> Response:
-    target = construct_redirect_uri(pending["redirect_uri"], code=code, state=pending.get("state") or None)
+    target = construct_redirect_uri(pending["redirect_uri"], code=code, state=pending.get("state") or None,
+                                    iss=_SETTINGS["issuer"])
     if urlsplit(target).scheme in ("http", "https"):
         return RedirectResponse(target, status_code=303, headers=_HEADERS)
     refresh = f'<meta http-equiv="refresh" content="0;url={html.escape(target)}">'
@@ -675,13 +695,19 @@ def routes(public_url: str) -> list[Route]:
     registration, revocation = ClientRegistrationOptions(enabled=True), RevocationOptions(enabled=True)
     auth = create_auth_routes(provider, issuer_url=issuer, client_registration_options=registration,
                               revocation_options=revocation)
-    # 库的元数据与 /revoke 处理器各换一处：元数据的吊销认证方式补上 public client 用的 none，/revoke 换成 _revocation。
+    # 换掉库的三处：元数据的吊销认证方式补上 public client 用的 none，授权方式只留 authorization_code（不发刷新令牌，
+    # ADR-0028），声明授权响应带 iss；/authorize 换成 _authorization，/revoke 换成 _revocation。
     metadata = build_metadata(issuer, None, registration, revocation)
     metadata.revocation_endpoint_auth_methods_supported = ["client_secret_post", "client_secret_basic", "none"]
-    replaced = {REVOCATION_PATH, METADATA_PATH}
+    metadata.grant_types_supported = ["authorization_code"]
+    metadata.authorization_response_iss_parameter_supported = True
+    # 授权响应的 iss 与元数据的 issuer 逐字相同（RFC 9207 §2）：取同一个值。
+    _SETTINGS["issuer"] = str(metadata.issuer)
+    replaced = {AUTHORIZATION_PATH, REVOCATION_PATH, METADATA_PATH}
     return [*(route for route in auth if route.path not in replaced),
             Route(METADATA_PATH, cors_middleware(MetadataHandler(metadata).handle, ["GET", "OPTIONS"]),
                   methods=["GET", "OPTIONS"]),
+            Route(AUTHORIZATION_PATH, _authorization(provider, _SETTINGS["issuer"]), methods=["GET", "POST"]),
             Route(REVOCATION_PATH, _revocation(provider), methods=["POST", "OPTIONS"]),
             Route("/oauth/login", login, methods=["GET", "POST"]),
             Route("/oauth/login/scope", choose_scope, methods=["POST"]),

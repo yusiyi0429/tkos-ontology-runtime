@@ -208,7 +208,10 @@ class WorldProvider:
             fetched = await cimd.fetch(client_id, self.public)
             if isinstance(fetched, cimd.Document):
                 saved = await _off_loop(login_accounts.cimd_upsert, client_id, fetched.client_info, fetched.cache_seconds)
-                return "error" not in saved
+                if "error" not in saved:
+                    return True
+                self.throttle.refuse(client_id)  # 库按形状拒收，和文档不合格一样算确定失败
+                return False
             if not fetched.transient:
                 self.throttle.refuse(client_id)
             return fetched.transient and row is not None

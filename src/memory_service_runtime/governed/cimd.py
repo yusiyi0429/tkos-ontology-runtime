@@ -39,8 +39,9 @@ USER_AGENT = "world-oauth-cimd/1"
 _LOOPBACK_HOSTS = {"127.0.0.1", "[::1]", "localhost"}
 # 主机全小写，只有字母、数字、点与连字符；端口只许不写或 443。
 _NETLOC = re.compile(r"([a-z0-9.-]+)(?::443)?")
-# is_global 当成全局、却会落到别处的 IPv6：IPv4 兼容（::/96）、IPv4 转换（::ffff:0:0:0/96）、NAT64 两段。
-_BLOCKED = tuple(ipaddress.ip_network(network) for network in ("::/96", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48"))
+# IPv6 只认全局单播 2000::/3：is_global 也会放过 IPv4 兼容（::/96）、IPv4 转换（::ffff:0:0:0/96）、NAT64、
+# 废弃的站点本地（fec0::/10）、SRv6（5f00::/16）这类会落到别处的段，它们都不在 2000::/3 里。
+_GLOBAL_UNICAST_V6 = ipaddress.ip_network("2000::/3")
 
 Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 Reason = Literal["url", "resolve", "address", "timeout", "transport", "status", "redirect", "size", "encoding", "document"]
@@ -88,7 +89,7 @@ def address_ok(ip: Address) -> bool:
     if not ip.is_global or ip.is_multicast:
         return False
     if isinstance(ip, ipaddress.IPv6Address):
-        if any(ip in network for network in _BLOCKED):
+        if ip not in _GLOBAL_UNICAST_V6 and ip.ipv4_mapped is None:
             return False
         embedded = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None)
         if embedded is not None:
@@ -113,6 +114,12 @@ def _has(values: object, wanted: str) -> bool:
     return isinstance(values, list) and wanted in values
 
 
+def _public_methods(methods: object) -> bool:
+    """草案 §4.1、§5：写了复数的认证方式，就要从里面选得出 none，也不许列共享密钥一类（client_secret_*）。"""
+    return (isinstance(methods, list) and "none" in methods
+            and not any(not isinstance(method, str) or method.startswith("client_secret") for method in methods))
+
+
 def validate(url: str, body: bytes) -> dict | None:
     """文档合格就答规范化的一份（只留下面这几项与 scope），不合格答 None。world 只支持 public client：认证方式只收不写或 none。"""
     try:
@@ -122,10 +129,12 @@ def validate(url: str, body: bytes) -> dict | None:
     if not isinstance(document, dict) or document.get("client_id") != url:
         return None
     name = document.get("client_name")
-    name = "".join(ch for ch in name if unicodedata.category(ch) != "Cc").strip()[:MAX_NAME] if isinstance(name, str) else ""
+    name = ("".join(ch for ch in name if unicodedata.category(ch) not in ("Cc", "Cf")).strip()[:MAX_NAME]
+            if isinstance(name, str) else "")
     redirects = document.get("redirect_uris")
     if (not name or not isinstance(redirects, list) or not 1 <= len(redirects) <= MAX_REDIRECTS
             or document.get("token_endpoint_auth_method", "none") != "none"
+            or not _public_methods(document.get("token_endpoint_auth_methods_supported", ["none"]))
             or "client_secret" in document or "client_secret_expires_at" in document
             or not _has(document.get("grant_types", ["authorization_code"]), "authorization_code")
             or not _has(document.get("response_types", ["code"]), "code")):

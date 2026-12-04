@@ -261,3 +261,14 @@ def test_within_10_seconds_the_old_row_is_used_only_after_a_transient_failure(st
     _to_login(_authorize(client))
     _to_login(_authorize(client))  # 10 秒内、上次是偶发失败：用旧行，不再抓
     assert len(store.fetched) == 1
+
+
+def test_a_document_the_store_refuses_counts_as_a_definite_failure(store, monkeypatch):
+    """抓到了、库却按形状拒收（迁移 0071 的检查）：答 invalid_client，10 秒内也不用旧行。"""
+    store.row(CLAUDE, False)
+    monkeypatch.setattr(login_accounts, "cimd_upsert", lambda client_id, info, seconds: {"error": "invalid_client"})
+    store.answers = [cimd.Document(document(CLAUDE), 300)]
+    client = _client()
+    _refused(_authorize(client))
+    _refused(_authorize(client))
+    assert len(store.fetched) == 1

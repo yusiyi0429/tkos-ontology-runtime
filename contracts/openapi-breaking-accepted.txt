@@ -20,3 +20,37 @@
 2026-12-04 #20 POST /v1/task-writeback/actions added `#/components/schemas/TaskChangeResult, #/components/schemas/TaskChangeUnavailable` to the response body `oneOf` list for the response status `200`
 2026-12-04 #20 POST /v1/task-writeback/prepare added `#/components/schemas/StateChangeCard, #/components/schemas/ComponentChangeCard, #/components/schemas/DependencyChangeCard, #/components/schemas/UnresolvedChangeCard` to the response body `anyOf` list for the response status `200`
 2026-12-04 #20 POST /v1/task-writeback/verify added `#/components/schemas/TaskChangeNotRecorded, #/components/schemas/TaskChangeVerified` to the response body `anyOf` list for the response status `200`
+
+# #20 给 world-app 来源接口补响应模型：准备来源选择原来的响应 schema 是 {}，现在按 status 分三种（oneOf）。响应内容没变
+# （有库测试里这个接口 179 条响应逐条比过，三种都走到，除键序外一致）。
+2026-12-04 #20 POST /v1/world-app/sources/prepare added `#/components/schemas/SourcePermissionMissing, #/components/schemas/SourceHistoryRequiresConfirmation, #/components/schemas/SourceChoiceRequiresConfirmation` to the response body `oneOf` list for the response status `200`
+
+# #20 飞书 OAuth 回跳：路由一直直接回 HTMLResponse（text/html），旧契约按默认写成 application/json 是错的。现在由
+# response_class=HTMLResponse 声明 text/html，响应本身没变。
+2026-12-04 #20 GET /v1/world-app/source-notifications/oauth/callback removed the media type `application/json` for the response with the status `200`
+
+# #20 给对话应用的 Task 改动、个人操作、工作项读结果、服务来源候选补响应模型：这七个接口原来的响应 schema 是 {}，现在是按分支
+# 拆的 anyOf/oneOf。oasdiff 把「往 anyOf/oneOf 里加成员」算成破坏性，响应内容没变（有库测试里这一组 651 条响应逐条比过，
+# 除键序外一致；没走到的分支用纯函数造输出校验过）。
+2026-12-04 #20 POST /v1/world-app/personal-actions/actions added `#/components/schemas/PersonalActionResult, #/components/schemas/PersonalActionUnavailable` to the response body `oneOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world-app/personal-actions/verify added `#/components/schemas/PersonalActionNotRecorded, #/components/schemas/PersonalActionVerified` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world-app/service-candidates/{event_id}/prepare added `#/components/schemas/ServiceCandidateReused, #/components/schemas/ServiceCandidateNeedsClarification, #/components/schemas/ServiceCandidateCardOnly, #/components/schemas/ServiceCandidatePrepared` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world-app/task-changes/actions added `#/components/schemas/AppTaskChangeResult, #/components/schemas/AppTaskChangeUnavailable` to the response body `oneOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world-app/task-changes/prepare added `#/components/schemas/AppStateChangeCard, #/components/schemas/AppComponentChangeCard, #/components/schemas/AppDependencyChangeCard, #/components/schemas/AppUnresolvedChangeCard` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world-app/task-changes/verify added `#/components/schemas/SourceTaskNotRecorded, #/components/schemas/SourceTaskVerified` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 GET /v1/world-app/work-items/{item_id}/result added `#/components/schemas/WorkItemVerification, #/components/schemas/WorkItemSourceVerification` to the response body `anyOf` list for the response status `200`
+
+# #20 证据下载：接口一直按上传时声明的 media_type 原样返回字节，从没给过 JSON；旧契约里的 application/json 空 schema 是
+# FastAPI 默认补的，现在 200 写成任意类型的二进制（*/*）。路由没改，响应没变。
+2026-12-04 #20 GET /v1/evidence-assets/{object_id}/revisions/{revision_id} removed the media type `application/json` for the response with the status `200`
+
+# #20 给 world 读面补响应模型：取对象、取状态、取事件、取子对象、取上下文按对象绑定的契约版本分派到 0.1、0.2、0.3 的读侧，
+# 原来的响应 schema 是 {}，现在是这几个版本形状的 anyOf。oasdiff 把「往 anyOf 里加成员」算成破坏性，响应内容没变（有库测试里
+# 逐条比过）。下载 wheel 一直回的是文件（FileResponse，application/octet-stream），契约原先按 FastAPI 的默认写成
+# application/json，现在如实声明成二进制，oasdiff 报「删了 application/json」，接口行为没变。
+2026-12-04 #20 GET /v1/world/client/wheel removed the media type `application/json` for the response with the status `200`
+2026-12-04 #20 GET /v1/world/objects/{object_id} added `#/components/schemas/WorldObject, #/components/schemas/WorldSnapshotObject, #/components/schemas/WorldV02Object, #/components/schemas/WorldV01Object, #/components/schemas/WorldV01SnapshotObject` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 GET /v1/world/objects/{object_id}/children added `#/components/schemas/WorldChildren, #/components/schemas/WorldV01Children` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world/objects/{object_id}/context added `#/components/schemas/WorldContext, #/components/schemas/WorldV01Context` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 GET /v1/world/objects/{object_id}/events added `#/components/schemas/WorldObjectEvents, #/components/schemas/WorldV02ObjectEvents, #/components/schemas/WorldV01ObjectEvents` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 GET /v1/world/objects/{object_id}/state added `#/components/schemas/WorldObjectState, #/components/schemas/WorldV01ObjectState` to the response body `anyOf` list for the response status `200`

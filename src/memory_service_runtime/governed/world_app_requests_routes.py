@@ -15,6 +15,7 @@ from .world_app_tasks import TaskRequest, TaskSubmission, TaskVerification, subm
 from .world_app_personal_routes import PersonalRequest, PersonalSubmission, PersonalVerification, submit_personal, verify_personal
 from .world_app_requests_record import INTERFACE_VERSION as RECORD_INTERFACE_VERSION
 from .world_app_requests_record import RecordCommand, RecordRequest, RecordSubmission, bind_record, command_hash, submit_record, verify_record
+from .world_app_requests_models import WorkItemEnvelope, WorkItemList, WorkItemResult
 
 router = APIRouter(prefix="/v1/world-app/work-items", tags=["world-app-work-items-0.1"])
 SavedRequest = Annotated[TaskRequest | PersonalRequest | RecordRequest, Field(discriminator="interface_version")]
@@ -177,7 +178,7 @@ def _execute_saved(item_id, current, submission, token):
     return {"synced": True, "item": work_items.view(saved)}
 
 
-@router.post("")
+@router.post("", response_model=WorkItemEnvelope, response_model_exclude_unset=True)
 def save_item(body: SaveItem, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         db.require_write(ctx)
@@ -201,7 +202,7 @@ def save_item(body: SaveItem, token: Annotated[str, Depends(bearer)]):
             conn, ctx, body.idempotency_key, body.title, payload, _kind(selected)))}
 
 
-@router.get("")
+@router.get("", response_model=WorkItemList, response_model_exclude_unset=True)
 def list_items(request: Request, token: Annotated[str, Depends(bearer)],
                limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
     list_query.strict_query(request.query_params, {"limit", "cursor"})
@@ -210,7 +211,7 @@ def list_items(request: Request, token: Annotated[str, Depends(bearer)],
         return work_items.listing(conn, ctx, limit, cursor)
 
 
-@router.get("/{item_id}")
+@router.get("/{item_id}", response_model=WorkItemEnvelope, response_model_exclude_unset=True)
 def read_item(item_id: UUID, request: Request, token: Annotated[str, Depends(bearer)],
               version: Annotated[int | None, Query(ge=1)] = None):
     list_query.strict_query(request.query_params, {"version"})
@@ -219,7 +220,7 @@ def read_item(item_id: UUID, request: Request, token: Annotated[str, Depends(bea
         return {"synced": True, "item": work_items.view(work_items.get(conn, ctx, str(item_id), version))}
 
 
-@router.post("/{item_id}/reject")
+@router.post("/{item_id}/reject", response_model=WorkItemEnvelope, response_model_exclude_unset=True)
 def reject_item(item_id: UUID, body: RejectItem, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         db.require_write(ctx)
@@ -234,7 +235,7 @@ def reject_item(item_id: UUID, body: RejectItem, token: Annotated[str, Depends(b
         return {"synced": True, "item": work_items.view(saved)}
 
 
-@router.post("/{item_id}/confirm")
+@router.post("/{item_id}/confirm", response_model=WorkItemEnvelope, response_model_exclude_unset=True)
 def confirm_item(item_id: UUID, body: ConfirmItem, token: Annotated[str, Depends(bearer)]):
     current = _load_for_change(item_id, body.expected_version, token)
     if current["status"] not in {"prepared", "confirmed"}:
@@ -252,7 +253,7 @@ def confirm_item(item_id: UUID, body: ConfirmItem, token: Annotated[str, Depends
     return {"synced": True, "item": work_items.view(saved)}
 
 
-@router.post("/{item_id}/request")
+@router.post("/{item_id}/request", response_model=WorkItemEnvelope, response_model_exclude_unset=True)
 def attach_request(item_id: UUID, body: AttachRequest, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         db.require_write(ctx)
@@ -268,7 +269,7 @@ def attach_request(item_id: UUID, body: AttachRequest, token: Annotated[str, Dep
         return {"synced": True, "item": work_items.view(saved)}
 
 
-@router.post("/{item_id}/submit")
+@router.post("/{item_id}/submit", response_model=WorkItemEnvelope, response_model_exclude_unset=True)
 def submit_item(item_id: UUID, body: SubmitItem, token: Annotated[str, Depends(bearer)]):
     current = _load_for_change(item_id, body.expected_version, token)
     if current["status"] not in {"prepared", "confirmed", "blocked"}:
@@ -287,7 +288,7 @@ def submit_item(item_id: UUID, body: SubmitItem, token: Annotated[str, Depends(b
     return _execute_saved(item_id, intent, submission, token)
 
 
-@router.get("/{item_id}/result")
+@router.get("/{item_id}/result", response_model=WorkItemResult, response_model_exclude_unset=True)
 def read_result(item_id: UUID, request: Request, token: Annotated[str, Depends(bearer)]):
     list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
@@ -302,7 +303,7 @@ def read_result(item_id: UUID, request: Request, token: Annotated[str, Depends(b
     return {"synced": True, "item_id": str(item_id), "verification": _verify(submission, token)}
 
 
-@router.post("/{item_id}/recover")
+@router.post("/{item_id}/recover", response_model=WorkItemEnvelope, response_model_exclude_unset=True)
 def recover_item(item_id: UUID, body: ItemVersion, token: Annotated[str, Depends(bearer)]):
     current = _load_for_change(item_id, body.expected_version, token)
     if current["status"] not in {"prepared", "confirmed", "submitting", "committed_unverified", "completed", "blocked"}:
@@ -317,7 +318,7 @@ def recover_item(item_id: UUID, body: ItemVersion, token: Annotated[str, Depends
     return {"synced": True, "item": work_items.view(saved)}
 
 
-@router.post("/{item_id}/retry")
+@router.post("/{item_id}/retry", response_model=WorkItemEnvelope, response_model_exclude_unset=True)
 def retry_item(item_id: UUID, body: ItemVersion, token: Annotated[str, Depends(bearer)]):
     current = _load_for_change(item_id, body.expected_version, token)
     if current["status"] not in {"submitting", "committed_unverified", "completed"}:

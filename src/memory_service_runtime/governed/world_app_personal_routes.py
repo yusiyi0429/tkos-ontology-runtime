@@ -15,20 +15,11 @@ from .models import ActionRequest, ActionTarget
 from .routes import bearer
 from .task_writeback_models import Conclusion
 from .world_app_common import Binding, DialogueConfirmation, authorize_binding
+from .world_app_personal_models import (INTERFACE_VERSION, AppliedPersonalAction, PersonalActionCatalog,
+                                        PersonalActionVerification, PreparedPersonalAction, SupportedAction)
 from .world_v03_models import ACTION_PARAMS
 
 
-INTERFACE_VERSION = "world-app-personal/0.1"
-SupportedAction = Literal[
-    "world_create_object", "world_assign", "world_assign_strategy_round", "world_mark_core_battle",
-    "world_commit_period_goal", "world_confirm_period_goal", "world_reconfirm_period_goal",
-    "world_commit_mission", "world_confirm_mission", "world_reconfirm_mission",
-    "world_confirm_long_term_goal", "world_reconfirm_long_term_goal", "world_agree_strategy",
-    "world_confirm_strategy", "world_reconfirm_strategy", "world_confirm_review",
-    "world_confirm_task_plan", "world_confirm_checkpoint_change", "world_confirm_task_change",
-    "world_start", "world_deliver", "world_confirm_completion", "world_reopen", "world_cancel",
-    "world_grant_delegation", "world_revoke_delegation",
-]
 SUPPORTED = frozenset(get_args(SupportedAction))
 router = APIRouter(prefix="/v1/world-app/personal-actions", tags=["world-app-personal-0.1"])
 # 被拒时只交回契约本来公开的约束。pydantic 的 msg 会带出调用者填的值（object_type 的 value_error 就是），input、url 同样不带。
@@ -111,7 +102,7 @@ def _authority(action_type):
             "policy": "Current scope/domain roles, responsibility and guards are checked by the existing world action."}
 
 
-@router.get("")
+@router.get("", response_model=PersonalActionCatalog, response_model_exclude_unset=True)
 def supported_actions(token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         db._assignments(conn, ctx)
@@ -178,7 +169,7 @@ def _check_service_source(conn, ctx, command):
     return binding
 
 
-@router.post("/prepare")
+@router.post("/prepare", response_model=PreparedPersonalAction, response_model_exclude_unset=True)
 def prepare_personal(body: PreparePersonalAction, token: Annotated[str, Depends(bearer)]):
     # 先单独校验参数：ActionRequest 里参数报错的位置不带 params 这一层，和信封本身的错分不开。
     try:
@@ -232,7 +223,7 @@ def _check_baseline(conn, ctx, request):
     _check_service_source(conn, ctx, request.command)
 
 
-@router.post("/actions")
+@router.post("/actions", response_model=AppliedPersonalAction, response_model_exclude_unset=True)
 def submit_personal(body: PersonalSubmission, token: Annotated[str, Depends(bearer)]):
     from .world_app_receipt_mapping import prepare_service_decision_proof, record_service_decision_proof
 
@@ -303,7 +294,7 @@ def _readback(conn, ctx, command, receipt, reading):
     return found
 
 
-@router.post("/verify")
+@router.post("/verify", response_model=PersonalActionVerification, response_model_exclude_unset=True)
 def verify_personal(body: PersonalVerification, token: Annotated[str, Depends(bearer)]):
     submission = body.submission
     command = _execution_command(submission)

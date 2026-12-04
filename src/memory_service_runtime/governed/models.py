@@ -10,6 +10,8 @@ from pydantic import (
     StrictInt, StrictStr, ValidationError, model_validator,
 )
 
+from .strict_types import ResponseModel
+
 
 def _uuid(value: str) -> str:
     return str(UUID(value))
@@ -442,3 +444,390 @@ __all__ = [
     "ActionRequest", "ActionTarget", "ExpectedVersion",
     "validated_payload", "PAYLOAD_MODELS",
 ]
+
+
+# ---------------------------------------------------------------- 响应（#20）：治理运行时的读写接口（routes.py 里非 /v1/world 的部分）
+# 字段顺序同代码拼 dict 的顺序；表行（SELECT *）按表的列序。随协议增长的登记值（对象类型、生命周期状态、动作类型、角色、
+# 协议与契约版本、record_origin）写 str：它们由迁移的 CHECK 与各协议模块共同决定，写成 Literal 会让加一个新类型的迁移
+# 先把旧读面变成 500。代码里定死的小集合（解释状态、任务状态、凭证级别等）写 Literal。
+# 回执的 result、修订的 payload、交付与评估的旧投影、冻结的上下文快照条目是别处产出或历史存下的 JSON，记作 dict。
+
+InterpretationStatus = Literal["profile_unsupported", "read_unsupported", "world_v0_3", "world_v0_2", "world_v0_1",
+                               "legacy_v0_2", "contract_a_metadata_read_only", "unsupported_protocol"]
+
+
+class MethodProfileRef(ResponseModel):
+    profile_id: str
+    revision: str
+    canonical_hash: str
+
+
+class RegisteredProtocol(ResponseModel):
+    """对象当前的协议登记与按当前支持登记得出的解释状态（protocol._metadata_dict）。"""
+    registration_status: Literal["registered"]
+    interpretation_status: InterpretationStatus
+    protocol_id: str
+    contract_version: str
+    method_profile_ref: MethodProfileRef
+    binding_version: int
+    record_origin: str
+    note: str
+
+
+class UnregisteredProtocol(ResponseModel):
+    """对象没有协议登记：明说没有，不按旧语义解释。"""
+    registration_status: Literal["unregistered"]
+    interpretation_status: Literal["unsupported_unregistered"]
+    protocol_id: None
+    contract_version: None
+    method_profile_ref: None
+    binding_version: None
+    record_origin: None
+    note: str
+
+
+ProtocolMetadata = Annotated[RegisteredProtocol | UnregisteredProtocol, Field(discriminator="registration_status")]
+
+
+class GovernedRevision(ResponseModel):
+    """gov_object_revisions 的一行。"""
+    revision_id: str
+    scope_id: str
+    object_id: str
+    object_version: int
+    payload: dict[str, Any]
+    payload_hash: str
+    bundle_id: str | None
+    recorded_by: str
+    action_id: str | None
+    valid_from: str
+    valid_to: str | None
+    recorded_at: str
+
+
+class GovernedRevisionRead(GovernedRevision):
+    """取一个修订（GET /v1/objects/{object_id}/revisions/{revision_id}）：修订行加对象当前的协议登记。"""
+    protocol: ProtocolMetadata
+
+
+OutcomeAchievement = Literal["achieved", "not_achieved", "inconclusive", "not_assessed"]
+
+
+class GovernedObject(ResponseModel):
+    """取对象（GET /v1/objects/{object_id}）：gov_objects 的一行、协议登记、最新与生效修订。登记仍按旧 0.2 解释的，
+    WorkItem、FeedbackThread、CompanyOutcome、Deliverable 各另带一份旧投影（readers.object_state），别的没有这些键。"""
+    object_id: str
+    scope_id: str
+    domain_id: str
+    object_type: str
+    lifecycle_status: str
+    object_version: int
+    latest_revision_id: str | None
+    effective_revision_id: str | None
+    processing_cycle_id: str
+    created_at: str
+    updated_at: str
+    protocol: ProtocolMetadata
+    latest_revision: GovernedRevision | None
+    effective_revision: GovernedRevision | None
+    delivery: dict[str, Any] = None
+    feedback: dict[str, Any] = None
+    outcome_assessment: dict[str, Any] | None = None
+    outcome_achievement: OutcomeAchievement = None
+    delivery_review: dict[str, Any] | None = None
+
+
+class ReceiptObjectVersion(ResponseModel):
+    object_id: str
+    object_version: int
+
+
+class ActionReceipt(ResponseModel):
+    """动作回执（service._receipt、readers.frozen_receipt）：执行动作与取回执给的是同一份。"""
+    receipt_id: str
+    action_type: str
+    actor_id: str
+    auth_epoch: int
+    status: Literal["committed"]
+    result: dict[str, Any]
+    object_versions: list[ReceiptObjectVersion]
+    effect_task_ids: list[str]
+    recorded_at: str
+
+
+class ReceiptEffect(ResponseModel):
+    """回执派生的效果任务（runtime_tasks 的几列）。"""
+    task_id: str
+    state: Literal["queued", "in_progress", "retryable", "succeeded", "failed"]
+    attempt: int
+    error_code: str | None
+    result: dict[str, Any] | None
+
+
+class ActionReceiptRead(ResponseModel):
+    """取回执（GET /v1/action-receipts/{receipt_id}）。"""
+    receipt: ActionReceipt
+    effects: list[ReceiptEffect]
+
+
+class PreparedTarget(ResponseModel):
+    object_id: str
+    expected_version: int
+    revision_id: str
+
+
+class PreparedVersion(ResponseModel):
+    object_id: str
+    expected_version: int
+
+
+class PreparedAction(ResponseModel):
+    """准备动作（POST /v1/actions/prepare）：按当前版本补好的目标与依赖，不写任何东西；action_type 回显请求里的。"""
+    action_type: str
+    auth_epoch: int
+    target: PreparedTarget | None
+    expected_versions: list[PreparedVersion]
+
+
+class ContextSourceEvidence(ResponseModel):
+    bucket: str
+    key: str
+    version_id: str
+    sha256: str
+    length: int
+
+
+class ContextSourceRef(ResponseModel):
+    """选中版本引用的来源修订；来源是 EvidenceAsset 的另带存储位置。"""
+    object_id: str
+    revision_id: str
+    payload_hash: str
+    recorded_at: str
+    evidence: ContextSourceEvidence = None
+
+
+class ContextSelection(ResponseModel):
+    """选进上下文包的对象版本（readers.context_pack）；CompanyOutcome 另带成果评估，Deliverable 另带交付评审。"""
+    object_id: str
+    object_type: str
+    revision_id: str
+    payload: dict[str, Any]
+    payload_hash: str
+    recorded_at: str
+    valid_from: str
+    valid_to: str | None
+    source_refs: list[ContextSourceRef]
+    protocol: ProtocolMetadata
+    outcome_assessment: dict[str, Any] | None = None
+    outcome_achievement: OutcomeAchievement = None
+    delivery_review: dict[str, Any] | None = None
+    delivery_status: Literal["accepted", "changes_requested", "submitted"] = None
+
+
+class ContextExclusion(ResponseModel):
+    object_id: str
+    reason: Literal["protocol_interpretation_not_supported", "no_effective_revision_at_requested_times",
+                    "source_not_known_at_requested_time"]
+    protocol: ProtocolMetadata
+
+
+class ContextPack(ResponseModel):
+    """建上下文包（POST /v1/context-packs）。"""
+    context_snapshot_id: str
+    valid_at: str
+    known_at: str
+    selected: list[ContextSelection]
+    excluded: list[ContextExclusion]
+    recorded_at: str
+
+
+class ContextSnapshot(ResponseModel):
+    """取上下文快照（GET /v1/context-packs/{snapshot_id}）：selected、excluded 是建包当时冻结在 gov_context_snapshots
+    里的 JSON，各版本存进去的键不同（早先的条目没有 protocol），原样返回，所以记作 dict。"""
+    context_snapshot_id: str
+    valid_at: str
+    known_at: str
+    selected: list[dict[str, Any]]
+    excluded: list[dict[str, Any]]
+    recorded_at: str
+
+
+class EvidenceUploaded(ResponseModel):
+    """上传证据（POST /v1/evidence-assets）；同键重放返回原结果，键相同。"""
+    object_id: str
+    revision_id: str
+    payload_hash: str
+    sha256: str
+    length: int
+    version_id: str
+    referenced_object_ids: list[str]
+    receipt_id: str
+    recorded_at: str
+
+
+class ClaimedCredential(ResponseModel):
+    """领凭证（POST /v1/credentials/claim）：gov_claim_credential 的 jsonb 结果（按 jsonb 的键序）加新凭证 token。
+    路由直接返回 JSONResponse，FastAPI 不拿这个模型校验，只用它写契约。"""
+    scope_id: str
+    invite_id: str
+    expires_at: str | None
+    access_level: Literal["full", "read"]
+    principal_id: str
+    credential_id: str
+    token: str
+
+
+class CallerPrincipal(ResponseModel):
+    principal_id: str
+    display_name: str
+    principal_type: Literal["human", "agent"]
+
+
+class CallerCredential(ResponseModel):
+    access_level: Literal["full", "read"]
+    expires_at: str | None
+    last_used_at: str | None
+    last_used_client: str | None
+
+
+class CallerScope(ResponseModel):
+    scope_id: str
+    tenant_id: str
+    company_id: str
+    company_name: str | None
+
+
+class CallerAssignment(ResponseModel):
+    domain_id: str
+    domain_name: str
+    role: str
+    valid_to: str | None
+
+
+class ServiceInfo(ResponseModel):
+    """本服务的版本与内部构建号（service_info）：取不到的是 null。"""
+    version: str | None
+    build: str | None
+
+
+class WhoAmI(ResponseModel):
+    """调用者是谁（GET /v1/whoami，readers.whoami）。"""
+    principal: CallerPrincipal
+    credential: CallerCredential
+    scope: CallerScope
+    assignments: list[CallerAssignment]
+    service: ServiceInfo
+
+
+# ---- 工作台读（workbench-read/0.1，workbench.py）
+
+class ObjectTypeEntry(ResponseModel):
+    object_type: str
+    label: str
+    creation_mode: Literal["generic_action", "dedicated_action", "control_plane_only"]
+    description: str
+    reference_fields: list[str]
+    payload_schema: dict[str, Any] | None
+    versioning: str
+
+
+class ObjectTypeCatalog(ResponseModel):
+    schema_version: Literal["workbench-read/0.1"]
+    items: list[ObjectTypeEntry]
+
+
+class DomainItem(ResponseModel):
+    domain_id: str
+    name: str
+
+
+class DomainList(ResponseModel):
+    items: list[DomainItem]
+    next_cursor: str | None
+
+
+class ObjectListItem(ResponseModel):
+    object_id: str
+    domain_id: str
+    object_type: str
+    lifecycle_status: str
+    object_version: int
+    latest_revision_id: str | None
+    effective_revision_id: str | None
+    created_at: str
+    title: str | None
+    protocol: ProtocolMetadata
+
+
+class ObjectList(ResponseModel):
+    items: list[ObjectListItem]
+    next_cursor: str | None
+
+
+class RevisionListItem(ResponseModel):
+    revision_id: str
+    object_id: str
+    object_version: int
+    payload_hash: str
+    recorded_at: str
+    valid_from: str
+    valid_to: str | None
+    is_latest: bool
+    is_effective: bool
+
+
+class RevisionList(ResponseModel):
+    items: list[RevisionListItem]
+    next_cursor: str | None
+    protocol: ProtocolMetadata
+
+
+class ExactRevision(ResponseModel):
+    object_id: str
+    revision_id: str
+
+
+class RelationItem(ResponseModel):
+    relation_type: Literal["source_reference"]
+    source_ref: ExactRevision
+    target_ref: ExactRevision
+    target_type: str
+
+
+class RelationList(ResponseModel):
+    source_ref: ExactRevision
+    items: list[RelationItem]
+    next_cursor: str | None
+    protocol: ProtocolMetadata
+
+
+class ObjectReceiptItem(ResponseModel):
+    receipt_id: str
+    action_type: str
+    actor_id: str
+    status: Literal["committed"]
+    recorded_at: str
+
+
+class ObjectReceiptList(ResponseModel):
+    items: list[ObjectReceiptItem]
+    next_cursor: str | None
+    protocol: ProtocolMetadata
+
+
+class ResponsibilityAssignment(ResponseModel):
+    assignment_id: str
+    principal_id: str
+    display_name: str
+    role: str
+    domain_id: str
+    current_assignment_active: bool
+
+
+class ObjectResponsibility(ResponseModel):
+    """WorkItem 冻结的 DRI 与验收人指派解析成的最小身份投影（workbench.responsibility）。"""
+    object_id: str
+    baseline_revision_id: str
+    dri: ResponsibilityAssignment
+    acceptor: ResponsibilityAssignment
+    protocol: ProtocolMetadata

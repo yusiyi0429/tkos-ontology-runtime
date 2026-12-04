@@ -20,6 +20,7 @@ from memory_service_runtime.governed import (db, models, profile, protocol, read
                                              world_v02_readers, world_v03, world_v03_list, world_v03_models,
                                              world_v03_profile, world_v03_readers)
 from memory_service_runtime.governed.errors import GovernedError
+from tests import world_read_shapes as shapes
 
 V01, V02, V03 = "world/0.1", "world/0.2", "world/0.3"
 ROOT = Path(__file__).resolve().parents[1]
@@ -191,6 +192,8 @@ def test_the_0_3_receipt_rules_read_like_0_2_and_replay_only_for_the_original_ca
 # ------------------------------------------------------------------ read endpoints and the list
 READS = {"read_object": ("get", ""), "state": ("get", "/state"), "events": ("get", "/events"),
          "children": ("get", "/children"), "context": ("post", "/context")}
+# 0.3 入口的假读侧返回的最小合法响应（路由带响应模型）；被谁调用看 seen。
+SHAPES = {"read_object": shapes.object_view, "state": shapes.state, "events": shapes.events, "children": shapes.children}
 
 
 @pytest.fixture
@@ -207,7 +210,7 @@ def api(monkeypatch):
     def entry(name):
         def fake(conn, ctx, object_id, *rest, **options):
             seen.append((name, object_id))
-            return {"read_by": "0.3", "entry": name}
+            return shapes.context(object_id, rest[0].question) if name == "context" else SHAPES[name](object_id)
         return fake
 
     def wrong(*args, **kwargs):
@@ -244,13 +247,14 @@ def test_each_read_endpoint_sends_a_0_3_object_to_the_0_3_read_side(api, name):
     method, suffix = READS[name]
     url = f"/v1/world/objects/{uid(3)}{suffix}"
     response = client.post(url, json={"question": "进展到哪了"}) if method == "post" else client.get(url)
-    assert response.status_code == 200 and response.json()["entry"] == name
+    assert response.status_code == 200
     assert seen == [(name, uid(3))]
 
 
 def test_a_0_3_object_ignores_the_0_2_view_of_0_1_objects(api):
     client, seen = api
-    assert client.get(f"/v1/world/objects/{uid(3)}", params={"view": V02}).json()["entry"] == "read_object"
+    assert client.get(f"/v1/world/objects/{uid(3)}", params={"view": V02}).status_code == 200
+    assert seen == [("read_object", uid(3))]
 
 
 def test_the_list_of_a_scope_bound_to_0_3_goes_to_the_0_3_module(api):

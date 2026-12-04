@@ -15,6 +15,7 @@ import pytest
 
 from memory_service_runtime.governed import world_v02_models as models
 from memory_service_runtime.governed.errors import GovernedError
+from tests import world_read_shapes as shapes
 
 V01, V02 = "world/0.1", "world/0.2"
 
@@ -58,6 +59,7 @@ class Calls:
     def __init__(self):
         self.transactions = 0
         self.listed = []
+        self.read = []  # 哪个读侧读了哪个对象
 
 
 @pytest.fixture
@@ -83,9 +85,11 @@ def api(monkeypatch):
         calls.listed.append((given, limit, cursor))
         return {"items": [], "next_cursor": None}
 
-    def reader(name):
+    def reader(name, shape):
+        """记下被谁调用，返回最小的合法响应（路由带响应模型）。"""
         def fake(conn, ctx, object_id, moment=None):
-            return {"read_by": name, "object_id": object_id, "at": moment and str(moment)}
+            calls.read.append((name, object_id))
+            return shape(object_id)
         return fake
 
     monkeypatch.setattr(db, "transaction", transaction)
@@ -94,10 +98,10 @@ def api(monkeypatch):
     monkeypatch.setattr(world_v02_list, "list_objects", listed)
     monkeypatch.setattr(world_v03_list, "applies", lambda conn, ctx: False)  # 这个 scope 没有绑定在 0.3 的对象
     for module, name in ((world_v01_readers, "0.1"), (world_v02_readers, "0.2"), (world_v02_legacy, "0.2 view of 0.1")):
-        monkeypatch.setattr(module, "read_object", reader(name))
-        monkeypatch.setattr(module, "state", reader(name))
+        monkeypatch.setattr(module, "read_object", reader(name, shapes.object_view))
+        monkeypatch.setattr(module, "state", reader(name, shapes.state))
     for module, name in ((world_v01_readers, "0.1"), (world_v02_readers, "0.2")):
-        monkeypatch.setattr(module, "children", reader(name))
+        monkeypatch.setattr(module, "children", reader(name, shapes.children))
     app = FastAPI()
     app.include_router(routes.router)
     routes.install_errors(app)
@@ -147,13 +151,13 @@ def test_a_malformed_list_request_is_refused_before_touching_the_database(api, q
 @pytest.mark.parametrize("path", ["", "/state"])
 def test_reads_take_the_0_2_view_of_a_0_1_object_only_when_asked(api, path):
     """0.1 对象默认仍按 0.1 读（形状不变）；带 view=world/0.2 时按 0.2 的三组读；0.2 对象带不带都是 0.2。"""
-    client, _ = api
+    client, calls = api
     read = {}
     for object_id in (uid(1), uid(2)):
         for query in ({}, {"view": V02}):
             response = client.get(f"/v1/world/objects/{object_id}{path}", params=query)
             assert response.status_code == 200
-            read[object_id, bool(query)] = response.json()["read_by"]
+            read[object_id, bool(query)] = calls.read.pop()[0]
     assert read == {(uid(1), False): "0.1", (uid(1), True): "0.2 view of 0.1", (uid(2), False): "0.2",
                     (uid(2), True): "0.2"}
     for bad in (V01, "world/0.3", "grouped", ""):
@@ -165,9 +169,10 @@ def test_reads_take_the_0_2_view_of_a_0_1_object_only_when_asked(api, path):
 
 def test_children_are_read_under_the_version_the_object_is_bound_to(api):
     """取子对象（0.2 契约第 15.1 节「同 0.1」，票 #93）：0.2 对象按 0.2 读，不再 409；0.1 对象仍按 0.1 读。"""
-    client, _ = api
-    assert {object_id: client.get(f"/v1/world/objects/{object_id}/children").json()["read_by"]
-            for object_id in (uid(1), uid(2))} == {uid(1): "0.1", uid(2): "0.2"}
+    client, calls = api
+    for object_id in (uid(1), uid(2)):
+        assert client.get(f"/v1/world/objects/{object_id}/children").status_code == 200
+    assert calls.read == [("0.1", uid(1)), ("0.2", uid(2))]
     missing = client.get(f"/v1/world/objects/{uid(5)}/children")
     assert missing.status_code == 404 and missing.json()["error"]["code"] == "NOT_FOUND"
 

@@ -235,7 +235,7 @@ def test_allow_for_an_app_scheme_shows_success_and_the_page_hands_the_code_to_th
     assert "script-src" not in allowed.headers["content-security-policy"] and "<script" not in allowed.text
     assert "<h1>授权成功</h1>" in allowed.text and "可以关掉这个页面" in _plain(allowed.text)
     [target] = re.findall(r'<meta http-equiv="refresh" content="0;url=([^"]+)">', allowed.text)
-    assert html.unescape(target) == f"{redirect}?code=EVILCODE&state=st"
+    assert html.unescape(target) == f"{redirect}?code=EVILCODE&state=st&{urlencode({'iss': PUBLIC})}"
     assert [name for name, _ in fake] == ["prepare", "allow"]
 
 

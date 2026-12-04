@@ -253,3 +253,11 @@ MCP 规范 2026-07-28 要求 MCP 服务器校验令牌是专为自己签发的�
 4. 规范的这一条 MUST 在字面上未满足，是**有意保留的已知偏离**，与上一条补记里 `claude://` 的偏离同类，实际风险偏低、形式缺口较大。
 
 什么时候回头收紧：world 之外出现第二个接受 world 凭证的资源服务器；要把 MCP 的令牌和 HTTP 面的凭证分开（决定五备选里的「令牌只对 `/mcp` 有效」）；或客户端、规范要求授权服务把 `resource` 写进令牌（例如接 CIMD 时一并评估）。真要做，大致是把授权码的 `resource` 落到凭证行、`/v1/whoami` 带出来源、`/app/mcp` 只收 `resource` 对得上的 OAuth 凭证；这要改 `gov_oauth_exchange`（现行在迁移 0068）、凭证表和 `/v1/whoami`（HTTP 路由），还牵涉控制面签的凭证，到时另写 ADR。
+
+## 补记：授权响应带 `iss`，元数据不再写 `refresh_token`（2026-12-04，#35）
+
+MCP 规范 2026-07-28（总章 §Authorization Response Validation）要求授权服务在授权响应里带 `iss`（RFC 9207），并在元数据里声明（#28 差异表第 5、6 行）。现在：
+
+- 落码跳回客户端时带 `iss`，值与元数据的 `issuer` 逐字相同（对外地址，不带结尾斜杠）。本机地址的 303、确认页「允许」后的 303、应用自己的 scheme 的「授权成功」页三种都带。
+- `/authorize` 把错误跳回客户端时（mcp 库生成，查询串带 `error`）也补上 `iss`：库的处理器外面包一层。跳到本服务登录页的那一跳、直接答 400 的错误不动。两种跳转都带上了，元数据声明 `authorization_response_iss_parameter_supported: true`。
+- 元数据的 `grant_types_supported` 只写 `authorization_code`。决定五末句「mcp 库的元数据照它的默认写着支持刷新令牌」到此不再成立；仍不发刷新令牌（ADR-0028）。

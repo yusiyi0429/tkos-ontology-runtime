@@ -470,8 +470,35 @@ def test_a_person_opens_a_login_only_with_the_operation_and_never_their_own():
     assert outcome(person(DRI), [add(), grant(uid(80), EO, "IC"), opening(uid(80))]) == "FORBIDDEN"
     assert outcome(OWNER, [opening(IC)]) is None  # 控制面不看结构策略
     assert outcome(person(DRI), [opening(DRI)], OPENER) == "FORBIDDEN"
-    assert outcome(person(CEO), [opening(DRI)], OPENER) is None
+    assert outcome(person(CEO), [opening(IC)], OPENER) is None
     assert outcome(person(IC), [opening(CEO)], OPENER) == "FORBIDDEN"  # 没坐在授权位置上
+
+
+def test_opening_a_login_is_judged_like_changing_each_role_the_person_holds():
+    # 管家位上的人：开通登录同改他的角色，经结构接口不行，走控制面
+    assert outcome(person(CEO), [opening(DRI)], OPENER) == "FORBIDDEN"
+    assert outcome(person(DRI), [opening(CEO)], OPENER) == "FORBIDDEN"
+    assert outcome(OWNER, [opening(DRI)], OPENER) is None
+    # 只管本域的条目：IC 的角色在运营和公司，不在 E&O
+    narrow = policy({"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": ["open_login"],
+                     "target_domains": "holder_domain", "roles": ["IC"]})
+    assert outcome(person(DRI), [opening(CEO)], narrow) == "FORBIDDEN"
+    assert outcome(person(DRI), [opening(IC)], narrow) == "FORBIDDEN"
+    in_eo = policy({"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": ["add_principal", "grant_role"]},
+                   {"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": ["open_login"],
+                    "target_domains": "holder_domain"})
+    newcomer = [add(), grant(uid(80), EO, "IC")]
+    assert outcome(person(DRI), [*newcomer, opening(uid(80))], in_eo) is None
+    # 同一请求里先授的角色也算
+    assert outcome(person(DRI), [*newcomer, grant(uid(80), OPS, "IC", assignment_id=uid(91)), opening(uid(80))],
+                   in_eo) == "FORBIDDEN"
+    # 只能动某几种角色的条目：IC 在公司还有一条没生效的 VERIFIER
+    only_ic = policy({"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": ["open_login"],
+                      "roles": ["IC"]})
+    assert outcome(person(DRI), [opening(IC)], only_ic) == "FORBIDDEN"
+    both = policy({"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": ["open_login"],
+                   "roles": ["IC", "VERIFIER"]})
+    assert outcome(person(DRI), [opening(IC)], both) is None
 
 
 def test_opening_a_login_leaves_the_roster_as_is_and_puts_the_person_in_the_slice():

@@ -15,8 +15,9 @@ world 动作：不进 0.3 的登记，不写 gov_action_receipts。
 
 谁能做什么是数据（结构策略，控制面装）；下面这些规矩写死在代码里（ADR-0022 决定三），check 逐条判：
 - 只对经结构接口提交的人（Person）判：他是启用的人主体；每一步都被他持有的授权条目盖住；不改自己（唯一例外是在本次
-  新建的域里给自己角色）；不动管家位（结构策略里列为授权依据的那几种指派）。控制面（ControlPlane）不判这四条：库
-  owner 是最后的权限，换管家位就走它。
+  新建的域里给自己角色）；不动管家位（结构策略里列为授权依据的那几种指派）。给人开通登录按改他的角色判：他持有的每个
+  没撤、没到期的角色（含本请求先授的）都要被盖住、都不是管家位。控制面（ControlPlane）不判这四条：库 owner 是最后的
+  权限，换管家位就走它。
 - 两个入口都判：Agent 只持 AGENT、人不持 AGENT；到期时间晚于此刻；新主体同一请求里拿到角色；同一主体在同一域的同一
   角色只有一条没撤、没到期的指派；撤与改到期点的是生效的指派、一个请求只动一次、改到期要真的改了；主体存在且启用、
   域存在；新 id 不在名册里、域名不重复；建域装的标准策略就是此刻的那一版；登录只给启用的人开，一个请求对一个人只开一次。
@@ -119,6 +120,9 @@ def expand(change: Intent, *, new_id: Callable[[], str] = _new_id) -> list[Step]
 
 
 # --------------------------------------------------------------------------- 检查
+_HELD = ("in_force", "scheduled", "suspended")  # 没撤、没到期的指派：同一角色不叠第二条；开通登录按这些角色判
+
+
 def _assignment(roster: Roster, assignment_id: str) -> Assignment | None:
     return next((item for item in roster.assignments if item.assignment_id == assignment_id), None)
 
@@ -195,7 +199,7 @@ def check(policy: Policy, roster: Roster, actor: Actor, steps: list[Step]) -> No
             if _assignment(working, step.assignment_id) is not None:
                 raise GovernedError("INVALID_STATE", f"{where}: the assignment id is already in the roster.")
             if any((item.principal_id, item.domain_id, item.role) == (step.principal_id, step.domain_id, step.role)
-                   and working.status(item) in ("in_force", "scheduled", "suspended") for item in working.assignments):
+                   and working.status(item) in _HELD for item in working.assignments):
                 raise GovernedError("INVALID_STATE", f"{where}: the principal already holds this role in this domain; "
                                                      "change that assignment's expiry instead.")
             touched.add(step.assignment_id)
@@ -221,7 +225,12 @@ def check(policy: Policy, roster: Roster, actor: Actor, steps: list[Step]) -> No
                 raise GovernedError("NOT_FOUND", f"{where}: the principal is not in this scope.")
             if not principal.active:
                 raise GovernedError("INVALID_STATE", f"{where}: the principal is deactivated.")
+            # 给人开通登录按改他的角色判：管家位上的人不行，条目的域与角色收窄落在他持有的每个角色上（含本请求先授的）
             authorize(where, step.step, principal_id=step.principal_id)
+            for item in working.assignments:
+                if item.principal_id == step.principal_id and working.status(item) in _HELD:
+                    authorize(where, step.step, domain_id=item.domain_id, role=item.role,
+                              principal_id=step.principal_id, new_domain=item.domain_id in created)
             if principal.principal_type != "human":
                 raise GovernedError("INVALID_REQUEST", f"{where}: only a person gets a login; an Agent's credentials "
                                                        "go through the control plane.")

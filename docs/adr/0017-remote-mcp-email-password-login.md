@@ -229,7 +229,7 @@ ADR-0004 定过：MCP 的运行日志是实验指标的数据来源。现在它�
 
 MCP 规范 2026-07-28（安全 §Communication Security 2）要求跳转地址是 localhost 或 HTTPS。`/register` 原先只核大小和限流，`http://非本机地址` 也能登记（#28 差异表第 4 行）。现在：
 
-- 匿名 `/register` 在写库前核每个 `redirect_uris`：scheme 是 `http` 的，必须是 10/29 补记定的「本机」（`127.0.0.1`、`[::1]`、`localhost`，端口与其后部分的规则同那一条，`oauth_routes.loopback_redirect`）。有一个不是就整次拒绝，按 RFC 7591 §3.2.2 答 400 `invalid_redirect_uri`，不写库，也不占注册限流。
+- 匿名 `/register` 在写库前核每个 `redirect_uris`：scheme 是 `http` 的，主机必须是 `127.0.0.1`、`[::1]` 或 `localhost`（经 AnyUrl 规范化后比：小写、IPv6 压缩写法）。这里只看主机，不像 10/29 补记那样连端口和其后部分一起判；那一条照旧只管要不要确认页，所以 `http://127.0.0.1:5000`（没有路径）、`http://user@localhost/cb` 这类能登记，但照旧要确认。有一个不是就整次拒绝，按 RFC 7591 §3.2.2 答 400 `invalid_redirect_uri`，不写库，也不占注册限流。
 - `https://` 照旧都收，包括非本机的；这类地址照旧要在确认页点「允许」才落码。
 - 应用自己的 scheme 照旧收，例如桌面端 Claude 的 `claude://claude.ai/…`（11/11 补记）。这与规范「只能是 localhost 或 HTTPS」的字面不符，是**有意保留的已知偏离**：拒掉它，桌面端 Claude 的连接器就连不上。它不是本机地址，照旧要确认才落码，允许后出「授权成功」页。
 - 只在应用层拦，不加迁移：库函数 `gov_oauth_register` 只经这一条路径调用。已经登记的客户端不受影响，登记表不改，授权与换令牌也不重新核 scheme；若库里已有 `http://非本机` 的登记，照旧按确认页的规则走，要清理由管理员另行处理。

@@ -95,6 +95,9 @@ def loopback_redirect_matches(registered: str, requested: str) -> bool:
 _LOCAL = re.compile(rf"http://(?:127\.0\.0\.1|\[::1\]|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]){_PORT}[/?#]")
 
 
+_LOOPBACK_HOSTS = {"127.0.0.1", "[::1]", "localhost"}
+
+
 def loopback_redirect(uri: str) -> bool:
     """本机的跳转地址（回环 IP 字面量或 localhost）：照旧直接落码，不出确认页。"""
     return bool(_LOCAL.match(uri))
@@ -167,9 +170,9 @@ class WorldProvider:
         return WorldClient.model_validate(info) if info else None
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
-        # MCP 规范 2026-07-28 安全 §Communication Security 2：跳转地址只能是本机或 https。
-        # 应用自己的 scheme（claude://）是有意保留的偏离，见 ADR-0017。
-        if any(uri.scheme == "http" and not loopback_redirect(str(uri)) for uri in client_info.redirect_uris or []):
+        # MCP 规范 2026-07-28 安全 §Communication Security 2：跳转地址只能是本机或 https。只看主机（AnyUrl 已转小写、
+        # 压缩 IPv6）；要不要确认页另由 loopback_redirect 按整串判。应用自己的 scheme（claude://）是有意保留的偏离，见 ADR-0017。
+        if any(uri.scheme == "http" and uri.host not in _LOOPBACK_HOSTS for uri in client_info.redirect_uris or []):
             raise RegistrationError("invalid_redirect_uri", "http:// redirect URIs must be loopback; use https.")
         result = await _off_loop(login_accounts.register, client_info.client_id,
                                  client_info.model_dump(mode="json", exclude_none=True))

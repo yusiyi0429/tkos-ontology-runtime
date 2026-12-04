@@ -24,6 +24,10 @@ ACCEPTED = [
     "http://LOCALHOST:47123/callback",
     "http://[::1]/cb",
     "http://[::1]:51234/cb",
+    # 主机是本机就收，不管后面有没有路径（mcp 库的 AnyUrl 不补结尾斜杠）。
+    "http://127.0.0.1:5000",
+    "http://localhost:5000",
+    "http://[::1]",
     "https://client.example/cb",
     "https://localhost:47123/callback",
     "claude://claude.ai/api/mcp/auth_callback",

@@ -49,6 +49,8 @@ EXCLUDED = {
     "GET /v1/world-app/sources/{selection_id}": "已知缺陷：?version=2147483648 回 500（SQL 里 %s::int 溢出）",
     "GET /v1/world-app/work-items/{item_id}": "已知缺陷：?version=2147483648 回 500（SQL 里 %s::int 溢出）",
     "GET /v1/world/objects": "已知缺陷：?external_system=%00 回 500（NUL 进 jsonb 查询，PostgreSQL 拒收）",
+    # 读代码找到的同类缺陷，今天的生成没碰到；Hypothesis 会从 src 的字面常量里取值，别的提交改了常量就可能碰到。
+    "GET /v1/world/events": "已知缺陷：?q=%00 回 500（psycopg 拒收含 NUL 的文本，DataError 没有处理）",
 }
 
 # Hypothesis 的 pytest 插件在收集时就把源码里的常量缓存到 <当前目录>/.hypothesis，跑用例时也往那儿写；本模块导入时

@@ -22,6 +22,9 @@ from memory_service_runtime.governed.models import (
     ObjectTypeCatalog, PreparedAction, RelationList, RevisionList, WhoAmI,
 )
 from .world_common import WorldContextRequest
+from .world_read_models import (WorldChildrenRead, WorldClientManifest, WorldContextRead, WorldEventSearch,
+                                WorldEventsRead, WorldObjectList, WorldObjectRead, WorldPendingGates, WorldRoster,
+                                WorldStateRead)
 
 
 router = APIRouter(prefix="/v1", tags=["governed-runtime"])
@@ -135,7 +138,7 @@ def object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
         return readers.object_state(conn, ctx, str(object_id))
 
 
-@router.get("/world/objects")
+@router.get("/world/objects", response_model=WorldObjectList, response_model_exclude_unset=True)
 def world_object_list(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
                       unit_id: Annotated[uuid.UUID | None, Query()] = None,
                       domain_id: Annotated[uuid.UUID | None, Query()] = None,
@@ -165,7 +168,7 @@ def world_object_list(request: Request, response: Response, token: Annotated[str
 WorldView = Annotated[Literal["world/0.2"] | None, Query()]
 
 
-@router.get("/world/objects/{object_id}")
+@router.get("/world/objects/{object_id}", response_model=WorldObjectRead, response_model_exclude_unset=True)
 def world_object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)],
                      version: Annotated[int | None, Query(ge=1)] = None, view: WorldView = None):
     """取对象：按对象绑定的契约版本出形状，0.1 对象仍是 0.1 形状；带 view=world/0.2 时 0.1 对象按 0.2 的三组读。
@@ -184,7 +187,7 @@ def world_object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)
         return world_v01_readers.read_object(conn, ctx, str(object_id), version)
 
 
-@router.get("/world/objects/{object_id}/state")
+@router.get("/world/objects/{object_id}/state", response_model=WorldStateRead, response_model_exclude_unset=True)
 def world_object_state(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)],
                        as_of: Annotated[AwareDatetime | None, Query()] = None, view: WorldView = None):
     from . import world_read_policy, world_v01_readers, world_v02_legacy, world_v02_readers, world_v03_readers
@@ -200,7 +203,7 @@ def world_object_state(object_id: uuid.UUID, token: Annotated[str, Depends(beare
         return world_v01_readers.state(conn, ctx, str(object_id), as_of)
 
 
-@router.get("/world/objects/{object_id}/events")
+@router.get("/world/objects/{object_id}/events", response_model=WorldEventsRead, response_model_exclude_unset=True)
 def world_object_events(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)],
                         since: Annotated[AwareDatetime | None, Query()] = None):
     from . import world_read_policy, world_v01_readers, world_v02_readers, world_v03_readers
@@ -214,7 +217,7 @@ def world_object_events(object_id: uuid.UUID, token: Annotated[str, Depends(bear
         return world_v01_readers.events(conn, ctx, str(object_id), since)
 
 
-@router.get("/world/events")
+@router.get("/world/events", response_model=WorldEventSearch, response_model_exclude_unset=True)
 def world_events_find(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
                       category: Annotated[str | None, Query()] = None,
                       occurred_from: Annotated[AwareDatetime | None, Query()] = None,
@@ -238,7 +241,8 @@ def world_events_find(request: Request, response: Response, token: Annotated[str
     return result
 
 
-@router.post("/world/objects/{object_id}/context")
+@router.post("/world/objects/{object_id}/context", response_model=WorldContextRead,
+              response_model_exclude_unset=True)
 def world_object_context(object_id: uuid.UUID, body: WorldContextRequest, response: Response,
                          token: Annotated[str, Depends(bearer)]):
     """取上下文（票 #25、#56）：按对象绑定的契约版本分派，0.1 对象的输出不变；每次调用在同一事务里落一行上下文包。
@@ -256,7 +260,8 @@ def world_object_context(object_id: uuid.UUID, body: WorldContextRequest, respon
     return result
 
 
-@router.get("/world/objects/{object_id}/children")
+@router.get("/world/objects/{object_id}/children", response_model=WorldChildrenRead,
+             response_model_exclude_unset=True)
 def world_object_children(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     """取子对象：按对象绑定的契约版本分派（0.2 契约第 15.1 节「同 0.1」，票 #93），0.1 对象的输出不变。"""
     from . import world_read_policy, world_v01_readers, world_v02_readers, world_v03_readers
@@ -270,7 +275,7 @@ def world_object_children(object_id: uuid.UUID, token: Annotated[str, Depends(be
         return world_v01_readers.children(conn, ctx, str(object_id))
 
 
-@router.get("/world/client")
+@router.get("/world/client", response_model=WorldClientManifest, response_model_exclude_unset=True)
 def world_client_manifest(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
     """world 客户端的版本、wheel 文件名与 sha256（world_client）：scope 内有生效指派的主体可取。"""
     from . import world_client
@@ -281,7 +286,12 @@ def world_client_manifest(request: Request, response: Response, token: Annotated
     return world_client.manifest(world_client.wheel_path())
 
 
-@router.get("/world/client/wheel")
+# 下载的是 wheel 文件本身，不是 JSON：契约里按二进制声明，没有响应模型（#20）。
+WHEEL_RESPONSE = {200: {"description": "本进程同版本的 world 客户端 wheel",
+                        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}}
+
+
+@router.get("/world/client/wheel", response_class=FileResponse, responses=WHEEL_RESPONSE)
 def world_client_wheel(request: Request, token: Annotated[str, Depends(bearer)]):
     """下载那个 wheel：判权同上，文件在事务之外读。"""
     from . import world_client
@@ -293,7 +303,7 @@ def world_client_wheel(request: Request, token: Annotated[str, Depends(bearer)])
                         headers={"Cache-Control": "no-store"})
 
 
-@router.get("/world/gates/pending")
+@router.get("/world/gates/pending", response_model=WorldPendingGates, response_model_exclude_unset=True)
 def world_pending_gates(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
                         principal: Annotated[uuid.UUID | None, Query()] = None):
     """等我记的门（#204，锁版契约之外，ADR-0013）：这个人（不给 principal 时是调用者本人，要是人）现在能记的门与被守卫
@@ -306,7 +316,7 @@ def world_pending_gates(request: Request, response: Response, token: Annotated[s
     return result
 
 
-@router.get("/world/roster")
+@router.get("/world/roster", response_model=WorldRoster, response_model_exclude_unset=True)
 def world_roster_get(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
                      domain_id: Annotated[uuid.UUID | None, Query()] = None,
                      principal_id: Annotated[uuid.UUID | None, Query()] = None,

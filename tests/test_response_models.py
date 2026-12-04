@@ -1,7 +1,7 @@
 """governed 的每个接口都给成功响应写准确的模型（#20）：没有模型，契约里响应是空 schema，oasdiff 看不见删字段。
 
-带模型的路由还要 response_model_exclude_unset=True：有的路径不给的键照旧不出现，不补成默认值。UNTYPED 是还没写模型的
-接口，后续 PR 逐组补上、清空后连同这份名单一起删；名单里不许留已经写了模型或已经不存在的接口。不连数据库。
+带模型的路由还要 response_model_exclude_unset=True：有的路径不给的键照旧不出现，不补成默认值。不回 JSON 的接口
+（HTML、文件字节）没有可校验的模型，列进 NOT_JSON 并写明原因，它们要显式声明 response_class。不连数据库。
 """
 from __future__ import annotations
 
@@ -11,18 +11,11 @@ import pytest
 
 from scripts.export_openapi import EXPORT_ENV
 
-UNTYPED = frozenset({
-    ("GET", "/v1/world/client"), ("GET", "/v1/world/client/wheel"),
-    ("GET", "/v1/world/events"), ("GET", "/v1/world/gates/pending"), ("GET", "/v1/world/objects"),
-    ("GET", "/v1/world/objects/{object_id}"), ("GET", "/v1/world/objects/{object_id}/children"),
-    ("POST", "/v1/world/objects/{object_id}/context"), ("GET", "/v1/world/objects/{object_id}/events"),
-    ("GET", "/v1/world/objects/{object_id}/state"), ("GET", "/v1/world/roster"),
-})
-
 # 不回 JSON 的接口：路由直接回 Response，没有可校验的 response_model，由 response_class 在契约里声明内容类型。
 NOT_JSON = frozenset({
     ("GET", "/v1/world-app/source-notifications/oauth/callback"),  # 飞书 OAuth 回跳，浏览器里显示一页纯文字 HTML
     ("GET", "/v1/evidence-assets/{object_id}/revisions/{revision_id}"),  # 证据原件，按上传时声明的 media_type 原样回字节
+    ("GET", "/v1/world/client/wheel"),  # world 客户端的 wheel 文件
 })
 
 
@@ -41,9 +34,12 @@ def governed():
 
 def test_every_governed_operation_declares_its_success_response(governed):
     typed = {operation for operation, route in governed.items() if route.response_model is not None}
-    untyped = set(governed) - typed - NOT_JSON
-    assert untyped <= UNTYPED, "give the new operation an exact response model"
-    assert not UNTYPED - untyped, "remove typed or deleted operations from UNTYPED"
+    assert sorted(set(governed) - typed - NOT_JSON) == [], "give the new operation an exact response model"
     assert sorted(operation for operation in NOT_JSON if operation not in governed or operation in typed
                   or isinstance(governed[operation].response_class, DefaultPlaceholder)) == []
     assert sorted(operation for operation in typed if not governed[operation].response_model_exclude_unset) == []
+
+
+def test_wheel_download_declares_a_binary_success_response(governed):
+    route = governed[("GET", "/v1/world/client/wheel")]
+    assert set(route.responses[200]["content"]) == {"application/octet-stream"}

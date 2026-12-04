@@ -15989,6 +15989,467 @@
         "title": "WorldAssignParams",
         "type": "object"
       },
+      "WorldBlock": {
+        "additionalProperties": false,
+        "description": "一个块读回的样子；空块的 value 为 null，text 是标准句。",
+        "properties": {
+          "class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/WorldComponent"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "empty": {
+            "title": "Empty",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldBlockValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "kind",
+          "class",
+          "value",
+          "empty",
+          "text",
+          "components",
+          "ref"
+        ],
+        "title": "WorldBlock",
+        "type": "object"
+      },
+      "WorldBlockValue": {
+        "additionalProperties": true,
+        "description": "块值：存的块值，组件与引用换成读回的样子。0.2 视图读 0.1 对象时组件为空列表。",
+        "properties": {
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/WorldComponent"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "refs": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/WorldPin"
+                },
+                {
+                  "$ref": "#/components/schemas/WorldEventPin"
+                }
+              ]
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "components",
+          "refs"
+        ],
+        "title": "WorldBlockValue",
+        "type": "object"
+      },
+      "WorldBusiness": {
+        "additionalProperties": false,
+        "description": "0.3 读投影的 business：另给 Mission 的基线、Task 的计划确认与待 Mission DRI 确认的改动（其余类型为 null）；装了\nenforce 读策略时另给调用者的级别与扣下的条目。",
+        "properties": {
+          "access": {
+            "enum": [
+              "full",
+              "formal"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "attributes": {
+            "additionalProperties": true,
+            "title": "Attributes",
+            "type": "object"
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldMissionBaseline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/WorldBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "candidate": {
+            "title": "Candidate",
+            "type": "boolean"
+          },
+          "category": {
+            "$ref": "#/components/schemas/WorldCategory"
+          },
+          "component_ledger": {
+            "items": {
+              "$ref": "#/components/schemas/WorldLedgerEntry"
+            },
+            "title": "Component Ledger",
+            "type": "array"
+          },
+          "formal": {
+            "$ref": "#/components/schemas/WorldFormalPointer"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "object_version": {
+            "title": "Object Version",
+            "type": "integer"
+          },
+          "pending_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldPendingTaskChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan_confirmation": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "已确认": "#/components/schemas/WorldTaskPlanConfirmed",
+                    "草稿": "#/components/schemas/WorldTaskPlanDraft"
+                  },
+                  "propertyName": "status"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WorldTaskPlanDraft"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WorldTaskPlanConfirmed"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Confirmation"
+          },
+          "projection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldProjection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "referenced_by": {
+            "items": {
+              "$ref": "#/components/schemas/WorldReferencedBy"
+            },
+            "title": "Referenced By",
+            "type": "array"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/WorldRelation"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "round": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldRound"
+              },
+              {
+                "$ref": "#/components/schemas/WorldStrategyRound"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldPin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type_display_name": {
+            "title": "Type Display Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "withheld": {
+            "items": {
+              "$ref": "#/components/schemas/WorldObjectWithheld"
+            },
+            "title": "Withheld",
+            "type": "array"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "type_display_name",
+          "category",
+          "candidate",
+          "version",
+          "revision_id",
+          "object_version",
+          "title",
+          "attributes",
+          "relations",
+          "referenced_by",
+          "supersedes",
+          "blocks",
+          "component_ledger",
+          "projection",
+          "formal",
+          "round",
+          "baseline",
+          "plan_confirmation",
+          "pending_change"
+        ],
+        "title": "WorldBusiness",
+        "type": "object"
+      },
+      "WorldCategory": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "WorldCategory",
+        "type": "object"
+      },
+      "WorldChild": {
+        "additionalProperties": false,
+        "properties": {
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "parent_ref": {
+            "$ref": "#/components/schemas/WorldPin"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "title",
+          "version",
+          "revision_id",
+          "ref",
+          "parent_ref"
+        ],
+        "title": "WorldChild",
+        "type": "object"
+      },
+      "WorldChildren": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/WorldChild"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id",
+          "children"
+        ],
+        "title": "WorldChildren",
+        "type": "object"
+      },
+      "WorldCitingEvent": {
+        "additionalProperties": false,
+        "description": "正文引用这条事件的事件：记录者、记录时刻与正文首行（截断，空为 null）。",
+        "properties": {
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/WorldPrincipal"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "event_id",
+          "principal",
+          "recorded_at",
+          "text"
+        ],
+        "title": "WorldCitingEvent",
+        "type": "object"
+      },
+      "WorldClientManifest": {
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "wheel": {
+            "title": "Wheel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "wheel",
+          "sha256",
+          "size"
+        ],
+        "title": "WorldClientManifest",
+        "type": "object"
+      },
       "WorldCommitMissionParams": {
         "additionalProperties": false,
         "properties": {
@@ -16104,6 +16565,102 @@
           }
         },
         "title": "WorldCommitPeriodGoalParams",
+        "type": "object"
+      },
+      "WorldComponent": {
+        "additionalProperties": true,
+        "description": "块里的一个组件：存的组件（外壳七项，属性按登记）加它的组件引用 ref；适用范围与引用两种形式都给。",
+        "properties": {
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "attributes": {
+            "additionalProperties": true,
+            "title": "Attributes",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "refs": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/WorldPin"
+                },
+                {
+                  "$ref": "#/components/schemas/WorldEventPin"
+                }
+              ]
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldPin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "scope",
+          "refs",
+          "ref"
+        ],
+        "title": "WorldComponent",
+        "type": "object"
+      },
+      "WorldComponentChange": {
+        "additionalProperties": false,
+        "properties": {
+          "block": {
+            "title": "Block",
+            "type": "string"
+          },
+          "change": {
+            "enum": [
+              "added",
+              "removed",
+              "rewritten"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "component_id": {
+            "title": "Component Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block",
+          "component_id",
+          "change"
+        ],
+        "title": "WorldComponentChange",
         "type": "object"
       },
       "WorldConfirmLongTermGoalParams": {
@@ -16333,6 +16890,343 @@
         "title": "WorldConfirmPeriodGoalParams",
         "type": "object"
       },
+      "WorldConfirmedReview": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed_at": {
+            "title": "Confirmed At",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "on_behalf_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldPrincipal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "principal": {
+            "$ref": "#/components/schemas/WorldPrincipal"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/WorldSnapshot"
+          }
+        },
+        "required": [
+          "event_id",
+          "ref",
+          "confirmed_at",
+          "principal",
+          "on_behalf_of",
+          "snapshot"
+        ],
+        "title": "WorldConfirmedReview",
+        "type": "object"
+      },
+      "WorldContext": {
+        "additionalProperties": false,
+        "description": "0.2、0.3 的取上下文。",
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/WorldContextUsage"
+          },
+          "context_pack": {
+            "$ref": "#/components/schemas/WorldContextPack"
+          },
+          "context_pack_id": {
+            "title": "Context Pack Id",
+            "type": "string"
+          },
+          "contract_version": {
+            "enum": [
+              "world/0.2",
+              "world/0.3"
+            ],
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/WorldContextCoverage"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/WorldContextPlan"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contract_version",
+          "context_pack_id",
+          "created_at",
+          "object_id",
+          "question",
+          "context_pack",
+          "plan",
+          "coverage",
+          "budget"
+        ],
+        "title": "WorldContext",
+        "type": "object"
+      },
+      "WorldContextAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "boolean"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/WorldContextEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answered",
+          "evidence",
+          "gap"
+        ],
+        "title": "WorldContextAnswer",
+        "type": "object"
+      },
+      "WorldContextCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          },
+          "happened": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          },
+          "now": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          },
+          "what": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          },
+          "who": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          },
+          "why": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          }
+        },
+        "required": [
+          "why",
+          "what",
+          "who",
+          "now",
+          "happened",
+          "basis"
+        ],
+        "title": "WorldContextCoverage",
+        "type": "object"
+      },
+      "WorldContextEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "title": "WorldContextEvidence",
+        "type": "object"
+      },
+      "WorldContextLink": {
+        "additionalProperties": false,
+        "description": "列出、没有跟进去读的跨链关系。",
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "field",
+          "to"
+        ],
+        "title": "WorldContextLink",
+        "type": "object"
+      },
+      "WorldContextPack": {
+        "additionalProperties": false,
+        "properties": {
+          "carried": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried"
+          },
+          "contract_version": {
+            "enum": [
+              "world/0.2",
+              "world/0.3"
+            ],
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "layers": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contract_version",
+          "question",
+          "start",
+          "layers",
+          "carried",
+          "markdown"
+        ],
+        "title": "WorldContextPack",
+        "type": "object"
+      },
+      "WorldContextPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "hops": {
+            "items": {
+              "$ref": "#/components/schemas/WorldContextStep"
+            },
+            "title": "Hops",
+            "type": "array"
+          },
+          "over_budget": {
+            "title": "Over Budget",
+            "type": "boolean"
+          },
+          "read_as": {
+            "title": "Read As",
+            "type": "string"
+          },
+          "shown_not_followed": {
+            "items": {
+              "$ref": "#/components/schemas/WorldContextLink"
+            },
+            "title": "Shown Not Followed",
+            "type": "array"
+          },
+          "state_and_events_from_levels": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "State And Events From Levels",
+            "type": "array"
+          },
+          "taken": {
+            "items": {
+              "$ref": "#/components/schemas/WorldContextTaken"
+            },
+            "title": "Taken",
+            "type": "array"
+          },
+          "trimmed": {
+            "items": {
+              "$ref": "#/components/schemas/WorldContextTrimmed"
+            },
+            "title": "Trimmed",
+            "type": "array"
+          },
+          "walked": {
+            "items": {
+              "$ref": "#/components/schemas/WorldContextStep"
+            },
+            "title": "Walked",
+            "type": "array"
+          },
+          "withheld": {
+            "items": {
+              "$ref": "#/components/schemas/WorldContextWithheld"
+            },
+            "title": "Withheld",
+            "type": "array"
+          }
+        },
+        "required": [
+          "walked",
+          "hops",
+          "shown_not_followed",
+          "taken",
+          "trimmed",
+          "state_and_events_from_levels",
+          "over_budget"
+        ],
+        "title": "WorldContextPlan",
+        "type": "object"
+      },
       "WorldContextRequest": {
         "additionalProperties": false,
         "description": "取上下文（票 #25）：要回答的问题必填；预算与近期事件的天数不给按默认。每次调用落一行，问题与窗口都有上限。",
@@ -16374,6 +17268,211 @@
         "title": "WorldContextRequest",
         "type": "object"
       },
+      "WorldContextStep": {
+        "additionalProperties": false,
+        "description": "沿主干或多取一跳走的一步：从哪一层、经哪个字段、钉定的引用与实际读的那一版。",
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "string"
+          },
+          "read": {
+            "title": "Read",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "field",
+          "pinned",
+          "read"
+        ],
+        "title": "WorldContextStep",
+        "type": "object"
+      },
+      "WorldContextTaken": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "relations",
+              "block",
+              "hop",
+              "snapshot",
+              "event",
+              "carried"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "level",
+          "key"
+        ],
+        "title": "WorldContextTaken",
+        "type": "object"
+      },
+      "WorldContextTrimmed": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "block",
+              "event",
+              "relations",
+              "hop",
+              "snapshot"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "over_level_cap",
+              "over_budget"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "level",
+          "key",
+          "reason"
+        ],
+        "title": "WorldContextTrimmed",
+        "type": "object"
+      },
+      "WorldContextUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "estimated_tokens": {
+            "title": "Estimated Tokens",
+            "type": "integer"
+          },
+          "max_chars": {
+            "title": "Max Chars",
+            "type": "integer"
+          },
+          "max_events_per_object": {
+            "title": "Max Events Per Object",
+            "type": "integer"
+          },
+          "over_budget": {
+            "title": "Over Budget",
+            "type": "boolean"
+          },
+          "recent_days": {
+            "title": "Recent Days",
+            "type": "integer"
+          },
+          "used_chars": {
+            "title": "Used Chars",
+            "type": "integer"
+          },
+          "window_start": {
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_chars",
+          "max_events_per_object",
+          "recent_days",
+          "window_start",
+          "used_chars",
+          "estimated_tokens",
+          "over_budget"
+        ],
+        "title": "WorldContextUsage",
+        "type": "object"
+      },
+      "WorldContextWithheld": {
+        "additionalProperties": false,
+        "description": "读策略扣下的条目（world_v03_context._shaped）：块与多取一跳另带引用，形成时带入另带是哪一项，其余带层号。",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "item": {
+            "enum": [
+              "company_review",
+              "long_term_goals",
+              "issues"
+            ],
+            "title": "Item",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "layers",
+              "blocks",
+              "snapshot",
+              "events",
+              "relations",
+              "projection",
+              "hop",
+              "carried"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "not_visible",
+              "not_formal_yet",
+              "stub_only",
+              "formal_only",
+              "role_required"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "reason"
+        ],
+        "title": "WorldContextWithheld",
+        "type": "object"
+      },
       "WorldCreateObjectParams": {
         "additionalProperties": false,
         "properties": {
@@ -16412,6 +17511,822 @@
         "title": "WorldCreateObjectParams",
         "type": "object"
       },
+      "WorldDelegation": {
+        "additionalProperties": false,
+        "properties": {
+          "delegate": {
+            "$ref": "#/components/schemas/WorldPrincipal"
+          },
+          "domain_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Domain Ids",
+            "type": "array"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "families": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Families",
+            "type": "array"
+          },
+          "granted_at": {
+            "title": "Granted At",
+            "type": "string"
+          },
+          "grantor": {
+            "$ref": "#/components/schemas/WorldPrincipal"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "valid_until": {
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "ref",
+          "grantor",
+          "delegate",
+          "families",
+          "domain_ids",
+          "valid_until",
+          "granted_at"
+        ],
+        "title": "WorldDelegation",
+        "type": "object"
+      },
+      "WorldEvent": {
+        "additionalProperties": false,
+        "description": "0.3 的一条事件（取事件与事件检索共用）。",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "cited_by": {
+            "items": {
+              "$ref": "#/components/schemas/WorldCitingEvent"
+            },
+            "title": "Cited By",
+            "type": "array"
+          },
+          "class": {
+            "title": "Class",
+            "type": "string"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldEventContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "corrected_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Corrected By",
+            "type": "array"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "disposition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disposition"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "external_confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldExternalConfirmation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "late": {
+            "title": "Late",
+            "type": "boolean"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "on_behalf_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldEventOnBehalfOf"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/WorldPrincipal"
+          },
+          "readable_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readable Text"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "scope_id": {
+            "title": "Scope Id",
+            "type": "string"
+          },
+          "subject_refs": {
+            "items": {
+              "$ref": "#/components/schemas/WorldPin"
+            },
+            "title": "Subject Refs",
+            "type": "array"
+          },
+          "supersedes_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Event Id"
+          },
+          "withdrawn_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Withdrawn By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_id",
+          "scope_id",
+          "kind",
+          "class",
+          "category",
+          "outcome",
+          "disposition",
+          "subject_refs",
+          "principal",
+          "on_behalf_of",
+          "external_confirmation",
+          "occurred_at",
+          "recorded_at",
+          "late",
+          "content",
+          "readable_text",
+          "detail",
+          "action",
+          "action_id",
+          "supersedes_event_id",
+          "corrected_by",
+          "withdrawn_by",
+          "cited_by"
+        ],
+        "title": "WorldEvent",
+        "type": "object"
+      },
+      "WorldEventContent": {
+        "additionalProperties": true,
+        "description": "事件正文：存的正文（同块值，不带组件），引用换成读回的样子。",
+        "properties": {
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "components": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "refs": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/WorldPin"
+                },
+                {
+                  "$ref": "#/components/schemas/WorldEventPin"
+                }
+              ]
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "refs"
+        ],
+        "title": "WorldEventContent",
+        "type": "object"
+      },
+      "WorldEventOnBehalfOf": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal_id",
+          "display_name"
+        ],
+        "title": "WorldEventOnBehalfOf",
+        "type": "object"
+      },
+      "WorldEventPin": {
+        "additionalProperties": true,
+        "description": "事件形式的钉定引用读回的样子。",
+        "properties": {
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "ref"
+        ],
+        "title": "WorldEventPin",
+        "type": "object"
+      },
+      "WorldEventSearch": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorldEvent"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "WorldEventSearch",
+        "type": "object"
+      },
+      "WorldExternalConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "external_confirmed_at": {
+            "title": "External Confirmed At",
+            "type": "string"
+          },
+          "external_record_id": {
+            "title": "External Record Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "external_record_id",
+          "external_confirmed_at"
+        ],
+        "title": "WorldExternalConfirmation",
+        "type": "object"
+      },
+      "WorldExternalRef": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "system": {
+            "title": "System",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "system",
+          "id"
+        ],
+        "title": "WorldExternalRef",
+        "type": "object"
+      },
+      "WorldFormalPointer": {
+        "additionalProperties": false,
+        "properties": {
+          "effective_revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision Id"
+          },
+          "lifecycle_status": {
+            "title": "Lifecycle Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lifecycle_status",
+          "effective_revision_id"
+        ],
+        "title": "WorldFormalPointer",
+        "type": "object"
+      },
+      "WorldGate": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "event_kind": {
+            "title": "Event Kind",
+            "type": "string"
+          },
+          "recorded_by": {
+            "title": "Recorded By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "display_name",
+          "event_kind",
+          "recorded_by"
+        ],
+        "title": "WorldGate",
+        "type": "object"
+      },
+      "WorldGateBlocker": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "guard": {
+            "title": "Guard",
+            "type": "string"
+          },
+          "waiting_on": {
+            "items": {
+              "$ref": "#/components/schemas/WorldGateUpstream"
+            },
+            "title": "Waiting On",
+            "type": "array"
+          }
+        },
+        "required": [
+          "guard",
+          "description",
+          "waiting_on"
+        ],
+        "title": "WorldGateBlocker",
+        "type": "object"
+      },
+      "WorldGateCandidateSource": {
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "pins": {
+            "title": "Pins",
+            "type": "string"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot"
+          }
+        },
+        "required": [
+          "pins",
+          "event_id",
+          "snapshot"
+        ],
+        "title": "WorldGateCandidateSource",
+        "type": "object"
+      },
+      "WorldGateOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_by": {
+            "items": {
+              "$ref": "#/components/schemas/WorldGateBlocker"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "recordable": {
+            "title": "Recordable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "outcome",
+          "recordable",
+          "blocked_by"
+        ],
+        "title": "WorldGateOutcome",
+        "type": "object"
+      },
+      "WorldGateUpstream": {
+        "additionalProperties": false,
+        "properties": {
+          "gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldUpstreamGate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "object": {
+            "$ref": "#/components/schemas/WorldUpstreamObject"
+          }
+        },
+        "required": [
+          "object",
+          "gate"
+        ],
+        "title": "WorldGateUpstream",
+        "type": "object"
+      },
+      "WorldGateWaitingSince": {
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "recorded_at"
+        ],
+        "title": "WorldGateWaitingSince",
+        "type": "object"
+      },
+      "WorldGatesWithheld": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "gates",
+              "waiting_on"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "const": "not_visible",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "reason"
+        ],
+        "title": "WorldGatesWithheld",
+        "type": "object"
+      },
+      "WorldHeaderLifecycle": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "upgraded_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldUpgradedFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "display_name",
+          "event_id"
+        ],
+        "title": "WorldHeaderLifecycle",
+        "type": "object"
+      },
+      "WorldIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "delegations": {
+            "items": {
+              "$ref": "#/components/schemas/WorldDelegation"
+            },
+            "title": "Delegations",
+            "type": "array"
+          },
+          "responsible": {
+            "$ref": "#/components/schemas/WorldResponsible"
+          }
+        },
+        "required": [
+          "responsible",
+          "delegations"
+        ],
+        "title": "WorldIdentity",
+        "type": "object"
+      },
+      "WorldLedgerEntry": {
+        "additionalProperties": true,
+        "description": "组件台账的一行。",
+        "properties": {
+          "added_in_version": {
+            "title": "Added In Version",
+            "type": "integer"
+          },
+          "block": {
+            "title": "Block",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "removed_in_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed In Version"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "block",
+          "added_in_version",
+          "removed_in_version"
+        ],
+        "title": "WorldLedgerEntry",
+        "type": "object"
+      },
+      "WorldLifecycle": {
+        "additionalProperties": false,
+        "description": "0.3 的生命周期：升级过、还停在种子段且映射改了状态的对象另给升级前的状态。",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "upgraded_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldUpgradedFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "display_name",
+          "event_id",
+          "upgraded_from"
+        ],
+        "title": "WorldLifecycle",
+        "type": "object"
+      },
+      "WorldLifecycleState": {
+        "additionalProperties": false,
+        "description": "生命周期的状态与推出它的事件。",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "display_name",
+          "event_id"
+        ],
+        "title": "WorldLifecycleState",
+        "type": "object"
+      },
       "WorldMarkCoreBattleParams": {
         "additionalProperties": false,
         "properties": {
@@ -16439,6 +18354,798 @@
           }
         },
         "title": "WorldMarkCoreBattleParams",
+        "type": "object"
+      },
+      "WorldMethodProfileRef": {
+        "additionalProperties": false,
+        "properties": {
+          "canonical_hash": {
+            "title": "Canonical Hash",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile_id",
+          "revision",
+          "canonical_hash"
+        ],
+        "title": "WorldMethodProfileRef",
+        "type": "object"
+      },
+      "WorldMissionBaseline": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/WorldComponentChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "confirmed_event_id": {
+            "title": "Confirmed Event Id",
+            "type": "string"
+          },
+          "confirmed_version": {
+            "title": "Confirmed Version",
+            "type": "integer"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirmed_event_id",
+          "confirmed_version",
+          "current_version",
+          "changes"
+        ],
+        "title": "WorldMissionBaseline",
+        "type": "object"
+      },
+      "WorldObject": {
+        "additionalProperties": false,
+        "description": "0.3 业务对象的读投影（三组）。",
+        "properties": {
+          "business": {
+            "$ref": "#/components/schemas/WorldBusiness"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/WorldIdentity"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/WorldProtocolMetadata"
+          },
+          "records": {
+            "$ref": "#/components/schemas/WorldRecords"
+          }
+        },
+        "required": [
+          "object_id",
+          "business",
+          "identity",
+          "records",
+          "protocol"
+        ],
+        "title": "WorldObject",
+        "type": "object"
+      },
+      "WorldObjectEvents": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/WorldEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "object_id",
+          "since",
+          "events"
+        ],
+        "title": "WorldObjectEvents",
+        "type": "object"
+      },
+      "WorldObjectHeader": {
+        "additionalProperties": false,
+        "description": "对象头：类型名与生命周期按对象绑定的版本取。",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/WorldCategory"
+          },
+          "contract_version": {
+            "enum": [
+              "world/0.1",
+              "world/0.2",
+              "world/0.3"
+            ],
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "string"
+          },
+          "external_refs": {
+            "items": {
+              "$ref": "#/components/schemas/WorldExternalRef"
+            },
+            "title": "External Refs",
+            "type": "array"
+          },
+          "lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldHeaderLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "object_version": {
+            "title": "Object Version",
+            "type": "integer"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type_display_name": {
+            "title": "Type Display Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "type_display_name",
+          "category",
+          "title",
+          "version",
+          "revision_id",
+          "object_version",
+          "lifecycle",
+          "domain_id",
+          "external_refs",
+          "contract_version"
+        ],
+        "title": "WorldObjectHeader",
+        "type": "object"
+      },
+      "WorldObjectList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorldObjectHeader"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "WorldObjectList",
+        "type": "object"
+      },
+      "WorldObjectState": {
+        "additionalProperties": false,
+        "description": "取状态（0.2、0.3，含 0.2 视图读 0.1 对象）。",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "object_id",
+          "as_of",
+          "snapshot"
+        ],
+        "title": "WorldObjectState",
+        "type": "object"
+      },
+      "WorldObjectWithheld": {
+        "additionalProperties": false,
+        "description": "读策略在读投影里扣下的条目（world_read_policy._shape_object）。",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "relations",
+              "referenced_by",
+              "projection",
+              "blocks",
+              "attributes"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "not_visible",
+              "formal_only",
+              "not_formal_yet",
+              "not_formal"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "reason"
+        ],
+        "title": "WorldObjectWithheld",
+        "type": "object"
+      },
+      "WorldOpenIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "component_id": {
+            "title": "Component Id",
+            "type": "string"
+          },
+          "core_question": {
+            "title": "Core Question",
+            "type": "string"
+          },
+          "issue_ref": {
+            "$ref": "#/components/schemas/WorldPin"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/WorldLifecycleState"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldPrincipal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "responsible_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responsible Hint"
+          },
+          "route_target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldPrincipal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "component_id",
+          "issue_ref",
+          "text",
+          "core_question",
+          "responsible_hint",
+          "as_of",
+          "lifecycle",
+          "route_target",
+          "owner"
+        ],
+        "title": "WorldOpenIssue",
+        "type": "object"
+      },
+      "WorldPayloadType": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "WorldPayloadType",
+        "type": "object"
+      },
+      "WorldPendingGate": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate_source": {
+            "$ref": "#/components/schemas/WorldGateCandidateSource"
+          },
+          "gate": {
+            "$ref": "#/components/schemas/WorldGate"
+          },
+          "object": {
+            "$ref": "#/components/schemas/WorldObjectHeader"
+          },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/WorldGateOutcome"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          },
+          "recordable": {
+            "title": "Recordable",
+            "type": "boolean"
+          },
+          "waiting_since": {
+            "$ref": "#/components/schemas/WorldGateWaitingSince"
+          }
+        },
+        "required": [
+          "object",
+          "gate",
+          "recordable",
+          "outcomes",
+          "candidate_source",
+          "waiting_since"
+        ],
+        "title": "WorldPendingGate",
+        "type": "object"
+      },
+      "WorldPendingGates": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "const": "world/0.3",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "gates": {
+            "items": {
+              "$ref": "#/components/schemas/WorldPendingGate"
+            },
+            "title": "Gates",
+            "type": "array"
+          },
+          "optional": {
+            "items": {
+              "$ref": "#/components/schemas/WorldPendingGate"
+            },
+            "title": "Optional",
+            "type": "array"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/WorldPrincipal"
+          },
+          "withheld": {
+            "items": {
+              "$ref": "#/components/schemas/WorldGatesWithheld"
+            },
+            "title": "Withheld",
+            "type": "array"
+          }
+        },
+        "required": [
+          "contract_version",
+          "principal",
+          "gates",
+          "optional"
+        ],
+        "title": "WorldPendingGates",
+        "type": "object"
+      },
+      "WorldPendingTaskChange": {
+        "additionalProperties": false,
+        "properties": {
+          "components": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "since_version": {
+            "title": "Since Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "since_version",
+          "components"
+        ],
+        "title": "WorldPendingTaskChange",
+        "type": "object"
+      },
+      "WorldPin": {
+        "additionalProperties": true,
+        "description": "对象、块或组件形式的钉定引用读回的样子。",
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_version": {
+            "title": "Object Version",
+            "type": "integer"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_version",
+          "revision_id",
+          "block",
+          "component",
+          "ref"
+        ],
+        "title": "WorldPin",
+        "type": "object"
+      },
+      "WorldPrincipal": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "principal_type": {
+            "enum": [
+              "human",
+              "agent"
+            ],
+            "title": "Principal Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal_id",
+          "principal_type",
+          "display_name"
+        ],
+        "title": "WorldPrincipal",
+        "type": "object"
+      },
+      "WorldProjectedComponent": {
+        "additionalProperties": true,
+        "description": "投影项里的组件，另给钉到下级对象最新修订的组件引用。",
+        "properties": {
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "attributes": {
+            "additionalProperties": true,
+            "title": "Attributes",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "pinned": {
+            "$ref": "#/components/schemas/WorldPin"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "refs": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/WorldPin"
+                },
+                {
+                  "$ref": "#/components/schemas/WorldEventPin"
+                }
+              ]
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldPin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "scope",
+          "refs",
+          "ref",
+          "pinned"
+        ],
+        "title": "WorldProjectedComponent",
+        "type": "object"
+      },
+      "WorldProjection": {
+        "additionalProperties": false,
+        "description": "投影项（契约第 3.2、15.1 节）：读取时从下级对象投影，不存。",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "enum": [
+              "task_expectations",
+              "mission_refs"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorldProjectionItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "items"
+        ],
+        "title": "WorldProjection",
+        "type": "object"
+      },
+      "WorldProjectionItem": {
+        "additionalProperties": false,
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/WorldProjectedComponent"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "pinned": {
+            "$ref": "#/components/schemas/WorldPin"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type_display_name": {
+            "title": "Type Display Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "type_display_name",
+          "title",
+          "ref",
+          "pinned"
+        ],
+        "title": "WorldProjectionItem",
+        "type": "object"
+      },
+      "WorldProtocolMetadata": {
+        "additionalProperties": false,
+        "description": "对象的协议元数据（protocol.read_metadata）：world 读侧只读已登记、按对应版本解释的对象。",
+        "properties": {
+          "binding_version": {
+            "title": "Binding Version",
+            "type": "integer"
+          },
+          "contract_version": {
+            "enum": [
+              "world/0.1",
+              "world/0.2",
+              "world/0.3"
+            ],
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "interpretation_status": {
+            "enum": [
+              "world_v0_1",
+              "world_v0_2",
+              "world_v0_3"
+            ],
+            "title": "Interpretation Status",
+            "type": "string"
+          },
+          "method_profile_ref": {
+            "$ref": "#/components/schemas/WorldMethodProfileRef"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "protocol_id": {
+            "const": "world",
+            "title": "Protocol Id",
+            "type": "string"
+          },
+          "record_origin": {
+            "title": "Record Origin",
+            "type": "string"
+          },
+          "registration_status": {
+            "const": "registered",
+            "title": "Registration Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registration_status",
+          "interpretation_status",
+          "protocol_id",
+          "contract_version",
+          "method_profile_ref",
+          "binding_version",
+          "record_origin",
+          "note"
+        ],
+        "title": "WorldProtocolMetadata",
         "type": "object"
       },
       "WorldRecordEventParams": {
@@ -16506,6 +19213,84 @@
         "title": "WorldRecordEventParams",
         "type": "object"
       },
+      "WorldRecords": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldConfirmedReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latest_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_issues": {
+            "items": {
+              "$ref": "#/components/schemas/WorldOpenIssue"
+            },
+            "title": "Open Issues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lifecycle",
+          "latest_state",
+          "confirmed_review",
+          "open_issues"
+        ],
+        "title": "WorldRecords",
+        "type": "object"
+      },
+      "WorldReferencedBy": {
+        "additionalProperties": false,
+        "description": "指向这个对象的一条跨链关系：哪个字段、什么关系、源（对方的最新修订）与那条钉定引用。",
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorldRelationPin"
+          },
+          "target": {
+            "$ref": "#/components/schemas/WorldPin"
+          }
+        },
+        "required": [
+          "field",
+          "relation",
+          "source",
+          "target"
+        ],
+        "title": "WorldReferencedBy",
+        "type": "object"
+      },
       "WorldRefreshStateParams": {
         "additionalProperties": false,
         "description": "写状态快照：载荷按 StateSnapshot 校验，所在域随主体（契约第 7 节）。",
@@ -16570,6 +19355,147 @@
         "title": "WorldRelateParams",
         "type": "object"
       },
+      "WorldRelation": {
+        "additionalProperties": false,
+        "description": "一个关系字段与它的值：单值关系是一个引用或 null，多值关系是列表。",
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldRelationPin"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WorldRelationPin"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field",
+          "relation",
+          "value"
+        ],
+        "title": "WorldRelation",
+        "type": "object"
+      },
+      "WorldRelationPin": {
+        "additionalProperties": true,
+        "description": "关系与 referenced_by 的对端。装了 enforce 读策略时，只凭 R4c 看见的对端另带它正式内容指针那一修订的标题。",
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_version": {
+            "title": "Object Version",
+            "type": "integer"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_version",
+          "revision_id",
+          "block",
+          "component",
+          "ref"
+        ],
+        "title": "WorldRelationPin",
+        "type": "object"
+      },
+      "WorldResponsible": {
+        "additionalProperties": false,
+        "description": "责任人规则（登记 responsible，键按登记）与按它解析出的人。",
+        "properties": {
+          "principals": {
+            "items": {
+              "$ref": "#/components/schemas/WorldPrincipal"
+            },
+            "title": "Principals",
+            "type": "array"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "roles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "object"
+          },
+          "source": {
+            "enum": [
+              "role",
+              "attribute"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "principals"
+        ],
+        "title": "WorldResponsible",
+        "type": "object"
+      },
       "WorldReviseObjectParams": {
         "additionalProperties": false,
         "description": "合并修订的补丁：按类型的校验在服务里对合并结果做（契约第 11 节）。",
@@ -16594,6 +19520,1796 @@
           "payload"
         ],
         "title": "WorldReviseObjectParams",
+        "type": "object"
+      },
+      "WorldRoster": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/WorldRosterAssignment"
+            },
+            "title": "Assignments",
+            "type": "array"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/WorldRosterDomain"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/WorldRosterFilters"
+          },
+          "interface_version": {
+            "const": "world-roster/0.1",
+            "title": "Interface Version",
+            "type": "string"
+          },
+          "principals": {
+            "items": {
+              "$ref": "#/components/schemas/WorldRosterPrincipal"
+            },
+            "title": "Principals",
+            "type": "array"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/WorldRosterScope"
+          },
+          "status": {
+            "enum": [
+              "current",
+              "all"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interface_version",
+          "scope",
+          "as_of",
+          "status",
+          "filters",
+          "domains",
+          "principals",
+          "assignments",
+          "digest"
+        ],
+        "title": "WorldRoster",
+        "type": "object"
+      },
+      "WorldRosterActivation": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "title": "Actions",
+            "type": "integer"
+          },
+          "content_sha256": {
+            "title": "Content Sha256",
+            "type": "string"
+          },
+          "contract_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Version"
+          },
+          "installed_at": {
+            "title": "Installed At",
+            "type": "string"
+          },
+          "policy_seq": {
+            "title": "Policy Seq",
+            "type": "integer"
+          },
+          "status": {
+            "const": "installed",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "policy_seq",
+          "contract_version",
+          "installed_at",
+          "content_sha256",
+          "actions"
+        ],
+        "title": "WorldRosterActivation",
+        "type": "object"
+      },
+      "WorldRosterActivationMissing": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "missing",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "WorldRosterActivationMissing",
+        "type": "object"
+      },
+      "WorldRosterAssignment": {
+        "additionalProperties": false,
+        "properties": {
+          "assignment_id": {
+            "title": "Assignment Id",
+            "type": "string"
+          },
+          "domain": {
+            "$ref": "#/components/schemas/WorldRosterDomainRef"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/WorldPrincipal"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "in_force",
+              "scheduled",
+              "expired",
+              "revoked",
+              "suspended"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "valid_from": {
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          }
+        },
+        "required": [
+          "assignment_id",
+          "principal",
+          "domain",
+          "role",
+          "valid_from",
+          "valid_to",
+          "status"
+        ],
+        "title": "WorldRosterAssignment",
+        "type": "object"
+      },
+      "WorldRosterDomain": {
+        "additionalProperties": false,
+        "properties": {
+          "activation": {
+            "discriminator": {
+              "mapping": {
+                "installed": "#/components/schemas/WorldRosterActivation",
+                "missing": "#/components/schemas/WorldRosterActivationMissing"
+              },
+              "propertyName": "status"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorldRosterActivationMissing"
+              },
+              {
+                "$ref": "#/components/schemas/WorldRosterActivation"
+              }
+            ],
+            "title": "Activation"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain_id",
+          "name",
+          "created_at",
+          "activation"
+        ],
+        "title": "WorldRosterDomain",
+        "type": "object"
+      },
+      "WorldRosterDomainRef": {
+        "additionalProperties": false,
+        "properties": {
+          "domain_id": {
+            "title": "Domain Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain_id",
+          "name"
+        ],
+        "title": "WorldRosterDomainRef",
+        "type": "object"
+      },
+      "WorldRosterFilters": {
+        "additionalProperties": false,
+        "properties": {
+          "domain_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain Ids"
+          },
+          "principal_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Ids"
+          }
+        },
+        "required": [
+          "domain_ids",
+          "principal_ids"
+        ],
+        "title": "WorldRosterFilters",
+        "type": "object"
+      },
+      "WorldRosterPrincipal": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "principal_type": {
+            "enum": [
+              "human",
+              "agent"
+            ],
+            "title": "Principal Type",
+            "type": "string"
+          },
+          "standing": {
+            "enum": [
+              "effective",
+              "no_role",
+              "inactive"
+            ],
+            "title": "Standing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal_id",
+          "principal_type",
+          "display_name",
+          "active",
+          "standing",
+          "created_at"
+        ],
+        "title": "WorldRosterPrincipal",
+        "type": "object"
+      },
+      "WorldRosterScope": {
+        "additionalProperties": false,
+        "properties": {
+          "company_id": {
+            "title": "Company Id",
+            "type": "string"
+          },
+          "scope_id": {
+            "title": "Scope Id",
+            "type": "string"
+          },
+          "tenant_id": {
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope_id",
+          "tenant_id",
+          "company_id"
+        ],
+        "title": "WorldRosterScope",
+        "type": "object"
+      },
+      "WorldRound": {
+        "additionalProperties": false,
+        "description": "进行中的一轮（Strategy 以外的有门对象）。",
+        "properties": {
+          "candidate": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate"
+          },
+          "candidate_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Event Id"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "opened_by_event_id": {
+            "title": "Opened By Event Id",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "opened_by_event_id",
+          "stage",
+          "candidate_event_id",
+          "display_name",
+          "candidate"
+        ],
+        "title": "WorldRound",
+        "type": "object"
+      },
+      "WorldSnapshot": {
+        "additionalProperties": false,
+        "description": "一条状态快照读回的样子（契约第 7 节），标明未经确认。0.2 视图读 0.1 快照时生成者可能为 null。",
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/WorldBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "category": {
+            "$ref": "#/components/schemas/WorldCategory"
+          },
+          "generator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldPrincipal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "const": "StateSnapshot",
+            "title": "Object Type",
+            "type": "string"
+          },
+          "payload_type": {
+            "$ref": "#/components/schemas/WorldPayloadType"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "source_event_refs": {
+            "items": {
+              "$ref": "#/components/schemas/WorldEventPin"
+            },
+            "title": "Source Event Refs",
+            "type": "array"
+          },
+          "subject_ref": {
+            "$ref": "#/components/schemas/WorldPin"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unconfirmed": {
+            "const": true,
+            "title": "Unconfirmed",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "category",
+          "version",
+          "revision_id",
+          "ref",
+          "title",
+          "subject_ref",
+          "as_of",
+          "period",
+          "generator",
+          "source_event_refs",
+          "payload_type",
+          "blocks",
+          "unconfirmed"
+        ],
+        "title": "WorldSnapshot",
+        "type": "object"
+      },
+      "WorldSnapshotObject": {
+        "additionalProperties": false,
+        "description": "按 id 取到状态快照时的快照视图（0.2、0.3，含 0.2 视图读 0.1 快照）。",
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/WorldBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "category": {
+            "$ref": "#/components/schemas/WorldCategory"
+          },
+          "generator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldPrincipal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "const": "StateSnapshot",
+            "title": "Object Type",
+            "type": "string"
+          },
+          "payload_type": {
+            "$ref": "#/components/schemas/WorldPayloadType"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/WorldProtocolMetadata"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "source_event_refs": {
+            "items": {
+              "$ref": "#/components/schemas/WorldEventPin"
+            },
+            "title": "Source Event Refs",
+            "type": "array"
+          },
+          "subject_ref": {
+            "$ref": "#/components/schemas/WorldPin"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unconfirmed": {
+            "const": true,
+            "title": "Unconfirmed",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "category",
+          "version",
+          "revision_id",
+          "ref",
+          "title",
+          "subject_ref",
+          "as_of",
+          "period",
+          "generator",
+          "source_event_refs",
+          "payload_type",
+          "blocks",
+          "unconfirmed",
+          "protocol"
+        ],
+        "title": "WorldSnapshotObject",
+        "type": "object"
+      },
+      "WorldStrategyAgreement": {
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "object_version": {
+            "title": "Object Version",
+            "type": "integer"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "principal_id",
+          "object_version",
+          "revision_id"
+        ],
+        "title": "WorldStrategyAgreement",
+        "type": "object"
+      },
+      "WorldStrategyRound": {
+        "additionalProperties": false,
+        "description": "Strategy 进行中的一轮：另给被指定的人、这一轮里未撤回的 Agreement 与还差谁。",
+        "properties": {
+          "agreements": {
+            "items": {
+              "$ref": "#/components/schemas/WorldStrategyAgreement"
+            },
+            "title": "Agreements",
+            "type": "array"
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate"
+          },
+          "candidate_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Event Id"
+          },
+          "designated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Designated",
+            "type": "array"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "opened_by_event_id": {
+            "title": "Opened By Event Id",
+            "type": "string"
+          },
+          "pending": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "opened_by_event_id",
+          "stage",
+          "display_name",
+          "candidate_event_id",
+          "candidate",
+          "designated",
+          "agreements",
+          "pending"
+        ],
+        "title": "WorldStrategyRound",
+        "type": "object"
+      },
+      "WorldTaskPlanConfirmed": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/WorldComponentChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "confirmed_event_id": {
+            "title": "Confirmed Event Id",
+            "type": "string"
+          },
+          "confirmed_version": {
+            "title": "Confirmed Version",
+            "type": "integer"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "status": {
+            "const": "已确认",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "confirmed_event_id",
+          "confirmed_version",
+          "current_version",
+          "changes"
+        ],
+        "title": "WorldTaskPlanConfirmed",
+        "type": "object"
+      },
+      "WorldTaskPlanDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/WorldComponentChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "confirmed_event_id": {
+            "title": "Confirmed Event Id",
+            "type": "null"
+          },
+          "confirmed_version": {
+            "title": "Confirmed Version",
+            "type": "null"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "integer"
+          },
+          "status": {
+            "const": "草稿",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "confirmed_event_id",
+          "confirmed_version",
+          "current_version",
+          "changes"
+        ],
+        "title": "WorldTaskPlanDraft",
+        "type": "object"
+      },
+      "WorldUpgradedFrom": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "const": "world/0.2",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contract_version",
+          "status",
+          "display_name",
+          "event_id"
+        ],
+        "title": "WorldUpgradedFrom",
+        "type": "object"
+      },
+      "WorldUpstreamGate": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "recorded_by": {
+            "title": "Recorded By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "display_name",
+          "recorded_by"
+        ],
+        "title": "WorldUpstreamGate",
+        "type": "object"
+      },
+      "WorldUpstreamLifecycle": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "display_name"
+        ],
+        "title": "WorldUpstreamLifecycle",
+        "type": "object"
+      },
+      "WorldUpstreamObject": {
+        "additionalProperties": false,
+        "description": "上游对象的简头；状态快照没有生命周期，为 null。",
+        "properties": {
+          "lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldUpstreamLifecycle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "version",
+          "title",
+          "lifecycle"
+        ],
+        "title": "WorldUpstreamObject",
+        "type": "object"
+      },
+      "WorldV01Block": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "empty": {
+            "title": "Empty",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldV01BlockValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "kind",
+          "value",
+          "empty",
+          "text",
+          "ref"
+        ],
+        "title": "WorldV01Block",
+        "type": "object"
+      },
+      "WorldV01BlockValue": {
+        "additionalProperties": true,
+        "properties": {
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "refs": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01Pin"
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "refs"
+        ],
+        "title": "WorldV01BlockValue",
+        "type": "object"
+      },
+      "WorldV01Child": {
+        "additionalProperties": false,
+        "properties": {
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "parent_ref": {
+            "$ref": "#/components/schemas/WorldV01Pin"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "title",
+          "version",
+          "revision_id",
+          "ref",
+          "parent_ref"
+        ],
+        "title": "WorldV01Child",
+        "type": "object"
+      },
+      "WorldV01Children": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01Child"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id",
+          "children"
+        ],
+        "title": "WorldV01Children",
+        "type": "object"
+      },
+      "WorldV01Context": {
+        "additionalProperties": false,
+        "description": "0.1 的取上下文：外壳与包里不写契约版本。",
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/WorldContextUsage"
+          },
+          "context_pack": {
+            "$ref": "#/components/schemas/WorldV01ContextPack"
+          },
+          "context_pack_id": {
+            "title": "Context Pack Id",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/WorldV01ContextCoverage"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/WorldContextPlan"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "context_pack_id",
+          "created_at",
+          "object_id",
+          "question",
+          "context_pack",
+          "plan",
+          "coverage",
+          "budget"
+        ],
+        "title": "WorldV01Context",
+        "type": "object"
+      },
+      "WorldV01ContextCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          },
+          "happened": {
+            "$ref": "#/components/schemas/WorldV01HappenedAnswer"
+          },
+          "now": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          },
+          "what": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          },
+          "who": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          },
+          "why": {
+            "$ref": "#/components/schemas/WorldContextAnswer"
+          }
+        },
+        "required": [
+          "why",
+          "what",
+          "who",
+          "now",
+          "happened",
+          "basis"
+        ],
+        "title": "WorldV01ContextCoverage",
+        "type": "object"
+      },
+      "WorldV01ContextPack": {
+        "additionalProperties": false,
+        "properties": {
+          "layers": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "start",
+          "layers",
+          "markdown"
+        ],
+        "title": "WorldV01ContextPack",
+        "type": "object"
+      },
+      "WorldV01Event": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "assignee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldV01EventContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "corrected_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Corrected By",
+            "type": "array"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "subject_refs": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01Pin"
+            },
+            "title": "Subject Refs",
+            "type": "array"
+          },
+          "supersedes_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Event Id"
+          }
+        },
+        "required": [
+          "event_id",
+          "kind",
+          "action",
+          "phase",
+          "category",
+          "outcome",
+          "principal_id",
+          "assignee",
+          "action_id",
+          "supersedes_event_id",
+          "occurred_at",
+          "recorded_at",
+          "subject_refs",
+          "content",
+          "corrected_by"
+        ],
+        "title": "WorldV01Event",
+        "type": "object"
+      },
+      "WorldV01EventContent": {
+        "additionalProperties": true,
+        "properties": {
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "refs": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01Pin"
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "refs"
+        ],
+        "title": "WorldV01EventContent",
+        "type": "object"
+      },
+      "WorldV01EventEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "WorldV01EventEvidence",
+        "type": "object"
+      },
+      "WorldV01HappenedAnswer": {
+        "additionalProperties": false,
+        "description": "0.1 的「发生了什么」按事件 id 给依据。",
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "boolean"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01EventEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answered",
+          "evidence",
+          "gap"
+        ],
+        "title": "WorldV01HappenedAnswer",
+        "type": "object"
+      },
+      "WorldV01Object": {
+        "additionalProperties": false,
+        "description": "0.1 业务对象：另给最新状态快照。",
+        "properties": {
+          "attributes": {
+            "additionalProperties": true,
+            "title": "Attributes",
+            "type": "object"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01Block"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "formal": {
+            "$ref": "#/components/schemas/WorldFormalPointer"
+          },
+          "lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldLifecycleState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "object_version": {
+            "title": "Object Version",
+            "type": "integer"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/WorldProtocolMetadata"
+          },
+          "referenced_by": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01ReferencedBy"
+            },
+            "title": "Referenced By",
+            "type": "array"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01Relation"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldV01SnapshotObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldV01Pin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type_display_name": {
+            "title": "Type Display Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "type_display_name",
+          "version",
+          "revision_id",
+          "title",
+          "attributes",
+          "blocks",
+          "relations",
+          "referenced_by",
+          "supersedes",
+          "object_version",
+          "formal",
+          "protocol",
+          "lifecycle",
+          "state"
+        ],
+        "title": "WorldV01Object",
+        "type": "object"
+      },
+      "WorldV01ObjectEvents": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01Event"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "object_id",
+          "since",
+          "events"
+        ],
+        "title": "WorldV01ObjectEvents",
+        "type": "object"
+      },
+      "WorldV01ObjectState": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldV01SnapshotObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "object_id",
+          "as_of",
+          "snapshot"
+        ],
+        "title": "WorldV01ObjectState",
+        "type": "object"
+      },
+      "WorldV01Pin": {
+        "additionalProperties": true,
+        "description": "0.1 的钉定引用：对象或块形式，没有组件。",
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_version": {
+            "title": "Object Version",
+            "type": "integer"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_version",
+          "revision_id",
+          "block",
+          "ref"
+        ],
+        "title": "WorldV01Pin",
+        "type": "object"
+      },
+      "WorldV01ReferencedBy": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorldV01Pin"
+          },
+          "target": {
+            "$ref": "#/components/schemas/WorldV01Pin"
+          }
+        },
+        "required": [
+          "field",
+          "relation",
+          "source",
+          "target"
+        ],
+        "title": "WorldV01ReferencedBy",
+        "type": "object"
+      },
+      "WorldV01Relation": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldV01Pin"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WorldV01Pin"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field",
+          "relation",
+          "value"
+        ],
+        "title": "WorldV01Relation",
+        "type": "object"
+      },
+      "WorldV01SnapshotObject": {
+        "additionalProperties": false,
+        "description": "0.1 的状态快照：取对象的形状，标明未经确认（快照没有生命周期，为 null）。",
+        "properties": {
+          "attributes": {
+            "additionalProperties": true,
+            "title": "Attributes",
+            "type": "object"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01Block"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "formal": {
+            "$ref": "#/components/schemas/WorldFormalPointer"
+          },
+          "lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldLifecycleState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "object_version": {
+            "title": "Object Version",
+            "type": "integer"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/WorldProtocolMetadata"
+          },
+          "referenced_by": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01ReferencedBy"
+            },
+            "title": "Referenced By",
+            "type": "array"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV01Relation"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldV01Pin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type_display_name": {
+            "title": "Type Display Name",
+            "type": "string"
+          },
+          "unconfirmed": {
+            "const": true,
+            "title": "Unconfirmed",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "type_display_name",
+          "version",
+          "revision_id",
+          "title",
+          "attributes",
+          "blocks",
+          "relations",
+          "referenced_by",
+          "supersedes",
+          "object_version",
+          "formal",
+          "protocol",
+          "lifecycle",
+          "unconfirmed"
+        ],
+        "title": "WorldV01SnapshotObject",
         "type": "object"
       },
       "WorldV02AgreeParams": {
@@ -16714,6 +21430,139 @@
           "principal_ids"
         ],
         "title": "WorldV02AssignStrategyRoundParams",
+        "type": "object"
+      },
+      "WorldV02Business": {
+        "additionalProperties": false,
+        "description": "0.2 读投影的 business（也是带 view=world/0.2 读 0.1 对象时的样子）。",
+        "properties": {
+          "attributes": {
+            "additionalProperties": true,
+            "title": "Attributes",
+            "type": "object"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/WorldBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "candidate": {
+            "title": "Candidate",
+            "type": "boolean"
+          },
+          "category": {
+            "$ref": "#/components/schemas/WorldCategory"
+          },
+          "component_ledger": {
+            "items": {
+              "$ref": "#/components/schemas/WorldLedgerEntry"
+            },
+            "title": "Component Ledger",
+            "type": "array"
+          },
+          "formal": {
+            "$ref": "#/components/schemas/WorldFormalPointer"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_type": {
+            "title": "Object Type",
+            "type": "string"
+          },
+          "object_version": {
+            "title": "Object Version",
+            "type": "integer"
+          },
+          "projection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldProjection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "referenced_by": {
+            "items": {
+              "$ref": "#/components/schemas/WorldReferencedBy"
+            },
+            "title": "Referenced By",
+            "type": "array"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/WorldRelation"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "round": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldRound"
+              },
+              {
+                "$ref": "#/components/schemas/WorldStrategyRound"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldPin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type_display_name": {
+            "title": "Type Display Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "object_id",
+          "object_type",
+          "type_display_name",
+          "category",
+          "candidate",
+          "version",
+          "revision_id",
+          "object_version",
+          "title",
+          "attributes",
+          "relations",
+          "referenced_by",
+          "supersedes",
+          "blocks",
+          "component_ledger",
+          "projection",
+          "formal",
+          "round"
+        ],
+        "title": "WorldV02Business",
         "type": "object"
       },
       "WorldV02CommitParams": {
@@ -17041,6 +21890,183 @@
         "title": "WorldV02DisposeIssueParams",
         "type": "object"
       },
+      "WorldV02Event": {
+        "additionalProperties": false,
+        "description": "0.2 的一条事件。",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "class": {
+            "title": "Class",
+            "type": "string"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldEventContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "corrected_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Corrected By",
+            "type": "array"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "disposition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disposition"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "external_confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldExternalConfirmation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "late": {
+            "title": "Late",
+            "type": "boolean"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "on_behalf_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldEventOnBehalfOf"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "principal": {
+            "$ref": "#/components/schemas/WorldPrincipal"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "scope_id": {
+            "title": "Scope Id",
+            "type": "string"
+          },
+          "subject_refs": {
+            "items": {
+              "$ref": "#/components/schemas/WorldPin"
+            },
+            "title": "Subject Refs",
+            "type": "array"
+          },
+          "supersedes_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes Event Id"
+          },
+          "withdrawn_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Withdrawn By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_id",
+          "scope_id",
+          "kind",
+          "class",
+          "category",
+          "outcome",
+          "disposition",
+          "subject_refs",
+          "principal",
+          "on_behalf_of",
+          "external_confirmation",
+          "occurred_at",
+          "recorded_at",
+          "late",
+          "content",
+          "detail",
+          "action",
+          "action_id",
+          "supersedes_event_id",
+          "corrected_by",
+          "withdrawn_by"
+        ],
+        "title": "WorldV02Event",
+        "type": "object"
+      },
       "WorldV02GrantDelegationParams": {
         "additionalProperties": false,
         "description": "登记委托（契约第 14 节）：受托的服务主体（本 scope 的 Agent 主体，在服务里判）、动作族、域列表与必填的\n有效期；族与域各至少一个、不重复。不带 on_behalf_of：委托由委托人本人记，不可转委托。",
@@ -17176,6 +22202,71 @@
           }
         },
         "title": "WorldV02MarkCoreBattleParams",
+        "type": "object"
+      },
+      "WorldV02Object": {
+        "additionalProperties": false,
+        "description": "0.2 业务对象的读投影，也是带 view=world/0.2 读 0.1 对象时的样子。",
+        "properties": {
+          "business": {
+            "$ref": "#/components/schemas/WorldV02Business"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/WorldIdentity"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "protocol": {
+            "$ref": "#/components/schemas/WorldProtocolMetadata"
+          },
+          "records": {
+            "$ref": "#/components/schemas/WorldV02Records"
+          }
+        },
+        "required": [
+          "object_id",
+          "business",
+          "identity",
+          "records",
+          "protocol"
+        ],
+        "title": "WorldV02Object",
+        "type": "object"
+      },
+      "WorldV02ObjectEvents": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/WorldV02Event"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "object_id",
+          "since",
+          "events"
+        ],
+        "title": "WorldV02ObjectEvents",
         "type": "object"
       },
       "WorldV02OwnIssueParams": {
@@ -17378,6 +22469,56 @@
           "content"
         ],
         "title": "WorldV02RecordEventParams",
+        "type": "object"
+      },
+      "WorldV02Records": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldConfirmedReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latest_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lifecycle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorldLifecycleState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_issues": {
+            "items": {
+              "$ref": "#/components/schemas/WorldOpenIssue"
+            },
+            "title": "Open Issues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lifecycle",
+          "latest_state",
+          "confirmed_review",
+          "open_issues"
+        ],
+        "title": "WorldV02Records",
         "type": "object"
       },
       "WorldV02RefreshStateParams": {
@@ -24398,7 +29539,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WorldClientManifest"
+                }
               }
             },
             "description": "Successful Response"
@@ -24445,11 +29588,14 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "本进程同版本的 world 客户端 wheel"
           },
           "422": {
             "content": {
@@ -24719,7 +29865,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WorldEventSearch"
+                }
               }
             },
             "description": "Successful Response"
@@ -24784,7 +29932,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WorldPendingGates"
+                }
               }
             },
             "description": "Successful Response"
@@ -24966,7 +30116,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WorldObjectList"
+                }
               }
             },
             "description": "Successful Response"
@@ -25058,7 +30210,26 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorldObject"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorldSnapshotObject"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorldV02Object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorldV01Object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorldV01SnapshotObject"
+                    }
+                  ],
+                  "title": "Response World Object Get V1 World Objects  Object Id  Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -25116,7 +30287,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorldChildren"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorldV01Children"
+                    }
+                  ],
+                  "title": "Response World Object Children V1 World Objects  Object Id  Children Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -25184,7 +30365,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorldContext"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorldV01Context"
+                    }
+                  ],
+                  "title": "Response World Object Context V1 World Objects  Object Id  Context Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -25258,7 +30449,20 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorldObjectEvents"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorldV02ObjectEvents"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorldV01ObjectEvents"
+                    }
+                  ],
+                  "title": "Response World Object Events V1 World Objects  Object Id  Events Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -25349,7 +30553,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WorldObjectState"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorldV01ObjectState"
+                    }
+                  ],
+                  "title": "Response World Object State V1 World Objects  Object Id  State Get"
+                }
               }
             },
             "description": "Successful Response"
@@ -25445,7 +30659,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WorldRoster"
+                }
               }
             },
             "description": "Successful Response"

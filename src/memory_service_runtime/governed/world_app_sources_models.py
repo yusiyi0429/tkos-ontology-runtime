@@ -1,5 +1,5 @@
 """Public metadata-first source contracts; raw materials are never an import DTO."""
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import parse_qs, urlsplit
 from datetime import date, timezone
 import json
@@ -11,6 +11,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, St
 from world_mcp.source_logging import IDENTIFIER_PATTERN
 
 from . import canon
+from .strict_types import ResponseModel
+from .task_writeback_models import (ObjectBusinessState, TaskChangeNotRecorded, TaskChangeStatus,
+                                    TaskChangeVerified, TaskCommand, TaskRead)
 from .world_app_common import Binding, DialogueConfirmation
 from .world_v03_models import EventRefText, ObjectRefText
 
@@ -329,3 +332,151 @@ class ClarifySource(SourceVersion):
         if not any(getattr(self, key) is not None for key in ("target_ref", "field_key", "quote", "occurred_at")):
             raise ValueError("Supply only the missing placement or source evidence.")
         return self
+
+
+# ---------------------------------------------------------------- 响应（#20）：字段顺序同 world_app_sources_engine 与路由拼 dict 的顺序
+# 回执、事件、读投影是别处产出的大投影（readers、world_v03_readers），这里不重述，记作 dict。
+
+class BindingView(ResponseModel):
+    scope_id: str
+    principal_id: str
+
+
+class _PersistedRowView(ResponseModel):
+    """来源选择、导入的一行（world_app_sources_store 的 selection_view、import_view）：表上的列按列写类型，payload 的键
+    平铺在后面原样透传。payload 是只增的历史行里存的 JSON，各版本写进去的键不同（早先的行没有 source_status），按某一版
+    的键 forbid 会让读旧行变成 500，所以只这一层放行多出来的键。"""
+    model_config = ConfigDict(extra="allow")
+
+
+class SourceSelectionView(_PersistedRowView):
+    selection_id: str
+    version: int
+    status: Literal["active", "revoked"]
+    binding: BindingView
+    created_at: str
+    recorded_at: str
+
+
+class SourceImportView(_PersistedRowView):
+    import_id: str
+    version: int
+    status: Literal["received", "event_prepared", "event_recorded", "task_prepared", "state_submitting",
+                    "completed", "pending", "blocked", "committed_unverified", "empty"]
+    binding: BindingView
+    selection_id: str
+    selection_version: int
+    source_item_id: str
+    source_version: str
+    source_hash: str
+    created_at: str
+    recorded_at: str
+
+
+class ServiceGrantView(ResponseModel):
+    """来源服务当前这一版授权（gov_world_source_services 的列，迁移 0058），加此刻是否仍有效。"""
+    scope_id: str
+    principal_id: str
+    version: int
+    selection_id: str
+    selection_version: int
+    enabled: bool
+    valid_until: str
+    reviewer_id: str
+    maintainer_id: str
+    reason: str
+    created_at: str
+    currently_valid: bool
+
+
+class ServiceConnection(ResponseModel):
+    """来源服务自己的连接（GET /v1/world-service/sources/connection）。"""
+    binding: BindingView
+    grant: ServiceGrantView
+    selection: SourceSelectionView
+    write_available: bool
+    read_scope: Literal["current_company"]
+    business_approval: Literal["not_granted"]
+
+
+class ServiceImportResult(ResponseModel):
+    imports: list[SourceImportView]
+    business_successes: int
+
+
+class SourceImportList(ResponseModel):
+    imports: list[SourceImportView]
+
+
+class SourceImportEnvelope(ResponseModel):
+    import_: SourceImportView = Field(alias="import")
+
+
+class SourceRecordView(ResponseModel):
+    receipt: dict[str, Any]
+    event: dict[str, Any]
+
+
+class SourceTaskNotRecorded(TaskChangeNotRecorded):
+    verification_command: TaskCommand
+
+
+class SourceTaskVerified(TaskChangeVerified):
+    verification_command: TaskCommand
+
+
+class FactVerification(ResponseModel):
+    """普通事实记录的回读（world_app_requests_record.readback_record）。"""
+    receipt: dict[str, Any]
+    event: dict[str, Any] | None
+    readback: Literal["verified", "mismatch"]
+    status: Literal["recorded_but_superseded", "recorded_source_superseded", "recorded_unconfirmed",
+                    "committed_unverified"]
+    formality: Literal["unconfirmed_fact"]
+    record_status: Literal["superseded", "active"]
+    source_status: Literal["superseded", "active", "not_cited"]
+    source_events: list[dict[str, Any]]
+
+
+class DecisionNotRecorded(ResponseModel):
+    recorded: Literal[False]
+    readback: Literal["not_recorded"]
+
+
+class DecisionVerification(ResponseModel):
+    """本人就服务来源的候选做的决定（world_app_receipt_mapping.service_decision_result）。"""
+    recorded: Literal[True]
+    readback: Literal["verified", "mismatch"]
+    receipt: dict[str, Any]
+    event: dict[str, Any] | None
+    current_object: dict[str, Any]
+    current_changed: bool
+    business_state: ObjectBusinessState
+    requires_governance_confirmation: bool
+    status: Literal["committed_unverified", "written_awaiting_governance", "written_with_later_changes",
+                    "written_unconfirmed_state", "written_verified"]
+    source_status: str
+
+
+class VerificationError(ResponseModel):
+    code: str
+    message: str
+
+
+class SourceResult(ResponseModel):
+    """一条来源导入的结果（world_app_sources_engine.source_result）。"""
+    import_: SourceImportView = Field(alias="import")
+    source_authorization_current: bool
+    source_record: SourceRecordView | None
+    task_verification: SourceTaskNotRecorded | SourceTaskVerified | None
+    service_authorization_current: bool = None
+    decision_verification: DecisionNotRecorded | DecisionVerification = None
+    fact_verification: FactVerification = None
+    current_mission: dict[str, Any] = None
+    observation_status: Literal[TaskChangeStatus, "work_item_replaced", "committed_unverified_exact_submission",
+                                "later_knowledge_requires_review", "source_authorization_changed",
+                                "unverified_or_refused"] = None
+    known_task_receipt: dict[str, Any] = None
+    source_evidence_status: Literal["active", "superseded", "revoked", "unrecorded"]
+    current_task: TaskRead = None
+    verification_error: VerificationError = None

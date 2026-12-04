@@ -687,6 +687,25 @@
         "title": "BindingRequest",
         "type": "object"
       },
+      "BindingView": {
+        "additionalProperties": false,
+        "properties": {
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "scope_id": {
+            "title": "Scope Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope_id",
+          "principal_id"
+        ],
+        "title": "BindingView",
+        "type": "object"
+      },
       "Block": {
         "additionalProperties": false,
         "properties": {
@@ -1645,6 +1664,27 @@
         "title": "CriterionResult",
         "type": "object"
       },
+      "DecisionNotRecorded": {
+        "additionalProperties": false,
+        "properties": {
+          "readback": {
+            "const": "not_recorded",
+            "title": "Readback",
+            "type": "string"
+          },
+          "recorded": {
+            "const": false,
+            "title": "Recorded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recorded",
+          "readback"
+        ],
+        "title": "DecisionNotRecorded",
+        "type": "object"
+      },
       "DecisionPayload": {
         "additionalProperties": false,
         "properties": {
@@ -1666,6 +1706,87 @@
           "statement"
         ],
         "title": "DecisionPayload",
+        "type": "object"
+      },
+      "DecisionVerification": {
+        "additionalProperties": false,
+        "description": "本人就服务来源的候选做的决定（world_app_receipt_mapping.service_decision_result）。",
+        "properties": {
+          "business_state": {
+            "$ref": "#/components/schemas/ObjectBusinessState"
+          },
+          "current_changed": {
+            "title": "Current Changed",
+            "type": "boolean"
+          },
+          "current_object": {
+            "additionalProperties": true,
+            "title": "Current Object",
+            "type": "object"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "readback": {
+            "enum": [
+              "verified",
+              "mismatch"
+            ],
+            "title": "Readback",
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          },
+          "recorded": {
+            "const": true,
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "requires_governance_confirmation": {
+            "title": "Requires Governance Confirmation",
+            "type": "boolean"
+          },
+          "source_status": {
+            "title": "Source Status",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "committed_unverified",
+              "written_awaiting_governance",
+              "written_with_later_changes",
+              "written_unconfirmed_state",
+              "written_verified"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recorded",
+          "readback",
+          "receipt",
+          "event",
+          "current_object",
+          "current_changed",
+          "business_state",
+          "requires_governance_confirmation",
+          "status",
+          "source_status"
+        ],
+        "title": "DecisionVerification",
         "type": "object"
       },
       "DependencyChange": {
@@ -1919,6 +2040,89 @@
           "expected_version"
         ],
         "title": "ExpectedVersion",
+        "type": "object"
+      },
+      "FactVerification": {
+        "additionalProperties": false,
+        "description": "普通事实记录的回读（world_app_requests_record.readback_record）。",
+        "properties": {
+          "event": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          },
+          "formality": {
+            "const": "unconfirmed_fact",
+            "title": "Formality",
+            "type": "string"
+          },
+          "readback": {
+            "enum": [
+              "verified",
+              "mismatch"
+            ],
+            "title": "Readback",
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          },
+          "record_status": {
+            "enum": [
+              "superseded",
+              "active"
+            ],
+            "title": "Record Status",
+            "type": "string"
+          },
+          "source_events": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Source Events",
+            "type": "array"
+          },
+          "source_status": {
+            "enum": [
+              "superseded",
+              "active",
+              "not_cited"
+            ],
+            "title": "Source Status",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "recorded_but_superseded",
+              "recorded_source_superseded",
+              "recorded_unconfirmed",
+              "committed_unverified"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "receipt",
+          "event",
+          "readback",
+          "status",
+          "formality",
+          "record_status",
+          "source_status",
+          "source_events"
+        ],
+        "title": "FactVerification",
         "type": "object"
       },
       "FeedbackPayload": {
@@ -4097,6 +4301,137 @@
         "title": "SaveItem",
         "type": "object"
       },
+      "ServiceConnection": {
+        "additionalProperties": false,
+        "description": "来源服务自己的连接（GET /v1/world-service/sources/connection）。",
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/BindingView"
+          },
+          "business_approval": {
+            "const": "not_granted",
+            "title": "Business Approval",
+            "type": "string"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/ServiceGrantView"
+          },
+          "read_scope": {
+            "const": "current_company",
+            "title": "Read Scope",
+            "type": "string"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/SourceSelectionView"
+          },
+          "write_available": {
+            "title": "Write Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "binding",
+          "grant",
+          "selection",
+          "write_available",
+          "read_scope",
+          "business_approval"
+        ],
+        "title": "ServiceConnection",
+        "type": "object"
+      },
+      "ServiceGrantView": {
+        "additionalProperties": false,
+        "description": "来源服务当前这一版授权（gov_world_source_services 的列，迁移 0058），加此刻是否仍有效。",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "currently_valid": {
+            "title": "Currently Valid",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "maintainer_id": {
+            "title": "Maintainer Id",
+            "type": "string"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reviewer_id": {
+            "title": "Reviewer Id",
+            "type": "string"
+          },
+          "scope_id": {
+            "title": "Scope Id",
+            "type": "string"
+          },
+          "selection_id": {
+            "title": "Selection Id",
+            "type": "string"
+          },
+          "selection_version": {
+            "title": "Selection Version",
+            "type": "integer"
+          },
+          "valid_until": {
+            "title": "Valid Until",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope_id",
+          "principal_id",
+          "version",
+          "selection_id",
+          "selection_version",
+          "enabled",
+          "valid_until",
+          "reviewer_id",
+          "maintainer_id",
+          "reason",
+          "created_at",
+          "currently_valid"
+        ],
+        "title": "ServiceGrantView",
+        "type": "object"
+      },
+      "ServiceImportResult": {
+        "additionalProperties": false,
+        "properties": {
+          "business_successes": {
+            "title": "Business Successes",
+            "type": "integer"
+          },
+          "imports": {
+            "items": {
+              "$ref": "#/components/schemas/SourceImportView"
+            },
+            "title": "Imports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "imports",
+          "business_successes"
+        ],
+        "title": "ServiceImportResult",
+        "type": "object"
+      },
       "SnapshotBaseline": {
         "additionalProperties": false,
         "properties": {
@@ -4452,6 +4787,111 @@
         "title": "SourceHistory",
         "type": "object"
       },
+      "SourceImportEnvelope": {
+        "additionalProperties": false,
+        "properties": {
+          "import": {
+            "$ref": "#/components/schemas/SourceImportView"
+          }
+        },
+        "required": [
+          "import"
+        ],
+        "title": "SourceImportEnvelope",
+        "type": "object"
+      },
+      "SourceImportList": {
+        "additionalProperties": false,
+        "properties": {
+          "imports": {
+            "items": {
+              "$ref": "#/components/schemas/SourceImportView"
+            },
+            "title": "Imports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "imports"
+        ],
+        "title": "SourceImportList",
+        "type": "object"
+      },
+      "SourceImportView": {
+        "additionalProperties": true,
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/BindingView"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "import_id": {
+            "title": "Import Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "selection_id": {
+            "title": "Selection Id",
+            "type": "string"
+          },
+          "selection_version": {
+            "title": "Selection Version",
+            "type": "integer"
+          },
+          "source_hash": {
+            "title": "Source Hash",
+            "type": "string"
+          },
+          "source_item_id": {
+            "title": "Source Item Id",
+            "type": "string"
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "received",
+              "event_prepared",
+              "event_recorded",
+              "task_prepared",
+              "state_submitting",
+              "completed",
+              "pending",
+              "blocked",
+              "committed_unverified",
+              "empty"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "import_id",
+          "version",
+          "status",
+          "binding",
+          "selection_id",
+          "selection_version",
+          "source_item_id",
+          "source_version",
+          "source_hash",
+          "created_at",
+          "recorded_at"
+        ],
+        "title": "SourceImportView",
+        "type": "object"
+      },
       "SourceIncrement": {
         "additionalProperties": false,
         "properties": {
@@ -4691,6 +5131,134 @@
         "title": "SourceItem",
         "type": "object"
       },
+      "SourceRecordView": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "additionalProperties": true,
+            "title": "Event",
+            "type": "object"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          }
+        },
+        "required": [
+          "receipt",
+          "event"
+        ],
+        "title": "SourceRecordView",
+        "type": "object"
+      },
+      "SourceResult": {
+        "additionalProperties": false,
+        "description": "一条来源导入的结果（world_app_sources_engine.source_result）。",
+        "properties": {
+          "current_mission": {
+            "additionalProperties": true,
+            "title": "Current Mission",
+            "type": "object"
+          },
+          "current_task": {
+            "$ref": "#/components/schemas/TaskRead"
+          },
+          "decision_verification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionNotRecorded"
+              },
+              {
+                "$ref": "#/components/schemas/DecisionVerification"
+              }
+            ],
+            "title": "Decision Verification"
+          },
+          "fact_verification": {
+            "$ref": "#/components/schemas/FactVerification"
+          },
+          "import": {
+            "$ref": "#/components/schemas/SourceImportView"
+          },
+          "known_task_receipt": {
+            "additionalProperties": true,
+            "title": "Known Task Receipt",
+            "type": "object"
+          },
+          "observation_status": {
+            "enum": [
+              "written_but_superseded",
+              "committed_unverified",
+              "written_source_superseded",
+              "written_unconfirmed_state",
+              "written_awaiting_governance",
+              "written_verified",
+              "work_item_replaced",
+              "committed_unverified_exact_submission",
+              "later_knowledge_requires_review",
+              "source_authorization_changed",
+              "unverified_or_refused"
+            ],
+            "title": "Observation Status",
+            "type": "string"
+          },
+          "service_authorization_current": {
+            "title": "Service Authorization Current",
+            "type": "boolean"
+          },
+          "source_authorization_current": {
+            "title": "Source Authorization Current",
+            "type": "boolean"
+          },
+          "source_evidence_status": {
+            "enum": [
+              "active",
+              "superseded",
+              "revoked",
+              "unrecorded"
+            ],
+            "title": "Source Evidence Status",
+            "type": "string"
+          },
+          "source_record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceRecordView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task_verification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceTaskNotRecorded"
+              },
+              {
+                "$ref": "#/components/schemas/SourceTaskVerified"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Verification"
+          },
+          "verification_error": {
+            "$ref": "#/components/schemas/VerificationError"
+          }
+        },
+        "required": [
+          "import",
+          "source_authorization_current",
+          "source_record",
+          "task_verification",
+          "source_evidence_status"
+        ],
+        "title": "SourceResult",
+        "type": "object"
+      },
       "SourceRun": {
         "additionalProperties": false,
         "properties": {
@@ -4878,6 +5446,150 @@
           "import_count"
         ],
         "title": "SourceRun",
+        "type": "object"
+      },
+      "SourceSelectionView": {
+        "additionalProperties": true,
+        "properties": {
+          "binding": {
+            "$ref": "#/components/schemas/BindingView"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "selection_id": {
+            "title": "Selection Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "revoked"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "selection_id",
+          "version",
+          "status",
+          "binding",
+          "created_at",
+          "recorded_at"
+        ],
+        "title": "SourceSelectionView",
+        "type": "object"
+      },
+      "SourceTaskNotRecorded": {
+        "additionalProperties": false,
+        "properties": {
+          "interface_version": {
+            "const": "world.task-writeback/0.1",
+            "title": "Interface Version",
+            "type": "string"
+          },
+          "recorded": {
+            "const": false,
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "stale_baseline": {
+            "title": "Stale Baseline",
+            "type": "boolean"
+          },
+          "verification_command": {
+            "$ref": "#/components/schemas/TaskCommand"
+          }
+        },
+        "required": [
+          "interface_version",
+          "recorded",
+          "stale_baseline",
+          "verification_command"
+        ],
+        "title": "SourceTaskNotRecorded",
+        "type": "object"
+      },
+      "SourceTaskVerified": {
+        "additionalProperties": false,
+        "properties": {
+          "business_state": {
+            "$ref": "#/components/schemas/ObjectBusinessState"
+          },
+          "interface_version": {
+            "const": "world.task-writeback/0.1",
+            "title": "Interface Version",
+            "type": "string"
+          },
+          "readback": {
+            "enum": [
+              "verified",
+              "verified_but_superseded",
+              "mismatch"
+            ],
+            "title": "Readback",
+            "type": "string"
+          },
+          "readback_checked_at": {
+            "title": "Readback Checked At",
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          },
+          "recorded": {
+            "const": true,
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "source_status": {
+            "enum": [
+              "superseded",
+              "active"
+            ],
+            "title": "Source Status",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "written_but_superseded",
+              "committed_unverified",
+              "written_source_superseded",
+              "written_unconfirmed_state",
+              "written_awaiting_governance",
+              "written_verified"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "verification_command": {
+            "$ref": "#/components/schemas/TaskCommand"
+          }
+        },
+        "required": [
+          "interface_version",
+          "receipt",
+          "readback",
+          "status",
+          "business_state",
+          "source_status",
+          "readback_checked_at",
+          "recorded",
+          "verification_command"
+        ],
+        "title": "SourceTaskVerified",
         "type": "object"
       },
       "SourceVersion": {
@@ -6571,6 +7283,25 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VerificationError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "VerificationError",
         "type": "object"
       },
       "VerifyTaskChange": {
@@ -14452,7 +15183,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceConnection"
+                }
               }
             },
             "description": "Successful Response"
@@ -14520,7 +15253,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceImportResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -14598,7 +15333,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SourceImportEnvelope"
+                }
               }
             },
             "description": "Successful Response"
@@ -14676,7 +15413,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SourceImportList"
+                }
               }
             },
             "description": "Successful Response"
@@ -14733,7 +15472,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SourceResult"
+                }
               }
             },
             "description": "Successful Response"
@@ -14811,7 +15552,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SourceImportEnvelope"
+                }
               }
             },
             "description": "Successful Response"

@@ -9,7 +9,9 @@ from pydantic import Field, field_validator, model_validator
 from . import db, world_app_sources_engine as engine, world_app_sources_store as sources
 from .routes import bearer
 from .errors import GovernedError
-from .world_app_sources_models import ClarifySource, ImportSource, SourceVersion, safe_reference
+from .world_app_sources_models import (ClarifySource, ImportSource, ServiceConnection, ServiceImportResult,
+                                       SourceImportEnvelope, SourceImportList, SourceResult, SourceVersion,
+                                       safe_reference)
 from .world_source_services import require_service, service_operation
 
 
@@ -38,7 +40,7 @@ class CorrectSource(ImportSource):
         return self
 
 
-@router.get("/connection")
+@router.get("/connection", response_model=ServiceConnection, response_model_exclude_unset=True)
 def connection(token: Annotated[str, Depends(bearer)]):
     with service_operation(token):
         with db.transaction(token) as (conn, ctx):
@@ -52,7 +54,7 @@ def connection(token: Annotated[str, Depends(bearer)]):
                 "read_scope": "current_company", "business_approval": "not_granted"}
 
 
-@router.post("/imports")
+@router.post("/imports", response_model=ServiceImportResult, response_model_exclude_unset=True)
 def import_increment(body: ImportSource, token: Annotated[str, Depends(bearer)], selection_baseline: SelectionBaseline):
     with _write(token, selection_baseline) as grant:
         rows = engine.receive_increment(str(grant["selection_id"]), body, token)
@@ -60,25 +62,25 @@ def import_increment(body: ImportSource, token: Annotated[str, Depends(bearer)],
             row["status"] == "completed" and row.get("result", {}).get("readback") == "verified" for row in rows)}
 
 
-@router.get("/imports/{import_id}/result")
+@router.get("/imports/{import_id}/result", response_model=SourceResult, response_model_exclude_unset=True)
 def read_result(import_id: UUID, token: Annotated[str, Depends(bearer)]):
     with service_operation(token):
         return engine.source_result(str(import_id), token)
 
 
-@router.post("/imports/{import_id}/retry")
+@router.post("/imports/{import_id}/retry", response_model=SourceImportEnvelope, response_model_exclude_unset=True)
 def retry(import_id: UUID, body: SourceVersion, token: Annotated[str, Depends(bearer)], selection_baseline: SelectionBaseline):
     with _write(token, selection_baseline):
         return {"import": engine.retry_import(str(import_id), body.expected_version, token)}
 
 
-@router.post("/imports/{import_id}/clarify")
+@router.post("/imports/{import_id}/clarify", response_model=SourceImportEnvelope, response_model_exclude_unset=True)
 def clarify(import_id: UUID, body: ClarifySource, token: Annotated[str, Depends(bearer)], selection_baseline: SelectionBaseline):
     with _write(token, selection_baseline):
         return {"import": engine.clarify_import(str(import_id), body, token)}
 
 
-@router.post("/imports/{import_id}/correct")
+@router.post("/imports/{import_id}/correct", response_model=SourceImportList, response_model_exclude_unset=True)
 def correct(import_id: UUID, body: CorrectSource, token: Annotated[str, Depends(bearer)], selection_baseline: SelectionBaseline):
     with _write(token, selection_baseline) as grant:
         rows = engine.receive_increment(str(grant["selection_id"]), body, token, correction={

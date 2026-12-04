@@ -75,10 +75,12 @@ def test_only_the_structure_core_names_the_structure_change_guc():
 def test_world_v01_modules_stay_read_only():
     """world/0.1 的写入已退役（#245），这两个模块只为解读读历史保留。"""
     write = re.compile(r"\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b", re.IGNORECASE)
-    offenders = [name for name in ("world_v01_lifecycle", "world_v01_readers")
-                 if write.search((GOVERNED / f"{name}.py").read_text(encoding="utf-8"))
-                 or {"enqueue_task", "execute_action"} & {node.id for node in ast.walk(ast.parse(
-                     (GOVERNED / f"{name}.py").read_text(encoding="utf-8"))) if isinstance(node, ast.Name)}]
+    offenders = []
+    for name in ("world_v01_lifecycle", "world_v01_readers"):
+        source = (GOVERNED / f"{name}.py").read_text(encoding="utf-8")
+        names = {node.id for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Name)}
+        if write.search(source) or {"enqueue_task", "execute_action"} & names:
+            offenders.append(name)
     assert not offenders, f"{offenders} 出现了写路径；world/0.1 只读，写入门按 RETIRED_PROTOCOL_CONTRACTS 拒。"
 
 

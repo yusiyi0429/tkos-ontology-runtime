@@ -14,3 +14,9 @@
 #   git show origin/main:contracts/world-service-openapi.json > /tmp/base-openapi.json
 #   mise exec github:oasdiff/oasdiff@1.38.0 -- oasdiff breaking /tmp/base-openapi.json contracts/world-service-openapi.json \
 #     --fail-on ERR --severity-levels contracts/oasdiff-levels.txt --err-ignore contracts/openapi-breaking-accepted.txt
+
+# #20 给 Task 回写补响应模型：这三个接口原来的响应 schema 是 {}，现在是按分支拆的 anyOf/oneOf。oasdiff 把「往 anyOf/oneOf
+# 里加成员」算成破坏性，响应内容没变（有库测试里 342 条响应逐条比过，除键序外一致）。
+2026-12-04 #20 POST /v1/task-writeback/actions added `#/components/schemas/TaskChangeResult, #/components/schemas/TaskChangeUnavailable` to the response body `oneOf` list for the response status `200`
+2026-12-04 #20 POST /v1/task-writeback/prepare added `#/components/schemas/StateChangeCard, #/components/schemas/ComponentChangeCard, #/components/schemas/DependencyChangeCard, #/components/schemas/UnresolvedChangeCard` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 POST /v1/task-writeback/verify added `#/components/schemas/TaskChangeNotRecorded, #/components/schemas/TaskChangeVerified` to the response body `anyOf` list for the response status `200`

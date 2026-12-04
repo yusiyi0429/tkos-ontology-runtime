@@ -62,7 +62,7 @@ def run_step(tmp_path: Path, refs: list[dict], states: dict[int, str], pr_json: 
     log = tmp_path / "gh.log"
     log.touch()
     result = subprocess.run(
-        # 和 Actions 的默认 shell 一样带 -eo pipefail：哪条命令失败没接住，这里就会红
+        # 没写 shell: 时 Actions 跑的是 bash -e，这一步自己再 set -uo pipefail；这里一并带上：哪条命令失败没接住，这里就会红
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step()["run"]],
         env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "STUB_DIR": str(tmp_path),
              "STUB_LOG": str(log), "GH_REPO": REPO, "PR": "37", **env},

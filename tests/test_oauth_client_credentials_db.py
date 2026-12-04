@@ -2,6 +2,7 @@
 
 - 登记无端口的 http://127.0.0.1/oauth/callback，授权请求带任意端口；令牌交换的 redirect_uri 必须是授权时实际用的那个；
 - 登录页落授权码时数据库再核一次跳转地址，规则与 HTTP 层同一张表；
+- CIMD 客户端（#42）另外放宽 localhost 的端口，库的三参复核按 CIMD 那张表核；DCR 客户端照旧；
 - 同一人经同一 client 再登录，旧凭证当场吊销（行保留）；别的 client、别的人、控制面签的凭证不动；并发两次交换只留一枚；
 - /revoke 只吊销呈交的这一枚，且必须是这个 client 领的；未知、已吊销、别人的令牌都答 200 而什么也不做。
 """
@@ -25,7 +26,8 @@ pytest.importorskip("mcp")
 from memory_service_runtime.governed import control, login_accounts  # noqa: E402
 from tests.test_login_accounts import (PASSWORD, PUBLIC, _api, _events, _form, _invite, _oauth, _run,  # noqa: E402,F401
                                        seeded)
-from tests.test_oauth_loopback_revocation import CASES, PORTLESS, RAW_CASES, normalized, raw_rule  # noqa: E402
+from tests.test_oauth_loopback_revocation import (CASES, CIMD_CASES, CIMD_RAW_CASES, PORTLESS, RAW_CASES,  # noqa: E402
+                                                  normalized, raw_rule)
 
 pytestmark = [pytest.mark.db, pytest.mark.owner]
 
@@ -169,6 +171,26 @@ def test_the_database_redirect_check_follows_the_same_table():
         for registered in (None, Jsonb(None), Jsonb({}), Jsonb([]), Jsonb("http://127.0.0.1/oauth/callback")):
             assert ok(registered, PORTLESS) is False, registered
         assert ok(Jsonb([PORTLESS]), None) is False
+
+
+def test_the_database_relaxes_the_localhost_port_only_for_cimd_clients():
+    """#42：三参版本对 CIMD 客户端（p_localhost=true）按 CIMD 表放宽 localhost 的端口；不是 true 时就是两参版本，DCR 照旧。"""
+    def ok(registered, requested, localhost):
+        return conn.execute("SELECT gov_oauth_redirect_ok(%s, %s, %s) AS ok",
+                            (registered, requested, localhost)).fetchone()["ok"]
+
+    with control._connect() as conn:
+        control._begin(conn)
+        for registered, requested, accepted in CIMD_CASES:
+            assert ok(Jsonb([normalized(registered)]), normalized(requested), True) is accepted, (registered, requested)
+        for registered, requested, accepted in CIMD_RAW_CASES:
+            assert ok(Jsonb([registered]), requested, True) is accepted, (registered, requested)
+        for registered, requested, _ in [*RAW_CASES, *CIMD_RAW_CASES]:
+            for localhost in (False, None):
+                assert ok(Jsonb([registered]), requested, localhost) is raw_rule(registered, requested), (registered, requested)
+        for registered in (None, Jsonb(None), Jsonb({}), Jsonb([]), Jsonb("http://localhost/callback")):
+            assert ok(registered, "http://localhost:54321/callback", True) is False, registered
+        assert ok(Jsonb(["http://localhost/callback"]), None, True) is False
 
 
 def test_a_client_registered_without_redirect_uris_cannot_send_a_code_anywhere(seeded, tmp_path):

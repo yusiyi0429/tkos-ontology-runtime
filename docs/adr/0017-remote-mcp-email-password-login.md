@@ -261,3 +261,51 @@ MCP 规范 2026-07-28（总章 §Authorization Response Validation）要求授�
 - 落码跳回客户端时带 `iss`，值与元数据的 `issuer` 逐字相同（对外地址，不带结尾斜杠）。本机地址的 303、确认页「允许」后的 303、应用自己的 scheme 的「授权成功」页三种都带。
 - `/authorize` 把错误跳回客户端时（mcp 库生成，查询串带 `error`）也补上 `iss`：库的处理器外面包一层。跳到本服务登录页的那一跳、直接答 400 的错误不动。两种跳转都带上了，元数据声明 `authorization_response_iss_parameter_supported: true`。
 - 元数据的 `grant_types_supported` 只写 `authorization_code`。决定五末句「mcp 库的元数据照它的默认写着支持刷新令牌」到此不再成立；仍不发刷新令牌（ADR-0028）。
+
+## 补记：DCR 之外支持 Client ID Metadata Documents，白名单模式（本人 2026-12-04 定，#42）
+
+依据是 #36 的评估。MCP 规范 2026-07-28 把 Client ID Metadata Documents（CIMD，草案 draft-ietf-oauth-client-id-metadata-document-03）列为注册方式，动态注册（DCR）标为弃用。客户端拿一个 https 地址当 client_id，授权服务去这个地址取它的元数据文档。三家客户端看到授权服务宣告 CIMD、且 `token_endpoint_auth_methods_supported` 含 `none`，就改用 CIMD；不宣告就照旧用 DCR。本人 12/04 定了三件事：白名单只认 `claude.ai`、`chatgpt.com`；CIMD 客户端一律出确认页（评估的选项 A）；多设备每人每个 client_id 留最近 5 枚凭证（评估的 (b)）。下面几条补在上文之后，上文原文不改：
+
+- **白名单**：只认主机是 `claude.ai`、`chatgpt.com` 的 client_id。主机逐字比，不认子域。配置项 `WORLD_CIMD_HOSTS` 是逗号分隔的主机名单：没设就是这两个；设成空串就关掉 CIMD，元数据不再宣告，https 的 client_id 一律答 `invalid_client`。名单外的 client_id 答 400 `invalid_client`，不对外发任何请求，也不跳往客户端（草案 §6.1）。离线包的 compose 现在不传这一项，部署出来用的就是默认名单；要关，得在 compose 里加上这一项。
+- **元数据**：名单不空时，宣告 `client_id_metadata_document_supported: true`，`token_endpoint_auth_methods_supported` 补上 `none`。`/register` 不看这一项，没写认证方式的仍默认 `client_secret_post`，所以 DCR 的行为不变。
+- **只在 `/authorize` 抓**：
+  - client_id 以 `https://` 开头的，库的处理器之前先过一层：核地址、读缓存，过期了就抓。不合格、抓不到又没有可用的缓存，都直接答 400 `invalid_client`，不跳转。
+  - `/token`、`/revoke` 只读库里那一行，不看新旧，不外连。
+  - 抓到的文档经新的 SECURITY DEFINER 入口写进 `gov_oauth_clients`（迁移 0071），因为授权码表的外键和落码时库里的跳转地址复核都要求有这一行。这个入口不走匿名注册，所以不占全站注册的限流桶。
+  - 表上记来源（`dcr` / `cimd`）、抓取时刻和缓存到期。DCR 的 client_id 不许以 `https://` 开头（草案 §9.1），现有的 DCR 行都是 uuid4。
+- **地址与文档的规则**（`governed/cimd.py`）：
+  - client_id：不超过 200 字，只含可见 ASCII，`https://` 开头；没有 userinfo、query、fragment；端口只许不写或写 443；路径不能是空或 `/`，不许有 `.`、`..` 段（含 `%2e` 写法）；不等于本服务的 issuer。
+  - 文档：是 JSON 对象，`client_id` 与地址逐字相同；`client_name` 是非空字符串；`redirect_uris` 有 1 到 10 个，每个只许 `https://`，或回环主机（`127.0.0.1`、`[::1]`、`localhost`）的 `http://`，不带 fragment。
+  - 认证方式只收不写或 `none`，`private_key_jwt` 这类也拒；不许出现 `client_secret`、`client_secret_expires_at`。`grant_types` 要含 `authorization_code`，`response_types` 要含 `code`，不写的按这两个算。
+  - 存下的是规范化的一份，只留上面这几项。
+- **SSRF 防护**：
+  - 先解析域名。所有解析结果都必须是全局单播地址：私网、回环、链路本地、共享地址、文档网段、多播都拒。IPv4 映射、6to4、Teredo 取出内嵌的 IPv4 再判；NAT64（`64:ff9b::/96`、`64:ff9b:1::/48`）、IPv4 兼容（`::/96`）、IPv4 转换（`::ffff:0:0:0/96`）直接拒。Python 的 `is_global` 把 `64:ff9b::a00:1` 一类也算全局，所以要自己拦。
+  - 只解析一次，连检查过的第一个地址：请求地址写这个 IP，`Host` 头与 TLS 的 SNI 写原主机名，证书按原主机名核。DNS 重绑定换不了连接的目标。
+  - 只许 https 和 443；不跟随跳转，3xx 算失败；不走代理（`trust_env=False`）。
+  - 连接 3 秒，整个抓取 5 秒；只读 5 KB，`Content-Length` 超了直接拒，实际读到超了也拒；不接受压缩编码（`Accept-Encoding: identity`），免得 5 KB 解压成很大。
+  - 只发 `Accept: application/json` 和固定的 `User-Agent`，不带 cookie，也不带用户相关的头。
+  - 每个 URL 单独限频：同一个 URL 10 秒内只抓一次，并发的请求排队等同一次抓取。
+- **缓存**：
+  - 按 `Cache-Control` 的 `max-age`，夹到 5 分钟到 24 小时；`no-store`、`no-cache`、没有 `max-age` 的按 5 分钟算。不合格的文档和错误答复都不缓存（草案 §6.2）。
+  - 抓取失败分两种。偶发的（5xx、429、超时、连不上）且库里有旧的一行，就照用旧的（草案 §6.1）；其余的（4xx、跳转、超长、文档不合格、地址不是全局的）一律拒。
+- **CIMD 客户端一律出确认页**：改了 10/29 两条补记与 11/09 补记里「本机地址免确认」的部分。本机直接落码现在只留给 DCR 客户端。
+  - 库里 `gov_oauth_authorize` 对 CIMD 客户端一律答 `CONSENT_REQUIRED`，票据照样用掉；只能走 `consent_prepare` / `consent_allow` 两步。
+  - 确认页在地址前多一行「发起请求的客户端」，加粗显示 client_id 的主机。这是 world 自己抓过、核过的，比自报的名字可信（草案 §10.6）。
+  - 授权码送往的地址照旧显示，本机的写「本机 http://localhost:54321」。本机地址那一行的警示换成本机提醒：本机上的任何程序都能借这个客户端的名义发起登录（安全规范的 SHOULD）。非本机的照旧写「不是本机地址」。
+  - DCR 客户端的确认页与流程都不变。
+- **CIMD 的 `localhost` 放宽端口**：改了 10/29 补记「`localhost` 逐字比」，只对 CIMD 客户端。Claude Code 的文档登记的是不带端口的 `http://localhost/callback`，实际回调带随机端口。
+  - 登记与请求都是原样小写的 `http://localhost` 时，端口可以不同，端口之后的部分逐字相同。
+  - Python（`loopback_redirect_matches(localhost=True)`）与库函数（三参的 `gov_oauth_redirect_ok`）按 `tests/test_oauth_loopback_revocation.py` 的 `CIMD_CASES` 一起核。DCR 客户端照旧。
+- **多设备每人每个 client_id 留最近 5 枚**：改了 10/29 补记「同一人经同一 client 再登录，吊销先前的」，只对 CIMD 客户端。CIMD 下同一个人所有装了这家客户端的设备共用一个 client_id，照旧吊销会让设备互相顶掉。
+  - 换令牌时，这人经这个 client_id 领的有效凭证按领取先后从新到旧排，跳过最新的 4 枚、吊销其余的，加上新签的一枚正好 5 枚。
+  - 吊销照旧先推进 `auth_epoch`，事件里记 `replaced_credential_ids`。DCR 客户端照旧吊销先前的全部。
+- **DCR 何时下线**（#36 评估第三部分第 7 条）：三条全满足才动。
+  1. 规范已经正式删掉 DCR。
+  2. `credential_login_issued` 事件里按 client_id 是否 `https://` 开头统计，DCR 登录连续 4 周为 0。
+  3. 提前一个发版周期，在变更说明、接入说明和 world 插件说明里预告。
+
+  下线时 `/register` 答一句明确的错误，并去掉元数据里的 `registration_endpoint`。已签的凭证不受影响。
+- **已知偏差**：
+  - 草案要求 `/token` 遇到偶发的抓取失败答 503。world 的 `/token` 不抓取、只读库，库里没有这一行时 mcp 库答 401 `invalid_client`。影响小，记为偏差。
+  - 草案 §10.12 允许按「client_id + resource + 本人」记住已同意的授权、下次不再问。第一版不记，每次登录都出确认页。
+- **没核实、不在本票**：托管 Claude（claude.ai、桌面端）的 CIMD 文档地址；生产 API 容器的出站网络策略；Claude Code、Codex 实际对 world 走 CIMD 登录。

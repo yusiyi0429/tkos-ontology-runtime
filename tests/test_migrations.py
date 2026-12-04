@@ -101,6 +101,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0068_credentials_no_expiry.sql",
             "0069_world_read_isolation.sql",
             "0070_world_context_pack_retention.sql",
+            "0071_oauth_client_metadata_documents.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []

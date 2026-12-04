@@ -62,6 +62,57 @@ RAW_CASES = [
 ]
 
 
+# CIMD 客户端（client_id 是 https:// 地址，#42）在上面的规则之外，登记的 http://localhost 也可以换端口（主机只认原样
+# 小写的 localhost，端口之后的部分逐字相同）；DCR 客户端照旧按 CASES，localhost 逐字比。有库测试拿同一张表核三参的
+# gov_oauth_redirect_ok。CIMD_CASES 的地址经 AnyUrl 规范化后不变；CIMD_RAW_CASES 加上只在原始字符串里出现的写法。
+CLAUDE_CODE = "http://localhost/callback"
+CIMD_CASES = [
+    (CLAUDE_CODE, "http://localhost:54321/callback", True),
+    (CLAUDE_CODE, CLAUDE_CODE, True),
+    (CLAUDE_CODE, "http://localhost:1/callback", True),
+    (CLAUDE_CODE, "http://localhost:65535/callback", True),
+    ("http://localhost:3118/callback", "http://localhost:54321/callback", True),
+    ("http://localhost:3118/callback", "http://localhost/callback", True),
+    ("http://localhost/callback?a=1", "http://localhost:5000/callback?a=1", True),
+    # 回环 IP 字面量的放宽照旧。
+    ("http://127.0.0.1/callback", "http://127.0.0.1:54321/callback", True),
+    ("http://[::1]/callback", "http://[::1]:54321/callback", True),
+    (CLAUDE_CODE, "http://localhost:54321/callback/", False),
+    (CLAUDE_CODE, "http://localhost:54321/other", False),
+    (CLAUDE_CODE, "http://localhost:54321/callback?a=1", False),
+    ("http://localhost/callback?a=1", "http://localhost:5000/callback?a=2", False),
+    (CLAUDE_CODE, "http://localhost:54321/callback#x", False),
+    (CLAUDE_CODE, "https://localhost:54321/callback", False),
+    ("https://localhost/callback", "https://localhost:54321/callback", False),
+    (CLAUDE_CODE, "http://127.0.0.1:54321/callback", False),
+    ("http://127.0.0.1/callback", "http://localhost:54321/callback", False),
+    (CLAUDE_CODE, "http://[::1]:54321/callback", False),
+    (CLAUDE_CODE, "http://foo.localhost:54321/callback", False),
+    ("http://localhost.example/callback", "http://localhost.example:8080/callback", False),
+    (CLAUDE_CODE, "http://localhost@evil.example/callback", False),
+    (CLAUDE_CODE, "http://localhost:54321@evil.example/callback", False),
+    (CLAUDE_CODE, "http://localhost:0/callback", False),
+    (CLAUDE_CODE, "https://evil.example/callback", False),
+]
+CIMD_RAW_CASES = [
+    *CIMD_CASES,
+    (CLAUDE_CODE, "http://LOCALHOST:54321/callback", False),
+    (CLAUDE_CODE, "http://LocalHost/callback", False),
+    ("http://LOCALHOST/callback", "http://LOCALHOST:54321/callback", False),
+    (CLAUDE_CODE, "HTTP://localhost:54321/callback", False),
+    (CLAUDE_CODE, "http://localhost.:54321/callback", False),
+    (CLAUDE_CODE, "http://localhost:00/callback", False),
+    (CLAUDE_CODE, "http://localhost:054321/callback", False),
+    (CLAUDE_CODE, "http://localhost:65536/callback", False),
+    (CLAUDE_CODE, "http://localhost:/callback", False),
+    (CLAUDE_CODE, "http://localhost", False),
+    ("http://localhost", "http://localhost:54321", False),
+    (CLAUDE_CODE, "http://localhost:54321/callback\n", False),
+    ("http://localhost/callback\n", "http://localhost:54321/callback\n", True),
+    (CLAUDE_CODE, " http://localhost:54321/callback", False),
+]
+
+
 def raw_rule(registered: str, requested: str) -> bool:
     """The rule on raw strings: exact, or the loopback port relaxation (what gov_oauth_redirect_ok checks)."""
     return registered == requested or oauth_routes.loopback_redirect_matches(registered, requested)

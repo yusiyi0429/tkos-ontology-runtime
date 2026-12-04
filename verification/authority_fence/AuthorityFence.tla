@@ -10,8 +10,8 @@
 (* 同撤指派。那个动作可以是一次读（act.kind = "read"），撤权可以是撤读授权。     *)
 (*                                                                         *)
 (* 一个动作、一次撤权、一次停写、若干 worker、一条 governance.dispatch 任务。每个动作上方注 *)
-(* 释写着它对应的代码。用法、覆盖清单与同步提交见                                 *)
-(* .claude/skills/verify-authority-fence/SKILL.md。                          *)
+(* 释写着它对应的代码。用法见 check.py，覆盖清单见 covered-paths.txt，模型上次 *)
+(* 对过代码的提交见 synced-commit.txt。                                       *)
 (***************************************************************************)
 EXTENDS Naturals
 

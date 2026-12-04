@@ -1,4 +1,4 @@
-"""授权服务的回环端口放宽（RFC 8252 §7.3）与令牌自助吊销（RFC 7009）在 HTTP 层的规则，不连库。
+"""授权服务的回环端口放宽（RFC 8252 §7.3，CIMD 客户端另放宽 localhost，#42）与令牌自助吊销（RFC 7009）在 HTTP 层的规则，不连库。
 
 库的读写换成假的 login_accounts；有库的完整流程在 tests/test_oauth_client_credentials_db.py。
 """
@@ -151,6 +151,23 @@ def test_a_client_registered_without_redirect_uris_accepts_no_redirect(info):
 def test_a_client_with_one_registered_redirect_still_defaults_to_it():
     client = oauth_routes.WorldClient.model_validate({"client_id": "synthetic", "redirect_uris": [PORTLESS]})
     assert str(client.validate_redirect_uri(None)) == PORTLESS
+
+
+@pytest.mark.parametrize(("registered", "requested", "accepted"), CIMD_CASES)
+def test_a_cimd_client_also_accepts_any_port_on_its_registered_localhost(registered, requested, accepted):
+    client = oauth_routes.CimdClient.model_validate({"client_id": "https://claude.ai/oauth/x", "redirect_uris": [registered]})
+    if accepted:
+        assert str(client.validate_redirect_uri(AnyUrl(requested))) == normalized(requested)
+    else:
+        with pytest.raises(InvalidRedirectUriError):
+            client.validate_redirect_uri(AnyUrl(requested))
+    assert oauth_routes.loopback_redirect_matches(normalized(registered), normalized(requested), localhost=True) is accepted
+
+
+@pytest.mark.parametrize(("registered", "requested", "accepted"), CIMD_RAW_CASES)
+def test_the_cimd_rule_on_raw_strings_is_the_one_the_database_checks(registered, requested, accepted):
+    assert (registered == requested
+            or oauth_routes.loopback_redirect_matches(registered, requested, localhost=True)) is accepted
 
 
 @pytest.fixture

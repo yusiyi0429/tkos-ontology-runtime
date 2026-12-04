@@ -90,13 +90,13 @@ def setup(invite_code: str, password: str, host: str) -> dict:
 
 def enroll(email: str, password: str, host: str) -> dict:
     """「第一次使用」：存下邮箱（已规范化）、盐与派生键，交回配对码（XXXX-XXXX-XXXX）与到期时刻。库里只有配对码的摘要；
-    摘要撞了库答 ENROLL_UNAVAILABLE，换一个码再试一次。不看邮箱有没有账号。"""
+    摘要撞了库答 PAIRING_TAKEN，只在这时换一个码再试一次（别的拒绝再试也是白占限流）。不看邮箱有没有账号。"""
     salt = secrets.token_hex(16)
     key = derive(password, salt, PARAMS)
     for _ in range(2):
         code = "".join(secrets.choice(PAIRING_ALPHABET) for _ in range(12))
         result = _call("gov_login_enroll", email, salt, PARAMS, key, pairing_digest(code), _digest(f"enroll:{host}"))
-        if result.get("error") != "ENROLL_UNAVAILABLE":
+        if result.get("error") != "PAIRING_TAKEN":
             break
     return result if "error" in result else {**result, "pairing_code": f"{code[:4]}-{code[4:8]}-{code[8:]}"}
 

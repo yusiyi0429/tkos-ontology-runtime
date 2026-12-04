@@ -5,7 +5,7 @@ login_accounts.enroll 本身换掉的是库调用 _call。经库的完整流程�
 - 登录页有「第一次使用」入口，带着这次的授权参数；页面只有表单：邮箱、密码、再输一遍。
 - 邮箱形状不对、两次密码不同、密码太弱、防伪造令牌不对，都不碰库。
 - 成功页大字显示配对码，说 7 天内有效、之后回登录页用这个邮箱和密码登录；限流、办不了、库不可用各有各的话。
-- login_accounts.enroll 交给库的只有盐、派生键与配对码的摘要；配对码撞了换一个码再试一次。
+- login_accounts.enroll 交给库的只有盐、派生键与配对码的摘要；配对码撞了换一个码再试一次，别的拒绝不再试。
 """
 from __future__ import annotations
 
@@ -116,6 +116,7 @@ def test_a_post_without_the_csrf_cookie_is_refused(enrolled):
 @pytest.mark.parametrize(("answer", "status", "said"), [
     ({"error": "LOGIN_RATE_LIMITED"}, 400, "试得太频繁了，过一分钟再来。"),
     ({"error": "ENROLL_UNAVAILABLE"}, 400, "现在办不了，过一会儿再试，或者找管理员。"),
+    ({"error": "PAIRING_TAKEN"}, 400, "现在办不了，过一会儿再试，或者找管理员。"),  # 换了码再撞一次
     (oauth_routes.GovernedError("EVIDENCE_UNAVAILABLE", "Login is unavailable."), 503, "world 暂时不可用，过一会儿再试。"),
 ])
 def test_the_store_saying_no_is_told_plainly(enrolled, monkeypatch, answer, status, said):
@@ -132,7 +133,7 @@ def test_the_store_saying_no_is_told_plainly(enrolled, monkeypatch, answer, stat
 
 
 def test_enroll_hands_the_store_only_digests_and_retries_a_taken_code_once(monkeypatch):
-    sent, answers = [], [{"error": "ENROLL_UNAVAILABLE"}, {"expires_at": 1.5}]
+    sent, answers = [], [{"error": "PAIRING_TAKEN"}, {"expires_at": 1.5}]
     monkeypatch.setattr(login_accounts, "_call", lambda function, *args: sent.append((function, args)) or answers.pop(0))
     result = login_accounts.enroll("newcomer@example.test", PASSWORD, "203.0.113.9")
     code = result["pairing_code"]
@@ -148,10 +149,11 @@ def test_enroll_hands_the_store_only_digests_and_retries_a_taken_code_once(monke
     assert PASSWORD not in repr(sent) and code.replace("-", "") not in repr(sent)
 
     sent.clear()
-    answers[:] = [{"error": "ENROLL_UNAVAILABLE"}, {"error": "ENROLL_UNAVAILABLE"}]
-    assert login_accounts.enroll("newcomer@example.test", PASSWORD, "203.0.113.9") == {"error": "ENROLL_UNAVAILABLE"}
+    answers[:] = [{"error": "PAIRING_TAKEN"}, {"error": "PAIRING_TAKEN"}]
+    assert login_accounts.enroll("newcomer@example.test", PASSWORD, "203.0.113.9") == {"error": "PAIRING_TAKEN"}
     assert len(sent) == 2
-    answers[:] = [{"error": "LOGIN_RATE_LIMITED"}]
-    sent.clear()
-    assert login_accounts.enroll("newcomer@example.test", PASSWORD, "203.0.113.9") == {"error": "LOGIN_RATE_LIMITED"}
-    assert len(sent) == 1
+    for refused in ("LOGIN_RATE_LIMITED", "ENROLL_UNAVAILABLE"):  # 满了、限流了，再试一次只是多占一格限流
+        answers[:] = [{"error": refused}]
+        sent.clear()
+        assert login_accounts.enroll("newcomer@example.test", PASSWORD, "203.0.113.9") == {"error": refused}
+        assert len(sent) == 1

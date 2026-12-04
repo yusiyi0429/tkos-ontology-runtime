@@ -109,7 +109,7 @@ def test_a_pairing_digest_already_taken_is_refused():
     pairing = _hex()
     with _app() as conn, conn.transaction(force_rollback=True):
         assert "expires_at" in _enroll(conn, "synthetic-a@example.test", pairing=pairing)
-        assert _enroll(conn, "synthetic-b@example.test", pairing=pairing) == {"error": "ENROLL_UNAVAILABLE"}
+        assert _enroll(conn, "synthetic-b@example.test", pairing=pairing) == {"error": "PAIRING_TAKEN"}
 
 
 def test_link_outside_a_recorded_structure_change_is_refused_and_keeps_the_session_settings():

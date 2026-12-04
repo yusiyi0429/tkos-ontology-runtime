@@ -45,7 +45,7 @@ CREATE POLICY gov_login_enrollments_login ON gov_login_enrollments
     USING (gov_login_service_on() OR gov_control_plane_on())
     WITH CHECK (gov_login_service_on() OR gov_control_plane_on());
 
--- 匿名：限流同登录页；7 天有效，答到期时刻（epoch 秒）。配对码摘要撞了答 ENROLL_UNAVAILABLE，API 换一个码再试一次。
+-- 匿名：限流同登录页；7 天有效，答到期时刻（epoch 秒）。配对码摘要撞了答 PAIRING_TAKEN，API 只在这时换一个码再试一次。
 CREATE FUNCTION gov_login_enroll(p_email text, p_salt text, p_params text, p_key text, p_pairing_digest text,
                                  p_requester_digest text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
@@ -74,7 +74,7 @@ BEGIN
         ON CONFLICT (pairing_digest) DO NOTHING;
     GET DIAGNOSTICS v_inserted = ROW_COUNT;
     IF v_inserted = 0 THEN
-        RETURN jsonb_build_object('error','ENROLL_UNAVAILABLE');
+        RETURN jsonb_build_object('error','PAIRING_TAKEN');
     END IF;
     RETURN jsonb_build_object('expires_at',extract(epoch FROM v_expires));
 END

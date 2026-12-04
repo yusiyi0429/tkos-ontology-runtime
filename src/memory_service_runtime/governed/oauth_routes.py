@@ -167,6 +167,10 @@ class WorldProvider:
         return WorldClient.model_validate(info) if info else None
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
+        # MCP 规范 2026-07-28 安全 §Communication Security 2：跳转地址只能是本机或 https。
+        # 应用自己的 scheme（claude://）是有意保留的偏离，见 ADR-0017。
+        if any(uri.scheme == "http" and not loopback_redirect(str(uri)) for uri in client_info.redirect_uris or []):
+            raise RegistrationError("invalid_redirect_uri", "http:// redirect URIs must be loopback; use https.")
         result = await _off_loop(login_accounts.register, client_info.client_id,
                                  client_info.model_dump(mode="json", exclude_none=True))
         if "error" in result:

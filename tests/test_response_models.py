@@ -12,14 +12,6 @@ import pytest
 from scripts.export_openapi import EXPORT_ENV
 
 UNTYPED = frozenset({
-    ("GET", "/v1/action-receipts/{receipt_id}"), ("POST", "/v1/actions"), ("POST", "/v1/actions/prepare"),
-    ("POST", "/v1/context-packs"), ("GET", "/v1/context-packs/{snapshot_id}"), ("POST", "/v1/credentials/claim"),
-    ("GET", "/v1/domains"), ("POST", "/v1/evidence-assets"),
-    ("GET", "/v1/evidence-assets/{object_id}/revisions/{revision_id}"), ("GET", "/v1/object-types"),
-    ("GET", "/v1/objects"), ("GET", "/v1/objects/{object_id}"), ("GET", "/v1/objects/{object_id}/action-receipts"),
-    ("GET", "/v1/objects/{object_id}/relations"), ("GET", "/v1/objects/{object_id}/responsibility"),
-    ("GET", "/v1/objects/{object_id}/revisions"), ("GET", "/v1/objects/{object_id}/revisions/{revision_id}"),
-    ("GET", "/v1/whoami"),
     ("GET", "/v1/world/client"), ("GET", "/v1/world/client/wheel"),
     ("GET", "/v1/world/events"), ("GET", "/v1/world/gates/pending"), ("GET", "/v1/world/objects"),
     ("GET", "/v1/world/objects/{object_id}"), ("GET", "/v1/world/objects/{object_id}/children"),
@@ -30,6 +22,7 @@ UNTYPED = frozenset({
 # 不回 JSON 的接口：路由直接回 Response，没有可校验的 response_model，由 response_class 在契约里声明内容类型。
 NOT_JSON = frozenset({
     ("GET", "/v1/world-app/source-notifications/oauth/callback"),  # 飞书 OAuth 回跳，浏览器里显示一页纯文字 HTML
+    ("GET", "/v1/evidence-assets/{object_id}/revisions/{revision_id}"),  # 证据原件，按上传时声明的 media_type 原样回字节
 })
 
 

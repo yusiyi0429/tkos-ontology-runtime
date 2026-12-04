@@ -16,7 +16,11 @@ from psycopg.types.json import Jsonb
 
 from memory_service_runtime.governed import canon, credential_invites, db, evidence, list_query, protocol, readers, service, workbench
 from memory_service_runtime.governed.errors import GovernedError
-from memory_service_runtime.governed.models import ActionRequest
+from memory_service_runtime.governed.models import (
+    ActionReceipt, ActionReceiptRead, ActionRequest, ClaimedCredential, ContextPack, ContextSnapshot, DomainList,
+    EvidenceUploaded, GovernedObject, GovernedRevisionRead, ObjectList, ObjectReceiptList, ObjectResponsibility,
+    ObjectTypeCatalog, PreparedAction, RelationList, RevisionList, WhoAmI,
+)
 from .world_common import WorldContextRequest
 
 
@@ -34,7 +38,7 @@ class CredentialClaim(BaseModel):
     invite_code: Annotated[StrictStr, Field(pattern=r"^[A-Za-z0-9_-]{43}$", min_length=43, max_length=43)]
 
 
-@router.post("/credentials/claim")
+@router.post("/credentials/claim", response_model=ClaimedCredential, response_model_exclude_unset=True)
 def claim_credential(body: CredentialClaim, request: Request):
     result = credential_invites.claim(body.invite_code, request.client.host if request.client else "unknown")
     headers = {"Cache-Control": "no-store"}
@@ -101,19 +105,19 @@ class EvidenceRequest(BaseModel):
         return value
 
 
-@router.post("/actions")
+@router.post("/actions", response_model=ActionReceipt, response_model_exclude_unset=True)
 def action(body: ActionRequest, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         return db.jsonable(service.execute_action(conn, ctx, body))
 
 
-@router.post("/actions/prepare")
+@router.post("/actions/prepare", response_model=PreparedAction, response_model_exclude_unset=True)
 def prepare(body: ActionRequest, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         return db.jsonable(service.prepare_action(conn, ctx, body))
 
 
-@router.get("/whoami")
+@router.get("/whoami", response_model=WhoAmI, response_model_exclude_unset=True)
 def whoami(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
     """调用者是谁（#161 R3）：主体、本凭证的访问级别与到期时间、scope、当前生效的角色指派，不含凭证与摘要；
     另带本服务的版本与内部构建号（service，A18）。
@@ -125,7 +129,7 @@ def whoami(request: Request, response: Response, token: Annotated[str, Depends(b
     return result
 
 
-@router.get("/objects/{object_id}")
+@router.get("/objects/{object_id}", response_model=GovernedObject, response_model_exclude_unset=True)
 def object_get(object_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         return readers.object_state(conn, ctx, str(object_id))
@@ -323,20 +327,21 @@ def world_roster_get(request: Request, response: Response, token: Annotated[str,
     return result
 
 
-@router.get("/objects/{object_id}/revisions/{revision_id}")
+@router.get("/objects/{object_id}/revisions/{revision_id}", response_model=GovernedRevisionRead,
+            response_model_exclude_unset=True)
 def revision_get(object_id: uuid.UUID, revision_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         return readers.revision(conn, ctx, str(object_id), str(revision_id))
 
 
-@router.get("/action-receipts/{receipt_id}")
+@router.get("/action-receipts/{receipt_id}", response_model=ActionReceiptRead, response_model_exclude_unset=True)
 def receipt_get(receipt_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     from . import world_read_policy
     with db.transaction(token) as (conn, ctx), world_read_policy.reading(conn, ctx, "action_receipt_get") as reading:
         return readers.action_receipt(conn, ctx, str(receipt_id), reading=reading)
 
 
-@router.post("/context-packs")
+@router.post("/context-packs", response_model=ContextPack, response_model_exclude_unset=True)
 def context_create(body: ContextRequest, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         return readers.context_pack(conn, ctx, [str(oid) for oid in body.object_ids], body.valid_at, body.known_at)
@@ -346,7 +351,7 @@ Limit = Annotated[int, Query(ge=1, le=100)]
 Cursor = Annotated[str | None, Query(max_length=list_query.MAX_CURSOR_LENGTH)]
 
 
-@router.get("/object-types")
+@router.get("/object-types", response_model=ObjectTypeCatalog, response_model_exclude_unset=True)
 def object_types_list(request: Request, response: Response, token: Annotated[str, Depends(bearer)]):
     list_query.strict_query(request.query_params, set())
     with db.transaction(token) as (conn, ctx):
@@ -355,7 +360,7 @@ def object_types_list(request: Request, response: Response, token: Annotated[str
     return result
 
 
-@router.get("/domains")
+@router.get("/domains", response_model=DomainList, response_model_exclude_unset=True)
 def domain_list(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
                 limit: Limit = 50, cursor: Cursor = None):
     list_query.strict_query(request.query_params, {"limit", "cursor"})
@@ -365,7 +370,7 @@ def domain_list(request: Request, response: Response, token: Annotated[str, Depe
     return result
 
 
-@router.get("/objects")
+@router.get("/objects", response_model=ObjectList, response_model_exclude_unset=True)
 def object_list(request: Request, response: Response, token: Annotated[str, Depends(bearer)],
                 domain_id: Annotated[uuid.UUID, Query()],
                 object_type: Annotated[str | None, Query()] = None,
@@ -377,7 +382,7 @@ def object_list(request: Request, response: Response, token: Annotated[str, Depe
     return result
 
 
-@router.get("/objects/{object_id}/revisions")
+@router.get("/objects/{object_id}/revisions", response_model=RevisionList, response_model_exclude_unset=True)
 def revision_list(request: Request, response: Response, object_id: uuid.UUID,
                   token: Annotated[str, Depends(bearer)], limit: Limit = 50, cursor: Cursor = None):
     list_query.strict_query(request.query_params, {"limit", "cursor"})
@@ -387,7 +392,7 @@ def revision_list(request: Request, response: Response, object_id: uuid.UUID,
     return result
 
 
-@router.get("/objects/{object_id}/relations")
+@router.get("/objects/{object_id}/relations", response_model=RelationList, response_model_exclude_unset=True)
 def relation_list(request: Request, response: Response, object_id: uuid.UUID,
                   token: Annotated[str, Depends(bearer)],
                   revision_id: Annotated[uuid.UUID | None, Query()] = None,
@@ -400,7 +405,8 @@ def relation_list(request: Request, response: Response, object_id: uuid.UUID,
     return result
 
 
-@router.get("/objects/{object_id}/action-receipts")
+@router.get("/objects/{object_id}/action-receipts", response_model=ObjectReceiptList,
+            response_model_exclude_unset=True)
 def action_receipt_list(request: Request, response: Response, object_id: uuid.UUID,
                         token: Annotated[str, Depends(bearer)], limit: Limit = 50, cursor: Cursor = None):
     list_query.strict_query(request.query_params, {"limit", "cursor"})
@@ -410,7 +416,8 @@ def action_receipt_list(request: Request, response: Response, object_id: uuid.UU
     return result
 
 
-@router.get("/objects/{object_id}/responsibility")
+@router.get("/objects/{object_id}/responsibility", response_model=ObjectResponsibility,
+            response_model_exclude_unset=True)
 def responsibility_get(request: Request, response: Response, object_id: uuid.UUID,
                        token: Annotated[str, Depends(bearer)]):
     list_query.strict_query(request.query_params, set())
@@ -420,7 +427,7 @@ def responsibility_get(request: Request, response: Response, object_id: uuid.UUI
     return result
 
 
-@router.get("/context-packs/{snapshot_id}")
+@router.get("/context-packs/{snapshot_id}", response_model=ContextSnapshot, response_model_exclude_unset=True)
 def snapshot_get(snapshot_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         return readers.context_snapshot(conn, ctx, str(snapshot_id))
@@ -447,7 +454,7 @@ def _evidence_replay(conn, ctx, key: str | None, request_hash: str) -> dict | No
     return {**row["result"], "receipt_id": str(row["receipt_id"]), "recorded_at": db.jsonable(revision["recorded_at"])}
 
 
-@router.post("/evidence-assets")
+@router.post("/evidence-assets", response_model=EvidenceUploaded, response_model_exclude_unset=True)
 def evidence_create(body: EvidenceRequest, token: Annotated[str, Depends(bearer)]):
     try:
         content = base64.b64decode(body.content_base64, validate=True)
@@ -510,7 +517,10 @@ def evidence_create(body: EvidenceRequest, token: Annotated[str, Depends(bearer)
         return {**result, "receipt_id": receipt_id, "recorded_at": db.jsonable(revision["recorded_at"])}
 
 
-@router.get("/evidence-assets/{object_id}/revisions/{revision_id}")
+# 原件字节按上传时声明的 media_type 原样返回，没有 JSON 体，契约里写成任意类型的二进制（#20）。
+@router.get("/evidence-assets/{object_id}/revisions/{revision_id}", response_class=Response, responses={200: {
+    "description": "证据原件的字节；Content-Type 是上传时声明的 media_type，ETag 是字节的 sha256。",
+    "content": {"*/*": {"schema": {"type": "string", "format": "binary"}}}}})
 def evidence_download(object_id: uuid.UUID, revision_id: uuid.UUID, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         scope_id = ctx.scope_id

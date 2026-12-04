@@ -6,7 +6,8 @@
 - 绕过：跳过确认直接落码（页面层与库层各试一次）、拿密码票据当确认票据、重放确认、篡改确认里的待办参数、
   过期的确认票据、防伪造令牌不对，都拿不到授权码。
 - 本机的跳转（回环 IP 字面量 127.0.0.1、[::1]，以及 localhost，如 Claude Code 的 http://localhost:<端口>/callback）
-  照旧不出确认页；localhost 仍按登记值逐字比、不放宽端口；localhost.attacker.example 一类要确认。
+  照旧不出确认页；localhost 仍按登记值逐字比、不放宽端口；https://localhost 一类要确认，
+  http://localhost.attacker.example 一类登记时就被拒（#34）。
 """
 from __future__ import annotations
 
@@ -255,12 +256,17 @@ def test_local_redirects_keep_the_old_flow_and_look_alikes_ask_for_consent(seede
     answer = ipv6.post("/oauth/login", data={**fields, "email": seeded["email"], "password": PASSWORD})
     assert answer.status_code == 303 and answer.headers["location"].startswith("http://[::1]:51234/oauth/callback?")
 
-    for look_alike in ("http://localhost.attacker.example/callback", "https://localhost:47123/callback"):
-        other = _oauth()
-        other_id = _register(other, redirects=(look_alike,), name="Claude Code")
-        _, pending = _link(other, other_id, look_alike)
-        _consent_page(seeded, pending)
-        assert _codes(other_id) == 0, look_alike
+    look_alike = "https://localhost:47123/callback"
+    other = _oauth()
+    other_id = _register(other, redirects=(look_alike,), name="Claude Code")
+    _, pending = _link(other, other_id, look_alike)
+    _consent_page(seeded, pending)
+    assert _codes(other_id) == 0, look_alike
+    # #34：非本机的 http:// 登记不进来，用不着确认页。
+    refused = _oauth().post("/register", json={"redirect_uris": ["http://localhost.attacker.example/callback"],
+                                               "token_endpoint_auth_method": "none", "client_name": "Claude Code",
+                                               "grant_types": ["authorization_code"], "response_types": ["code"]})
+    assert refused.status_code == 400 and refused.json()["error"] == "invalid_redirect_uri"
 
 
 def test_a_claude_code_style_localhost_client_logs_in_without_the_consent_page(seeded, tmp_path):

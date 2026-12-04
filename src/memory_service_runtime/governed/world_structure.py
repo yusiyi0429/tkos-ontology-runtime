@@ -1,4 +1,4 @@
-"""结构核心（ADR-0022）：加人、改角色、建域。
+"""结构核心（ADR-0022）：加人、改角色、建域、开通登录。
 
 一次结构变更是在名册这个值（world_roster.Roster）上做的一次纯计算：步骤作用在改之前，得到改之后；照步骤写库；写完
 重读，那一片的摘要必须等于算出来的改之后。准备与提交用的是同一份计算（expand、check、apply_steps、selection），摘要
@@ -9,13 +9,18 @@
 （gov_structure_changes），名册历史由迁移 0063 的触发器记。没交接的 scope 上它什么都不写，三个旧脚本照旧。结构变更不是
 world 动作：不进 0.3 的登记，不写 gov_action_receipts。
 
+开通登录（决定六）把新同事在「第一次使用」页留下的申请变成账号、连到人主体。名册里没有登录信息，所以这一步不改名册、
+不改摘要；写库时由迁移 0072 的 gov_login_enrollment_link 在同一事务里办，它只认本事务记下、步骤里正好有这一步的变更。
+申请对不对（配对码、邮箱、有效期）、这人有没有过凭证或账号、邮箱有没有账号，只有库知道，提交时才判，不成整个变更回滚。
+
 谁能做什么是数据（结构策略，控制面装）；下面这些规矩写死在代码里（ADR-0022 决定三），check 逐条判：
 - 只对经结构接口提交的人（Person）判：他是启用的人主体；每一步都被他持有的授权条目盖住；不改自己（唯一例外是在本次
-  新建的域里给自己角色）；不动管家位（结构策略里列为授权依据的那几种指派）。控制面（ControlPlane）不判这四条：库
-  owner 是最后的权限，换管家位就走它。
+  新建的域里给自己角色）；不动管家位（结构策略里列为授权依据的那几种指派）。给人开通登录按改他的角色判：他持有的每个
+  没撤、没到期的角色（含本请求先授的）都要被盖住、都不是管家位。控制面（ControlPlane）不判这四条：库 owner 是最后的
+  权限，换管家位就走它。
 - 两个入口都判：Agent 只持 AGENT、人不持 AGENT；到期时间晚于此刻；新主体同一请求里拿到角色；同一主体在同一域的同一
   角色只有一条没撤、没到期的指派；撤与改到期点的是生效的指派、一个请求只动一次、改到期要真的改了；主体存在且启用、
-  域存在；新 id 不在名册里、域名不重复；建域装的标准策略就是此刻的那一版。
+  域存在；新 id 不在名册里、域名不重复；建域装的标准策略就是此刻的那一版；登录只给启用的人开，一个请求对一个人只开一次。
 检查按步骤顺序走，每查完一步就套到工作中的名册上，后面的步骤看得见前面新建的主体与域。
 
 建域取标准激活策略时引 world_v03_upgrade：认契约版本只此一处。
@@ -36,9 +41,9 @@ from .errors import GovernedError
 from .world_common import utc_text
 from .world_roster import Activation, Assignment, Domain, Principal, Roster, Selection
 from .world_structure_models import (
-    INTERFACE_VERSION, WORLD_CONTRACT, WORLD_ROLES, AddPrincipal, ChangeRoles, Grant, Holder, Intent, PolicyContent,
-    RoleTerm, SelectionRef, Step, StepAddPrincipal, StepCreateDomain, StepGrantRole, StepRevokeRole, StepSetRoleExpiry,
-    StructureRequest, role_fits,
+    INTERFACE_VERSION, WORLD_CONTRACT, WORLD_ROLES, AddPrincipal, ChangeRoles, Grant, Holder, Intent, LoginOpening,
+    OpenLogin, PolicyContent, RoleTerm, SelectionRef, Step, StepAddPrincipal, StepCreateDomain, StepGrantRole,
+    StepOpenLogin, StepRevokeRole, StepSetRoleExpiry, StructureRequest, pairing_digest, role_fits,
 )
 
 
@@ -84,14 +89,24 @@ def _grant(assignment_id: str, principal_id: str, domain_id: str, term: RoleTerm
                          domain_id=domain_id, role=term.role, valid_to=term.valid_to)
 
 
+def _open_login(principal_id: str, login: LoginOpening) -> StepOpenLogin:
+    return StepOpenLogin(step="open_login", principal_id=principal_id, email=login.email,
+                         access_level="read" if login.read_only else "full",
+                         pairing_code_sha256=pairing_digest(login.pairing_code))
+
+
 def expand(change: Intent, *, new_id: Callable[[], str] = _new_id) -> list[Step]:
-    """意图展开成步骤，新 id 按下面的顺序向 new_id 取：加人先主体、再各条指派；建域先域、策略、策略修订，再各条指派；
-    改角色只有新授的指派取 id。改角色先撤、再改到期、后授：换人时不出现两个并存。"""
+    """意图展开成步骤，新 id 按下面的顺序向 new_id 取：加人先主体、再各条指派，带登录的最后开通登录（不取 id）；建域先
+    域、策略、策略修订，再各条指派；改角色只有新授的指派取 id；开通登录不取 id。改角色先撤、再改到期、后授：换人时不
+    出现两个并存。"""
     if isinstance(change, AddPrincipal):
         principal_id = new_id()
         return [StepAddPrincipal(step="add_principal", principal_id=principal_id,
                                  principal_type=change.principal_type, display_name=change.display_name),
-                *(_grant(new_id(), principal_id, item.domain_id, item) for item in change.roles)]
+                *(_grant(new_id(), principal_id, item.domain_id, item) for item in change.roles),
+                *([_open_login(principal_id, change.login)] if change.login is not None else [])]
+    if isinstance(change, OpenLogin):
+        return [_open_login(change.principal_id, change)]
     if isinstance(change, ChangeRoles):
         return [*(StepRevokeRole(step="revoke_role", assignment_id=item) for item in change.revoke),
                 *(StepSetRoleExpiry(step="set_role_expiry", assignment_id=item.assignment_id, valid_to=item.valid_to)
@@ -105,6 +120,9 @@ def expand(change: Intent, *, new_id: Callable[[], str] = _new_id) -> list[Step]
 
 
 # --------------------------------------------------------------------------- 检查
+_HELD = ("in_force", "scheduled", "suspended")  # 没撤、没到期的指派：同一角色不叠第二条；开通登录按这些角色判
+
+
 def _assignment(roster: Roster, assignment_id: str) -> Assignment | None:
     return next((item for item in roster.assignments if item.assignment_id == assignment_id), None)
 
@@ -131,7 +149,8 @@ def _authorize(person: Person, held: list[Grant], seats: set[tuple[str, str]], w
     if not any(_covers(grant, operation, domain_id, role, new_domain) for grant in held):
         raise GovernedError("FORBIDDEN", f"{where}: no grant of the structure policy you hold covers this step.")
     if principal_id == person.principal_id and not (operation == "grant_role" and new_domain):
-        raise GovernedError("FORBIDDEN", f"{where}: you cannot change your own roles; another authorized person can.")
+        raise GovernedError("FORBIDDEN", f"{where}: you cannot change your own roles or login; another authorized "
+                                         "person can.")
     if domain_id is not None and (domain_id, role) in seats:
         raise GovernedError("FORBIDDEN", f"{where}: this role is a seat the structure policy grants from; "
                                          "it changes through the control plane.")
@@ -153,7 +172,7 @@ def check(policy: Policy, roster: Roster, actor: Actor, steps: list[Step]) -> No
         held = [grant for grant in policy.content.grants if _seated(roster, person.principal_id, grant.holder)]
     seats = {(grant.holder.domain_id, grant.holder.role) for grant in policy.content.grants}
     standard = activation_sha256()
-    working, created, touched, added, granted = roster, set(), set(), [], set()
+    working, created, touched, added, granted, opened = roster, set(), set(), [], set(), set()
 
     def authorize(where: str, operation: str, **facts) -> None:
         if person is not None:
@@ -180,7 +199,7 @@ def check(policy: Policy, roster: Roster, actor: Actor, steps: list[Step]) -> No
             if _assignment(working, step.assignment_id) is not None:
                 raise GovernedError("INVALID_STATE", f"{where}: the assignment id is already in the roster.")
             if any((item.principal_id, item.domain_id, item.role) == (step.principal_id, step.domain_id, step.role)
-                   and working.status(item) in ("in_force", "scheduled", "suspended") for item in working.assignments):
+                   and working.status(item) in _HELD for item in working.assignments):
                 raise GovernedError("INVALID_STATE", f"{where}: the principal already holds this role in this domain; "
                                                      "change that assignment's expiry instead.")
             touched.add(step.assignment_id)
@@ -200,6 +219,24 @@ def check(policy: Policy, roster: Roster, actor: Actor, steps: list[Step]) -> No
                 if step.valid_to == target.valid_to:
                     raise GovernedError("INVALID_REQUEST", f"{where}: the assignment already expires then.")
             touched.add(step.assignment_id)
+        elif isinstance(step, StepOpenLogin):
+            principal = working.principal(step.principal_id)
+            if principal is None:
+                raise GovernedError("NOT_FOUND", f"{where}: the principal is not in this scope.")
+            if not principal.active:
+                raise GovernedError("INVALID_STATE", f"{where}: the principal is deactivated.")
+            # 给人开通登录按改他的角色判：管家位上的人不行，条目的域与角色收窄落在他持有的每个角色上（含本请求先授的）
+            authorize(where, step.step, principal_id=step.principal_id)
+            for item in working.assignments:
+                if item.principal_id == step.principal_id and working.status(item) in _HELD:
+                    authorize(where, step.step, domain_id=item.domain_id, role=item.role,
+                              principal_id=step.principal_id, new_domain=item.domain_id in created)
+            if principal.principal_type != "human":
+                raise GovernedError("INVALID_REQUEST", f"{where}: only a person gets a login; an Agent's credentials "
+                                                       "go through the control plane.")
+            if step.principal_id in opened:
+                raise GovernedError("INVALID_REQUEST", f"{where}: one login per principal per request.")
+            opened.add(step.principal_id)
         else:
             authorize(where, step.step, domain_id=step.domain_id, new_domain=True)
             if step.activation_sha256 != standard:
@@ -230,6 +267,8 @@ def _apply(roster: Roster, step: Step) -> Roster:
         return _amend(roster, step.assignment_id, active=False)
     if isinstance(step, StepSetRoleExpiry):
         return _amend(roster, step.assignment_id, valid_to=step.valid_to)
+    if isinstance(step, StepOpenLogin):
+        return roster  # 名册里没有登录信息
     activation = Activation(1, step.contract_version, None, step.activation_sha256,
                             len(world_v03_upgrade.activation_policy()["action_roles"]))
     return replace(roster, domains=(*roster.domains, Domain(step.domain_id, step.name, None, activation)))
@@ -251,7 +290,7 @@ def selection(roster: Roster, steps: list[Step]) -> Selection:
     domain_ids: set[str] = set()
     principal_ids: set[str] = set()
     for step in steps:
-        if isinstance(step, StepAddPrincipal):
+        if isinstance(step, (StepAddPrincipal, StepOpenLogin)):
             principal_ids.add(step.principal_id)
         elif isinstance(step, StepGrantRole):
             principal_ids.add(step.principal_id)
@@ -336,6 +375,30 @@ def _update_one(conn: Any, sql: str, params: tuple) -> None:
                                                         "committed.", status=500)
 
 
+# gov_login_enrollment_link 拒绝的原因。前三种是提交时才知道的状态，整个变更回滚、重新准备；STRUCTURE_CHANGE_REQUIRED
+# 说明 commit 没在本事务记下这一步就调了它，是实现缺陷。
+_LOGIN_REFUSED = {
+    "PRINCIPAL_NOT_ELIGIBLE": "this principal is not an active person of this scope, or has had a credential or a "
+                              "login link in this scope; reset or link it through the control plane.",
+    "ENROLLMENT_UNAVAILABLE": "no unused, unexpired first-use enrollment matches this email and pairing code; the "
+                              "person enrolls again at /oauth/enroll and passes on the new code.",
+    "EMAIL_HAS_ACCOUNT": "this email already has a world login account, which is never overwritten here; link it with "
+                         "the control plane's issue-invite.",
+}
+
+
+def _link_login(conn: Any, scope_id: str, step: StepOpenLogin) -> None:
+    result = conn.execute("SELECT public.gov_login_enrollment_link(%s,%s,%s,%s,%s) AS result",
+                          (scope_id, step.principal_id, step.email, step.access_level,
+                           step.pairing_code_sha256)).fetchone()["result"]
+    refused = result.get("error")
+    if refused in _LOGIN_REFUSED:
+        raise GovernedError("INVALID_STATE", f"open_login: {_LOGIN_REFUSED[refused]} Nothing was committed.")
+    if refused is not None:
+        raise GovernedError("STRUCTURE_CHANGE_REQUIRED", f"open_login was refused ({refused}); nothing was committed.",
+                            status=500)
+
+
 def _write(conn: Any, scope_id: str, step: Step, recorded_by: str | None) -> None:
     if isinstance(step, StepAddPrincipal):
         conn.execute("INSERT INTO gov_principals (principal_id, scope_id, principal_type, display_name)"
@@ -351,6 +414,8 @@ def _write(conn: Any, scope_id: str, step: Step, recorded_by: str | None) -> Non
     elif isinstance(step, StepSetRoleExpiry):
         _update_one(conn, "UPDATE gov_role_assignments SET valid_to=%s WHERE scope_id=%s AND assignment_id=%s AND active",
                     (step.valid_to, scope_id, step.assignment_id))
+    elif isinstance(step, StepOpenLogin):
+        _link_login(conn, scope_id, step)
     else:
         conn.execute("INSERT INTO gov_domains (domain_id, scope_id, name) VALUES (%s,%s,%s)",
                      (step.domain_id, scope_id, step.name))

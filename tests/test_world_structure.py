@@ -8,8 +8,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+import hashlib
 import importlib.util
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from pydantic import TypeAdapter, ValidationError
 import pytest
@@ -19,8 +22,8 @@ from memory_service_runtime.governed import world_structure as structure
 from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.world_roster import Activation, Assignment, Domain, Principal, Roster, Selection
 from memory_service_runtime.governed.world_structure_models import (
-    POLICY_SCHEMA, WORLD_ROLES, Intent, PolicyContent, Step, StepAddPrincipal, StepCreateDomain, StepGrantRole,
-    StepRevokeRole, StepSetRoleExpiry, StructureRequest, role_fits,
+    POLICY_SCHEMA, WORLD_ROLES, Email, Intent, PairingCode, PolicyContent, Step, StepAddPrincipal, StepCreateDomain,
+    StepGrantRole, StepOpenLogin, StepRevokeRole, StepSetRoleExpiry, StructureRequest, role_fits,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -389,3 +392,147 @@ def test_provision_takes_the_role_rules_from_the_structure_core():
     provision = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(provision)
     assert provision.WORLD_ROLES is WORLD_ROLES and provision.role_fits is role_fits
+
+
+# ------------------------------------------------------------------ 开通登录（ADR-0022 决定六）
+CODE = "7K3M9QXR2D4F"  # 「第一次使用」页给的配对码，规范形式
+CODE_SHA = hashlib.sha256(CODE.encode()).hexdigest()
+OPENER = policy({"holder": {"domain_id": COMPANY, "role": "CEO"}, "operations": [*EVERYTHING, "open_login"]},
+                {"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": [*EVERYTHING[:4], "open_login"]})
+
+
+def opening(principal_id: str = IC, email: str = "ic@example.test", level: str = "full") -> StepOpenLogin:
+    return StepOpenLogin(step="open_login", principal_id=principal_id, email=email, access_level=level,
+                         pairing_code_sha256=CODE_SHA)
+
+
+@pytest.mark.parametrize(("typed", "code"), [
+    ("7K3M-9QXR-2D4F", CODE), ("7k3m9qxr2d4f", CODE), (" 7K3M 9QXR\t2D4F ", CODE),
+    ("IQOZ-abcd-efgh", "1Q0ZABCDEFGH"), ("lqoz abcd efgh", "1Q0ZABCDEFGH")])
+def test_a_pairing_code_is_read_leniently_into_twelve_crockford_characters(typed, code):
+    assert TypeAdapter(PairingCode).validate_python(typed) == code
+
+
+@pytest.mark.parametrize("typed", ["7K3M-9QXR-2D4", "7K3M-9QXR-2D4F-0", "7K3M-9QXR-2D4U", "7K3M-9QXR-2D4*", "", 123456789012])
+def test_a_pairing_code_of_the_wrong_length_or_letters_is_refused(typed):
+    with pytest.raises(ValidationError):
+        TypeAdapter(PairingCode).validate_python(typed)
+
+
+def test_an_email_is_trimmed_and_lowercased_and_must_look_like_one():
+    assert TypeAdapter(Email).validate_python("  Newcomer@Example.TEST ") == "newcomer@example.test"
+    for typed in ("newcomer.example.test", "new comer@example.test", "newcomer@", "@example.test", "a@",
+                  "a@" + "b" * 253):
+        with pytest.raises(ValidationError):
+            TypeAdapter(Email).validate_python(typed)
+
+
+def test_a_login_expands_into_one_step_that_carries_only_the_code_digest():
+    added = intent({"intent": "add_principal", "principal_type": "human", "display_name": "Synthetic newcomer",
+                    "roles": [{"domain_id": EO, "role": "IC"}],
+                    "login": {"email": " Newcomer@Example.TEST", "pairing_code": "7k3m-9qxr-2d4f"}})
+    steps = structure.expand(added, new_id=ids(uid(80), uid(81)))
+    assert steps == [add(uid(80)), grant(uid(80), EO, "IC", assignment_id=uid(81)),
+                     opening(uid(80), email="newcomer@example.test")]
+    read_only = intent({"intent": "open_login", "principal_id": IC, "email": "IC@example.test",
+                        "pairing_code": "7K3M 9QXR 2D4F", "read_only": True})
+    assert structure.expand(read_only, new_id=ids()) == [opening(IC, level="read")]
+    dumped = json.dumps([step.model_dump(mode="json") for step in [*steps, *structure.expand(read_only, new_id=ids())]])
+    assert CODE not in dumped and "7k3m" not in dumped
+
+
+def test_login_intents_refuse_an_agent_and_malformed_fields():
+    agent = {"intent": "add_principal", "principal_type": "agent", "display_name": "Synthetic bot",
+             "roles": [{"domain_id": EO, "role": "AGENT"}]}
+    assert intent(agent).login is None
+    for body in ({**agent, "login": {"email": "bot@example.test", "pairing_code": CODE}},
+                 {"intent": "open_login", "email": "ic@example.test", "pairing_code": CODE},
+                 {"intent": "open_login", "principal_id": IC, "email": "ic@example.test", "pairing_code": "SHORT"},
+                 {"intent": "open_login", "principal_id": IC, "email": "not an email", "pairing_code": CODE},
+                 {"intent": "open_login", "principal_id": IC, "email": "ic@example.test", "pairing_code": CODE,
+                  "access_level": "full"}):
+        with pytest.raises(ValidationError):
+            intent(body)
+
+
+@pytest.mark.parametrize("actor", [person(DRI), OWNER], ids=["person", "control_plane"])
+def test_a_login_is_opened_only_for_an_active_person_and_once_per_request(actor):
+    assert outcome(actor, [opening(IC)], OPENER) is None
+    assert outcome(actor, [add(), grant(uid(80), EO, "IC"), opening(uid(80))], OPENER) is None  # 本请求新建的人
+    assert outcome(actor, [opening(BOT)], OPENER) == "INVALID_REQUEST"
+    assert outcome(actor, [opening(GONE)], OPENER) == "INVALID_STATE"
+    assert outcome(actor, [opening(uid(97))], OPENER) == "NOT_FOUND"
+    assert outcome(actor, [opening(IC), opening(IC, email="other@example.test")], OPENER) == "INVALID_REQUEST"
+
+
+def test_a_person_opens_a_login_only_with_the_operation_and_never_their_own():
+    assert outcome(person(DRI), [opening(IC)]) == "FORBIDDEN"  # 已装的默认策略不含 open_login
+    assert outcome(person(DRI), [add(), grant(uid(80), EO, "IC"), opening(uid(80))]) == "FORBIDDEN"
+    assert outcome(OWNER, [opening(IC)]) is None  # 控制面不看结构策略
+    assert outcome(person(DRI), [opening(DRI)], OPENER) == "FORBIDDEN"
+    assert outcome(person(CEO), [opening(IC)], OPENER) is None
+    assert outcome(person(IC), [opening(CEO)], OPENER) == "FORBIDDEN"  # 没坐在授权位置上
+
+
+def test_opening_a_login_is_judged_like_changing_each_role_the_person_holds():
+    # 管家位上的人：开通登录同改他的角色，经结构接口不行，走控制面
+    assert outcome(person(CEO), [opening(DRI)], OPENER) == "FORBIDDEN"
+    assert outcome(person(DRI), [opening(CEO)], OPENER) == "FORBIDDEN"
+    assert outcome(OWNER, [opening(DRI)], OPENER) is None
+    # 只管本域的条目：IC 的角色在运营和公司，不在 E&O
+    narrow = policy({"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": ["open_login"],
+                     "target_domains": "holder_domain", "roles": ["IC"]})
+    assert outcome(person(DRI), [opening(CEO)], narrow) == "FORBIDDEN"
+    assert outcome(person(DRI), [opening(IC)], narrow) == "FORBIDDEN"
+    in_eo = policy({"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": ["add_principal", "grant_role"]},
+                   {"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": ["open_login"],
+                    "target_domains": "holder_domain"})
+    newcomer = [add(), grant(uid(80), EO, "IC")]
+    assert outcome(person(DRI), [*newcomer, opening(uid(80))], in_eo) is None
+    # 同一请求里先授的角色也算
+    assert outcome(person(DRI), [*newcomer, grant(uid(80), OPS, "IC", assignment_id=uid(91)), opening(uid(80))],
+                   in_eo) == "FORBIDDEN"
+    # 只能动某几种角色的条目：IC 在公司还有一条没生效的 VERIFIER
+    only_ic = policy({"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": ["open_login"],
+                      "roles": ["IC"]})
+    assert outcome(person(DRI), [opening(IC)], only_ic) == "FORBIDDEN"
+    both = policy({"holder": {"domain_id": EO, "role": "DOMAIN_DRI"}, "operations": ["open_login"],
+                   "roles": ["IC", "VERIFIER"]})
+    assert outcome(person(DRI), [opening(IC)], both) is None
+
+
+def test_opening_a_login_leaves_the_roster_as_is_and_puts_the_person_in_the_slice():
+    assert structure.apply_steps(ROSTER, [opening(IC)]) == ROSTER
+    assert structure.selection(ROSTER, [opening(IC)]) == Selection(frozenset(), frozenset({IC}), "current")
+
+
+def test_the_request_digest_covers_the_code_digest_of_a_login():
+    change = intent({"intent": "open_login", "principal_id": IC, "email": "ic@example.test", "pairing_code": CODE})
+    request = structure.prepare(OPENER, ROSTER, person(DRI), change, "给 IC 开通登录", change_id=uid(60))
+    assert request.steps == [opening(IC)]
+    assert request.baseline.before_digest == request.baseline.after_digest
+    body = request.model_dump(mode="json")
+    assert CODE not in json.dumps(body)
+    with pytest.raises(ValidationError, match="digest does not match"):
+        StructureRequest.model_validate({**body, "steps": [{**body["steps"][0], "pairing_code_sha256": "0" * 64}]})
+
+
+@pytest.mark.parametrize(("answer", "code", "status"), [
+    ({"error": "PRINCIPAL_NOT_ELIGIBLE"}, "INVALID_STATE", 409),
+    ({"error": "ENROLLMENT_UNAVAILABLE"}, "INVALID_STATE", 409),
+    ({"error": "EMAIL_HAS_ACCOUNT"}, "INVALID_STATE", 409),
+    ({"error": "STRUCTURE_CHANGE_REQUIRED"}, "STRUCTURE_CHANGE_REQUIRED", 500)])
+def test_a_refused_login_step_fails_the_whole_change(answer, code, status):
+    sent = []
+
+    class Conn:
+        def execute(self, sql, params):
+            sent.append(params)
+            return SimpleNamespace(fetchone=lambda: {"result": answer})
+
+    with pytest.raises(GovernedError) as refused:
+        structure._write(Conn(), ROSTER.scope_id, opening(IC), None)
+    assert (refused.value.code, refused.value.status) == (code, status)
+    assert sent == [(ROSTER.scope_id, IC, "ic@example.test", "full", CODE_SHA)]
+    if answer["error"] == "EMAIL_HAS_ACCOUNT":
+        assert "issue-invite" in refused.value.message

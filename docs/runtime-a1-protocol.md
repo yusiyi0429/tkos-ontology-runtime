@@ -144,11 +144,12 @@ ADR-0022 第 2 步追加的命令（结构核心，不开 HTTP）：
   - 一个事务：推进 `auth_epoch` 锁住 scope；每条授权的持有位置必须是本 scope 的域，否则 `DOMAIN_NOT_FOUND`；`gov_structure_policies` 追加一行，`policy_seq` 为上一版加一；记一条 `install_structure_policy` 控制事件（`policy_seq`、`content_sha256`、`auth_epoch`、`reason`）。
   - 第一次装就是把这个 scope 交给结构核心：之后它的主体、角色指派与域只经结构核心写，`deploy/world-02/` 的 `add_principals.py`、`change_roles.py`、`add_domains.py` 在它上面被库拒绝（迁移 0063 的栅栏，SQLSTATE 55000）。没装的 scope 照旧由三个脚本写。
   - 输出另列每条授权此刻有哪些人坐着（主体 id 与显示名）；没人坐也照装：初始名册先装策略，再用 `structure-apply` 把管家加进来。应用角色对这张表只有 SELECT。
-- **structure-apply**：`structure-apply --scope-id <scope_id> (--change-json <文件> --reason <理由> [--dry-run] | --request-json <文件>) [--actor <名字>]`，经控制面办一次结构变更（加人、改角色、建域），ADR-0022 决定七。
+- **structure-apply**：`structure-apply --scope-id <scope_id> (--change-json <文件> --reason <理由> [--dry-run] | --request-json <文件>) [--actor <名字>]`，经控制面办一次结构变更（加人、改角色、建域、开通登录），ADR-0022 决定七。
   - 与结构接口同一套检查、同一个写库函数（`world_structure.commit`）、同一种变更记录（`gov_structure_changes`，入口记 `control_plane`，提交人记 `--actor`）。只对本人判的四条（启用的人、被他持有的授权条目盖住、不改自己、不动管家位）在这里不判，换管家位就走这条命令；其余规矩照判。
   - `--change-json` 加 `--reason`：同一事务里现场准备并提交。`--dry-run` 只准备，输出请求（新 id 已分配，带那一片名册的改前、改后摘要）与这一片改之前、改之后的名册，不写库。`--request-json` 原样提交一份 `--dry-run` 得到的请求，不再带 `--reason`、`--dry-run`；同一份再提交是重放，返回原结果、什么都不写。要能安全重试，先 `--dry-run`，再用 `--request-json` 提交。
   - 每次变更推进一次 `auth_epoch`；写完在同一事务里重读那一片名册，摘要必须等于请求里的改后摘要，否则整个回滚（`STRUCTURE_WRITE_MISMATCH`）。`gov_principals`、`gov_role_assignments` 的每行改动由触发器记进 `gov_roster_history`，挂在这次变更名下。写了库记一条 `structure_apply` 控制事件（`change_id`、`request_digest`、各步的种类、`auth_epoch`、`reason`）；重放与 `--dry-run` 不记。
   - 拒绝：没装结构策略的 scope 是 `STRUCTURE_NOT_MANAGED`；准备之后那一片名册变了是 `VERSION_CONFLICT`，重新 `--dry-run`；同一个变更 id 换了内容或提交人是 `IDEMPOTENCY_CONFLICT`；意图或请求不合形状、规矩不成立的输入是 `INVALID_REQUEST`，状态不允许是 `INVALID_STATE`，指的东西不在本 scope 是 `NOT_FOUND`。
+  - 开通登录（ADR-0022 决定六）：`add_principal` 带 `login`（`email`、`pairing_code`、可选 `read_only`），或单独的 `open_login` 意图（另带 `principal_id`）给已经加进来的人开通。邮箱与配对码是新同事在登录页「第一次使用」（`/oauth/enroll`）填邮箱、设密码后拿到的；步骤里只记配对码的 SHA-256。提交的事务里由迁移 0072 的 `gov_login_enrollment_link` 把申请变成账号、连到这个人。申请不对（配对码或邮箱对不上、用过、过期）、这人在本 scope 有过凭证或账号、邮箱已有账号（用 `issue-invite`），都是 `INVALID_STATE`，整个变更回滚。
 
 应用角色即使被历史脚本宽泛 GRANT，也只能 SELECT 控制面 4 表（acceptance/runtime/infra.py
 REVOKE INSERT + 断言）；`WITH CHECK gov_control_plane_on()` 使非 owner 写入仍被拒。

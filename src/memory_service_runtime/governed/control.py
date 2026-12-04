@@ -1373,7 +1373,8 @@ def disable_account(conn: psycopg.Connection, args: argparse.Namespace) -> dict[
 
 
 def add_login_account(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
-    """用飞书登录的新人（ADR-0023）：建没有密码的登录账号（邮箱已有账号就用它），连上本 scope 里的这个人。
+    """用飞书登录的新人（ADR-0023）：建没有密码的登录账号（邮箱已有账号就用它，但「第一次使用」建的、邮箱是本人自报的
+    账号不用，迁移 0072），连上本 scope 里的这个人。
     能进哪家公司全看这条连接；第一次用飞书登录时按企业邮箱绑上飞书身份。不签码、不签凭证、不改角色。"""
     email = _email(args.email)
     _begin(conn, args.scope_id)
@@ -1382,10 +1383,13 @@ def add_login_account(conn: psycopg.Connection, args: argparse.Namespace) -> dic
                              (args.scope_id, args.principal_id)).fetchone()
     if not principal or not principal["active"] or principal["principal_type"] != "human":
         _fail("PRINCIPAL_NOT_FOUND", "Login accounts link only to an existing active human principal in this scope.")
-    account = conn.execute("SELECT account_id, disabled_at FROM gov_login_accounts WHERE email=%s FOR UPDATE",
-                           (email,)).fetchone()
+    account = conn.execute("SELECT account_id, disabled_at, email_self_reported FROM gov_login_accounts WHERE email=%s"
+                           " FOR UPDATE", (email,)).fetchone()
     if account is not None and account["disabled_at"] is not None:
         _fail("INVALID_STATE", "The login account with this email is disabled.")
+    if account is not None and account["email_self_reported"]:
+        _fail("INVALID_STATE", "The login account with this email was self-registered at /oauth/enroll and its email was "
+                               "never checked; after confirming it is the same person, use issue-invite.")
     taken = conn.execute("SELECT account_id FROM gov_login_account_principals WHERE scope_id=%s AND"
                          " (principal_id=%s OR account_id=%s)",
                          (args.scope_id, args.principal_id, account and account["account_id"])).fetchone()
@@ -1727,19 +1731,20 @@ def main() -> None:
     p.add_argument("--to", required=True, help="目标契约版本，只能是 world/0.3")
     p.add_argument("--dry-run", action="store_true", help="同样的检查与计算，不写库，另列每个对象会映射成什么")
 
-    text = ("装一版 scope 的结构策略（谁凭哪个位置可以加人、改角色、建域）。第一次装就是把这个 scope 交给结构核心："
+    text = ("装一版 scope 的结构策略（谁凭哪个位置可以加人、改角色、建域、开通登录）。第一次装就是把这个 scope 交给结构核心："
             "之后三个旧脚本 add_principals.py、change_roles.py、add_domains.py 在它上面被库拒绝")
     p = base("install-structure-policy", help=text, description=text)
     p.add_argument("--scope-id", required=True)
     p.add_argument("--content-json", required=True, help="结构策略内容（world-structure-policy/0.1）")
     p.add_argument("--reason", required=True)
 
-    text = ("经控制面办一次结构变更（加人、改角色、建域），只在已装结构策略的 scope 上。要能安全重试，先 --dry-run "
+    text = ("经控制面办一次结构变更（加人、改角色、建域、开通登录），只在已装结构策略的 scope 上。要能安全重试，先 --dry-run "
             "拿到请求，再用 --request-json 提交；同一份请求再提交是重放")
     p = base("structure-apply", help=text, description=text)
     p.add_argument("--scope-id", required=True)
     given = p.add_mutually_exclusive_group(required=True)
-    given.add_argument("--change-json", help="要办的事（意图：add_principal、change_roles、create_domain），现场准备并提交")
+    given.add_argument("--change-json", help="要办的事（意图：add_principal，可带 login 同时开通登录；change_roles；"
+                                              "create_domain；open_login），现场准备并提交")
     given.add_argument("--request-json", help="原样提交一份 --dry-run 得到的请求；不再带 --reason、--dry-run")
     p.add_argument("--reason", help="与 --change-json 一起给：为什么改，5–2000 字")
     p.add_argument("--dry-run", action="store_true", help="只准备：输出请求与这一片改之前、改之后的名册，不写库")

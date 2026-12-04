@@ -102,6 +102,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "0069_world_read_isolation.sql",
             "0070_world_context_pack_retention.sql",
             "0071_oauth_client_metadata_documents.sql",
+            "0072_login_enrollments.sql",
         ]
         assert migrate(test_url) == expected
         assert migrate(test_url) == []
@@ -161,6 +162,7 @@ def test_packaged_migrations_replay_from_empty_database() -> None:
             "gov_read_grant_revocations",
             "gov_world_context_pack_index",
             "gov_world_context_pack_purges",
+            "gov_login_enrollments",
         } <= tables
     finally:
         with psycopg.connect(admin_url, autocommit=True) as admin:

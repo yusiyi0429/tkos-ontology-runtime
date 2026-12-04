@@ -8,7 +8,9 @@ from starlette.responses import HTMLResponse
 
 from . import list_query
 from .routes import bearer
-from .world_app_source_notifications_models import Empty, ConfirmBinding, Version, Enable
+from .world_app_source_notifications_models import (Empty, ConfirmBinding, Version, Enable, SourceNoticeBindingResult,
+    SourceNoticeChallenge, SourceNoticeChallengeRead, SourceNoticeConnection, SourceNoticeWatchControl,
+    SourceNoticeWatchList, SourceNoticeWatchRead, SourceNoticeWatchResult)
 from . import world_app_source_notifications as notifications
 
 
@@ -33,34 +35,34 @@ class RedactOAuthQuery:
             scope.pop("source_notification_oauth_query",None)
 
 
-@router.get("/connection")
+@router.get("/connection",response_model=SourceNoticeConnection,response_model_exclude_unset=True)
 def connection(request:Request,token:Annotated[str,Depends(bearer)]):
     list_query.strict_query(request.query_params,set())
     return notifications.connection(token)
 
 
-@router.post("/bindings/prepare")
+@router.post("/bindings/prepare",response_model=SourceNoticeChallenge,response_model_exclude_unset=True)
 def prepare_binding(body:Empty,token:Annotated[str,Depends(bearer)]):
     return notifications.prepare_binding(token)
 
 
-@router.get("/bindings/challenges/{challenge_id}")
+@router.get("/bindings/challenges/{challenge_id}",response_model=SourceNoticeChallengeRead,response_model_exclude_unset=True)
 def challenge(challenge_id:UUID,request:Request,token:Annotated[str,Depends(bearer)]):
     list_query.strict_query(request.query_params,set())
     return notifications.read_challenge(token,str(challenge_id))
 
 
-@router.post("/bindings")
+@router.post("/bindings",response_model=SourceNoticeBindingResult,response_model_exclude_unset=True)
 def confirm_binding(body:ConfirmBinding,token:Annotated[str,Depends(bearer)]):
     return notifications.confirm_binding(token,body)
 
 
-@router.post("/bindings/revoke")
+@router.post("/bindings/revoke",response_model=SourceNoticeBindingResult,response_model_exclude_unset=True)
 def revoke_binding(body:Version,token:Annotated[str,Depends(bearer)]):
     return notifications.revoke_binding(token,body.expected_version)
 
 
-@router.get("/oauth/callback")
+@router.get("/oauth/callback",response_class=HTMLResponse)
 def oauth_callback(request:Request):
     from starlette.datastructures import QueryParams
 
@@ -71,33 +73,33 @@ def oauth_callback(request:Request):
         headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'","X-Frame-Options":"DENY"})
 
 
-@router.get("/watches")
+@router.get("/watches",response_model=SourceNoticeWatchList,response_model_exclude_unset=True)
 def watches(request:Request,token:Annotated[str,Depends(bearer)]):
     list_query.strict_query(request.query_params,set())
     return notifications.list_watches(token)
 
 
-@router.get("/selections/{selection_id}")
+@router.get("/selections/{selection_id}",response_model=SourceNoticeWatchRead,response_model_exclude_unset=True)
 def read_watch(selection_id:UUID,request:Request,token:Annotated[str,Depends(bearer)]):
     list_query.strict_query(request.query_params,set())
     return notifications.read_watch(token,str(selection_id))
 
 
-@router.post("/selections/{selection_id}/enable")
+@router.post("/selections/{selection_id}/enable",response_model=SourceNoticeWatchResult,response_model_exclude_unset=True)
 def enable(selection_id:UUID,body:Enable,token:Annotated[str,Depends(bearer)]):
     return notifications.enable(token,str(selection_id),body.selection_version)
 
 
-@router.post("/selections/{selection_id}/disable")
+@router.post("/selections/{selection_id}/disable",response_model=SourceNoticeWatchControl,response_model_exclude_unset=True)
 def disable(selection_id:UUID,body:Version,token:Annotated[str,Depends(bearer)]):
     return notifications.control_watch(token,str(selection_id),body.expected_version,"disable")
 
 
-@router.post("/selections/{selection_id}/evaluate")
+@router.post("/selections/{selection_id}/evaluate",response_model=SourceNoticeWatchControl,response_model_exclude_unset=True)
 def evaluate(selection_id:UUID,body:Version,token:Annotated[str,Depends(bearer)]):
     return notifications.control_watch(token,str(selection_id),body.expected_version,"evaluate")
 
 
-@router.post("/selections/{selection_id}/retry")
+@router.post("/selections/{selection_id}/retry",response_model=SourceNoticeWatchControl,response_model_exclude_unset=True)
 def retry(selection_id:UUID,body:Version,token:Annotated[str,Depends(bearer)]):
     return notifications.control_watch(token,str(selection_id),body.expected_version,"retry")

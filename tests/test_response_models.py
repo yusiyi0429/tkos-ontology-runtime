@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from fastapi.datastructures import DefaultPlaceholder
 from fastapi.routing import APIRoute, iter_route_contexts
 import pytest
 
@@ -22,18 +23,6 @@ UNTYPED = frozenset({
     ("GET", "/v1/world-app/personal-actions"), ("POST", "/v1/world-app/personal-actions/actions"),
     ("POST", "/v1/world-app/personal-actions/prepare"), ("POST", "/v1/world-app/personal-actions/verify"),
     ("GET", "/v1/world-app/service-candidates"), ("POST", "/v1/world-app/service-candidates/{event_id}/prepare"),
-    ("POST", "/v1/world-app/source-notifications/bindings"),
-    ("GET", "/v1/world-app/source-notifications/bindings/challenges/{challenge_id}"),
-    ("POST", "/v1/world-app/source-notifications/bindings/prepare"),
-    ("POST", "/v1/world-app/source-notifications/bindings/revoke"),
-    ("GET", "/v1/world-app/source-notifications/connection"),
-    ("GET", "/v1/world-app/source-notifications/oauth/callback"),
-    ("GET", "/v1/world-app/source-notifications/selections/{selection_id}"),
-    ("POST", "/v1/world-app/source-notifications/selections/{selection_id}/disable"),
-    ("POST", "/v1/world-app/source-notifications/selections/{selection_id}/enable"),
-    ("POST", "/v1/world-app/source-notifications/selections/{selection_id}/evaluate"),
-    ("POST", "/v1/world-app/source-notifications/selections/{selection_id}/retry"),
-    ("GET", "/v1/world-app/source-notifications/watches"),
     ("POST", "/v1/world-app/task-changes/actions"), ("POST", "/v1/world-app/task-changes/prepare"),
     ("POST", "/v1/world-app/task-changes/verify"),
     ("GET", "/v1/world-app/work-items"), ("POST", "/v1/world-app/work-items"),
@@ -46,6 +35,11 @@ UNTYPED = frozenset({
     ("GET", "/v1/world/objects/{object_id}"), ("GET", "/v1/world/objects/{object_id}/children"),
     ("POST", "/v1/world/objects/{object_id}/context"), ("GET", "/v1/world/objects/{object_id}/events"),
     ("GET", "/v1/world/objects/{object_id}/state"), ("GET", "/v1/world/roster"),
+})
+
+# 不回 JSON 的接口：路由直接回 Response，没有可校验的 response_model，由 response_class 在契约里声明内容类型。
+NOT_JSON = frozenset({
+    ("GET", "/v1/world-app/source-notifications/oauth/callback"),  # 飞书 OAuth 回跳，浏览器里显示一页纯文字 HTML
 })
 
 
@@ -64,6 +58,9 @@ def governed():
 
 def test_every_governed_operation_declares_its_success_response(governed):
     typed = {operation for operation, route in governed.items() if route.response_model is not None}
-    assert set(governed) - typed <= UNTYPED, "give the new operation an exact response model"
-    assert not UNTYPED - (set(governed) - typed), "remove typed or deleted operations from UNTYPED"
+    untyped = set(governed) - typed - NOT_JSON
+    assert untyped <= UNTYPED, "give the new operation an exact response model"
+    assert not UNTYPED - untyped, "remove typed or deleted operations from UNTYPED"
+    assert sorted(operation for operation in NOT_JSON if operation not in governed or operation in typed
+                  or isinstance(governed[operation].response_class, DefaultPlaceholder)) == []
     assert sorted(operation for operation in typed if not governed[operation].response_model_exclude_unset) == []

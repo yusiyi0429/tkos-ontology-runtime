@@ -6,6 +6,8 @@ World 0.2、0.3 的模型和其他协议版本用的是同一份定义，它们�
 """
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -58,3 +60,18 @@ _STRICT = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 class StrictModel(BaseModel):
     model_config = _STRICT
+
+
+def _absent_is_not_a_default(schema: dict[str, Any]) -> None:
+    for prop in schema.get("properties", {}).values():
+        prop.pop("default", None)
+
+
+class ResponseModel(BaseModel):
+    """响应模型的基类（#20）：路由带 response_model 与 response_model_exclude_unset=True。
+
+    FastAPI 先拿模型校验路由返回的 dict，再按模型序列化：多一个键、少一个必填键、类型不对都是 500，所以有库测试走到的
+    每个响应都在核对模型是不是准确的。值本来就是 JSON 原生的（db.jsonable 已把 UUID、时刻转成文本），所以 id 与时刻
+    写 str，不用 UUID、datetime，免得被重新格式化。有默认值的字段只表示「有的路径不给这个键」：exclude_unset 让它缺省时
+    照旧不出现，默认值本身不会返回，契约里也不写。"""
+    model_config = ConfigDict(extra="forbid", strict=True, json_schema_extra=_absent_is_not_a_default)

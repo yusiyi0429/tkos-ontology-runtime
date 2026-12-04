@@ -9,6 +9,8 @@
 # （2026-11-19 实测：开了以后 #463、#465、#466 经这里合并，远端分支都没删）。分支名取自接口返回的 PR 的 head.ref，
 # 只删同仓库的、不删 main；分支合并后又推了提交、或还是别的开着 PR 的头分支时不删；还有开着的 PR 以它为基点时也不删（手动删基点会把叠着的 PR 关掉，GitHub 自带的自动删会先改基点，这里不会）；
 # 删不成只警告，PR 已经合并了。
+# 合并后也自己关 PR 关联的 issue：用 GITHUB_TOKEN 合并时 GitHub 不按 PR 里的关闭关键字关票（2026-12-04 实测：
+# #29、#32、#37 的 closingIssuesReferences 都列着，合并后 #25、#30、#34 都没关）。只关本仓库、还开着的，关不成只警告。
 name: automerge
 
 on:
@@ -23,6 +25,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
   actions: write
   checks: read
 
@@ -108,6 +111,40 @@ jobs:
             --jq '[.[].workflowDatabaseId] | unique[]' | while read -r id; do
             gh workflow run "$id" --ref main
             echo "已在 main 上触发工作流 $id。"
+          done
+
+      - name: 关闭 PR 关联的 issue
+        if: ${{ !cancelled() && steps.merge.outputs.merged == 'true' }}
+        env:
+          PR: ${{ steps.merge.outputs.pr }}
+        run: |
+          set -uo pipefail
+          # 关联取接口的 closingIssuesReferences（正文里的关闭关键字和侧栏手动关联都在里面），只认编号，正文不进 shell。
+          if ! refs=$(gh pr view "$PR" --json closingIssuesReferences); then
+            echo "::warning::查不到 #$PR 关联的 issue，没有关，请手动处理。"
+            exit 0
+          fi
+          nums=$(printf '%s' "$refs" | jq -r --arg repo "$GH_REPO" '.closingIssuesReferences[]
+            | select((.repository.owner.login + "/" + .repository.name | ascii_downcase) == ($repo | ascii_downcase))
+            | .number') || nums=""
+          for n in $nums; do
+            if ! printf '%s' "$n" | grep -Eq '^[0-9]+$'; then
+              echo "::warning::#$PR 关联的 issue 编号「${n}」不认得，跳过。"
+              continue
+            fi
+            if ! state=$(gh issue view "$n" --json state | jq -r .state); then
+              echo "::warning::查不到 #$n 的状态，没有关，请手动处理。"
+              continue
+            fi
+            if [ "$state" != OPEN ]; then
+              echo "#${n} 已是 ${state}，不用关。"
+              continue
+            fi
+            if gh issue close "$n" --reason completed --comment "已由 #$PR 合并完成。automerge 用 GITHUB_TOKEN 合并时 GitHub 不自动关票，由 automerge 工作流关闭。"; then
+              echo "已关闭 #${n}。"
+            else
+              echo "::warning::#$n 没关成，请手动处理。"
+            fi
           done
 
       - name: 删已合并 PR 的远端头分支

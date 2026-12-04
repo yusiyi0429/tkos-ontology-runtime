@@ -131,6 +131,11 @@ def _with_plugin_note(description: str | None) -> str:
     return f"{text} {note}" if text[-1] in ".!?" else f"{text}. {note}"
 
 
+def codex_description_bytes(description: str | None) -> int:
+    """模型看到的说明在截断前有多少字节：超过 CODEX_DESCRIPTION_BYTES 的部分 Codex 截掉，模型看不到（#30）。"""
+    return len(_with_plugin_note(description).encode())
+
+
 def codex_spec_bytes(name: str, description: str | None, schema: dict[str, Any]) -> int:
     """Codex 0.167 给一个 Agent Plugin 工具记的字节数（McpHandler::model_spec_bytes）。"""
     schema = dict(schema)
@@ -173,7 +178,7 @@ def main() -> None:
     print("| --- | --- | ---: | ---: | ---: | --- |")
     for name in sorted(face.tools, key=lambda tool: (list(toolsets.TOOLSETS).index(toolsets.GROUP_OF[tool]), tool)):
         description, schema = face.tools[name]
-        cut = "（Codex 截断）" if len(_with_plugin_note(description).encode()) > CODEX_DESCRIPTION_BYTES else ""
+        cut = "（Codex 截断）" if codex_description_bytes(description) > CODEX_DESCRIPTION_BYTES else ""
         print(f"| `{name}` | {toolsets.GROUP_OF[name]} | {len(description.encode())}{cut} | {len(_dumps(schema))} "
               f"| {sizes[name]} | {', '.join(skills.get(name, [])) or '—'} |")
     print("\n| 组 | 默认 | 工具数 | Codex 计量 |")

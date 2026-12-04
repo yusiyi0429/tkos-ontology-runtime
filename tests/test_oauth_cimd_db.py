@@ -6,6 +6,8 @@
 - CIMD 客户端落码一定先确认：本机跳转也答 CONSENT_REQUIRED（票据用掉），走 consent_prepare / consent_allow 两步才拿到码；
   登记的 http://localhost 可以换端口，DCR 客户端照旧逐字比。
 - 同一人经同一个 CIMD client_id 换令牌：前 5 枚互不影响（多台设备各登录一次都有效），第 6 次只吊销最早的那一枚。
+- 端到端（HTTP 层加真实的库，抓取换成假的）：两台设备经 CIMD 登录、都出确认页、两枚都有效，第二台用缓存不再抓；
+  缓存过期后 /token、/revoke 照读库里那一行、不抓取，下一次 /authorize 才重抓；白名单外的 client_id 不抓、不进库。
 """
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ import hashlib
 import json
 import os
 import secrets
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import psycopg
@@ -21,9 +24,10 @@ from psycopg.types.json import Jsonb
 import pytest
 
 pytest.importorskip("mcp")
-from memory_service_runtime.governed import control, login_accounts  # noqa: E402
-from tests.test_login_accounts import (PASSWORD, PUBLIC, _api, _events, _invite, _oauth,  # noqa: E402,F401
+from memory_service_runtime.governed import cimd, control, login_accounts  # noqa: E402
+from tests.test_login_accounts import (PASSWORD, PUBLIC, _api, _events, _form, _invite, _oauth,  # noqa: E402,F401
                                        _register as _register_loopback, seeded)
+from tests.test_oauth_consent_db import _hidden, _text  # noqa: E402
 
 pytestmark = [pytest.mark.db, pytest.mark.owner]
 
@@ -242,3 +246,108 @@ def test_one_person_keeps_the_latest_five_credentials_per_cimd_client(seeded, tm
 
     tokens.append(_login(seeded, email, client_id, "http://localhost:50007/callback"))
     assert [_whoami(token) for token in tokens] == [401, 401] + [200] * 5
+
+
+# ---- 端到端：HTTP 层加真实的库，抓取换成假的（不连外网）-------------------------------------------------------------
+
+REMINDER = "本机地址：这台电脑上的任何程序都能借这个客户端的名义发起登录"
+
+
+def _fake_fetch(monkeypatch, info, seconds=300):
+    """cimd.fetch 换成答固定文档的假抓取，记下每次抓的地址。"""
+    fetched = []
+
+    async def fetch(url, issuer):
+        fetched.append(url)
+        return cimd.Document(info, seconds)
+    monkeypatch.setattr(cimd, "fetch", fetch)
+    return fetched
+
+
+def _device_login(client_id, email, redirect):
+    """一台设备上的一次登录：/authorize → 登录 → 确认页点“允许” → /token。答 (令牌, 确认页的正文)。"""
+    device = _oauth()
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    answer = device.get("/authorize", params={"response_type": "code", "client_id": client_id, "redirect_uri": redirect,
+                                              "code_challenge": challenge, "code_challenge_method": "S256",
+                                              "state": "device-state", "resource": f"{PUBLIC}/mcp"})
+    assert answer.status_code == 302 and answer.headers["location"].startswith(f"{PUBLIC}/oauth/login?"), answer.text
+    pending = {key: value[0] for key, value in parse_qs(urlsplit(answer.headers["location"]).query).items()}
+    fields = _form(device, "/oauth/login", pending)
+    consent = device.post("/oauth/login", data={**fields, "email": email, "password": PASSWORD})
+    assert consent.status_code == 200 and "location" not in consent.headers, consent.status_code
+    allowed = device.post("/oauth/login/consent", data={**_hidden(consent), "decision": "allow"})
+    assert allowed.status_code == 303 and allowed.headers["location"].startswith(redirect + "?"), allowed.status_code
+    query = parse_qs(urlsplit(allowed.headers["location"]).query)
+    assert query["state"] == ["device-state"] and query["iss"] == [PUBLIC]
+    token = device.post("/token", data={"grant_type": "authorization_code", "code": query["code"][0],
+                                        "redirect_uri": redirect, "client_id": client_id, "code_verifier": verifier})
+    assert token.status_code == 200, token.text
+    return token.json()["access_token"], _text(consent)
+
+
+def test_a_claude_code_style_client_logs_in_through_cimd_on_two_devices(seeded, tmp_path, monkeypatch):
+    monkeypatch.delenv("WORLD_CIMD_HOSTS", raising=False)
+    email = _account(seeded, tmp_path)
+    client_id = _client_id()
+    fetched = _fake_fetch(monkeypatch, _document(client_id), 3600)
+    first, page = _device_login(client_id, email, "http://localhost:54321/callback")
+    assert "发起请求的客户端claude.ai" in page and "授权码将送到本机 http://localhost:54321" in page and REMINDER in page
+    second, _ = _device_login(client_id, email, "http://localhost:61000/callback")
+    assert [_whoami(token) for token in (first, second)] == [200, 200]
+    assert fetched == [client_id]  # 第二台设备用的是库里的缓存
+    row = _app("gov_oauth_cimd_client", client_id)
+    assert row["client_info"] == _document(client_id) and row["fresh"] is True
+
+
+def test_token_and_revoke_use_the_stored_row_after_it_expires_and_never_fetch(seeded, tmp_path, monkeypatch):
+    monkeypatch.delenv("WORLD_CIMD_HOSTS", raising=False)
+    email = _account(seeded, tmp_path)
+    client_id = _client_id()
+    _fake_fetch(monkeypatch, _document(client_id))
+    device = _oauth()
+    redirect = "http://localhost:54321/callback"
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    answer = device.get("/authorize", params={"response_type": "code", "client_id": client_id, "redirect_uri": redirect,
+                                              "code_challenge": challenge, "code_challenge_method": "S256",
+                                              "state": "s", "resource": f"{PUBLIC}/mcp"})
+    pending = {key: value[0] for key, value in parse_qs(urlsplit(answer.headers["location"]).query).items()}
+    consent = device.post("/oauth/login", data={**_form(device, "/oauth/login", pending), "email": email,
+                                                "password": PASSWORD})
+    allowed = device.post("/oauth/login/consent", data={**_hidden(consent), "decision": "allow"})
+    code = parse_qs(urlsplit(allowed.headers["location"]).query)["code"][0]
+    with control._connect() as conn:
+        control._begin(conn)
+        conn.execute("UPDATE gov_oauth_clients SET fetched_at=clock_timestamp()-interval '2 days',"
+                     " cache_until=clock_timestamp()-interval '1 day' WHERE client_id=%s", (client_id,))
+        conn.commit()
+
+    async def no_fetch(url, issuer):
+        raise AssertionError("/token 与 /revoke 不该抓取")
+    monkeypatch.setattr(cimd, "fetch", no_fetch)
+    token = device.post("/token", data={"grant_type": "authorization_code", "code": code, "redirect_uri": redirect,
+                                        "client_id": client_id, "code_verifier": verifier})
+    assert token.status_code == 200, token.text
+    assert _whoami(token.json()["access_token"]) == 200
+    assert device.post("/revoke", data={"token": token.json()["access_token"], "client_id": client_id}).status_code == 200
+    assert _whoami(token.json()["access_token"]) == 401
+    # 过期以后的下一次 /authorize 才抓。
+    refetched = _fake_fetch(monkeypatch, _document(client_id))
+    again = _oauth().get("/authorize", params={"response_type": "code", "client_id": client_id, "redirect_uri": redirect,
+                                               "code_challenge": challenge, "code_challenge_method": "S256"})
+    assert again.status_code == 302 and refetched == [client_id]
+    assert _app("gov_oauth_cimd_client", client_id)["fresh"] is True
+
+
+def test_a_client_id_off_the_allowlist_never_reaches_the_network_or_the_database(seeded, monkeypatch):
+    monkeypatch.delenv("WORLD_CIMD_HOSTS", raising=False)
+    fetched = _fake_fetch(monkeypatch, {})
+    for client_id in ("https://evil.example/oauth/x-" + uuid4().hex, "https://sub.claude.ai/oauth/x-" + uuid4().hex):
+        answer = _oauth().get("/authorize", params={"response_type": "code", "client_id": client_id,
+                                                    "redirect_uri": "http://localhost:54321/callback",
+                                                    "code_challenge": "A" * 43, "code_challenge_method": "S256"})
+        assert answer.status_code == 400 and answer.json()["error"] == "invalid_client" and "location" not in answer.headers
+        assert _app("gov_oauth_client", client_id) is None
+    assert fetched == []

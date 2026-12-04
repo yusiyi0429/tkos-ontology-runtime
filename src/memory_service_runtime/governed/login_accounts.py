@@ -3,6 +3,7 @@
 
 密码在这里用 scrypt 拉长（OWASP 参数 N=2^17、r=8、p=1），库里只存盐、参数与派生键的 SHA-256；每一步都调迁移 0044（0056 改了其中两个、加了吊销，0057 加了非回环跳转的确认）的
 SECURITY DEFINER 入口，由库在一个事务里核派生键、一次性邀请码、票据或授权码，应用角色自己签不出凭证。
+迁移 0071 加了 CIMD 客户端（#42）的写入与读取入口。
 连库的写法同 credential_invites：连接池或直连，失败一律当作服务不可用。
 """
 from __future__ import annotations
@@ -175,3 +176,13 @@ def client(client_id: str) -> dict | None:
 
 def register(client_id: str, info: dict) -> dict:
     return _call("gov_oauth_register", client_id, Jsonb(json.loads(json.dumps(info))), _digest("oauth-register"))
+
+
+def cimd_client(client_id: str) -> dict | None:
+    """CIMD 客户端库里的那一行（迁移 0071）：client_info、cache_until 与 fresh（按库的时钟还没到期）；不是 CIMD 的答 None。"""
+    return _call("gov_oauth_cimd_client", client_id)
+
+
+def cimd_upsert(client_id: str, info: dict, cache_seconds: int) -> dict:
+    """写或刷新抓来、核过的 CIMD 文档；库把缓存时长夹到 5 分钟到 24 小时，盖不了 DCR 的行。"""
+    return _call("gov_oauth_cimd_upsert", client_id, Jsonb(info), cache_seconds)

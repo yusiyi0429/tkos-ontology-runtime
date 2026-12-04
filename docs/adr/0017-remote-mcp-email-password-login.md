@@ -276,10 +276,10 @@ MCP 规范 2026-07-28（总章 §Authorization Response Validation）要求授�
 - **地址与文档的规则**（`governed/cimd.py`）：
   - client_id：不超过 200 字，只含可见 ASCII，`https://` 开头；没有 userinfo、query、fragment；端口只许不写或写 443；路径不能是空或 `/`，不许有 `.`、`..` 段（含 `%2e` 写法）；不等于本服务的 issuer。
   - 文档：是 JSON 对象，`client_id` 与地址逐字相同；`client_name` 是非空字符串；`redirect_uris` 有 1 到 10 个，每个只许 `https://`，或回环主机（`127.0.0.1`、`[::1]`、`localhost`）的 `http://`，不带 fragment。
-  - 认证方式只收不写或 `none`，`private_key_jwt` 这类也拒；不许出现 `client_secret`、`client_secret_expires_at`。`grant_types` 要含 `authorization_code`，`response_types` 要含 `code`，不写的按这两个算。
+  - 认证方式只收不写或 `none`，`private_key_jwt` 这类也拒；写了复数的 `token_endpoint_auth_methods_supported`，就要含 `none`、不许列 `client_secret_*`（草案 §4.1、§5）；不许出现 `client_secret`、`client_secret_expires_at`。`client_name` 去掉控制字符与方向控制、零宽这类格式符。`grant_types` 要含 `authorization_code`，`response_types` 要含 `code`，不写的按这两个算。
   - 存下的是规范化的一份，只留上面这几项。
 - **SSRF 防护**：
-  - 先解析域名。所有解析结果都必须是全局单播地址：私网、回环、链路本地、共享地址、文档网段、多播都拒。IPv4 映射、6to4、Teredo 取出内嵌的 IPv4 再判；NAT64（`64:ff9b::/96`、`64:ff9b:1::/48`）、IPv4 兼容（`::/96`）、IPv4 转换（`::ffff:0:0:0/96`）直接拒。Python 的 `is_global` 把 `64:ff9b::a00:1` 一类也算全局，所以要自己拦。
+  - 先解析域名。所有解析结果都必须是全局单播地址：私网、回环、链路本地、共享地址、文档网段、多播都拒。IPv4 映射、6to4、Teredo 取出内嵌的 IPv4 再判；其余 IPv6 只认全局单播 `2000::/3`，NAT64（`64:ff9b::/96`、`64:ff9b:1::/48`）、IPv4 兼容（`::/96`）、IPv4 转换（`::ffff:0:0:0/96`）、废弃的站点本地（`fec0::/10`）、SRv6（`5f00::/16`）都在它外面。Python 的 `is_global` 把 `64:ff9b::a00:1`、`fec0::1` 一类也算全局，所以要自己拦。
   - 只解析一次，连检查过的第一个地址：请求地址写这个 IP，`Host` 头与 TLS 的 SNI 写原主机名，证书按原主机名核。DNS 重绑定换不了连接的目标。
   - 只许 https 和 443；不跟随跳转，3xx 算失败；不走代理（`trust_env=False`）。
   - 连接 3 秒，整个抓取 5 秒；只读 5 KB，`Content-Length` 超了直接拒，实际读到超了也拒；不接受压缩编码（`Accept-Encoding: identity`），免得 5 KB 解压成很大。
@@ -287,7 +287,7 @@ MCP 规范 2026-07-28（总章 §Authorization Response Validation）要求授�
   - 每个 URL 单独限频：同一个 URL 10 秒内只抓一次，并发的请求排队等同一次抓取。
 - **缓存**：
   - 按 `Cache-Control` 的 `max-age`，夹到 5 分钟到 24 小时；`no-store`、`no-cache`、没有 `max-age` 的按 5 分钟算。不合格的文档和错误答复都不缓存（草案 §6.2）。
-  - 抓取失败分两种。偶发的（5xx、429、超时、连不上）且库里有旧的一行，就照用旧的（草案 §6.1）；其余的（4xx、跳转、超长、文档不合格、地址不是全局的）一律拒。
+  - 抓取失败分两种。偶发的（5xx、429、超时、连不上）且库里有旧的一行，就照用旧的（草案 §6.1）；其余的（4xx、跳转、超长、文档不合格、地址不是全局的、库按形状拒收）一律拒，同一个 URL 不重抓的那 10 秒里也不用旧的。
 - **CIMD 客户端一律出确认页**：改了 10/29 两条补记与 11/09 补记里「本机地址免确认」的部分。本机直接落码现在只留给 DCR 客户端。
   - 库里 `gov_oauth_authorize` 对 CIMD 客户端一律答 `CONSENT_REQUIRED`，票据照样用掉；只能走 `consent_prepare` / `consent_allow` 两步。
   - 确认页在地址前多一行「发起请求的客户端」，加粗显示 client_id 的主机。这是 world 自己抓过、核过的，比自报的名字可信（草案 §10.6）。

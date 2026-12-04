@@ -7,7 +7,8 @@
 后半是经结构核心开通登录的完整流程，在 provision.py 按 0.3 供给、装了默认结构策略的随机 scope 上（同
 tests/test_world_structure_db.py）：在「第一次使用」页拿码、加人带登录后，本人用自己的密码登得进；给已有的人开通；申请不对、这人有过凭证或账号、
 邮箱已有账号时整个变更回滚、已有账号不动；不在记下这一步的变更里调写库入口什么都不写；本人经结构接口开通要策略里有
-open_login。
+open_login。这样建的账号邮箱是本人自报的：控制面 add-login-account 不复用它，飞书第一次登录不按企业邮箱绑它，控制面
+link-feishu 照样能绑。
 
 会动全站状态的（500 条上限、清理、限流）都在最后回滚的事务里做，不留行。盐与派生键用形状合法的假值：库只核形状；只有
 真要登录的那个用例走页面、按真密码派生。
@@ -326,6 +327,43 @@ def test_an_email_that_already_has_an_account_is_refused_and_the_account_is_unto
     assert refused.code == "INVALID_STATE" and "issue-invite" in refused.message
     assert _account(email) == account
     assert _enrollment(again)["used_at"] is None
+
+
+@pytest.mark.owner
+def test_an_account_with_a_self_reported_email_is_neither_reused_nor_bound_to_feishu_by_email(world, monkeypatch,
+                                                                                               request):
+    a = world.a
+    email, vouched = (f"synthetic-{uuid4().hex[:12]}@example.com" for _ in range(2))  # 飞书按企业邮箱自动绑只认这个域
+    _apply(a, change=_intent(_newcomer(world, {"email": email, "pairing_code": _enrolled(email)},
+                                       name="Synthetic self-registered")), reason="自报邮箱开通的人")
+    other, owner_of_vouched = (_apply(a, change=_intent(_newcomer(world, name=name)), reason="再加两个人")
+                               ["request"]["steps"][0]["principal_id"]
+                               for name in ("Synthetic real owner", "Synthetic vouched"))
+    account = _account(email)
+    with pytest.raises(control.ControlError) as refused:
+        _run(control.add_login_account, scope_id=a["scope_id"], principal_id=other, email=email, read_only=False)
+    assert refused.value.code == "INVALID_STATE" and "issue-invite" in refused.value.message
+    assert _links(a["scope_id"], other) == [] and _account(email) == account
+    _run(control.add_login_account, scope_id=a["scope_id"], principal_id=owner_of_vouched, email=vouched,
+         read_only=False)  # 对照：管理员给的邮箱照旧
+
+    monkeypatch.setenv("DATABASE_URL", os.environ["APP_DATABASE_URL"])  # 飞书回调用应用角色；控制面另走迁移所有者
+    db._close_pool()
+    request.addfinalizer(db._close_pool)
+    host, tenant = "synthetic-" + uuid4().hex, "synthetic-feishu-tenant"
+
+    def feishu(union: str, enterprise_email: str) -> dict:
+        state = login_accounts.feishu_start({"client_id": "synthetic"}, host)["state"]
+        return login_accounts.feishu_login(state, None, tenant, union, enterprise_email)
+
+    unions = {key: f"on_synthetic_{key}_{uuid4().hex[:8]}" for key in ("self", "vouched")}
+    assert "ticket" in feishu(unions["vouched"], vouched.upper())
+    assert feishu(unions["self"], email)["error"] == "FEISHU_NOT_LINKED"
+    assert _owner("SELECT count(*) AS n FROM gov_login_feishu_links WHERE account_id=%s",
+                  (account["account_id"],)) == [{"n": 0}]
+    _run(control.link_feishu, scope_id=a["scope_id"], email=email, tenant_key=tenant, union_id=unions["self"])
+    signed_in = feishu(unions["self"], email)
+    assert [item["display_name"] for item in signed_in["scopes"]] == ["Synthetic self-registered"]
 
 
 @pytest.mark.owner

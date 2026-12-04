@@ -14,6 +14,11 @@
 --     调用者（控制面事务、以后结构接口的治理事务）之后还要在同一事务里接着写：gov_login_open 改的三个会话变量，返回前
 --     （出错返回也一样）设回进来时的值。不用函数的 SET 子句做这件事：PostgreSQL 15 起非超级用户不能在 SET 子句里设
 --     app.* 这类占位变量。进来时没设过的变量回来是空串，各谓词对空串与没设过一视同仁。
+--   * gov_login_accounts.email_self_reported：经申请建的账号，邮箱是本人自报、没人核过。旧路径信账号邮箱的两处不拿它：
+--     控制面 add-login-account 不复用它（control.py），飞书第一次登录不按企业邮箱绑它（文件末重建 gov_login_feishu）。
+--     要连先确认是同一个人，再走控制面 issue-invite 或 link-feishu。
+
+ALTER TABLE gov_login_accounts ADD COLUMN email_self_reported boolean NOT NULL DEFAULT false;
 
 CREATE TABLE gov_login_enrollments (
     enrollment_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -108,9 +113,9 @@ BEGIN
        OR v_enrollment.expires_at <= clock_timestamp() THEN
         RETURN jsonb_build_object('error','ENROLLMENT_UNAVAILABLE');
     END IF;
-    INSERT INTO public.gov_login_accounts(email,password_salt,password_params,password_key_digest)
+    INSERT INTO public.gov_login_accounts(email,password_salt,password_params,password_key_digest,email_self_reported)
         VALUES (v_enrollment.email,v_enrollment.password_salt,v_enrollment.password_params,
-                v_enrollment.password_key_digest)
+                v_enrollment.password_key_digest,true)
         ON CONFLICT (email) DO NOTHING RETURNING account_id INTO v_account;
     IF v_account IS NULL THEN
         RETURN jsonb_build_object('error','EMAIL_HAS_ACCOUNT');
@@ -148,3 +153,73 @@ $$;
 -- 后一个。控制面以库 owner 身份直接调。gov_login_enrollment_take 只由同属主的入口调用。
 REVOKE ALL ON FUNCTION gov_login_enroll(text,text,text,text,text,text),
     gov_login_enrollment_take(uuid,uuid,text,text,text), gov_login_enrollment_link(uuid,uuid,text,text,text) FROM PUBLIC;
+
+-- 飞书第一次登录按企业邮箱自动绑（0065）不选自报邮箱的账号：别人能在「第一次使用」用你的企业邮箱留申请，再让有权的人
+-- 连到他建的人上；自动绑一旦选它，你的飞书身份就绑进了他的账号。下面是 0065 的定义原样照抄（之后的迁移没有重定义它），
+-- 只在那句 SELECT 加了 AND NOT a.email_self_reported。CREATE OR REPLACE 保留属主与 0065 的 REVOKE，API 角色的执行权限不变。
+CREATE OR REPLACE FUNCTION gov_login_feishu(p_state_digest text, p_failure text, p_tenant_key text, p_union_id text,
+                                 p_enterprise_email text, p_ticket_digest text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE v_state public.gov_login_feishu_states%ROWTYPE; v_account public.gov_login_accounts%ROWTYPE;
+        v_now timestamptz := clock_timestamp(); v_link record;
+        v_email text := lower(btrim(COALESCE(p_enterprise_email,''))); v_linked integer;
+BEGIN
+    PERFORM public.gov_login_open(NULL);
+    IF (p_state_digest ~ '^[0-9a-f]{64}$' AND p_ticket_digest ~ '^[0-9a-f]{64}$') IS NOT TRUE THEN
+        RETURN jsonb_build_object('error','LOGIN_EXPIRED');
+    END IF;
+    SELECT * INTO v_state FROM public.gov_login_feishu_states WHERE state_digest=p_state_digest FOR UPDATE;
+    IF NOT FOUND OR v_state.used_at IS NOT NULL OR v_state.expires_at <= v_now THEN
+        RETURN jsonb_build_object('error','LOGIN_EXPIRED');
+    END IF;
+    UPDATE public.gov_login_feishu_states SET used_at=v_now WHERE state_digest=p_state_digest;
+    IF p_failure IS NOT NULL THEN
+        RETURN jsonb_build_object('error',CASE WHEN p_failure IN ('FEISHU_UNAVAILABLE','FEISHU_REFUSED','FEISHU_OTHER_TENANT')
+                                               THEN p_failure ELSE 'FEISHU_UNAVAILABLE' END,
+                                  'pending',v_state.pending);
+    END IF;
+    IF (length(p_tenant_key) BETWEEN 1 AND 200 AND length(p_union_id) BETWEEN 1 AND 200) IS NOT TRUE THEN
+        RETURN jsonb_build_object('error','FEISHU_UNAVAILABLE','pending',v_state.pending);
+    END IF;
+    SELECT a.* INTO v_account FROM public.gov_login_feishu_links l
+        JOIN public.gov_login_accounts a ON a.account_id=l.account_id
+        WHERE l.tenant_key=p_tenant_key AND l.union_id=p_union_id FOR UPDATE OF a;
+    IF NOT FOUND AND v_email LIKE '%_@example.com' THEN
+        SELECT * INTO v_account FROM public.gov_login_accounts a WHERE a.email=v_email
+            AND NOT EXISTS (SELECT 1 FROM public.gov_login_feishu_links l WHERE l.account_id=a.account_id)
+            AND EXISTS (SELECT 1 FROM public.gov_login_account_principals p WHERE p.account_id=a.account_id)
+            AND NOT a.email_self_reported
+            FOR UPDATE;
+        IF FOUND AND v_account.disabled_at IS NULL THEN
+            -- A concurrent first login of the same identity or account wins the
+            -- unique keys; this one then goes by what that one linked.
+            INSERT INTO public.gov_login_feishu_links(tenant_key,union_id,account_id,linked_via)
+                VALUES (p_tenant_key,p_union_id,v_account.account_id,'enterprise_email') ON CONFLICT DO NOTHING;
+            GET DIAGNOSTICS v_linked = ROW_COUNT;
+            IF v_linked = 0 THEN
+                SELECT a.* INTO v_account FROM public.gov_login_feishu_links l
+                    JOIN public.gov_login_accounts a ON a.account_id=l.account_id
+                    WHERE l.tenant_key=p_tenant_key AND l.union_id=p_union_id;
+            END IF;
+            FOR v_link IN SELECT scope_id, principal_id FROM public.gov_login_account_principals
+                          WHERE account_id=v_account.account_id AND v_linked > 0 LOOP
+                PERFORM public.gov_login_open(v_link.scope_id);
+                INSERT INTO public.gov_protocol_control_events(scope_id,event_type,detail,actor)
+                    VALUES (v_link.scope_id,'login_feishu_linked',jsonb_build_object('account_id',v_account.account_id,
+                        'principal_id',v_link.principal_id,'tenant_key',p_tenant_key,'union_id',p_union_id,
+                        'linked_via','enterprise_email'),'login-feishu');
+            END LOOP;
+            PERFORM public.gov_login_open(NULL);
+        END IF;
+    END IF;
+    IF v_account.account_id IS NULL THEN
+        RETURN jsonb_build_object('error','FEISHU_NOT_LINKED','pending',v_state.pending);
+    END IF;
+    IF v_account.disabled_at IS NOT NULL THEN
+        RETURN jsonb_build_object('error','ACCOUNT_DISABLED','pending',v_state.pending);
+    END IF;
+    RETURN public.gov_login_issue_ticket(v_account.account_id, p_ticket_digest)
+        || jsonb_build_object('pending',v_state.pending);
+END
+$$;

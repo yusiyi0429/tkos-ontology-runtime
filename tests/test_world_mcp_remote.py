@@ -524,6 +524,17 @@ def test_the_default_toolsets_the_plugin_gives_codex_fit_its_budget_with_a_margi
     assert sum(sizes.values()) <= budget.CODEX_TOTAL_BYTES - CODEX_MARGIN, sum(sizes.values())
 
 
+def test_codex_shows_every_tool_description_whole(world) -> None:
+    """Codex 0.167 在说明后面接一句插件后缀，再截到 1,000 字节，截掉的模型看不到（#30）。长说明挪进插件技能。"""
+    api, public, _ = world
+    api.notifications = "unverified"
+    _, everything = anyio.run(lambda: _listing(public))
+    assert NOTIFICATIONS <= {tool.name for tool in everything}
+    over = {tool.name: budget.codex_description_bytes(tool.description) for tool in everything
+            if budget.codex_description_bytes(tool.description) > budget.CODEX_DESCRIPTION_BYTES}
+    assert not over, over
+
+
 def test_no_toolsets_or_all_lists_every_tool_and_toolsets_narrow_the_list_by_query_or_header(world) -> None:
     api, public, _ = world
     api.notifications = "unverified"

@@ -30,27 +30,20 @@ CONTRACT_VERSION = "world/0.3"
 # 0.3 改了说明的工具；没列的说明与 0.2 相同。
 DESCRIPTIONS = {
     "world_get_object":
-        "取对象（GET /v1/world/objects/{object_id}）：0.3 对象分三组——business（类型、版本与修订 id、object_version、"
-        "属性、关系、块与组件、组件台账、正式内容指针、进行中的一轮；0.3 另有三项，不适用的类型为 null：Mission 的 "
-        "baseline 是基线——最近一次立项确认、再确认或一轮写回钉住的版本，与 Mission 计划、Task 全景相对它改了的组件；Task 的 "
-        "plan_confirmation 是 Task 计划草稿还是已确认，与相对确认版改了的组件；Task 的 pending_change 是工作结果、验收标准"
-        "待 Mission DRI 确认的改动，不为 null 时 Task 还不能确认完成）、identity（责任人、当前有效的委托）、records"
-        "（生命周期与推出它的事件、最新状态快照、open_issues 即主受影响对象是它且还没处置的问题，各带 issue_ref 与"
-        "状态）；protocol.contract_version 是对象绑定的契约版本。0.3 的生命周期没有已交付、调整中：Task、Mission 由"
-        "对象 DRI 确认完成进入已关闭，Activity 交付即关闭。scope 升级到 0.3 时处在已交付、调整中、此后还没有新状态的"
-        "对象，生命周期另带 upgraded_from（升级前的契约版本、0.2 状态与中文名、推出它的事件），否则为 null。状态快照"
-        "读回快照视图。version 取指定修订。写入的 target 取 business 组里的 object_id、revision_id 与 object_version"
-        "（作 expected_version）。",
+        "取对象（GET /v1/world/objects/{object_id}）：写入的 target 取 business 组里的 object_id、revision_id 与 "
+        "object_version（作 expected_version）。version 取指定修订。0.3 的生命周期没有已交付、调整中：Task、Mission 由"
+        "对象 DRI 确认完成进入已关闭，Activity 交付即关闭；生命周期的 upgraded_from 不为 null，说明 scope 升级到 0.3 时"
+        "它停在已交付或调整中。Task 的 pending_change 不为 null 时 Task 还不能确认完成。返回三组：business（类型、版本"
+        "与修订 id、object_version、属性、关系、块与组件、组件台账、正式内容指针、进行中的一轮；Mission 的 baseline，"
+        "Task 的 plan_confirmation、pending_change，不适用的为 null）、identity（责任人、有效委托）、records（生命周期与"
+        "推出它的事件、最新状态快照、未处置的 open_issues），另有 protocol。状态快照读回快照视图。",
     "world_get_context":
-        "取上下文（POST /v1/world/objects/{object_id}/context）：从该对象沿主干向上组装上下文，返回上下文包 id、"
-        "Markdown（开头的六问指引按问题给出处；从有门对象出发时其后是「形成时带入」：待带入的问题，周期目标另有最近"
-        "的已确认公司复盘与本单元有效的长期目标，不被预算裁剪；下文以六问为节：为什么（上层的定义类块，单元长期目标"
-        "多取一跳到公司级长期目标，直到 Strategy 与 Company）、做什么、谁负责、现在怎样（生命周期与最新状态快照；"
-        "升级时被对照表改过状态的写出升级前的状态）、发生了什么（近期事件，写出记录者、被代记的人与被指派者）、凭什么"
-        "（约束）；引用细到组件 `对象@版本#块/组件`，事件写成 `event:<事件 id>`）、六问覆盖与预算裁剪摘要，每次调用落"
-        "一行。question 只做记录，不改变返回的内容：同一问题取一次即可；budget.trimmed 为空说明没裁，调大预算也不会"
-        "多出内容。回答「为什么」时按 Markdown「为什么」一节的层逐层作答，Mission 到公司每层一条、各引该层的定义类块或"
-        "组件，不要只引最近几层。",
+        "取上下文（POST /v1/world/objects/{object_id}/context）：回答「为什么」时按 Markdown「为什么」一节的层逐层作答，"
+        "Mission 到公司每层一条、各引该层的定义类块或组件，不要只引最近几层。question 只做记录，不改变返回的内容："
+        "同一问题取一次即可；budget.trimmed 为空说明没裁，调大预算也不会多出内容。从该对象沿主干向上组装，返回上下文包 "
+        "id、Markdown、六问覆盖与预算裁剪摘要。Markdown 开头的六问指引按问题给出处；从有门对象出发时其后是不被预算裁剪"
+        "的「形成时带入」；下文以六问为节：为什么、做什么、谁负责、现在怎样（升级时被改过状态的写出升级前的状态）、"
+        "发生了什么、凭什么。引用细到组件 `对象@版本#块/组件`，事件写成 `event:<事件 id>`。",
     "world_get_events":
         "取事件（GET /v1/world/objects/{object_id}/events）：subject_refs 含该对象或其组件、occurred_at 不早于 since "
         "的事件，按发生时刻升序，带迟记、被更正与被撤回关系、代记信息与产生它的动作。升级过的对象，事件跨两个版本："
@@ -88,14 +81,12 @@ DESCRIPTIONS = {
 }
 # 事件检索（#201，ADR-0012）：不在契约的 Agent 面上，查询参数与 HTTP 面同名。
 FIND_EVENTS = (
-    "事件检索（GET /v1/world/events；锁版契约之外的读接口）：跨对象查事件，每条与取事件同一个样子（迟记、被更正与被"
-    "撤回关系、代记信息、产生它的动作）。筛选都可以不给、可以组合：category（meeting、review、delivery、acceptance、"
-    "other、correction）、occurred_from 与 occurred_to（发生时刻的起止，带时区，两端都含）、subject（对象 id，含它的"
-    "组件；给了时迟记按它算，与取事件逐条相同）、principal（记录者的 principal id）、on_behalf_of（被代记的人的 "
-    "principal id）、cites（一条事件，写事件 id 或 event:<事件 id>：取它本身、content.refs 引用了它的事件、"
-    "supersedes_event_id 指向它的事件——更正它的外部事件与撤回它的门事件、生命周期事件，只看一层；会后另记的补充、更正"
-    "和原会议事件一次取全）、q（content.text 里的子串，原样匹配，区分大小写）。按发生时刻升序；返回 items 与 "
-    "next_cursor，limit 每页条数（默认 50，最多 100），next_cursor 不为空时原样作 cursor 取下一页。")
+    "事件检索（GET /v1/world/events；锁版契约之外的读接口）：跨对象查事件，每条与取事件同一个样子。按发生时刻升序；"
+    "返回 items 与 next_cursor，next_cursor 不为空时原样作 cursor 取下一页，limit 每页默认 50、最多 100。筛选都可以"
+    "不给、可以组合：category（meeting、review、delivery、acceptance、other、correction）、occurred_from 与 "
+    "occurred_to（带时区，两端都含）、subject（对象 id，含它的组件）、principal（记录者）、on_behalf_of（被代记的人）、"
+    "cites（事件 id 或 event:<事件 id>：取它本身、content.refs 引用它的、supersedes_event_id 指向它的，只看一层；"
+    "会后的补充、更正和原会议事件一次取全）、q（content.text 里的子串，原样匹配，区分大小写）。")
 _EVENT_ID = {"type": "string", "pattern": f"^(?:event:)?(?i:{_UUID})$", "maxLength": 42,
              "description": "事件 id，或引用形式 event:<事件 id>"}
 # 锁版契约之外的读（ADR-0012）：不在登记的 agent_face 里，只在 0.3 的面上；只读凭证也有。事件检索见上，等我记的门见
@@ -151,15 +142,11 @@ BEYOND: dict[str, tuple[str, dict[str, Any]]] = {
         _schema({"principal": {**_OBJECT_ID, "description": "要看的那个人（人）的主体 id"}}, ["principal"])),
     "world_get_roster": (
         "名册（GET /v1/world/roster，锁版契约之外的读）：本公司现在有哪些域、哪些人和 Agent、谁在哪个域持什么角色，"
-        "一次读全、不分页。返回 domains（domain_id、name、activation：installed 带策略版本与摘要；missing 表示这个域"
-        "还没装激活策略，按域判权的动作在这个域里都做不了，例如建对象和修订；按 scope 判权的动作不受影响，"
-        "例如记外部事件）、principals（principal_id、principal_type、display_name、standing：effective "
-        "有生效角色，no_role 没有，inactive 已停用）、assignments（谁 principal、在哪个域 domain、什么角色 role、到期时间 "
-        "valid_to，null 不到期，与 status）、判定时刻 as_of 与这一片的摘要 digest。筛选都可以不给：domain_id 只看一个域，"
-        "principal_id 只看一个主体，点了名的主体不论处境都列出，都给时取交集，不是本公司的 id 答 404；status 默认 current，"
-        "只给生效的指派与有生效角色的主体，all 另给已撤（revoked）、到期（expired）、未生效（scheduled）、主体停用"
-        "（suspended）的指派与没有生效角色的主体。回答「某个域现在谁持什么角色」带 domain_id 查。名册只读，不表示调用者"
-        "有权改它；不含邮箱、凭证与代记委托。",
+        "一次读全、不分页。名册只读，不表示调用者有权改它；不含邮箱、凭证与代记委托。回答「某个域现在谁持什么角色」带 "
+        "domain_id 查。筛选都可以不给：domain_id 只看一个域，principal_id 只看一个主体，都给时取交集，不是本公司的 id "
+        "答 404；status 默认 current，只给生效的指派与有生效角色的主体，all 另给已撤、到期、未生效、主体停用的指派与没有"
+        "生效角色的主体。返回 domains、principals、assignments、判定时刻 as_of 与摘要 digest；域的 activation 为 missing "
+        "时，按域判权的动作（建对象、修订）在这个域里都做不了，按 scope 判权的（记外部事件）不受影响。",
         _schema({"domain_id": {**_OBJECT_ID, "description": "域 id：只看这个域的指派与持有人"},
                  "principal_id": {**_OBJECT_ID, "description": "主体 id：只看这个人或 Agent 的指派"},
                  "status": {"type": "string", "enum": ["current", "all"],

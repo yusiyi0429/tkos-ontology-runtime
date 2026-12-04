@@ -15,6 +15,7 @@ description: 用 world 回答经营问题、查对象和事件。用户问到公
 | 某个对象最近发生了什么 | `world_get_events`（`since` 带时区） |
 | 最近开了什么会、某段时间发生了什么 | `world_find_events`，不用先找对象（见「查事件」） |
 | 这场会后来补了什么、改了什么 | `world_find_events`，`cites` 填会议事件 id（见「查事件」） |
+| 有哪些域、谁在哪个域持什么角色、某人有没有角色 | `world_get_roster`（见「查名册」） |
 | 本人这几天的进展 | 照 `world-connect` 的「本人这几天的进展」拼 |
 | 记一件事：开会定了什么、评审、交付、验收 | 起草外部事件 → 给用户看 → 按 `world-record` 记（见「记一件事」） |
 | 请某人过一道门（发起请求） | 起草一条「请求」外部事件：`category` 写 `other`，正文首行 `【请求】<门的显示名> <对象 id>@<版本> 截止 <日期>`，`subject_refs` 钉那一版 → 给用户看 → 按 `world-record` 记 |
@@ -37,13 +38,13 @@ description: 用 world 回答经营问题、查对象和事件。用户问到公
 
 `world_find_events` 跨对象查事件，每条和 `world_get_events` 返回的一样。它在锁版契约之外。按单个对象取事件仍用 `world_get_events`。
 
-- 最近开了什么会、某段时间发生了什么：`category` 填 `meeting`（不限会议就不填），`occurred_from` 填起点，带时区，可加 `occurred_to`。要缩小范围，加 `q`（`content.text` 里的子串，原样匹配，区分大小写，中文不分词，用短词）或 `subject`（对象 id，只取挂在它或它的组件上的）。
-- 这场会后来补了什么、改了什么：`cites` 填会议事件 id（或 `event:<事件 id>`），从上一条的结果或取上下文 Markdown 里拿。一次取回三样：原事件、`content.refs` 里引用它的补充、`supersedes_event_id` 指向它的更正。这一查只给 `cites`：别的筛选照样生效，带上 `category` 会把更正（类别 `correction`）筛掉。只看一层，补充的补充、更正的更正要按那一条再查。回答时分清原事件、补充与更正，更正过的以更正为准。
+- 最近开了什么会、某段时间发生了什么：`category` 填 `meeting`（不限会议就不填），`occurred_from` 填起点，带时区，可加 `occurred_to`。要缩小范围，加 `q`（`content.text` 里的子串，原样匹配，区分大小写，中文不分词，用短词）或 `subject`（对象 id，只取挂在它或它的组件上的）。给了 `subject` 时，每条是不是迟记按这个对象算，和对它调 `world_get_events` 逐条相同。
+- 这场会后来补了什么、改了什么：`cites` 填会议事件 id（或 `event:<事件 id>`），从上一条的结果或取上下文 Markdown 里拿。一次取回三样：原事件、`content.refs` 里引用它的补充、`supersedes_event_id` 指向它的事件（更正它的外部事件，撤回它的门事件或生命周期事件）。这一查只给 `cites`：别的筛选照样生效，带上 `category` 会把更正（类别 `correction`）筛掉。只看一层，补充的补充、更正的更正要按那一条再查。回答时分清原事件、补充与更正，更正过的以更正为准。
 - 结果按发生时刻升序；`next_cursor` 不为空就原样作 `cursor` 接着取，最近的在后面几页。
 
 ## 回答
 
-1. 对找到的对象调 `world_get_context`，`question` 填用户的原话。返回的 Markdown 开头是「六问指引」，按问题给了出处；`coverage` 里六问（`why` 为什么、`what` 做什么、`who` 谁负责、`now` 现在怎样、`happened` 发生了什么、`basis` 凭什么）各有 `answered` 与 `gap`。
+1. 对找到的对象调 `world_get_context`，`question` 填用户的原话。返回的 Markdown 开头是「六问指引」，按问题给了出处；`coverage` 里六问（`why` 为什么、`what` 做什么、`who` 谁负责、`now` 现在怎样、`happened` 发生了什么、`basis` 凭什么）各有 `answered` 与 `gap`。从有门对象（战略、长期目标、周期目标、Mission）出发时，指引后面先是「形成时带入」：待带入的问题；周期目标另带最近一次已确认的公司复盘与本单元有效的长期目标。这一段不被预算裁剪。
 2. 先一句结论，再列要点。每条要点后面标出处：对象、块、组件写成 `对象@版本#块/组件`，事件写成 `event:<事件 id>`。用户没要时出处可以收在末尾。
 3. 问「为什么」时按主干逐层答：Mission、周期目标、长期目标、公司级长期目标、责任单元、战略、公司，每层至少一句，说这一层为什么要有这个对象，各引该层的定义类块或其中的组件（取上下文 Markdown「为什么」一节已按层列好）。某层在上下文里没有定义，写「该层无定义」并引显示为空的那个块。不要跳层，也不要只引最近两三层。战略层引战略块里对这个对象最贴切的组件（主线、阶段路径或关键控制点）与责任结构里本单元那一行；公司层引企业身份块（长期愿景或长期身份）。第 2 步的一句结论照旧放在最前。
 4. 用户问的那一问 `answered` 为 `false` 时，直接说「本体里还没有」，并给出 `gap` 的原因，不要用常识或别的资料补。
@@ -52,7 +53,7 @@ description: 用 world 回答经营问题、查对象和事件。用户问到公
    - 还是草稿、待确认的内容；
    - 状态快照：只代表写它的人或 Agent 在 `as_of` 那个时刻的说法，读侧标为未经确认。
 6. 时刻换成本地时区（例如 `10/9 16:28`）。
-7. 只问一个对象「现在怎样」时，取上下文就够；要列多个对象的状态，逐个 `world_get_object` 看生命周期与 `records.latest_state`。
+7. 只问一个对象「现在怎样」时，取上下文就够；要列多个对象的状态，逐个 `world_get_object` 看生命周期与 `records.latest_state`。`records.open_issues` 是以它为主受影响对象、还没处置的问题，各带 `issue_ref` 与状态。
 8. 对象是 0.3 的，状态与 `upgraded_from` 按下一节说。
 
 ## 0.2 与 0.3
@@ -60,7 +61,7 @@ description: 用 world 回答经营问题、查对象和事件。用户问到公
 一个 scope 原地升级到 world/0.3 之前全是 0.2，之后全是 0.3。对象是哪一版，看 `world_get_object` 返回的 `protocol.contract_version`，或列对象每一项的 `contract_version`。0.3 的对象回答时注意：
 
 - **状态**：0.3 没有「已交付」「调整中」，也就没有「待验收」。Task、Activity 是未指派、已指派、进行中、已关闭、已取消；Mission 是草稿、已承诺、已成立、进行中、已关闭、已取消。已关闭就是完成了：Task、Mission 由对象 DRI 本人带证据确认完成，Activity 交付即关闭。有人问哪些在等验收，照这一条说明。
-- **`upgraded_from`**：生命周期里它不为 `null`，说明升级时对象停在 0.2 的「已交付」或「调整中」，按对照表换成了现在的状态，之后还没有新的进展。回答时两个状态都说，出处写 `event:<upgraded_from.event_id>`：
+- **`upgraded_from`**：生命周期里它不为 `null`，说明升级时对象停在 0.2 的「已交付」或「调整中」，按对照表换成了现在的状态，之后还没有新的进展。它写着升级前的契约版本、0.2 的状态与中文名，以及推出那个状态的事件。回答时两个状态都说，出处写 `event:<upgraded_from.event_id>`：
   - Task、Mission，已交付 → 进行中：「升级前已交付，等 DRI 确认完成」；
   - Task、Mission，调整中 → 进行中：「升级前被退回在改，改完由 DRI 确认完成」；
   - Activity，已交付 → 已关闭：「升级前已交付；0.3 里交付即完成」；
@@ -69,6 +70,17 @@ description: 用 world 回答经营问题、查对象和事件。用户问到公
   取上下文的 Markdown 在「现在怎样」里已经写出升级前的状态，可以照引。
 - **计划变了什么**：`world_get_object` 的 `business` 里，Mission 的 `baseline` 是基线（最近一次立项确认、再确认或一轮写回钉住的版本），`changes` 是 Mission 计划与 Task 全景相对它新增、删除、改写的组件；Task 的 `plan_confirmation` 说 Task 计划是草稿还是已确认，`changes` 是相对确认版的变化；Task 的 `pending_change` 不为 `null`，说明工作结果或验收标准改过、还在等 Mission DRI 确认，这时 Task 还不能确认完成。`changes` 只列组件，块的文字改了不列。
 - **事件**：升级过的对象，事件跨两个版本。升级前记的照 0.2 的种类给出（交付 `deliver`、验收通过 `accept`、退回 `reject`），那是升级前的历史，照实说，不要说成现在还在等验收。
+
+## 查名册
+
+`world_get_roster` 一次读全本公司的域、人和 Agent、角色指派，不分页。它在锁版契约之外，只读，也不表示用户有权改名册。名册里没有邮箱、凭证和代记委托。
+
+- 问某个域现在谁持什么角色：带 `domain_id`。问某个人或 Agent 在哪些域有角色：带 `principal_id`，点了名的主体不论处境都会列出。两个都给取交集。id 不是本公司的，返回 404。
+- `status` 默认 `current`，只给生效的指派和有生效角色的主体。问以前谁有过、什么时候到期、为什么没角色时用 `all`，另给已撤（`revoked`）、到期（`expired`）、未生效（`scheduled`）、主体停用（`suspended`）的指派和没有生效角色的主体。
+- `domains` 每项有 `domain_id`、`name` 和 `activation`：`installed` 带激活策略的版本与摘要；`missing` 说明这个域还没装激活策略，按域判权的动作（建对象、修订）在这个域里都做不了，按 scope 判权的（记外部事件）不受影响。用户在这个域办事被拒时，照这一条讲原因。
+- `principals` 每项有 `principal_id`、`principal_type`、`display_name` 和 `standing`：`effective` 有生效角色，`no_role` 没有，`inactive` 已停用。
+- `assignments` 每项说谁（`principal`）在哪个域（`domain`）持什么角色（`role`），`valid_to` 是到期时间，`null` 不到期，另有 `status`。
+- 回答时写名字，不只写 id；注明判定时刻 `as_of`。
 
 ## 记一件事
 

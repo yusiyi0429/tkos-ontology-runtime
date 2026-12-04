@@ -1,5 +1,6 @@
 """邮箱加密码登录（ADR-0017 决定二，#262）与用飞书登录（ADR-0023，迁移 0065）：远程 MCP 的授权服务经这里读写账号、授权码与凭证。
 飞书登录时库核不了飞书身份（App Secret 在 API 进程），它只要求身份出自一次 start 存下、没用过的 state。
+「第一次使用」（ADR-0022 决定六，迁移 0072）在这里存下申请、交回配对码；申请变成账号在结构核心开通登录那一步。
 
 密码在这里用 scrypt 拉长（OWASP 参数 N=2^17、r=8、p=1），库里只存盐、参数与派生键的 SHA-256；每一步都调迁移 0044（0056 改了其中两个、加了吊销，0057 加了非回环跳转的确认）的
 SECURITY DEFINER 入口，由库在一个事务里核派生键、一次性邀请码、票据或授权码，应用角色自己签不出凭证。
@@ -20,6 +21,7 @@ from psycopg_pool import PoolTimeout
 
 from . import db
 from .errors import GovernedError
+from .world_structure_models import PAIRING_ALPHABET, pairing_digest
 
 PARAMS = "scrypt:17:8:1"
 # 至少 8 个字符（本人 10/28 定：15 位强制没必要）。NIST SP 800-63B-4 对单因素密码要 15 位，这里不满足；靠黑名单、
@@ -84,6 +86,19 @@ def setup(invite_code: str, password: str, host: str) -> dict:
     salt = secrets.token_hex(16)
     return _call("gov_login_setup", _digest(invite_code.strip()), salt, PARAMS, derive(password, salt, PARAMS),
                  requester(host))
+
+
+def enroll(email: str, password: str, host: str) -> dict:
+    """「第一次使用」：存下邮箱（已规范化）、盐与派生键，交回配对码（XXXX-XXXX-XXXX）与到期时刻。库里只有配对码的摘要；
+    摘要撞了库答 ENROLL_UNAVAILABLE，换一个码再试一次。不看邮箱有没有账号。"""
+    salt = secrets.token_hex(16)
+    key = derive(password, salt, PARAMS)
+    for _ in range(2):
+        code = "".join(secrets.choice(PAIRING_ALPHABET) for _ in range(12))
+        result = _call("gov_login_enroll", email, salt, PARAMS, key, pairing_digest(code), _digest(f"enroll:{host}"))
+        if result.get("error") != "ENROLL_UNAVAILABLE":
+            break
+    return result if "error" in result else {**result, "pairing_code": f"{code[:4]}-{code[4:8]}-{code[8:]}"}
 
 
 def check(email: str, password: str, host: str) -> dict:

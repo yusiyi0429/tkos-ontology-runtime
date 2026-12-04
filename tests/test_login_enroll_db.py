@@ -5,18 +5,20 @@
 变量不变。
 
 后半是经结构核心开通登录的完整流程，在 provision.py 按 0.3 供给、装了默认结构策略的随机 scope 上（同
-tests/test_world_structure_db.py）：加人带登录后本人用自己的密码登得进；给已有的人开通；申请不对、这人有过凭证或账号、
+tests/test_world_structure_db.py）：在「第一次使用」页拿码、加人带登录后，本人用自己的密码登得进；给已有的人开通；申请不对、这人有过凭证或账号、
 邮箱已有账号时整个变更回滚、已有账号不动；不在记下这一步的变更里调写库入口什么都不写；本人经结构接口开通要策略里有
 open_login。
 
 会动全站状态的（500 条上限、清理、限流）都在最后回滚的事务里做，不留行。盐与派生键用形状合法的假值：库只核形状；只有
-真要登录的用例按真密码派生。
+真要登录的那个用例走页面、按真密码派生。
 """
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
+import re
 import secrets
 from types import SimpleNamespace
 import time
@@ -184,12 +186,11 @@ def _email() -> str:
     return f"synthetic-{uuid4().hex[:12]}@example.test"
 
 
-def _enrolled(email: str, *, password: str | None = None) -> str:
-    """像「第一次使用」页那样留一条申请（应用角色），交回配对码。给了密码就按真密码派生，否则用假键。"""
-    code, salt = _code(), secrets.token_hex(16)
-    key = KEY if password is None else login_accounts.derive(password, salt, PARAMS)
+def _enrolled(email: str) -> str:
+    """像「第一次使用」页那样留一条申请（应用角色，假键），交回配对码。"""
+    code = _code()
     with _app() as conn:
-        assert "expires_at" in _enroll(conn, email, pairing=pairing_digest(code), salt=salt, key=key)
+        assert "expires_at" in _enroll(conn, email, pairing=pairing_digest(code))
     return f"{code[:4]}-{code[4:8]}-{code[8:]}".lower()  # 本人照页面抄的样子，大小写不论
 
 
@@ -230,9 +231,22 @@ def _refused(world, change: dict, reason: str) -> GovernedError:
 
 
 @pytest.mark.owner
-def test_a_person_added_with_a_login_logs_in_with_the_password_they_chose(world, monkeypatch):
-    a, email = world.a, _email()
-    code = _enrolled(email, password=PASSWORD)
+def test_a_person_who_enrolled_on_the_page_logs_in_with_the_password_they_chose(world, monkeypatch, request):
+    from fastapi.testclient import TestClient
+    from starlette.applications import Starlette
+
+    from memory_service_runtime.governed.oauth_routes import routes
+
+    a, email, public = world.a, _email(), "http://127.0.0.1:8050"
+    monkeypatch.setenv("DATABASE_URL", os.environ["APP_DATABASE_URL"])  # 页面与登录用应用角色；控制面另走迁移所有者
+    db._close_pool()
+    request.addfinalizer(db._close_pool)
+    host = "synthetic-" + uuid4().hex
+    client = TestClient(Starlette(routes=routes(public)), base_url=public, client=(host, 1), follow_redirects=False)
+    form = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', client.get("/oauth/enroll").text))
+    page = client.post("/oauth/enroll", data={**form, "email": email.upper(), "password": PASSWORD, "again": PASSWORD})
+    assert page.status_code == 200, page.text
+    code = html.unescape(re.search(r'<p class="pairing">([^<]+)</p>', page.text).group(1))
     before = _footprint(a)
     result = _apply(a, change=_intent(_newcomer(world, {"email": email.upper(), "pairing_code": code,
                                                         "read_only": True})), reason="新同事入职，开通只读登录")
@@ -253,16 +267,10 @@ def test_a_person_added_with_a_login_logs_in_with_the_password_they_chose(world,
     assert {key: event["detail"][key] for key in ("principal_id", "account_id", "access_level")} == {
         "principal_id": newcomer, "account_id": str(account["account_id"]), "access_level": "read"}
 
-    monkeypatch.setenv("DATABASE_URL", os.environ["APP_DATABASE_URL"])
-    db._close_pool()
-    try:
-        host = "synthetic-" + uuid4().hex
-        checked = login_accounts.check(email, PASSWORD, host)
-        assert [(item["scope_id"], item["display_name"], item["access_level"]) for item in checked["scopes"]] == [
-            (a["scope_id"], "Synthetic newcomer", "read")]
-        assert login_accounts.check(email, PASSWORD + " wrong", host) == {"error": "LOGIN_FAILED"}
-    finally:
-        db._close_pool()
+    checked = login_accounts.check(email, PASSWORD, host)
+    assert [(item["scope_id"], item["display_name"], item["access_level"]) for item in checked["scopes"]] == [
+        (a["scope_id"], "Synthetic newcomer", "read")]
+    assert login_accounts.check(email, PASSWORD + " wrong", host) == {"error": "LOGIN_FAILED"}
 
 
 @pytest.mark.owner

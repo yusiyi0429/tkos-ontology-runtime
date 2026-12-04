@@ -1,7 +1,8 @@
 """world 自己的 OAuth 授权服务与登录页（ADR-0017 决定二，#262）。只在设了 WORLD_PUBLIC_URL 时挂进 API。
 
 授权、发令牌、客户端注册与授权服务元数据用 mcp 库的处理器（PKCE、跳转地址、客户端核对都在那里）；本模块是它要的
-provider，加上三张页：登录（/oauth/login）、凭邀请码设密码（/oauth/setup）、改密码（/oauth/password）。
+provider，加上四张页：登录（/oauth/login）、凭邀请码设密码（/oauth/setup）、改密码（/oauth/password）、第一次使用
+（/oauth/enroll，ADR-0022 决定六：填邮箱、设密码，拿一个配对码交给管理员，管理员加人时带上它开通登录）。
 - /authorize 核过客户端与跳转地址后转到登录页，待办的授权参数放在查询串与表单的隐藏字段里；落授权码时库再核一次
   客户端与跳转地址，所以改隐藏字段只会让自己的登录失败。
 - 发出的令牌就是一枚 world 凭证，不过期（ADR-0028），没有刷新令牌。同一人经同一 client 再登录，库在同一事务里吊销这个 client
@@ -10,7 +11,7 @@ provider，加上三张页：登录（/oauth/login）、凭邀请码设密码（
   1–65535、无前导零），其余部分逐字一致；localhost 与别的地址照旧逐字比；没登记跳转地址的客户端哪儿都跳不了。令牌交换仍按授权时实际用的地址逐字核对（库做）。
 - /revoke（RFC 7009）只吊销呈交的这一枚，且须是这个 client 领的；未知、已吊销或别人的令牌也答 200。public client
   不带 client_secret（元数据的吊销认证方式含 none），CORS 同 /token。控制面 revoke-credential 照旧可用。
-- 登录、设密码、选公司页只有表单（本人 2026-11-09 定，ADR-0017 补记）。跳转地址不是本机的（回环 IP 字面量与 localhost 之外），
+- 登录、设密码、第一次使用、选公司页只有表单（本人 2026-11-09 定，ADR-0017 补记）。跳转地址不是本机的（回环 IP 字面量与 localhost 之外），
   密码对了、选好 scope 以后先出确认页，写明发起请求的客户端（客户端自报的名字）和授权码要送到的 scheme://host[:port]，
   本人点“允许”才落授权码（#311）：库把待办请求绑在一张一次性的确认票据上，落码时逐项核对（迁移 0057）；点“拒绝”
   不跳往那个地址（RFC 9700 §4.11.2：不可信的跳转地址不自动跳转），只在本页说已拒绝。
@@ -46,7 +47,7 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, Re
 from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE, RequestBodyLimitMiddleware
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from mcp.shared.inbound import MCP_PROTOCOL_VERSION_HEADER
-from pydantic import AnyUrl
+from pydantic import AnyUrl, TypeAdapter, ValidationError
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -54,6 +55,7 @@ from starlette.routing import Route, request_response
 
 from . import feishu_login, login_accounts
 from .errors import GovernedError
+from .world_structure_models import Email
 
 CSRF = "world_login_csrf"
 METADATA_PATH = "/.well-known/oauth-authorization-server"
@@ -336,6 +338,8 @@ a:hover{text-decoration-color:currentColor}
 color:var(--bad);background:var(--bad-bg);border-radius:10px}
 .alert-title{display:block;font-weight:600}
 .sheet>p+p{margin-top:8px}
+.pairing{margin-bottom:16px;padding:16px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+font-size:28px;font-weight:700;letter-spacing:.08em;background:var(--raised);border-radius:12px;user-select:all}
 @media (max-width:519px){body{display:block;background:var(--surface)}.frame{max-width:none;padding:0 20px 48px}
 .bar{justify-content:flex-start;margin:0}.sheet{border:0;border-radius:0;padding:16px 0 0}h1{font-size:22px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}"""
@@ -387,6 +391,7 @@ def _error(message: str | None, detail: str = "") -> str:
 async def _login_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200,
                       detail: str = "") -> HTMLResponse:
     setup = f"/oauth/setup?{urlencode(pending)}" if pending else "/oauth/setup"
+    enroll = f"/oauth/enroll?{urlencode(pending)}" if pending else "/oauth/enroll"
     feishu = ""
     if feishu_login.settings() is not None:
         start = f"/oauth/feishu/start?{urlencode(pending)}" if pending else "/oauth/feishu/start"
@@ -396,7 +401,7 @@ async def _login_form(pending: dict[str, str], csrf: str, message: str | None = 
 <div class="field"><label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required></div>
 <div class="field"><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
 <div class="actions"><button class="{"secondary" if feishu else "primary"}" type="submit">登录</button></div></form>
-<p class="links"><a href="{html.escape(setup)}">用管理员给的邀请码设密码</a><span aria-hidden="true">·</span><a href="/oauth/password">改密码</a></p>"""
+<p class="links"><a href="{html.escape(enroll)}">第一次使用</a><span aria-hidden="true">·</span><a href="{html.escape(setup)}">用管理员给的邀请码设密码</a><span aria-hidden="true">·</span><a href="/oauth/password">改密码</a></p>"""
     return _page("登录", body, csrf, status)
 
 
@@ -566,6 +571,57 @@ async def setup(request: Request) -> Response:
     return await _signed_in(request, pending, checked_in, csrf)
 
 
+_EMAIL = TypeAdapter(Email)
+_ENROLL_FAILED = {"LOGIN_RATE_LIMITED": "试得太频繁了，过一分钟再来。",
+                  "ENROLL_UNAVAILABLE": "现在办不了，过一会儿再试，或者找管理员。"}
+
+
+async def _enroll_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
+    login = f"/oauth/login?{urlencode(pending)}" if pending else "/oauth/login"
+    body = f"""{_error(message)}<form method="post" action="/oauth/enroll">{_hidden({**pending, "csrf": csrf})}
+<div class="field"><label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required></div>
+<div class="field"><label for="password">密码</label>
+<input id="password" name="password" type="password" autocomplete="new-password" required aria-describedby="password-hint">
+<p class="hint" id="password-hint">至少 8 个字符</p></div>
+<div class="field"><label for="again">再输一遍</label><input id="again" name="again" type="password" autocomplete="new-password" required></div>
+<div class="actions"><button class="primary" type="submit">拿配对码</button></div></form>
+<p class="links"><a href="{html.escape(login)}">已有账号，去登录</a></p>"""
+    return _page("第一次使用", body, csrf, status)
+
+
+async def enroll(request: Request) -> Response:
+    """第一次使用：填邮箱、设密码，拿一个 7 天有效的配对码交给管理员。不看这个邮箱有没有账号，页面不当探测器。"""
+    if request.method == "GET":
+        return await _enroll_form(_pending(request.query_params), secrets.token_urlsafe(24))
+    checked = await _csrf_ok(request)
+    if checked is None:
+        return await _enroll_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
+    form, csrf = checked
+    pending, password = _pending(form), str(form.get("password", ""))
+    try:
+        email = _EMAIL.validate_python(str(form.get("email", "")))
+    except ValidationError:
+        return await _enroll_form(pending, csrf, "邮箱格式不对。", 400)
+    if password != str(form.get("again", "")):
+        return await _enroll_form(pending, csrf, "两次输的密码不一样。", 400)
+    problem = login_accounts.password_problem(password, email)
+    if problem:
+        return await _enroll_form(pending, csrf, problem, 400)
+    try:
+        result = await _off_loop(login_accounts.enroll, email, password,
+                                 request.client.host if request.client else "unknown")
+    except GovernedError:
+        return await _enroll_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    if "error" in result:
+        return await _enroll_form(pending, csrf, _ENROLL_FAILED.get(result["error"], _ENROLL_FAILED["ENROLL_UNAVAILABLE"]),
+                                  400)
+    login = f"/oauth/login?{urlencode(pending)}" if pending else "/oauth/login"
+    body = f"""<p class="pairing">{html.escape(result["pairing_code"])}</p>
+<p>7 天内有效。管理员把你加进公司后，回登录页用这个邮箱和密码登录。</p>
+<p class="links"><a href="{html.escape(login)}">回登录页</a></p>"""
+    return _page("把配对码交给管理员", body, csrf)
+
+
 def _password_form(csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
     body = f"""{_error(message)}<form method="post" action="/oauth/password">{_hidden({"csrf": csrf})}
 <div class="field"><label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required></div>
@@ -684,7 +740,7 @@ class _QueryOffTheLog:
 
 
 def routes(public_url: str) -> list[Route]:
-    """挂进 API 的路由：mcp 库的授权服务（元数据、/authorize、/token、/register）、本模块的 /revoke、三张页、确认页与飞书登录。"""
+    """挂进 API 的路由：mcp 库的授权服务（元数据、/authorize、/token、/register）、本模块的 /revoke、四张页、确认页与飞书登录。"""
     public = public_url.rstrip("/")
     _SETTINGS["https"] = public.startswith("https://")
     # issuer 按 RFC 8414 逐字比对：AnyUrl 会给没有路径的地址补结尾斜杠，和受保护资源元数据里的地址对不上；
@@ -714,5 +770,6 @@ def routes(public_url: str) -> list[Route]:
             Route("/oauth/login/consent", consent, methods=["POST"]),
             Route("/oauth/setup", setup, methods=["GET", "POST"]),
             Route("/oauth/password", change_password, methods=["GET", "POST"]),
+            Route("/oauth/enroll", enroll, methods=["GET", "POST"]),
             Route("/oauth/feishu/start", feishu_start, methods=["GET"]),
             Route(feishu_login.CALLBACK_PATH, _QueryOffTheLog(), methods=["GET"])]

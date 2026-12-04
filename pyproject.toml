@@ -96,7 +96,8 @@ layers = [
     : world_v03_models : world_v03_profile : world_v03_registry : world_v03_registry_check \
     : world_structure_models : world_app_sources_models : world_app_source_corrections_models : world_company_context_models \
     : world_app_source_notifications_models : world_app_source_runs_models : world_app_source_observability_models \
-    : task_writeback_models \
+    : task_writeback_models : world_app_tasks_models : world_app_personal_models : world_app_requests_models \
+    : world_service_candidates_models \
     : artifacts : checkpoints : evidence : profile : world_client : world_event_subjects : world_context_pack_index \
     : feishu_source_notifications : world_source_services \
     : world_app_common : world_app_requests : world_app_source_history : world_app_source_notifications \

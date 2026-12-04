@@ -28,3 +28,14 @@
 # #20 飞书 OAuth 回跳：路由一直直接回 HTMLResponse（text/html），旧契约按默认写成 application/json 是错的。现在由
 # response_class=HTMLResponse 声明 text/html，响应本身没变。
 2026-12-04 #20 GET /v1/world-app/source-notifications/oauth/callback removed the media type `application/json` for the response with the status `200`
+
+# #20 给对话应用的 Task 改动、个人操作、工作项读结果、服务来源候选补响应模型：这七个接口原来的响应 schema 是 {}，现在是按分支
+# 拆的 anyOf/oneOf。oasdiff 把「往 anyOf/oneOf 里加成员」算成破坏性，响应内容没变（有库测试里这一组 651 条响应逐条比过，
+# 除键序外一致；没走到的分支用纯函数造输出校验过）。
+2026-12-04 #20 POST /v1/world-app/personal-actions/actions added `#/components/schemas/PersonalActionResult, #/components/schemas/PersonalActionUnavailable` to the response body `oneOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world-app/personal-actions/verify added `#/components/schemas/PersonalActionNotRecorded, #/components/schemas/PersonalActionVerified` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world-app/service-candidates/{event_id}/prepare added `#/components/schemas/ServiceCandidateReused, #/components/schemas/ServiceCandidateNeedsClarification, #/components/schemas/ServiceCandidateCardOnly, #/components/schemas/ServiceCandidatePrepared` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world-app/task-changes/actions added `#/components/schemas/AppTaskChangeResult, #/components/schemas/AppTaskChangeUnavailable` to the response body `oneOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world-app/task-changes/prepare added `#/components/schemas/AppStateChangeCard, #/components/schemas/AppComponentChangeCard, #/components/schemas/AppDependencyChangeCard, #/components/schemas/AppUnresolvedChangeCard` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 POST /v1/world-app/task-changes/verify added `#/components/schemas/SourceTaskNotRecorded, #/components/schemas/SourceTaskVerified` to the response body `anyOf` list for the response status `200`
+2026-12-04 #20 GET /v1/world-app/work-items/{item_id}/result added `#/components/schemas/WorkItemVerification, #/components/schemas/WorkItemSourceVerification` to the response body `anyOf` list for the response status `200`

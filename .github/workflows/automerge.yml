@@ -126,7 +126,7 @@ jobs:
           fi
           nums=$(printf '%s' "$refs" | jq -r --arg repo "$GH_REPO" '.closingIssuesReferences[]
             | select((.repository.owner.login + "/" + .repository.name | ascii_downcase) == ($repo | ascii_downcase))
-            | .number') || nums=""
+            | .number') || { echo "::warning::读不懂 #$PR 关联的 issue，没有关，请手动处理。"; nums=""; }
           for n in $nums; do
             if ! printf '%s' "$n" | grep -Eq '^[0-9]+$'; then
               echo "::warning::#$PR 关联的 issue 编号「${n}」不认得，跳过。"

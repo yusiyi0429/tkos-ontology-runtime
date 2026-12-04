@@ -47,7 +47,8 @@ def ref(number: int, repo: str = REPO) -> dict:
     return {"number": number, "repository": {"name": name, "owner": {"login": owner}}}
 
 
-def run_step(tmp_path: Path, refs: list[dict], states: dict[int, str], **env: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+def run_step(tmp_path: Path, refs: list[dict], states: dict[int, str], pr_json: str | None = None,
+             **env: str) -> tuple[subprocess.CompletedProcess, list[str]]:
     if shutil.which("jq") is None:
         pytest.skip("本机没有 jq")
     bin_dir = tmp_path / "bin"
@@ -55,13 +56,14 @@ def run_step(tmp_path: Path, refs: list[dict], states: dict[int, str], **env: st
     gh = bin_dir / "gh"
     gh.write_text(FAKE_GH, encoding="utf-8")
     gh.chmod(0o755)
-    (tmp_path / "pr.json").write_text(json.dumps({"closingIssuesReferences": refs}), encoding="utf-8")
+    (tmp_path / "pr.json").write_text(pr_json or json.dumps({"closingIssuesReferences": refs}), encoding="utf-8")
     for number, state in states.items():
         (tmp_path / f"issue-{number}.json").write_text(json.dumps({"state": state}), encoding="utf-8")
     log = tmp_path / "gh.log"
     log.touch()
     result = subprocess.run(
-        ["bash", "-c", step()["run"]],
+        # 和 Actions 的默认 shell 一样带 -eo pipefail：哪条命令失败没接住，这里就会红
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step()["run"]],
         env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "STUB_DIR": str(tmp_path),
              "STUB_LOG": str(log), "GH_REPO": REPO, "PR": "37", **env},
         capture_output=True, text=True, check=False,
@@ -107,3 +109,15 @@ def test_lookup_or_close_failures_only_warn(tmp_path):
     result, calls = run_step(second, [ref(34), ref(35)], {34: "OPEN", 35: "OPEN"}, STUB_CLOSE_FAIL="34")
     assert result.returncode == 0, result.stderr
     assert closed(calls) == ["34", "35"] and "::warning::" in result.stdout
+
+    third = tmp_path / "view-fails"
+    third.mkdir()
+    result, calls = run_step(third, [ref(34), ref(35)], {35: "OPEN"})   # 没有 issue-34.json：查 #34 的状态失败
+    assert result.returncode == 0, result.stderr
+    assert closed(calls) == ["35"] and "::warning::" in result.stdout
+
+
+def test_unreadable_lookup_only_warns(tmp_path):
+    result, calls = run_step(tmp_path, [], {}, pr_json="不是 JSON")
+    assert result.returncode == 0, result.stderr
+    assert closed(calls) == [] and "::warning::" in result.stdout

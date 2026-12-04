@@ -12,23 +12,35 @@ MIGRATIONS = ROOT / "src/memory_service_app/migrations"
 SNAPSHOT = ROOT / "deploy/world-02/external-swap/snapshot-rows.sql"
 FIRST = "0057"   # 外接版换版套件起用之后的迁移；更早的在所有线上库里都已应用
 
-ADD_COLUMN = re.compile(r"ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)", re.IGNORECASE)
+# 一条 ALTER TABLE 可以一次加几列（0071 给 gov_oauth_clients 加了三列）：先取整条语句，再取其中每个 ADD COLUMN。
+ALTER_TABLE = re.compile(r"ALTER\s+TABLE\s+(\w+)\s+(.*?);", re.IGNORECASE | re.DOTALL)
+ADD_COLUMN = re.compile(r"\bADD\s+COLUMN\s+(\w+)", re.IGNORECASE)
 
 
 def added_columns():
     found = []
     for path in sorted(MIGRATIONS.glob("*.sql")):
         if path.name[:4] >= FIRST:
-            found += [(path.name, table, column) for table, column in ADD_COLUMN.findall(path.read_text(encoding="utf-8"))]
+            found += [(path.name, table, column) for table, body in ALTER_TABLE.findall(path.read_text(encoding="utf-8"))
+                      for column in ADD_COLUMN.findall(body)]
     return found
 
 
+def snapshot_expression(text: str, table: str) -> str:
+    """快照里这张表那一支的表达式；没有这一支就是空串。"""
+    match = re.search(rf"^\s*WHEN '{table}' THEN '(.*)'$", text, re.MULTILINE)
+    return match.group(1) if match else ""
+
+
 def test_there_are_added_columns_to_check():
-    assert ("0066_scope_company_name.sql", "gov_scopes", "company_name") in added_columns()
+    columns = added_columns()
+    assert ("0066_scope_company_name.sql", "gov_scopes", "company_name") in columns
+    assert {column for name, _, column in columns if name.startswith("0071_")} == {"source", "fetched_at", "cache_until"}
 
 
 def test_every_column_a_migration_adds_to_an_existing_table_is_left_out_of_the_row_snapshot():
     text = SNAPSHOT.read_text(encoding="utf-8")
     missing = [(name, table, column) for name, table, column in added_columns()
-               if f"WHEN '{table}' THEN 'to_jsonb(t) - ''{column}'''" not in text]
+               if not snapshot_expression(text, table).startswith("to_jsonb(t) - ")
+               or f"- ''{column}''" not in snapshot_expression(text, table)]
     assert not missing, missing

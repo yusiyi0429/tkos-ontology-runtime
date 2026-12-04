@@ -44,7 +44,8 @@ CONTROL_PLANE_TABLES = {
     "gov_world_context_pack_purges",
 }
 # SECURITY DEFINER entry points the API role may execute (0043 invite claim; 0044 login, ADR-0017;
-# 0056 OAuth token revocation; 0057 consent for non-loopback redirects, #311; 0065 Feishu login, ADR-0023).
+# 0056 OAuth token revocation; 0057 consent for non-loopback redirects, #311; 0065 Feishu login, ADR-0023;
+# 0071 Client ID Metadata Documents, #42).
 APP_FUNCTIONS = (
     "gov_claim_credential(text,text,text)",
     "gov_login_salt(text)", "gov_login_setup(text,text,text,text,text)", "gov_login_check(text,text,text,text)",
@@ -53,6 +54,7 @@ APP_FUNCTIONS = (
     "gov_oauth_revoke(text,text)",
     "gov_oauth_consent_prepare(text,uuid,text,text,boolean,text,text,text,text)",
     "gov_oauth_consent_allow(text,uuid,text,text,boolean,text,text,text,text)", "gov_oauth_consent_deny(text)",
+    "gov_oauth_cimd_upsert(text,jsonb,integer)", "gov_oauth_cimd_client(text)",
     "gov_login_change_password(text,text,text,text,text,text)",
     "gov_login_feishu_start(text,jsonb,text)", "gov_login_feishu_open(text,text)",
     "gov_login_feishu(text,text,text,text,text,text)",

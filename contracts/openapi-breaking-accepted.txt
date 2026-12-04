@@ -20,3 +20,7 @@
 2026-12-04 #20 POST /v1/task-writeback/actions added `#/components/schemas/TaskChangeResult, #/components/schemas/TaskChangeUnavailable` to the response body `oneOf` list for the response status `200`
 2026-12-04 #20 POST /v1/task-writeback/prepare added `#/components/schemas/StateChangeCard, #/components/schemas/ComponentChangeCard, #/components/schemas/DependencyChangeCard, #/components/schemas/UnresolvedChangeCard` to the response body `anyOf` list for the response status `200`
 2026-12-04 #20 POST /v1/task-writeback/verify added `#/components/schemas/TaskChangeNotRecorded, #/components/schemas/TaskChangeVerified` to the response body `anyOf` list for the response status `200`
+
+# #20 给 world-app 来源接口补响应模型：准备来源选择原来的响应 schema 是 {}，现在按 status 分三种（oneOf）。响应内容没变
+# （有库测试里这个接口 179 条响应逐条比过，三种都走到，除键序外一致）。
+2026-12-04 #20 POST /v1/world-app/sources/prepare added `#/components/schemas/SourcePermissionMissing, #/components/schemas/SourceHistoryRequiresConfirmation, #/components/schemas/SourceChoiceRequiresConfirmation` to the response body `oneOf` list for the response status `200`

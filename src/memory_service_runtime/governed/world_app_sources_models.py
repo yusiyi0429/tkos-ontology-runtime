@@ -22,6 +22,12 @@ INTERFACE_VERSION = "world-app-sources/0.1"
 Identifier = Annotated[StrictStr, Field(pattern=IDENTIFIER_PATTERN, max_length=200)]
 Fingerprint = Annotated[StrictStr, Field(pattern="^[0-9a-f]{64}$")]
 REFERENCE_PATTERN = r"^[a-z][a-z0-9+.-]*:[A-Za-z0-9._:/@%+~#?&=,-]+$"
+# 请求模型与响应模型共用的取值集合：请求里加了新值，回显它的响应跟着认，不会因为漏改变成 500。库里存的来源选择也按这几个
+# 集合读回（来源观测），删取值前先想到旧行。
+SourceAdapter = Literal["work-increment/0.1", "chat-task-handoff/0.1", "tianshu-meeting-v2.sample"]
+TianshuInstance = Literal["mvp", "demo", "formal", "preview", "tk"]
+PermissionKind = Literal["own_material", "source_owner_approval", "provider_grant"]
+VersionScope = Literal["selected_snapshot", "authorized_increments"]
 
 
 def safe_link(value: str) -> str:
@@ -50,10 +56,10 @@ class SourceModel(BaseModel):
 
 
 class SourceDescriptor(SourceModel):
-    adapter: Literal["work-increment/0.1", "chat-task-handoff/0.1", "tianshu-meeting-v2.sample"]
+    adapter: SourceAdapter
     source_id: Identifier
     locator: StrictStr = Field(min_length=1, max_length=2000)
-    instance: Literal["mvp", "demo", "formal", "preview", "tk"] | None = None
+    instance: TianshuInstance | None = None
 
     @field_validator("locator")
     @classmethod
@@ -68,7 +74,7 @@ class SourceDescriptor(SourceModel):
 
 
 class PermissionEvidence(SourceModel):
-    kind: Literal["own_material", "source_owner_approval", "provider_grant"]
+    kind: PermissionKind
     reference: StrictStr = Field(min_length=1, max_length=500)
 
     @field_validator("reference")
@@ -141,7 +147,7 @@ class SourceHistory(SourceModel):
 
 class SourceChoice(SourceModel):
     source: SourceDescriptor
-    version_scope: Literal["selected_snapshot", "authorized_increments"]
+    version_scope: VersionScope
     selected_snapshot: Identifier | None = None
     target_task_ids: list[UUID] = Field(default_factory=list, max_length=50)
     target_mission_ids: list[UUID] = Field(default_factory=list, max_length=50)
@@ -463,6 +469,12 @@ class VerificationError(ResponseModel):
     message: str
 
 
+SourceObservationStatus = Literal[TaskChangeStatus, "work_item_replaced", "committed_unverified_exact_submission",
+                                  "later_knowledge_requires_review", "source_authorization_changed",
+                                  "unverified_or_refused"]
+SourceEvidenceStatus = Literal["active", "superseded", "revoked", "unrecorded"]
+
+
 class SourceResult(ResponseModel):
     """一条来源导入的结果（world_app_sources_engine.source_result）。"""
     import_: SourceImportView = Field(alias="import")
@@ -473,10 +485,180 @@ class SourceResult(ResponseModel):
     decision_verification: DecisionNotRecorded | DecisionVerification = None
     fact_verification: FactVerification = None
     current_mission: dict[str, Any] = None
-    observation_status: Literal[TaskChangeStatus, "work_item_replaced", "committed_unverified_exact_submission",
-                                "later_knowledge_requires_review", "source_authorization_changed",
-                                "unverified_or_refused"] = None
+    observation_status: SourceObservationStatus = None
     known_task_receipt: dict[str, Any] = None
-    source_evidence_status: Literal["active", "superseded", "revoked", "unrecorded"]
+    source_evidence_status: SourceEvidenceStatus
     current_task: TaskRead = None
     verification_error: VerificationError = None
+
+
+# ---------------------------------------------------------------- world-app 来源接口的响应（#20）：字段顺序同 world_app_sources_routes
+# 拼 dict 的顺序。导入行、选择行、结果与上面来源服务的接口共用。
+
+class SourceSelectionEnvelope(ResponseModel):
+    selection: SourceSelectionView
+
+
+class SourceSelectionPage(ResponseModel):
+    items: list[SourceSelectionView]
+    next_cursor: str | None
+
+
+class SourceImportPage(ResponseModel):
+    items: list[SourceImportView]
+    next_cursor: str | None
+
+
+class SourceDestination(ResponseModel):
+    """准备来源选择时回显的去处；没选 Mission 时不给 target_mission_ids。"""
+    scope_id: str
+    audience: Literal["current_scope_members"]
+    target_task_ids: list[str]
+    target_mission_ids: list[str] = None
+
+
+class SourceDescriptorView(ResponseModel):
+    """SourceDescriptor 按 JSON 导出的样子。"""
+    adapter: SourceAdapter
+    source_id: str
+    locator: str
+    instance: TianshuInstance | None
+
+
+class PermissionEvidenceView(ResponseModel):
+    kind: PermissionKind
+    reference: str
+
+
+class SourceHistoryView(ResponseModel):
+    start_at: str
+    end_at: str | None
+    calendar_reference: str
+    time_zone: str
+
+
+class SourceChoiceView(ResponseModel):
+    """待确认请求里的 SourceChoice（按它的序列化器：没选 Mission、没给历史区间时不给这两个键）。走到待确认这一步，读取与
+    转交两项依据都已给出。"""
+    source: SourceDescriptorView
+    version_scope: VersionScope
+    selected_snapshot: str | None
+    target_task_ids: list[str]
+    target_mission_ids: list[str] = None
+    audience: Literal["current_scope_members"]
+    read_evidence: PermissionEvidenceView
+    transfer_evidence: PermissionEvidenceView
+    history: SourceHistoryView = None
+
+
+class SourceChoiceRequestView(ResponseModel):
+    """待本人确认的准确请求，确认后原样放进 SourceChoiceSubmission.request。"""
+    interface_version: Literal[INTERFACE_VERSION]
+    binding: BindingView
+    choice: SourceChoiceView
+    request_key: str
+    digest: str
+
+
+class SourcePermissionMissing(ResponseModel):
+    status: Literal["source_permission_missing"]
+    missing: list[Literal["read_evidence", "transfer_evidence"]]
+    request: None
+    destination: SourceDestination
+
+
+class SuggestedHistory(ResponseModel):
+    start_at: str
+    end_at: None
+    time_zone: str
+    calendar_reference: str
+
+
+class HistorySuggestion(ResponseModel):
+    """按本人报的工作日历建议的历史区间（world_app_source_history.suggest_history），只是建议，要本人确认。"""
+    confirmed: Literal[False]
+    history: SuggestedHistory | None
+    working_dates: list[str]
+    calendar_basis: Literal["reported_personal_calendar_requires_review"]
+    status: Literal["calendar_required", "calendar_coverage_unknown", "suggested"]
+
+
+class SourceHistoryRequiresConfirmation(ResponseModel):
+    status: Literal["source_history_requires_confirmation"]
+    request: None
+    destination: SourceDestination
+    history_suggestion: HistorySuggestion
+    business_approval: Literal["not_granted"]
+
+
+class SourceChoiceRequiresConfirmation(ResponseModel):
+    status: Literal["source_choice_requires_confirmation"]
+    request: SourceChoiceRequestView
+    destination: SourceDestination
+    authorization_basis: Literal["reported_current_dialogue"]
+    business_approval: Literal["not_granted"]
+
+
+# 准备来源选择（POST /v1/world-app/sources/prepare）：缺依据、待确认历史区间、待确认请求三种。
+PreparedSourceChoice = Annotated[SourcePermissionMissing | SourceHistoryRequiresConfirmation
+                                 | SourceChoiceRequiresConfirmation, Field(discriminator="status")]
+
+
+class SourceCriterion(ResponseModel):
+    id: str
+    kind: Literal["outcome", "acceptance_criterion", "milestone", "plan_item"]
+    text: str
+
+
+class RecordedSourceFact(ResponseModel):
+    occurred_at: str
+    source: Literal["daily", "other", "capture", "snapshot"]
+    text: str
+
+
+class SourceTarget(ResponseModel):
+    """一个所选目标（world_app_source_capture.targets_view）。选择时已核过所选的都是 Task 或 Mission。"""
+    ref: str
+    type: Literal["Task", "Mission"]
+    title: str
+    field_key: Literal["state/current_state", "record/progress"]
+    criteria: list[SourceCriterion]
+    recorded: list[RecordedSourceFact]
+
+
+class SourceTargets(ResponseModel):
+    selection_id: str
+    selection_version: int
+    since: str
+    targets: list[SourceTarget]
+
+
+class SourcePersonHandler(ResponseModel):
+    role: Literal["current_person"]
+    principal_id: str
+
+
+class SourceMaintainerHandler(ResponseModel):
+    role: Literal["component_maintainer"]
+
+
+SourceHandler = Annotated[SourcePersonHandler | SourceMaintainerHandler, Field(discriminator="role")]
+
+
+class SourceUnresolved(ResponseModel):
+    """一个来源选择下还没办完的导入（world_app_source_pending.unresolved）。每一行是导入行 payload 里挑出的键加上待办
+    工作项的核对，随处理阶段不同、键不固定，记作 dict。"""
+    meaning: Literal["received_is_not_business_success"]
+    unresolved: list[dict[str, Any]]
+    more_unresolved: bool
+
+
+# 个人工作项的状态（迁移 0045 的 CHECK）。
+WorkItemStatus = Literal["pending", "prepared", "confirmed", "submitting", "committed_unverified", "completed",
+                         "rejected", "stale", "blocked"]
+
+
+class SourceWorkItemRef(ResponseModel):
+    item_id: str
+    version: int
+    status: WorkItemStatus

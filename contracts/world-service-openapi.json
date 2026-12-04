@@ -1014,6 +1014,106 @@
         "title": "ComponentChange",
         "type": "object"
       },
+      "ComponentChangeCard": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviseDraftAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after": {
+            "additionalProperties": true,
+            "title": "After",
+            "type": "object"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/TaskBaselineView"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskCommand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prepared_at": {
+            "title": "Prepared At",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "source_corrected_or_withdrawn",
+              "source_precedes_current_field"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "required_handler": {
+            "$ref": "#/components/schemas/TaskHandler"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TaskCardSource"
+          },
+          "source_event": {
+            "additionalProperties": true,
+            "title": "Source Event",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "pending_decision",
+              "requires_confirmation",
+              "source_superseded",
+              "conflict",
+              "already_present",
+              "requires_authority",
+              "ready_under_current_authority"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "unchanged",
+          "status",
+          "source",
+          "before",
+          "after",
+          "action",
+          "required_handler",
+          "baseline",
+          "source_event",
+          "prepared_at",
+          "command"
+        ],
+        "title": "ComponentChangeCard",
+        "type": "object"
+      },
       "ComponentValues": {
         "additionalProperties": false,
         "properties": {
@@ -1590,6 +1690,98 @@
           "add"
         ],
         "title": "DependencyChange",
+        "type": "object"
+      },
+      "DependencyChangeCard": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelateDraftAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "title": "After",
+            "type": "array"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/TaskBaselineView"
+          },
+          "before": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskCommand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prepared_at": {
+            "title": "Prepared At",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "source_corrected_or_withdrawn",
+              "source_precedes_current_field"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "required_handler": {
+            "$ref": "#/components/schemas/TaskHandler"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TaskCardSource"
+          },
+          "source_event": {
+            "additionalProperties": true,
+            "title": "Source Event",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "pending_decision",
+              "requires_confirmation",
+              "source_superseded",
+              "conflict",
+              "already_present",
+              "requires_authority",
+              "ready_under_current_authority"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "source",
+          "before",
+          "after",
+          "action",
+          "required_handler",
+          "baseline",
+          "source_event",
+          "prepared_at",
+          "command"
+        ],
+        "title": "DependencyChangeCard",
         "type": "object"
       },
       "DialogueConfirmation": {
@@ -2369,6 +2561,54 @@
           "provenance"
         ],
         "title": "NarrativeResponse",
+        "type": "object"
+      },
+      "ObjectBusinessState": {
+        "additionalProperties": false,
+        "properties": {
+          "lifecycle": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lifecycle"
+          },
+          "pending_change": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Change"
+          },
+          "plan_confirmation": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Confirmation"
+          }
+        },
+        "required": [
+          "lifecycle",
+          "pending_change",
+          "plan_confirmation"
+        ],
+        "title": "ObjectBusinessState",
         "type": "object"
       },
       "ObservationPayload": {
@@ -3435,6 +3675,149 @@
         "title": "RejectItem",
         "type": "object"
       },
+      "RelateDraftAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action_type": {
+            "const": "world_relate",
+            "title": "Action Type",
+            "type": "string"
+          },
+          "contract_version": {
+            "const": "world/0.3",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/RelateDraftParams"
+          },
+          "target": {
+            "$ref": "#/components/schemas/TaskActionTarget"
+          }
+        },
+        "required": [
+          "action_type",
+          "contract_version",
+          "target",
+          "params"
+        ],
+        "title": "RelateDraftAction",
+        "type": "object"
+      },
+      "RelateDraftParams": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "const": "depends_on",
+            "title": "Field",
+            "type": "string"
+          },
+          "refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Refs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "refs"
+        ],
+        "title": "RelateDraftParams",
+        "type": "object"
+      },
+      "RepairComponentTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "attribute": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribute"
+          },
+          "block_id": {
+            "title": "Block Id",
+            "type": "string"
+          },
+          "component_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component Id"
+          },
+          "create_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Create Type"
+          },
+          "kind": {
+            "const": "component",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "block_id",
+          "component_id",
+          "create_type",
+          "attribute"
+        ],
+        "title": "RepairComponentTarget",
+        "type": "object"
+      },
+      "RepairDependencyTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "depends_on",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "RepairDependencyTarget",
+        "type": "object"
+      },
+      "RepairStateTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "block_id": {
+            "title": "Block Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "state",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "block_id"
+        ],
+        "title": "RepairStateTarget",
+        "type": "object"
+      },
       "RequestFeedbackAcceptanceParams": {
         "additionalProperties": false,
         "properties": {
@@ -3492,6 +3875,83 @@
           "review_note"
         ],
         "title": "ReviewDeliverableParams",
+        "type": "object"
+      },
+      "ReviseDraftAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action_type": {
+            "const": "world_revise_object",
+            "title": "Action Type",
+            "type": "string"
+          },
+          "contract_version": {
+            "const": "world/0.3",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/ReviseDraftParams"
+          },
+          "target": {
+            "$ref": "#/components/schemas/TaskActionTarget"
+          }
+        },
+        "required": [
+          "action_type",
+          "contract_version",
+          "target",
+          "params"
+        ],
+        "title": "ReviseDraftAction",
+        "type": "object"
+      },
+      "ReviseDraftBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "components": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Components",
+            "type": "array"
+          }
+        },
+        "required": [
+          "components"
+        ],
+        "title": "ReviseDraftBlock",
+        "type": "object"
+      },
+      "ReviseDraftParams": {
+        "additionalProperties": false,
+        "properties": {
+          "payload": {
+            "$ref": "#/components/schemas/ReviseDraftPayload"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "title": "ReviseDraftParams",
+        "type": "object"
+      },
+      "ReviseDraftPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReviseDraftBlock"
+            },
+            "title": "Blocks",
+            "type": "object"
+          }
+        },
+        "required": [
+          "blocks"
+        ],
+        "title": "ReviseDraftPayload",
         "type": "object"
       },
       "RevisionChange": {
@@ -4548,6 +5008,45 @@
         "title": "StateBlockDelta",
         "type": "object"
       },
+      "StateBlockView": {
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "components": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Refs",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "artifacts",
+          "refs",
+          "components"
+        ],
+        "title": "StateBlockView",
+        "type": "object"
+      },
       "StateChange": {
         "additionalProperties": false,
         "properties": {
@@ -4576,6 +5075,105 @@
           "value"
         ],
         "title": "StateChange",
+        "type": "object"
+      },
+      "StateChangeCard": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StateDraftAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after": {
+            "$ref": "#/components/schemas/StateBlockView"
+          },
+          "authority_error": {
+            "enum": [
+              "READ_ONLY_CREDENTIAL",
+              "FORBIDDEN"
+            ],
+            "title": "Authority Error",
+            "type": "string"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/TaskBaselineView"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StateBlockView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "command": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskCommand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prepared_at": {
+            "title": "Prepared At",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "source_corrected_or_withdrawn",
+              "source_precedes_current_field"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "required_handler": {
+            "$ref": "#/components/schemas/TaskHandler"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TaskCardSource"
+          },
+          "source_event": {
+            "additionalProperties": true,
+            "title": "Source Event",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "pending_decision",
+              "requires_confirmation",
+              "source_superseded",
+              "conflict",
+              "already_present",
+              "requires_authority",
+              "ready_under_current_authority"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "source",
+          "before",
+          "after",
+          "action",
+          "required_handler",
+          "baseline",
+          "source_event",
+          "prepared_at",
+          "command"
+        ],
+        "title": "StateChangeCard",
         "type": "object"
       },
       "StateComponentDelta": {
@@ -4650,6 +5248,138 @@
           "id"
         ],
         "title": "StateComponentDelta",
+        "type": "object"
+      },
+      "StateDraftAcceptance": {
+        "additionalProperties": false,
+        "properties": {
+          "required": {
+            "const": false,
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "required"
+        ],
+        "title": "StateDraftAcceptance",
+        "type": "object"
+      },
+      "StateDraftAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action_type": {
+            "const": "world_refresh_state",
+            "title": "Action Type",
+            "type": "string"
+          },
+          "contract_version": {
+            "const": "world/0.3",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/StateDraftParams"
+          },
+          "target": {
+            "title": "Target",
+            "type": "null"
+          }
+        },
+        "required": [
+          "action_type",
+          "contract_version",
+          "target",
+          "params"
+        ],
+        "title": "StateDraftAction",
+        "type": "object"
+      },
+      "StateDraftDeclaration": {
+        "additionalProperties": false,
+        "properties": {
+          "human_acceptance": {
+            "$ref": "#/components/schemas/StateDraftAcceptance"
+          },
+          "scene": {
+            "title": "Scene",
+            "type": "string"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene",
+          "trigger",
+          "human_acceptance"
+        ],
+        "title": "StateDraftDeclaration",
+        "type": "object"
+      },
+      "StateDraftParams": {
+        "additionalProperties": false,
+        "properties": {
+          "declaration": {
+            "$ref": "#/components/schemas/StateDraftDeclaration"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/StateDraftPayload"
+          }
+        },
+        "required": [
+          "payload",
+          "declaration"
+        ],
+        "title": "StateDraftParams",
+        "type": "object"
+      },
+      "StateDraftPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "blocks": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Blocks",
+            "type": "object"
+          },
+          "payload_type": {
+            "const": "execution_state",
+            "title": "Payload Type",
+            "type": "string"
+          },
+          "source_event_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Event Refs",
+            "type": "array"
+          },
+          "subject_ref": {
+            "title": "Subject Ref",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_ref",
+          "title",
+          "as_of",
+          "payload_type",
+          "source_event_refs",
+          "blocks"
+        ],
+        "title": "StateDraftPayload",
         "type": "object"
       },
       "SubmitDeliverableParams": {
@@ -4741,6 +5471,936 @@
         "title": "TargetBaseline",
         "type": "object"
       },
+      "TaskActionTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id",
+          "revision_id",
+          "expected_version"
+        ],
+        "title": "TaskActionTarget",
+        "type": "object"
+      },
+      "TaskActionView": {
+        "additionalProperties": false,
+        "description": "一个已校验的 ActionRequest 按 JSON 导出的样子；params 由各动作的 world 0.3 参数模型定，这里不重述。",
+        "properties": {
+          "action_type": {
+            "enum": [
+              "world_revise_object",
+              "world_relate",
+              "world_refresh_state"
+            ],
+            "title": "Action Type",
+            "type": "string"
+          },
+          "contract_version": {
+            "const": "world/0.3",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "expected_versions": {
+            "items": {
+              "$ref": "#/components/schemas/TaskExpectedVersion"
+            },
+            "title": "Expected Versions",
+            "type": "array"
+          },
+          "idempotency_key": {
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_ref": {
+            "title": "Run Ref",
+            "type": "null"
+          },
+          "step_key": {
+            "title": "Step Key",
+            "type": "null"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskActionTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "action_type",
+          "target",
+          "expected_versions",
+          "idempotency_key",
+          "reason",
+          "params",
+          "contract_version",
+          "run_ref",
+          "step_key"
+        ],
+        "title": "TaskActionView",
+        "type": "object"
+      },
+      "TaskBaselineView": {
+        "additionalProperties": false,
+        "properties": {
+          "event_count": {
+            "title": "Event Count",
+            "type": "integer"
+          },
+          "object_version": {
+            "title": "Object Version",
+            "type": "integer"
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          },
+          "subject_ref": {
+            "title": "Subject Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_ref",
+          "object_version",
+          "snapshot_id",
+          "event_count"
+        ],
+        "title": "TaskBaselineView",
+        "type": "object"
+      },
+      "TaskCardSource": {
+        "additionalProperties": false,
+        "properties": {
+          "classification": {
+            "enum": [
+              "fact",
+              "decision",
+              "suggestion",
+              "question"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "conclusion_id": {
+            "title": "Conclusion Id",
+            "type": "string"
+          },
+          "event_ref": {
+            "title": "Event Ref",
+            "type": "string"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locator"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_ref",
+          "conclusion_id",
+          "source_version",
+          "classification",
+          "quote",
+          "locator",
+          "occurred_at"
+        ],
+        "title": "TaskCardSource",
+        "type": "object"
+      },
+      "TaskChangeNotRecorded": {
+        "additionalProperties": false,
+        "properties": {
+          "interface_version": {
+            "const": "world.task-writeback/0.1",
+            "title": "Interface Version",
+            "type": "string"
+          },
+          "recorded": {
+            "const": false,
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "stale_baseline": {
+            "title": "Stale Baseline",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "interface_version",
+          "recorded",
+          "stale_baseline"
+        ],
+        "title": "TaskChangeNotRecorded",
+        "type": "object"
+      },
+      "TaskChangeResult": {
+        "additionalProperties": false,
+        "description": "写入后按回执读回了 Task。",
+        "properties": {
+          "business_state": {
+            "$ref": "#/components/schemas/ObjectBusinessState"
+          },
+          "interface_version": {
+            "const": "world.task-writeback/0.1",
+            "title": "Interface Version",
+            "type": "string"
+          },
+          "readback": {
+            "enum": [
+              "verified",
+              "verified_but_superseded",
+              "mismatch"
+            ],
+            "title": "Readback",
+            "type": "string"
+          },
+          "readback_checked_at": {
+            "title": "Readback Checked At",
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          },
+          "source_status": {
+            "enum": [
+              "superseded",
+              "active"
+            ],
+            "title": "Source Status",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "written_but_superseded",
+              "committed_unverified",
+              "written_source_superseded",
+              "written_unconfirmed_state",
+              "written_awaiting_governance",
+              "written_verified"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interface_version",
+          "receipt",
+          "readback",
+          "status",
+          "business_state",
+          "source_status",
+          "readback_checked_at"
+        ],
+        "title": "TaskChangeResult",
+        "type": "object"
+      },
+      "TaskChangeUnavailable": {
+        "additionalProperties": false,
+        "description": "已提交，但提交后的读回没能做（读回事务失败）。",
+        "properties": {
+          "business_state": {
+            "title": "Business State",
+            "type": "null"
+          },
+          "interface_version": {
+            "const": "world.task-writeback/0.1",
+            "title": "Interface Version",
+            "type": "string"
+          },
+          "readback": {
+            "const": "unavailable",
+            "title": "Readback",
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          },
+          "source_status": {
+            "const": "unknown",
+            "title": "Source Status",
+            "type": "string"
+          },
+          "status": {
+            "const": "committed_unverified",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interface_version",
+          "receipt",
+          "readback",
+          "status",
+          "business_state",
+          "source_status"
+        ],
+        "title": "TaskChangeUnavailable",
+        "type": "object"
+      },
+      "TaskChangeVerified": {
+        "additionalProperties": false,
+        "properties": {
+          "business_state": {
+            "$ref": "#/components/schemas/ObjectBusinessState"
+          },
+          "interface_version": {
+            "const": "world.task-writeback/0.1",
+            "title": "Interface Version",
+            "type": "string"
+          },
+          "readback": {
+            "enum": [
+              "verified",
+              "verified_but_superseded",
+              "mismatch"
+            ],
+            "title": "Readback",
+            "type": "string"
+          },
+          "readback_checked_at": {
+            "title": "Readback Checked At",
+            "type": "string"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          },
+          "recorded": {
+            "const": true,
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "source_status": {
+            "enum": [
+              "superseded",
+              "active"
+            ],
+            "title": "Source Status",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "written_but_superseded",
+              "committed_unverified",
+              "written_source_superseded",
+              "written_unconfirmed_state",
+              "written_awaiting_governance",
+              "written_verified"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "interface_version",
+          "receipt",
+          "readback",
+          "status",
+          "business_state",
+          "source_status",
+          "readback_checked_at",
+          "recorded"
+        ],
+        "title": "TaskChangeVerified",
+        "type": "object"
+      },
+      "TaskCommand": {
+        "additionalProperties": false,
+        "description": "审过、带批准指纹的命令，原样提交给 POST /v1/task-writeback/actions（即 GuardedTaskAction）。",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/TaskActionView"
+          },
+          "approval_digest": {
+            "title": "Approval Digest",
+            "type": "string"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/TaskBaselineView"
+          },
+          "interface_version": {
+            "const": "world.task-writeback/0.1",
+            "title": "Interface Version",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TaskConclusionView"
+          }
+        },
+        "required": [
+          "interface_version",
+          "baseline",
+          "source",
+          "action",
+          "approval_digest"
+        ],
+        "title": "TaskCommand",
+        "type": "object"
+      },
+      "TaskConclusionView": {
+        "additionalProperties": false,
+        "properties": {
+          "classification": {
+            "enum": [
+              "fact",
+              "decision",
+              "suggestion",
+              "question"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "conclusion_id": {
+            "title": "Conclusion Id",
+            "type": "string"
+          },
+          "event_ref": {
+            "title": "Event Ref",
+            "type": "string"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locator"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_ref",
+          "conclusion_id",
+          "source_version",
+          "classification",
+          "quote",
+          "locator"
+        ],
+        "title": "TaskConclusionView",
+        "type": "object"
+      },
+      "TaskExpectedVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id",
+          "expected_version"
+        ],
+        "title": "TaskExpectedVersion",
+        "type": "object"
+      },
+      "TaskFieldFreshness": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "enum": [
+              "source_linked",
+              "unknown"
+            ],
+            "title": "Coverage",
+            "type": "string"
+          },
+          "latest_source_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Source At"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/TaskFreshnessSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "sources",
+          "latest_source_at",
+          "coverage"
+        ],
+        "title": "TaskFieldFreshness",
+        "type": "object"
+      },
+      "TaskFindingHandler": {
+        "additionalProperties": false,
+        "properties": {
+          "principal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Id"
+          },
+          "role": {
+            "enum": [
+              "Task DRI",
+              "Mission DRI"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "principal_id"
+        ],
+        "title": "TaskFindingHandler",
+        "type": "object"
+      },
+      "TaskFreshnessSource": {
+        "additionalProperties": false,
+        "properties": {
+          "corrected_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Corrected By",
+            "type": "array"
+          },
+          "event_ref": {
+            "title": "Event Ref",
+            "type": "string"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "withdrawn_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Withdrawn By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_ref",
+          "occurred_at",
+          "corrected_by",
+          "withdrawn_by"
+        ],
+        "title": "TaskFreshnessSource",
+        "type": "object"
+      },
+      "TaskHandler": {
+        "additionalProperties": false,
+        "properties": {
+          "principal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Id"
+          },
+          "role": {
+            "const": "Task DRI or Mission DRI",
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "principal_id"
+        ],
+        "title": "TaskHandler",
+        "type": "object"
+      },
+      "TaskQuality": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TaskQualityCounts"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRepairField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/TaskQualityFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "observed_at": {
+            "title": "Observed At",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/TaskQualityPolicy"
+          },
+          "ruleset": {
+            "const": "task-quality/0.1",
+            "title": "Ruleset",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ruleset",
+          "observed_at",
+          "active",
+          "policy",
+          "findings",
+          "fields",
+          "counts",
+          "meaning"
+        ],
+        "title": "TaskQuality",
+        "type": "object"
+      },
+      "TaskQualityCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "conflict": {
+            "title": "Conflict",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missing",
+          "unknown",
+          "stale",
+          "conflict",
+          "pending"
+        ],
+        "title": "TaskQualityCounts",
+        "type": "object"
+      },
+      "TaskQualityFinding": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "missing_responsible",
+              "missing_outcome",
+              "missing_acceptance",
+              "missing_schedule",
+              "pending_governance",
+              "freshness_policy_unset",
+              "state_unknown",
+              "blockers_unknown",
+              "source_unknown",
+              "source_superseded",
+              "stale_source",
+              "unincorporated_sources"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "handler": {
+            "$ref": "#/components/schemas/TaskFindingHandler"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "missing",
+              "unknown",
+              "stale",
+              "conflict",
+              "pending"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "suggested_action": {
+            "enum": [
+              "assign_task",
+              "revise_component",
+              "confirm_task_change",
+              "set_review_window",
+              "record_progress",
+              "link_source",
+              "reconcile_source",
+              "refresh_evidence",
+              "review_conclusions"
+            ],
+            "title": "Suggested Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "kind",
+          "path",
+          "message",
+          "suggested_action",
+          "evidence_refs",
+          "handler"
+        ],
+        "title": "TaskQualityFinding",
+        "type": "object"
+      },
+      "TaskQualityPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "max_age_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Age Hours"
+          }
+        },
+        "required": [
+          "max_age_hours"
+        ],
+        "title": "TaskQualityPolicy",
+        "type": "object"
+      },
+      "TaskRead": {
+        "additionalProperties": false,
+        "description": "取 Task（GET /v1/task-writeback/tasks/{task_id}）。",
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/TaskBaselineView"
+          },
+          "freshness": {
+            "items": {
+              "$ref": "#/components/schemas/TaskFieldFreshness"
+            },
+            "title": "Freshness",
+            "type": "array"
+          },
+          "interface_version": {
+            "const": "world.task-writeback/0.1",
+            "title": "Interface Version",
+            "type": "string"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/TaskQuality"
+          },
+          "task": {
+            "additionalProperties": true,
+            "title": "Task",
+            "type": "object"
+          }
+        },
+        "required": [
+          "interface_version",
+          "task",
+          "baseline",
+          "freshness",
+          "quality"
+        ],
+        "title": "TaskRead",
+        "type": "object"
+      },
+      "TaskRepairField": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "date",
+              "links",
+              "dependencies"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "target": {
+            "discriminator": {
+              "mapping": {
+                "component": "#/components/schemas/RepairComponentTarget",
+                "depends_on": "#/components/schemas/RepairDependencyTarget",
+                "state": "#/components/schemas/RepairStateTarget"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RepairComponentTarget"
+              },
+              {
+                "$ref": "#/components/schemas/RepairStateTarget"
+              },
+              {
+                "$ref": "#/components/schemas/RepairDependencyTarget"
+              }
+            ],
+            "title": "Target"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "value",
+          "target"
+        ],
+        "title": "TaskRepairField",
+        "type": "object"
+      },
       "TaskRequest": {
         "additionalProperties": false,
         "properties": {
@@ -4810,6 +6470,67 @@
           "submission"
         ],
         "title": "TaskVerification",
+        "type": "object"
+      },
+      "UnresolvedChangeCard": {
+        "additionalProperties": false,
+        "description": "要改的组件不在 Task 上（又没给 create_type）。",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "null"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/TaskBaselineView"
+          },
+          "command": {
+            "title": "Command",
+            "type": "null"
+          },
+          "prepared_at": {
+            "title": "Prepared At",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "component_not_found",
+              "source_corrected_or_withdrawn"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "required_handler": {
+            "$ref": "#/components/schemas/TaskHandler"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TaskCardSource"
+          },
+          "source_event": {
+            "additionalProperties": true,
+            "title": "Source Event",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "unresolved",
+              "source_superseded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "action",
+          "source",
+          "required_handler",
+          "baseline",
+          "source_event",
+          "prepared_at",
+          "command"
+        ],
+        "title": "UnresolvedChangeCard",
         "type": "object"
       },
       "ValidationError": {
@@ -9323,7 +11044,26 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "mismatch": "#/components/schemas/TaskChangeResult",
+                      "unavailable": "#/components/schemas/TaskChangeUnavailable",
+                      "verified": "#/components/schemas/TaskChangeResult",
+                      "verified_but_superseded": "#/components/schemas/TaskChangeResult"
+                    },
+                    "propertyName": "readback"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/TaskChangeResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TaskChangeUnavailable"
+                    }
+                  ],
+                  "title": "Response Apply Task Change V1 Task Writeback Actions Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -9380,7 +11120,23 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StateChangeCard"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ComponentChangeCard"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DependencyChangeCard"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UnresolvedChangeCard"
+                    }
+                  ],
+                  "title": "Response Prepare Task Change V1 Task Writeback Prepare Post"
+                }
               }
             },
             "description": "Successful Response"
@@ -9454,7 +11210,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRead"
+                }
               }
             },
             "description": "Successful Response"
@@ -9511,7 +11269,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TaskChangeNotRecorded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TaskChangeVerified"
+                    }
+                  ],
+                  "title": "Response Verify Task Change V1 Task Writeback Verify Post"
+                }
               }
             },
             "description": "Successful Response"

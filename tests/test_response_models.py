@@ -18,8 +18,6 @@ UNTYPED = frozenset({
     ("GET", "/v1/objects"), ("GET", "/v1/objects/{object_id}"), ("GET", "/v1/objects/{object_id}/action-receipts"),
     ("GET", "/v1/objects/{object_id}/relations"), ("GET", "/v1/objects/{object_id}/responsibility"),
     ("GET", "/v1/objects/{object_id}/revisions"), ("GET", "/v1/objects/{object_id}/revisions/{revision_id}"),
-    ("POST", "/v1/task-writeback/actions"), ("POST", "/v1/task-writeback/prepare"),
-    ("GET", "/v1/task-writeback/tasks/{task_id}"), ("POST", "/v1/task-writeback/verify"),
     ("GET", "/v1/whoami"),
     ("GET", "/v1/world-app/personal-actions"), ("POST", "/v1/world-app/personal-actions/actions"),
     ("POST", "/v1/world-app/personal-actions/prepare"), ("POST", "/v1/world-app/personal-actions/verify"),

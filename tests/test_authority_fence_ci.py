@@ -1,5 +1,5 @@
 """撤权栅栏的 TLA+ 模型按改动路径进 CI：模型覆盖哪些代码只在 verification/authority_fence/covered-paths.txt 记一份，
-workflow 的触发路径和技能说明第 1 步的命令都要和它一致；TLC 的下载地址与校验和只在 check.py 记一份，workflow 从它取。
+workflow 的触发路径要和它一致，模型上次对过代码的提交只在 synced-commit.txt 记一份；TLC 的下载地址与校验和只在 check.py 记一份，workflow 从它取。
 不需要数据库，也不跑 TLC。"""
 from __future__ import annotations
 
@@ -12,11 +12,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "verification" / "authority_fence"
 COVERED = MODEL / "covered-paths.txt"
-SKILL = ROOT / ".claude" / "skills" / "verify-authority-fence" / "SKILL.md"
+SYNCED = MODEL / "synced-commit.txt"
 WORKFLOW = ROOT / ".github" / "workflows" / "authority-fence.yml"
-# 除了被覆盖的代码，模型本身、技能说明（记着同步提交）和这份 workflow 改了也要跑
-ALWAYS = ["verification/authority_fence/**", ".claude/skills/verify-authority-fence/SKILL.md",
-          ".github/workflows/authority-fence.yml"]
+# 除了被覆盖的代码，模型本身（含 synced-commit.txt）和这份 workflow 改了也要跑
+ALWAYS = ["verification/authority_fence/**", ".github/workflows/authority-fence.yml"]
 
 _spec = importlib.util.spec_from_file_location("authority_fence_check", MODEL / "check.py")
 check = importlib.util.module_from_spec(_spec)
@@ -41,13 +40,9 @@ def test_the_workflow_triggers_on_exactly_the_covered_paths():
     assert triggers["push"] == {"branches": ["main"], "paths": wanted}
 
 
-def test_the_skill_command_lists_the_same_paths_and_names_one_sync_commit():
-    text = SKILL.read_text(encoding="utf-8")
-    recorded = re.findall(r"同步提交：`([0-9a-f]{40})`", text)
-    assert len(recorded) == 1
-    # 第 1 步的命令把路径写全（能原样粘贴运行），和记下的同步提交比；路径要和 covered-paths.txt 逐项相同
-    commands = [line for line in text.splitlines() if line.startswith("git diff --stat ")]
-    assert commands == [f"git diff --stat {recorded[0]} -- " + " ".join(covered())]
+def test_the_sync_commit_is_one_full_sha_the_workflow_reads():
+    assert re.fullmatch(r"[0-9a-f]{40}\n", SYNCED.read_text(encoding="utf-8"))
+    assert "verification/authority_fence/synced-commit.txt" in WORKFLOW.read_text(encoding="utf-8")
 
 
 def test_the_workflow_takes_tlc_from_check_py():

@@ -224,13 +224,14 @@ async def _read(url: str, response: httpx.Response) -> Document | Failure:
 
 
 class Throttle:
-    """每个 URL 一把锁，记最近一次抓取的时刻：同一 URL 10 秒内只抓一次，并发的请求在锁上排队。
-    没人在用的锁、过了 10 秒的时刻随手清掉，两张表不随见过的 URL 个数一直长。"""
+    """每个 URL 一把锁，记最近一次抓取的时刻与是否确定失败：同一 URL 10 秒内只抓一次，并发的请求在锁上排队；
+    这 10 秒里上次是确定失败的，调用方不该再用旧缓存（refused）。
+    没人在用的锁、过了 10 秒的记录随手清掉，两张表不随见过的 URL 个数一直长。"""
 
     def __init__(self, interval: float = 10.0, clock: Callable[[], float] = time.monotonic) -> None:
         self.interval, self.clock = interval, clock
         self._locks: dict[str, tuple[anyio.Lock, int]] = {}
-        self._fetched: dict[str, float] = {}
+        self._fetched: dict[str, tuple[float, bool]] = {}  # URL → (抓取时刻, 是否确定失败)
 
     @contextlib.asynccontextmanager
     async def hold(self, url: str) -> AsyncIterator[None]:
@@ -249,8 +250,18 @@ class Throttle:
     def take(self, url: str) -> bool:
         """这次可以抓：记下时刻、答 True；10 秒内抓过答 False。"""
         now = self.clock()
-        self._fetched = {key: at for key, at in self._fetched.items() if now - at < self.interval}
+        self._fetched = {key: entry for key, entry in self._fetched.items() if now - entry[0] < self.interval}
         if url in self._fetched:
             return False
-        self._fetched[url] = now
+        self._fetched[url] = (now, False)
         return True
+
+    def refuse(self, url: str) -> None:
+        """这次抓取确定失败（不是偶发的）：10 秒内 refused 答 True。"""
+        if url in self._fetched:
+            self._fetched[url] = (self._fetched[url][0], True)
+
+    def refused(self, url: str) -> bool:
+        """10 秒内上次抓取是确定失败。"""
+        entry = self._fetched.get(url)
+        return entry is not None and entry[1] and self.clock() - entry[0] < self.interval

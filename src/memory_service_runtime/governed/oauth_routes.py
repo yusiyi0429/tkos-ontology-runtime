@@ -197,17 +197,20 @@ class WorldProvider:
 
     async def cimd_ready(self, client_id: str) -> bool:
         """/authorize 之前，给白名单里的 CIMD 客户端备好库里的那一行：缓存没过期就用；过期了抓一次，抓到就写库；
-        偶发失败照用旧行。同一 URL 的请求在锁里排队，10 秒内只抓一次，这期间有旧行就用旧行。库不可用抛 GovernedError。"""
+        偶发失败照用旧行。同一 URL 的请求在锁里排队，10 秒内只抓一次：这期间有旧行就用旧行，上次是确定失败的除外。
+        库不可用抛 GovernedError。"""
         async with self.throttle.hold(client_id):
             row = await _off_loop(login_accounts.cimd_client, client_id)
             if row and row["fresh"]:
                 return True
             if not self.throttle.take(client_id):
-                return row is not None
+                return row is not None and not self.throttle.refused(client_id)
             fetched = await cimd.fetch(client_id, self.public)
             if isinstance(fetched, cimd.Document):
                 saved = await _off_loop(login_accounts.cimd_upsert, client_id, fetched.client_info, fetched.cache_seconds)
                 return "error" not in saved
+            if not fetched.transient:
+                self.throttle.refuse(client_id)
             return fetched.transient and row is not None
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:

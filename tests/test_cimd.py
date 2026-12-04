@@ -519,3 +519,13 @@ def test_a_real_tls_fetch_is_pinned_to_the_checked_address_verifies_the_name_and
     # 默认的地址规则拦下回环，连接之前就停了。
     assert fetch(resolve=resolver([("127.0.0.1", port)]), verify=trusted) == cimd.Failure(False, "address")
     assert len(seen) == 1
+
+
+def test_throttle_remembers_a_definite_failure_for_its_window():
+    now = [0.0]
+    throttle = cimd.Throttle(clock=lambda: now[0])
+    assert throttle.take(CLAUDE) and not throttle.refused(CLAUDE)
+    throttle.refuse(CLAUDE)
+    assert throttle.refused(CLAUDE) and not throttle.take(CLAUDE)
+    now[0] = 10.0
+    assert not throttle.refused(CLAUDE) and throttle.take(CLAUDE) and not throttle.refused(CLAUDE)

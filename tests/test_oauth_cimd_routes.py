@@ -176,7 +176,7 @@ def test_one_url_is_fetched_at_most_once_in_10_seconds(store):
     _refused(_authorize(client))  # 10 秒内：不再抓，也没有旧行可用
     assert len(store.fetched) == 1
     store.row(CLAUDE, False)
-    _to_login(_authorize(client))  # 10 秒内、有旧行：用旧行
+    _refused(_authorize(client))  # 10 秒内、上次是确定失败：旧行也不用
     assert len(store.fetched) == 1
     other = "https://chatgpt.com/oauth/codex/client.json"
     store.answers = [cimd.Document(document(other, redirects=("http://127.0.0.1/callback",)), 300)]
@@ -251,3 +251,13 @@ def test_a_hand_built_login_link_for_a_cimd_client_still_asks_for_consent(store)
     consent = client.post("/oauth/login", data={**_hidden(page.text), "email": "e@example.test", "password": "p"})
     assert consent.status_code == 200 and "location" not in consent.headers
     assert [call[0] for call in store.calls if call[0] in ("authorize", "prepare")] == ["prepare"]
+
+
+def test_within_10_seconds_the_old_row_is_used_only_after_a_transient_failure(store):
+    """同一 URL 10 秒内不再抓：上次是偶发失败（或抓成功）就照用库里的行，上次是确定失败就不用（#47 核验发现）。"""
+    store.row(CLAUDE, False)
+    store.answers = [cimd.Failure(True, "timeout")]
+    client = _client()
+    _to_login(_authorize(client))
+    _to_login(_authorize(client))  # 10 秒内、上次是偶发失败：用旧行，不再抓
+    assert len(store.fetched) == 1

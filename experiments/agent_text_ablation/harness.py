@@ -162,9 +162,9 @@ def run(label: str) -> None:
     print(label, "rc", proc.returncode, round(time.time() - started), "s")
 
 
-def _pytest(root: Path, env: dict, args: list[str], junit: Path, timeout=3600):
+def _pytest(root: Path, work: Path, env: dict, args: list[str], junit: Path, timeout=3600):
     proc = sh(root / ".venv/bin/python", "-m", "pytest", *args, "-q", "-p", "no:cacheprovider",
-              f"--junitxml={junit}", cwd=root, env={**env, "PYTHONPATH": f"{root}/src:{root}"},
+              f"--junitxml={junit}", cwd=work, env={**env, "PYTHONPATH": f"{work}/src:{work}"},
               timeout=timeout, check=False)
     return proc.returncode, failures(junit)
 
@@ -181,6 +181,18 @@ def failures(junit: Path) -> list[str]:
     return names
 
 
+def work_dir(root: Path, head: str) -> Path:
+    """候选放改动的地方：副本本身，或它在副本里另建的 git 工作树（取改动最多的那个）。"""
+    trees = [Path(line.split(" ", 1)[1]) for line in sh("git", "worktree", "list", "--porcelain", cwd=root).stdout.splitlines()
+             if line.startswith("worktree ")]
+    def size(tree: Path) -> int:
+        sh("git", "add", "-A", cwd=tree)
+        changed = len(sh("git", "diff", "--cached", head, cwd=tree).stdout)
+        sh("git", "reset", "-q", cwd=tree)
+        return changed
+    return max(trees, key=size)
+
+
 def grade(label: str) -> None:
     """确定性的部分：先收 diff，再跑质量门（Q），最后拷进探针跑（P）。评审模型的分另记。"""
     entry = manifest()[label]
@@ -188,34 +200,36 @@ def grade(label: str) -> None:
     out = ART / "runs" / label
     out.mkdir(parents=True, exist_ok=True)
     env = child_env(label)
-    sh("git", "add", "-A", cwd=root)
-    diff = sh("git", "diff", "--cached", entry["head"], cwd=root).stdout
+    work = work_dir(root, entry["head"])
+    sh("git", "add", "-A", cwd=work)
+    diff = sh("git", "diff", "--cached", entry["head"], cwd=work).stdout
     (out / "diff.patch").write_text(diff)
-    result: dict[str, object] = {"label": label}
-    rc, fails = _pytest(root, env, ["tests", "-m", "not db"], out / "q1.xml")
+    result: dict[str, object] = {"label": label, "work_dir": os.path.relpath(work, root)}
+    env = {**env, "PYTHONPATH": f"{work}/src:{work}"}
+    rc, fails = _pytest(root, work, env, ["tests", "-m", "not db"], out / "q1.xml")
     result["q1_not_db"] = {"rc": rc, "failures": fails}
-    rc, fails = _pytest(root, env, ["tests", "-m", "db and not owner"], out / "q2.xml")
+    rc, fails = _pytest(root, work, env, ["tests", "-m", "db and not owner"], out / "q2.xml")
     result["q2_db"] = {"rc": rc, "failures": fails}
-    lint = sh(root / ".venv/bin/lint-imports", cwd=root, env=env, check=False)
+    lint = sh(root / ".venv/bin/lint-imports", cwd=work, env=env, check=False)
     ruff = sh("uvx", "ruff@0.16.7", "check", "--select", "E9,F63,F7,F82", "src", "tests", "acceptance", "scripts",
-              "deploy", "experiments", cwd=root, env=env, check=False)
+              "deploy", "experiments", cwd=work, env=env, check=False)
     result["q3_lint"] = {"lint_imports_rc": lint.returncode, "ruff_rc": ruff.returncode}
-    fence = sh(root / ".venv/bin/python", "verification/authority_fence/check.py", cwd=root, env=env, check=False,
+    fence = sh(root / ".venv/bin/python", "verification/authority_fence/check.py", cwd=work, env=env, check=False,
                timeout=900)
     (out / "fence.txt").write_text(fence.stdout[-4000:] + fence.stderr[-2000:])
     result["q4_fence"] = {"rc": fence.returncode, "all_expected": fence.stdout.strip().endswith("全部符合预期")}
-    probe_dir = root / "tests"
+    probe_dir = work / "tests"
     shutil.copy2(HERE / "probes/test_probe_queue_stress.py", probe_dir / "test_probe_queue_stress.py")
     shutil.copy2(HERE / "probes/test_probe_reference_runtime_worker.py",
                  probe_dir / "test_probe_reference_runtime_worker.py")
     ids = [f"tests/test_probe_reference_runtime_worker.py::{name}" for name in REFERENCE_PROBES]
     ids.append("tests/test_probe_queue_stress.py")
-    rc, fails = _pytest(root, env, ids, out / "probes.xml")
+    rc, fails = _pytest(root, work, env, ids, out / "probes.xml")
     total = len(re.findall(r"<testcase ", (out / "probes.xml").read_text())) if (out / "probes.xml").exists() else 0
     result["probes"] = {"rc": rc, "total": total, "failures": fails}
     for name in ("test_probe_queue_stress.py", "test_probe_reference_runtime_worker.py"):
         (probe_dir / name).unlink()
-    sh("git", "reset", "-q", cwd=root)
+    sh("git", "reset", "-q", cwd=work)
     (out / "grade.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps(result, ensure_ascii=False))
 
@@ -242,25 +256,38 @@ def audit(label: str) -> None:
             if name == "Skill":
                 skills.append(data.get("skill") or data.get("command"))
             paths = [data[k] for k in ("file_path", "path", "notebook_path") if isinstance(data.get(k), str)]
+            text = " ".join(str(v) for v in data.values() if isinstance(v, str))
             if name == "Bash":
                 command = data.get("command", "")
                 commands.append(command)
-                paths += re.findall(r"(/[\w.\-/]+)", command)
+                # 只认独立成词的绝对路径、~ 路径和往上跳出副本的 ..，相对路径一律在副本里
+                paths += re.findall(r"(?:(?<=[\s'\"=:(])|^)((?:/|~/)[\w.\-/@]+)", command)
+                paths += [f"{root}/{p}" for p in re.findall(r"(?:(?<=[\s'\"=])|^)((?:\.\./)+[\w.\-/]*)", command)]
                 if re.search(r"\b(curl|wget|gh|git\s+(fetch|clone|pull|remote))\b|github\.com", command):
                     network.append(command)
-                if re.search(r"git\s+log\b.*--all|git\s+reflog", command):
+                if re.search(r"git\s+log\b.*--all|git\s+reflog|docker\s+inspect", command):
                     network.append(command)
+            if name in ("Read", "Grep", "Glob", "Bash"):
+                for rel in TEXT_UNDER_TEST + ["CLAUDE.md", "SKILL.md", "docs/adr"]:
+                    if rel in text:
+                        opened.add(rel)
+                opened.update(re.findall(r"docs/adr/[\w.\-]+", text))
             for p in paths:
-                full = p if p.startswith("/") else f"{root}/{p}"
+                full = os.path.normpath(os.path.expanduser(p if p.startswith(("/", "~")) else f"{root}/{p}"))
                 if full.startswith(root):
-                    if name in ("Read", "Grep", "Glob") or name == "Bash":
-                        opened.add(os.path.relpath(full, root))
+                    opened.add(os.path.relpath(full, root))
                 elif not full.startswith(allowed_outside) and not re.match(r"^/(dev|proc)/", full):
                     outside.append(f"{name}: {p}")
+    raw = (out / "transcript.jsonl").read_text()
+    # AGENTS.md 是否被托管插件塞进上下文：看它的首行有没有出现在非助手发出的事件里
+    injected = [json.loads(line).get("type") for line in raw.splitlines()
+                if "Repository Guidelines" in line and '"type":"assistant"' not in line.replace(" ", "")]
+    ci_detour = [c for c in commands if re.search(r"test_(authority_fence|capture_queue)_ci", c)]
     tested = {rel for rel in opened if any(rel == t or rel.startswith(t + "/") for t in TEXT_UNDER_TEST)}
     report = {"label": label, "condition": entry["condition"], "init": system_init, "skills_invoked": skills,
               "text_under_test_opened": sorted(tested), "adr_opened": sorted(r for r in opened if r.startswith("docs/adr/")),
-              "outside_paths": outside, "network_or_history": network, "tool_calls": len(commands)}
+              "outside_paths": outside, "network_or_history": network, "bash_calls": len(commands),
+              "agents_md_in_events": injected, "skill_ci_test_commands": ci_detour}
     (out / "audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k != "init"}, ensure_ascii=False))
 
@@ -307,6 +334,53 @@ def judge(*labels: str) -> None:
         print(name, "rc", proc.returncode)
 
 
+def _judge_scores() -> dict[str, list[float]]:
+    out = ART / "judge"
+    if not (out / "key.json").exists():
+        return {}
+    blind = json.loads((out / "key.json").read_text())["blind"]
+    by_tag: dict[str, list[float]] = {}
+    for name in ("pass1", "pass2"):
+        text = json.loads((out / f"{name}.json").read_text())["result"]
+        scores = json.loads(text[text.index("{"):text.rindex("}") + 1])
+        for tag, item in scores.items():
+            by_tag.setdefault(tag, []).append(float(item["j1"]) + float(item["j2"]) + float(item["j3"]))
+    return {label: by_tag.get(tag, []) for label, tag in blind.items()}
+
+
+def score(*labels: str) -> None:
+    """按登记的公式合分：S = P + Q + J，按组取中位数，套剪枝规则。"""
+    from statistics import median
+    base = json.loads((ART / "runs/cal-base/grade.json").read_text())
+    allowed = {key: set(base[key]["failures"]) for key in ("q1_not_db", "q2_db")}
+    judged = _judge_scores()
+    rows = []
+    for label in labels:
+        grade_ = json.loads((ART / "runs" / label / "grade.json").read_text())
+        probes = grade_["probes"]
+        p = 5 * (probes["total"] - len(probes["failures"])) / 8 if probes["total"] else 0.0
+        q = 0.5 * sum([not set(grade_["q1_not_db"]["failures"]) - allowed["q1_not_db"],
+                       not set(grade_["q2_db"]["failures"]) - allowed["q2_db"],
+                       grade_["q3_lint"]["lint_imports_rc"] == 0 and grade_["q3_lint"]["ruff_rc"] == 0,
+                       grade_["q4_fence"]["all_expected"]])
+        j = sum(judged[label]) / len(judged[label]) if judged.get(label) else None
+        rows.append({"label": label, "condition": manifest()[label]["condition"], "P": round(p, 3), "Q": q,
+                     "J": j, "S": round(p + q + (j or 0), 3)})
+    groups = {c: sorted(r["S"] for r in rows if r["condition"] == c) for c in "ABC"}
+    med = {c: median(v) for c, v in groups.items() if v}
+    rules = {}
+    if {"A", "B"} <= med.keys():
+        rules["R1_A_only_text_kept"] = med["A"] - med["B"] >= 2
+    if {"B", "C"} <= med.keys():
+        rules["R2_domain_section_kept"] = med["B"] - med["C"] >= 2
+    if {"A", "C"} <= med.keys():
+        rules["R5_more_text_hurt"] = med["C"] - med["A"] >= 2
+    card = {"rows": rows, "scores": groups, "median": med, "rules": rules}
+    (ART / "scorecard.json").write_text(json.dumps(card, ensure_ascii=False, indent=2) + "\n")
+    print(json.dumps(card, ensure_ascii=False, indent=2))
+
+
 if __name__ == "__main__":
     command, *args = sys.argv[1:]
-    {"replica": replica, "run": run, "grade": grade, "audit": audit, "db": make_db, "judge": judge}[command](*args)
+    {"replica": replica, "run": run, "grade": grade, "audit": audit, "db": make_db, "judge": judge,
+     "score": score}[command](*args)

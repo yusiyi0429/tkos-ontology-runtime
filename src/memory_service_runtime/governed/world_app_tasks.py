@@ -10,10 +10,8 @@ from . import canon, task_writeback_engine as task_writeback
 from .task_writeback_models import GuardedTaskAction, PrepareChange, VerifyTaskChange
 from .world_app_common import Binding, DialogueConfirmation, authorize_binding, current_binding
 from .world_app_source_timing import note_submission, note_outcome
+from .world_app_tasks_models import INTERFACE_VERSION
 from .errors import GovernedError
-
-
-INTERFACE_VERSION = "world-app/0.1"
 
 
 class TaskRequest(BaseModel):

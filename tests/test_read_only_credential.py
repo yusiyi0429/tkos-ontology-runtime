@@ -26,6 +26,12 @@ ACTION = {"action_type": "create_object", "target": None, "expected_versions": [
 EVIDENCE = {"domain_id": str(uuid4()), "title": "证据", "content_base64": base64.b64encode(b"bytes").decode(),
             "media_type": "text/plain", "idempotency_key": "read-only-evidence-key"}
 CONTEXT = {"object_ids": [str(uuid4())], "valid_at": NOW, "known_at": NOW}
+# readers.whoami 给只读凭证的答案（形状同真实实现，路由按 WhoAmI 校验）。
+WHOAMI = {"principal": {"principal_id": str(uuid4()), "display_name": "只读助手", "principal_type": "agent"},
+          "credential": {"access_level": "read", "expires_at": None, "last_used_at": NOW, "last_used_client": "world-mcp"},
+          "scope": {"scope_id": str(uuid4()), "tenant_id": "tenant", "company_id": "company", "company_name": None},
+          "assignments": [{"domain_id": str(uuid4()), "domain_name": "增长", "role": "AGENT", "valid_to": None}],
+          "service": {"version": "0.12.6", "build": None}}
 
 # 本应用全部非 GET 的操作，按 #161 分两类；新加一个写入口而不归类，下面的用例就失败。
 REFUSED = {"/v1/actions", "/v1/actions/prepare", "/v1/evidence-assets",
@@ -73,7 +79,7 @@ def calls(monkeypatch):
     for module, name in ((service, "_replay"), (service, "_execution_factory"), (routes, "_evidence_replay"),
                          (evidence, "store_bytes"), (world_read_policy, "reading"), (readers, "context_pack")):
         monkeypatch.setattr(module, name, stub(name))
-    monkeypatch.setattr(readers, "whoami", stub("whoami", {"credential": {"access_level": "read"}}))
+    monkeypatch.setattr(readers, "whoami", stub("whoami", WHOAMI))
     return called
 
 
@@ -113,7 +119,7 @@ def test_a_read_only_credential_may_take_context_through_the_read_like_posts(api
 
 def test_a_read_only_credential_may_ask_whoami(api, calls):
     response = api.get("/v1/whoami")
-    assert response.status_code == 200 and response.json() == {"credential": {"access_level": "read"}}
+    assert response.status_code == 200 and response.json() == WHOAMI
     assert response.headers["Cache-Control"] == "no-store" and calls == ["whoami"]
 
 

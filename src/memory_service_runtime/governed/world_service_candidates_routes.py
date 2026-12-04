@@ -14,6 +14,7 @@ from . import world_app_personal_routes as personal
 from .models import ActionRequest
 from .task_writeback_models import GuardedTaskAction, PrepareChange, SnapshotBaseline
 from . import task_writeback_engine as task_writeback
+from .world_service_candidates_models import PreparedServiceCandidate, ServiceCandidateList
 
 
 router = APIRouter(prefix="/v1/world-app/service-candidates", tags=["world-service-candidates-0.1"])
@@ -88,7 +89,7 @@ def _previous(conn, ctx, event_id):
       AND status<>'stale' ORDER BY recorded_at DESC LIMIT 1""", (ctx.scope_id, ctx.principal_id, event_id)).fetchone()
 
 
-@router.get("")
+@router.get("", response_model=ServiceCandidateList, response_model_exclude_unset=True)
 def list_candidates(request: Request, token: Annotated[str, Depends(bearer)],
                     limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
     list_query.strict_query(request.query_params, {"limit", "cursor"})
@@ -119,7 +120,7 @@ def list_candidates(request: Request, token: Annotated[str, Depends(bearer)],
             [last["occurred_at"], last["recorded_at"], last["event_id"]]) if more and last else None}
 
 
-@router.post("/{event_id}/prepare")
+@router.post("/{event_id}/prepare", response_model=PreparedServiceCandidate, response_model_exclude_unset=True)
 def prepare_candidate(event_id: UUID, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         db.require_write(ctx)

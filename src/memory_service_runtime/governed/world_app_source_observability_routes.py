@@ -9,6 +9,7 @@ from . import db, list_query, world_app_sources_store as sources, world_app_requ
 from .errors import GovernedError
 from .routes import bearer
 from .world_app_source_observability import import_timing
+from .world_app_source_observability_models import SourceObservationPage, SourceTimingPage
 from .world_app_source_runs_routes import source_run_status
 from .world_app_sources_guards import require_source_person
 from .world_v03_models import parse_ref
@@ -26,7 +27,7 @@ def _cursor(cursor, endpoint, ctx, filters):
     return list_query.key_uuid(key[0])
 
 
-@router.get("")
+@router.get("", response_model=SourceObservationPage, response_model_exclude_unset=True)
 def source_observability(request: Request, token: Annotated[str, Depends(bearer)],
                          selection_id: UUID | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 10,
                          cursor: str | None = None):
@@ -154,7 +155,7 @@ def _linked_current(timing, token):
         return {"readback": None, "verification_error": {"code": exc.code, "message": "当前请求字段或依据无法核验。"}}
 
 
-@router.get("/imports")
+@router.get("/imports", response_model=SourceTimingPage, response_model_exclude_unset=True)
 def source_timings(request: Request, token: Annotated[str, Depends(bearer)],
                     selection_id: UUID | None = None, import_id: UUID | None = None,
                     limit: Annotated[int, Query(ge=1, le=50)] = 10, cursor: str | None = None):

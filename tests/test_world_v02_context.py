@@ -26,6 +26,7 @@ from memory_service_runtime.governed import world_v02_readers as readers
 from memory_service_runtime.governed import world_v02_registry as registry
 from memory_service_runtime.governed.errors import GovernedError
 from memory_service_runtime.governed.world_common import WorldContextRequest, moment
+from tests import world_read_shapes as shapes
 
 V02 = "world/0.2"
 
@@ -1228,8 +1229,9 @@ def test_the_context_endpoint_serves_each_object_under_the_contract_it_is_bound_
         return {"object_id": object_id}, {"contract_version": bound[object_id]}
 
     def built_by(version):
+        """0.1 的组装给 0.1 的形状（不写契约版本），0.2 的给 0.2 的（路由带响应模型，假的也要合法）。"""
         def fake(conn, ctx, object_id, request):
-            return {"built_by": version, "object_id": object_id, "question": request.question}
+            return shapes.context(object_id, request.question, None if version == "0.1" else V02)
         return fake
 
     monkeypatch.setattr(db, "transaction", transaction)
@@ -1249,6 +1251,6 @@ def test_the_context_endpoint_serves_each_object_under_the_contract_it_is_bound_
     for object_id, version in ((v01, "0.1"), (v02, "0.2")):
         response = post(object_id)
         assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
-        assert response.json() == {"built_by": version, "object_id": object_id, "question": "为什么？"}
+        assert response.json() == shapes.context(object_id, "为什么？", None if version == "0.1" else V02)
     missing = post(elsewhere)
     assert missing.status_code == 404 and missing.json()["error"]["code"] == "NOT_FOUND"

@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 from . import canon, db, list_query
 from .errors import GovernedError
 from .routes import bearer
-from .world_app_source_runs_models import SourceRun
+from .world_app_source_runs_models import SourceRun, SourceRunEnvelope, SourceRunPage
 from .world_app_sources_guards import assert_selection_current, require_source_person
 from .world_app_source_pending import unresolved as _unresolved
 from . import world_app_sources_store as sources
@@ -36,7 +36,7 @@ def _view(row):
 
 
 
-@router.post("/{selection_id}/runs")
+@router.post("/{selection_id}/runs", response_model=SourceRunEnvelope, response_model_exclude_unset=True)
 def report_run(selection_id: UUID, body: SourceRun, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         require_source_person(conn, ctx, write=True)
@@ -64,7 +64,7 @@ def report_run(selection_id: UUID, body: SourceRun, token: Annotated[str, Depend
         return {"run": _view(row)}
 
 
-@router.get("/{selection_id}/runs")
+@router.get("/{selection_id}/runs", response_model=SourceRunPage, response_model_exclude_unset=True)
 def read_runs(selection_id: UUID, request: Request, token: Annotated[str, Depends(bearer)],
               limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
     list_query.strict_query(request.query_params, {"limit", "cursor"})

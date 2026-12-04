@@ -108,7 +108,7 @@ P7 禁止的是一枚凭证被两个人共用；本人的几个工具各用一�
 
 ## 决定五：资源边界
 
-- 把 world 当成一个资源：`/mcp` 是它的一条路径，令牌的受众是 `https://world.example.com`。
+- 把 world 当成一个资源：`/mcp` 是它的一条路径，令牌的受众是 `https://world.example.com`。（PRM 的 `resource` 与受众的关系、对规范的偏离与边界，见文末 2026-12-04 补记。）
 - 远程 MCP 只把令牌转给 world 自己的 HTTP 面，不转给任何别的服务。
 - MCP 规范禁止把别处签的令牌原样往下游传（token passthrough）。这里令牌是 world 自己签的，用在 world 自己身上，不属于那种情况。备选做法见下。
 - 令牌就是一枚凭证，有效期 90 天，不做刷新令牌；到期在 Agent 里重新登录。（「有效期 90 天」已由 ADR-0028 取代：11/23 起登录签出的凭证不过期，仍不做刷新令牌。）
@@ -234,6 +234,25 @@ MCP 规范 2026-07-28（安全 §Communication Security 2）要求跳转地址�
 - 应用自己的 scheme 照旧收，例如桌面端 Claude 的 `claude://claude.ai/…`（11/11 补记）。这与规范「只能是 localhost 或 HTTPS」的字面不符，是**有意保留的已知偏离**：拒掉它，桌面端 Claude 的连接器就连不上。它不是本机地址，照旧要确认才落码，允许后出「授权成功」页。
 - 只在应用层拦，不加迁移：库函数 `gov_oauth_register` 只经这一条路径调用。已经登记的客户端不受影响，登记表不改，授权与换令牌也不重新核 scheme；若库里已有 `http://非本机` 的登记，照旧按确认页的规则走，要清理由管理员另行处理。
 - 10/29 补记说「要从根上收紧，就做 #311 的选项 2」。这一条只收紧了 `http://`，`https://` 任意地址仍可匿名登记，选项 2 的其余部分没做。
+
+## 补记：令牌受众的口径——整个 world；PRM 的 `resource` 只是入口（2026-12-04，#28）
+
+MCP 规范 2026-07-28 要求 MCP 服务器校验令牌是专为自己签发的、不接受发给别处的令牌（总章 §Token Handling；安全 §Token Audience Binding and Validation、§Access Token Privilege Restriction）。#28 差异表第 13 行指出：决定五把受众定为「整个 world」，但 PRM 声明的资源是 `…/app/mcp`，两处口径不一致。本条把口径写死，**代码和迁移都不动**：
+
+- **口径**：令牌的受众是 world 整体，world 只有一个资源服务器。`/app/mcp`（老入口 `/mcp` 11/18 已下线，nginx 答 410）与 HTTP 面是它的不同入口，不是不同的受众。
+- **PRM 的 `resource`**：`/.well-known/oauth-protected-resource/app/mcp` 答 `…/app/mcp`（`remote.py` 的 `resource_server_url`）。RFC 9728 要求它与构造发现 URL 用的资源标识一致，所以只能是这个入口 URL；它标明「MCP 在哪」，不是比 world 更窄的受众。
+- **`resource` 参数**：授权服务只认 `{origin, origin/mcp, origin/app/mcp}` 三个值（`oauth_routes.py` 的 `WorldProvider.resources`），别的答 `invalid_target`；不带 `resource` 也放行。三个值等价，只用来拦下「要发给别处」的请求；不写进令牌，换令牌时也不读（授权码表的 `resource` 列由迁移 0044 建、0057 的 `gov_oauth_issue_code` 写入，现行的 `gov_oauth_exchange`（0068）不用它）。
+- **`validate_token_resource=False`**（`remote.py` 的 `AuthSettings`，bearer 中间件据此不按 `resource` 核令牌）是有意的，不是漏设：`oauth_routes.py` 里同名的那处只用来取 `issuer_url`，不起作用。令牌是不透明的 world 凭证，没有受众字段可校，认令牌只是拿它问 `/v1/whoami`。
+- **为什么可以偏离**：规范防的是「拿 A 的令牌打 B」。world 没有第二个资源服务器；凭证每次回库校验，吊销立即生效；MCP 把令牌转给 world 自己的 HTTP 面，是同一个资源，不是规范禁止的 token passthrough（那条禁的是把收到的令牌原样传给上游别的服务，决定五已写明）。
+
+边界，写下来是为了不被读成「已经做了受众绑定」：
+
+1. 令牌不绑到 `/app/mcp`：以 `origin/mcp` 或 origin 为 `resource` 授权的令牌，在 `/app/mcp` 也通。
+2. 控制面、邀请码签的凭证没经过 OAuth、没有 `resource`，在 `/app/mcp` 与 HTTP 面照样通。
+3. 同一枚令牌在 HTTP 面直接可用，它本来就是 world 的凭证（决定三、五；ADR-0028 起不过期）。
+4. 规范的这一条 MUST 在字面上未满足，是**有意保留的已知偏离**，与上一条补记里 `claude://` 的偏离同类，实际风险偏低、形式缺口较大。
+
+什么时候回头收紧：world 之外出现第二个接受 world 凭证的资源服务器；要把 MCP 的令牌和 HTTP 面的凭证分开（决定五备选里的「令牌只对 `/mcp` 有效」）；或客户端、规范要求授权服务把 `resource` 写进令牌（例如接 CIMD 时一并评估）。真要做，大致是把授权码的 `resource` 落到凭证行、`/v1/whoami` 带出来源、`/app/mcp` 只收 `resource` 对得上的 OAuth 凭证；这要改 `gov_oauth_exchange`（现行在迁移 0068）、凭证表和 `/v1/whoami`（HTTP 路由），还牵涉控制面签的凭证，到时另写 ADR。
 
 ## 补记：授权响应带 `iss`，元数据不再写 `refresh_token`（2026-12-04，#35）
 

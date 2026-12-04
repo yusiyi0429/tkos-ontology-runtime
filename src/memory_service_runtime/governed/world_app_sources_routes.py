@@ -11,7 +11,10 @@ from . import canon, db, list_query, world_v03_readers
 from .errors import GovernedError
 from .routes import bearer
 from .world_app_common import authorize_binding
-from .world_app_sources_models import AUTHORIZATION_BASIS, INTERFACE_VERSION, PrepareSourceChoice, SourceChoice, SourceChoiceSubmission, SourceVersion, ImportSource, ClarifySource
+from .world_app_sources_models import (AUTHORIZATION_BASIS, INTERFACE_VERSION, PrepareSourceChoice, SourceChoice,
+                                       SourceChoiceSubmission, SourceVersion, ImportSource, ClarifySource,
+                                       PreparedSourceChoice, ServiceImportResult, SourceImportEnvelope, SourceImportPage,
+                                       SourceResult, SourceSelectionEnvelope, SourceSelectionPage, SourceTargets)
 from . import world_app_sources_store as sources
 from .world_app_sources_guards import require_source_person as _personal
 
@@ -32,7 +35,7 @@ def _missing_permissions(choice):
     return [name for name in ("read_evidence", "transfer_evidence") if getattr(choice, name) is None]
 
 
-@router.post("/prepare")
+@router.post("/prepare", response_model=PreparedSourceChoice, response_model_exclude_unset=True)
 def prepare_source_choice(body: PrepareSourceChoice, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         binding = _personal(conn, ctx, write=True)
@@ -57,7 +60,7 @@ def prepare_source_choice(body: PrepareSourceChoice, token: Annotated[str, Depen
                 "authorization_basis": "reported_current_dialogue", "business_approval": "not_granted"}
 
 
-@router.post("")
+@router.post("", response_model=SourceSelectionEnvelope, response_model_exclude_unset=True)
 def select_source(body: SourceChoiceSubmission, token: Annotated[str, Depends(bearer)]):
     if _missing_permissions(body.request.choice):
         raise GovernedError("SOURCE_PERMISSION_MISSING", "Source reading and transfer each need their explicit evidence reference.", status=403)
@@ -77,7 +80,7 @@ def select_source(body: SourceChoiceSubmission, token: Annotated[str, Depends(be
         return {"selection": sources.selection_view(selected)}
 
 
-@router.get("")
+@router.get("", response_model=SourceSelectionPage, response_model_exclude_unset=True)
 def list_sources(request: Request, token: Annotated[str, Depends(bearer)],
                  limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
     list_query.strict_query(request.query_params, {"limit", "cursor"})
@@ -98,7 +101,7 @@ def list_sources(request: Request, token: Annotated[str, Depends(bearer)],
             _CHOICE_ENDPOINT, ctx, {}, [str(rows[-1]["selection_id"])]) if more and rows else None}
 
 
-@router.get("/imports")
+@router.get("/imports", response_model=SourceImportPage, response_model_exclude_unset=True)
 def list_imports(request: Request, token: Annotated[str, Depends(bearer)],
                  limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None,
                  selection_id: UUID | None = None):
@@ -123,7 +126,7 @@ def list_imports(request: Request, token: Annotated[str, Depends(bearer)],
             endpoint, ctx, filters, [str(rows[-1]["import_id"])]) if more and rows else None}
 
 
-@router.get("/imports/{import_id}/result")
+@router.get("/imports/{import_id}/result", response_model=SourceResult, response_model_exclude_unset=True)
 def read_import_result(import_id: UUID, request: Request, token: Annotated[str, Depends(bearer)]):
     from .world_app_sources_engine import source_result
 
@@ -131,21 +134,21 @@ def read_import_result(import_id: UUID, request: Request, token: Annotated[str, 
     return source_result(str(import_id), token)
 
 
-@router.post("/imports/{import_id}/retry")
+@router.post("/imports/{import_id}/retry", response_model=SourceImportEnvelope, response_model_exclude_unset=True)
 def retry_source_import(import_id: UUID, body: SourceVersion, token: Annotated[str, Depends(bearer)]):
     from .world_app_sources_engine import retry_import
 
     return {"import": retry_import(str(import_id), body.expected_version, token)}
 
 
-@router.post("/imports/{import_id}/clarify")
+@router.post("/imports/{import_id}/clarify", response_model=SourceImportEnvelope, response_model_exclude_unset=True)
 def clarify_source_import(import_id: UUID, body: ClarifySource, token: Annotated[str, Depends(bearer)]):
     from .world_app_sources_engine import clarify_import
 
     return {"import": clarify_import(str(import_id), body, token)}
 
 
-@router.get("/{selection_id}")
+@router.get("/{selection_id}", response_model=SourceSelectionEnvelope, response_model_exclude_unset=True)
 def read_source(selection_id: UUID, request: Request, token: Annotated[str, Depends(bearer)],
                 version: Annotated[int | None, Query(ge=1)] = None):
     list_query.strict_query(request.query_params, {"version"})
@@ -154,7 +157,7 @@ def read_source(selection_id: UUID, request: Request, token: Annotated[str, Depe
         return {"selection": sources.selection_view(sources.selection(conn, ctx, str(selection_id), version))}
 
 
-@router.get("/{selection_id}/targets")
+@router.get("/{selection_id}/targets", response_model=SourceTargets, response_model_exclude_unset=True)
 def read_source_targets(selection_id: UUID, request: Request, token: Annotated[str, Depends(bearer)],
                         since: Annotated[AwareDatetime | None, Query()] = None):
     """所选 Task、Mission 的验收条目与 since 以来已记的事实，供原来源 Agent 判断（ADR-0024 决定四）。"""
@@ -175,7 +178,7 @@ def read_source_targets(selection_id: UUID, request: Request, token: Annotated[s
                 "targets": capture.targets_view(conn, ctx, choice, since)}
 
 
-@router.post("/{selection_id}/revoke")
+@router.post("/{selection_id}/revoke", response_model=SourceSelectionEnvelope, response_model_exclude_unset=True)
 def revoke_source(selection_id: UUID, body: SourceVersion, token: Annotated[str, Depends(bearer)]):
     with db.transaction(token) as (conn, ctx):
         _personal(conn, ctx, write=True)
@@ -184,7 +187,7 @@ def revoke_source(selection_id: UUID, body: SourceVersion, token: Annotated[str,
         return {"selection": sources.selection_view(revoked)}
 
 
-@router.post("/{selection_id}/imports")
+@router.post("/{selection_id}/imports", response_model=ServiceImportResult, response_model_exclude_unset=True)
 def import_increment(selection_id: UUID, body: ImportSource, token: Annotated[str, Depends(bearer)]):
     from .world_app_sources_engine import receive_increment
 

@@ -98,7 +98,7 @@ API 与 Worker 用应用角色连库，迁移（`uv run world-migrate`）与控�
 | `deploy/` | 离线发布与 world 等实例 |
 | `docs/` | 契约、ADR、发布说明与验收报告；术语表在根目录 [CONTEXT.md](CONTEXT.md) |
 
-架构与改代码时的约束见 [CLAUDE.md](CLAUDE.md)，贡献约定见 [AGENTS.md](AGENTS.md)。Python 包名 `world-ontology`、模块名与命令名今后保持兼容。
+改代码时检查抓不到、要自己守的约束与贡献约定见 [AGENTS.md](AGENTS.md)（`CLAUDE.md` 只引入它）。Python 包名 `world-ontology`、模块名与命令名今后保持兼容。
 
 ## 测试
 

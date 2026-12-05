@@ -1444,6 +1444,53 @@ def unlink_feishu(conn: psycopg.Connection, args: argparse.Namespace) -> dict[st
     return detail
 
 
+# 两家的 issuer 怎么写（ADR-0032）：Google 固定一个；Microsoft 带登录那个租户的 tid（个人账号是固定的消费者租户）。
+_EXTERNAL_ISSUERS = {"google": re.compile(r"https://accounts\.google\.com"),
+                     "microsoft": re.compile(r"https://login\.microsoftonline\.com/"
+                                             r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/v2\.0")}
+
+
+def link_external(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """把 Google 或 Microsoft 身份 (issuer, subject) 手工连到本 scope 里连着人的登录账号；issuer、subject 是登录页
+    「还没连上 world 账号」时显示的那两串。一个账号每家最多连一个，一个外部身份只连一个账号。"""
+    email = _email(args.email)
+    issuer, subject = args.issuer.strip(), args.subject.strip()
+    if not _EXTERNAL_ISSUERS[args.provider].fullmatch(issuer) or not 0 < len(subject) <= 255:
+        _fail("INVALID_REQUEST", "issuer must be the provider's issuer as shown on the login page, and subject 1–255 "
+                                 "characters.")
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id, lock=True)
+    account = _linked_account(conn, args.scope_id, email)
+    held = conn.execute("SELECT account_id FROM gov_login_external_links WHERE (account_id=%s AND provider=%s)"
+                        " OR (provider=%s AND issuer=%s AND subject=%s)",
+                        (account["account_id"], args.provider, args.provider, issuer, subject)).fetchone()
+    if held is not None:
+        _fail("INVALID_STATE", "This account already has a link for this provider, or this identity is linked to an "
+                               "account; unlink-external first.")
+    conn.execute("INSERT INTO gov_login_external_links(provider,issuer,subject,account_id,linked_via)"
+                 " VALUES (%s,%s,%s,%s,'control_plane')", (args.provider, issuer, subject, account["account_id"]))
+    detail = {"account_id": str(account["account_id"]), "provider": args.provider, "issuer": issuer,
+              "subject": subject, "linked_via": "control_plane"}
+    _audit(conn, args.scope_id, "login_external_linked", {**detail, "reason": args.reason}, args.actor)
+    return detail
+
+
+def unlink_external(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
+    """解开登录账号在这一家的外部身份（换人、账号出问题）：之后这个身份登不进，下次可以重新连。"""
+    email = _email(args.email)
+    _begin(conn, args.scope_id)
+    _require_scope(conn, args.scope_id, lock=True)
+    account = _linked_account(conn, args.scope_id, email)
+    row = conn.execute("DELETE FROM gov_login_external_links WHERE account_id=%s AND provider=%s"
+                       " RETURNING issuer, subject", (account["account_id"], args.provider)).fetchone()
+    if row is None:
+        _fail("INVALID_STATE", "The login account has no link for this provider.")
+    detail = {"account_id": str(account["account_id"]), "provider": args.provider, "issuer": row["issuer"],
+              "subject": row["subject"]}
+    _audit(conn, args.scope_id, "login_external_unlinked", {**detail, "reason": args.reason}, args.actor)
+    return detail
+
+
 def rotate_credential(conn: psycopg.Connection, args: argparse.Namespace) -> dict[str, Any]:
     """为同一主体签发新凭证，访问级别沿用旧凭证；旧凭证在宽限期后过期，宽限期为 0 则立即吊销（先推进 auth_epoch）。"""
     inviting = getattr(args, "invite", False)
@@ -1863,6 +1910,20 @@ def main() -> None:
     p.add_argument("--email", required=True)
     p.add_argument("--reason", required=True)
 
+    p = base("link-external", help="把 Google 或 Microsoft 身份手工连到登录账号（ADR-0032）")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--email", required=True)
+    p.add_argument("--provider", required=True, choices=["google", "microsoft"])
+    p.add_argument("--issuer", required=True, help="登录页「还没连上 world 账号」时显示的前一串")
+    p.add_argument("--subject", required=True, help="同上，后一串")
+    p.add_argument("--reason", required=True)
+
+    p = base("unlink-external", help="解开登录账号在 Google 或 Microsoft 的连接")
+    p.add_argument("--scope-id", required=True)
+    p.add_argument("--email", required=True)
+    p.add_argument("--provider", required=True, choices=["google", "microsoft"])
+    p.add_argument("--reason", required=True)
+
     p = base("rotate-credential", help="为同一主体签发新凭证，访问级别沿用旧凭证，旧凭证在宽限期后过期（0 为立即吊销）")
     p.add_argument("--scope-id", required=True)
     p.add_argument("--credential-id", required=True)
@@ -1942,6 +2003,8 @@ def main() -> None:
         "add-login-account": add_login_account,
         "link-feishu": link_feishu,
         "unlink-feishu": unlink_feishu,
+        "link-external": link_external,
+        "unlink-external": unlink_external,
     }[args.command]
     try:
         with _connect() as conn:

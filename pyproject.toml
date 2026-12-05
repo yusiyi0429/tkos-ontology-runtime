@@ -76,7 +76,7 @@ layers = [
     : world_app_sources_routes : world_app_source_corrections_routes : world_app_source_notifications_routes \
     : world_app_source_observability_routes : world_app_source_runs_routes \
     : world_company_context_routes : world_service_candidates_routes : world_service_sources_routes""",
-    """service : workbench : credential_invites : login_accounts : feishu_login : world_structure \
+    """service : workbench : credential_invites : login_accounts : feishu_login : external_login : world_structure \
     : world_v02 : world_v03 : world_v03_gates : control : world_app_requests_record \
     : task_writeback_engine : world_app_receipt_mapping : world_app_source_timing \
     : world_app_tasks : world_app_sources_engine : world_app_source_corrections \

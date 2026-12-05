@@ -22,6 +22,10 @@ provider，加上四张页：登录（/oauth/login）、凭邀请码设密码（
 - 用飞书登录（ADR-0023，配了飞书应用才出按钮）：/oauth/feishu/start 把待办存进库、302 到飞书；/oauth/feishu/callback
   核过 state 与同名 cookie、向飞书取身份，库里用掉 state、交回存的待办与票据，之后和密码登录走同一段。飞书的 state 与
   Agent 的 state 同名：callback 的查询串只取飞书的 code 与 state，待办只从库里取。查询串不进访问日志。
+- 用 Google、Microsoft 账号登录（ADR-0032，哪家配了才出哪家的按钮）：/oauth/<家>/start 与 /oauth/<家>/callback 照飞书的
+  写法，state 的 cookie 里另带 OIDC 的 nonce 与 PKCE 的 code_verifier。登录页与「第一次使用」都有按钮（来意 purpose=enroll）。
+  已连上的身份和密码一样往下走；没连过的不按邮箱找账号，库记一个一次性的 hold（cookie world_external_hold）：带着它用密码或
+  飞书登录成功就连上，或在「第一次使用」只填邮箱留申请。
 - 资源只认整个 world、/mcp 与独立本人应用 /app/mcp：令牌的受众是整个 world（ADR-0017 决定五、ADR-0018）。
 - Client ID Metadata Documents（#42，ADR-0017 2026-12-04 补记）：client_id 是白名单主机（cimd.hosts()）上的 https 地址的，
   /authorize 先过 _authorization 那一层：库里的缓存过期了才抓文档（cimd.fetch，同一 URL 10 秒内只抓一次），抓到就写库；
@@ -58,7 +62,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route, request_response
 
-from . import cimd, feishu_login, login_accounts
+from . import cimd, external_login, feishu_login, login_accounts
 from .errors import GovernedError
 from .world_structure_models import Email
 
@@ -79,6 +83,21 @@ _FAILED = {"LOGIN_FAILED": "邮箱或密码不对。连续输错 10 次会锁 15
            "FEISHU_OTHER_TENANT": "这个飞书账号不是本公司的。换公司的飞书账号登录。",
            "FEISHU_NOT_LINKED": "你的飞书账号还没连上 world。找管理员连上，把下面这串交给他。",
            "ACCOUNT_DISABLED": "这个 world 账号已停用。找管理员。"}
+# 外部账号的提示：{label} 换成 Google 或 Microsoft。
+_EXTERNAL_FAILED = {"EXTERNAL_UNAVAILABLE": "{label} 登录暂时不可用。过一会儿再试，或者用邮箱和密码登录。",
+                    "EXTERNAL_REFUSED": "{label} 没有确认这次登录。重新试一次，或者用邮箱和密码登录。",
+                    "EXTERNAL_NOT_LINKED": "这个 {label} 账号还没连到 world 账号。已有 world 账号的，在下面登录一次就连上；"
+                                           "还没有的，点下面的「第一次使用」。",
+                    "EXTERNAL_EXPIRED": "刚才的 {label} 账号等得太久，失效了。重新点一次「使用 {label} 账号」。",
+                    "EXTERNAL_LINKED_ELSEWHERE": "刚才的 {label} 账号已经连在另一个 world 账号上，没有连到这个账号。",
+                    "EXTERNAL_PROVIDER_TAKEN": "这个 world 账号已经连着另一个 {label} 账号，一个账号每家只连一个。要换，"
+                                               "找管理员先解开。"}
+
+
+def _external_text(code: str, provider: str) -> str:
+    label = external_login.PROVIDERS[provider].label
+    return _EXTERNAL_FAILED[code].format(label=label) if code in _EXTERNAL_FAILED else _FAILED.get(
+        code, "登录没成功，重新试一次。")
 
 
 async def _off_loop(function, *args):
@@ -393,6 +412,10 @@ border-radius:10px;border:1px solid transparent;text-decoration:none}
 .primary:hover{background:var(--primary-down)}
 .secondary{background:var(--surface);color:var(--primary);border-color:var(--control)}
 .secondary:hover{background:var(--raised);border-color:var(--control-hover)}
+.stack{flex-direction:column}
+a.idp{gap:10px;background:#fff;color:#1f1f1f;border-color:#747775}
+a.idp:hover{background:#f2f2f2}
+@media (prefers-color-scheme:dark){a.idp{background:#131314;color:#e3e3e3;border-color:#8e918f}a.idp:hover{background:#1f1f20}}
 a{color:var(--primary);text-underline-offset:3px;text-decoration-color:var(--link-line)}
 a:hover{text-decoration-color:currentColor}
 .links{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 10px;margin-top:20px;font-size:13.5px;color:var(--muted)}
@@ -413,6 +436,21 @@ _MARK = ('<svg class="mark" width="28" height="28" viewBox="0 0 28 28" aria-hidd
 _ICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">'
 _WARN = f'{_ICON}<path d="M8 1.8 15 14H1z" stroke-linejoin="round"/><path d="M8 6.2v3.6M8 11.6v.1"/></svg>'
 _ALERT = f'{_ICON}<circle cx="8" cy="8" r="6.5"/><path d="M8 4.6v4.2M8 11v.1"/></svg>'
+# Google 的四色 G 与 Microsoft 的四色方块，照两家的品牌规范；按钮白底灰边（深色时深底），见 .idp。
+_LOGOS = {
+    "google": ('<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">'
+               '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 '
+               '5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>'
+               '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 '
+               '7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>'
+               '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 '
+               '20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>'
+               '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 '
+               '0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>'),
+    "microsoft": ('<svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true">'
+                  '<path fill="#F25022" d="M1 1h9v9H1z"/><path fill="#7FBA00" d="M11 1h9v9h-9z"/>'
+                  '<path fill="#00A4EF" d="M1 11h9v9H1z"/><path fill="#FFB900" d="M11 11h9v9h-9z"/></svg>'),
+}
 
 
 def _page(title: str, body: str, csrf: str, status: int = 200, head: str = "") -> HTMLResponse:
@@ -451,19 +489,40 @@ def _error(message: str | None, detail: str = "") -> str:
     return f'<div class="alert" role="alert">{_ALERT}<p>{text}</p></div>'
 
 
+def _link(path: str, query: dict[str, str]) -> str:
+    return f"{path}?{urlencode(query)}" if query else path
+
+
+def _external_buttons(pending: dict[str, str], purpose: str) -> list[str]:
+    """配了的外部账号各一个按钮，带着待办；「第一次使用」页上的那组带 purpose=enroll。"""
+    query, verb = ({**pending, "purpose": "enroll"}, "继续") if purpose == "enroll" else (pending, "登录")
+    return [f'<a class="button idp" href="{html.escape(_link(f"/oauth/{name}/start", query))}">{_LOGOS[name]}'
+            f'<span>使用 {provider.label} 账号{verb}</span></a>'
+            for name, provider in external_login.PROVIDERS.items() if external_login.settings(name) is not None]
+
+
+def _choices(buttons: list[str]) -> str:
+    return f'<div class="actions stack">{"".join(buttons)}</div><p class="or">或用邮箱和密码</p>' if buttons else ""
+
+
 async def _login_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200,
-                      detail: str = "") -> HTMLResponse:
-    setup = f"/oauth/setup?{urlencode(pending)}" if pending else "/oauth/setup"
-    enroll = f"/oauth/enroll?{urlencode(pending)}" if pending else "/oauth/enroll"
-    feishu = ""
+                      detail: str = "", held: str | None = None) -> HTMLResponse:
+    """登录页。held 是带着 hold cookie 来的那家：页面说登录后会连上它，不出外部账号的按钮（只有密码与飞书登录会连）。"""
+    setup = _link("/oauth/setup", pending)
+    enroll = _link("/oauth/enroll", pending)
+    buttons, notice = [], ""
     if feishu_login.settings() is not None:
-        start = f"/oauth/feishu/start?{urlencode(pending)}" if pending else "/oauth/feishu/start"
-        feishu = (f'<div class="actions"><a class="button primary" href="{html.escape(start)}">用飞书登录</a></div>'
-                  '<p class="or">或用邮箱和密码</p>')
-    body = f"""{_error(message, detail)}{feishu}<form method="post" action="/oauth/login">{_hidden({**pending, "csrf": csrf})}
+        buttons.append(f'<a class="button primary" href="{html.escape(_link("/oauth/feishu/start", pending))}">用飞书登录</a>')
+    if held is None:
+        buttons += _external_buttons(pending, "login")
+    else:
+        label = external_login.PROVIDERS[held].label
+        notice = (f'<div class="context"><p>在这页登录以后，会把刚才的 {label} 账号连到这个 world 账号。</p>'
+                  f'<p><a href="{html.escape(_link("/oauth/login", {**pending, "hold": "drop"}))}">不连了</a></p></div>')
+    body = f"""{_error(message, detail)}{notice}{_choices(buttons)}<form method="post" action="/oauth/login">{_hidden({**pending, "csrf": csrf})}
 <div class="field"><label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required></div>
 <div class="field"><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
-<div class="actions"><button class="{"secondary" if feishu else "primary"}" type="submit">登录</button></div></form>
+<div class="actions"><button class="{"secondary" if buttons else "primary"}" type="submit">登录</button></div></form>
 <p class="links"><a href="{html.escape(enroll)}">第一次使用</a><span aria-hidden="true">·</span><a href="{html.escape(setup)}">用管理员给的邀请码设密码</a><span aria-hidden="true">·</span><a href="/oauth/password">改密码</a></p>"""
     return _page("登录", body, csrf, status)
 
@@ -578,20 +637,58 @@ async def _signed_in(request: Request, pending: dict[str, str], result: dict, cs
     return _page("选公司", body, csrf)
 
 
+HOLD = "world_external_hold"
+
+
+def _held(request: Request) -> tuple[str, str] | None:
+    """刚核过、还没连上账号的外部身份：hold cookie 的值是 <家>.<口令>，交回 (家, 口令)。"""
+    provider, _, hold = request.cookies.get(HOLD, "").partition(".")
+    return (provider, hold) if provider in external_login.PROVIDERS and hold else None
+
+
+def _forget_hold(response: Response) -> Response:
+    response.delete_cookie(HOLD, path="/oauth", secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
+    return response
+
+
+async def _signed_in_linking(request: Request, pending: dict[str, str], result: dict, csrf: str,
+                             held: tuple[str, str] | None) -> Response:
+    """密码或飞书登录对了以后：带着 hold 就先把那个外部身份连到这个账号（账号得有能进的公司），连不上就停在登录页说明白、
+    不往下走。hold 连上或连不上都清掉；库不可用时留着。没带 hold 照常往下走。"""
+    if held is None:
+        return await _signed_in(request, pending, result, csrf)
+    if result["scopes"]:
+        try:
+            linked = await _off_loop(login_accounts.external_link, held[1], held[0], result["ticket"])
+        except GovernedError:
+            return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503, held=held[0])
+        if "error" in linked:
+            return _forget_hold(await _login_form(pending, csrf, _external_text(linked["error"], held[0]), 409))
+    return _forget_hold(await _signed_in(request, pending, result, csrf))
+
+
 async def login(request: Request) -> Response:
+    held = _held(request)
+    shown = held and held[0]
     if request.method == "GET":
-        return await _login_form(_pending(request.query_params), secrets.token_urlsafe(24))
+        pending = _pending(request.query_params)
+        if request.query_params.get("hold") == "drop":
+            return _forget_hold(await _login_form(pending, secrets.token_urlsafe(24)))
+        return await _login_form(pending, secrets.token_urlsafe(24), held=shown)
     checked = await _csrf_ok(request)
     if checked is None:
-        return await _login_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
+        return await _login_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400,
+                                 held=shown)
     form, csrf = checked
     pending = _pending(form)
     try:
         result = await _off_loop(login_accounts.check, str(form.get("email", "")), str(form.get("password", "")),
                                  request.client.host if request.client else "unknown")
     except GovernedError:
-        return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
-    return await _signed_in(request, pending, result, csrf)
+        return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503, held=shown)
+    if "error" in result:
+        return await _login_form(pending, csrf, _FAILED.get(result["error"], "登录没成功，重新试一次。"), 400, held=shown)
+    return await _signed_in_linking(request, pending, result, csrf, held)
 
 
 async def choose_scope(request: Request) -> Response:
@@ -650,8 +747,8 @@ _ENROLL_FAILED = {"LOGIN_RATE_LIMITED": "试得太频繁了，过一分钟再来
 
 
 async def _enroll_form(pending: dict[str, str], csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
-    login = f"/oauth/login?{urlencode(pending)}" if pending else "/oauth/login"
-    body = f"""{_error(message)}<form method="post" action="/oauth/enroll">{_hidden({**pending, "csrf": csrf})}
+    login = _link("/oauth/login", pending)
+    body = f"""{_error(message)}{_choices(_external_buttons(pending, "enroll"))}<form method="post" action="/oauth/enroll">{_hidden({**pending, "csrf": csrf})}
 <div class="field"><label for="email">邮箱</label><input id="email" name="email" type="email" autocomplete="username" required></div>
 <div class="field"><label for="password">密码</label>
 <input id="password" name="password" type="password" autocomplete="new-password" required aria-describedby="password-hint">
@@ -662,10 +759,37 @@ async def _enroll_form(pending: dict[str, str], csrf: str, message: str | None =
     return _page("第一次使用", body, csrf, status)
 
 
+def _external_enroll_form(pending: dict[str, str], csrf: str, provider: str, email: str = "", message: str | None = None,
+                          status: int = 200) -> HTMLResponse:
+    """第一次使用，用刚核过、还没连上账号的外部身份（hold）：只填邮箱，邮箱预填提供方给的（只是方便，不当真）。"""
+    label = external_login.PROVIDERS[provider].label
+    body = f"""{_error(message)}<div class="context"><p>用刚才的 {label} 账号申请，不设密码。</p></div>
+<form method="post" action="/oauth/enroll/external">{_hidden({**pending, "csrf": csrf})}
+<div class="field"><label for="email">邮箱</label>
+<input id="email" name="email" type="email" autocomplete="email" value="{html.escape(email)}" required aria-describedby="email-hint">
+<p class="hint" id="email-hint">管理员开通时要填这个邮箱</p></div>
+<div class="actions"><button class="primary" type="submit">拿配对码</button></div></form>
+<p class="links"><a href="{html.escape(_link("/oauth/enroll", {**pending, "hold": "drop"}))}">不用 {label} 账号，设密码</a><span aria-hidden="true">·</span><a href="{html.escape(_link("/oauth/login", pending))}">已有账号，去登录</a></p>"""
+    return _page("第一次使用", body, csrf, status)
+
+
+def _pairing_page(pending: dict[str, str], csrf: str, code: str, how: str) -> HTMLResponse:
+    body = f"""<p class="pairing">{html.escape(code)}</p>
+<p>7 天内有效。管理员把你加进公司后，回登录页{html.escape(how)}登录。</p>
+<p class="links"><a href="{html.escape(_link("/oauth/login", pending))}">回登录页</a></p>"""
+    return _page("把配对码交给管理员", body, csrf)
+
+
 async def enroll(request: Request) -> Response:
-    """第一次使用：填邮箱、设密码，拿一个 7 天有效的配对码交给管理员。不看这个邮箱有没有账号，页面不当探测器。"""
+    """第一次使用：填邮箱、设密码，拿一个 7 天有效的配对码交给管理员。不看这个邮箱有没有账号，页面不当探测器。
+    带着 hold 来的出外部身份那一版（只填邮箱）；hold=drop 清掉 hold、回到设密码这一版。"""
     if request.method == "GET":
-        return await _enroll_form(_pending(request.query_params), secrets.token_urlsafe(24))
+        pending, held = _pending(request.query_params), _held(request)
+        if request.query_params.get("hold") == "drop":
+            return _forget_hold(await _enroll_form(pending, secrets.token_urlsafe(24)))
+        if held is not None:
+            return _external_enroll_form(pending, secrets.token_urlsafe(24), held[0])
+        return await _enroll_form(pending, secrets.token_urlsafe(24))
     checked = await _csrf_ok(request)
     if checked is None:
         return await _enroll_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
@@ -688,11 +812,36 @@ async def enroll(request: Request) -> Response:
     if "error" in result:
         return await _enroll_form(pending, csrf, _ENROLL_FAILED.get(result["error"], _ENROLL_FAILED["ENROLL_UNAVAILABLE"]),
                                   400)
-    login = f"/oauth/login?{urlencode(pending)}" if pending else "/oauth/login"
-    body = f"""<p class="pairing">{html.escape(result["pairing_code"])}</p>
-<p>7 天内有效。管理员把你加进公司后，回登录页用这个邮箱和密码登录。</p>
-<p class="links"><a href="{html.escape(login)}">回登录页</a></p>"""
-    return _page("把配对码交给管理员", body, csrf)
+    return _pairing_page(pending, csrf, result["pairing_code"], "用这个邮箱和密码")
+
+
+async def enroll_external(request: Request) -> Response:
+    """第一次使用，用外部身份：只填邮箱，拿配对码；hold 用掉以后清 cookie。hold 过期了清掉、回到设密码那一版。"""
+    held = _held(request)
+    checked = await _csrf_ok(request)
+    if checked is None:
+        return await _enroll_form(_pending(request.query_params), secrets.token_urlsafe(24), "页面过期了，重新填一次。", 400)
+    form, csrf = checked
+    pending = _pending(form)
+    if held is None:
+        return await _enroll_form(pending, csrf, "页面过期了，重新填一次。", 400)
+    provider, hold = held
+    try:
+        email = _EMAIL.validate_python(str(form.get("email", "")))
+    except ValidationError:
+        return _external_enroll_form(pending, csrf, provider, str(form.get("email", ""))[:254], "邮箱格式不对。", 400)
+    try:
+        result = await _off_loop(login_accounts.enroll_external, hold, provider, email,
+                                 request.client.host if request.client else "unknown")
+    except GovernedError:
+        return _external_enroll_form(pending, csrf, provider, email, "world 暂时不可用，过一会儿再试。", 503)
+    if result.get("error") == "EXTERNAL_EXPIRED":
+        return _forget_hold(await _enroll_form(pending, csrf, _external_text("EXTERNAL_EXPIRED", provider), 400))
+    if "error" in result:
+        return _external_enroll_form(pending, csrf, provider, email,
+                                     _ENROLL_FAILED.get(result["error"], _ENROLL_FAILED["ENROLL_UNAVAILABLE"]), 400)
+    label = external_login.PROVIDERS[provider].label
+    return _forget_hold(_pairing_page(pending, csrf, result["pairing_code"], f"用 {label} 账号"))
 
 
 def _password_form(csrf: str, message: str | None = None, status: int = 200) -> HTMLResponse:
@@ -794,14 +943,99 @@ async def feishu_callback(request: Request, query: dict[str, list[str]]) -> Resp
         elif "error" in result:
             response = await _failed(pending, csrf, result)
         else:
-            response = await _signed_in(request, pending, result, csrf)
+            response = await _signed_in_linking(request, pending, result, csrf, _held(request))
     response.delete_cookie(_feishu_cookie(state), path=FEISHU_COOKIE_PATH, secure=_SETTINGS.get("https", False),
                            httponly=True, samesite="lax")
     return response
 
 
+def _external_cookie(provider: str, state: str) -> str:
+    """每次外部账号登录一个 cookie，名字带 state 摘要（同飞书）；值是 state.nonce.code_verifier。"""
+    return f"world_{provider}_" + hashlib.sha256(state.encode("utf-8")).hexdigest()[:16]
+
+
+async def external_start(request: Request, provider: str) -> Response:
+    """存下待办与来意（purpose=enroll 是「第一次使用」页来的）、种 state cookie、302 到提供方。没开答 404 回登录表单。"""
+    pending, csrf = _pending(request.query_params), secrets.token_urlsafe(24)
+    purpose = "enroll" if request.query_params.get("purpose") == "enroll" else "login"
+    config = external_login.settings(provider)
+    if config is None:
+        label = external_login.PROVIDERS[provider].label
+        return await _login_form(pending, csrf, f"{label} 登录没有开。用邮箱和密码登录。", 404)
+    try:
+        result = await _off_loop(login_accounts.external_start, provider, purpose, pending,
+                                 request.client.host if request.client else "unknown")
+    except GovernedError:
+        return await _login_form(pending, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    if "error" in result:
+        return await _failed(pending, csrf, result)
+    nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+    try:
+        target = await _off_loop(external_login.authorization_url, config, result["state"], nonce, verifier)
+    except external_login.ExternalLoginFailure as failed:
+        return await _login_form(pending, csrf, _external_text(failed.code, provider), 503)
+    response = RedirectResponse(target, status_code=302, headers=_HEADERS)
+    response.set_cookie(_external_cookie(provider, result["state"]), f"{result['state']}.{nonce}.{verifier}", max_age=600,
+                        path=f"/oauth/{provider}", secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
+    return response
+
+
+async def external_callback(request: Request, query: dict[str, list[str]], provider: str) -> Response:
+    """query 是提供方带回的查询串（访问日志里已抹掉）：只取 state、code、error。待办与来意只从库里取。
+    已连上的身份和密码登录一样往下走；没连过的种 hold cookie：来意是登录就回登录页说明两条路，是第一次使用就出只填邮箱的表单。"""
+    csrf = secrets.token_urlsafe(24)
+    state, code = (query.get("state") or [""])[0], (query.get("code") or [""])[0]
+    kept = request.cookies.get(_external_cookie(provider, state), "").split(".") if state else []
+    if len(kept) != 3 or not secrets.compare_digest(kept[0], state):
+        return await _login_form({}, csrf, "页面过期了，重新登录。", 400)
+    _, nonce, verifier = kept
+    try:
+        opened = await _off_loop(login_accounts.external_open, state, provider,
+                                 request.client.host if request.client else "unknown")
+    except GovernedError:
+        return await _login_form({}, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    if "error" in opened:
+        return await _failed({}, csrf, opened)
+    config, failure, person = external_login.settings(provider), None, None
+    if config is None:
+        failure = "EXTERNAL_UNAVAILABLE"
+    elif not code or query.get("error"):
+        failure = "EXTERNAL_REFUSED"
+    else:
+        try:
+            person = await _off_loop(external_login.identity, config, code, verifier, nonce)
+        except external_login.ExternalLoginFailure as refused:
+            failure = refused.code
+    try:
+        result = await _off_loop(login_accounts.external_login, state, provider, failure, person and person.issuer,
+                                 person and person.subject)
+    except GovernedError:
+        response = await _login_form({}, csrf, "world 暂时不可用，过一会儿再试。", 503)
+    else:
+        pending = _pending(result.get("pending") or {})
+        if result.get("error") == "EXTERNAL_NOT_LINKED":
+            if result.get("purpose") == "enroll":
+                response = _external_enroll_form(pending, csrf, provider, person.email or "")
+            else:
+                response = await _login_form(pending, csrf, _external_text("EXTERNAL_NOT_LINKED", provider), 403,
+                                             f"{person.issuer} · {person.subject}", held=provider)
+            response.set_cookie(HOLD, f"{provider}.{result['hold']}", max_age=600, path="/oauth",
+                                secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
+        elif "error" in result:
+            response = await _login_form(pending, csrf, _external_text(result["error"], provider), 400)
+        else:
+            response = await _signed_in(request, pending, result, csrf)
+    response.delete_cookie(_external_cookie(provider, state), path=f"/oauth/{provider}",
+                           secure=_SETTINGS.get("https", False), httponly=True, samesite="lax")
+    return response
+
+
 class _QueryOffTheLog:
-    """飞书回调的查询串带着一次性授权码：先拿走再交给处理器，uvicorn 的访问日志与请求日志只看到空查询串。"""
+    """回调（飞书、Google、Microsoft）的查询串带着一次性授权码：先拿走再交给处理器（handler(request, query=…)），
+    uvicorn 的访问日志与请求日志只看到空查询串。"""
+
+    def __init__(self, handler) -> None:
+        self.handler = handler
 
     async def __call__(self, scope, receive, send) -> None:
         raw, scope["query_string"] = scope.get("query_string", b""), b""
@@ -809,11 +1043,12 @@ class _QueryOffTheLog:
             query = parse_qs(raw.decode("latin-1"), max_num_fields=20)
         except ValueError:
             query = {}
-        await request_response(functools.partial(feishu_callback, query=query))(scope, receive, send)
+        await request_response(functools.partial(self.handler, query=query))(scope, receive, send)
 
 
 def routes(public_url: str) -> list[Route]:
-    """挂进 API 的路由：mcp 库的授权服务（元数据、/authorize、/token、/register）、本模块的 /revoke、四张页、确认页与飞书登录。"""
+    """挂进 API 的路由：mcp 库的授权服务（元数据、/authorize、/token、/register）、本模块的 /revoke、四张页、确认页、
+    飞书登录与 Google、Microsoft 登录（没配的那家 start 答 404）。"""
     public = public_url.rstrip("/")
     _SETTINGS["https"] = public.startswith("https://")
     # issuer 按 RFC 8414 逐字比对：AnyUrl 会给没有路径的地址补结尾斜杠，和受保护资源元数据里的地址对不上；
@@ -849,4 +1084,9 @@ def routes(public_url: str) -> list[Route]:
             Route("/oauth/password", change_password, methods=["GET", "POST"]),
             Route("/oauth/enroll", enroll, methods=["GET", "POST"]),
             Route("/oauth/feishu/start", feishu_start, methods=["GET"]),
-            Route(feishu_login.CALLBACK_PATH, _QueryOffTheLog(), methods=["GET"])]
+            Route(feishu_login.CALLBACK_PATH, _QueryOffTheLog(feishu_callback), methods=["GET"]),
+            Route("/oauth/enroll/external", enroll_external, methods=["POST"]),
+            *(route for name in external_login.PROVIDERS for route in (
+                Route(f"/oauth/{name}/start", functools.partial(external_start, provider=name), methods=["GET"]),
+                Route(f"/oauth/{name}/callback", _QueryOffTheLog(functools.partial(external_callback, provider=name)),
+                      methods=["GET"])))]

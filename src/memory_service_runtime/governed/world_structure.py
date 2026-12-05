@@ -384,6 +384,8 @@ _LOGIN_REFUSED = {
                               "person enrolls again at /oauth/enroll and passes on the new code.",
     "EMAIL_HAS_ACCOUNT": "this email already has a world login account, which is never overwritten here; link it with "
                          "the control plane's issue-invite.",
+    "EXTERNAL_IDENTITY_LINKED": "the Google or Microsoft account in this enrollment is already linked to a world login "
+                                "account; the person logs in with it, or enrolls again with another sign-in.",
 }
 
 

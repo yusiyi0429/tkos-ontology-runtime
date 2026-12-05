@@ -39,13 +39,15 @@ CONTROL_PLANE_TABLES = {
     "gov_login_accounts", "gov_login_account_principals", "gov_login_tickets",
     "gov_oauth_clients", "gov_oauth_codes", "gov_login_secrets",
     "gov_login_feishu_links", "gov_login_feishu_states", "gov_login_enrollments",
+    "gov_login_external_links", "gov_login_external_states", "gov_login_external_holds",
     "gov_structure_policies",
     "gov_read_policies", "gov_read_grants", "gov_read_grant_revocations",
     "gov_world_context_pack_purges",
 }
 # SECURITY DEFINER entry points the API role may execute (0043 invite claim; 0044 login, ADR-0017;
 # 0056 OAuth token revocation; 0057 consent for non-loopback redirects, #311; 0065 Feishu login, ADR-0023;
-# 0071 Client ID Metadata Documents, #42; 0072 first use and opening a login, ADR-0022 decision six).
+# 0071 Client ID Metadata Documents, #42; 0072 first use and opening a login, ADR-0022 decision six;
+# 0073 Google and Microsoft login and first use, ADR-0032).
 APP_FUNCTIONS = (
     "gov_claim_credential(text,text,text)",
     "gov_login_salt(text)", "gov_login_setup(text,text,text,text,text)", "gov_login_check(text,text,text,text)",
@@ -59,6 +61,9 @@ APP_FUNCTIONS = (
     "gov_login_feishu_start(text,jsonb,text)", "gov_login_feishu_open(text,text)",
     "gov_login_feishu(text,text,text,text,text,text)",
     "gov_login_enroll(text,text,text,text,text,text)", "gov_login_enrollment_link(uuid,uuid,text,text,text)",
+    "gov_login_external_start(text,text,text,jsonb,text)", "gov_login_external_open(text,text,text)",
+    "gov_login_external(text,text,text,text,text,text,text)", "gov_login_external_link(text,text,text)",
+    "gov_login_enroll_external(text,text,text,text,text)",
     "gov_source_notice_oauth_claim(text)", "gov_source_notice_oauth_result(text,uuid,jsonb)",
     "gov_source_notice_binding_confirm(uuid,uuid,uuid,jsonb)", "gov_source_notice_task_context(uuid,uuid)",
     "gov_source_notice_task_append(uuid,uuid,integer,jsonb,uuid)",

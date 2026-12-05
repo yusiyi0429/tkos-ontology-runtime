@@ -120,6 +120,8 @@ CASES = (
     Case("oauth-login", "none", 400, "POST", "/oauth/login", content=f"email={ID}%40example.test&password={SECRET}"
          f"&state={TEXT_MARK}", headers=FORM),
     Case("oauth-feishu", "none", 400, "GET", f"/oauth/feishu/callback?code={SECRET}&state={ID}"),
+    Case("oauth-google", "none", 400, "GET", f"/oauth/google/callback?code={SECRET}&state={ID}"),
+    Case("oauth-microsoft", "none", 400, "GET", f"/oauth/microsoft/callback?code={SECRET}&state={ID}"),
     Case("oauth-revoke", "none", 401, "POST", "/revoke", content=f"token={SECRET}&client_id={ID}", headers=FORM),
     # 没有这条路由（404）、方法不对（405）、没有这条路由又超长（413）
     Case("no-route", "full", 404, "GET", f"/v1/objects/{ID}/nowhere?token={SECRET}&q={TEXT_MARK}",

@@ -1,6 +1,8 @@
 """邮箱加密码登录（ADR-0017 决定二，#262）与用飞书登录（ADR-0023，迁移 0065）：远程 MCP 的授权服务经这里读写账号、授权码与凭证。
 飞书登录时库核不了飞书身份（App Secret 在 API 进程），它只要求身份出自一次 start 存下、没用过的 state。
 「第一次使用」（ADR-0022 决定六，迁移 0072）在这里存下申请、交回配对码；申请变成账号在结构核心开通登录那一步。
+用 Google、Microsoft 账号登录（ADR-0032，迁移 0073）同飞书：库核不了外部身份，只要求它出自一次 start 存下、没用过的 state；
+没连过账号的身份先记成一次性的 hold，用密码或飞书登录后连上，或拿它在「第一次使用」留申请。
 
 密码在这里用 scrypt 拉长（OWASP 参数 N=2^17、r=8、p=1），库里只存盐、参数与派生键的 SHA-256；每一步都调迁移 0044（0056 改了其中两个、加了吊销，0057 加了非回环跳转的确认）的
 SECURITY DEFINER 入口，由库在一个事务里核派生键、一次性邀请码、票据或授权码，应用角色自己签不出凭证。
@@ -89,17 +91,26 @@ def setup(invite_code: str, password: str, host: str) -> dict:
                  requester(host))
 
 
-def enroll(email: str, password: str, host: str) -> dict:
-    """「第一次使用」：存下邮箱（已规范化）、盐与派生键，交回配对码（XXXX-XXXX-XXXX）与到期时刻。库里只有配对码的摘要；
-    摘要撞了库答 PAIRING_TAKEN，只在这时换一个码再试一次（别的拒绝再试也是白占限流）。不看邮箱有没有账号。"""
-    salt = secrets.token_hex(16)
-    key = derive(password, salt, PARAMS)
+def _paired(function: str, *args: Any, host: str) -> dict:
+    """「第一次使用」的两个入口共用：生成配对码（XXXX-XXXX-XXXX），库里只有它的摘要；摘要撞了库答 PAIRING_TAKEN，只在这时
+    换一个码再试一次（别的拒绝再试也是白占限流）。"""
     for _ in range(2):
         code = "".join(secrets.choice(PAIRING_ALPHABET) for _ in range(12))
-        result = _call("gov_login_enroll", email, salt, PARAMS, key, pairing_digest(code), _digest(f"enroll:{host}"))
+        result = _call(function, *args, pairing_digest(code), _digest(f"enroll:{host}"))
         if result.get("error") != "PAIRING_TAKEN":
             break
     return result if "error" in result else {**result, "pairing_code": f"{code[:4]}-{code[4:8]}-{code[8:]}"}
+
+
+def enroll(email: str, password: str, host: str) -> dict:
+    """「第一次使用」：存下邮箱（已规范化）、盐与派生键，交回配对码与到期时刻。不看邮箱有没有账号。"""
+    salt = secrets.token_hex(16)
+    return _paired("gov_login_enroll", email, salt, PARAMS, derive(password, salt, PARAMS), host=host)
+
+
+def enroll_external(hold: str, provider: str, email: str, host: str) -> dict:
+    """用刚核过、还没连上账号的外部身份（hold）留申请：只填邮箱、不设密码，交回配对码；成了 hold 用掉（迁移 0073）。"""
+    return _paired("gov_login_enroll_external", _digest(hold), provider, email, host=host)
 
 
 def check(email: str, password: str, host: str) -> dict:
@@ -137,6 +148,34 @@ def feishu_login(state: str, failure: str | None, tenant_key: str | None, union_
     result = _call("gov_login_feishu", _digest(state), failure, tenant_key, union_id, enterprise_email,
                    _digest(ticket))
     return result if "error" in result else {**result, "ticket": ticket}
+
+
+def external_start(provider: str, purpose: str, pending: dict[str, str], host: str) -> dict:
+    """用 Google、Microsoft 登录的第一步（迁移 0073）：待办授权请求与来意（login 或 enroll）存进库，交回 state。"""
+    state = secrets.token_urlsafe(32)
+    result = _call("gov_login_external_start", _digest(state), provider, purpose, Jsonb(pending),
+                   _digest(f"external-start:{host}"))
+    return result if "error" in result else {**result, "state": state}
+
+
+def external_open(state: str, provider: str, host: str) -> dict:
+    """回调先过这一步（限流、state 还有效、同一家）才去问提供方；什么都不用掉。"""
+    return _call("gov_login_external_open", _digest(state), provider, _digest(f"external-callback:{host}"))
+
+
+def external_login(state: str, provider: str, failure: str | None, issuer: str | None, subject: str | None) -> dict:
+    """回调：用掉 state，交回待办与来意，加上票据，或出错的原因。没连过账号答 EXTERNAL_NOT_LINKED，另交回 hold。"""
+    ticket, hold = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    result = _call("gov_login_external", _digest(state), provider, failure, issuer, subject, _digest(ticket),
+                   _digest(hold))
+    if result.get("error") == "EXTERNAL_NOT_LINKED":
+        return {**result, "hold": hold}
+    return result if "error" in result else {**result, "ticket": ticket}
+
+
+def external_link(hold: str, provider: str, ticket: str) -> dict:
+    """密码或飞书登录对了以后，把 hold 里的外部身份连到这个账号；票据不用掉，hold 用掉。"""
+    return _call("gov_login_external_link", _digest(hold), provider, _digest(ticket))
 
 
 def authorize(ticket: str, scope_id: str, client_id: str, redirect_uri: str, explicit: bool, challenge: str,
